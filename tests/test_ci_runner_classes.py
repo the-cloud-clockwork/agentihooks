@@ -30,12 +30,19 @@ def queue_routed(route=None, policy=POLICY, label="anton-oss"):
     return routed(label, policy).replace(f"&& '{label}' ||", f"&& {route} ||")
 
 
-def workflow(runner="ubuntu-latest"):
+def workflow(runner=routed("anton-oss-light")):
     return {"on": {"pull_request": {}}, "jobs": {"build": {"runs-on": runner, "steps": []}}}
 
 
-def classes(workflows, table):
-    return ci_runner_classes.check(workflows, table, POLICY)
+def classes(workflows, table, **reasons):
+    return ci_runner_classes.check(workflows, table, POLICY, **reasons)
+
+
+def refused(cls, key="b.yml/build"):
+    return (
+        f"{key}: runs-on must be the routed {cls} runner; a job that stays on ubuntu-latest takes the class hosted "
+        "and a reason in .github/hosted-reasons.json"
+    )
 
 
 def trust(workflows):
@@ -43,10 +50,49 @@ def trust(workflows):
 
 
 @pytest.mark.parametrize("cls", ["light", "standard", "batch"])
-def test_a_classed_job_accepts_hosted_and_its_routed_runner(cls):
-    label = ci_runner_classes.LABELS[cls]
-    for runner in ("ubuntu-latest", routed(label)):
-        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == []
+def test_a_classed_job_accepts_its_routed_runner(cls):
+    assert classes({"b.yml": workflow(routed(ci_runner_classes.LABELS[cls]))}, {"b.yml/build": cls}) == []
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+@pytest.mark.parametrize("cls", ["light", "standard", "batch"])
+def test_a_job_of_a_home_class_that_names_a_hosted_machine_is_red(cls: str) -> None:
+    assert classes({"b.yml": workflow("ubuntu-latest")}, {"b.yml/build": cls}) == [refused(cls)]
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+@pytest.mark.parametrize("cls", ["hosted", "dind"])
+@pytest.mark.parametrize("reasons", [{}, {"reasons": {"b.yml/build": " "}}])
+def test_a_hosted_job_without_a_recorded_reason_is_red(cls: str, reasons: dict[str, dict[str, str]]) -> None:
+    assert classes({"b.yml": workflow("ubuntu-latest")}, {"b.yml/build": cls}, **reasons) == [
+        "b.yml/build: stays on a hosted machine without a reason in .github/hosted-reasons.json"
+    ]
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+def test_a_hosted_job_with_a_recorded_reason_is_accepted() -> None:
+    reasons = {"b.yml/build": "GitHub signs the package only there."}
+    assert classes({"b.yml": workflow("ubuntu-latest")}, {"b.yml/build": "hosted"}, reasons=reasons) == []
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+def test_a_reason_for_a_job_that_runs_at_home_is_red() -> None:
+    reasons = {"b.yml/build": "It once stayed hosted.", "b.yml/gone": "It was removed."}
+    assert classes({"b.yml": workflow()}, {"b.yml/build": "light"}, reasons=reasons) == [
+        "b.yml/build: hosted reason names no hosted job",
+        "b.yml/gone: hosted reason names no hosted job",
+    ]
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+def test_the_command_reads_the_reasons_beside_the_table(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    (tmp_path / ".github/workflows/a.yml").write_text("jobs:\n  x:\n    runs-on: ubuntu-latest\n")
+    (tmp_path / ci_runner_classes.TABLE).write_text(json.dumps({"a.yml/x": "hosted"}))
+    assert ci_runner_classes.main(["--root", str(tmp_path)]) == 1
+    assert "::error::a.yml/x: stays on a hosted machine without a reason" in capsys.readouterr().out
+    (tmp_path / ".github/hosted-reasons.json").write_text(json.dumps({"a.yml/x": "GitHub signs it only there."}))
+    assert ci_runner_classes.main(["--root", str(tmp_path)]) == 0
 
 
 @pytest.mark.parametrize(
@@ -95,13 +141,13 @@ def test_an_unknown_class_is_red() -> None:
 )
 def test_a_routed_runner_must_match_the_job_class(cls, label):
     problems = classes({"b.yml": workflow(routed(label))}, {"b.yml/build": cls})
-    assert problems == [f"b.yml/build: runs-on must be ubuntu-latest or the routed {cls} runner"]
+    assert problems == [refused(cls)]
 
 
 @pytest.mark.parametrize("runner", ["anton-oss-light", "anton", "ubuntu-24.04", "${{ inputs.runner }}"])
 def test_any_other_runner_is_red(runner):
     problems = classes({"b.yml": workflow(runner)}, {"b.yml/build": "light"})
-    assert problems == ["b.yml/build: runs-on must be ubuntu-latest or the routed light runner"]
+    assert problems == [refused("light")]
 
 
 @pytest.mark.parametrize("cls", ["hosted", "dind"])
@@ -135,48 +181,42 @@ def test_the_admitted_class_holds_only_the_protected_executor_job() -> None:
     contract = ci_executor.candidate_contract()
     executor = {ci_runner_trust.EXECUTOR_FILE: contract}
     table = {f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "admitted" for name in contract["jobs"]}
-    table[ADMISSION] = "hosted"
+    table[ADMISSION] = "light"
     assert classes(executor, table) == []
-    assert classes(executor, table | {ADMISSION: "light"}) == [f"{ADMISSION}: runner class must be hosted"]
-    assert classes(executor, table | {EXECUTE: "standard"}) == [
-        f"{EXECUTE}: runs-on must be ubuntu-latest or the routed standard runner"
-    ]
-    refused = [f"{EXECUTE}: only the protected executor job takes its runner from admission"]
+    assert classes(executor, table | {ADMISSION: "standard"}) == [refused("standard", ADMISSION)]
+    assert classes(executor, table | {EXECUTE: "standard"}) == [refused("standard", EXECUTE)]
+    only_admitted = [f"{EXECUTE}: only the protected executor job takes its runner from admission"]
     superseded = {ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}
-    assert classes(superseded, {ADMISSION: "hosted", EXECUTE: "admitted"}) == refused
+    assert classes(superseded, {ADMISSION: "light", EXECUTE: "admitted"}) == only_admitted
     elsewhere = {"b.yml": workflow(ci_runner_trust.ADMITTED_RUNNER)}
     assert classes(elsewhere, {"b.yml/build": "admitted"}) == [
         "b.yml/build: only the protected executor job takes its runner from admission"
     ]
     hosted = {ci_runner_trust.EXECUTOR_FILE: {"jobs": {"execute": {"runs-on": "ubuntu-latest"}}}}
-    assert classes(hosted, {EXECUTE: "admitted"}) == refused
+    assert classes(hosted, {EXECUTE: "admitted"}) == only_admitted
 
 
 @pytest.mark.parametrize("key", sorted(ci_runner_classes.PINNED_HOSTED))
-def test_publish_pages_release_protected_gate_and_reuse_stay_hosted(key):
+def test_publish_pages_and_the_protected_gate_stay_hosted(key):
     file, job = key.split("/")
     workflows = {file: {"jobs": {job: {"runs-on": "ubuntu-latest"}}}}
-    assert classes(workflows, {key: "hosted"}) == []
+    assert classes(workflows, {key: "hosted"}, reasons={key: "GitHub asks for it."}) == []
     assert classes(workflows, {key: "light"}) == [f"{key}: runner class must be hosted"]
 
 
-def test_pinned_hosted_jobs_cover_every_named_release_path():
-    assert {
+def test_pinned_hosted_jobs_are_the_ones_github_or_an_outside_event_holds_there():
+    assert ci_runner_classes.PINNED_HOSTED == {
         "publish-pypi.yml/publish",
-        "publish-pypi.yml/verify",
-        "pages.yml/build",
         "pages.yml/deploy",
         "gate-protected.yml/grade",
         "runner-trust.yml/actors",
-    } <= ci_runner_classes.PINNED_HOSTED
+    }
 
 
 @pytest.mark.parametrize("job", ["reuse", "gate-required"])
-@pytest.mark.parametrize(
-    "cls,runner", [("hosted", "ubuntu-latest"), ("light", "ubuntu-latest"), ("light", routed("anton-oss-light"))]
-)
-def test_reuse_and_required_gate_accept_hosted_and_trusted_light(job, cls, runner):
-    assert classes({"test.yml": {"jobs": {job: {"runs-on": runner}}}}, {f"test.yml/{job}": cls}) == []
+def test_reuse_and_required_gate_accept_trusted_light(job):
+    runner = routed("anton-oss-light")
+    assert classes({"test.yml": {"jobs": {job: {"runs-on": runner}}}}, {f"test.yml/{job}": "light"}) == []
 
 
 @pytest.mark.parametrize("label", ["anton-oss-light", "anton-oss", "anton-oss-batch"])
@@ -203,7 +243,7 @@ def test_table_is_sorted_json_kept_under_github(tmp_path, capsys):
     table = json.loads((ROOT / ci_runner_classes.TABLE).read_text())
     assert list(table) == sorted(table)
     (tmp_path / ".github/workflows").mkdir(parents=True)
-    (tmp_path / ".github/workflows/a.yml").write_text("jobs:\n  x:\n    runs-on: ubuntu-latest\n")
+    (tmp_path / ".github/workflows/a.yml").write_text(json.dumps(workflow()).replace('"build"', '"x"'))
     (tmp_path / ".github/workflows/b.yaml").write_text("jobs:\n  y:\n    runs-on: ubuntu-latest\n")
     (tmp_path / ".github/workflows/trusted-actors.json").write_text(json.dumps(POLICY))
     (tmp_path / ci_runner_classes.TABLE).write_text(json.dumps({"a.yml/x": "light"}))
@@ -233,7 +273,7 @@ def test_a_standard_job_may_send_merge_group_runs_to_the_queue_pool():
 def test_only_the_standard_class_has_a_queue_pool(cls):
     runner = queue_routed(label=ci_runner_classes.LABELS[cls])
     problems = classes({"b.yml": workflow(runner)}, {"b.yml/build": cls})
-    assert problems == [f"b.yml/build: runs-on must be ubuntu-latest or the routed {cls} runner"]
+    assert problems == [refused(cls)]
     assert trust({"b.yml": workflow(runner)}) != []
 
 
@@ -250,9 +290,7 @@ def test_only_the_standard_class_has_a_queue_pool(cls):
 )
 def test_any_other_queue_route_is_red_in_both_gates(route):
     runner = queue_routed(route)
-    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "standard"}) == [
-        "b.yml/build: runs-on must be ubuntu-latest or the routed standard runner"
-    ]
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "standard"}) == [refused("standard")]
     assert trust({"b.yml": workflow(runner)}) != []
 
 
@@ -282,9 +320,7 @@ def test_only_the_batch_class_accepts_the_docker_routed_selector(reruns):
     assert "needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch'" in runner
     assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == []
     for cls in ("light", "standard"):
-        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == [
-            f"b.yml/build: runs-on must be ubuntu-latest or the routed {cls} runner"
-        ]
+        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == [refused(cls)]
 
 
 @pytest.mark.parametrize(
@@ -297,7 +333,5 @@ def test_only_the_batch_class_accepts_the_docker_routed_selector(reruns):
 )
 def test_a_changed_docker_routed_selector_is_refused(before, after):
     runner = ci_runner_trust.selector(POLICY, "anton-oss-batch", docker=True).replace(before, after)
-    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == [
-        "b.yml/build: runs-on must be ubuntu-latest or the routed batch runner"
-    ]
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == [refused("batch")]
     assert trust({"b.yml": workflow(runner)})

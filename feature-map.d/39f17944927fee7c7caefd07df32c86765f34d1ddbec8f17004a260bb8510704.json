@@ -1,0 +1,13 @@
+{
+  "id": "outside-events-never-reach-home",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home",
+  "behaviour": "A job that can land on a home runner starts only from events whose source its choice of runner proves: a push, a schedule, a dispatch, a release, a merge group or a pull request of the repository itself. The runner trust check refuses a home job, or a call of the protected executor, in a workflow that any other event starts, also through the workflows that call it.",
+  "seam": "scripts.ci_runner_trust.check",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_a_job_an_outside_event_can_start_never_takes_the_home_choice",
+    "tests/test_ci_runner_trust.py::test_an_outside_event_beside_an_own_one_is_red_in_every_trigger_form",
+    "tests/test_ci_runner_trust.py::test_an_outside_event_reaches_the_jobs_of_every_called_workflow",
+    "tests/test_ci_runner_trust.py::test_an_event_whose_source_the_choice_proves_may_reach_home"
+  ]
+}

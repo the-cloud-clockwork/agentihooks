@@ -33,6 +33,20 @@ def pool(label):
 
 
 MOVED = {
+    ("ci-templates.yml", "actionlint"): LIGHT,
+    ("dev-push.yml", "gate"): LIGHT,
+    ("dev-push.yml", "short-set"): LIGHT,
+    ("dev-short.yml", "base"): LIGHT,
+    ("executor-recipes-proof.yml", "admission"): LIGHT,
+    ("executor-recipes-proof.yml", "comparison"): LIGHT,
+    ("executor-recipes-proof.yml", "composites"): LIGHT,
+    ("executor-recipes-proof.yml", "toolchain"): STANDARD,
+    ("github-access-audit.yml", "read-back"): LIGHT,
+    ("lost-runner.yml", "watch"): LIGHT,
+    ("promote.yml", "promote"): LIGHT,
+    ("protected-execution-proof.yml", "verify"): LIGHT,
+    ("swarm-dev-images.yml", "batch"): LIGHT,
+    ("test.yml", "promotion-ready"): LIGHT,
     ("proofs.yml", "lab-plants"): LIGHT,
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
@@ -168,28 +182,11 @@ OIDC = {("pages.yml", "deploy"), ("publish-pypi.yml", "publish")}
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
 
-# Runner trust never admits a pull_request_target run to a private runner.
-TARGET = {("gate-protected.yml", "grade")}
+TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
 
-# The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
-    ("executor-recipes-proof.yml", "admission"),
-    ("executor-recipes-proof.yml", "toolchain"),
-    ("executor-recipes-proof.yml", "comparison"),
-    ("executor-recipes-proof.yml", "composites"),
-    ("ci-templates.yml", "actionlint"),
-    ("dev-short.yml", "base"),
-    ("dev-push.yml", "gate"),
-    ("dev-push.yml", "short-set"),
-    ("swarm-dev-images.yml", "batch"),
     ("pages.yml", "build"),
-    ("promote.yml", "promote"),
-    ("test.yml", "promotion-ready"),
     ("publish-pypi.yml", "verify"),
-    ("github-access-audit.yml", "read-back"),
-    ("queue-retry.yml", "retry"),
-    ("gate-required.yml", "report"),
-    ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
@@ -206,7 +203,6 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
     *(("protected-execution-fixture.yml", "execute_" + carrier) for carrier in CARRIERS),
-    ("protected-execution-proof.yml", "verify"),
     (EXECUTOR_FILE, "admission"),
 }
 
@@ -377,6 +373,23 @@ def test_untrusted_and_fork_runs_fall_back_to_hosted_runners():
         if resolve(str(spec.get("runs-on", "")), **github) != "ubuntu-latest"
     )
     assert leaked == []
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
+    reasons = json.loads((WORKFLOWS.parent / "hosted-reasons.json").read_text())
+    named = {f"{name}/{job}" for (name, job), spec in runner_jobs().items() if spec["runs-on"] == "ubuntu-latest"}
+    assert named == set(reasons) == {f"{name}/{job}" for name, job in HOSTED}
+    assert list(reasons) == sorted(reasons)
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "swarm-dev-images.yml"])
+def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
+    pushed = event("push", ref="refs/heads/dev")
+    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}
+    assert jobs
+    assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == dict.fromkeys(jobs, LIGHT)
 
 
 def test_every_hosted_job_stays_on_a_hosted_runner():

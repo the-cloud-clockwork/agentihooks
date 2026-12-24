@@ -1870,6 +1870,64 @@ def test_a_home_lab_label_never_passes_into_a_shared_reusable_workflow(pool: str
             assert len(problems) == 1 and "test.yml/scan" in problems[0]
 
 
+OUTSIDE = ["workflow_run", "issue_comment", "pull_request_review", "pull_request_review_comment", "issues", "fork"]
+
+
+def started_by(event: str, job: dict[str, Any]) -> dict[str, Any]:
+    return {"on": {event: {}}, "jobs": {"build": job}}
+
+
+def outside_problem(event: str, key: str = "build.yml/build") -> str:
+    return (
+        f"{key}: an outside pull request or account can start it through {event}, "
+        "which the choice of runner cannot tell apart, so it stays on a hosted runner"
+    )
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize("event", OUTSIDE)
+def test_a_job_an_outside_event_can_start_never_takes_the_home_choice(event: str) -> None:
+    home = {"runs-on": selector("anton-oss-light")}
+    call = {
+        "uses": ci_runner_trust.EXECUTOR_CALL,
+        "with": {"pool": "light", "command": "true"},
+        "secrets": {name: "${{ secrets." + name + " }}" for name in ci_runner_trust.EXECUTOR_SECRETS},
+    }
+    for job in (home, call):
+        assert ci_runner_trust.check({"build.yml": started_by(event, job)}, POLICY) == [outside_problem(event)]
+    assert ci_runner_trust.check({"build.yml": started_by(event, {"runs-on": "ubuntu-latest"})}, POLICY) == []
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize("on", ["issue_comment", ["push", "issue_comment"], {"push": {}, "issue_comment": {}}])
+def test_an_outside_event_beside_an_own_one_is_red_in_every_trigger_form(on: object) -> None:
+    for key in ("on", True):
+        candidate = {key: on, "jobs": {"build": {"runs-on": selector()}}}
+        assert ci_runner_trust.check({"build.yml": candidate}, POLICY) == [outside_problem("issue_comment")]
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+def test_an_outside_event_reaches_the_jobs_of_every_called_workflow() -> None:
+    call = {"uses": "./.github/workflows/middle.yml"}
+    workflows = {
+        "build.yml": started_by("workflow_run", call),
+        "middle.yml": started_by("workflow_call", {"uses": "./.github/workflows/last.yml"}),
+        "last.yml": started_by("workflow_call", {"runs-on": selector()}),
+    }
+    assert ci_runner_trust.check(workflows, POLICY) == [outside_problem("workflow_run", "last.yml/build")]
+    workflows["build.yml"] = started_by("push", call)
+    assert ci_runner_trust.check(workflows, POLICY) == []
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize(
+    "event",
+    ["push", "schedule", "workflow_dispatch", "repository_dispatch", "release", "merge_group", "pull_request"],
+)
+def test_an_event_whose_source_the_choice_proves_may_reach_home(event: str) -> None:
+    assert ci_runner_trust.check({"build.yml": started_by(event, {"runs-on": selector()})}, POLICY) == []
+
+
 @pytest.mark.parametrize(
     ("uses", "runner"),
     [
