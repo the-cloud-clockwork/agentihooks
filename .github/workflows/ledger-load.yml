@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - name: Fetch the base whose budgets grade the run
         env:
@@ -168,7 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - name: Fetch the base whose budgets grade the run
         env:
@@ -261,7 +261,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:

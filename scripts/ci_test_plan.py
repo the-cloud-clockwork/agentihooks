@@ -18,6 +18,7 @@ from typing import Any, cast
 import scripts.ci_budget.jobs
 from scripts import dep_manifest
 from scripts.ci_budget import rate_limit
+from scripts.ci_gate_dispatch import graded_head
 
 read_jobs = cast("Callable[..., list[dict[str, Any]]]", scripts.ci_budget.jobs.read_jobs)
 gh_api = cast("Callable[..., subprocess.CompletedProcess[Any]]", rate_limit.gh_api)
@@ -179,8 +180,8 @@ def _usable(
             manifest = _manifest(data)
         except UnusableRecord as error:
             raise UnusableRecord(f"Dev run {run['id']}: {error}") from error
-        if manifest.get("commit") != run["head_sha"]:
-            print(f"Dev run {run['id']} recorded a manifest for {manifest.get('commit')}, not {run['head_sha']}")
+        if manifest.get("commit") != graded_head(run):
+            print(f"Dev run {run['id']} recorded a manifest for {manifest.get('commit')}, not {graded_head(run)}")
             tally["incompatible"] += 1
             continue
         return run, manifest
