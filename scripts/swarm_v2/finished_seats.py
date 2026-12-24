@@ -20,6 +20,6 @@ def end(store: RedisStore, slug: str, runtime: Any, agents: Sequence[AgentRecord
         if operator_grace.keeps(store, slug, agent, True, now_ms):
             continue
         if not retire_watch.retire_unless_gone(store, runtime, agent, reaper.scratch_homes(slug, agent.task), now_ms):
-            retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)
+            retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)  # pyright: ignore[reportUnknownMemberType]
     still: set[str] = runtime.live_names()
     return still & {agent.name for agent in finished}
