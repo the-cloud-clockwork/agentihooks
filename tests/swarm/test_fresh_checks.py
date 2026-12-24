@@ -1,6 +1,8 @@
 import itertools
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ from hooks.context import enforcement, profile_chain
 from scripts.events import legacy_inbox
 from scripts.hive import master_google, master_services, nats_grant, nats_layout, nats_trust
 from scripts.hub import master_grants
+from scripts.profiles import sidecar
 from scripts.swarm import (
     capacity,
     fresh_checks,
@@ -1466,6 +1469,38 @@ def test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_un
 
     with patch.object(fresh_checks.subprocess, "run", run):
         assert fresh_proof.CHECKS["missing-skill-home"]() is not bool(fault)
+
+
+@pytest.mark.feature("package-fastmcp-doctrine")
+@pytest.mark.parametrize(
+    "lost",
+    [
+        "",
+        "doctrine.yaml",
+        "manifestos/FASTMCP-MANIFESTO.md",
+        "skills/fastmcp-build/SKILL.md",
+        "skills/fastmcp-build/templates/server.py",
+        "templates/handoff.md",
+    ],
+)
+def test_the_fastmcp_content_check_fails_once_the_package_lost_a_file(tmp_path: Path, lost: str) -> None:
+    package = tmp_path / "package"
+    shutil.copytree(sidecar.PACKAGE, package)
+    if lost:
+        (package / lost).unlink()
+
+    assert fresh_checks.package_fastmcp_doctrine(package) is not bool(lost)
+
+
+@pytest.mark.feature("package-fastmcp-doctrine")
+def test_the_fastmcp_content_check_reads_the_package_with_no_store_and_no_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in [name for name in os.environ if name.startswith(("AGENTIHOOKS_", "AH_", "CLAUDE_"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with patch.object(stores, "redis_client", side_effect=AssertionError("the check opened the store")):
+        assert fresh_proof.CHECKS["package-fastmcp-doctrine"]()
 
 
 @pytest.mark.feature("refresh-job-ends-itself")

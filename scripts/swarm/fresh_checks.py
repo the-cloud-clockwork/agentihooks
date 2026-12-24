@@ -2555,6 +2555,23 @@ def missing_skill_home() -> bool:
     return done.returncode == 0 and warned and "/swarm-master" in text and skill not in text
 
 
+def package_fastmcp_doctrine(package: Path | None = None) -> bool:
+    """Whether the installed package ships the FastMCP manifesto, the skill that builds a server and a sidecar whose
+    every named file is there, the server template among them."""
+    from scripts.profiles import sidecar
+
+    root = package or sidecar.PACKAGE
+    texts = (root / "manifestos" / "FASTMCP-MANIFESTO.md", root / "skills" / "fastmcp-build" / "SKILL.md")
+    if not all(path.is_file() for path in texts):
+        return False
+    try:
+        found = sidecar.load(root, sidecar.registered([root]))
+    except sidecar.DoctrineError:
+        return False
+    section = found.sections.get("skill/fastmcp-build") if found else None
+    return section is not None and "skills/fastmcp-build/templates/server.py" in section.assets
+
+
 HUNG_REFRESH_JOB = """
 import re
 from scripts.swarm import refresh_job
