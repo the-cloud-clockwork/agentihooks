@@ -10,6 +10,7 @@
     "tests/test_ci_prepush_untested.py::test_a_push_the_gate_would_mutate_or_leave_alone_passes",
     "tests/test_ci_prepush_untested.py::test_an_old_module_that_moves_passes",
     "tests/test_ci_prepush_untested.py::test_the_prepush_check_and_the_mutation_plan_refuse_by_the_same_function",
-    "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_without_an_added_python_file_or_without_the_check"
+    "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_without_an_added_python_file_or_without_the_check",
+    "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_once_its_hold_is_retired"
   ]
 }

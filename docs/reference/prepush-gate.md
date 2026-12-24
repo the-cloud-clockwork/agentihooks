@@ -175,6 +175,11 @@ deleted skills: 1 linked profiles still list one of fold-tasks
 Take the name out of each profile it lists, then run the gate again. The stage reads the linked checkouts as they
 stand on this host, so it passes where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
+This stage and the untested modules stage are holds with a number: the merged pull requests must rise for this one, and
+the median runs per merge must fall for the other. The tick judges each 48 hours after it first saw it, and a stage whose
+number did not move is left out from then on. `python -m scripts.swarm.hold_expiry show` prints both. Where no Redis
+answers, both stages run.
+
 ## How the size stage picks its base
 
 The gate computes `git merge-base <base> HEAD` and copies two files from that

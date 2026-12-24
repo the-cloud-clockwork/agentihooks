@@ -41,7 +41,10 @@ class HoldSpec:
     read: str
 
 
-HOLDS: dict[str, HoldSpec] = {}
+HOLDS: dict[str, HoldSpec] = {
+    "_deleted_skill_step": HoldSpec("_deleted_skill_step", "merged", UP, GITHUB),
+    "_untested_step": HoldSpec("_untested_step", "median_runs_per_merge", DOWN, GITHUB),
+}
 Measure = Callable[[str, int, int], float | None]
 
 

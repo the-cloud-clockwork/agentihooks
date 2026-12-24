@@ -8,10 +8,13 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
+from scripts.swarm import hold_expiry
+from scripts.swarm import store as stores
 
 STAMP = "ci_prepush"
 GRADED = "ci_prepush.graded"
@@ -36,6 +39,8 @@ WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
 SKILL_GRADER = "scripts/ci_prepush/deleted_skills.py"
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
 UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
+DELETED_SKILL_HOLD = "_deleted_skill_step"
+UNTESTED_HOLD = "_untested_step"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -282,15 +287,24 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
 
 
+def _redis() -> Any:
+    """Return the swarm's Redis, or None where none answers, which leaves every hold in force."""
+    try:
+        return stores.connect().redis
+    except stores.Unreachable:
+        return None
+
+
 def _deleted_skill_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     """Return the step that looks for linked local profiles listing a skill the push deletes, or none when it deletes
-    no skill or the repository holds no such check."""
+    no skill, the repository holds no such check or the hold is retired. Its number is the merged pull requests: a seat
+    that cannot start merges nothing."""
     if not (root / SKILL_GRADER).is_file():
         return []
     gone = _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", f"{base}...HEAD", "--", "profiles")
     manifests = [path for name in gone.splitlines() if (path := Path(name)).name == "SKILL.md"]
     names = sorted({path.parent.name for path in manifests if path.parent.parent.name == "skills"})
-    if not names:
+    if not names or not hold_expiry.live(_redis(), DELETED_SKILL_HOLD):
         return []
     return [("deleted skills", [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names])]
 
@@ -327,11 +341,12 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
 
 
 def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file or the
-    repository holds no such check. A renamed file is not an added one."""
+    """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file, the
+    repository holds no such check or the hold is retired. A renamed file is not an added one. Its number is the runs
+    per merge: a module the gate would refuse costs one more run."""
     added = _git(root, "diff", "--name-only", "-z", "--find-renames", "--diff-filter=A", f"{base}...HEAD")
     names = [name for name in added.split("\0") if name.endswith(".py")]
-    if not names or not (root / UNTESTED_GRADER).is_file():
+    if not names or not (root / UNTESTED_GRADER).is_file() or not hold_expiry.live(_redis(), UNTESTED_HOLD):
         return []
     return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
 

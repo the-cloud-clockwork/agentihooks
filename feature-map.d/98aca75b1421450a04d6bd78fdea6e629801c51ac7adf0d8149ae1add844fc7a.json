@@ -9,6 +9,7 @@
     "tests/test_ci_prepush_deleted_skills.py::test_a_push_that_deletes_no_skill_or_holds_no_check_plans_nothing",
     "tests/test_ci_prepush_deleted_skills.py::test_the_check_refuses_and_names_every_linked_profile_that_lists_the_skill",
     "tests/test_ci_prepush_deleted_skills.py::test_the_check_passes_when_no_linked_profile_misses_the_skill",
-    "tests/test_ci_prepush_deleted_skills.py::test_the_check_passes_on_a_host_with_nothing_linked"
+    "tests/test_ci_prepush_deleted_skills.py::test_the_check_passes_on_a_host_with_nothing_linked",
+    "tests/test_ci_prepush_deleted_skills.py::test_a_retired_deleted_skills_hold_plans_no_step"
   ]
 }

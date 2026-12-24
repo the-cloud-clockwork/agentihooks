@@ -110,3 +110,19 @@ def test_the_step_is_left_out_without_an_added_python_file_or_without_the_check(
     _git(checked, "rm", "-q", CHECK)
     _git(checked, "commit", "-q", "-m", "no check")
     assert STEP not in dict(ci_prepush.plan(checked, "base", tmp_path / "absent"))
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(("status", "planned"), [("watching", True), ("kept", True), ("retired", False)])
+def test_the_step_is_left_out_once_its_hold_is_retired(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, planned: bool
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    redis.set(f"{hold_expiry.KEY}:{ci_prepush.UNTESTED_HOLD}", f'{{"status": "{status}"}}')
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    _commit(checked, {"scripts/lost.py": HOLDS}, "new")
+
+    assert (STEP in dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))) is planned

@@ -64,6 +64,22 @@ def test_a_push_that_deletes_no_skill_or_holds_no_check_plans_nothing(push: Path
     assert _planned(push, tmp_path) == []
 
 
+@pytest.mark.feature("prepush-deleted-skills")
+@pytest.mark.parametrize(("status", "steps"), [("watching", 1), ("kept", 1), ("retired", 0)])
+def test_a_retired_deleted_skills_hold_plans_no_step(
+    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, steps: int
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    redis.set(f"{hold_expiry.KEY}:{ci_prepush.DELETED_SKILL_HOLD}", f'{{"status": "{status}"}}')
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    (push / SKILL).unlink()
+
+    assert len(_planned(push, tmp_path)) == steps
+
+
 @pytest.fixture
 def linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     from hooks.context import profile_chain
