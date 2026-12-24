@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import checks, scheduler, webhooks
+from scripts.ci_lab import checks, head_bases, scheduler, webhooks
+from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
@@ -223,3 +224,90 @@ def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads
     actions = lab.tick(1000)
     assert f"cannot resolve the promoted base of gate head {head}: {error}" in actions
     assert f"received {head} on lane" in actions
+
+
+NAMED, MERGE_BASE, GATE_BASE = "b" * 40, "c" * 40, "d" * 40
+GIT = ["git", "show", "main"]
+REQUEST = GradeRequest(REPO, HEAD_A, NAMED, Priority.PULL_REQUEST, APP, False)
+
+
+class Bases:
+    """Answers each lookup with its own revision, or raises the given error, and records what was asked."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.asked: list[tuple[str, str, str]] = []
+
+    def _answer(self, kind: str, repo: str, head: str, base: str) -> str:
+        self.asked.append((kind, repo, head))
+        if self.error:
+            raise self.error
+        return base
+
+    def merge_base(self, repo: str, head: str) -> str:
+        return self._answer("merge", repo, head, MERGE_BASE)
+
+    def gate_base(self, repo: str, head: str) -> str:
+        return self._answer("gate", repo, head, GATE_BASE)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_promoted_revision_is_the_one_the_message_of_main_names() -> None:
+    message = f"Promote green dev to main (#1)\n\nGraded dev revision: {GATE_BASE}\n\nTests: link"
+    assert head_bases.promoted(message) == GATE_BASE
+    with pytest.raises(ValueError, match="^main names no graded dev revision$"):
+        head_bases.promoted(f"Graded dev revision: {GATE_BASE[:12]}")
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("asking", "base", "asked"),
+    [
+        (replace(REQUEST, plant=True), MERGE_BASE, [("merge", REPO, HEAD_A)]),
+        (replace(REQUEST, gate=True), GATE_BASE, [("gate", REPO, HEAD_A)]),
+        (REQUEST, NAMED, []),
+    ],
+    ids=["plant", "gate", "named-by-its-event"],
+)
+def test_each_head_takes_the_base_of_its_own_kind(
+    asking: GradeRequest, base: str, asked: list[tuple[str, str, str]]
+) -> None:
+    bases = Bases()
+    actions: list[str] = []
+    assert head_bases.resolved(asking, bases, actions) == replace(asking, base=base)
+    assert (bases.asked, actions) == (asked, [])
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("kind", "error", "action"),
+    [
+        (
+            "plant",
+            subprocess.CalledProcessError(128, GIT, stderr=b"fatal: bad object"),
+            f"cannot resolve the dev merge base of plant head {HEAD_A}: "
+            f"Command '{GIT}' returned non-zero exit status 128.: fatal: bad object",
+        ),
+        (
+            "plant",
+            subprocess.TimeoutExpired(GIT, 60),
+            f"cannot resolve the dev merge base of plant head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
+        ),
+        (
+            "gate",
+            subprocess.TimeoutExpired(GIT, 60),
+            f"cannot resolve the promoted base of gate head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
+        ),
+        (
+            "gate",
+            ValueError("main names no graded dev revision"),
+            f"cannot resolve the promoted base of gate head {HEAD_A}: main names no graded dev revision",
+        ),
+    ],
+    ids=["plant-git-failed", "plant-timed-out", "gate-timed-out", "gate-unnamed"],
+)
+def test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing(kind: str, error: Exception, action: str) -> None:
+    actions = ["earlier"]
+    asking = replace(REQUEST, plant=kind == "plant", gate=kind == "gate")
+    assert head_bases.resolved(asking, Bases(error), actions) is None
+    assert actions == ["earlier", action]
