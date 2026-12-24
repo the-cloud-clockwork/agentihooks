@@ -927,7 +927,9 @@ def codex_ended_rows() -> bool:
             rows.pop(name)
 
     client = Mock(hvals=Mock(side_effect=stored), hdel=Mock(side_effect=delete))
-    registry = ExecutionRegistry(cast(Any, SimpleNamespace(redis=client, key=key, listed=lambda slug: {"listed"})))
+    registry = ExecutionRegistry(
+        cast(Any, SimpleNamespace(redis=client, key=key, listed=Mock(return_value={"listed"})))
+    )
     with (
         patch.object(registry, "archive"),
         patch.object(registry, "agents", return_value=[]),
