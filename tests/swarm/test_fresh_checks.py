@@ -1516,3 +1516,27 @@ def test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missi
 
     with patch.object(work_sources, "listed", listed), patch.object(work_sources, "inbox_items", inbox_items):
         assert fresh_proof.CHECKS["work-sources-read"]() is not bool(fault)
+
+
+@pytest.mark.feature("hive-image-one-version-record")
+@pytest.mark.parametrize(
+    ("versions", "quiet", "shown"),
+    [
+        (("2.17.1582", "2.17.1581", "2.17.1.dev9766+g377961d70"), "", True),
+        (("2.17.1581",), "", False),
+        (("2.17.1582", "0.0.0"), "", False),
+        (("2.17.1582", "2.17.1581"), "2.17.1582", False),
+        (("unknown", ""), "", False),
+        ((), "", False),
+    ],
+)
+def test_the_hive_release_check_needs_a_live_hive_past_the_last_image_with_two_records(
+    versions: tuple[str, ...], quiet: str, shown: bool
+) -> None:
+    from scripts.hive import registry
+    from scripts.swarm import store
+
+    now_ms = int(time.time() * 1000)
+    records = [{"version": version, "heartbeat_at": 1 if version == quiet else now_ms} for version in versions]
+    with patch.object(store, "redis_client"), patch.object(registry, "hives", return_value=records):
+        assert fresh_proof.CHECKS["hive-image-release"]() is shown

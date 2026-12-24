@@ -2633,3 +2633,17 @@ def hive_code_names() -> bool:
         return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
 
     return not code_names.outside(stores.redis_client(), run)
+
+
+def hive_image_release() -> bool:
+    """Whether a live hive reports a release built after 2.17.1581, the last image with two version records, and none
+    reports the placeholder of the worker base."""
+    from packaging.version import Version
+
+    from scripts.hive import placement, registry
+    from scripts.swarm import store as stores
+
+    now_ms = int(time.time() * 1000)
+    live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
+    found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
+    return bool(found) and max(found) > Version("2.17.1581") and min(found) > Version("0.0.0")

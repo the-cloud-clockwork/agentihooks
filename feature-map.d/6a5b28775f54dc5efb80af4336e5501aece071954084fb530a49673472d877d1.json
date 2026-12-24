@@ -6,6 +6,7 @@
   "seam": "the package install step of docker/swarm-node/Dockerfile, the tools pod of deploy/worker/kind-proof.sh and the container run of deploy/worker/release-hive.sh",
   "tests": [
     "tests/deployment/test_worker_hive_image.py::test_the_worker_base_removes_its_placeholder_record_in_the_step_that_installs_it",
-    "tests/deployment/test_worker_hive_image.py::test_each_hive_image_build_accepts_only_the_record_of_its_own_release"
+    "tests/deployment/test_worker_hive_image.py::test_each_hive_image_build_accepts_only_the_record_of_its_own_release",
+    "tests/swarm/test_fresh_checks.py::test_the_hive_release_check_needs_a_live_hive_past_the_last_image_with_two_records"
   ]
 }

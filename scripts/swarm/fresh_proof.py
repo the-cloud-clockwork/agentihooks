@@ -429,6 +429,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hand-started-master-record": fresh_checks.hand_started_master_record,
     "hive-code-names": fresh_checks.hive_code_names,
+    "hive-image-release": fresh_checks.hive_image_release,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "hold-expiry-verdict": _hold_expiry,
