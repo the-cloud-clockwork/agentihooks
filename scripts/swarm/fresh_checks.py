@@ -1931,7 +1931,7 @@ def monitor_stored_reading() -> bool:
 
 def private_pools_without_oracle() -> bool:
     """Whether the private runner pools merged on dev of antoncore, and the canary cache beside them, tolerate and
-    prefer no Oracle node."""
+    prefer or select no Oracle node."""
     from base64 import b64decode
 
     import yaml
@@ -1958,6 +1958,6 @@ def private_pools_without_oracle() -> bool:
             answer = merge_queue.rest(f"{charts}/{file}?ref=dev", subprocess.run)
         settings = yaml.safe_load(b64decode(answer["content"]))
         pod = (settings.get("gha-runner-scale-set") or settings["spec"])["template"]["spec"]
-        return [pod["tolerations"], pod.get("affinity")]
+        return [pod["tolerations"], pod.get("affinity"), pod.get("nodeSelector")]
 
     return not any(oracle(placement(file)) for file in files)

@@ -111,7 +111,7 @@ def runner_settings(changed: str = "", field: str = "", value: str = "") -> Call
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-@pytest.mark.parametrize("field", ["tolerations", "affinity"])
+@pytest.mark.parametrize("field", ["tolerations", "affinity", "nodeSelector"])
 @pytest.mark.parametrize(
     "changed",
     [
