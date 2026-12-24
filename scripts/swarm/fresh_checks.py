@@ -120,7 +120,11 @@ def launch_check_store_error() -> bool:
     from scripts.hub.launch_checks import failed_checks
     from scripts.swarm.store import RedisStore
 
-    redis = Mock(**{"get.side_effect": TimeoutError("Timeout reading from socket"), "hget.return_value": "join"})
+    replies: dict[str, Any] = {
+        "get.side_effect": TimeoutError("Timeout reading from socket"),
+        "hget.return_value": "join",
+    }
+    redis = Mock(**replies)
     with (
         patch.object(RedisStore, "claim", return_value=True),
         patch.object(RedisStore, "release", return_value=True),
