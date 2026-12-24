@@ -191,8 +191,9 @@ def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None:
     early = {"coverage-3.12-1": "1"}
-    service = Service([early] * 15 + [{**early, "coverage-3.12-2": "2"}])
-    left, clock = _arrive(tmp_path, service, 3, seconds=44 * 60)
+    rounds: list[dict[str, str] | None] = [early for _ in range(15)]
+    rounds.append({**early, "coverage-3.12-2": "2"})
+    left, clock = _arrive(tmp_path, Service(rounds), 3, seconds=44 * 60)
     assert left == [3]
     assert clock.moment == 15 * arrivals.INTERVAL + 60
 
@@ -214,7 +215,9 @@ def test_an_artifact_service_outage_keeps_the_whole_budget(
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 def test_queued_shard_time_does_not_count_as_a_lost_leg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(arrivals, "JOB_POLL", arrivals.INTERVAL)
-    service = Service([{}] * 40 + [{"coverage-3.12-1": "1"}])
+    rounds: list[dict[str, str] | None] = [{} for _ in range(40)]
+    rounds.append({"coverage-3.12-1": "1"})
+    service = Service(rounds)
     clock, jobs = Clock(), Queued(false_times=40)
     left = arrivals.arrive(service, arrivals.Scope(1, "full", 1), tmp_path / "shards", 600, clock, jobs)
     assert left == []
