@@ -2861,7 +2861,7 @@ def serve(
             outage.ended()
         except RedisError as error:
             if not outage.tolerated():
-                print(f"pass {done + 1} exits 1, Redis failed for the {grace_s:g}s grace window: {error!r}", flush=True)
+                print(f"exiting past the {grace_s:g}s Redis grace window: {type(error).__name__}: {error}", flush=True)
                 return 1
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:

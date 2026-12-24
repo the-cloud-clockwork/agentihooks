@@ -160,7 +160,7 @@ def test_serve_exits_1_once_redis_errors_outlast_the_grace_window(
     assert out.events == printed(
         f"pass 1 {SKIPPED}",
         f"pass 2 {SKIPPED}",
-        "pass 3 exits 1, Redis failed for the 2s grace window: TimeoutError('Timeout reading from socket')",
+        "exiting past the 2s Redis grace window: TimeoutError: Timeout reading from socket",
     )
 
 
@@ -193,7 +193,7 @@ def test_a_good_pass_resets_the_grace_window(lab: Callable[..., Run], monkeypatc
         "tick at 2000",
         f"pass 4 {SKIPPED}",
         f"pass 5 {SKIPPED}",
-        "pass 6 exits 1, Redis failed for the 2s grace window: TimeoutError('Timeout reading from socket')",
+        "exiting past the 2s Redis grace window: TimeoutError: Timeout reading from socket",
     )
 
 
