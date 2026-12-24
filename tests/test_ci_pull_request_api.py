@@ -301,7 +301,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/packaging/hive-launch-smoke.sh",
         "scripts/packaging/master-reservation-smoke.sh",
         "scripts/packaging/workstation-failover-drill.sh",
-        "tests/integration/workstation_failover/drill.py",
+        "scripts/packaging/failover_drill.py",
         "tests/swarm/master_reservation_probe.py",
         "scripts/packaging/pull-runtime-image.sh",
         "scripts/packaging/scheduler-cache-smoke.sh",

@@ -23,6 +23,8 @@ from scripts.swarm import master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
 
+lease.LEASE_SECONDS = 30
+
 
 def live_names() -> set[str]:
     return set()

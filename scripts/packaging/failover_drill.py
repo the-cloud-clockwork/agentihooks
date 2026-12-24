@@ -389,14 +389,14 @@ def suite(name: str, image: str, output: Path) -> None:
                 result = {"error": str(error)}
                 errors.append(f"{scenario}: {error}")
             (output / f"{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
-            print(json.dumps({"case": scenario, "result": result.get("grade", result)}, sort_keys=True), flush=True)
+            print(json.dumps({"case": scenario, "result": result.get("grade", result)}, sort_keys=True))
         if errors:
             raise RuntimeError("\n".join(errors))
 
 
 def cleanup_proof(image: str, output: Path) -> None:
     name = f"failover-interrupt-{uuid.uuid4().hex[:12]}"
-    module = "tests.integration.workstation_failover.drill"
+    module = "scripts.packaging.failover_drill"
     try:
         result = subprocess.run(
             [sys.executable, "-m", module, "--output", str(output), "--interrupt-proof"],
