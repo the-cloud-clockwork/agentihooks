@@ -1884,6 +1884,52 @@ def _starvation_rounds(store: Any, slug: str) -> list[float]:
     return [float("inf") if found is None else found for found in calls]
 
 
+def shared_inbox_new_swarm() -> bool:
+    """Whether a swarm with no message in the old shared inbox bucket gets its own inbox state, and one with a message
+    there is refused."""
+    import asyncio
+
+    from nats.js.errors import NotFoundError
+
+    from scripts.events import nats_batch
+    from scripts.events.envelope import Envelope
+    from scripts.events.nats_state import LegacyStateUnowned, ScopedStateStore
+
+    held = Envelope("m1", "inbox.sent", "owner", "inbox", "eng-1@owner", 1, 0, "master", {}).encode()
+
+    def provisioned(swarm: str) -> bool:
+        streams = {"KV_inbox": 1}
+
+        async def stream_info(name: str) -> SimpleNamespace:
+            if name not in streams:
+                raise NotFoundError
+            state = SimpleNamespace(messages=streams[name], last_seq=streams[name])
+            return SimpleNamespace(state=state, config=SimpleNamespace(metadata=None))
+
+        async def add_stream(name: str, **_: Any) -> None:
+            streams[name] = 0
+
+        async def get_msg(*_: Any, **__: Any) -> SimpleNamespace:
+            return SimpleNamespace(data=held, headers=None, seq=1)
+
+        async def listed(*_: Any, **__: Any) -> dict[str, nats_batch.Last]:
+            return {"$KV.inbox.send.m1": nats_batch.Last(b"", {}, 1)}
+
+        root: Any = SimpleNamespace(
+            _config=SimpleNamespace(provision=True, replicas=1),
+            _loop=SimpleNamespace(run=asyncio.run),
+            _js=Mock(stream_info=stream_info, add_stream=add_stream, get_msg=get_msg),
+        )
+        with patch.object(nats_batch, "last_per_subject", listed):
+            try:
+                ScopedStateStore(root, swarm, "inbox")
+            except LegacyStateUnowned:
+                return False
+        return len(streams) == 2
+
+    return provisioned("new") and not provisioned("owner")
+
+
 def step_starvation_rounds() -> bool:
     """Whether every swarm's last step starvation rounds after the first two read, at least three of them, made at most
     200 store calls each. A swarm with no such round in the last hour is not judged; one swarm must be."""

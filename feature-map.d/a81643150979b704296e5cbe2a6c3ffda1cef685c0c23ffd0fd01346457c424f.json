@@ -12,6 +12,7 @@
     "tests/events/test_legacy_inbox.py::test_a_delivery_record_whose_message_was_purged_refuses_no_swarm",
     "tests/events/test_legacy_inbox.py::test_an_entry_whose_owner_cannot_be_told_refuses_every_swarm",
     "tests/events/test_legacy_inbox.py::test_a_failed_read_of_the_shared_bucket_refuses_and_the_next_call_reads_again",
-    "tests/events/test_legacy_inbox.py::test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes"
+    "tests/events/test_legacy_inbox.py::test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes",
+    "tests/swarm/test_fresh_checks.py::test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused"
   ]
 }

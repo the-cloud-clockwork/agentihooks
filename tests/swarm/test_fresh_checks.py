@@ -7,11 +7,12 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import PropertyMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 
 from hooks.context import enforcement, profile_chain
+from scripts.events import legacy_inbox
 from scripts.hive import nats_grant, nats_layout, nats_trust
 from scripts.hub import master_grants
 from scripts.swarm import (
@@ -239,6 +240,15 @@ def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_to
         assert not check()
     with patch.object(master_grants, "_sealer", return_value=lambda token: {"sealed": token}):
         assert not check()
+
+
+@pytest.mark.feature("new-swarm-inbox-over-shared-bucket")
+def test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused() -> None:
+    check = fresh_proof.CHECKS["shared-inbox-new-swarm"]
+    assert check()
+    for owners in (None, frozenset[str]()):
+        with patch.object(legacy_inbox, "owners", AsyncMock(return_value=owners)):
+            assert not check()
 
 
 @pytest.mark.feature("master-fallback-reboot-hardening")
