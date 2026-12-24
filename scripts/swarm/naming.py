@@ -10,6 +10,7 @@ import logging
 import re
 import secrets
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property, partial
 from pathlib import Path
@@ -333,7 +334,7 @@ class NameRegistry:
     def _legacy_aliases_of(self, name):
         return lambda client: sorted(client.smembers(self.key("aliases-of", name)))
 
-    def _alias_of(self, name, reader=None):
+    def _alias_of(self, name: str, reader: Any = None) -> str | None:
         if unaliased(name):
             return None
         return self.names_state.get("alias", name, self._legacy_alias(name), reader)
@@ -348,9 +349,9 @@ class NameRegistry:
             logging.getLogger(__name__).warning("alias lookup failed for %s: %s", name, exc)
             return name
 
-    def resolve_many(self, names):
-        asked = [name for name in names if not unaliased(name)]
+    def resolve_many(self, names: Iterable[str]) -> dict[str, str]:
         current = {name: name for name in names}
+        asked = [name for name in current if not unaliased(name)]
         if not asked:
             return current
         try:
@@ -376,7 +377,7 @@ class NameRegistry:
         swarms = {code: (row or {}).get("swarm", "") for code, row in zip(codes, rows)}
         return {name: swarms[found.code] if found else legacy_slug(resolved[name]) for name, found in parsed.items()}
 
-    def alias(self, old, new):
+    def alias(self, old: str, new: str) -> None:
         """Records the alias membership before the alias itself, so a reader that finds the alias finds its owner's
         list holding it."""
         new = self.resolve(new)
@@ -400,7 +401,7 @@ class NameRegistry:
             self._amend_aliases_of(new, lambda held: [kept for kept in held or [] if kept != old])
             raise
 
-    def aliases(self, name, reader=None):
+    def aliases(self, name: str, reader: Any = None) -> list[str]:
         return self.aliases_at(self.resolve(name, reader), reader)[0]
 
     def aliases_at(self, name: str, reader: Any = None) -> tuple[list[str], tuple[int, ...]]:
