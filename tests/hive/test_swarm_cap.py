@@ -7,6 +7,7 @@ import pytest
 
 from scripts.hive import admission, lanes
 from scripts.swarm.store import AgentRecord, SwarmConfig
+from tests.hive.test_spoke import live_readiness as live_readiness
 from tests.hive.test_spoke import reading
 from tests.hive.test_spoke import rig as rig
 
@@ -85,6 +86,7 @@ def test_a_worker_arriving_after_take_refuses_the_launch(rig: Any) -> None:
     rig.tasks.request.side_effect = request
     rig.spoke.config = replace(rig.config, swarm_room=swarm_room)
     assert rig.spoke.poll() == "retry"
+    rig.tasks.request.assert_called_once()
     rig.runtime.spawn.assert_not_called()
     rig.clock.now += 20
     assert rig.queue.take(0) is not None
