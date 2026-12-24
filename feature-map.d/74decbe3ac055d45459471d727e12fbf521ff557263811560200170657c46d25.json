@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.execution.ExecutionRegistry put, set_launch and set_pane read through store.agents and store.execution, and scripts.swarm.rename.rename_swarm",
   "tests": [
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch",
+    "tests/swarm/test_execution_archive.py::test_the_fields_kept_from_a_later_launch_are_all_a_launch_reports",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_with_a_pane_but_no_launch_keeps_the_pane_of_the_launch",
     "tests/hive/test_orders.py::test_a_resume_on_a_hive_whose_clock_runs_behind_still_replaces_the_launch",

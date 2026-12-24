@@ -644,18 +644,14 @@ class RedisStore:
         agent: AgentRecord,
         previous: AgentRecord | None = None,
         removed: str | None = None,
-        listed_only: bool = False,
-        held: Callable[[], tuple[bool, AgentRecord]] | None = None,
+        latest: Callable[[], AgentRecord | None] | None = None,
     ) -> None:
-        """Writes the agent's row of the list. ``held`` answers, inside the watch, whether the list holds the agent and
-        the record its execution holds: a record other than ``agent`` is a later write, listed only if still listed."""
+        """Writes the agent's row of the list. ``latest``, asked inside the watch, names the record to write in place of
+        ``agent``, or None to write nothing."""
 
         def write(pipe: Any) -> Any:
-            if held is not None:
-                listed, shown = held()
-            else:
-                listed, shown = not listed_only or pipe.hexists(self.key(slug, "agents"), agent.name), agent
-            if not listed and (listed_only or shown is not agent):
+            shown = latest() if latest else agent
+            if shown is None:
                 return
             pipe.multi()
             self._project_row(pipe, slug, shown, previous)

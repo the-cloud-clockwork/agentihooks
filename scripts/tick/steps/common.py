@@ -175,7 +175,7 @@ def _follow(slug: str, store: Any, runtime: Any, agent: Any, pid: int | None) ->
 
 
 def _rebind(slug: str, store: Any, runtime: Any, agent: Any, pid: int) -> Any:
-    from scripts.swarm.execution import moved
+    from scripts.swarm.execution import with_pane
 
     found: Any = (runtime.conversations() or {}).items()  # pyright: ignore[reportUnknownVariableType]
     panes = [p for p, c in found if c and c == agent.conversation_id and "/" not in p]
@@ -183,7 +183,7 @@ def _rebind(slug: str, store: Any, runtime: Any, agent: Any, pid: int) -> Any:
         return None
     validation = {**agent.profile_decision.get("validation", {}), "pid": pid}
     decision = {**agent.profile_decision, "validation": validation}
-    rebound = replace(moved(agent, panes[0]), profile_decision=decision)
+    rebound = replace(with_pane(agent, panes[0]), profile_decision=decision)
     store.put_agent(slug, rebound)
     return rebound
 

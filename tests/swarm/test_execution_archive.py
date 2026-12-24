@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -617,6 +617,16 @@ def test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch(
     store.put_agent("fixture", replace(copy, state=state, idle_ticks=2))
 
     held_by_both(store, {**RESUMED, "state": kept, "idle_ticks": 2})
+
+
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_the_fields_kept_from_a_later_launch_are_all_a_launch_reports() -> None:
+    from scripts.swarm.execution import IMMUTABLE, RELAUNCH_RECORD
+    from scripts.swarm.tick import Placed
+
+    reported = {field.name for field in fields(Placed)} & {field.name for field in fields(AgentRecord)}
+
+    assert set(RELAUNCH_RECORD) == reported - set(IMMUTABLE)
 
 
 @pytest.mark.feature("agent-record-older-copy-never-wins")
