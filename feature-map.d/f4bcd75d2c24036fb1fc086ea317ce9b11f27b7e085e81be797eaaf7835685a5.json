@@ -11,6 +11,9 @@
     "tests/test_docs_hook_modules.py::test_the_check_names_each_fault_of_a_planted_page",
     "tests/test_docs_hook_modules.py::test_a_condition_is_named_without_its_step_matcher_and_suffix",
     "tests/test_docs_hook_modules.py::test_an_emptied_module_needs_no_row",
-    "tests/test_docs_hook_modules.py::test_every_hook_module_and_condition_stands_once_with_a_mark"
+    "tests/test_docs_hook_modules.py::test_every_hook_module_and_condition_stands_once_with_a_mark",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_passes_on_hooks_without_the_removed_text",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_a_removed_text",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_nothing"
   ]
 }

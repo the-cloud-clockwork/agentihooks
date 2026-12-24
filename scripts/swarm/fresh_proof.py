@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address, ledger_light_imports, server_reload, slave_seat_mail
+from scripts.feature_checks import (
+    home_by_address,
+    ledger_light_imports,
+    removed_hook_text,
+    server_reload,
+    slave_seat_mail,
+)
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -954,6 +960,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "ops-commit-close": fresh_checks.ops_commit_close,
     "batch-read-current": fresh_checks.batch_read_current,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "removed-hook-text": removed_hook_text.silent,
     "recorded-launch-kept": fresh_checks.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
