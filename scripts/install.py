@@ -3415,11 +3415,8 @@ def _mcp_daemon_module() -> ModuleType:
 
 
 def _ensure_mcp_daemon(transport: str) -> None:
-    """Bring the daemon onto the config this install just wrote.
-
-    Every session shares it and a restart cuts their calls in flight, so a server that reports the same launch, code,
-    packages and settings as the disk keeps running. Any other answer, or none, restarts it.
-    """
+    """Bring the daemon onto the config this install just wrote. A restart cuts the calls of every session, so a server
+    that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
     if mcp_daemon.serves_current(*launch):
