@@ -138,8 +138,9 @@ class Nested:
 
     def close(self) -> list[dict[str, Any]]:
         with self._lock:
-            rows, self._rows = self._rows or [], None
-            return rows
+            rows = self._rows
+            self._rows = None
+        return rows or []
 
 
 NESTED: ContextVar[Nested | None] = ContextVar("tick_nested_records", default=None)
