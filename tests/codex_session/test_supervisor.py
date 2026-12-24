@@ -5,8 +5,10 @@ import socket
 import stat
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -1296,6 +1298,75 @@ def test_a_hive_member_serves_the_execution_the_hub_admitted(
     assert (current.generation, current.conversation_id, current.model) == (1, "thread-new", "gpt-6.1-sol")
     assert only_record(store).state == CONNECTED
     assert len(server.commands) == 1
+
+
+LAUNCH_RECORD = {
+    "harness": "codex",
+    "transport": APP_SERVER_TRANSPORT,
+    "profile": "engineer",
+    "account": "default",
+}
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_failed_hub_admitted_launch_keeps_its_profile_and_account(
+    store: RedisStore, server: Server, clock: Clock, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import account_slots
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "m1")
+    taken, released = [], []
+
+    def execute(harness: str, account: str, environ: dict[str, str], invoke: Callable[[dict[str, str]], Any]) -> Any:
+        taken.append((harness, account))
+        return invoke(environ)
+
+    monkeypatch.setattr(account_slots, "execute", execute)
+    monkeypatch.setattr(account_slots, "release", lambda *args: released.append(args))
+    spec = launch_spec(store, server, tmp_path)
+    admitted = hub_admitted(store, spec)
+    environ = {**spec.environ, account_slots.HIVE_ENV: "m1"}
+    server.exits = True
+
+    failed(
+        store,
+        server,
+        clock,
+        root,
+        replace(spec, execution_id=admitted.execution_id, environ=environ),
+        "server_exited",
+    )
+
+    current = store.execution(SLUG, admitted.execution_id)
+    assert current.state == "finished"
+    assert {field: getattr(current, field) for field in LAUNCH_RECORD} == LAUNCH_RECORD
+    [ended] = [json.loads(row) for row in store.redis.lrange(store.key(SLUG, "history"), 0, -1)]
+    assert (ended["harness"], ended["profile"], ended["account"]) == ("codex", "engineer", "default")
+    record = only_record(store)
+    assert (record.state, record.profile, record.account) == (FAILED, "engineer", "default")
+    assert taken == [("codex", "default")]
+    assert released == [("m1", admitted.execution_id, "codex", "default")]
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_stalled_hub_admitted_launch_keeps_its_profile_and_account(
+    store: RedisStore, server: Server, clock: Clock, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "m1")
+    monkeypatch.setattr(supervisor, "OPENING_WATCH_S", 0.0)
+    spec = launch_spec(store, server, tmp_path)
+    admitted = hub_admitted(store, spec)
+
+    supervisor.launch(store, replace(spec, execution_id=admitted.execution_id), deps(server, clock, root))
+
+    current = store.execution(SLUG, admitted.execution_id)
+    assert (current.state, current.conversation_id) == ("starting", "thread-new")
+    assert {field: getattr(current, field) for field in LAUNCH_RECORD} == LAUNCH_RECORD
+    [listed] = store.agents(SLUG)
+    assert (listed.harness, listed.profile, listed.account) == ("codex", "engineer", "default")
 
 
 @pytest.mark.feature("codex-adopts-hub-admitted-execution")

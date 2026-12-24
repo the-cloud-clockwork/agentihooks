@@ -504,6 +504,35 @@ def test_a_registry_update_that_clears_the_profile_decision_still_clears_it(stor
     assert (record.harness, record.profile, record.account) == ("codex", "engineer", "work")
 
 
+ADOPTED = {"harness": "codex", "transport": "app-server", "profile": "engineer", "account": "work"}
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_put_from_a_copy_read_before_the_codex_adopt_step_keeps_the_launch_record(store: RedisStore) -> None:
+    current = started(store, "eng-1@fixture")
+    [stale] = store.agents("fixture")
+    store.execution_registry.set_launch("fixture", current.execution_id, ADOPTED)
+
+    store.put_agent("fixture", replace(stale, model="gpt-5.1"))
+
+    record = store.execution("fixture", current.execution_id)
+    assert record.profile_decision == {}
+    assert {field: getattr(record, field) for field in ADOPTED} == ADOPTED
+    assert record.model == "gpt-5.1"
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_put_from_a_copy_read_after_the_codex_adopt_step_still_lands_a_blanked_account(store: RedisStore) -> None:
+    current = started(store, "eng-1@fixture")
+    store.execution_registry.set_launch("fixture", current.execution_id, ADOPTED)
+    [fresh] = store.agents("fixture")
+
+    store.put_agent("fixture", replace(fresh, account=""))
+
+    record = store.execution("fixture", current.execution_id)
+    assert (record.harness, record.profile, record.account) == ("codex", "engineer", "")
+
+
 def test_archive_keeps_every_row_of_a_live_name_and_seat_head_ties(store):
     agent = AgentRecord(store.next_name("fixture", "eng"), "eng", "task", seat="eng-3@fixture")
     one = store.start_execution("fixture", agent)
