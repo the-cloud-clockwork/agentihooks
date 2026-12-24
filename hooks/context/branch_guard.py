@@ -182,11 +182,7 @@ _BLOCKED_PATTERNS = [
             r"|--(?:sort|exclude)(?:=[^\s]+|[ \t]+-?[^-\s]\S*)|[^-\s]\S*))+[ \t]*(?:\n|$))"
         ),
         "Git tagging is blocked — tags and releases should not be created locally.\n\n"
-        "Recommended approach: create a GitHub Actions workflow with workflow_dispatch\n"
-        "that handles tagging, version bumping, and changelog generation automatically.\n"
-        "Place it at .github/workflows/release.yml with a dispatch trigger so you can\n"
-        "run it from the GitHub UI or via `gh workflow run release.yml`.\n"
-        "This keeps version control centralized, auditable, and out of local machines.",
+        "In agentihooks, CI tags and versions the release when it promotes dev to main.",
     ),
 ]
 

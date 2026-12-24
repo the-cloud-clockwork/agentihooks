@@ -209,7 +209,7 @@ The guard strips heredoc bodies and quoted commit messages before pattern matchi
 **Hook:** `PreToolUse` (block, `Edit` and `Write` tools)
 **Default:** On — always active
 
-Version fields in project manifests should be managed by the CI release workflow, not by an AI agent editing files directly. The version guard blocks any `Edit` or `Write` operation that would modify a version field in a known manifest file that already exists. Creating a new manifest may declare its first version.
+Version fields in project manifests should be managed by CI, not by an AI agent editing files directly. The version guard blocks any `Edit` or `Write` operation that would modify a version field in a known manifest file that already exists. Creating a new manifest may declare its first version.
 
 ### Protected files
 
@@ -222,11 +222,11 @@ version = "1.2.3"        # pyproject.toml, Cargo.toml, setup.cfg
 "version": "1.2.3"       # package.json
 ```
 
-If a `Write` or `Edit` targets one of these files and the new content contains a version field pattern, the operation is blocked with a message directing to the release workflow:
+If a `Write` or `Edit` targets one of these files and the new content contains a version field pattern, the operation is blocked with a message that names the promotion:
 
 ```
 BLOCKED: Version field modification in pyproject.toml is not allowed.
-Version bumping is handled by CI promotion and its release workflow.
+In agentihooks, CI tags and versions the release when it promotes dev to main.
 Do not edit version fields manually.
 ```
 
