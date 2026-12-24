@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -185,8 +186,8 @@ class SessionSearch:
         return sorted(query.projects or grant.projects)
 
     def _scoped(self, grant: Grant, projects: list[str]) -> list[dict[str, Any]]:
-        rows = self.catalog.db.execute(SCOPED, (grant.corpus, json.dumps(projects))).fetchall()
-        chunks = [(json.loads(record), named) for record, named in rows]
+        rows: Iterable[tuple[str, bool]] = self.catalog.db.execute(SCOPED, (grant.corpus, json.dumps(projects)))
+        chunks: list[tuple[dict[str, Any], bool]] = [(json.loads(record), named) for record, named in rows]
         return [chunk for chunk, named in chunks if shown(chunk["session_uid"], named, grant, projects)]
 
     def _query_vector(self, domain: str, text: str, embedder: Embedder | None) -> tuple[dict, list[float]]:
