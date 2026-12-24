@@ -58,6 +58,27 @@ def reserved_accounts(rows: list[object], environ: dict[str, str]) -> list[objec
     return rows
 
 
+# ok: worker-routing-without-slot-gate
+def reserved_accounts(rows: list[object], environ: dict[str, str]) -> list[object]:
+    for gate in reservation.slot_gates(LABELS, environ):
+        rows = reserve(rows, gate)
+    return rows
+
+
+# ruleid: worker-routing-without-slot-gate
+def reserved_accounts(rows: list[object], environ: dict[str, str]) -> list[object]:
+    for gate in reservation.slot_gates(("claude",), environ):
+        rows = reserve(rows, gate)
+    return rows
+
+
+# ruleid: worker-routing-without-slot-gate
+def reserved_accounts(rows: list[object], environ: dict[str, str]) -> list[object]:
+    for gate in reservation.slot_gates(LABELS, environ):
+        reserve(rows, gate)
+    return rows
+
+
 def forced(environ: dict[str, str], route: str) -> object:
     # ruleid: worker-routing-without-slot-gate
     return RouteDecision(credential_for_slug(discover_credentials(environ), route), None, "forced")

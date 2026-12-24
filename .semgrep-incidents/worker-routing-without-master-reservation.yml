@@ -46,6 +46,12 @@ rules:
                   for $HARNESS in $HARNESSES:
                       $ROWS = reserve($ROWS, $MODULE.slot_gate($HARNESS, $ENV))
                   ...
+          - pattern-not: |
+              def reserved_accounts(...):
+                  ...
+                  for $GATE in $MODULE.slot_gates(LABELS, $ENV):
+                      $ROWS = reserve($ROWS, $GATE)
+                  ...
       - patterns:
           - pattern-inside: |
               def forced(...):
