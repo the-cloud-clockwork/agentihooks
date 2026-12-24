@@ -2,6 +2,8 @@ import json
 import re
 import subprocess
 from argparse import ArgumentParser
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from scripts.swarm import hash_pages, idle, ledger_events, merge_queue, waits
@@ -67,13 +69,14 @@ def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str) -> None:
     store.redis.hset(key(slug), agent.task, json.dumps(record))
 
 
-def named_dependencies(slug: str, ledger: Any, task: dict[str, Any], note: str) -> list[str]:
-    """Return the open dependencies of a task that a block note names, by id or by title."""
+@contextmanager
+def behind(
+    store: RedisStore, slug: str, agent: AgentRecord, note: str, ledger: Any, task: dict[str, Any]
+) -> Iterator[None]:
+    """Record, once the block inside is written, the open dependencies its note named, by id or by title, before it."""
     rows = [ledger.task(slug, dependency) for dependency in task.get("depends_on") or []]
-    return [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
-
-
-def hold_dependencies(store: RedisStore, slug: str, agent: AgentRecord, tasks: list[str], task: dict[str, Any]) -> None:
+    tasks = [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
+    yield
     generation = task.get("claim_generation", 0)
     held = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
     if not tasks or (held.get("blocked") and held["generation"] == generation):
