@@ -14,6 +14,10 @@ from scripts.swarm.store import PREFIX, SwarmError
 WORKING, WAITING, IDLE = "working", "waiting", "idle"
 STALE_MS = 20 * 60_000
 BEAT_TTL_S = 24 * 3600
+WORD_TTL_S = 30 * BEAT_TTL_S
+Word = tuple[int, str]
+NO_WORD: Word = (0, "")
+KEEP, HANDOFF = "keep", "handoff"
 
 
 def key(slug: str, kind: str, name: str, prefix: str = PREFIX) -> str:
@@ -62,6 +66,22 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "answered", name, prefix))
     return int(raw) if raw else None
+
+
+def said(text: str | None) -> Word:
+    """A kept word as its time and what it was; no word when there is none or it cannot be read."""
+    at, _, word = (text or "").partition(" ")
+    return (int(at), word) if at.isdigit() else NO_WORD
+
+
+def order(redis: Any, slug: str, name: str, word: Word) -> None:
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "word", name, prefix), f"{word[0]} {word[1]}", ex=WORD_TTL_S)
+
+
+def last_order(redis: Any, slug: str, name: str) -> Word:
+    name, prefix = _resolved(redis, slug, name)
+    return said(redis.get(key(slug, "word", name, prefix)))
 
 
 def begin_turn(redis: Any, slug: str, name: str, at: int = 0) -> None:

@@ -29,6 +29,7 @@ from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
 from scripts.hive.purge import recorded as _recorded
+from scripts.swarm import operator_grace
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -281,7 +282,7 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
     deadline = host.clock() + handoff_s
     while remaining := _unhanded(store, client, hive, leaving, int(host.wall() * 1000)):
-        _order(inbox, ordered, remaining, ROLL, hive)
+        _order(inbox, ordered, _undocumented(store, remaining), ROLL, hive)
         if host.clock() >= deadline:
             ended = _recover(store, hive, handoff_s, remaining, host)
             break
@@ -302,14 +303,15 @@ def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: 
 def _unhanded(
     store: "RedisStore", client: Any, hive: str, leaving: Leaving | None, now_ms: int
 ) -> list[tuple[str, "AgentRecord"]]:
-    """The hive's running agents still to hand off; with leaving, only those that run on that member."""
+    """The hive's running agents still to hand off, or that did while the operator talks to them; with leaving, only
+    those that run on that member."""
     listed = _sibling_names(client, hive, leaving) if leaving else frozenset[str]()
     return [
         (slug, agent)
         for slug, agent in hosted(store, hive)
         if agent.task
         and _running(client, agent, now_ms)
-        and not _handed(store, slug, agent)
+        and (not _handed(store, slug, agent) or operator_grace.keeps(store, slug, agent, True, now_ms))
         and (leaving is None or _runs_on(client, agent, leaving, listed))
     ]
 
@@ -348,6 +350,11 @@ def _handed(store: "RedisStore", slug: str, agent: "AgentRecord") -> bool:
     return (store.handoff_envelope(slug, agent.task) or {}).get("agent") == agent.name
 
 
+def _undocumented(store: "RedisStore", remaining: list[tuple[str, "AgentRecord"]]) -> list[tuple[str, "AgentRecord"]]:
+    """The agents of ``remaining`` without an accepted handoff; the others are masters the operator still talks to."""
+    return [(slug, agent) for slug, agent in remaining if not _handed(store, slug, agent)]
+
+
 def _recover(
     store: "RedisStore", hive: str, wait_s: int, remaining: list[tuple[str, "AgentRecord"]], host: Host
 ) -> str:
@@ -355,6 +362,9 @@ def _recover(
     from scripts.swarm_ledger.ledger_workspace import folder
 
     at = int(host.wall() * 1000)
+    remaining = _undocumented(store, remaining)
+    if not remaining:
+        return f"hive {hive} stops after {wait_s} seconds; the operator still talked to a master that had handed off"
     for slug, agent in remaining:
         text = RECOVERY.format(
             name=agent.name,

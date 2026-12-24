@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,16 @@ def record_seat(session_id: str, slug: str, name: str) -> None:
     target = seat_path(session_id)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps({"slug": slug, "name": name}))
+
+
+def bound(session_id: str | None, environ: Mapping[str, str] | None = None) -> tuple[str, str]:
+    """The swarm and the name this session works under: its launch variables, else the master seat it took by hand."""
+    env = os.environ if environ is None else environ
+    slug, name = env.get("AGENTIHOOKS_SWARM", ""), env.get("AGENTIHOOKS_AGENT_NAME", "")
+    if slug and name:
+        return slug, name
+    taken = seat(session_id)
+    return str(taken.get("slug") or ""), str(taken.get("name") or "")
 
 
 def is_master(session_id: str | None = None) -> bool:

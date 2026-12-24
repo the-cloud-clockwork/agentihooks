@@ -136,7 +136,9 @@ def _strays(slug: Any, config: Any, store: Any, runtime: Any) -> Any:
         found = tick.parse(name)
         if not found or found.code != config.code or not store.names.entry(name).get("retired_at"):
             continue
-        if runtime.reap_name(name):
+        if found.kind == tick.MASTER and operator_grace.talks(slug, name, store.redis):
+            actions.append(f"holding stray {name}: {operator_grace.TALKING}")
+        elif runtime.reap_name(name):
             actions.append(f"reaped stray {name}")
         else:
             actions.append(f"could not reap stray {name}, retrying next tick")

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from scripts import herdr_host
-from scripts.quick import completion, paths, recipe, registry, room, seeds
+from scripts.quick import completion, grace, paths, recipe, registry, room, seeds
 from scripts.quick.layout import MASTER
 from scripts.swarm import limits
 from scripts.swarm.pane import INPUT_RULE
@@ -183,11 +183,18 @@ def _forced(folder: Path, seat: registry.Seat, herdr: Herdr, force: Relaunch, sh
     return f"signed-out-{force(folder, seat.seat)}"
 
 
+def _kept_going(folder: Path, seat: registry.Seat) -> bool:
+    """Whether the seat is a master that works on because the operator's keep going took back its handoff."""
+    return seat.seat == MASTER and seat.state == registry.PENDING and grace.withdrawn(folder)
+
+
 def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> str:
     if seat.state == registry.PENDING:
         shell = herdr.bare(seat.pane_id)
         if shell:
             return f"relaunched-{relaunch(folder, seat.seat)}"
+        if _kept_going(folder, seat):
+            return _ready_seat(folder, seat, herdr, now)
         return _forced(folder, seat, herdr, force, shell) or "pending"
     if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
         return f"relaunched-{relaunch(folder, seat.seat)}"
@@ -240,6 +247,7 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)
-        outcome = tell(folder, master, live) if master.state == registry.READY else master.state
+        works = master.state == registry.READY or _kept_going(folder, master)
+        outcome = tell(folder, master, live) if works else master.state
         rows.append({"folder": str(folder), "seat": MASTER, "check": check, "outcome": outcome})
     return rows
