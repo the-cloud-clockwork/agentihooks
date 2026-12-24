@@ -23,6 +23,7 @@ from scripts.hive import (
     member_swarms,
     nats_grant,
     registry,
+    reports,
 )
 from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord, RedisStore
 
 POLL_S = 15
+RECOVERY_S = 180
+SAME_POD_MS = 5_000
 WITHDRAWN = "hive {hive} stopped draining for its release, so its hand off order no longer applies"
 REMOVED = "hive {hive} was removed, so its hand off order no longer applies"
 RECOVERY = """## Intent
@@ -110,6 +113,13 @@ def process_namespace() -> str:
     return local_namespace()
 
 
+def pod_started() -> int:
+    """When this pod started, the time its hive reports carry."""
+    from scripts.swarm_v2.runtime.process import started_ms
+
+    return started_ms()
+
+
 def wip_push(path: Path) -> str:
     """Pushes the worktree's committed and uncommitted work to a wip branch on origin and names that branch."""
     from hooks.lifecycle import act
@@ -129,6 +139,17 @@ class Host:
     namespace: Callable[[], str] = process_namespace
     worktrees: Path = field(default_factory=lambda: Path.home() / "dev" / "worktrees")
     rescue: Callable[[Path], str] = wip_push
+    started: Callable[[], int] = pod_started
+
+
+@dataclass(frozen=True)
+class Leaving:
+    """The member a drain stops while another live member keeps its hive open."""
+
+    member: str
+    namespace: str
+    since_ms: int
+    started_ms: int
 
 
 def resolve(redis: "Redis", given: str) -> tuple[str, str]:
@@ -241,30 +262,34 @@ def _order(
 
 
 def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str = "") -> str:
-    """Drains hive, or only member while another live member of the hive takes its new agents."""
+    """Drains hive, or only member while another live member of the hive takes its new agents. Recovery starts
+    RECOVERY_S before the wait ends, once the agents had at least RECOVERY_S, or the whole of a shorter wait."""
     from scripts.inbox.store import InboxStore
 
     client: Any = store.redis
     if registry.show(client, hive) is None:
         raise auth.HiveError(f"hive {hive} has no record to drain")
-    deadline_at = int((host.wall() + wait_s) * 1000)
-    drain = registry.Drain(registry.drain_owner(), "the hive is stopping", deadline_at)
+    since_ms = int(host.wall() * 1000)
+    drain = registry.Drain(registry.drain_owner(), "the hive is stopping", int((host.wall() + wait_s) * 1000))
     own = host.namespace() if member else ""
-    shared = bool(own) and registry.leave(client, hive, member, drain)
-    if not shared:
+    leaving = None
+    if own and registry.leave(client, hive, member, drain):
+        leaving = Leaving(member, own, since_ms, host.started())
+    else:
         master_notice.drained(store, hive, registry.update(client, hive, ["draining=yes"], drain=drain))
     inbox, ordered = InboxStore(client), {}
-    deadline = host.clock() + wait_s
-    while remaining := _unhanded(store, client, hive, own if shared else "", int(host.wall() * 1000)):
+    handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
+    deadline = host.clock() + handoff_s
+    while remaining := _unhanded(store, client, hive, leaving, int(host.wall() * 1000)):
         _order(inbox, ordered, remaining, ROLL, hive)
         if host.clock() >= deadline:
-            ended = _recover(store, hive, wait_s, remaining, host)
+            ended = _recover(store, hive, handoff_s, remaining, host)
             break
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
     _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive))
-    return f"{ended}; only member {member} drained, the hive stays open for its other members" if shared else ended
+    return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
 def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
@@ -274,16 +299,37 @@ def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: 
             world.settle(item_id, SENDER, "cancel", reason)
 
 
-def _unhanded(store: "RedisStore", client: Any, hive: str, own: str, now_ms: int) -> list[tuple[str, "AgentRecord"]]:
-    """The hive's running agents still to hand off; with own, only those whose process runs in that namespace."""
+def _unhanded(
+    store: "RedisStore", client: Any, hive: str, leaving: Leaving | None, now_ms: int
+) -> list[tuple[str, "AgentRecord"]]:
+    """The hive's running agents still to hand off; with leaving, only those that run on that member."""
+    listed = _sibling_names(client, hive, leaving) if leaving else frozenset[str]()
     return [
         (slug, agent)
         for slug, agent in hosted(store, hive)
         if agent.task
         and _running(client, agent, now_ms)
         and not _handed(store, slug, agent)
-        and (not own or agent.runtime_target.get("process_namespace") == own)
+        and (leaving is None or _runs_on(client, agent, leaving, listed))
     ]
+
+
+def _sibling_names(client: Any, hive: str, leaving: Leaving) -> frozenset[str]:
+    """The agents another live member of the hive lists in the hive's last report; none when leaving wrote it."""
+    report: dict[str, Any] = reports.Reports(client).read(hive) or {}
+    if abs(report.get("started_at", 0) - leaving.started_ms) <= SAME_POD_MS:
+        return frozenset()
+    return frozenset(report.get("names") or ())
+
+
+def _runs_on(client: Any, agent: "AgentRecord", leaving: Leaving, listed: frozenset[str]) -> bool:
+    """Whether agent runs on leaving: by its recorded process namespace, else by the member of its join report. One
+    with neither counts as leaving's unless a sibling lists it or it launched after leaving stopped taking agents."""
+    if namespace := agent.runtime_target.get("process_namespace"):
+        return namespace == leaving.namespace
+    if member := join_report.read(client, agent).get("member"):
+        return member == leaving.member
+    return agent.name not in listed and max(agent.launched_at, agent.started_at) < leaving.since_ms
 
 
 def _running(client: Any, agent: "AgentRecord", now_ms: int) -> bool:

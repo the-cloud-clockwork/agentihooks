@@ -2576,7 +2576,7 @@ taken gives way to the lowest free seat of the lane. After it occupies the seat,
 
 | Stored for the task | The spawn task carries |
 |---|---|
-| A handoff text: one written by `agentihooks swarm <slug> handoff`, `ready` or `park`, or the recovery handoff `agentihooks hive remove` stores for each agent that did not hand off within its wait | `handoff`, the text, and `handoff_envelope`, the stored envelope resolved on the claimed row so a cleared protected branch is never continued |
+| A handoff text: one written by `agentihooks swarm <slug> handoff`, `ready` or `park`, or the recovery handoff `agentihooks hive drain` stores for each agent that did not hand off in time | `handoff`, the text, and `handoff_envelope`, the stored envelope resolved on the claimed row so a cleared protected branch is never continued |
 | No handoff, but earlier lives or a recorded branch | `reclaim`, the branch the task continues from, or the decision to start fresh, and why; also stored for the admitted agent |
 | Neither, on a first life | Nothing |
 
@@ -4598,7 +4598,7 @@ A kept report still goes through the gone check and the refresh.
 | Reader | While the report runs | Once it has ended |
 |---|---|---|
 | `agentihooks hive list` | Lists the agent under its hive with its grade, misses and `heartbeat=<ms>`, the last heartbeat time in epoch milliseconds, while its execution still runs, and counts it in `workers=` unless it is a master. | Drops the agent from the hive's lines and from `workers=`. |
-| `agentihooks hive drain`: the pod's preStop, the release roll and `hive remove` | Counts the agent as running and waits for it to hand off. When one member of a shared hive drains, it counts only agents whose recorded process namespace is its own. | No longer counts the agent, so the drain stops waiting on it. |
+| `agentihooks hive drain`: the pod's preStop, the release roll and `hive remove` | Counts the agent as running and waits for it to hand off. When one member of a shared hive drains, it counts only its own agents: those whose recorded process namespace is its own or, for an agent that records none, whose report names it as `member`. An agent with neither counts as its own unless the other member lists it or it launched after the drain began. | No longer counts the agent, so the drain stops waiting on it. |
 | The [stall watchdog](swarm.md#stall-watchdog) | Counts a task's hive owner as live while its report runs with a heartbeat no older than 360 seconds, twice the refresh interval. | Stops counting that owner as live, so the task can stall as `owner not live` after `AGENTIHOOKS_STALL_OWNER_MINUTES` (default 10). |
 | `agentihooks swarm <slug> status` | Prints a `hive join` line for the agent. | Adds `exit=<reason>` and `status=ended` to that line. |
 
@@ -4910,8 +4910,10 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
 
 When the pod stops, for an image update, a rollout or a node drain, its preStop runs `agentihooks hive drain --wait
 <workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
-each agent it hosts one inbox order to hand off, so the agent's successor starts on another hive, and waits until no
-agent it hosts is running. An agent counts as running while its join report has not ended; see
+each agent it hosts one inbox order to hand off, so the agent's successor starts on the hive's other pod or on another
+hive, and waits until no agent it hosts is running. An agent still running 180 seconds before the wait ends gets a
+recovery handoff and its unpushed work is pushed; a wait under 360 seconds still gives the agents its first 180
+seconds, or all of it when it is shorter. An agent counts as running while its join report has not ended; see
 [Join reports after a hive restart](#join-reports-after-a-hive-restart). The drain writes its result to the pod log.
 The grace period is `workers.drainSeconds` plus 30 seconds, so a Recreate rollout starts the new pod as soon as the
 old hive's agents hand off, or when the wait runs out. With `workers.rollout.enabled` the drain is bounded by
@@ -6082,7 +6084,8 @@ no Lease.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
 PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
-its turn sends each agent one inbox order to hand off, so successors start on the hives that are still serving.
+its turn sends each agent one inbox order to hand off, so successors start on its other pod or on the hives that are
+still serving.
 
 #### Antoncore hives
 
