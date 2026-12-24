@@ -190,7 +190,7 @@ def _ended(agent: Any, rows: dict[str, Any]) -> bool:
     ended = agent.lane != tick.MASTER and (
         task.get("done")
         or task.get("state") in {"done", "blocked", "handoff"}
-        or (task.get("awaiting") == "verify" and not task.get("claimed_by"))
+        or (task.get("awaiting") in {"verify", "fresh"} and not task.get("claimed_by"))
         or (not _current_owner(agent, task) and _on_hive(agent))
     )
     return agent.state == "finished" or bool(ended)

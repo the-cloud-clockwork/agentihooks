@@ -2314,7 +2314,12 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     _require_shown(row, commit, url)
     link = args.pr or (commit if fresh_proof.marked(row) or ledger_kinds.kind(row) == "troubleshoot" else "")
     fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
-    closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
+    try:
+        closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
+    except SwarmError as exc:
+        if not ready.wait_fresh(ledger, args.slug, row, fields, agent.name, exc):
+            raise
+        return _leave_waiting(store, args.slug, agent, commit)
     _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
     waits.settle_notices(InboxStore(store.redis), agent, "done")
     _retire(store, args.slug, agent, "finished its task and exited")
@@ -2325,6 +2330,15 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     print(
         json.dumps({"task": agent.task, "state": "done", **fallback, "next": "stop now; the swarm closes this session"})
     )
+
+
+def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, commit: str) -> None:
+    """End the agent of a landed fix that waits for its fresh session check; the merge pass closes the task."""
+    waits.settle_notices(InboxStore(store.redis), agent, "a landing that waits for its fresh session check")
+    _retire(store, slug, agent, "landed its fix and exited")
+    after = "stop now; the swarm closes the task once its fresh session check passes, and closes this session"
+    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": commit, "next": after}
+    print(json.dumps(found))
 
 
 def _unproven(kind, missing):

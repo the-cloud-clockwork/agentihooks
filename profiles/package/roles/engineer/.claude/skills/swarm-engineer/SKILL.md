@@ -183,7 +183,9 @@ one is yours to fix forward at once. Then remove the worktree with `wt.sh done <
 from a commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
 A task marked as a fix also needs its registered fresh session
-check: when `done` refuses for it, send that link with
+check: `done` leaves it waiting for that check and ends your session, and the
+swarm closes it once a session started after the release passes the check. When
+`done` refuses for it, no check is registered: send that link with
 `agentihooks msg send master@<slug> "<text>"`, then
 `agentihooks swarm <slug> wait --on reply <id>`.
 

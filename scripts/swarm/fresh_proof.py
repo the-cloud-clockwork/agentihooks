@@ -25,6 +25,7 @@ from typing import Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import (
     bundle_digests,
+    direct_fix_wait,
     front_door_taken_back,
     hive_pod_terminals,
     home_by_address,
@@ -838,6 +839,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
+    "direct-fix-waits-alone": direct_fix_wait.alone,
     "doctor-dev-workflow-no-checkout": _doctor_dev_workflow_no_checkout,
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
     "documentation-own-evidence": fresh_checks.documentation_own_evidence,
