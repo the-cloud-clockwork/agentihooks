@@ -12317,7 +12317,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -19037,6 +19037,51 @@
     {
       "id": "fold-scope-in-flight",
       "reason": "The operator cut fold batching (points E3 and E54 of his doc): a task or split related to work in flight is filed; swarm-related-work-unheld holds that.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "ledger-freeze-reconcile-index",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): a focus or freeze write no longer withdraws planning or grades the tasks it thawed, so the index it used is gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "planner-enhancement-prompt",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no plan task enhances a thin task any more, so its own spawn prompt is gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-enhance-release",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): the enhance sweep is gone, and with it the count and the release of the tasks it held.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-enhance-sweep-continues-past-timeout",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): the enhance sweep is gone, so no sweep has a timeout to continue past.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "task-enhancement-expected-value",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): the ledger operation that wrote a task's enhancement is gone, and with it the expected value it compared.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "thin-enhancement-phase-backfill",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no enhancement plan is queued any more, so none needs a phase filled in.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "thin-phaseless-enhance-publish",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no tick pass publishes an enhancement task any more, so none needs a planning phase of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "thin-skip-open-pr",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no check marks a task thin any more, so none has to skip a task with a pull request or a branch.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "thin-task-enhancement-snapshot",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no tick pass marks a task as needing enhancement any more, so no snapshot value is sent.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     }
   ]
