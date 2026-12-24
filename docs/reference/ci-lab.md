@@ -2816,7 +2816,10 @@ end the unit's key. The key and the manifest digest both cover the names, so the
 two for such a unit and refuses one that lacks either. Other kinds keep their members.
 
 Live grades sit in
-`agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
+`agentihooks-ci:grades`, and those of one commit also in the set `agentihooks-ci:head:<head>`, so `Scheduler.grades_of`
+reads only that commit's grades. A grade joins both sets, its origin and its lane in one transaction and leaves both in
+one, and `listen` indexes the live grades stored before the head sets existed before it binds a route. Held heads sit
+in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
@@ -2840,9 +2843,9 @@ life of the scheduler, since dev never rewinds; a no retires the grade in the sa
 head whose group's ref is gone keeps grading until a registered newer development grade replaces it.
 The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
 each later admission of its held units, so its pending units lease after every live group's units,
-in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
-`agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
-repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
+in enqueue order among themselves. A closed grade's document is deleted, the run leaves `agentihooks-ci:grades` and its
+head's set with its revision and demand record, then its origin is deleted. The pending jobs of its head are
+dropped, unless another live grade of any repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a

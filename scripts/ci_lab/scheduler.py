@@ -50,6 +50,7 @@ from scripts.ci_lab import (
     expand_tests,
     git_auth,
     grade_expiry,
+    head_index,
     interaction,
     lease_api,
     memory_sink,
@@ -940,6 +941,7 @@ class Scheduler:
         self._undrained: list[str] = []
         self._drained = False
         self._expiry = grade_expiry.Backfill(client, objects, GRADES, LIVE)
+        self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
 
@@ -1060,14 +1062,12 @@ class Scheduler:
         """Return every grade of a commit by run: its live grades, the closed ones and those whose state expired."""
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
-        live = {state.run for state in self._live() if state.head == head}
+        live = self._heads.runs(head)
         return grade_expiry.answer(head, marked, live, self.grade, summary, self.client.hvals(WAITING))
 
-    def _live(self) -> Generator[State]:
-        """Yield the state of every live grade that still has one, reading one grade at a time."""
-        for run in sorted(self.client.smembers(LIVE)):
-            if (state := self.grade(run)) is not None:
-                yield state
+    def index_heads(self) -> None:
+        """Index the live grades stored before the head index existed, so `grades_of` finds them."""
+        self._heads.backfill(self._origins())
 
     def save(self, state: State) -> None:
         """Store a grade's state, so the next pass and the relay read it back, with a live grade's next revision and
@@ -1083,10 +1083,10 @@ class Scheduler:
             self._quiets[state.run] = _quiet(state, revision)
 
     def _drop(self, run: str) -> None:
-        """Take a grade out of the live set, remove its revision and demand record and start its closed grade expiry in
-        one transaction."""
+        """Take a grade out of the live set and its head's, remove its revision and demand record and start its closed
+        grade expiry in one transaction."""
         with self.client.pipeline() as pipe:
-            pipe.srem(LIVE, run)
+            self._heads.leave(pipe, run)
             pipe.hdel(REVISIONS, run)
             pipe.hdel(RECORDS, run)
             pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
@@ -1498,12 +1498,12 @@ class Scheduler:
         return origins
 
     def _forget(self, run: str) -> None:
-        """Delete a run's grade document and origin, then take it out of the live set with its revision and demand
-        record; a pass that ends in between leaves a live run with no document, which the next pass retires again
-        while its origin is still recorded and its merge group is still gone, and forgets once its origin is gone."""
+        """Delete a run's grade document, take it out of the live set and its head's, then delete the origin that names
+        its head; a pass that ends before the exit leaves a live run with no document, which a later pass retires
+        again or forgets, and one that ends after it leaves an origin that `_origins` removes."""
         self.client.delete(GRADES + run)
-        self.client.hdel(ORIGINS, run)
         self._drop(run)
+        self.client.hdel(ORIGINS, run)
 
     def _retire_groups(self) -> list[str]:
         """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
@@ -1728,9 +1728,8 @@ class Scheduler:
             state.gates[gate] = [self._place(state, unit, verdicts, carried, misses) for unit in units]
         keep_manifests(self.objects, misses)
         self.save(state)
-        self.client.hset(ORIGINS, run, _origin(state.tier, state.repo, state.head, state.ref))
-        self.client.sadd(LIVE, run)
-        self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
+        origin = _origin(state.tier, state.repo, state.head, state.ref)
+        self._heads.join(run, state.head, origin, f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
         merged_retirement.register(self, run, lane)
         return f"grading {run} with {len(misses)} of {len(state.units)} units held"
 
@@ -2873,13 +2872,15 @@ def listen(
     ports: tuple[int, int, int],
     mirror: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, ThreadingHTTPServer]:
-    """Bind the lease, capacity, grades, control and metrics routes, then start the first load build.
+    """Index the live grades by head, bind the lease, capacity, grades, control and metrics routes, then start the
+    first load build.
     Both capacity ports serve the same cached load, refreshed by the metrics
     serve loop after REFRESH_MS; no read waits for a build, so before the first one
     finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
     per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
 
+    scheduler.index_heads()
     latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
 
     def scrape() -> Load | None:
