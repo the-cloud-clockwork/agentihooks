@@ -1073,7 +1073,7 @@ def host_copy_in_pieces() -> bool:
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        saved = copies.adopt("probe", 1)
+        saved = cast(Any, copies.adopt("probe", 1))
     return saved is not None and saved.state == state and peak < size // 2
 
 
@@ -1097,13 +1097,16 @@ def scope_ruling_verdict() -> bool:
             answers = clear if state.get("scope_rulings") else {**clear, "aligned": 0.1, **found}
             return DecisionResult({name: Answer("noul", noul=answers[name]) for name in questions}, "probe")
 
+        def judged(state: dict[str, Any]) -> dict[str, Any]:
+            return real(state, decide=decide)
+
         def verdict(home: str) -> str:
             checked = intent.plan_check("probe", doc, "probe", traced, "observe", 1, home=Path(home))
             return checked["verdict"] if checked else ""
 
         with (
             TemporaryDirectory() as home,
-            patch.object(intent, "judged", lambda state: real(state, decide=decide)),
+            patch.object(intent, "judged", judged),
         ):
             before = verdict(home)
             task["comments"].append({"id": "c-1", "by": by, "at": 2, "text": "In scope: probe"})
