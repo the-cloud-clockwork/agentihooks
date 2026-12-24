@@ -147,6 +147,13 @@ def _unloaded_repo_fix() -> bool:
     return asked == (False, True, True) and kept.hset.call_count == 2
 
 
+def _thread_patch_scan_offline() -> bool:
+    """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
+    from scripts import ci_thread_patches
+
+    return "--disable-version-check" in ci_thread_patches.command(ci_thread_patches.RULE)
+
+
 def _hold_expiry() -> bool:
     """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
     baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
@@ -669,6 +676,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
+    "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
