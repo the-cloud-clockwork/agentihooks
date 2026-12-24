@@ -1,4 +1,4 @@
-"""The lab reference page states the worker ceiling, scrape interval and fallback start the deployment chart uses."""
+"""The lab reference page states the worker scaling, placement, resources and image the deployment chart uses."""
 
 import re
 from pathlib import Path
@@ -19,6 +19,16 @@ STATED = (
     ("Verify a redelivery", "the ServiceMonitor's scrape, every 3 minutes with a 170 second timeout"),
     ("Lower the worker floor", "The fourth failed trigger read in a row"),
     ("Lower the worker floor", "From the fourth failed read on, a Prometheus outage"),
+    ("CI Lab dashboard", "holds `4`, the CI pool maximum"),
+    ("CI Lab dashboard", "At the cap of 4 nodes it reads EUR 29.57"),
+    ("Placement", "| `priorityClassName` | `ci-runner-low` |"),
+    ("Placement", "`worker.nodeSelector`"),
+    ("Packing", '| `cpu` | `250m` | `"5"` |'),
+    ("Packing", "| `memory` | `512Mi` | `4Gi` |"),
+    ("Packing", "`Burstable`"),
+    ("Stop and rollout", "`maxSurge: 0` and `maxUnavailable: 100%`"),
+    ("Configuration", "| `worker.pinnedImage` |"),
+    ("Worker scheduling priority", "`ci-runner-low` ranks lab worker pods at -100"),
 )
 RETIRED = (
     ("Packing", "3 × 7 = 21"),
@@ -26,12 +36,17 @@ RETIRED = (
     ("Guard tests", "`maxReplicaCount` equals `workersPerNode × nodeMax`"),
     ("Verify a redelivery", "30 second scrape"),
     ("Lower the worker floor", "After `elasticity.fallbackFailures` failed trigger reads"),
+    ("CI Lab dashboard", "cap of 7 nodes"),
+    ("Placement", "ci-lab-worker-preempt"),
+    ("Packing", "`Guaranteed`"),
+    ("Configuration", "worker.image.tag"),
+    ("Worker scheduling priority", "`ci-lab-worker-preempt` ranks"),
 )
 
 
 def section(page: str, title: str) -> str:
-    """Return the first level three section of that title on one line, up to the next heading of its level or above."""
-    body = page.partition(f"\n### {title}\n")[2]
+    """Return the first section of that title on one line, up to the next heading of level three or above."""
+    body = page.partition(f"# {title}\n")[2]
     return " ".join(re.split(r"\n#{1,3} ", body, maxsplit=1)[0].split())
 
 
@@ -60,5 +75,5 @@ def test_a_page_that_loses_a_value_is_named(title: str, text: str) -> None:
 @pytest.mark.feature("lab-reference-elasticity-values")
 @pytest.mark.parametrize(("title", "text"), RETIRED)
 def test_a_page_with_an_old_value_is_named(title: str, text: str) -> None:
-    planted = PAGE.read_text().replace(f"\n### {title}\n", f"\n### {title}\n\n{text}\n", 1)
+    planted = PAGE.read_text().replace(f"# {title}\n", f"# {title}\n\n{text}\n", 1)
     assert faults(planted) == [f"{title} still states: {text}"]
