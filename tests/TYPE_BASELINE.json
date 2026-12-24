@@ -158,7 +158,7 @@
   "hooks/memory/records.py": 103,
   "hooks/memory/retention.py": 7,
   "hooks/memory/revocation.py": 95,
-  "hooks/memory/search.py": 152,
+  "hooks/memory/search.py": 91,
   "hooks/memory/service.py": 59,
   "hooks/memory/source_audit.py": 201,
   "hooks/memory/spool.py": 36,
