@@ -896,3 +896,28 @@ def plan_own_document() -> bool:
     doc: dict[str, Any] = {"plans": plans, "tasks": tasks}
     shared = [plan_read.sharers(doc, task) for task in tasks]
     return shared == [["second"], ["first"], []]
+
+
+def host_copy_in_pieces() -> bool:
+    """Whether the saved copy of a ledger reads back equal and its save never holds half of its text in memory."""
+    import tracemalloc
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.swarm_ledger.repository import host_entries
+
+    state = {"tasks": [{"id": f"t{index}", "text": f"probe {index} " * 1000} for index in range(100)]}
+    with TemporaryDirectory() as home:
+        file = Path(home) / "probe"
+        file.write_text(f"1\n{json.dumps(state)}")
+        size, stored, copies = file.stat().st_size, host_entries.read(file, 1), host_entries.Copies(Path(home), "probe")
+        if stored is None:
+            return False
+        tracemalloc.start()
+        try:
+            copies.keep("probe", stored[1], True)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        saved = copies.adopt("probe", 1)
+    return saved is not None and saved.state == state and peak < size // 2

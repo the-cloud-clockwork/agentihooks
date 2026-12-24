@@ -95,7 +95,7 @@ in step 3. Never publish that plan again.
    add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
    `cleanup-batched-reads`, `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `intent-own-text`, `ledger-life-leftovers`,
+   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `intent-own-text`, `ledger-life-leftovers`,
    `lab-count-outside-turn`, `launch-check-store-error`, `live-agents-sampled`, `login-quota-account`, `master-fallback-slow-start`, `message-step-expiry`, `nats-member-accounts`, `plan-own-document`, `planner-outbox-folder`, `promotion-red-quoting-outage`, `promotion-unread-unit-log`, `progress-email-letter-case`, `push-stop-late-push-mark`, `quick-master-grace`, `quota-refreshed-notice`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`, `record-sweep-pages`,
    `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `storage-own-errors`, `transfer-write-retries`, `unmarked-landing-judged`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.

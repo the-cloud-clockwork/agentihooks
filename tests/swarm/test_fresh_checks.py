@@ -542,3 +542,20 @@ def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_
     for broken in (phase_alone, raw_link):
         with patch.object(plan_read, "_document", broken):
             assert not check()
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_part() -> None:
+    from scripts.swarm_ledger.repository.entry import Entry
+
+    def whole(self: Entry) -> list[str]:
+        return [self.text]
+
+    def lost(self: Entry) -> list[str]:
+        return ['{"tasks":[]}']
+
+    check = fresh_proof.CHECKS["host-copy-in-pieces"]
+    assert check()
+    for broken in (whole, lost):
+        with patch.object(Entry, "pieces", property(broken)):
+            assert not check()
