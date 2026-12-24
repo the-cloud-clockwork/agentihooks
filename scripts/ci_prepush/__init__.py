@@ -318,8 +318,8 @@ def _differing(root: Path, older: str, newer: str) -> set[str]:
 def _moved(root: Path, merge_base: str) -> set[str] | None:
     """Return the files that can grade differently than at the last green head, or None when everything can.
 
-    They are the files that differ between the two heads and between the bases they were graded against. Everything can
-    grade differently without a recorded green head, and once the check, a grader or a list it reads moved.
+    They differ between the two heads or between the bases the heads are graded against. Everything can grade differently
+    when no green head is recorded or when the check itself, a grader or its list is among them.
     """
     record = stamp_path(root).with_name(GRADED)
     if not record.is_file():
