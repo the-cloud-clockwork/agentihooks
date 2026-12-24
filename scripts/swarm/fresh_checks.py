@@ -120,7 +120,11 @@ def launch_check_store_error() -> bool:
     from scripts.hub.launch_checks import failed_checks
     from scripts.swarm.store import RedisStore
 
-    redis = Mock(**{"get.side_effect": TimeoutError("Timeout reading from socket"), "hget.return_value": "join"})
+    replies: dict[str, Any] = {
+        "get.side_effect": TimeoutError("Timeout reading from socket"),
+        "hget.return_value": "join",
+    }
+    redis = Mock(**replies)
     with (
         patch.object(RedisStore, "claim", return_value=True),
         patch.object(RedisStore, "release", return_value=True),
@@ -157,9 +161,10 @@ def login_quota_account() -> bool:
     from scripts.routing import envs
 
     shell = {"AGENTIHOOKS_ROUTE_ACCOUNT": "other"}
-    limits = {"seven_day": {"used_percentage": 34, "resets_at": 9_000}}
+    limits: dict[str, Any] = {"seven_day": {"used_percentage": 34, "resets_at": 9_000}}
+    readings = cast(Any, quota_usage)
     with TemporaryDirectory() as folder, patch.object(quota_usage, "AGENTIHOOKS_HOME", Path(folder)):
         quota_usage.record_rate_limits("stored", limits, master_claude_login.child(shell, Path(folder), "stored"))
         quota_usage.record_rate_limits("declared", limits, envs.claude_interactive_child(shell, "declared"))
-        found = [quota_usage.latest_snapshot(name) is not None for name in ("stored", "declared", "other")]
+        found = [readings.latest_snapshot(name) is not None for name in ("stored", "declared", "other")]
     return found == [True, True, False]
