@@ -1,6 +1,6 @@
 """The front door master refill in its deployed shape: after a recycle handoff the tick master step, and the night
 watch at its default mode, place the successor through the pod controller's fenced runtime, the hive launch selection
-and a launch order the root hive consumes, on root's claude ai login slot."""
+and a start the root hive claims, on root's claude ai login slot."""
 
 import json
 import os
@@ -95,7 +95,7 @@ def _recycled(setup: SimpleNamespace, now: int) -> str:
 
 
 def _controller(setup: SimpleNamespace) -> Any:
-    """The pod controller's fenced runtime; root consumes each launch order while the controller waits on it."""
+    """The pod controller's fenced runtime; root launches each placed start while the controller waits on it."""
     from scripts.hive import orders
     from scripts.swarm import controller, tick
     from scripts.swarm_v2.runtime.base import Outcome, RuntimeRouter, Status
@@ -144,7 +144,7 @@ def _deployed(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, login_wee
 
 
 def _successor(setup: SimpleNamespace, shape: SimpleNamespace) -> Any:
-    """The one master after the recycled one, checked on root's login slot through root's launch order."""
+    """The one master after the recycled one, checked on root's login slot through the start root claims."""
     from scripts.hive import orders
 
     agents = setup.store.agents(shape.slug)
