@@ -327,14 +327,14 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     """Return the actions judging one agent: drop, retire, watch, refresh its lease or count it lost."""
     slug, store, ledger, runtime = judging.slug, judging.store, judging.ledger, judging.runtime
     rows, live, now_ms = judging.rows, judging.live, judging.now_ms
+    with agent_reads.live():
+        agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
     if (
         agent.state == "awaiting-decision"
         or (agent.lane == tick.MASTER and agent.state == "starting")
         or _grace_held(judging, agent)
     ):
         return []
-    with agent_reads.live():
-        agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
     if tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
         with agent_reads.live():
             if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
@@ -403,6 +403,8 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
     its exit, its recovery and its lease stay with the hub lifecycle and reconciler until the lifecycle can no longer
     settle that exit."""
     slug, store = judging.slug, judging.store
+    with agent_reads.live():
+        agent = operator_grace.due(store, slug, agent, agent.name in judging.live, judging.now_ms)
     if (
         agent.state in {"awaiting-decision", "retiring"}
         or (agent.lane == tick.MASTER and agent.state == "starting")
@@ -410,7 +412,6 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
     ):
         return []
     with agent_reads.live():
-        agent = operator_grace.due(store, slug, agent, agent.name in judging.live, judging.now_ms)
         if tick._ended(agent, judging.rows):
             return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
