@@ -4050,8 +4050,9 @@ or the week left or its reset is unknown.
 Autoscale reads the paced free seats in place of the normal ones; everything after that is as under `auto`. Host room,
 ready work, the lane caps you set and `max-agents` still apply on top. A higher target waits two passes and then rises
 by at most two seats a pass, but the total always covers the running agents plus one seat for each lane with ready
-work, up to the target, with no wait. A lower one applies at once. Pacing alone never takes the ceilings below the
-agents already running: they finish, and no new one takes their place until the budget has room.
+work its own cap leaves room for, up to the target, with no wait. A lower one applies at once. Pacing alone never
+takes the ceilings below the agents already running: they finish, and no new one takes their place until the budget
+has room.
 
 Pacing never touches:
 
@@ -4072,7 +4073,7 @@ paced budget claude 14 and codex 6, burn per session hour claude 0.1 and codex 0
 
 | Part | Meaning |
 |---|---|
-| `paced budget` | The sessions the harness's open accounts may hold together. An account with no burn figure adds its normal session cap. For an open Codex account that is one million, so a very large number means pacing has no estimate yet. For an open Claude account it is `AGENTIHOOKS_HIVE_SESSION_CEILING`, 12 by default, in a swarm that runs on hives, and one million otherwise. |
+| `paced budget` | The sessions the harness's open accounts may hold together. An account with no burn figure adds its normal session cap. For an open Codex account that is one million, so a very large number means pacing has no estimate yet. For an open Claude account it is `AGENTIHOOKS_HIVE_SESSION_CEILING`, 12 by default, where `AGENTIHOOKS_RUNTIME_BACKEND` names a backend other than `local`, and one million otherwise. |
 | `burn per session hour` | The mean over the accounts that have a figure, `unknown` when none has. |
 | `hours to reset` | The hours to the nearest weekly reset among the harness's accounts, `unknown` with no reset ahead. |
 
