@@ -39,7 +39,7 @@ WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
 SKILL_GRADER = "scripts/ci_prepush/deleted_skills.py"
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
 UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
-DELETED_SKILL_HOLD = "_deleted_skill_step"
+WARNED = "::warning::"
 UNTESTED_HOLD = "_untested_step"
 DOUBLE_GRADER = "scripts/ci_prepush/store_double.py"
 DOUBLE_HOLD = "_store_double_step"
@@ -298,18 +298,22 @@ def _redis() -> Any:
         return None
 
 
-def _deleted_skill_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the step that looks for linked local profiles listing a skill the push deletes, or none when it deletes
-    no skill, the repository holds no such check or the hold is retired. Its number is the merged pull requests: a seat
-    that cannot start merges nothing."""
+def _deleted_skill_warning(root: Path, base: str) -> list[str]:
+    """Return the command that warns of linked local profiles listing a skill the push deletes, or nothing when it
+    deletes no skill or the repository holds no such check."""
     if not (root / SKILL_GRADER).is_file():
         return []
     gone = _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", f"{base}...HEAD", "--", "profiles")
     manifests = [path for name in gone.splitlines() if (path := Path(name)).name == "SKILL.md"]
     names = sorted({path.parent.name for path in manifests if path.parent.parent.name == "skills"})
-    if not names or not hold_expiry.live(_redis(), DELETED_SKILL_HOLD):
-        return []
-    return [("deleted skills", [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names])]
+    return [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names] if names else []
+
+
+def show_warnings(output: str) -> None:
+    """Show the warning lines of a green check whose output the caller took."""
+    for line in output.splitlines():
+        if line.startswith(WARNED):
+            print(line, file=sys.stderr)
 
 
 def _fetch(root: Path) -> None:
@@ -345,8 +349,8 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
 
 def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file, the
-    repository holds no such check or the hold is retired. A renamed file is not an added one. Its number is the runs
-    per merge: a module the gate would refuse costs one more run."""
+    repository holds no such check or the hold is retired. A renamed file is not an added one. Its number is the red dev
+    push runs per landing, which can be red for any cause, not only an untested module."""
     added = _git(root, "diff", "--name-only", "-z", "--find-renames", "--diff-filter=A", f"{base}...HEAD")
     names = [name for name in added.split("\0") if name.endswith(".py")]
     if not names or not (root / UNTESTED_GRADER).is_file() or not hold_expiry.live(_redis(), UNTESTED_HOLD):
@@ -398,7 +402,6 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_deleted_skill_step(root, base))
     steps.extend(_size_step(root, merge_base, grade, None if ALLOWLIST in own else moved))
     if moved is None or not _comments_stand(root, moved, own):
         steps.extend(_comment_step(root, merge_base, grade))
@@ -452,6 +455,10 @@ def run(
             elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
             _took(name, started)
+    if warning := _deleted_skill_warning(root, base):
+        print("ci_prepush: deleted skills")
+        sys.stdout.flush()
+        execute(warning, cwd=root, env=env)
     _took("the gate", began)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")

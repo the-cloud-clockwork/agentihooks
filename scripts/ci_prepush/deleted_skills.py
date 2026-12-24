@@ -1,4 +1,4 @@
-"""Refuse a push that deletes a skill a linked local profile still lists and nothing else in its chain ships."""
+"""Warn of a push that deletes a skill a linked local profile still lists and nothing else in its chain ships."""
 
 import argparse
 import os
@@ -17,7 +17,7 @@ def _shipped(roots: list[Path], dirs: list[tuple[str, Path]]) -> set[str]:
     return {manifest.parent.name for folder in folders for manifest in folder.glob("*/SKILL.md")}
 
 
-def refusals(deleted: Collection[str]) -> Iterator[str]:
+def listings(deleted: Collection[str]) -> Iterator[str]:
     """One line per linked profile and deleted skill its own front door list still names."""
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
     bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
@@ -35,7 +35,7 @@ def refusals(deleted: Collection[str]) -> Iterator[str]:
         for skill, near in doctrine.absent(listed, shipped).items():
             yield (
                 f"{path / 'profile.yml'} still lists the skill {skill}, which this push deletes; nearest: {near}; "
-                "take it out of that profile first"
+                "take it out of that profile"
             )
 
 
@@ -43,11 +43,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("skills", nargs="+")
     deleted = parser.parse_args(argv).skills
-    found = list(refusals(deleted))
+    found = list(listings(deleted))
     for line in found:
-        print(f"::error::{line}")
+        print(f"::warning::{line}")
     print(f"deleted skills: {len(found)} linked profiles still list one of {', '.join(deleted)}")
-    return 1 if found else 0
+    return 0
 
 
 if __name__ == "__main__":

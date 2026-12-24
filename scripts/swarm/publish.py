@@ -611,7 +611,7 @@ def grade_and_push(
     source = root / "scripts" / "ci_prepush"
     if (source / "__main__.py").is_file() or source.with_suffix(".py").is_file():
         fields["gate"] = str(source if source.is_dir() else source.with_suffix(".py"))
-        execute(native_gate(python, root, fields["branch"]), root)
+        ci_prepush.show_warnings(execute(native_gate(python, root, fields["branch"]), root))
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
         execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)

@@ -20,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from scripts.ci_gate_dispatch import SHORT_RUN
 from scripts.swarm import merge_path
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -37,6 +38,9 @@ LANDED = ("push", "pr_merge", "merge_queue_merge")
 NOTES = "changelog.d/"
 PUSHES = ".[] | {activity_type, timestamp, before, after} | @json"
 NEW_NOTES = f'[.files[]? | select(.status == "added" and (.filename | startswith("{NOTES}")))] | length'
+RED = ("failure", "timed_out", "startup_failure")
+GREEN = "success"
+RUN_HEADS = "{total: .total_count, heads: [.workflow_runs[].head_sha]} | @json"
 PERIODS = (("month", timedelta(days=30)), ("quarter", timedelta(days=90)), ("year", timedelta(days=365)))
 SHOWN_WEEKS = 3
 READERS = 4
@@ -234,20 +238,53 @@ def _adds_note(repo_dir: str, run: Runner, push: dict[str, Any]) -> bool:
     return int(READS._gh(["api", path, "--jq", NEW_NOTES], repo_dir, run)) > 0
 
 
+def _landings(repo_dir: str, pushes: list[dict[str, Any]], run: Runner) -> list[dict[str, Any]]:
+    """The pushes that are landings by LANDING_RULE; one whose files cannot be read fails the read."""
+    with ThreadPoolExecutor(READERS) as readers:
+        noted = list(readers.map(partial(_adds_note, repo_dir, run), pushes))
+    return [push for push, adds in zip(pushes, noted, strict=True) if adds]
+
+
+def _week_of(push: dict[str, Any]) -> str:
+    return _name(week_start(datetime.fromisoformat(push["timestamp"])))
+
+
 def count_landings(repo_dir: str, weeks: list[datetime], run: Runner) -> dict[str, int]:
     """The landings of each week by LANDING_RULE; a push whose files cannot be read fails the count."""
     if not weeks:
         return {}
     wanted = {_name(week) for week in weeks}
-    pushes = [
-        (name, push)
-        for push in _pushes_in(repo_dir, min(weeks), max(weeks) + WEEK, run)
-        if (name := _name(week_start(datetime.fromisoformat(push["timestamp"])))) in wanted
-    ]
-    with ThreadPoolExecutor(READERS) as readers:
-        noted = list(readers.map(partial(_adds_note, repo_dir, run), [push for _, push in pushes]))
-    counts = Counter(name for (name, _), adds in zip(pushes, noted, strict=True) if adds)
+    pushes = [push for push in _pushes_in(repo_dir, min(weeks), max(weeks) + WEEK, run) if _week_of(push) in wanted]
+    counts = Counter(_week_of(push) for push in _landings(repo_dir, pushes, run))
     return {name: counts[name] for name in sorted(wanted)}
+
+
+def _run_heads(repo_dir: str, conclusion: str, since: datetime, until: datetime, run: Runner) -> list[str]:
+    """The head of every Dev push run created in [since, until) that ended with the conclusion."""
+    span = f"{_stamp(since.timestamp())}..{_stamp(until.timestamp() - 1)}"
+    path = (
+        f"repos/{{owner}}/{{repo}}/actions/workflows/{SHORT_RUN}/runs?event=push&branch=dev&status={conclusion}"
+        f"&created={span}&per_page=100"
+    )
+    out: str = READS._gh(["api", path, "--paginate", "--jq", RUN_HEADS], repo_dir, run)
+    pages: list[dict[str, Any]] = [json.loads(line) for line in out.splitlines() if line.strip()]
+    found: list[str] = [head for page in pages for head in page["heads"]]
+    if not pages or len(found) < pages[0]["total"]:
+        raise SwarmError(f"listed {len(found)} of the {conclusion} Dev push runs created in {span}")
+    return found
+
+
+def red_per_landing(repo_dir: str, since: datetime, until: datetime, run: Runner = subprocess.run) -> float | None:
+    """The red Dev push runs of the window per landing whose run was not cancelled, or None when the window holds no
+    such landing or a read failed. A run can be red for any cause."""
+    try:
+        red = [head for conclusion in RED for head in _run_heads(repo_dir, conclusion, since, until, run)]
+        finished = {*red, *_run_heads(repo_dir, GREEN, since, until, run)}
+        pushes = [push for push in _pushes_in(repo_dir, since, until, run) if push["after"] in finished]
+        landed = len(_landings(repo_dir, pushes, run))
+    except (SwarmError, ValueError):
+        return None
+    return round(len(red) / landed, 3) if landed else None
 
 
 def measure(repo_dir: str, since: datetime, until: datetime, run: Runner = subprocess.run) -> dict[str, Any] | None:

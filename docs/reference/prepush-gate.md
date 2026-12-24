@@ -163,23 +163,20 @@ still runs on every pull request.
 
 ## Deleted skills stage
 
-When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate adds a `deleted skills`
-stage. It reads the profiles of the linked bundle, shared bundle and user bundle and every linked profile, and refuses
-when one still lists a deleted skill under `disclosure.skills` and no package, bundle or profile folder in its chain
-ships it:
+When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate runs a `deleted skills`
+check after its stages. It reads the profiles of the linked bundle, shared bundle and user bundle and every linked
+profile, and warns of each one that still lists a deleted skill under `disclosure.skills` while no package, bundle or
+profile folder in its chain ships it:
 
 ```text
-::error::/home/me/bundle/profiles/master/profile.yml still lists the skill fold-tasks, which this push deletes; nearest: handoff; take it out of that profile first
+::warning::/home/me/bundle/profiles/master/profile.yml still lists the skill fold-tasks, which this push deletes; nearest: handoff; take it out of that profile
 deleted skills: 1 linked profiles still list one of fold-tasks
 ```
 
-Take the name out of each profile it lists, then run the gate again. The stage reads the linked checkouts as they
-stand on this host, so it passes where nothing is linked, as in CI. A skill only a plugin ships does not count.
-
-This stage, the untested modules stage and the store double imports stage are holds with a number: the merged pull
-requests must rise for this one, and the median runs per merge must fall for the other two. The tick judges each 48 hours after it first saw it, and a stage whose
-number did not move is left out from then on. `python -m scripts.swarm.hold_expiry show` prints all three. Where no Redis
-answers, all three stages run.
+It never refuses the push, also when the check itself fails. `agentihooks swarm <id> publish` and `land` show the
+warnings of a green check too. Take the name out of each profile it lists; a live launch leaves the skill out until then,
+see [Missing skills](progressive-disclosure.md#missing-skills). The check reads the linked checkouts as they stand on
+this host, so it says nothing where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
 ## How the size stage picks its base
 
@@ -341,6 +338,14 @@ untested modules: 1 errors in 1 added files
 
 It compares names and imports and runs no test. A file without functions, a changed or renamed old module and a file
 outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
+
+The stage is a hold with a number: the red `Dev push` runs per landing on `dev` must fall. Only landings whose run was
+not cancelled count, and a window with none of them is a missing measurement. A run can be red for any cause, not only an
+untested module, so the number is a weak sign. The tick judges the hold 48 hours after it first saw it, against the 48
+hours before, and leaves the stage out from then on when the number did not move or was not measured. A hold given
+another number starts its 48 hours again. `python -m scripts.swarm.hold_expiry show` prints its record. Where no Redis
+answers, the stage runs. The [store double imports stage](#store-double-imports-stage) is a hold too, judged the same
+way by the median runs per merge, which must fall.
 
 ## Store double imports stage
 
