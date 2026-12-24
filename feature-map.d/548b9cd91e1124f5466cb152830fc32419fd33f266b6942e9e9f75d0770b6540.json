@@ -8,6 +8,7 @@
     "tests/swarm/test_automated_gc_batched_reads.py::test_a_mixed_swarm_is_asked_recorded_and_ended_in_the_order_it_was",
     "tests/swarm/test_automated_gc_batched_reads.py::test_an_agent_that_begins_work_after_the_reads_is_not_ended",
     "tests/swarm/test_automated_gc_batched_reads.py::test_an_agent_that_changes_after_the_reads_is_not_asked",
-    "tests/swarm/test_automated_gc_batched_reads.py::test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten"
+    "tests/swarm/test_automated_gc_batched_reads.py::test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten",
+    "tests/swarm/test_fresh_checks.py::test_the_cleanup_reads_check_fails_once_the_heartbeat_or_the_question_of_each_agent_is_read_alone"
   ]
 }

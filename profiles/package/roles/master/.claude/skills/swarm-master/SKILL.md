@@ -209,7 +209,7 @@ takes the claude ai login and Remote Control.
   and in the swarm, tick, hive, gates or ledger code it waits as a feature.
   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
   add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
-  `delivery-week-median`,
+  `cleanup-batched-reads`, `delivery-week-median`,
   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
   `lab-count-outside-turn`, `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `message-step-expiry`, `nats-member-accounts`, `planner-outbox-folder`, `quota-pass-recovery`, `quota-refresh-answer`,

@@ -432,6 +432,69 @@ def status_batched_reads() -> bool:
     return requests(8) == requests(1)
 
 
+def cleanup_batched_reads() -> bool:
+    """Whether automated cleanup reads eight agents with an open question each in as many requests as one of them."""
+    from scripts.hive import scope
+    from scripts.swarm import automated_gc, name_state, outage
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def stored(keys: list[str]) -> list[str]:
+        record: dict[str, Any] = {"idle_answers": 0, "answers": [], "last_probe": 0, "delivered": True}
+        return [json.dumps(record | {"request": key}) if "automated-gc" in key else "" for key in keys]
+
+    def unnamed(keys: list[str]) -> list[None]:
+        return [None] * len(keys)
+
+    def requests(count: int) -> int:
+        client: Any = MagicMock()
+        names: Any = Mock(watch_key="probe")
+        pipes: list[Any] = []
+
+        def pipeline(**options: Any) -> Any:
+            pipe: Any = MagicMock()
+
+            def answers() -> list[list[str]]:
+                return [["probe", "swarm", "", "delivered", "", ""]] * (len(pipe.method_calls) - 1)
+
+            pipe.__enter__.return_value = pipe
+            pipe.execute.side_effect = answers
+            pipes.append(pipe)
+            return pipe
+
+        client.pipeline.side_effect = pipeline
+        client.mget.side_effect = stored
+        names.get_many.side_effect = unnamed
+        agents = [
+            AgentRecord(
+                f"probe-{n}",
+                "eng",
+                "probe",
+                seat=f"eng-{n}@probe",
+                execution_id=str(n),
+                hive="probe",
+                profile_decision={"automated": {"swarm": "probe", "seat": f"eng-{n}@probe"}},
+            )
+            for n in range(count)
+        ]
+        store: Any = Mock(redis=client, key=joined)
+        store.agents.return_value = agents
+        runtime: Any = Mock()
+        runtime.observe.return_value = SimpleNamespace(state="working", typed="", prompt_title="", provider_error="")
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(outage, "open_records", return_value=[]),
+        ):
+            automated_gc.run("probe", store, Mock(), runtime, automated_gc.LIMIT_MS)
+        asked = sum(name == "hmget" for pipe in pipes for name, _, _ in pipe.method_calls)
+        return len(client.mock_calls) + len(names.mock_calls) if asked == count else -count
+
+    return requests(8) == requests(1)
+
+
 def storage_own_errors() -> bool:
     """Whether a failed call on Redis and one on NATS records each raise our class and still the Redis client's."""
     from redis import exceptions as client

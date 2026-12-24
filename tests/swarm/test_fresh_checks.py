@@ -279,3 +279,23 @@ def test_the_storage_errors_check_fails_once_either_store_raises_another_class(n
     assert check()
     with patch.object(errors, name, KeyError):
         assert not check()
+
+
+@pytest.mark.feature("automated-cleanup-batched-reads")
+def test_the_cleanup_reads_check_fails_once_the_heartbeat_or_the_question_of_each_agent_is_read_alone() -> None:
+    from scripts.swarm import automated_gc, idle
+
+    batched = automated_gc._held
+
+    def heartbeats_alone(redis: Any, slug: str, names: list[str]) -> dict[str, None]:
+        return {name: None for name in names if redis.get(name)}
+
+    def questions_alone(inbox: Any, worlds: list[Any], item_ids: list[str]) -> dict[str, Any]:
+        return {key: held for item_id in item_ids for key, held in batched(inbox, worlds, [item_id]).items()}
+
+    check = fresh_proof.CHECKS["cleanup-batched-reads"]
+    assert check()
+    with patch.object(idle, "heartbeats", heartbeats_alone):
+        assert not check()
+    with patch.object(automated_gc, "_held", questions_alone):
+        assert not check()
