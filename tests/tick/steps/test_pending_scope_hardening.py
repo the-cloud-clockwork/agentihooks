@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.tick import registry
+from scripts.tick.deadline import Deadline
 from scripts.tick.steps import pending_scope
 
 pytestmark = pytest.mark.feature("deliver-pending-scope-on-settle")
@@ -20,7 +21,7 @@ class Delivery:
         self.attempts: list[str] = []
         self.fail_send = False
         self.fail_clear = False
-        self.deadline = Mock()
+        self.deadline: Any = Mock()
         self.view = Mock(return_value=SimpleNamespace(running=False, checks_pending=False))
 
     def update_task(
@@ -32,6 +33,7 @@ class Delivery:
         deadline: Any = None,
     ) -> dict[str, Any]:
         assert deadline is self.deadline
+        deadline.live()
         task = next(t for t in self.doc["tasks"] if t["id"] == task_id)
         self.updates.append((task_id, deepcopy(fields), deepcopy(if_match)))
         if any(task.get(k, [] if k == "pending_scope" else {}) != v for k, v in (if_match or {}).items()):
@@ -48,6 +50,7 @@ class Delivery:
 
     def send(self, *args: str, item_id: str = "legacy", deadline: Any = None) -> str:
         assert deadline is self.deadline
+        deadline.live()
         address, body = args[-2:]
         self.attempts.append(item_id)
         if self.fail_send:
@@ -55,8 +58,8 @@ class Delivery:
         self.messages.setdefault(item_id, (address, body))
         return item_id
 
-    def run(self) -> list[str]:
-        values = {
+    def values(self, box: dict[str, Any]) -> dict[str, Any]:
+        return {
             "doc": deepcopy(self.doc),
             "view": self.view,
             "tools": SimpleNamespace(ledger=self, inbox=self),
@@ -64,9 +67,18 @@ class Delivery:
             "ledger": SimpleNamespace(update_task=self.legacy_update),
             "inbox": self,
             "slug": "sw",
-            "box": {},
+            "box": box,
         }
-        return pending_scope._deliver_pending_scope(import_module("scripts.swarm.tick"), values.__getitem__)
+
+    def run(self) -> list[str]:
+        return pending_scope._deliver_pending_scope(import_module("scripts.swarm.tick"), self.values({}).__getitem__)
+
+    def tick(self, box: dict[str, Any], deadline: Deadline) -> list[str]:
+        """One pass of the registered step under ``deadline``, holding what it raises in ``box``."""
+        self.deadline = deadline
+        step: Any = {step.name: step for step in registry.steps()}["deliver pending scope"]
+        found: list[str] = step.call(None, self.values(box).__getitem__)
+        return found
 
 
 def held(task_id: str = "t1", **fields: Any) -> dict[str, Any]:
@@ -119,6 +131,53 @@ def test_interrupted_completion_retries_the_same_inbox_identity() -> None:
     assert len(delivery.messages) == 1
     assert len(delivery.attempts) == 2
     assert delivery.attempts[0] == delivery.attempts[1]
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+@pytest.mark.parametrize(("slow_call", "sent"), [("receipt", 0), ("send", 1), ("clear", 1)])
+def test_a_deadline_expiring_between_two_sends_leaves_the_pass_successful_and_the_rest_for_the_next(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slow_call: str, sent: int
+) -> None:
+    clock = [0.0]
+    delivery = Delivery([held("t1"), held("t2", claimed_by="engineer@two")])
+    update, send = delivery.update_task, delivery.send
+
+    def slow_update(task_id: str, fields: dict[str, Any], **guard: Any) -> dict[str, Any]:
+        found = update(task_id, fields, **guard)
+        if slow_call == ("receipt" if fields["pending_release"] else "clear"):
+            clock[0] = 10.0
+        return found
+
+    def slow_send(*args: str, **fields: Any) -> str:
+        found = send(*args, **fields)
+        if slow_call == "send":
+            clock[0] = 10.0
+        return found
+
+    monkeypatch.setattr(delivery, "update_task", slow_update)
+    monkeypatch.setattr(delivery, "send", slow_send)
+    box: dict[str, Any] = {}
+    lines = delivery.tick(box, Deadline(5.0, lambda: clock[0]))
+    assert box == {}
+    assert lines == ["left deliver pending scope unfinished: its deadline expired; the next pass resumes it"]
+    assert capsys.readouterr().err == f"{lines[0]}\n"
+    assert len(delivery.messages) == sent
+    delivery.tick(box, Deadline.after(5))
+    assert delivery.tick(box, Deadline.after(5)) == []
+    assert box == {}
+    assert [address for address, _ in delivery.messages.values()] == ["engineer@one", "engineer@two"]
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+@pytest.mark.parametrize("error", [RuntimeError("down"), TimeoutError("no answer")])
+def test_an_error_of_a_release_with_time_left_still_fails_the_pass(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    delivery = Delivery([held()])
+    box: dict[str, Any] = {}
+    monkeypatch.setattr(delivery, "send", Mock(side_effect=error))
+    assert delivery.tick(box, Deadline.after(5)) == []
+    assert box["raised"] is error
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
