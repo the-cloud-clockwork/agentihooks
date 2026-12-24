@@ -278,7 +278,7 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     if registry.show(client, hive) is None:
         raise auth.HiveError(f"hive {hive} has no record to drain")
     since_ms = int(host.wall() * 1000)
-    drain = registry.Drain(registry.drain_owner(), "the hive is stopping", int((host.wall() + wait_s) * 1000))
+    drain = registry.Drain(registry.drain_owner(), registry.STOPPING, int((host.wall() + wait_s) * 1000))
     own = host.namespace() if member else ""
     leaving = None
     if own and registry.leave(client, hive, member, drain):

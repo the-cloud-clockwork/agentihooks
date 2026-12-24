@@ -4988,6 +4988,11 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    a pod from a chart without that setting writes no pin. A second `hive set` then writes `max-agents=<workers.maxAgents>`
    without `--keep`, or `max-agents=auto` when the chart sets none, so every start replaces a stored or hand-set cap with
    the chart value.
+   With `AGENTIHOOKS_HIVE_POD_IDENTITY` on, the start does not set `draining=no`. It opens a draining hive only when the
+   newest entry of its drain history says that a pod of the hive was stopping, or that the tick's sweep found the hive
+   quiet. A drain set by a person, a release or `agentihooks hive remove` stays until someone runs
+   `agentihooks hive set <id> draining=no`. A drain asked for while a stopping pod already drains the hive adds an entry
+   with its own reason, so the next start keeps it. `agentihooks hive drain` run by hand reads as a stopping pod.
 6. Runs `agentihooks hive run`.
 
 When the pod stops, for an image update, a rollout or a node drain, its preStop runs `agentihooks hive drain --wait
