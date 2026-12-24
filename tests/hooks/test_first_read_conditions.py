@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -395,6 +396,108 @@ def test_a_shell_page_that_failed_does_not_count(monkeypatch: pytest.MonkeyPatch
     assert not first_read.marker_path("one").exists()
     _shell(command, {"exit_code": 0, "output": CODEX_BRIEF + "\n"})
     assert first_read.marker_path("one").read_text() == "1"
+
+
+def _command_brief(monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], text: str = CODEX_BRIEF) -> Path:
+    def read(args: Any, environ: Any) -> str:
+        return text
+
+    monkeypatch.setattr(seat_brief, "seat_text", read)
+    assert seat_brief.main(["brief"], environ) == 0
+    return first_read.marker_path("one").parent / ".briefs" / "one"
+
+
+def _hook_without_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreachable(argv: list[str], environ: Any = None) -> int:
+        raise AssertionError("the hook read the store")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(seat_brief, "main", unreachable)
+        _shell("agentihooks seat brief", TRUNCATION + CODEX_BRIEF[:9000] + "\n…180000 tokens truncated…\n")
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_truncated_codex_brief_uses_the_copy_its_command_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _command_brief(monkeypatch, {"CODEX_SESSION_ID": "one"})
+    _hook_without_store(monkeypatch)
+    assert not first_read.marker_path("one").exists()
+    refusal = _decide("Bash", {"command": "git status"})
+    assert not refusal.allowed
+    assert refusal.reason.startswith(f"Read the full saved seat brief at {saved} before using other tools. ")
+    lines = CODEX_BRIEF.splitlines()
+    for first, last in ((1, 400), (401, 740)):
+        assert not first_read.marker_path("one").exists()
+        _shell(f"sed -n '{first},{last}p' {saved}", "\n".join(lines[first - 1 : last]) + "\n")
+    assert first_read.marker_path("one").read_text() == "1"
+    assert not saved.exists()
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_repeated_brief_command_replaces_the_copy_the_hook_uses(monkeypatch: pytest.MonkeyPatch) -> None:
+    again = CODEX_BRIEF.replace("note ", "entry ")
+    _command_brief(monkeypatch, {"CODEX_SESSION_ID": "one"})
+    _hook_without_store(monkeypatch)
+    os.utime(first_read.marker_path("one").parent / ".pending" / "one", (1, 1))
+    saved = _command_brief(monkeypatch, {"CODEX_SESSION_ID": "one"}, again)
+    _hook_without_store(monkeypatch)
+    assert saved.read_text() == again + "\n"
+    assert str(saved) in _decide("Write", {}).reason
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {"CODEX_SESSION_ID": "one"},
+        {"CLAUDE_CODE_SESSION_ID": "one"},
+        {"CODEX_SESSION_ID": "one", "CLAUDE_CODE_SESSION_ID": "launcher"},
+    ],
+)
+def test_the_brief_command_saves_what_it_printed_for_its_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], environ: dict[str, str]
+) -> None:
+    saved = _command_brief(monkeypatch, environ)
+    assert saved.read_text() == capsys.readouterr().out == CODEX_BRIEF + "\n"
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert [path.name for path in saved.parent.iterdir()] == ["one"]
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize("environ", [{}, {"CODEX_SESSION_ID": ""}, {"CODEX_SESSION_ID": "../one"}])
+def test_the_brief_command_saves_nothing_without_a_valid_session(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]
+) -> None:
+    assert not _command_brief(monkeypatch, environ).parent.exists()
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_the_brief_command_still_prints_when_its_copy_cannot_be_saved(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = first_read.marker_path("one").parent
+    folder.mkdir(parents=True)
+    (folder / ".briefs").write_text("")
+    _command_brief(monkeypatch, {"CODEX_SESSION_ID": "one"})
+    assert capsys.readouterr().out == CODEX_BRIEF + "\n"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_the_brief_command_saves_the_outage_notice_it_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm.store import Unreachable
+
+    def down(args: Any, environ: Any) -> str:
+        raise Unreachable("store down")
+
+    def words(environ: Any) -> str:
+        return "typed words\n"
+
+    monkeypatch.setattr(seat_brief, "seat_text", down)
+    monkeypatch.setattr(seat_brief, "offline_words", words)
+    assert seat_brief.main(["brief"], {"CODEX_SESSION_ID": "one"}) == 0
+    saved = first_read.marker_path("one").parent / ".briefs" / "one"
+    assert saved.read_text() == capsys.readouterr().out == f"{seat_brief.UNREACHABLE}\ntyped words\n"
 
 
 def _enveloped(shape: str, code: int, body: str) -> str:
