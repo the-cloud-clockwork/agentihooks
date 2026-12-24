@@ -11,9 +11,10 @@ import ast
 import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
@@ -160,40 +161,47 @@ def fingerprints(
     return keys
 
 
+class Marks(NamedTuple):
+    """The tests of a module that carry the browser marker, as `test` or `Class::test`, and whether others do not."""
+
+    browser: frozenset[str]
+    others: bool
+
+
 @lru_cache(maxsize=1024)
-def _marked(content: bytes) -> tuple[frozenset[str], bool]:
-    """Return the names, as `test` or `Class::test`, of a module's tests that carry the browser marker, and whether
-    it holds a test without it."""
-    marked: set[str] = set()
+def _marks(content: bytes) -> Marks:
+    """Return the marks of a test module's source, a test anywhere outside a function body included."""
+    browser: set[str] = set()
     others: set[str] = set()
 
-    def visit(body: Iterable[ast.stmt], prefix: str) -> None:
-        for node in body:
+    def visit(parent: ast.AST, prefix: str) -> None:
+        for node in ast.iter_child_nodes(parent):
             if isinstance(node, ast.ClassDef):
-                visit(node.body, f"{prefix}{node.name}::")
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
-                carries = any(ast.unparse(decorator).endswith(MARK) for decorator in node.decorator_list)
-                (marked if carries else others).add(prefix + node.name)
+                visit(node, f"{prefix}{node.name}::")
+            elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(node, prefix)
+            elif node.name.startswith("test"):
+                found = (mark.func if isinstance(mark, ast.Call) else mark for mark in node.decorator_list)
+                (browser if any(ast.unparse(mark).endswith(MARK) for mark in found) else others).add(prefix + node.name)
 
-    visit(ast.parse(content).body, "")
-    return frozenset(marked), bool(others)
+    visit(ast.parse(content), "")
+    return Marks(frozenset(browser), bool(others))
 
 
-def _browser_tests(tree: Mapping[str, bytes], path: str) -> tuple[frozenset[str], bool]:
-    """Return _marked of a tree's module, reading as plain one the tree lacks, that names no marker or that does not
-    parse."""
+def _module_marks(tree: Mapping[str, bytes], path: str) -> Marks:
+    """Return the marks of a tree's test module. A module that is missing, or does not parse, has no marked test."""
     content = tree.get(path, b"")
-    if MARK.encode() not in content:
-        return frozenset(), True
-    try:
-        return _marked(content)
-    except SyntaxError:
-        return frozenset(), True
+    if MARK.encode() in content:
+        with suppress(SyntaxError):
+            return _marks(content)
+    return Marks(frozenset(), True)
 
 
-def plain(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
+def without_browser_tests(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
     """Return the manifest without the tests that carry the browser marker in the tree: the lab has no Chromium."""
-    marked = {path: _browser_tests(tree, path)[0] for path in {test.partition("::")[0] for test in manifest["tests"]}}
+    marked = {
+        path: _module_marks(tree, path).browser for path in {test.partition("::")[0] for test in manifest["tests"]}
+    }
     kept: dict[str, Any] = {}
     for test, record in manifest["tests"].items():
         path, _, name = dep_manifest.node(test).partition("::")
@@ -231,7 +239,7 @@ def unlisted_units(
     browser marker makes none, since its run would collect no test and fail."""
     noted: Mapping[str, Sequence[str]] = manifest.get(UNLISTED, {})
     modules = set(paths).intersection(unlisted_modules(manifest, tree))
-    files = sorted(path for path in modules if _browser_tests(tree, path)[1])
+    files = sorted(path for path in modules if _module_marks(tree, path).others)
     keys = fingerprints({"units": [], "tests": {path: {"files": list(noted.get(path, ()))} for path in files}}, tree)
     payload = json.dumps({"tests": {}})
     return tuple(
@@ -289,7 +297,7 @@ def units(
     """Return one test unit per batch of the manifest's tests without the browser marker, keyed by its tests'
     fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
     the toolchain."""
-    manifest = plain(manifest, tree)
+    manifest = without_browser_tests(manifest, tree)
     keys = fingerprints(manifest, tree)
     found: list[Unit] = []
     for batch in batches(manifest, durations, BATCH_SECONDS):

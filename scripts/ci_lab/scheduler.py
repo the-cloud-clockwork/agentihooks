@@ -2493,9 +2493,9 @@ class MirrorExpander:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             suite = expand_tests.units(manifest, contents, head, json.loads(contents.get(DURATIONS, b"{}")), toolchain)
-            gates.setdefault(UNIT_JOBS[0], []).extend(
-                self._tests(mirror, request, grader, expand_tests.plain(manifest, contents), suite, contents, toolchain)
-            )
+            listing = expand_tests.without_browser_tests(manifest, contents)
+            tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
+            gates.setdefault(UNIT_JOBS[0], []).extend(tests)
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:

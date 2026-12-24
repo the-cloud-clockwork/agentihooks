@@ -3480,7 +3480,7 @@ batch. A test that `.test_durations` does not list counts 0 seconds, and a head 
 
 The lab has no Chromium, so a test that needs it would skip there and its batch would still pass.
 Such a test carries `@pytest.mark.browser` itself, never through its module or class.
-`expand_tests.plain` reads the marker from the head's test sources and leaves those tests out of the
+`expand_tests.without_browser_tests` reads the marker from the head's test sources and leaves those tests out of the
 batches and out of the merge group choice, while the plain tests of the same module stay.
 `PYTEST_INVOCATION` also deselects the marker, for a module that runs whole. A module that holds only
 marked tests makes no unit, since a run that collects no test fails. The marked tests run in the

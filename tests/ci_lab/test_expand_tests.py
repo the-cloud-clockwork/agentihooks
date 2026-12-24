@@ -1,7 +1,9 @@
 import copy
 import hashlib
 import json
+import os
 import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -537,9 +539,24 @@ def test_an_unlisted_module_makes_a_unit_only_when_it_holds_a_plain_test() -> No
 
 
 @pytest.mark.feature("lab-leaves-browser-tests-out")
-def test_the_lab_pytest_run_deselects_browser_marked_tests() -> None:
-    at = expand_tests.PYTEST_INVOCATION.index("-m")
-    assert expand_tests.PYTEST_INVOCATION[at + 1] == "not browser"
+def test_the_lab_units_name_the_tests_the_lab_pytest_run_selects(tmp_path: Path) -> None:
+    called = "if True:\n    @pytest.mark.browser()\n    def test_called(browser):\n        pass\n"
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    browser: needs Chromium\n")
+    (tmp_path / "tests/test_mixed.py").write_text(f"{MIXED}\n\n{called}")
+    lab = expand_tests.PYTEST_INVOCATION
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+
+    def collected(*options: str) -> set[str]:
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+        ran = subprocess.run([*command, *options], cwd=tmp_path, env=environment, capture_output=True, text=True)
+        return {line for line in ran.stdout.splitlines() if "::" in line}
+
+    every = collected()
+    tree = {"tests/test_mixed.py": (tmp_path / "tests/test_mixed.py").read_bytes()}
+    units = expand_tests.units({"units": [], **_manifest(*every)}, tree, {}, {}, TOOLCHAIN)
+    assert "tests/test_mixed.py::test_called" in every
+    assert {test for unit in units for test in unit.members} == collected(*lab[lab.index("-m") :][:2])
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
