@@ -4,6 +4,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from hooks.memory import embeddings
 from hooks.memory.api.ingest import Grant
@@ -70,22 +71,22 @@ def parse(text: str) -> tuple[list[str], list[str]]:
     return phrases, terms
 
 
-def _matched(chunk: dict, units: list[tuple[str, bool]]) -> list[str]:
+def _matched(chunk: dict[str, Any], units: list[tuple[str, bool]]) -> list[str]:
     text = chunk["preview"].lower()
     words = set(tokens(chunk["preview"]))
     return [unit for unit, phrase in units if (unit in text if phrase else unit in words)]
 
 
-def _event(chunk: dict) -> tuple[str, ...]:
+def _event(chunk: dict[str, Any]) -> tuple[str, ...]:
     return chunk["session_uid"], chunk["source_generation"], *(item["event_id"] for item in chunk["evidence"])
 
 
-def lexical(chunks: list[dict], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
+def lexical(chunks: list[dict[str, Any]], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
     units = [(phrase, True) for phrase in phrases] + [(term, False) for term in terms]
     events: dict[tuple[str, ...], list[tuple[str, list[str]]]] = {}
     for chunk in chunks:
         events.setdefault(_event(chunk), []).append((chunk["chunk_id"], _matched(chunk, units)))
-    found = []
+    found: list[tuple[str, list[str]]] = []
     for pieces in events.values():
         held = {unit for _, matched in pieces for unit in matched}
         if held and set(phrases) <= held:
@@ -127,8 +128,8 @@ def _brief(chunk: dict) -> dict:
     }
 
 
-def _results(chunks: list[dict], fused: list[tuple[str, dict]], width: int) -> list[dict]:
-    sessions: dict[str, dict[tuple[str, ...], dict]] = {}
+def _results(chunks: list[dict[str, Any]], fused: list[tuple[str, dict[str, Any]]], width: int) -> list[dict[str, Any]]:
+    sessions: dict[str, dict[tuple[str, ...], dict[str, Any]]] = {}
     for chunk in chunks:
         events, key = sessions.setdefault(chunk["session_uid"], {}), _event(chunk)
         if chunk.get("piece", 0) <= events.get(key, chunk).get("piece", 0):
@@ -136,7 +137,7 @@ def _results(chunks: list[dict], fused: list[tuple[str, dict]], width: int) -> l
     openings = {uid: list(events.values()) for uid, events in sessions.items()}
     position = {key: index for events in sessions.values() for index, key in enumerate(events)}
     by_id = {chunk["chunk_id"]: chunk for chunk in chunks}
-    results = []
+    results: list[dict[str, Any]] = []
     for chunk_id, explain in fused:
         chunk = by_id[chunk_id]
         ordered, index = openings[chunk["session_uid"]], position[_event(chunk)]
@@ -179,7 +180,7 @@ class SessionSearch:
             raise ScopeRefused(SCOPE_REFUSED)
         return sorted(query.projects or grant.projects)
 
-    def _scoped(self, domain: str, projects: list[str]) -> list[dict]:
+    def _scoped(self, domain: str, projects: list[str]) -> list[dict[str, Any]]:
         allowed = json.dumps(projects)
         rows = self.catalog.db.execute(SCOPED, (domain, allowed, allowed)).fetchall()
         return [json.loads(row[0]) for row in rows]
@@ -199,7 +200,9 @@ class SessionSearch:
             raise _Unavailable("provider_answer_invalid") from None
         return {"state": "used", "index_generation": generation, "model": model.model}, vector
 
-    def _vector(self, query: Query, embedder: Embedder | None, chunks: list[dict]) -> tuple[list, dict]:
+    def _vector(
+        self, query: Query, embedder: Embedder | None, chunks: list[dict[str, Any]]
+    ) -> tuple[list[tuple[str, float]], dict[str, Any]]:
         try:
             label, wanted = self._query_vector(query.access_domain, query.text, embedder)
         except _Unavailable as reason:
