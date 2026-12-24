@@ -12,6 +12,7 @@ from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
+from scripts.hub.master_grants import MasterGrants
 from scripts.hub.registry import Reactor
 from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
@@ -283,8 +284,10 @@ class Reconciler:
         store: RedisStore | None = None,
         lifecycle: Lifecycle | None = None,
         clock: lease.Clock = lease.wall_ms,
-    ):
+        grants: MasterGrants | None = None,
+    ) -> None:
         self._bus = bus
+        self._grants = grants or MasterGrants(bus, None)
         self._state = bus.state(BUCKET)
         self._store = store
         self._lifecycle = lifecycle
@@ -304,11 +307,18 @@ class Reconciler:
             if BusConfig.from_environ().backend == "memory":
                 return
             self._store = connect()
-        self._lifecycle = self._lifecycle or Lifecycle(self._bus, self._store)
-        snapshots = reports.Reports(self._store.redis).live()
+        try:
+            self._pass(self._store, entry, now, guard)
+        finally:
+            if guard():
+                self._grants.sweep(self._store, guard)
+
+    def _pass(self, store: RedisStore, entry: StateEntry | None, now: int, guard: Callable[[], bool]) -> None:
+        self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
+        snapshots = reports.Reports(store.redis).live()
         skipped: dict[str, str] = {}
-        for slug in event_slugs(self._store):
-            if not self._reconcile(self._store, self._lifecycle, slug, snapshots, skipped, now, guard):
+        for slug in event_slugs(store):
+            if not self._reconcile(store, self._lifecycle, slug, snapshots, skipped, now, guard):
                 return
         if not guard():
             return

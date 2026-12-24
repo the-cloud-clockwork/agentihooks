@@ -6,6 +6,7 @@ PREFIX = "swarm"
 SLOTS = "slots"
 STOPS = "STOP"
 EXITS = "exits"
+GRANTS = "grants"
 
 _TOKEN = re.compile(r"[^.*>\s]+")
 
@@ -30,8 +31,12 @@ def exit_report(swarm: str, hive: str) -> str:
     return ".".join([EXITS, _token(swarm), _token(hive)])
 
 
+def grant_request(swarm: str, hive: str) -> str:
+    return ".".join([GRANTS, _token(swarm), _token(hive)])
+
+
 def in_swarm(swarm: str, subject: str) -> bool:
-    return subject.startswith((f"{PREFIX}.{swarm}.", f"{SLOTS}.{swarm}.", f"{EXITS}.{swarm}."))
+    return subject.startswith(tuple(f"{root}.{swarm}." for root in (PREFIX, SLOTS, EXITS, GRANTS)))
 
 
 def inbox(user: str) -> str:

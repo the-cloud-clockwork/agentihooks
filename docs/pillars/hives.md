@@ -5046,6 +5046,29 @@ A service that is not restored prints one `<service>: <reason>` line in the pod 
 value. The hive runs meanwhile and tries again every minute. With `workers.rollout.enabled` the pod is not ready until
 every declared service is back, so declare a service only after its Secret and its OpenBao policy are in place.
 
+### A Google sign in token for each master launch
+
+A master launch may ask the hub for an OpenBao token of its own that reads the Google sign in record. The hub mints it
+and cannot read the record itself. The hive sends `execution`, `generation` and `public_key` (base64 X25519) on
+`grants.<swarm>.<hive>`. The hub answers only for a master that is launching on that hive and holds its seat. The token
+goes back sealed to the public key, and the hub keeps only its accessor, in the `hub-master-grants` bucket.
+
+| The hub ends the token when | Seen by |
+|---|---|
+| the master exits | the `master-grants` reactor, delivered again while the revoke fails |
+| its hive stays lost for a whole presence life, or the master ended, was dropped or was replaced | the reconciler's pass, every five minutes, which also tries failed revokes again |
+| a second request names the same execution | the request itself: it is refused, and the hub prints a `master_grant_second_request` line |
+
+One execution gets one token, so a launch whose answer was lost starts again as a new execution. The hub mints with
+`AGENTIHOOKS_MASTER_GOOGLE_MINTER_TOKEN` at `OPENBAO_URL`, on the token role `agentihooks-master-google`. The role sets
+the policy and must set a limited life, which ends a token whose mint was never answered. Without that token in its
+environment the hub answers `not configured` and runs as before.
+
+A member signed before this release lacks the `grants` subject. Run
+`agentihooks hive scope` on the hub, then `agentihooks hive refresh` on the member. For members
+in a NATS account of their own, the account's `services` must name `grants.*.*`, handed to the servers with
+`agentihooks hive push-accounts`.
+
 ### Python dependencies in the worker image
 
 The worker pod runs `agentihooks` from `/opt/venv`. That venv carries the same Python dependencies as the
