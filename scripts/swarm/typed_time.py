@@ -56,6 +56,13 @@ def send(redis: Any, slug: str, name: str) -> None:
 
 
 def resend(redis: Any) -> None:
-    """Send every time kept on this machine that the store has not taken."""
+    """Send every time kept on this machine that the store has not taken; a refusal names whom he typed to."""
+    from scripts.storage.errors import StoreError
+
     for path in sorted(_home().glob(f"*/typed/*{TYPED}")):
-        send(redis, path.parents[1].name, path.name.removesuffix(TYPED))
+        name = path.name.removesuffix(TYPED)
+        try:
+            send(redis, path.parents[1].name, name)
+        except StoreError as refused:
+            refused.add_note(f"the time the operator typed to {name} is not in the store")
+            raise

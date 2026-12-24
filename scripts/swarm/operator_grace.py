@@ -8,15 +8,20 @@ end or replace a live master asks this module first; a dead one is replaced at o
 
 from collections.abc import Container, Iterable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, typed_time
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 
+if TYPE_CHECKING:
+    from scripts.swarm.health.findings import Finding
+
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
+LATE_MS = 120_000
+KIND = "held handoff"
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
 ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
@@ -32,25 +37,29 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     from scripts.storage.errors import StoreError
 
     try:
-        return _talking(redis, slug, name, now_ms)
+        return now_ms < freed_at(redis, slug, name)
     except StoreError:
         return True
 
 
-def _talking(redis: Any, slug: str, name: str, now_ms: int) -> bool:
-    from scripts.swarm.health import findings
+def freed_at(redis: Any, slug: str, name: str) -> int:
+    """When his last message stops holding ``name``: 300 seconds after it, and not before its answer ended or its
+    session hung; 0 when he never typed to it."""
+    from scripts.swarm.health import findings as health
 
     times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
     last = max((at for at in times if at is not None), default=None)
     if last is None:
-        return False
-    if now_ms - last < GRACE_MS:
-        return True
+        return 0
     answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
-    if beat is None or beat["state"] == idle.IDLE or (answered is not None and answered >= last):
-        return False
-    quiet: int = findings.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
-    return now_ms - beat["at"] < quiet * findings.MINUTE_MS
+    if answered is not None and answered >= last:
+        ended = answered
+    elif beat is None or beat["state"] == idle.IDLE:
+        ended = last
+    else:
+        quiet: int = health.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
+        ended = beat["at"] + quiet * health.MINUTE_MS
+    return max(last + GRACE_MS, ended)
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
@@ -106,6 +115,31 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: in
     if agent.state == "finished" or not _marked(store, slug, agent) or keeps(store, slug, agent, live, now_ms):
         return agent
     return _finish(store, slug, agent)
+
+
+def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
+    """Each held handoff the tick should have completed two minutes ago or more."""
+    from scripts.swarm.health.findings import MINUTE_MS, Finding
+
+    found: list[Finding] = []
+    for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
+        marked = store.redis.get(_key(store, slug, agent.name)) if agent.lane == MASTER else None
+        if marked is None or agent.state == "finished":
+            continue
+        late = now_ms - max(int(marked), freed_at(store.redis, slug, agent.name))
+        if late < LATE_MS:
+            continue
+        found.append(
+            Finding(
+                KIND,
+                agent.name,
+                f"{agent.name} still holds its seat {late // MINUTE_MS} minutes after its held handoff came due",
+                (f"record state {agent.state}", f"seat {agent.seat}"),
+                "two minutes past due",
+                late // MINUTE_MS,
+            )
+        )
+    return found
 
 
 def _finish(store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:

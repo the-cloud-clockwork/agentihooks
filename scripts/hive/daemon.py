@@ -21,6 +21,7 @@ from scripts.hive import bundle_refresh, dispatch, master_login_recovery, master
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
+from scripts.swarm import typed_time
 from scripts.swarm.commands import hive_id
 
 if TYPE_CHECKING:
@@ -56,10 +57,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     from scripts.hive import reports
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
-    from scripts.swarm import typed_time
 
     alive(redis, local_id)
-    typed_time.resend(redis)
     consumer = Consumer.local(redis, local_id)
     fenced = fence(redis, local_id, consumer.runtime)
     processes = account_sessions.local_processes()
@@ -439,6 +438,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 HEARTBEAT_WRITTEN.set(False)
+                writes.step("typed time", lambda: typed_time.resend(redis))
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
