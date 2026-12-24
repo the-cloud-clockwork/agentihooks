@@ -160,6 +160,7 @@ def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
     keep_going: Any = import_module("hooks.context.keep_going")
     idle: Any = import_module("scripts.swarm.idle")
     idle.prompted(rig.redis, SLUG, NAME, AT - 299_000)
+    monkeypatch.setattr("hooks.context.master_coding.is_master", lambda _session: True)
     monkeypatch.setattr("hooks.common.inject_context", Mock())
     monkeypatch.setattr(hook_manager, "_prompt_secrets", Mock())
     monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=True))
