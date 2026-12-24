@@ -125,6 +125,7 @@ from scripts.swarm import (
     stack,
     stages,
     take_master,
+    tasks_read,
     templates,
     tick_heartbeat,
     tick_master,
@@ -2528,7 +2529,7 @@ def _hand_off(
         f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
     waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
-    rows = _own_rows(ledger, slug, agent.task)
+    rows = tasks_read.own_rows(ledger, slug, agent.task)
     envelope = handoff_envelope.build(store, slug, agent, reason, rows, now_ms())
     envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
     store.memory.add_recap(_seat(agent), agent.name, agent.task, recap, now_ms())
@@ -2619,14 +2620,6 @@ def cmd_restore_decision(store: RedisStore, args: argparse.Namespace) -> None:
         store, args.slug, args.agent, args.choice, routed(herdr=HerdrRuntime()), now_ms(), LedgerClient()
     )
     print(json.dumps(asdict(outcome)))
-
-
-def _own_rows(ledger, slug, task_id):
-    try:
-        row = ledger.task(slug, task_id)
-    except SwarmError:
-        return None
-    return [row] if row else []
 
 
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
