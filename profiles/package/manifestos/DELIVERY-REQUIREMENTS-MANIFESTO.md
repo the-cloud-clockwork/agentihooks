@@ -93,7 +93,7 @@ Each control has an id referenced by levels (§3); Reference is any tool meeting
 | T6 | Coverage on new code | New/changed lines below level threshold (§4) | Sonar gate `new_coverage` |
 | T7 | Property tests on invariants | Critical calc (money/rounding/sizing/ordering/parsing) lacks property test | Hypothesis, fast-check, proptest |
 | T8 | Hand-built oracle tests | Expected value from code under test, not rule text | Rule tests w/ hand-derived expectations, replay fixtures |
-| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root |
+| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root. A repo whose `delivery.yaml` demotes T9 to `report` (§7) names survivors and files not graded; they hold nothing |
 | T10 | Mutation sweep/module | Scoped module has unsigned survivors or "no tests" mutant | Scheduled full-module run, one module/job, survivor record |
 | T11 | Locked tests | Enforced test deleted/skipped/xfailed/weakened | Locked manifest+checker; locks at rule's 100% |
 | T12 | Rule catalog | Domain rule has no catalog entry, or entry names no locked test fn id | Catalog YAML + catalog gate |
@@ -267,6 +267,7 @@ delivery:
   queue_budget_minutes: 15      # promotion is reported, not budgeted
   modules: tests/registry/MODULES.json   # Level 3+: module → test root map
   exceptions: []                # each: {control, reason, owner, expires}
+  demotions: []                 # operator only, each: {control, to: report, by: operator, decided, words, reason}
 lab:                            # read from the base branch
   authoritative: []             # gates the lab grades in place of Actions
   mutation:
@@ -280,5 +281,6 @@ lab:                            # read from the base branch
 ```
 
 - Exceptions expire (control, reason, owner, expiry date); an expired one is red.
+- A demotion carries the operator's words and date; the control still runs, keeps its red and is named in the release summary. Its level holds for every other repo.
 - Lab authority: `lab-verdict` reads `lab.authoritative` from base (checked by `scripts.ci_wiring`); joins only via a commit w/ passing `python -m scripts.ci_lab shadow report`; `AGENTIHOOKS_LAB_OFF=true` empties it (operator rollback).
 - Module registry (Level 3+): mutation/coverage gates use each module's test root; kills outside it read as survivors.
