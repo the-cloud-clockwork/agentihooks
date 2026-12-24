@@ -239,7 +239,12 @@ def adopt(store: RedisStore, launch: Launch, chosen: str, hive: str) -> AgentRec
     ):
         raise _adoption_failure(store, launch, agent, current, expected)
     if agent.state == "starting":
-        bound = {"harness": "codex", "transport": chosen}
+        bound = {
+            "harness": "codex",
+            "transport": chosen,
+            "profile": launch.agent.profile,
+            "account": launch.agent.account,
+        }
         if not store.execution_registry.set_launch(launch.slug, agent.execution_id, bound, only_from="starting"):
             agent = store.execution_registry.get(launch.slug, launch.execution_id)
             current = store.execution_occupants(launch.slug).get(launch.agent.seat)
