@@ -2031,10 +2031,12 @@ def test_the_hive_request_check_fails_once_a_pod_is_never_or_always_named(
 def test_the_pod_terminal_check_fails_once_a_pod_is_missed_or_another_hive_is_reached(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    from scripts.feature_checks import hive_pod_terminals
     from scripts.hive import machine
 
     if fault == "exact name only":
         monkeypatch.setattr(machine, "terminal_hive", lambda label, own: label)
     elif fault == "own name ignored":
         monkeypatch.setattr(machine, "terminal_hive", lambda label, own: machine.pod_hive(label) or label)
-    assert fresh_proof._observe("hive-pod-terminals") is not bool(fault)
+    assert hive_pod_terminals.probe() is not bool(fault)
+    assert fresh_proof._observe("hive-pod-terminals")

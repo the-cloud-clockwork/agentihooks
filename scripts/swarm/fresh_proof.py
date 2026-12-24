@@ -24,6 +24,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    hive_pod_terminals,
     home_by_address,
     ledger_light_imports,
     removed_hook_text,
@@ -632,31 +633,6 @@ def _hive_request_names_pod() -> bool:
     return posted("") == [plain] * 2 and posted("true") == [{**plain, "member": registry.member_name()}] * 2
 
 
-def _hive_pod_terminals() -> bool:
-    """Whether hive remove and the terminal sync reach the terminals of both pods of a removed hive, and leave the one
-    a hive carries as its own name."""
-    from unittest.mock import Mock, patch
-
-    from scripts.hive import auth, machine, registry, remove
-    from scripts.swarm_v2.herdr import hive_lifecycle
-
-    hive, pods = "hive-jr63", ["hive-jr63-0", "hive-jr63-1"]
-    plan = remove.Plan("probe", hive, "", dry_run=True)
-
-    def reached(members: dict[str, dict[str, str]]) -> list[list[str]]:
-        with (
-            patch.object(auth, "members", return_value=members),
-            patch.object(registry, "hives", return_value=[]),
-            patch.object(machine, "targets", return_value={pod: pod for pod in pods}),
-            patch.object(machine, "removed", return_value={hive: "hive removed"}),
-        ):
-            lines = remove.stop_services(Mock(), plan, remove.Host())
-            retired = hive_lifecycle.retirements(Mock(), [], set(pods))
-        return [[pod for pod in pods if any(line.endswith(pod) for line in lines)], sorted(retired.keys() & set(pods))]
-
-    return reached({}) == [pods] * 2 and reached({"other": {"name": pods[1]}}) == [pods[:1]] * 2
-
-
 def _slave_placement_refusal() -> bool:
     from unittest.mock import Mock, patch
 
@@ -896,7 +872,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-google-launch": fresh_checks.master_google_launch,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
-    "hive-pod-terminals": _hive_pod_terminals,
+    "hive-pod-terminals": hive_pod_terminals.reached,
     "hive-request-names-pod": _hive_request_names_pod,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "mcp-server-reload": server_reload.answered,
