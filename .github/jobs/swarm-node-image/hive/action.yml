@@ -10,11 +10,10 @@ runs:
       shell: bash -e {0}
       env:
         IMAGE: ghcr.io/the-cloud-clockwork/agentihooks-hive-worker
-        WORKER: ghcr.io/the-cloud-clockwork/agentihooks-worker
         RELEASE: ${{ github.event.release.tag_name }}
       run: |
         read -r end < /proc/sys/kernel/random/uuid
-        for name in IMAGE WORKER RELEASE; do
+        for name in IMAGE RELEASE; do
           printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
         done >> "$GITHUB_ENV"
     - uses: actions/checkout@v4
@@ -25,10 +24,6 @@ runs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ github.token }}
-    - name: Tag the worker release and move the release tag unless a newer release already published
-      shell: bash -e {0}
-      run: |
-        bash docker/swarm-node/release.sh "$WORKER" "$RELEASE" "$GITHUB_SHA"
     - name: Publish the hive worker once per release version
       shell: bash -e {0}
       run: |
