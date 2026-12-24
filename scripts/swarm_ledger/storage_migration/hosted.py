@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from scripts import openbao_kv
 from scripts.swarm_ledger import storage
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.api.services import Services
@@ -226,7 +227,8 @@ def server_secret() -> str:
     credential = os.environ.get("OPENBAO_TOKEN")
     if not base or not credential:
         raise ValueError("trusted OpenBao credentials unavailable")
-    request = urllib.request.Request(base + "/v1/secret/data/k8s/swarm", headers={"X-Vault-Token": credential})
+    headers = {"X-Vault-Token": openbao_kv.header_token(credential)}
+    request = urllib.request.Request(base + "/v1/secret/data/k8s/swarm", headers=headers)
     with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
         secret = json.load(response)["data"]["data"].get("SWARM_SECRET")
     if not secret:
