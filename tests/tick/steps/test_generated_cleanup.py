@@ -95,9 +95,15 @@ def _scoped(tid: str, reason: str) -> dict[str, object]:
 @pytest.mark.feature("tick-generated-task-cleanup")
 def test_the_step_reads_the_ledger_and_writes_only_the_ledger() -> None:
     step = _step()
-    assert (step.group, step.lane.name, step.effects) == ("wrapper phases", "tick", EFFECTS)
-    assert (step.needs, step.reads, step.writes) == (frozenset(), hook_domains("doc"), frozenset())
-    assert actions_of(step.name)
+    assert (step.group, step.lane, step.interval_s, step.floor_s, step.feature, step.effects) == (
+        "wrapper phases",
+        "tick",
+        120.0,
+        2.0,
+        "tick-generated-task-cleanup",
+        EFFECTS,
+    )
+    assert (step.needs, step.reads, step.writes) == (frozenset(), hook_domains("doc"), {actions_of(step.name)})
 
 
 @pytest.mark.feature("tick-generated-task-cleanup")
