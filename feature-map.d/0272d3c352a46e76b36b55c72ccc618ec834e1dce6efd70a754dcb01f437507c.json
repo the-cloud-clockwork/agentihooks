@@ -1,0 +1,18 @@
+{
+  "id": "operator-typed-time-survives-store-loss",
+  "origin": "regression",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
+  "behaviour": "The time the operator typed to a swarm agent is kept in a file on the agent's machine before any other step of the prompt hook and reaches the store with the next hook call or hive heartbeat, so a store that refuses the write never shortens the 300 second hold of a master. The hold reads the newer of the file and the store, a late write counts from when he typed, and a master stays when neither can be read. A failed heartbeat line names its agent and session.",
+  "seam": "hooks.hook_manager._keep_typed_time and _swarm_heartbeat, scripts.swarm.typed_time, scripts.hive.daemon.beat, scripts.swarm.operator_grace.held",
+  "semgrep_rule": "feature-operator-typed-time-survives-store-loss",
+  "tests": [
+    "tests/swarm/test_typed_time.py::test_a_time_the_store_refuses_still_holds_the_master_300_seconds",
+    "tests/swarm/test_typed_time.py::test_a_time_that_arrives_late_counts_from_when_he_typed",
+    "tests/swarm/test_typed_time.py::test_the_hive_sends_a_kept_time_when_no_tool_call_follows",
+    "tests/swarm/test_typed_time.py::test_the_master_stays_when_neither_time_can_be_read",
+    "tests/swarm/test_typed_time.py::test_his_time_is_kept_before_any_other_step_of_the_prompt_hook",
+    "tests/swarm/test_typed_time.py::test_a_prompt_he_did_not_type_keeps_no_time",
+    "tests/swarm/test_typed_time.py::test_a_failed_heartbeat_names_its_session"
+  ]
+}
