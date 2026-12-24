@@ -754,14 +754,16 @@ measured wall time guarantee for the pass.
 critical lane, three of its sixty seconds, for `dispatch seat`. Every step it
 needs, directly or through another, `quota notice` among them, runs against the
 lane less those seconds. One cut there does not drop `dispatch seat`, which
-then runs on the last stored quota decision. `settle` has no such reserve: it
-marks an empty swarm drained, so it runs only when the steps it needs ended.
+then runs on the last stored quota decision. It is a kept step as well, so it
+also runs when another placing step holds the one placement worker until after
+the lane ended. `settle` has no such reserve and is not kept: it marks an empty
+swarm drained, so it runs only when the steps it needs ended.
 
 `quota notice` reads its inputs under the host placement lock, computes without
 it and takes it again to store the decision. It reads once more only when a seat
 was placed in between. When its time ends during a reading, it lets go of the
-lock at once and the late reading ends alone, so a step waiting for the lock on the one placement
-worker never keeps `dispatch seat` from its three seconds.
+lock at once and the late reading ends alone, so the placing steps that wait for
+the lock go on.
 
 ### The flat pass graph
 

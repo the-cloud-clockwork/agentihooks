@@ -350,6 +350,7 @@ STEPS = (
         _held(_dispatch_seat),
         RESUMED | {"sleeping", "quota notice"},
         pass_domains("config", "doc", "sleeping"),
+        kept=True,
         placing=True,
     ),
     CallStep(
