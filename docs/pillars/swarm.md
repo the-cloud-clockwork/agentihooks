@@ -724,6 +724,26 @@ journalctl --user -u agentihooks-master-fallback.service --since "1 hour ago" | 
 agentihooks swarm <id> status --json | jq .master_critical
 ```
 
+#### A silent master loses its seat before another starts
+
+A start that places a new front door master, forced by the master fallback or run by the operator, first takes the seat
+from every master that holds it and is not live. It does so under the swarm's master launch lock, after every refusal
+of the launch, so a refused start fences nobody:
+
+- The old master's name goes into the swarm's `superseded-masters` Redis hash and its record is finished, also when the
+  tick already dropped the record. A master that handed off its seat is passed over.
+- When the heartbeat of the old master's hive has stopped, the hive gets an order to end that session before it takes
+  work again. A live hive gets none, because it already reports that the session is gone.
+- When that host comes back, the replaced master's ledger writes, its inbox reads, answers and sends, and every
+  `agentihooks swarm` command it runs are refused. Its next tool call is denied, sub agents and terminals included, and
+  the refusal tells it to end its session.
+
+A master is silent only when no live hive reports it and its own hooks have not beat for the whole window. The twenty
+minute start and the critical start both count from the later of the two, so a slow master that still reports keeps its
+seat. `agentihooks swarm <id> master up --last` from another terminal brings a replaced master back and lifts its mark.
+`AGENTIHOOKS_MASTER_FENCE=off` turns the refusals off. A Redis that cannot be read lets a tool call or a ledger write
+through.
+
 #### Orphan executions on a seat
 
 Every seat has one current execution in the swarm's execution registry. A new launch on a seat names the

@@ -19,6 +19,9 @@ MINUTE = 60_000
 class Agent:
     name: str
     lane: str = "master"
+    seat: str = ""
+    state: str = "working"
+    hive: str = ""
 
 
 @dataclass
@@ -43,7 +46,18 @@ class Store:
 
     @property
     def redis(self) -> SimpleNamespace:
-        return SimpleNamespace(get=self.records.get)
+        return SimpleNamespace(
+            get=self.records.get,
+            mget=lambda keys: [self.records.get(key) for key in keys],
+            hexists=lambda key, name: False,
+        )
+
+    @property
+    def seats(self) -> SimpleNamespace:
+        return SimpleNamespace(occupant=lambda address: SimpleNamespace(occupant=""), left=lambda name, address: False)
+
+    def execution_occupants(self, slug: str) -> dict[str, Agent]:
+        return {}
 
 
 def _launches(code=0):

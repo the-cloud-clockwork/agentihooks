@@ -1,6 +1,10 @@
-"""Move the master seat to another hive: after its hive's heartbeat goes quiet, or on the operator's master move."""
+"""Move the master seat to another hive: after its hive's heartbeat goes quiet, or on the operator's master move. A
+start that replaces a silent front door master takes the seat from it here first."""
 
 import json
+import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, NoReturn
 
@@ -8,12 +12,13 @@ from scripts.handoff import transfers
 from scripts.hive import handoff_order, placement, registry
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import affinity
+from scripts.swarm import affinity, master_start, seat_fence
+from scripts.swarm.operator_grace import HANDED_OFF
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import masters
 
 LOST = "hive-lost"
-SUPERSEDED = "superseded-masters"
+SUPERSEDED = seat_fence.KEY
 DRAIN_ORDERS = "master-drain-orders"
 LIFTED = "hive {hive} takes agents again"
 RECOVERY = """## Intent
@@ -161,12 +166,86 @@ def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, n
     ]
     fence = json.dumps({"slug": slug, "generation": generation, "at": now_ms})
     store.redis.hset(fenced(master.hive), mapping=dict.fromkeys([master.execution_id, *slaves], fence))
-    store.redis.hset(store.key(slug, SUPERSEDED), master.name, now_ms)
+    seat_fence.mark(store.redis, slug, master.name, now_ms)
 
 
 def superseded(store: RedisStore, slug: str, name: str) -> bool:
-    """Whether a move off a silent hive replaced this master; one that comes back is ended, never adopted."""
-    return bool(store.redis.hexists(store.key(slug, SUPERSEDED), name))
+    """Whether another master replaced this one while it was silent; one that comes back is ended, never adopted."""
+    return seat_fence.replaced(store.redis, slug, name)
+
+
+def holders(store: RedisStore, slug: str) -> dict[str, AgentRecord]:
+    """The masters that hold the front door seat by any record: the listed ones not finished, the seat's current
+    execution and the seat's occupant, because the tick may have dropped the agent record of a master it lost. One that
+    handed off its seat or was replaced holds it no longer."""
+    seat = seat_address(slug, MASTER)
+    listed = [agent for agent in store.agents(slug) if masters.is_lead(slug, agent) and agent.state != "finished"]
+    current = store.execution_occupants(slug).get(seat)
+    occupant = store.seats.occupant(seat).occupant
+    records = [*listed, *([current] if current else []), *([AgentRecord(occupant, MASTER, MASTER)] if occupant else [])]
+    found = {record.name: record for record in reversed(records)}
+    return {
+        name: record
+        for name, record in found.items()
+        if not (_handed_off(store, seat, name) or superseded(store, slug, name))
+    }
+
+
+def _handed_off(store: RedisStore, seat: str, name: str) -> bool:
+    return store.seats.left(name, seat) and store.seats.exit_of(name).get("reason") == HANDED_OFF
+
+
+def reported_at(store: RedisStore, slug: str) -> int:
+    """When the hooks of a front door master last beat, 0 for never: proof of a live session that no hive reports."""
+    return max((master_start.beat_at(store, slug, agent) for agent in holders(store, slug).values()), default=0)
+
+
+def supersede(store: RedisStore, slug: str, live: set[str], now_ms: int) -> list[str]:
+    """Take the front door seat from every holder that is not live, before a start places another master: mark it as
+    replaced, order its silent hive to end it and finish its current record. Returns their names."""
+    gone = {name: agent for name, agent in holders(store, slug).items() if name not in live}
+    current = store.execution_occupants(slug).get(seat_address(slug, MASTER))
+    listed = {agent.name for agent in store.agents(slug)}
+    for name, agent in gone.items():
+        seat_fence.mark(store.redis, slug, name, now_ms)
+        if agent.hive and agent.execution_id and _hive_silent(store, agent.hive, now_ms):
+            _order_end(slug, store, agent, now_ms)
+        stale = bool(agent.execution_id) and (current is None or agent.execution_id != current.execution_id)
+        if name in listed and agent.state not in ("finished", "ended") and not stale:
+            store.put_agent(slug, replace(agent, state="finished"))
+    return sorted(gone)
+
+
+def _hive_silent(store: RedisStore, hive: str, now_ms: int) -> bool:
+    record = registry.show(store.redis, hive)
+    return record is not None and not registry.live(record, now_ms)
+
+
+def _order_end(slug: str, store: RedisStore, master: AgentRecord, now_ms: int) -> None:
+    """Order the silent hive as a move off it does. A member's login may write no other hive's order; the mark alone
+    then refuses the master when it returns."""
+    from scripts.storage.errors import StoreError
+
+    generation = store.seats.occupant(_seat(slug, master)).generation
+    try:
+        _fence(slug, store, master, generation, now_ms)
+    except StoreError as refused:
+        print(f"hive {master.hive} has no order to end {master.name}: {refused}", file=sys.stderr)
+
+
+@contextmanager
+def restored(store: RedisStore, slug: str, master: AgentRecord, now_ms: int) -> Generator[None]:
+    """Lift the mark and the end order of a master the operator brings back while the block resumes it; a resume that
+    fails marks it again."""
+    lifted = seat_fence.lift(store.redis, slug, master.name)
+    if lifted and master.hive and master.execution_id:
+        store.redis.hdel(fenced(master.hive), master.execution_id)
+    try:
+        yield
+    except BaseException:
+        if lifted:
+            seat_fence.mark(store.redis, slug, master.name, now_ms)
+        raise
 
 
 def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: int) -> str:

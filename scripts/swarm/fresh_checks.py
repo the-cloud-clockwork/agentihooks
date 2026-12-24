@@ -116,6 +116,107 @@ def master_fallback_slow_start() -> bool:
     return ended == [(0, "bound"), (-1, "TimeoutExpired")] and printed == ["waiting for the bind"]
 
 
+def master_fence_before_fallback() -> bool:
+    """Whether a forced start fences the silent master before it places another, every door then refuses only the old
+    one, and a master whose own hooks still beat is not replaced."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+
+    from scripts.inbox import cli as inbox_cli
+    from scripts.inbox.store import InboxError
+    from scripts.swarm import (
+        cli,
+        master_critical,
+        master_fallback,
+        master_launch,
+        master_move,
+        operator_grace,
+        take_master,
+        tick_master,
+    )
+    from scripts.swarm.naming import NameRegistry
+    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm_v2 import master_fence
+
+    old, new = "master@abcdef-0001", "master@abcdef-0002"
+    steps: list[str] = []
+    marks: dict[str, int] = {}
+
+    def mark(key: str, name: str, at: int) -> None:
+        steps.append("fenced")
+        marks[name] = at
+
+    def marked(key: str, name: str) -> bool:
+        return name in marks
+
+    def place(*launch: Any) -> str:
+        steps.append("placed")
+        return new
+
+    def current(registry: Any, name: str) -> str:
+        return name
+
+    def nobody() -> set[str]:
+        return set()
+
+    def door(call: Callable[..., object], *args: Any) -> bool:
+        try:
+            call(*args)
+        except (InboxError, SwarmError):
+            return False
+        return True
+
+    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked}
+    redis: Any = Mock(**writes)
+    reads: dict[str, Any] = {
+        "redis": redis,
+        "agents.return_value": [],
+        "config.return_value": SimpleNamespace(state="running"),
+    }
+    store: Any = Mock(**reads)
+    runtime: Any = SimpleNamespace(live_names=nobody)
+
+    def starts(beat: int) -> bool:
+        environ = {master_fallback.SWARMS: "probe", master_fallback.MINUTES: "20"}
+        launch = Mock(return_value=0)
+        with patch.object(master_move, "reported_at", return_value=beat):
+            master_fallback.check(store, environ, nobody, 1_300_000, {"probe": 1}, launch)
+        return launch.called
+
+    def opened(name: str) -> list[bool]:
+        op = {"op": "add", "thread": "notes", "by": name}
+        ctx = SimpleNamespace(author=str, refused=[])
+        fence = cast(Any, master_fence).Fence("probe", connect=Mock(return_value=redis))
+        commands = cast(Any, cli)
+        return [
+            fence.apply({}, op, ctx, Mock(return_value=True)),
+            door(inbox_cli.refuse_replaced, store, name),
+            door(commands._refuse_replaced, store, SimpleNamespace(name=name), commands.cmd_master),
+        ]
+
+    with (
+        patch.object(tick_master, "finish_dead_starting"),
+        patch.object(operator_grace, "refuse"),
+        patch.object(take_master, "retired"),
+        patch.object(master_move, "holders", return_value={old: AgentRecord(old, MASTER, MASTER)}),
+        patch.object(master_launch, "_front_doors", return_value=[]),
+        patch.object(master_launch, "_starting_leads", return_value=[]),
+        patch.object(master_launch, "_seat_occupant", return_value=old),
+        patch.object(master_launch, "_new", side_effect=place),
+        patch.object(master_critical, "active", return_value=False),
+        patch.object(NameRegistry, "resolve", current),
+        patch.object(NameRegistry, "slug_of", return_value="probe"),
+        redirect_stderr(StringIO()),
+    ):
+        cast(Any, master_launch)._start_fresh(store, "probe", runtime, 1, nobody(), False, False)
+        doors = [opened(old), opened(new)]
+        return (
+            steps == ["fenced", "placed"]
+            and doors == [[False] * 3, [True] * 3]
+            and [starts(0), starts(1_200_000)] == [True, False]
+        )
+
+
 def launch_check_store_error() -> bool:
     from scripts.hive import join_checks, join_report
     from scripts.hub.launch_checks import failed_checks

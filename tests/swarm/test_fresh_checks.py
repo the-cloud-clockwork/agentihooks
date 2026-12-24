@@ -10,7 +10,15 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.hive import nats_grant, nats_layout, nats_trust
-from scripts.swarm import capacity, fresh_proof, master_critical, master_fallback, quota_refresh
+from scripts.swarm import (
+    capacity,
+    fresh_proof,
+    master_critical,
+    master_fallback,
+    master_move,
+    quota_refresh,
+    seat_fence,
+)
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -159,6 +167,22 @@ def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_
     with patch.object(master_fallback, "carried", return_value=""):
         assert not check()
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("master-fence-before-fallback")
+def test_the_master_fence_check_fails_once_a_start_fences_nobody_or_a_door_or_the_beat_is_ignored(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    check = fresh_proof.CHECKS["master-fence-before-fallback"]
+    assert check()
+    with patch.object(master_move, "supersede", return_value=[]):
+        assert not check()
+    with patch.object(seat_fence, "refusal", return_value=""):
+        assert not check()
+    with patch.object(master_fallback, "max", lambda first, second: first, create=True):
+        assert not check()
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", "")
 
 
 @pytest.mark.feature("launch-check-store-error")

@@ -33,6 +33,7 @@ from scripts.inbox.store import (
     connect,
     handoff_address,
 )
+from scripts.swarm import seat_fence
 from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
 
@@ -85,6 +86,12 @@ def informational(words: list[str]) -> tuple[bool, list[str]]:
     return fyi, text
 
 
+def refuse_replaced(store: InboxStore, me: str) -> None:
+    """Refuse every inbox call of a master that another one replaced while it was silent, and tell it to end."""
+    if text := seat_fence.refusal(store.redis, me):
+        raise InboxError(text)
+
+
 def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     fyi, words = informational(args.text)
     check_for_operator(args.address, " ".join(words), by=me)
@@ -96,6 +103,7 @@ def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
 
 
 def cmd_inbox(store: InboxStore, me: str, args: argparse.Namespace) -> None:
+    refuse_replaced(store, me)
     if args.of:
         links.check_observe(store, me, args.of)
     items = store.mailbox(args.of or me)
@@ -112,7 +120,8 @@ def positive_int(value: str) -> int:
     return number
 
 
-def cmd_read(store, me, args):
+def cmd_read(store: InboxStore, me: str, args: argparse.Namespace) -> None:
+    refuse_replaced(store, me)
     item = store.read(args.id, me)
     print(json.dumps({**asdict(item), "history": store.history(item.id)}))
 
@@ -134,6 +143,7 @@ def submit(store, record):
 
 def apply(store: InboxStore, record: dict) -> dict:
     """Run one outbox record against Redis: the command itself, live or replayed."""
+    refuse_replaced(store, record["by"])
     return APPLY[record["op"]](store, record["by"], record)
 
 

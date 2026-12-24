@@ -89,6 +89,17 @@ def hooked(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     return beat is not None and beat["at"] >= (agent.launched_at or agent.started_at)
 
 
+def beat_at(store: RedisStore, slug: str, agent: AgentRecord) -> int:
+    """When the master's own hooks last beat, 0 for never, read from the hive its record names and from the root, so a
+    reader on another hive sees it too."""
+    from scripts.hive import scope
+    from scripts.swarm import idle
+
+    keys = [idle.key(slug, "heartbeat", agent.name, f"{scope.root(hive)}:swarm") for hive in {"", agent.hive}]
+    raws: list[str | None] = store.redis.mget(keys)
+    return max((json.loads(raw)["at"] for raw in raws if raw), default=0)
+
+
 def unfinished(slug: str, agent: AgentRecord) -> bool:
     """A front door master whose launch never wrote the last part of its record: no execution and no launch time."""
     return (

@@ -1,0 +1,27 @@
+{
+  "id": "master-fence-before-fallback",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-fence-before-fallback",
+  "behaviour": "A start that places a new front door master takes the seat from the silent master first, under the master launch lock and after every refusal of the launch: it marks the old master's name as replaced, orders a hive whose heartbeat stopped to end its session, and finishes its record, also when the tick already dropped that record or left it suspect for the whole window. When the workstation comes back, every ledger write of the replaced master, its inbox reads, answers and sends, and every swarm command it runs, master up and take-master included, are refused, and its next tool call and inbox delivery tell it to end its session. A master with no live hive report whose own hooks still beat is not silent: the twenty minute start and the critical forced start count from its last beat. A master that handed off its seat is not marked, a live hive gets no order, master up --last lifts the mark once that master is back, AGENTIHOOKS_MASTER_FENCE=off turns the refusals off, and a store that cannot be read lets a tool call through.",
+  "seam": "scripts.swarm.master_fallback.check with scripts.swarm.master_launch.up as its launch, and scripts.swarm.master_critical.watch, over the Redis store fixture; then the returned master's identity through scripts.swarm_v2.master_fence.Fence.apply, scripts.inbox.cli.main, scripts.inbox.seen.claim, scripts.inbox.dispatch.Dispatcher.reserve, scripts.inbox.channel.answer, scripts.inbox.receive.receive, scripts.swarm.cli.main, hooks.context.swarm_gates.pretool and hooks.context.inbox_delivery.pending_context; scripts.swarm.fresh_checks.master_fence_before_fallback",
+  "tests": [
+    "tests/swarm/test_master_seat_fence.py::test_the_fallback_takes_the_seat_from_the_silent_master_before_it_starts_another",
+    "tests/swarm/test_master_seat_fence.py::test_every_ledger_write_of_the_returned_master_is_refused",
+    "tests/swarm/test_master_seat_fence.py::test_the_new_master_writes_the_ledger_reads_its_inbox_and_calls_tools",
+    "tests/swarm/test_master_seat_fence.py::test_the_returned_master_reads_no_inbox",
+    "tests/swarm/test_master_seat_fence.py::test_the_hooks_tell_the_returned_master_to_end",
+    "tests/swarm/test_master_seat_fence.py::test_the_returned_master_launches_nothing",
+    "tests/swarm/test_master_seat_fence.py::test_the_fence_switch_and_a_lost_store_let_the_returned_master_through",
+    "tests/swarm/test_master_seat_fence.py::test_a_master_that_still_reports_keeps_its_seat",
+    "tests/swarm/test_master_seat_fence.py::test_the_twenty_minutes_run_from_the_last_report_of_the_masters_own_hooks",
+    "tests/swarm/test_master_seat_fence.py::test_a_master_that_still_reports_is_never_forced_out_as_critical",
+    "tests/swarm/test_master_seat_fence.py::test_a_front_door_suspect_for_the_whole_window_gives_its_seat_to_the_new_master",
+    "tests/swarm/test_master_seat_fence.py::test_a_master_whose_record_the_tick_dropped_is_fenced_by_its_seat",
+    "tests/swarm/test_master_seat_fence.py::test_a_master_that_handed_off_its_seat_is_not_fenced",
+    "tests/swarm/test_master_seat_fence.py::test_only_a_silent_hive_is_ordered_to_end_the_old_master",
+    "tests/swarm/test_master_seat_fence.py::test_a_hive_order_the_store_refuses_leaves_the_master_fenced",
+    "tests/swarm/test_master_seat_fence.py::test_the_operators_master_up_last_lifts_the_fence_only_when_that_master_is_back",
+    "tests/swarm/test_master_seat_fence.py::test_a_beat_holds_a_critical_swarms_forced_start_for_one_retry_window",
+    "tests/swarm/test_fresh_checks.py::test_the_master_fence_check_fails_once_a_start_fences_nobody_or_a_door_or_the_beat_is_ignored"
+  ]
+}

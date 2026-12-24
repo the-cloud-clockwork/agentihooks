@@ -22,6 +22,7 @@ GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
 LATE_MS = 120_000
 KIND = "held handoff"
+HANDED_OFF = "handed off its seat"
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
 STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
@@ -152,5 +153,5 @@ def _finish(store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:
     store.put_agent(slug, done)  # pyright: ignore[reportUnknownMemberType]
     if agent.lane == MASTER:
         store.redis.delete(_key(store, slug, agent.name))
-    exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")  # pyright: ignore[reportUnknownMemberType]
+    exits.settle(InboxStore(store.redis), agent.name, agent.seat, HANDED_OFF)  # pyright: ignore[reportUnknownMemberType]
     return done
