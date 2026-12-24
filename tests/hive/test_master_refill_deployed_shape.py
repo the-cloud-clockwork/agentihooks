@@ -11,8 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.hive.test_controller_launch import begin_placed, write_hive
 from tests.hive.test_controller_launch import setup as setup
-from tests.hive.test_controller_launch import write_hive
 from tests.swarm.client_class import client_class
 
 MINUTE = 60_000
@@ -116,7 +116,7 @@ def _controller(setup: SimpleNamespace) -> Any:
     consumer = orders.Consumer(setup.store.redis, "root", root)
     launch = fenced.runtime.hive_launch
     launch.opening = lambda request: f"opening for {request.name}"
-    launch.sleep = lambda _: consumer.poll()
+    launch.sleep = lambda _: begin_placed(consumer)
     return fenced
 
 
@@ -155,8 +155,8 @@ def _successor(setup: SimpleNamespace, shape: SimpleNamespace) -> Any:
         "login",
         "master-login",
     )
-    raw = setup.store.redis.hget(setup.store.key(shape.slug, "controller-launch-orders"), "master")
-    order = orders.LaunchOrder(**json.loads(raw))
+    raw = setup.store.redis.hget(setup.store.key(shape.slug, "controller-starts"), "master")
+    order = orders.Start(**json.loads(raw))
     assert (order.hive, order.slot, order.route_kind) == ("root", "login", "master-login")
     assert (shape.joined, shape.said) == ([(shape.slug, successor.name, "orchestrator")], [])
     return successor
