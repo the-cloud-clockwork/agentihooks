@@ -1,0 +1,13 @@
+{
+  "id": "sonar-wait-ends-for-a-lost-leg",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-wait-lost-leg",
+  "behaviour": "The sonar coverage wait ends one minute after the artifact service last offered an artifact it had not taken, so a unit leg that lost its runner no longer holds the scan for its 44 minute budget. An unanswered listing, a listed artifact that does not download and a shard still queued for a runner do not spend that minute.",
+  "seam": ".github/coverage/arrivals.arrive counting QUIET from the last untaken artifact offered, and arrivals.main naming the shards left without coverage",
+  "tests": [
+    "tests/test_sonar_arrivals.py::test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute",
+    "tests/test_sonar_arrivals.py::test_an_artifact_that_lands_late_restarts_the_minute",
+    "tests/test_sonar_arrivals.py::test_an_artifact_service_outage_keeps_the_whole_budget",
+    "tests/test_sonar_arrivals.py::test_queued_shard_time_does_not_count_as_a_lost_leg"
+  ]
+}

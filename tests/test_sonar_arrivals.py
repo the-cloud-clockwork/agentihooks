@@ -174,6 +174,53 @@ def test_a_shard_still_queued_for_a_runner_does_not_spend_the_wait(
     assert jobs.calls == 4
 
 
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("attempt", "listing"),
+    [(1, {"coverage-3.12-1": "1", "flakes-3.12-1": "2"}), (2, {"coverage-3.12-1": "1", "flakes-3.12-2": "3"})],
+    ids=["no-artifact", "flake-report-of-an-earlier-attempt"],
+)
+def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
+    tmp_path: Path, attempt: int, listing: dict[str, str]
+) -> None:
+    left, clock = _arrive(tmp_path, Service([listing]), 2, attempt=attempt, seconds=44 * 60)
+    assert left == [2]
+    assert clock.moment == 60
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None:
+    early = {"coverage-3.12-1": "1"}
+    service = Service([early] * 15 + [{**early, "coverage-3.12-2": "2"}])
+    left, clock = _arrive(tmp_path, service, 3, seconds=44 * 60)
+    assert left == [3]
+    assert clock.moment == 15 * arrivals.INTERVAL + 60
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("listing", "refused"),
+    [(None, frozenset()), ({"coverage-3.12-1": "1"}, frozenset({"coverage-3.12-1"}))],
+    ids=["unanswered-listing", "download-keeps-failing"],
+)
+def test_an_artifact_service_outage_keeps_the_whole_budget(
+    tmp_path: Path, listing: dict[str, str] | None, refused: frozenset[str]
+) -> None:
+    left, clock = _arrive(tmp_path, Service([listing], refused=refused), 1, seconds=600)
+    assert left == [1]
+    assert clock.moment == 600
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+def test_queued_shard_time_does_not_count_as_a_lost_leg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(arrivals, "JOB_POLL", arrivals.INTERVAL)
+    service = Service([{}] * 40 + [{"coverage-3.12-1": "1"}])
+    clock, jobs = Clock(), Queued(false_times=40)
+    left = arrivals.arrive(service, arrivals.Scope(1, "full", 1), tmp_path / "shards", 600, clock, jobs)
+    assert left == []
+    assert clock.moment == 40 * arrivals.INTERVAL
+
+
 def test_an_unanswered_listing_is_asked_again(tmp_path: Path) -> None:
     service = Service([None, {"coverage-3.12-1": "1"}])
     left, _ = _arrive(tmp_path, service, 1)
@@ -558,4 +605,4 @@ def test_the_wait_names_the_shards_it_gave_up_on(
     monkeypatch.setattr(arrivals, "WAIT", 0)
     monkeypatch.setattr(arrivals, "OUT", tmp_path / "shards")
     assert arrivals.main() == 0
-    assert "::warning::Shards 1, 2 had not ended" in capsys.readouterr().out
+    assert "::warning::Shards 1, 2 have no coverage after " in capsys.readouterr().out
