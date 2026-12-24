@@ -416,27 +416,34 @@ def _rescued(path: Path, host: Host) -> str:
         return f"left in worktree {path} because its push failed ({error})"
 
 
-def stop_services(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
-    """Stop and disable the hive and scheduler user services installed on the plan's machine over its herdr SSH route,
-    so a removed hive's host stops reaching the swarm; an unreachable host is named and the later steps still run."""
+def stop_services(redis: "Redis", plan: Plan, host: Host) -> list[str]:
+    """Stop and disable the hive and scheduler user services over the herdr SSH route of every terminal of the plan's
+    hive, one per pod, so a removed hive's host stops reaching the swarm; an unreachable host is named and the later
+    steps still run."""
+    own = machine.carried([*registry.hives(redis), *auth.members(redis).values()])
+    saved = sorted(machine.targets(host.run).items())
+    targets = [target for label, target in saved if machine.terminal_hive(label, own) == plan.label]
+    if not targets:
+        return [f"herdr holds no machine {plan.label}, so there is no SSH route to stop its services on"]
+    return [_stop_services_on(target, plan, host) for target in targets]
+
+
+def _stop_services_on(target: str, plan: Plan, host: Host) -> str:
     from scripts.hive.daemon import UNIT
     from scripts.scheduler.service import UNIT as SCHEDULER
 
-    target = machine.targets(host.run).get(plan.label)
-    if target is None:
-        return [f"herdr holds no machine {plan.label}, so there is no SSH route to stop its services on"]
     if plan.dry_run:
-        return [f"would stop and disable {UNIT} and {SCHEDULER} where installed on {target}"]
+        return f"would stop and disable {UNIT} and {SCHEDULER} where installed on {target}"
     argv = ["ssh", "-o", "BatchMode=yes", target, STOP_UNITS.format(units=f"{UNIT} {SCHEDULER}")]
     try:
         stopped = machine.run_checked(host.run, argv, None, machine.SSH_TIMEOUT_S).splitlines()
     except auth.HiveError as error:
-        return [
+        return (
             f"could not stop the services on {target} ({error}); stop and disable {UNIT} and {SCHEDULER} there by hand"
-        ]
+        )
     if not stopped:
-        return [f"{target} has no agentihooks user service to stop"]
-    return [f"stopped and disabled {', '.join(stopped)} on {target}"]
+        return f"{target} has no agentihooks user service to stop"
+    return f"stopped and disabled {', '.join(stopped)} on {target}"
 
 
 def revoke(
@@ -567,7 +574,7 @@ def _until(
 
 STEPS = (
     ("drain", lambda store, bao, plan, host: drain(store, plan, host)),
-    ("host", stop_services),
+    ("host", lambda store, bao, plan, host: stop_services(store.redis, plan, host)),
     ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run, bao)),
     ("signer", unlist),
     ("herdr", lambda store, bao, plan, host: machine.forget(plan.label, host.known_hosts, host.run, plan.dry_run)),

@@ -3,7 +3,7 @@
 import json
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -160,6 +160,17 @@ def pod_hive(label: str) -> str | None:
     if found and (names.valid(found["hive"]) or found["hive"].startswith("swarm-hive-")):
         return found["hive"]
     return None
+
+
+def carried(records: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Every name the given hive and member records carry, the one each was made under included."""
+    return {str(record[field]) for record in records for field in ("name", "made_as") if record.get(field)}
+
+
+def terminal_hive(label: str, own: Collection[str]) -> str:
+    """The name of the hive a herdr label is a terminal of: the label itself, or the hive whose pod it names unless
+    the label is among the names hives carry as their own."""
+    return label if label in own else pod_hive(label) or label
 
 
 def label_member(redis: "Redis", label: str) -> str | None:

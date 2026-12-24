@@ -21,11 +21,13 @@ def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
     finishes with the codes already stored; the id, login, folder and namespace stay. A joined hive may write no other
     hive's record, so there it only brings its own herdr entries to the codes the registry holds."""
     if scope.member():
-        coded = {str(hive.get("made_as")): str(hive["name"]) for hive in registry.hives(redis)}
+        hives = registry.hives(redis)
+        coded = {str(hive.get("made_as")): str(hive["name"]) for hive in hives}
         known = {old: name for old, name in coded.items() if old != name and names.valid(name)}
-        return _herdr(known, None, run, dry_run) or [DONE]
+        return _herdr(known, machine.carried(hives), None, run, dry_run) or [DONE]
     records = {str(record["id"]): record for record in registry.hives(redis)}
     members = auth.members(redis)
+    own = machine.carried([*records.values(), *members.values()])
     held = machine.held_names(redis, run)
     labels: dict[str, str] = {}
     lines: list[str] = []
@@ -52,7 +54,7 @@ def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
             registry.rename(redis, hive_id, code, made_as)
         if member:
             auth.rename(redis, hive_id, code, made_as)
-    return [*lines, *_machines(redis, labels, dry_run), *_herdr(labels, held, run, dry_run)] or [DONE]
+    return [*lines, *_machines(redis, labels, dry_run), *_herdr(labels, own, held, run, dry_run)] or [DONE]
 
 
 def _machines(redis: "Redis", labels: dict[str, str], dry_run: bool) -> list[str]:
@@ -65,20 +67,22 @@ def _machines(redis: "Redis", labels: dict[str, str], dry_run: bool) -> list[str
     return [f"{verb} machine {node} after its hive in place of {name}" for node, name in sorted(old.items())]
 
 
-def _herdr(labels: dict[str, str], held: set[str] | None, run: Run, dry_run: bool) -> list[str]:
-    """Renames each saved herdr entry of a hive in place; a counted entry no hive owns gets a code of its own, unless
-    this host cannot read which names are held."""
+def _herdr(labels: dict[str, str], own: set[str], held: set[str] | None, run: Run, dry_run: bool) -> list[str]:
+    """Renames each saved herdr entry of a hive in place, the terminal of a pod with its number kept; a counted entry
+    no hive owns gets a code of its own, unless this host cannot read which names are held."""
     lines: list[str] = []
+    codes = dict(labels)
     for label, saved in sorted(machine.saved_machines(run).items()):
-        code = labels.get(label, "")
-        if label not in labels and held is not None and names.COUNTED.fullmatch(label):
-            code = names.fresh(held)
-            held.add(code)
-        if not code:
+        hive = machine.terminal_hive(label, own)
+        if hive not in codes and held is not None and names.COUNTED.fullmatch(hive):
+            codes[hive] = names.fresh(held)
+            held.add(codes[hive])
+        if not codes.get(hive):
             continue
         if dry_run:
             lines.append(f"would rename herdr machine {label} in place")
             continue
+        code = codes[hive] + label.removeprefix(hive)
         machine.relabel(saved, code, run)
         lines.append(f"renamed herdr machine {label} to {code}")
     return lines

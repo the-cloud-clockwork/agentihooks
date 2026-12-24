@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.hive import machine, names, registry
+from scripts.hive import auth, machine, names, registry
 from scripts.hive.auth import HiveError
 from scripts.swarm_v2.herdr.capabilities import STATUS_SERVER
 
@@ -111,14 +111,13 @@ def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) ->
     return found
 
 
-def retirements(redis: "Redis", names_held: set[str], labels: set[str]) -> dict[str, str]:
-    """The removal reason of each label: its own, else that of the hive whose pod it names, unless a hive or a member
-    carries the label as its own name."""
+def retirements(redis: "Redis", own: set[str], labels: set[str]) -> dict[str, str]:
+    """The removal reason of each label: its own, else that of the hive it is a terminal of."""
     removed = machine.removed(redis)
     pods = {
         label: removed[hive]
-        for label in labels - names_held - removed.keys()
-        if (hive := machine.pod_hive(label)) and hive in removed and machine.named_member(redis, label) is None
+        for label in labels - removed.keys()
+        if (hive := machine.terminal_hive(label, own)) in removed
     }
     return {**removed, **pods}
 
@@ -170,7 +169,7 @@ def reconcile(
     listed = machine.saved_machines(run)
     targets = {label: entry["target"] for label, entry in listed.items()}
     records, labels = registry.hives(redis), targets.keys() | saved.keys()
-    retired = retirements(redis, {hive["name"] for hive in records}, labels)
+    retired = retirements(redis, machine.carried([*records, *auth.members(redis).values()]), labels)
     hives = by_label(redis, records, labels)
     live = {label: hive for label, hive in hives.items() if registry.live(hive, now_ms)}
     record(saved, targets, set(hives), retired, known_hosts)
