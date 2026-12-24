@@ -63,6 +63,7 @@ def test_a_failed_unit_s_log_comes_before_the_log_of_a_lost_one_on_a_red_check(l
     assert "Retries spent: 0\n" in shown
 
 
+@pytest.mark.feature("lab-lost-unit-log")
 def test_the_log_of_a_unit_whose_worker_crashed_names_each_crash_with_secrets_redacted(lab: Callable[..., Run]) -> None:
     run = opened(lab, unit(1))
     for worker, at in (("worker-a", 1100), ("worker-b", 1300)):
