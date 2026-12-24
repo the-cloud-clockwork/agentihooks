@@ -479,40 +479,6 @@ def test_the_gate_run_on_dev_records_the_count_of_the_head_it_grades(event_name:
         assert _evaluate(condition, event_name=event_name, ref=ref) is records
 
 
-@pytest.mark.feature("dev-count-record-line-never-fills")
-@pytest.mark.parametrize(
-    ("ref", "grader_changed", "recorder"),
-    [
-        ("refs/heads/dev", False, "head"),
-        ("refs/heads/dev", True, "head"),
-        ("refs/heads/gh-readonly-queue/dev/pr-1", False, "base"),
-        ("refs/heads/gh-readonly-queue/dev/pr-1", True, None),
-    ],
-)
-def test_a_landed_head_counts_with_its_own_grader_and_a_queued_one_with_the_base_grader(
-    tmp_path: Path, ref: str, grader_changed: bool, recorder: str | None
-) -> None:
-    source, runner, tools = tmp_path / "source", tmp_path / "runner", tmp_path / "tools"
-    for folder in (source / "tests", runner / "base/tests", tools):
-        folder.mkdir(parents=True)
-    (runner / "base/tests/count_floor.py").write_text("base")
-    (source / "tests/count_floor.py").write_text("head" if grader_changed else "base")
-    git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "tests"], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "head"], check=True)
-    calls = tmp_path / "calls"
-    (tools / "python").write_text(f'#!/usr/bin/env bash\nbasename "$PWD" > "{calls}"\n')
-    (tools / "python").chmod(0o755)
-    subprocess.run(
-        ["bash", "-e", "-c", _step("collect", "Record the head count for later bases")["run"]],
-        cwd=source,
-        env={"PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": str(runner), "GITHUB_REF": ref},
-        check=True,
-    )
-    assert (calls.read_text().strip() if calls.exists() else None) == recorder
-
-
 @pytest.mark.parametrize("answer", ["fail", "none", "branch", "badzip", "match"])
 def test_fetching_the_dev_count_record_never_fails_and_writes_only_a_dev_record(tmp_path, answer):
     runner = tmp_path / "runner"

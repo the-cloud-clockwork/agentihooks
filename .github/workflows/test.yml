@@ -1369,14 +1369,10 @@ jobs:
         if: &landing-head github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
         continue-on-error: true
         run: |
-          recorder="$RUNNER_TEMP/head"
-          if [[ "$GITHUB_REF" != refs/heads/dev ]]; then
-            cmp -s "$RUNNER_TEMP/base/tests/count_floor.py" tests/count_floor.py || exit 0
-            recorder="$RUNNER_TEMP/base"
-          fi
+          cmp -s "$RUNNER_TEMP/base/tests/count_floor.py" tests/count_floor.py || exit 0
           git worktree add --detach "$RUNNER_TEMP/head" HEAD
           mkdir -p "$RUNNER_TEMP/count-record"
-          cd "$recorder"
+          cd "$RUNNER_TEMP/base"
           python -m tests.count_floor --record "$RUNNER_TEMP/count-record/record.json" --head "$RUNNER_TEMP/head" --collected "$RUNNER_TEMP/collected.json"
 
       - name: Upload the head count for later bases
