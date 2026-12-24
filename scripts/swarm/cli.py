@@ -180,7 +180,7 @@ from scripts.swarm.store import (
     Unreachable,
     connect,
 )
-from scripts.swarm.tick import LEASE_MS, agent_status, primed, run_group, skip_refused, spawn_holds, tick
+from scripts.swarm.tick import agent_status, primed, run_group, skip_refused, spawn_holds, tick
 from scripts.swarm_ledger import (
     ledger_creator,
     ledger_kinds,
@@ -682,7 +682,6 @@ def run_tick(
     messenger: object | None = None,
     scheduled: bool = False,
 ) -> list[str]:
-    from scripts.hub import owned_leases
     from scripts.swarm import controller, lease, tick_activity
 
     if not ledger_link.local_mode(os.environ) and not scheduled:
@@ -700,8 +699,7 @@ def run_tick(
     renewal = tick_activity.Renewal(
         store, slug, lambda: controller.keep_tick(store, slug, held, token, TICK_LOCK_MS, "pass step"), now_ms
     )
-    claims = owned_leases.Renewal(store, slug, LEASE_MS, now_ms)
-    keeping = timing.BEFORE_STEP.set(lambda: (renewal(), claims()))
+    keeping = timing.BEFORE_STEP.set(renewal)
     doc, view, beating, box, ended = {}, None, ExitStack(), PassBox(), None
     wrapper: _Wrapper | None = None
     failed: BaseException | None = None
@@ -763,7 +761,7 @@ def run_tick(
             try:
                 beating.close()
             finally:
-                _end_hold(store, slug, token, keeping, lambda: (renewal.revoke(), claims.revoke()))
+                _end_hold(store, slug, token, keeping, renewal.revoke)
 
 
 def cmd_list(store: Any, args: Any) -> None:

@@ -86,16 +86,66 @@ def test_the_memory_backend_owns_no_agent_and_reads_nothing(monkeypatch: pytest.
 
 
 @pytest.mark.feature("hub-claim-lease-pass-timer")
-def test_a_pass_timer_renews_a_live_claim_across_rounds_with_no_reap_step(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_renewal_call_renews_a_live_claim_and_leaves_a_finished_one(monkeypatch: pytest.MonkeyPatch) -> None:
     live, finished = _agent("ci@a-2", "t2"), replace(_agent("ci@a-3", "t3"), state="finished")
     store = _store(live, finished)
     _backend(monkeypatch, "nats")
-    clock = [0]
-    renewal = owned_leases.Renewal(store, "sw", LEASE_MS, lambda: clock[0])
-    renewal()
-    clock[0] += LEASE_MS + 50_000
-    renewal()
+    owned_leases.Renewal(store, "sw", LEASE_MS)()
     assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS
     assert 0 < store.redis.pttl(store.key("sw", "claim", "t3")) <= SHORT_MS
+
+
+@pytest.mark.feature("hub-claim-lease-pass-timer")
+def test_no_renewal_runs_once_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _store(_agent("ci@a-2", "t2"))
+    _backend(monkeypatch, "nats")
+    renewal = owned_leases.Renewal(store, "sw", LEASE_MS)
+    renewal.revoke()
+    renewal()
+    assert store.redis.pttl(store.key("sw", "claim", "t2")) <= SHORT_MS
+
+
+@pytest.mark.feature("hub-claim-lease-pass-timer")
+def test_a_sweep_stops_before_its_next_agent_once_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = _agent("ci@a-2", "t2"), _agent("ci@a-3", "t3")
+    store = _store(first, second)
+    _backend(monkeypatch, "nats")
+    renewal = owned_leases.Renewal(store, "sw", LEASE_MS)
+    real_refresh = store.refresh
+    seen: list[str] = []
+
+    def refresh(slug: str, task: str, agent: str, lease_ms: int) -> bool:
+        seen.append(agent)
+        renewal.revoke()
+        return real_refresh(slug, task, agent, lease_ms)
+
+    monkeypatch.setattr(store, "refresh", refresh)
+    renewal()
+    assert seen == ["ci@a-2"]
+    assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS
+    assert 0 < store.redis.pttl(store.key("sw", "claim", "t3")) <= SHORT_MS
+
+
+@pytest.mark.feature("hub-claim-lease-pass-timer")
+def test_starting_the_renewal_does_not_wait_on_a_slow_first_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+    from threading import Event
+
+    store = _store(_agent("ci@a-2", "t2"))
+    _backend(monkeypatch, "nats")
+    gate = Event()
+    real_agents = store.agents
+
+    def slow_agents(slug: str) -> list[AgentRecord]:
+        gate.wait(5)
+        return real_agents(slug)
+
+    monkeypatch.setattr(store, "agents", slow_agents)
+    began = time.monotonic()
+    running = owned_leases.start(store, "sw", LEASE_MS)
+    try:
+        assert time.monotonic() - began < 1.0
+    finally:
+        gate.set()
+        running.stop()
+    assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS

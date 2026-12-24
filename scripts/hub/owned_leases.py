@@ -1,15 +1,14 @@
 """Claim lease renewal for the agents the hub owns, which the tick reap pass leaves out of its judging."""
 
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from threading import Lock
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.events.config import BusConfig
 from scripts.swarm.store import AgentRecord
 
-RENEW_INTERVAL_MS = 2 * 60 * 1000
+RENEW_INTERVAL_S = 2 * 60.0
 
 
 def renew(store: Any, slug: str, legacy: Sequence[AgentRecord], lease_ms: int) -> None:
@@ -29,34 +28,23 @@ def renew(store: Any, slug: str, legacy: Sequence[AgentRecord], lease_ms: int) -
 
 @dataclass
 class Renewal:
-    """Keep every unfinished agent's claim lease fresh on its own timer, at most once every ``RENEW_INTERVAL_MS``.
-
-    Called from the pass's step hook, so it runs whether or not the reap step this pass ever starts: a step an
-    earlier lane left still queued when its lane ended never judges anything, and its claim would otherwise only
-    outlive one lease. Unlike ``renew``, it tells a hub owned agent from a legacy one by its execution id, never by
-    asking the hive's bus for each agent, so it costs one store read and no per agent lookup; a legacy agent reap
-    has not yet judged keeps its claim a little longer under it, same as a hub owned one, until reap drops it,
-    which releases the claim itself rather than waiting on its lease. A failed renewal is logged and left for the
-    next call, never raised into the step that triggered it. ``revoke`` stops every later call once the pass gives
-    up its tick lock, including one still queued on a worker thread that outlives the pass.
+    """Renew every unfinished agent's claim lease, told apart from a finished one by its own state, and a hub owned
+    agent from a legacy one only by whether it carries an execution id, never by asking the hive's bus for each
+    agent: one store read, no per agent lookup. A legacy agent reap has not yet judged keeps its claim a little
+    longer under it, same as a hub owned one, until reap drops it, which releases the claim itself rather than
+    waiting on its lease. Meant to run on its own thread, independent of every pass step, so a step's own budget clock
+    never runs while a renewal is in progress. A failed renewal is logged and left for its next call, never raised.
+    ``revoke`` stops it before its next agent, and keeps every later call from starting at all.
     """
 
     store: Any
     slug: str
     lease_ms: int
-    clock: Callable[[], int]
-    lock: Lock = field(default_factory=Lock)
     revoked: bool = False
-    renewed: int | None = None
 
     def __call__(self) -> None:
-        with self.lock:
-            if self.revoked:
-                return
-            at = self.clock()
-            if self.renewed is not None and 0 <= at - self.renewed < RENEW_INTERVAL_MS:
-                return
-            self.renewed = at
+        if self.revoked:
+            return
         try:
             self._renew()
         except Exception as exc:
@@ -66,10 +54,44 @@ class Renewal:
         if BusConfig.from_environ().backend == "memory":
             return
         for agent in self.store.agents(self.slug):
+            if self.revoked:
+                return
             if agent.execution_id and agent.state != "finished":
                 self.store.refresh(self.slug, agent.task, agent.name, self.lease_ms)
 
     def revoke(self) -> None:
-        """Stop every later call from renewing."""
-        with self.lock:
-            self.revoked = True
+        """Stop this call before its next agent, and keep every later call from starting at all."""
+        self.revoked = True
+
+
+@dataclass
+class Running:
+    """A ``Renewal`` renewing on threads of its own, started by ``start``, until ``stop`` ends it."""
+
+    renewal: Renewal
+    interval: Any
+    first: Any
+
+    def stop(self) -> None:
+        """Stop the renewal before its next agent, then wait for its threads to notice."""
+        self.renewal.revoke()
+        self.interval.close()
+        self.first.join(timeout=15)
+
+
+def start(store: Any, slug: str, lease_ms: int) -> Running:
+    """Renew every unfinished agent's claim lease of ``slug`` now, then every ``RENEW_INTERVAL_S``, each call on a
+    thread of its own, until ``Running.stop`` ends it. Starting this never waits on a renewal, slow or not, and
+    neither does any pass step: the first renewal runs on its own one-shot thread, the later ones on the thread of
+    the ``Interval`` that calls them every ``RENEW_INTERVAL_S``.
+    """
+    from threading import Thread
+
+    from scripts.scheduler.process_interval import Interval
+
+    renewal = Renewal(store, slug, lease_ms)
+    first = Thread(target=renewal, daemon=True)
+    first.start()
+    interval = Interval(renewal, every=RENEW_INTERVAL_S)
+    interval.start()
+    return Running(renewal, interval, first)
