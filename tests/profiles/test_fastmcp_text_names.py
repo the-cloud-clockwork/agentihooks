@@ -55,7 +55,7 @@ def _prose_names(text: str) -> Iterator[str]:
 
 
 def _parameters(name: str, target: Callable[..., Any]) -> set[str]:
-    known = set(inspect.signature(target).parameters)
+    known = {*inspect.signature(target).parameters, *getattr(target, "model_fields", {})}
     if name in FORWARDS:
         known |= _parameters("", _resolve(FORWARDS[name]))  # type: ignore[arg-type]
     return known
