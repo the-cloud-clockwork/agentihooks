@@ -23,22 +23,41 @@ async def _decline(message: str, response_type: object, params: object, context:
     return ElicitResult(action="decline")
 
 
-def connect(transport: Any, **options: Any) -> Client[Any]:
+def connect(
+    transport: Any,
+    *,
+    roots: list[str] | None = None,
+    timeout: float | None = None,
+    init_timeout: float | None = None,
+    mode: str = "legacy",
+) -> Client[Any]:
     from fastmcp import Client
 
-    return Client(transport, elicitation_handler=_decline, **{"mode": "legacy", **options})
+    return Client(
+        transport, elicitation_handler=_decline, roots=roots, timeout=timeout, init_timeout=init_timeout, mode=mode
+    )
 
 
 async def _name_tls(request: httpx2.Request) -> None:
     request.extensions["sni_hostname"] = request.headers["Host"]
 
 
-def gateway_client(**options: Any) -> httpx2.AsyncClient:
+def gateway_client(
+    headers: dict[str, str] | None = None,
+    timeout: httpx2.Timeout | None = None,
+    auth: httpx2.Auth | None = None,
+    follow_redirects: bool = True,
+) -> httpx2.AsyncClient:
     """An HTTP client that reaches the gateway by address and names its host to TLS."""
     import httpx2
 
-    options.setdefault("timeout", httpx2.Timeout(30.0, read=None))
-    return httpx2.AsyncClient(**options, event_hooks={"request": [_name_tls]})
+    return httpx2.AsyncClient(
+        headers=headers,
+        timeout=timeout or httpx2.Timeout(30.0, read=None),
+        auth=auth,
+        follow_redirects=follow_redirects,
+        event_hooks={"request": [_name_tls]},
+    )
 
 
 async def gateway_call(

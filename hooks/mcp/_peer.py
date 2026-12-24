@@ -16,13 +16,16 @@ def _end(address: str) -> tuple[str, int]:
     return host, int(port, 16)
 
 
+def _rows(table: Path) -> list[str]:
+    try:
+        return table.read_text().splitlines()[1:]
+    except OSError:
+        return []
+
+
 def _inode(client: int, server: int, proc: Path) -> str:
     for table in ("tcp", "tcp6"):
-        try:
-            rows = (proc / "net" / table).read_text().splitlines()[1:]
-        except OSError:
-            continue
-        for row in rows:
+        for row in _rows(proc / "net" / table):
             fields = row.split()
             (local, local_port), (remote, remote_port) = _end(fields[1]), _end(fields[2])
             if (local_port, remote_port) == (client, server) and {local, remote} <= LOOPBACK:

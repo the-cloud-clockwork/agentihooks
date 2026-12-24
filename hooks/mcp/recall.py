@@ -5,6 +5,7 @@ outside a swarm), a ledger or swarm slug narrows it, and "all" crosses swarms.
 """
 
 import json
+from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
@@ -20,7 +21,7 @@ def _respond(name: str, call) -> str:
         return json.dumps({"success": False, "error": str(e)})
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     @mcp.tool()
     def recall_search(
         query: str,
