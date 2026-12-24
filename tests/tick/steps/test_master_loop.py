@@ -227,6 +227,47 @@ def test_a_lost_answer_is_retried_into_exactly_one_item_and_a_kept_mark(
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize(("begun", "sent"), [(10.0, 0), (0.0, 1)])
+def test_a_deadline_expiring_before_or_after_the_send_leaves_the_pass_successful_and_the_window_open(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], begun: float, sent: int
+) -> None:
+    clock = [begun]
+    box: dict[str, Any] = {"live": {"engineer@one"}}
+    send = InboxStore.send
+
+    def slow(self: InboxStore, *args: Any, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, *args, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    lines = run(store, START, monkeypatch, box=box, extra={"deadline": Deadline(5.0, lambda: clock[0])})
+    assert box == {"live": {"engineer@one"}}
+    assert lines == ["left master loop unfinished: its deadline expired; the next pass resumes it"]
+    assert capsys.readouterr().err == f"{lines[0]}\n"
+    assert (len(items(store)), marked(store)) == (sent, None)
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, START + 2 * MINUTE, monkeypatch)
+    run(store, START + 4 * MINUTE, monkeypatch)
+    assert [item.id for item in items(store)] == [master_loop.item_id(SLUG, None)]
+    assert marked(store) == str(START + 2 * MINUTE)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize("error", [RuntimeError("down"), TimeoutError("no answer")])
+def test_an_error_of_the_master_loop_with_time_left_still_fails_the_pass(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    box: dict[str, Any] = {"live": {"engineer@one"}}
+
+    def failing(self: StoreCoordination, *args: Any, **fields: Any) -> bool:
+        raise error
+
+    monkeypatch.setattr(StoreCoordination, "mark", failing)
+    assert run(store, START, monkeypatch, box=box) == []
+    assert box["raised"] is error
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
 @pytest.mark.parametrize(
     ("address", "named"), [(f"master@{SLUG}", "elsewhere"), ("engineer@other", master_loop.ref(SLUG, None))]
 )

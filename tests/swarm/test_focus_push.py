@@ -181,7 +181,9 @@ def test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_h
 def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -> None:
     sent: list[str] = []
 
-    def send(address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False) -> object:
+    def send(
+        address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False, item_id: str = ""
+    ) -> object:
         if address == "engineer@one":
             raise InboxError("refused")
         sent.append(address)
@@ -191,6 +193,18 @@ def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -
     lines = push(cast(Any, SimpleNamespace(send=send)), Deadline.after(5), agents, ["t1"], 5)
     assert sent == ["engineer@two"]
     assert lines == ["could not push the focus ids to engineer@one: refused", "pushed the focus ids to engineer@two"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_repeat_of_one_push_writes_no_second_item_and_a_later_push_writes_its_own() -> None:
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    agents = [AgentRecord("engineer@one", "eng", ""), AgentRecord("engineer@two", "eng", "")]
+    for at in (5, 5, 6):
+        push(StoreInbox(inbox, "tick@sw"), Deadline.after(5), agents, ["t1"], at)
+    for agent in agents:
+        assert sorted(item.ref for item in inbox.inbox(agent.name)) == ["focus-push:5", "focus-push:6"]
 
 
 @pytest.mark.feature("swarm-focus-id-push")

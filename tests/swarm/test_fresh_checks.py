@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 
@@ -181,4 +181,17 @@ def test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_i
         with pytest.raises(Exception, match="503"):
             check()
     with patch.object(daemon_failures, "lost", return_value=(Exception,)):
+        assert not check()
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+@pytest.mark.parametrize("expired", [False, True])
+def test_the_message_step_check_fails_once_an_expiry_is_held_or_a_timeout_with_time_left_is_dropped(
+    expired: bool,
+) -> None:
+    from scripts.tick.deadline import Deadline
+
+    check = fresh_proof.CHECKS["message-step-expiry"]
+    assert check()
+    with patch.object(Deadline, "expired", new_callable=PropertyMock, return_value=expired):
         assert not check()
