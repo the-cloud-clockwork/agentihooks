@@ -1006,8 +1006,24 @@ def _shell_writes_condition(command: str, cwd: str | None) -> bool:
     return (beside or named) and not _read_only_shell(command, cwd)
 
 
+QUICK_MASTER_ONLY = (
+    'BLOCKED: only a master sets conditions; send the master what you need with agentihooks quick send master "<text>".'
+)
+
+
 def _master_only() -> str:
+    if os.environ.get("AGENTIHOOKS_QUICK_SWARM") and not os.environ.get("AGENTIHOOKS_SWARM"):
+        return QUICK_MASTER_ONLY
     return MASTER_ONLY.format(slug=os.environ.get("AGENTIHOOKS_SWARM") or "<slug>")
+
+
+def _quick_master(session_id: str | None = None) -> bool:
+    """Whether this session holds the master seat of a quick swarm, which has no swarm task to show it."""
+    from scripts.quick import member
+    from scripts.quick.layout import MASTER
+
+    found = member.find(os.environ)
+    return bool(found and found.seat.seat == MASTER and (not session_id or found.seat.session_id == session_id))
 
 
 def write_guard(
@@ -1023,7 +1039,7 @@ def write_guard(
         changes = _edits_condition(given, cwd or None)
     else:
         changes = bool(_CONDITION_TOOL.search(tool_name))
-    return _master_only() if changes and not is_master(session_id) else None
+    return _master_only() if changes and not (is_master(session_id) or _quick_master(session_id)) else None
 
 
 def require_master() -> None:
@@ -1038,7 +1054,9 @@ def require_master() -> None:
     from hooks.mcp._session import env_fallback_allowed
 
     unpin()
-    if not env_fallback_allowed() or not (is_master() or any(map(is_master, live_session_ids(agent_pid())))):
+    if not env_fallback_allowed() or not (
+        is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid())))
+    ):
         raise ConditionError(_master_only())
 
 
