@@ -83,7 +83,7 @@ def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[st
     """The first file of the task's landing that an agent or the operator sees, or '' when it changed none.
 
     ``ref`` is a pull request number or a commit on dev; a commit is judged with those of the HISTORY commits up to it
-    that name the task, since a direct landing may take several. ``read`` answers one GitHub REST path.
+    that are the task's own, since a direct landing may take several. ``read`` answers one GitHub REST path.
     """
     if ref.isdigit() and len(ref) < SHA_LENGTH:
         return _first_visible(f"repos/{repo}/pulls/{ref}/files?", read)
@@ -92,13 +92,20 @@ def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[st
     for page in range(1, HISTORY // PER_PAGE + 1):
         history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}&page={page}")
         for row in history:
-            if row["sha"] == ref or not names_task(task, row["commit"]["message"]):
+            if row["sha"] == ref or not _own_landing(task, row["commit"]["message"]):
                 continue
             if path := _first_visible(f"repos/{repo}/commits/{row['sha']}?", read):
                 return path
         if len(history) < PER_PAGE:
             break
     return ""
+
+
+def _own_landing(task: dict[str, Any], message: str) -> bool:
+    """Whether a commit message names the task, or the task's issue and no other task."""
+    from scripts.swarm.dev_push_watch import TASK
+
+    return names_task({"id": task["id"]}, message) or (names_task(task, message) and not TASK.search(message))
 
 
 def _first_visible(resource: str, read: Callable[[str], Any]) -> str:
