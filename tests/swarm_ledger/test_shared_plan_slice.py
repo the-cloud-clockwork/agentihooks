@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.gates import intent
@@ -269,6 +271,49 @@ class TestRefusal:
         core.check_op(op)
         state, rejected = core.sync(published, ops=[op])
         assert (rejected, state["_meta"]["warnings"]) == (["move"], ["task b needs a slice as its parent, not bad"])
+
+
+def relink(slug: str, **fields: str) -> tuple[dict[str, Any], list[str]]:
+    from scripts.swarm_ledger import ledger_core as core
+
+    op = {"op": "task_update", "id": "relink", "by": "planner", "item": "tasks/a", "fields": fields}
+    core.check_op(op)
+    state, rejected = core.sync(slug, ops=[op])
+    return task(state, "a"), rejected
+
+
+class TestRelink:
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("named", [{}, {"plan_slice": "alpha"}, {"plan_slice": "first"}])
+    @pytest.mark.parametrize("link", [0, 1])
+    def test_a_task_linked_to_its_own_plan_later_drops_the_slice_record_of_its_phase_plan(
+        self,
+        published: str,  # noqa: F811
+        link: int,
+        named: dict[str, str],
+    ) -> None:
+        own = own_plan(published, "alpha", f"{PLAN}<!-- slice: alpha -->\n## Alpha\nOwn\n")[link]
+        state, rejected = add(published, "a", plan_slice="first")
+        assert (rejected, bool(task(state, "a")["slice"])) == ([], True)
+        relinked, rejected = relink(published, plan_url=own, **named)
+        assert (rejected, relinked["plan_url"], relinked["slice"]) == ([], own, "")
+        assert relinked["plan_slice"] == named.get("plan_slice", "first")
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("unpublished", [False, True])
+    def test_a_task_linked_to_its_phase_plan_or_to_no_published_plan_keeps_its_slice_record(
+        self,
+        published: str,  # noqa: F811
+        unpublished: bool,
+    ) -> None:
+        own_plan(published, "alpha")
+        state, _ = add(published, "a", plan_slice="first")
+        held = task(state, "a")["slice"]
+        link = f"{PLANS}/unpublished" if unpublished else state["plans"][0]["artifact"]
+        assert f"plans/{state['plans'][0]['id']}" == state["phases"][0]["plan"]
+        relinked, rejected = relink(published, plan_url=link)
+        assert (rejected, relinked["plan_url"], relinked["slice"]) == ([], link, held)
+        assert held
 
 
 class TestIntent:
