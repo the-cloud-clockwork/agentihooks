@@ -43,7 +43,8 @@ COPY pyproject.toml README.md ./
 COPY hooks/ hooks/
 COPY scripts/ scripts/
 COPY profiles/ profiles/
-RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS=0.0.0 pip install --no-cache-dir --no-deps --no-build-isolation .
+RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS=0.0.0 pip install --no-cache-dir --no-deps --no-build-isolation . \
+    && rm -r /opt/venv/lib/python3.12/site-packages/agentihooks-0.0.0.dist-info
 COPY docs/swarm-v2/schemas/ /opt/venv/lib/python3.12/site-packages/docs/swarm-v2/schemas/
 COPY profiles/ /opt/agentihooks/templates/
 COPY profiles/package/roles/ /opt/agentihooks/templates/
