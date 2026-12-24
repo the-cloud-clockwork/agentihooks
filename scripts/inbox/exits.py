@@ -217,12 +217,13 @@ def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator
     """Each world that notes agents of the swarm mail reached, with their names."""
     from scripts.swarm.naming import legacy_slug, parse
 
-    code = store.names.code_of(slug)
     for world in list(worlds.up):
+        reached = worlds.run(world, lambda w: w.reopened_exits())
+        if not reached:
+            continue
+        code = store.names.code_of(slug)
         names = [
-            name
-            for name in worlds.run(world, lambda w: w.reopened_exits()) or ()
-            if (found.code == code if (found := parse(name)) else legacy_slug(name) == slug)
+            name for name in reached if (found.code == code if (found := parse(name)) else legacy_slug(name) == slug)
         ]
         if names:
             yield world, names
