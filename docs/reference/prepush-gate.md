@@ -9,8 +9,9 @@ nav_order: 44
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
-check, the gate lint stage and, for a push that adds a Python file, the
-[untested modules stage](#untested-modules-stage). The strict type gate and the touched tests run only with
+check, the gate lint stage, for a push that adds a Python file the
+[untested modules stage](#untested-modules-stage) and, for a push that adds or removes a
+coordination module, the [module groups page stage](#module-groups-page-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -367,6 +368,27 @@ untested module, so the number is a weak sign. The tick judges the hold 48 hours
 hours before, and leaves the stage out from then on when the number did not move or was not measured. A hold given
 another number starts its 48 hours again. `python -m scripts.swarm.hold_expiry show` prints its record. Where no Redis
 answers, the stage runs.
+
+## Module groups page stage
+
+[Coordination module groups](module-groups.md) lists every Python module of nine folders under `scripts`, and its test
+turns the dev round red when a module is missing from it. For a push that adds, removes or moves a module of those
+folders this stage reads the page with the same functions the test calls, those of `scripts/module_groups.py`:
+
+```bash
+python -m scripts.module_groups --base origin/dev
+```
+
+```text
+module groups page: 1 new faults
+::error::scripts/hub/fresh.py stands in no group; correct docs/reference/module-groups.md
+```
+
+It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
+does not refuse yours. The stage is left out of every other push and of a repository without the page.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
 
 ## Troubleshooting
 

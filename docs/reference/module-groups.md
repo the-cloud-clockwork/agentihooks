@@ -47,6 +47,8 @@ Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted 
 two, when a listed module is gone, when a member line cannot be read, and when the
 failing list differs from the marks. Add the module's name to its group under [Members](#members). A module
 that serves a new feature gets a new group there, with a row in the table.
+The check before a push names such a module first, in its
+[module groups page stage](prepush-gate.md#module-groups-page-stage).
 
 The same test fails when a group marked fails names no operator order that keeps it,
 when a deleted group names no commit or one of its modules is back, and when an

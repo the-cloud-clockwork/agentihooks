@@ -13,6 +13,7 @@ from typing import Any
 from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
+from scripts.module_groups import PAGE, coordination
 from scripts.swarm import hold_expiry
 from scripts.swarm import store as stores
 
@@ -42,6 +43,8 @@ GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "s
 UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
 WARNED = "::warning::"
 UNTESTED_HOLD = "_untested_step"
+MODULE_PAGE_GRADER = "scripts/module_groups.py"
+MODULE_PAGE_HOLD = "_module_page_step"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -382,6 +385,18 @@ def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
 
 
+def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push whose modules the module groups page does not match, or none when the branch
+    adds, removes and moves no module of that page, the repository holds no such check or page, or the hold is retired.
+    Its number is the red dev push runs per landing, which can be red for any cause, not only the page."""
+    turned = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AD", f"{base}...HEAD")
+    if not coordination(turned.split("\0")) or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
+        return []
+    if not hold_expiry.live(_redis(), MODULE_PAGE_HOLD):
+        return []
+    return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
+
+
 def _differing(root: Path, older: str, newer: str) -> set[str]:
     return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
 
@@ -422,6 +437,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_gate_lint_step(root, base, grade))
     steps.extend(_released_map_step(root, base, grade))
     steps.extend(_untested_step(root, base))
+    steps.extend(_module_page_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
