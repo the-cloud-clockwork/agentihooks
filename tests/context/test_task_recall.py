@@ -219,7 +219,13 @@ def test_a_project_that_cannot_be_named_filters_nothing(tmp_path: Path) -> None:
     assert _recalled({}, None) == set(BRAIN)
     assert _recalled({}, ProjectIdentity("alpha", "alpha")) == set(BRAIN)
     missing = str(tmp_path / "missing")
-    assert _recalled({"repositories": [_checkout(tmp_path, "beta"), missing]}, ALPHA) == set(BRAIN)
+    assert _recalled({"repositories": [missing]}, ALPHA) == set(BRAIN)
+
+
+@pytest.mark.feature("brain-task-recall")
+def test_a_repository_without_a_name_leaves_the_filter_to_the_named_ones(tmp_path: Path) -> None:
+    declared = [str(tmp_path / "missing"), _checkout(tmp_path, "beta")]
+    assert _recalled({"repositories": declared}, ALPHA) == {"beta.md", "free.md"}
 
 
 @pytest.mark.feature("brain-task-recall")

@@ -546,13 +546,13 @@ def _bound_task(env: Mapping[str, str]) -> dict[str, Any]:
 
 
 def _task_projects(task: dict[str, Any], session: ProjectIdentity | None) -> str:
-    """Return the comma separated projects of the task's repositories, or an empty string when one has no name."""
+    """Return the comma separated projects of the task's repositories, less those without a name."""
     from hooks.context.project_identity import resolve_project
 
     declared: list[str] = task.get("repositories") or []
     found = [resolve_project(path, {}) for path in declared] if declared else [session]
-    names = [identity.project_id if identity else "unknown" for identity in found]
-    return "" if "unknown" in names else ",".join(dict.fromkeys(names))
+    names = [identity.project_id for identity in found if identity and identity.project_id != "unknown"]
+    return ",".join(dict.fromkeys(names))
 
 
 def task_recall(environ: Mapping[str, str] | None = None, session: ProjectIdentity | None = None) -> str | None:
