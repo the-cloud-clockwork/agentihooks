@@ -3309,7 +3309,7 @@ The pass that releases a head from its lane catches a `ValueError`, `KeyError`, 
 backfill head raises the `SyntaxError` when a changed Python file under `hooks/` or `scripts/` does
 not parse, as mutation expansion compares that file with its base. It records
 the action `cannot expand <head>: <error>` and drops the head: the head has already left
-`agentihooks-ci:waiting` and is not put back, so it gets no grade. `Scheduler._refuse` then posts
+`agentihooks-ci:waiting` and is not put back, so none of its units is graded. `Scheduler._refuse` then posts
 one completed `lab-shadow/required` check run with conclusion `failure` on the head, whose summary
 reads `cannot expand <head> against <base>: <error>`, so the head still shows a lab status. For a
 failed git command, `<error>` is the command and its exit status followed by git's error output,
@@ -3323,7 +3323,9 @@ check that the App token, GitHub or the network refuses is recorded as
 keeps no grade, and the pass goes on. A head refused a second time in this pass, from another
 waiting entry under a different lane, finds its required check already completed and that is
 recorded instead of posted again, so the pass still goes on. A head pushed to a grade ref gets no
-check run, since GitHub does not hold that head. A manifest fetch that raises `FetchPending` or
+check run, since GitHub does not hold that head; `unexpanded.keep` stores a closed failed grade for it
+instead, which [`GET /grades/<sha>`](#grades-of-a-commit) returns with the error and its type. A
+manifest fetch that raises `FetchPending` or
 `FetchUnanswered` holds the head again instead, as
 `holding <head>: <error>`, until the tenth `FetchUnanswered` in a row drops the head with this
 check run; [Test units](#test-units) describes both. The scheduler service prints
@@ -4090,6 +4092,11 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
+| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
+
+A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
+per head, base and class: a second failure replaces its error. It is left out while a held request or
+another grade of its class grades the head. The relay ignores it and keeps the pushed branch pending.
 
 ### Skipped checks for authoritative gates
 

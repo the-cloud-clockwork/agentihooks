@@ -325,10 +325,11 @@ class PullRequests:
 
 
 def closed(scheduler: Scheduler, head: str) -> list[State]:
-    """Return the closed grades of a head: the runs its evidence markers name that still have a state."""
+    """Return the closed grades of a head: the runs its evidence markers name that still have a state, without the
+    failed grade of a head that could not expand, so its relay waits for a grade of a later push."""
     prefix = evidence.head_prefix(head)
     runs = (key.removeprefix(prefix) for key in scheduler.objects.keys(prefix))
-    return [state for run in runs if (state := scheduler.grade(run)) is not None]
+    return [state for run in runs if (state := scheduler.grade(run)) is not None and not state.error]
 
 
 def build(environ: Mapping[str, str], scheduler: Scheduler, consumer: Consumer) -> Relay:

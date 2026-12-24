@@ -66,6 +66,7 @@ from scripts.ci_lab import (
     shadow_report,
     stale_heads,
     static_exclusions,
+    unexpanded,
     unit_reports,
     verdict_bus,
 )
@@ -531,7 +532,7 @@ class State:
     was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
     instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
     required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
-    promotion to main carries, and whether its required check posts as `Gate — Required`."""
+    promotion to main carries, whether its required check posts as `Gate — Required`, and its failed expansion."""
 
     run: str
     repo: str
@@ -563,6 +564,7 @@ class State:
     unmerged: int = 0
     promotion: str = ""
     posts_gate: bool = False
+    error: str = ""
 
 
 StoredGrade = str | bytes | Mapping[str, str]
@@ -906,6 +908,7 @@ def summary(state: State) -> dict[str, Any]:
         "checks": checks,
         **({"graded_commit": state.graded_commit} if state.graded_commit else {}),
         **({"merge_fallback": True} if state.merge_fallback else {}),
+        **({"error": state.error} if state.error else {}),
     }
 
 
@@ -1059,8 +1062,9 @@ class Scheduler:
         """Return every grade of a commit by run: its live grades, the closed ones and those whose state expired."""
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
-        live = self._heads.runs(head)
-        return grade_expiry.answer(head, marked, live, self.grade, summary, self.client.hvals(WAITING))
+        live, waiting = self._heads.runs(head), self.client.hvals(WAITING)
+        found = grade_expiry.answer(head, marked, live, self.grade, summary, waiting)
+        return unexpanded.shown(head, found, waiting)
 
     def index_heads(self) -> None:
         """Index the live grades stored before the head index existed, so `grades_of` finds them."""
@@ -1167,14 +1171,14 @@ class Scheduler:
 
     def _known(self, repo: str, head: str) -> bool:
         """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last
-        day, a waiting entry holds it, or a live grade or the evidence marker of a closed one names it."""
+        day, a waiting entry holds it, or a grade other than a failed expansion of a grade ref names it."""
         if self.client.exists(f"{RECONCILED}{repo}|{head}"):
             return True
         for raw in self.client.hvals(WAITING):
             waiting = json.loads(raw)
             if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
                 return True
-        return bool(self.grades_of(head))
+        return any(not grade.get("error") for grade in self.grades_of(head))
 
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
@@ -1386,8 +1390,7 @@ class Scheduler:
                 started += 1
                 self.client.hdel(WAITING, name)
                 refusal = CutShort(f"{starts} starts of {request.head} in a row were begun and not finished")
-                actions.append(f"cannot expand {request.head}: {refusal}")
-                actions.extend(self._refuse(request, ref, refusal, now_ms))
+                actions.extend(self._refuse(request, held["lane"], ref, refusal, now_ms))
             else:
                 self.client.hset(WAITING, name, json.dumps({**held, "starts": starts + 1}))
                 try:
@@ -1409,8 +1412,7 @@ class Scheduler:
                         refusal = FetchRefused(
                             f"{fetches} manifest fetches in a row got no answer or a server error, the last: {error}"
                         )
-                        actions.append(f"cannot expand {request.head}: {refusal}")
-                        actions.extend(self._refuse(request, ref, refusal, now_ms))
+                        actions.extend(self._refuse(request, held["lane"], ref, refusal, now_ms))
                 except (Unmerged, merges.MergeRefused) as error:
                     actions.append(self._hold_unmerged(name, held, now_ms, unmerged, request.head, error))
                 except (
@@ -1423,8 +1425,7 @@ class Scheduler:
                 ) as error:
                     started += 1
                     self.client.hdel(WAITING, name)
-                    actions.append(f"cannot expand {request.head}: {git_auth.failure(error)}")
-                    actions.extend(self._refuse(request, ref, error, now_ms))
+                    actions.extend(self._refuse(request, held["lane"], ref, error, now_ms))
                 except Exception:
                     self.client.hdel(WAITING, name)
                     raise
@@ -1432,13 +1433,17 @@ class Scheduler:
                 break
         return actions
 
-    def _refuse(self, request: GradeRequest, ref: str, error: Exception, now_ms: int) -> list[str]:
-        """Post a completed required check run with conclusion failure on a head that cannot expand, naming the error,
-        so the head shows a lab status; a head pushed to a grade ref posts nothing, since GitHub does not hold it."""
+    def _refuse(self, request: GradeRequest, lane: str, ref: str, error: Exception, now_ms: int) -> list[str]:
+        """Name the failed expansion of a head and post its completed required check run with conclusion failure, so the
+        head shows a lab status; a head pushed to a grade ref, which GitHub does not hold, keeps a failed grade."""
+        reason = git_auth.failure(error)
+        refused = f"cannot expand {request.head}: {reason}"
         if ref.startswith(GRADE_REFS):
-            return []
-        reason = f"cannot expand {request.head} against {request.base}: {git_auth.failure(error)}"
-        return self._fail(request, f"{CLASSES[request.tier]} grade cannot expand", reason, f"unexpanded-{now_ms}")
+            unexpanded.keep(self, request, lane, ref, f"{type(error).__name__}: {reason}")
+            return [refused]
+        title = f"{CLASSES[request.tier]} grade cannot expand"
+        against = f"cannot expand {request.head} against {request.base}: {reason}"
+        return [refused, *self._fail(request, title, against, f"unexpanded-{now_ms}")]
 
     def _fail(self, request: GradeRequest, title: str, reason: str, external: str) -> list[str]:
         """Post a completed required check run with conclusion failure and the reason as its summary on a head with no
