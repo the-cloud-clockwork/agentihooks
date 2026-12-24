@@ -972,11 +972,14 @@ def promotion_unread_unit_log() -> bool:
         counts[field] = counts.get(field, 0) + by
         return counts[field]
 
-    redis = MagicMock()
+    def counted(name: str, field: str) -> int | None:
+        return counts.get(field)
+
+    redis = cast(Any, MagicMock())
     redis.get.side_effect, redis.set.side_effect = values.get, values.__setitem__
-    redis.hget.side_effect, redis.hincrby.side_effect = lambda name, field: counts.get(field), count
+    redis.hget.side_effect, redis.hincrby.side_effect = counted, count
     redis.hgetall.return_value = {}
-    config, store, ledger = MagicMock(repo="/repo"), MagicMock(redis=redis), MagicMock()
+    config, store, ledger = MagicMock(repo="/repo"), MagicMock(redis=redis), cast(Any, MagicMock())
     with (
         patch.object(github_reads, "rest", side_effect=subprocess.CalledProcessError(1, "gh", stderr="HTTP 404")),
         patch.object(watch.dev_red, "latest", return_value=last),
@@ -1002,9 +1005,14 @@ def record_sweep_pages() -> bool:
     from scripts.inbox.record_sweep import PARTS, Sweeper
     from scripts.inbox.records import Record
 
-    records = MagicMock()
-    records.get.side_effect = lambda key: Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
-    records.many.side_effect = lambda keys: dict.fromkeys(keys, Record(None, 0))
+    def get(key: str) -> Record:
+        return Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
+
+    def many(keys: list[str]) -> dict[str, Record]:
+        return dict.fromkeys(keys, Record(None, 0))
+
+    records = cast(Any, MagicMock())
+    records.get.side_effect, records.many.side_effect = get, many
     records.stored.side_effect = [({f"{PARTS}.probe.0a.f": 5}, 6), ({}, 0)]
     records.names.return_value = []
     swept = Sweeper(records).sweep()
