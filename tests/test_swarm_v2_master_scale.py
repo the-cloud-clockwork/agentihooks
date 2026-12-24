@@ -763,6 +763,7 @@ def test_a_shrink_whose_master_handed_off_tells_no_slave_that_its_seat_is_down(
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
     monkeypatch.setattr(seat_crons, "on_slave_retired", lambda *args: None)
     *_, fourth = asked(swarm)
+    staffed(store, 1)
     for index, master in enumerate((LEAD, SECOND, THIRD, FOURTH), 1):
         slave = slave_seats.slave_seat_address(SLUG, master)
         store.put_agent(SLUG, AgentRecord(f"{SLUG}-slave-{index}", SLAVE, slave.partition("@")[0], seat=slave))
