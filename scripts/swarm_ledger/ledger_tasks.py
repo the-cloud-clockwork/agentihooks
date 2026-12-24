@@ -995,10 +995,10 @@ def _move_plan(doc: dict, task: dict, fields: dict, phase: dict) -> None:
 
 def _leave_phase_plan(doc: dict[str, Any], task: dict[str, Any], fields: dict[str, Any], phase: dict[str, Any]) -> None:
     """Drop the slice record of the phase's plan when the write links the task to another published plan."""
-    if not task.get("slice") or not phase.get("plan"):
+    if not fields.get("slice", task.get("slice")) or not phase.get("plan"):
         return
     if ledger_plans.names_other_plan(doc, phase["plan"], fields.get("plan_url", "")):
-        fields.setdefault("slice", "")
+        fields["slice"] = ""
 
 
 def _follow_up(op: dict, ctx: OpContext) -> bool:

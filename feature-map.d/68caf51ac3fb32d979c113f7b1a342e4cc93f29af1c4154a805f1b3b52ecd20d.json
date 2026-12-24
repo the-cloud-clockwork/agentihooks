@@ -9,6 +9,7 @@
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_two_own_plans_that_repeat_a_slice_name_of_the_phase_plan_on_its_lines_are_both_added",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_one_slice_of_an_own_plan_is_refused_whichever_link_of_the_plan_names_it",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_task_linked_to_its_own_plan_later_drops_the_slice_record_of_its_phase_plan",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_an_own_plan_gives_no_slice_record_the_same_write_names",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_task_linked_to_its_phase_plan_or_to_no_published_plan_keeps_its_slice_record",
     "tests/swarm_ledger/test_hierarchy_backfill.py::test_backfill_gives_only_a_task_on_its_phase_plan_the_slice_record_of_that_plan",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_a_task_moved_to_a_newer_phase_plan_holds_its_slice_there_and_not_in_its_old_plan",

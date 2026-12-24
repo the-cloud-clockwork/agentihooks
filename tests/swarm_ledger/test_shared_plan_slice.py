@@ -286,18 +286,34 @@ class TestRelink:
     @pytest.mark.feature("plan-shared-slice-own-document")
     @pytest.mark.parametrize("named", [{}, {"plan_slice": "alpha"}, {"plan_slice": "first"}])
     @pytest.mark.parametrize("link", [0, 1])
+    @pytest.mark.parametrize("resent", [False, True])
     def test_a_task_linked_to_its_own_plan_later_drops_the_slice_record_of_its_phase_plan(
         self,
         published: str,  # noqa: F811
         link: int,
+        resent: bool,
         named: dict[str, str],
     ) -> None:
         own = own_plan(published, "alpha", f"{PLAN}<!-- slice: alpha -->\n## Alpha\nOwn\n")[link]
         state, rejected = add(published, "a", plan_slice="first")
-        assert (rejected, bool(task(state, "a")["slice"])) == ([], True)
-        relinked, rejected = relink(published, plan_url=own, **named)
+        held = task(state, "a")["slice"]
+        assert (rejected, bool(held)) == ([], True)
+        fields = {**named, "slice": held} if resent else named
+        relinked, rejected = relink(published, plan_url=own, **fields)
         assert (rejected, relinked["plan_url"], relinked["slice"]) == ([], own, "")
         assert relinked["plan_slice"] == named.get("plan_slice", "first")
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_link_to_an_own_plan_gives_no_slice_record_the_same_write_names(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        issue, artifact = own_plan(published, "alpha", PLAN)
+        state, _ = add(published, "a", plan_url=issue, plan_slice="first")
+        [named] = [f"slices/{row['id']}" for row in state["slices"] if row["anchor"] == "first"]
+        assert not task(state, "a").get("slice")
+        relinked, rejected = relink(published, plan_url=artifact, slice=named)
+        assert (rejected, relinked["plan_url"], relinked["slice"]) == ([], artifact, "")
 
     @pytest.mark.feature("plan-shared-slice-own-document")
     @pytest.mark.parametrize("unpublished", [False, True])
