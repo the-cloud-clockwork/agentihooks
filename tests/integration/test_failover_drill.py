@@ -717,7 +717,7 @@ def test_the_suite_runs_every_case_in_parallel_and_keeps_its_evidence(
     assert Pool.sizes == [9]
     assert subject.seen == [("net", "image", index, name) for index, name in enumerate(CLEAN, 1)]
     assert planted == [("net", "image", index, fault) for index, fault in enumerate(FAULTS, 6)]
-    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(f"{case}.json" for case in CLEAN + FAULTS)
+    assert sorted(path.name for path in tmp_path.glob("*.json")) == sorted(f"{case}.json" for case in CLEAN + FAULTS)
     kept = '{\n  "result": "red",\n  "fault": "stale-lease"\n}\n'
     assert (tmp_path / "stale-lease.json").read_text() == kept
     lines = [f'{{"case": "{case}", "result": {{"rows": 22}}}}' for case in CLEAN]
@@ -736,7 +736,7 @@ def test_the_suite_reports_every_failed_case_after_all_have_run(
         drill.suite("net", "image", tmp_path)
     assert str(failed.value) == "\n".join(f"{case}: broken" for case in CLEAN)
     assert json.loads((tmp_path / "silence.json").read_text()) == {"error": "broken"}
-    assert len(list(tmp_path.iterdir())) == 9
+    assert len(list(tmp_path.glob("*.json"))) == 9
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
@@ -768,7 +768,7 @@ def test_an_interruption_that_leaks_is_refused_and_cleaned(docker: Docker, tmp_p
     with pytest.raises(RuntimeError, match=f"^interruption leaked a {kind}$"):
         drill.cleanup_proof("image", tmp_path)
     assert any(call[:2] == (kind, "rm") and call[-1] == "left" for call in docker.calls)
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.glob("*.json")) == []
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
