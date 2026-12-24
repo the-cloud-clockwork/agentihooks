@@ -1123,6 +1123,23 @@ def test_the_landing_check_fails_once_a_landing_gives_up_at_once_or_never_or_ski
             assert not check()
 
 
+@pytest.mark.feature("one-landing-step")
+def test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_always_or_never_asked_for() -> None:
+    from scripts.swarm import landing, publish
+
+    check, land = fresh_proof.CHECKS["expert-landing-and-note"], landing.land
+
+    def unseated(slug: str, agent: Any, repo: str, ledger: Any, seated: Callable[[], None]) -> dict[str, Any]:
+        return land(slug, agent, repo, ledger, lambda: None)
+
+    assert check()
+    with patch.object(landing, "land", unseated):
+        assert not check()
+    for held in (True, False):
+        with patch.object(publish, "noted", return_value=held):
+            assert not check()
+
+
 @pytest.mark.feature("master-graphql-protection-refused")
 @pytest.mark.parametrize("pattern", ["(?!)", "", "(?i:BranchProtectionRule)"])
 def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused(pattern: str) -> None:

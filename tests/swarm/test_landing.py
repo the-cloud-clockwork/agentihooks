@@ -349,3 +349,45 @@ def test_the_command_lands_the_worktree_of_the_agents_task_while_the_agent_holds
         assert bench.dev() == dev
     else:
         assert landing.land("sw", agent, repo, ledger)["head"] == bench.dev() != dev
+
+
+@pytest.mark.feature("one-landing-step")
+@pytest.mark.parametrize("lost", [False, True])
+def test_an_expert_lands_its_own_worktree_with_no_task_while_it_holds_its_seat(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, lost: bool
+) -> None:
+    answers = iter([False, lost])
+
+    def seated() -> None:
+        if next(answers):
+            raise SwarmError("the seat is lost")
+
+    ledger: Any = SimpleNamespace()
+    git(bench.root, "branch", "-m", "expert-test")
+    monkeypatch.setattr(publish, "gate_python", lambda primary: sys.executable)
+    monkeypatch.setattr(landing, "judge", lambda root, slug: None)
+    monkeypatch.chdir(bench.root)
+    dev, agent, repo = bench.dev(), AgentRecord("expert@test", "expert", "expert-1"), str(bench.root.parent / "first")
+
+    if lost:
+        with pytest.raises(SwarmError, match="the seat is lost"):
+            landing.land("sw", agent, repo, ledger, seated)
+        assert bench.dev() == dev
+    else:
+        assert landing.land("sw", agent, repo, ledger, seated)["head"] == bench.dev() != dev
+    assert len(bench.checks()) == 1
+
+
+@pytest.mark.feature("one-landing-step")
+def test_an_expert_lands_no_worktree_of_another_agent(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger: Any = SimpleNamespace()
+    dev, agent, repo = bench.dev(), AgentRecord("expert@test", "expert", "expert-1"), str(bench.root.parent / "first")
+
+    monkeypatch.chdir(bench.root)
+    with pytest.raises(SwarmError, match="does not belong"):
+        landing.land("sw", agent, repo, ledger, lambda: None)
+    monkeypatch.chdir(bench.root.parent / "first")
+    with pytest.raises(SwarmError, match="run land in your own worktree"):
+        landing.land("sw", agent, repo, ledger, lambda: None)
+
+    assert (bench.dev(), bench.checks()) == (dev, [])
