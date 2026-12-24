@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.swarm import fresh_checks, hash_pages
+from scripts.swarm import fresh_checks, hash_pages, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
@@ -675,6 +675,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
@@ -919,11 +920,18 @@ def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_
     return f"tasks/{task['id']} {WAITS.format(check=check)}"
 
 
-def _observe(check: str) -> bool:
+def _answer(check: str) -> dict[str, Any]:
+    """Return what a receipt records of a check: whether it passed, and why when this machine cannot tell."""
     try:
-        return CHECKS[check]() is True
+        return {"passed": CHECKS[check]() is True}
+    except lab_start_check.CannotTell as reason:
+        return {"passed": False, "cannot_tell": str(reason)}
     except Exception:
-        return False
+        return {"passed": False}
+
+
+def _observe(check: str) -> bool:
+    return _answer(check)["passed"]
 
 
 def record(
@@ -964,7 +972,7 @@ def record(
             "published_ms": found.published_ms,
             "session": session,
             "started_ms": started_ms,
-            "passed": _observe(entry["check"]),
+            **_answer(entry["check"]),
             "at": int(time.time() * 1000),
         }
         redis.hset(RECEIPTS, key, json.dumps(receipt))

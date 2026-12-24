@@ -1,7 +1,7 @@
 {
   "id": "swarm-fix-fresh-session-proof",
   "origin": "inventory",
-  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass. The effective how we work instruction must say the swarm is open, and quota refresh execution must store the newest hive reading as its answer until a newer table replaces it. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable. A fix whose landing link names a repository this machine does not load, while every live hive reports its bundle and none is that repository, needs no receipt and no check; any doubt keeps the wait.",
+  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass, and a check that cannot tell on a machine writes why and stays pending. The effective how we work instruction must say the swarm is open, and quota refresh execution must store the newest hive reading as its answer until a newer table replaces it. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable. A fix whose landing link names a repository this machine does not load, while every live hive reports its bundle and none is that repository, needs no receipt and no check; any doubt keeps the wait.",
   "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart",
   "tests": [
     "tests/swarm/test_fresh_proof.py::test_fable_swarm_check_rejects_broken_fallback",
@@ -46,6 +46,7 @@
     "tests/swarm/test_fresh_proof.py::test_a_fix_elsewhere_waits_while_a_live_hive_has_not_said_what_it_loads",
     "tests/swarm/test_fresh_proof.py::test_a_marked_fix_without_a_readable_landing_link_still_refuses",
     "tests/swarm/test_fresh_proof.py::test_the_merge_pass_closes_a_waiting_fix_that_landed_where_no_session_loads_it",
-    "tests/swarm/test_fresh_checks.py::test_the_unloaded_repository_check_fails_once_every_fix_waits_or_none_does"
+    "tests/swarm/test_fresh_checks.py::test_the_unloaded_repository_check_fails_once_every_fix_waits_or_none_does",
+    "tests/swarm/test_fresh_proof.py::test_a_check_that_cannot_tell_says_why_in_its_receipt_and_stays_pending_until_a_session_can"
   ]
 }

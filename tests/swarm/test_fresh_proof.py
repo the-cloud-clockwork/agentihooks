@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import fresh_proof
+from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_ledger import ledger_tasks
 
 FEATURE = "swarm-fix-fresh-session-proof"
@@ -64,6 +64,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
+    from tests.swarm.test_lab_start_check import pod
 
     state = progress_email_bundle(tmp_path / "bundle")
     (tmp_path / "bundle/manifestos").mkdir()
@@ -79,6 +80,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
@@ -468,6 +470,25 @@ def test_a_failing_check_records_a_failed_receipt_and_stays_pending(
     assert receipt["passed"] is False
     assert store.hlen(fresh_proof.PENDING) == 1
     assert "waits for a session" in fresh_proof.require(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_check_that_cannot_tell_says_why_in_its_receipt_and_stays_pending_until_a_session_can(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def blind() -> bool:
+        raise lab_start_check.CannotTell("no cluster login")
+
+    store, started = redis(), published(source) + 1000
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", blind)
+    fresh_proof.require(store, "s", fix())
+    [receipt] = fresh_proof.record(store, "sess", "startup", started, source)
+    assert (receipt["passed"], receipt["cannot_tell"]) == (False, "no cluster login")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix())
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    [receipt] = fresh_proof.record(store, "sess", "startup", started, source)
+    assert receipt["passed"] is True and "cannot_tell" not in receipt
+    assert fresh_proof.require(store, "s", fix()) == ""
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
