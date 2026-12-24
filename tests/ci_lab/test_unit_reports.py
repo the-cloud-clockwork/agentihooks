@@ -38,8 +38,8 @@ def served(run: Run) -> Iterator[None]:
         server.server_close()
 
 
-def opened(lab: Callable[..., Run], *units: Unit) -> Run:
-    run = lab({HEAD_A: pull_plan({"lint": units})}, retries=Policy(lost=0, failed=0))
+def opened(lab: Callable[..., Run], *units: Unit, durable: bool = True) -> Run:
+    run = lab({HEAD_A: pull_plan({"lint": units})}, retries=Policy(lost=0, failed=0), durable=durable)
     run.push(HEAD_A, event="pull_request", action="synchronize")
     return run
 
@@ -118,7 +118,7 @@ def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_un
     lab: Callable[..., Run], budget: checks.Budget
 ) -> None:
     units = tuple(unit(number) for number in range(500))
-    run = opened(lab, *units)
+    run = opened(lab, *units, durable=False)
     for item in units:
         run.cache(item, passed=False)
     with served(run):
