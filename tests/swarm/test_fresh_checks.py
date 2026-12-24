@@ -260,6 +260,16 @@ def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_w
         assert not check()
 
 
+@pytest.mark.feature("fresh-check-judged-by-service")
+def test_the_service_check_fails_once_nobody_is_asked_or_every_name_is_taken() -> None:
+    check = fresh_proof.CHECKS["fix-check-asks-service"]
+    assert check()
+    with patch.object(fresh_proof, "served", return_value=frozenset()):
+        assert not check()
+    with patch.object(fresh_proof, "served", return_value=frozenset(("probe-served", "probe-unknown"))):
+        assert not check()
+
+
 @pytest.mark.feature("new-swarm-inbox-over-shared-bucket")
 def test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused() -> None:
     check = fresh_proof.CHECKS["shared-inbox-new-swarm"]

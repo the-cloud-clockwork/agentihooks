@@ -1,0 +1,17 @@
+{
+  "id": "fresh-check-judged-by-service",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3072",
+  "behaviour": "A close that names a fresh session check the host's own package lacks is judged by the names the hosted ledger service lists at GET /api/v1/fresh-checks. A name the service lists is registered as pending like any other and still closes only on a passed receipt from a new session. A name neither lists is refused with the words of every unknown name, and a service that does not answer registers nothing and is named in the refusal. The answer is kept 30 seconds, and a ledger write asks before it takes the ledger lock.",
+  "seam": "scripts.swarm.fresh_proof.require and served; scripts.swarm_ledger.ledger_tasks.ask_checks, called by scripts.swarm_ledger.api.mutations.apply; scripts.swarm_ledger.api.routes.global_read",
+  "tests": [
+    "tests/swarm/test_fresh_checks.py::test_the_service_check_fails_once_nobody_is_asked_or_every_name_is_taken",
+    "tests/swarm/test_served_fresh_checks.py::test_a_check_only_the_service_knows_waits_for_its_receipt_and_closes_on_it",
+    "tests/swarm/test_served_fresh_checks.py::test_a_check_neither_knows_is_refused_with_the_same_words",
+    "tests/swarm/test_served_fresh_checks.py::test_a_known_or_missing_check_asks_nobody",
+    "tests/swarm/test_served_fresh_checks.py::test_an_unanswered_ask_registers_nothing_and_says_so",
+    "tests/swarm/test_served_fresh_checks.py::test_a_ledger_close_asks_the_service_before_it_takes_the_ledger_lock",
+    "tests/swarm/test_served_fresh_checks.py::test_only_a_closing_fix_is_asked_about",
+    "tests/swarm/test_served_fresh_checks.py::test_the_ledger_service_lists_the_checks_of_its_own_package"
+  ]
+}
