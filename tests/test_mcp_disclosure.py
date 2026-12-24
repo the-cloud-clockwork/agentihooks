@@ -105,7 +105,7 @@ async def test_a_document_is_listed_with_its_etag_and_read_in_parts(home: Path) 
 async def test_document_ids_are_completed_from_the_callers_home(home: Path) -> None:
     from mcp.types import PromptReference, ResourceTemplateReference
 
-    from hooks.mcp._content import TEMPLATE
+    from hooks.mcp.serving.content import TEMPLATE
 
     ref = ResourceTemplateReference(uri=TEMPLATE)
     sections = ["MANIFESTO", "MANIFESTO#1", "MANIFESTO#2"]
@@ -342,7 +342,7 @@ async def test_a_tampered_record_serves_no_file_outside_the_assets(home: Path) -
 async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks.mcp._watch import refresh
+    from hooks.mcp.serving.watch import refresh
 
     server = _server()
     told: list[str] = []
@@ -387,9 +387,9 @@ def _watchers() -> int:
 async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only_built(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks.mcp import _watch
+    from hooks.mcp.serving import watch
 
-    monkeypatch.setattr(_watch, "SECONDS", 0.01)
+    monkeypatch.setattr(watch, "SECONDS", 0.01)
     server = _server()
     heard = asyncio.Event()
 
