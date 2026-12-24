@@ -131,7 +131,6 @@
  "scripts/tick/steps/masters.py": [
   "step dispatch seat: no effects",
   "step dispatch seat: no lane",
-  "step dispatch seat: no writes",
   "step master alarm: no effects",
   "step master alarm: no feature",
   "step master alarm: no needs",
@@ -143,7 +142,6 @@
   "step master down: no writes",
   "step master scale: no effects",
   "step master scale: no lane",
-  "step master scale: no writes",
   "step master stall: no effects",
   "step master stall: no feature",
   "step master wake: no effects",
