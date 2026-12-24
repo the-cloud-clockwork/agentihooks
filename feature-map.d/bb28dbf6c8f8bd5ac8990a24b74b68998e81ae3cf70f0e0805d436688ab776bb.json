@@ -11,6 +11,9 @@
     "tests/profiles/test_reload_notice.py::test_refresh_rules_compiles_an_installed_home_again",
     "tests/profiles/test_reload_notice.py::test_no_server_is_no_failure",
     "tests/profiles/test_reload_notice.py::test_a_server_from_before_the_question_counts_as_not_told",
-    "tests/profiles/test_reload_notice.py::test_the_running_server_answers_a_reload"
+    "tests/profiles/test_reload_notice.py::test_the_running_server_answers_a_reload",
+    "tests/test_server_reload_check.py::test_the_registered_check_passes_once_the_server_answers_a_reload",
+    "tests/test_server_reload_check.py::test_the_registered_check_fails_once_the_server_does_not_start",
+    "tests/test_server_reload_check.py::test_the_registered_check_fails_once_the_server_does_not_know_the_reload"
   ]
 }

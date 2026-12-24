@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address, ledger_light_imports, slave_seat_mail
+from scripts.feature_checks import home_by_address, ledger_light_imports, server_reload, slave_seat_mail
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -893,6 +893,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-pod-terminals": _hive_pod_terminals,
     "hive-request-names-pod": _hive_request_names_pod,
     "memory-packs-by-owner": _memory_packs_by_owner,
+    "mcp-server-reload": server_reload.answered,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
