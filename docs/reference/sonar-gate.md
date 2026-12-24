@@ -176,8 +176,11 @@ before tests began. Sonar chooses coverage by the newest attempt encoded in the
 artifact name, accepts historical `branch-coverage-3.12-*` artifacts, and
 normalizes them into the numbered coverage folders without an attempt stamp.
 A shard with no coverage or terminal artifact, such as one that lost its runner
-or ran past its job timeout, holds the wait to its deadline. Listed coverage
-that never downloads does the same. The wait gives up after 44 minutes.
+or ran past its job timeout, ends the wait one minute after the service last
+offered an artifact the wait had not taken: every producer job has finished by
+then, so nothing more can land. A listing the service did not answer, listed
+coverage that never downloads and a queued shard do not spend that minute. They
+hold the wait to its deadline of 44 minutes.
 It never fails the job itself, so a shard still missing reaches `combine.sh`,
 which names it.
 
@@ -271,7 +274,7 @@ gh run download "$RUN_ID" \
 | Failure or symptom | Inspection |
 |---|---|
 | `Missing coverage for shard N` | Read `Take each shard's coverage as it lands` for the artifacts it logged as landed, and compare the expected count with them; an optional reused report does not replace the required primary database. |
-| `Shards N had not ended after 44 minutes` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner or still waited for one. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and waits to the deadline again for a shard that left none. |
+| `Shards N have no coverage after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. |
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |

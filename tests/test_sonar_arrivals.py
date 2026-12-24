@@ -395,6 +395,7 @@ def _stub_flatten(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: bool
         "import shutil, sys, time\nfrom pathlib import Path\n" + hold + "shutil.copyfile(sys.argv[1], sys.argv[2])\n"
     )
     monkeypatch.setattr(arrivals, "FLATTEN", stub)
+    monkeypatch.setattr(arrivals, "QUIET", 600)
 
 
 def _arrive_in_real_time(tmp_path: Path, service: Service, shards: int) -> list[int]:
