@@ -417,7 +417,8 @@ def test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_b
         request.wfile.write(refusal)
 
     bucket = ThreadingHTTPServer(
-        ("127.0.0.1", 0), type("RefusingHandler", (BaseHTTPRequestHandler,), {"do_PUT": refuse})
+        ("127.0.0.1", 0),
+        type("RefusingHandler", (BaseHTTPRequestHandler,), {"do_PUT": refuse, "log_message": lambda *_: None}),
     )
     _serving(bucket)
     port = bucket.server_address[1]
