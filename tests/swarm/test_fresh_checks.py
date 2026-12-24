@@ -1733,6 +1733,18 @@ def test_the_hive_release_check_needs_a_live_hive_past_the_last_image_with_two_r
         assert fresh_proof.CHECKS["hive-image-release"]() is shown
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("asks", [False, True])
+def test_the_thread_patch_scan_check_fails_once_a_scan_asks_for_the_version(asks: bool) -> None:
+    from scripts import ci_thread_patches
+
+    def asking(root: Path, rule: str) -> None:
+        ci_thread_patches.subprocess.run(["semgrep", "scan", "--config", rule, "tests"], cwd=root)
+
+    with patch.object(ci_thread_patches, "scan", asking if asks else ci_thread_patches.scan):
+        assert fresh_proof.CHECKS["thread-patch-scan-offline"]() is not asks
+
+
 @pytest.mark.feature("ledger-writer-loaded-before-it-answers")
 @pytest.mark.parametrize("fault", ["", "socket first", "ends on an empty store", "never answers"])
 def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(

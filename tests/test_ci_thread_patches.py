@@ -145,6 +145,7 @@ def test_successful_scan_reads_all_sites_with_the_guard_options(
             "30",
             "--metrics",
             "off",
+            "--disable-version-check",
             "--x-ignore-semgrepignore-files",
             "--config",
             "rule.yml",
