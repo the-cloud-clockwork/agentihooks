@@ -57,7 +57,7 @@ def run(store, slug, now_ms, environ, run=subprocess.run):
 
 
 def _release(store, key, token):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -67,7 +67,7 @@ def _release(store, key, token):
             pipe.multi()
             pipe.delete(key)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 

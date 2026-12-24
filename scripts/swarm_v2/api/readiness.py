@@ -11,6 +11,8 @@ def available(client: Any) -> bool:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.storage import redis_backend  # noqa: F401
+
     asks: Any = getattr(cast(object, client).__class__, "answers", None)
     if asks is not None:
         try:

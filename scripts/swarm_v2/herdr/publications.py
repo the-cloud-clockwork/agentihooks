@@ -63,6 +63,8 @@ def private_url(environ: Mapping[str, str], lookup: Lookup | None = None) -> str
 def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: Callable | None = None) -> RedisStore:
     from redis import Redis, RedisError
 
+    from scripts.storage import redis_backend  # noqa: F401
+
     refused = None
     try:
         url = private_url(environ, lookup)

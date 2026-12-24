@@ -39,28 +39,26 @@ def lifted(slug, session_id, gate, home=None, now=None):
 
 
 def _shared(home):
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError, connect
 
     try:
         return connect()
-    except (redis.RedisError, SwarmError):
+    except (StoreError, SwarmError):
         if home is None:
             raise
         return None
 
 
 def _load(slug, scope, subject, gate, home):
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError
 
     try:
         store = _shared(home)
         if store is not None:
             return store.gate_lift(slug, scope, subject, gate)
-    except (redis.RedisError, SwarmError, ValueError):
+    except (StoreError, SwarmError, ValueError):
         return {}
     path = (
         agent_lift_path(slug, subject, gate, home) if scope == "agents" else task_lift_path(slug, subject, gate, home)

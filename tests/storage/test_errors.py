@@ -16,7 +16,7 @@ from scripts.inbox.record_store import Answering
 from scripts.storage import errors
 from tests.events.nats_server import running
 
-pytestmark = [pytest.mark.xdist_group("nats-inbox"), pytest.mark.feature("storage-own-errors")]
+pytestmark = pytest.mark.xdist_group("nats-inbox")
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = "scripts.storage.redis_backend"
 MAKES_A_CLIENT = {"from_url", "ConnectionPool"}

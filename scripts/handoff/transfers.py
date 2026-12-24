@@ -167,7 +167,7 @@ def get(store, slug: str, transfer: str) -> dict:
 
 
 def _change(store, slug, transfer, change, seat=""):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = store.key(slug, "transfers")
     with store.redis.pipeline() as pipe:
@@ -182,7 +182,7 @@ def _change(store, slug, transfer, change, seat=""):
             _write(pipe, store, slug, row, held)
             pipe.execute()
             return row
-        except WatchError as exc:
+        except Changed as exc:
             raise SwarmError("The transfer changed; retry the command") from exc
 
 

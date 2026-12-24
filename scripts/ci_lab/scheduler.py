@@ -567,11 +567,11 @@ def grade_document(stored: StoredGrade) -> dict[str, Any]:
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
     """Return the grade stored at key as Redis holds it: its hash fields, a JSON string written whole, which answers
     HGETALL with a wrong type error and is read with GET, or None for no grade; any other error is raised."""
-    from redis.exceptions import ResponseError
+    from scripts.storage.errors import StoreRefused
 
     try:
         return client.hgetall(key) or None
-    except ResponseError as error:
+    except StoreRefused as error:
         if not str(error).startswith("WRONGTYPE"):
             raise
         return client.get(key)
@@ -2849,7 +2849,7 @@ def serve(
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
     action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
     error, and the next pass runs on schedule; return 0."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     done = 0
     while passes == 0 or done < passes:
@@ -2858,7 +2858,7 @@ def serve(
                 print(action, flush=True)
             for action in relaying.tick():
                 print(action, flush=True)
-        except RedisError as error:
+        except StoreError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:
             print(f"pass {done + 1} skipped: {error}", flush=True)

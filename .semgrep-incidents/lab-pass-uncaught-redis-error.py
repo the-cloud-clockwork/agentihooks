@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from redis import RedisError
+from scripts.storage.errors import StoreError
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], None]
@@ -45,7 +45,7 @@ def guarded(scheduler: Any, relaying: Any, passes: int, clock: Clock, sleep: Sle
             # ok: lab-pass-uncaught-redis-error
             for action in relaying.tick():
                 print(action, flush=True)
-        except RedisError as error:
+        except StoreError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         done += 1
         sleep(1.0)
