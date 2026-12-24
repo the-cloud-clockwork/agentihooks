@@ -1,7 +1,6 @@
 import json
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import capacity
@@ -12,6 +11,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("quota-snapshot-batched-reads")
 def test_the_launches_of_ready_tasks_take_two_requests_however_many_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     envelope, saved = {"reason": "quota"}, {"harness": "codex"}
     store.redis.set(store.key("sw", "handoff-envelope", "b"), json.dumps(envelope))
