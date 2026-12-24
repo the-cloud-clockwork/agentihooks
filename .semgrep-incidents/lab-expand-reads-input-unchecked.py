@@ -1,15 +1,15 @@
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from scripts.ci_lab import lab_inputs
 from scripts.ci_lab.intake import GradeRequest
 
 
-class Reader:
-    def _git(self, mirror: str, *argv: str) -> str:
-        return " ".join((mirror, *argv))
+@dataclass
+class Unchecked:
+    _git: Callable[..., str]
 
-
-class Unchecked(Reader):
     def expand(self, request: GradeRequest, tree: dict[str, str]) -> object:
         # ruleid: lab-expand-reads-input-unchecked
         workflow = self._git(request.repo, "show", f"{request.base}:.github/workflows/test.yml")
@@ -18,7 +18,10 @@ class Unchecked(Reader):
         return workflow, registry
 
 
-class CheckedLate(Reader):
+@dataclass
+class CheckedLate:
+    _git: Callable[..., str]
+
     def expand(self, request: GradeRequest, tree: dict[str, str]) -> object:
         # ruleid: lab-expand-reads-input-unchecked
         workflow = self._git(request.repo, "show", f"{request.base}:.github/workflows/test.yml")
@@ -27,7 +30,10 @@ class CheckedLate(Reader):
         return workflow, self._git(request.repo, "show", f"{request.base}:delivery.yaml")
 
 
-class Checked(Reader):
+@dataclass
+class Checked:
+    _git: Callable[..., str]
+
     def expand(self, request: GradeRequest, tree: dict[str, str]) -> object:
         lab_inputs.require(request, request.base, tree)
         # ok: lab-expand-reads-input-unchecked
