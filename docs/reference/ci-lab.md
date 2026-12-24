@@ -1296,7 +1296,7 @@ criteria name are not recorded:
 | A head's units are reaped undelivered and the worker log shows a failed `git fetch` | The node mirror lacks the head and the worker has no other source | The node cache's `fetched-at` stamp and warm log, see [Verify every node](ci-lab-node-cache.md#verify-every-node) |
 | A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | A build step failed for a reason other than a missing package, which reads `uv cache miss for <tree>` | The kept build log the error names, as in [Build failures](#build-failures) |
 | The worker log reads `ci-lab worker: unit <job> crashed: FileNotFoundError(2, 'No such file or directory')` and the traceback's last line names `<tree>/.github/test-requirements.lock` | The head does not track the test requirements lock, so `executors.lockfile_digest` cannot key the unit's venv. The unit never reports, its lease expires, and the [retry policy](#retry-policy) requeues it once and marks it lost on the second expiry | `git ls-tree <head> .github/test-requirements.lock` prints nothing; see [Which venv a unit gets](#which-venv-a-unit-gets) |
-| The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then roll the workers onto a release that carries the fix |
+| The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then read the commit in the annotations of the `lab` tag, which the workers follow: it must hold the fix |
 | `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` or `.github/test-excludes.txt` differs from the one the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
 | A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names, as in [Build failures](#build-failures); no marker is written, so the next unit with that digest builds again |
 | Uploads time out or are refused | The MinIO egress rule does not match the object store's pods | `minio.namespace`, `minio.pods` and `minio.port` against `kubectl get pods -n <namespace> --show-labels` |
@@ -3441,11 +3441,13 @@ records and pages under `lab/grades/`.
   workflow gets no units, and its Actions job keeps the verdict; `--ci-only` names it.
 - Every expansion parses each workflow file directly in the folder, so one file that does not
   parse drops every head the lab grades at that grader revision.
-- The scheduler reads the grader tree with the discovery code of its image, which is built from
-  `main`. A change to how gates are read that lands on `dev` together with the tree that needs it
-  is misread until a release holds it: after the job split the released scheduler graded the step
-  `Install dependencies` as a unit of test count and of type gate. The `lint-actions` step `Hold
-  the static gates the released lab reads equal to the gates the head reads` refuses such a head.
+- The scheduler reads the grader tree with the discovery code of its image, which follows the
+  `dev` tag of `agentihooks-swarm`. A change to how gates are read that lands on `dev` together with
+  the tree that needs it is misread until that tag moves to an image that holds it: after the job
+  split the released scheduler graded the step `Install dependencies` as a unit of test count and of
+  type gate. The `lint-actions` step `Hold the static gates the released lab reads equal to the
+  gates the head reads` refuses such a head; it compares with `main`, which can be older than the
+  running image.
   `python -m scripts.ci_lab.discovery_parity --released DIR --base DIR --head DIR` reads the gates
   a lab grades three times, each as the names the discovery command line of a code folder prints
   for a tree, less a gate that misses a context name and the names the catalog reader of that
@@ -3501,11 +3503,11 @@ and both passed in
 
 | Symptom | Cause | Check |
 |---|---|---|
-| A head gets no grade and no check runs, and the scheduler log reads `cannot expand <head>: semgrep uses ./.github/workflows/semgrep.yml, which was not given` | The scheduler runs a release older than pull request #11978, so its expander passes no reusable workflows | `kubectl -n ci-lab get deploy ci-lab-scheduler -o jsonpath='{.spec.template.spec.containers[0].image}'` names a release that carries the fix |
+| A head gets no grade and no check runs, and the scheduler log reads `cannot expand <head>: semgrep uses ./.github/workflows/semgrep.yml, which was not given` | The scheduler runs an image older than pull request #11978, so its expander passes no reusable workflows | `kubectl -n ci-lab get deploy ci-lab-scheduler -o jsonpath='{.spec.template.spec.containers[0].image}'` names an image that carries the fix; the scheduler follows the `dev` tag of `agentihooks-swarm` |
 | The same text names a workflow you just added to a static job | The called file is in a folder below `.github/workflows`, or not on the grader revision yet. A pull request, hotfix or merge group grade reads the base, so a new workflow counts only once the base holds it | `git ls-tree --name-only <grader> .github/workflows/` lists the file |
 | Every head graded at one grader revision is dropped with a YAML error | A workflow file directly in `.github/workflows` at that revision does not parse | In a checkout of that revision, `python -c 'import pathlib,yaml; [print(p) or yaml.safe_load(p.read_text()) for p in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))]'` prints each file before parsing it, so the last name printed before the traceback is the file |
-| The worker's standard error reads `ci-lab worker: unit <job> crashed: ValueError('semgrep uses ./.github/workflows/semgrep.yml, which was not given')` | The worker runs a release older than the fix while the scheduler expands with it | The `ci-lab-worker` image, as for the scheduler; the unit's lease expires and follows step 6 of the [Scheduler loop](#scheduler-loop) |
-| A pull request grade passes `semgrep` with no units | The scheduler runs a release from before pull request frames graded reusable workflow job units under their calling job; that frame looked the job `semgrep` up by its bare name while its units sit under the `semgrep/` labels | The `ci-lab-scheduler` image, read as in the first row, names a release older than the first one whose release notes list this change to pull request frames; see [Which grades run static units](#which-grades-run-static-units) |
+| The worker's standard error reads `ci-lab worker: unit <job> crashed: ValueError('semgrep uses ./.github/workflows/semgrep.yml, which was not given')` | The worker runs an image older than the fix while the scheduler expands with it | The `ci-lab-worker` image, which follows the `lab` tag; the unit's lease expires and follows step 6 of the [Scheduler loop](#scheduler-loop) |
+| A pull request grade passes `semgrep` with no units | The scheduler runs an image from before pull request frames graded reusable workflow job units under their calling job; that frame looked the job `semgrep` up by its bare name while its units sit under the `semgrep/` labels | The `ci-lab-scheduler` image, read as in the first row, names an image built before this change to pull request frames; see [Which grades run static units](#which-grades-run-static-units) |
 
 ### Test units
 
