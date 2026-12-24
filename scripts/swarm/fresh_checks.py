@@ -868,7 +868,7 @@ def exits_batched_reads() -> bool:
             patch.object(name_state, "shared_store", return_value=names),
             patch.object(store, "agents", return_value=agents) as listed,
         ):
-            exits.sweep(InboxStore(client), "probe", store, dict)
+            cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
         seated = sum(command == "hgetall" for pipe in pipes for command, _, _ in pipe.method_calls)
         return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
 
