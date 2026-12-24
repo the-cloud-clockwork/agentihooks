@@ -145,3 +145,21 @@ def launch_check_store_error() -> bool:
         join_report.reason_label(miss["reason"]) == label
         and failed_checks({"hive_redis_status": miss}) == f"hive_redis_status ({label})"
     )
+
+
+def login_quota_account() -> bool:
+    """Whether a login session from a shell naming another account stores its quota reading under its own login."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.context import quota_usage
+    from scripts import master_claude_login
+    from scripts.routing import envs
+
+    shell = {"AGENTIHOOKS_ROUTE_ACCOUNT": "other"}
+    limits = {"seven_day": {"used_percentage": 34, "resets_at": 9_000}}
+    with TemporaryDirectory() as folder, patch.object(quota_usage, "AGENTIHOOKS_HOME", Path(folder)):
+        quota_usage.record_rate_limits("stored", limits, master_claude_login.child(shell, Path(folder), "stored"))
+        quota_usage.record_rate_limits("declared", limits, envs.claude_interactive_child(shell, "declared"))
+        found = [quota_usage.latest_snapshot(name) is not None for name in ("stored", "declared", "other")]
+    return found == [True, True, False]
