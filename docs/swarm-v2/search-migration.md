@@ -21,6 +21,29 @@ The dispatcher, agent registry, standalone daemon and its installer, OAuth serve
 tools, summary synthesis and session restore are retired. `extract` refuses them even where they share a module
 with search code.
 
+## Long events
+
+An event longer than one chunk is indexed whole, in pieces. The bounds are the `turn-v2` policy,
+`hooks.memory.chunking.DEFAULT_POLICY`:
+
+| Bound | Value |
+|---|---|
+| Longest piece | 2,000 characters |
+| Overlap of two neighbouring pieces | 200 characters, so a word or phrase up to that length is whole in one of them |
+| Most characters indexed of one event | 200,000, at most 111 pieces |
+
+Above 200,000 characters the start and the end of the event are indexed, half each, and the middle is not. A tool
+call and its result share their chunks, and each has its own 200,000. The archive keeps every event whole;
+`session_records` reads it through the citation of a result.
+
+Every piece names the same events and carries its number in `piece`. Search matches, counts and ranks events, not
+pieces: phrases and terms may sit in different pieces, the answer names the event once and shows its best piece, and
+`context` skips the other pieces. `truncated` and `omitted_chars` say how much of the event the shown piece leaves out.
+
+`turn-v1` indexed only the first 2,000 characters of an event. Its stored chunks stay searchable until the session's
+`turn-v2` generation is built, validated and activated; activating `turn-v1` again is the rollback. The new default
+does not rebuild a session by itself.
+
 ## Decisions
 
 | Decision | Meaning |

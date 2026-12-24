@@ -76,13 +76,24 @@ def _matched(chunk: dict, units: list[tuple[str, bool]]) -> list[str]:
     return [unit for unit, phrase in units if (unit in text if phrase else unit in words)]
 
 
+def _event(chunk: dict) -> tuple[str, ...]:
+    return chunk["session_uid"], chunk["source_generation"], *(item["event_id"] for item in chunk["evidence"])
+
+
 def lexical(chunks: list[dict], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
     units = [(phrase, True) for phrase in phrases] + [(term, False) for term in terms]
-    found = [(chunk["chunk_id"], _matched(chunk, units)) for chunk in chunks]
-    found = [(chunk_id, matched) for chunk_id, matched in found if matched and set(phrases) <= set(matched)]
+    events: dict[tuple[str, ...], list[tuple[str, list[str]]]] = {}
+    for chunk in chunks:
+        events.setdefault(_event(chunk), []).append((chunk["chunk_id"], _matched(chunk, units)))
+    found = []
+    for pieces in events.values():
+        held = {unit for _, matched in pieces for unit in matched}
+        if held and set(phrases) <= held:
+            best = max(pieces, key=lambda piece: len(piece[1]))[0]
+            found.append((best, [unit for unit, _ in units if unit in held]))
     frequency = {unit: sum(unit in matched for _, matched in found) for unit, _ in units}
     scored = [
-        (chunk_id, round(sum(math.log(1 + len(chunks) / frequency[unit]) for unit in matched), 6), matched)
+        (chunk_id, round(sum(math.log(1 + len(events) / frequency[unit]) for unit in matched), 6), matched)
         for chunk_id, matched in found
     ]
     return sorted(scored, key=lambda item: (-item[1], item[0]))
@@ -117,18 +128,20 @@ def _brief(chunk: dict) -> dict:
 
 
 def _results(chunks: list[dict], fused: list[tuple[str, dict]], width: int) -> list[dict]:
-    sessions: dict[str, list[dict]] = {}
-    position = {}
+    sessions: dict[str, dict[tuple[str, ...], dict]] = {}
     for chunk in chunks:
-        ordered = sessions.setdefault(chunk["session_uid"], [])
-        position[chunk["chunk_id"]] = (ordered, len(ordered))
-        ordered.append(chunk)
+        events, key = sessions.setdefault(chunk["session_uid"], {}), _event(chunk)
+        if chunk.get("piece", 0) <= events.get(key, chunk).get("piece", 0):
+            events[key] = chunk
+    openings = {uid: list(events.values()) for uid, events in sessions.items()}
+    position = {key: index for events in sessions.values() for index, key in enumerate(events)}
+    by_id = {chunk["chunk_id"]: chunk for chunk in chunks}
     results = []
     for chunk_id, explain in fused:
-        ordered, index = position[chunk_id]
+        chunk = by_id[chunk_id]
+        ordered, index = openings[chunk["session_uid"]], position[_event(chunk)]
         before, after = ordered[max(0, index - width) : index], ordered[index + 1 : index + 1 + width]
         context = {"before": [_brief(item) for item in before], "after": [_brief(item) for item in after]}
-        chunk = ordered[index]
         results.append(
             {
                 **{key: chunk[key] for key in RESULT_KEYS},
@@ -196,8 +209,11 @@ class SessionSearch:
         scored = [
             (row[0], round(cosine(wanted, json.loads(row[2])), 6)) for row in rows if current.get(row[0]) == row[1]
         ]
-        ranked = sorted((item for item in scored if item[1] > 0), key=lambda item: -item[1])
-        return ranked[: query.limit * CANDIDATE_FACTOR], label
+        events = {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+        ranked: dict[tuple[str, ...], tuple[str, float]] = {}
+        for item in sorted((item for item in scored if item[1] > 0), key=lambda item: -item[1]):
+            ranked.setdefault(events[item[0]], item)
+        return list(ranked.values())[: query.limit * CANDIDATE_FACTOR], label
 
     def search(self, grant: Grant, query: Query, embedder: Embedder | None = None) -> dict:
         allowed = self._allowed(grant, query)
@@ -207,6 +223,9 @@ class SessionSearch:
         phrases, terms = parse(query.text)
         lexical_ranked = lexical(chunks, phrases, terms)[: query.limit * CANDIDATE_FACTOR]
         vector_ranked, label = self._vector(query, embedder, chunks)
+        events = {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+        shown = {events[chunk_id]: chunk_id for chunk_id, _, _ in lexical_ranked}
+        vector_ranked = [(shown.get(events[chunk_id], chunk_id), score) for chunk_id, score in vector_ranked]
         results = _results(chunks, fuse(lexical_ranked, vector_ranked)[: query.limit], query.context)
         answer = {
             "mode": "hybrid" if label["state"] == "used" else "lexical_only",
