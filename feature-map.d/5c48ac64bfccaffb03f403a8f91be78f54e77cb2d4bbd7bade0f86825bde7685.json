@@ -9,6 +9,10 @@
     "tests/swarm/test_step_store_calls.py::test_a_step_without_a_store_request_names_none",
     "tests/swarm/test_step_store_calls.py::test_requests_of_nested_steps_and_fanned_out_work_count_in_the_step_around_them",
     "tests/swarm/test_step_store_calls.py::test_a_request_that_failed_counts",
-    "tests/tick/test_quota_parent_path.py::test_a_quota_snapshot_times_its_prepared_half_apart_from_its_accounts"
+    "tests/tick/test_quota_parent_path.py::test_a_quota_snapshot_times_its_prepared_half_apart_from_its_accounts",
+    "tests/inbox/test_store_calls.py::test_a_request_adds_its_wait_to_the_open_count_and_every_count_around_it",
+    "tests/inbox/test_store_calls.py::test_the_count_open_before_a_block_is_open_again_after_it_failed",
+    "tests/inbox/test_store_calls.py::test_a_request_with_no_open_count_runs_and_counts_nowhere",
+    "tests/inbox/test_store_calls.py::test_a_thread_given_the_context_adds_to_the_count_open_in_it"
   ]
 }
