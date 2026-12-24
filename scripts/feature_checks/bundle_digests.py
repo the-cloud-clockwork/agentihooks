@@ -34,13 +34,15 @@ def digested(environ: Mapping[str, str] = os.environ) -> bool:
     from scripts.profiles import doctrine, doctrine_check
 
     home = doctrine.session_home(environ)
-    bundle = dict(profile_chain.bundle_roots(cast(Any, profile_chain).read_state())).get("root")
+    chain = cast(Any, profile_chain)
+    bundle = cast(Path | None, chain.bundle_path(chain.read_state(), os.environ))
     if home is None or bundle is None:
         return False
     found = doctrine.record(home)
     groups = _owned(home.resolve(), bundle.resolve())
     owned = [row["id"] for row in cast(list[dict[str, str]], found["docs"]) if row["group"] in groups]
-    sections = cast(dict[str, dict[str, str]], (found.get("sidecar") or {}).get("sections") or {})
+    sidecar = cast(dict[str, Any], found.get("sidecar") or {})
+    sections = cast(dict[str, dict[str, str]], sidecar.get("sections") or {})
     sizes = [len(sections.get(key, {}).get("digest", "")) for key in owned]
     fits = all(0 < size <= doctrine_check.BUDGETS["digest"] for size in sizes)
     return bool(sizes) and fits and not doctrine_check.faults(home)

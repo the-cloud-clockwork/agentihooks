@@ -5,17 +5,19 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.profiles import doctrine
+from scripts.profiles import doctrine, render
 from scripts.swarm import fresh_proof
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_doctrine_sidecar import _render
+from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
 OWNED = (
     "shared/baseline",
     "shared/security",
     "shared/iconography",
+    "rule/bundle-rule",
     "rule/python-files",
     "rule/credentials",
     "rule/eng-bundle-rule",
@@ -58,9 +60,14 @@ def test_the_check_fails_once_a_bundle_section_of_the_home_has_no_digest_or_a_lo
 def test_the_check_fails_on_a_doctrine_fault_and_without_a_home(
     doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(_render(doctrine_world, _sidecar())))
+    assert fresh_proof.CHECKS["bundle-doctrine-digested"]() is True
     rule = doctrine_world["bundle"] / ".claude" / "rules" / "credentials.md"
     rule.write_text(f"{rule.read_text()}\n`nobody_ships_guard.py` holds this.\n")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(_render(doctrine_world, _sidecar())))
+    _commit(doctrine_world["bundle"], "name a guard nobody ships")
+    faulty = render.render_claude("engineer")
+    assert faulty is not None
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(faulty))
     assert fresh_proof.CHECKS["bundle-doctrine-digested"]() is False
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "none"))
     assert fresh_proof.CHECKS["bundle-doctrine-digested"]() is False
