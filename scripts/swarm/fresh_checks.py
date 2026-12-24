@@ -354,3 +354,33 @@ def transfer_write_retries() -> bool:
 
     with patch.object(transfers, "LONGEST_PAUSE_S", 0):
         return written(1) and not written(transfers.TRIES)
+
+
+def planner_outbox_folder() -> bool:
+    """Whether a Codex planner launch creates and grants the outbox folder, and old records replay first and once."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks import config
+    from scripts.inbox import outbox
+    from scripts.swarm import runtime
+
+    def queued(text: str) -> dict[str, Any]:
+        args = {"address": "probe", "text": text, "ref": "", "fyi": False, "task": ""}
+        return outbox.record("post", "planner@probe", args)
+
+    store = Mock()
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+        redirect_stderr(StringIO()),
+    ):
+        profile = runtime._codex_planner({"HOME": folder, "AGENTIHOOKS_HOME": folder}, folder)[1]
+        granted = f'{json.dumps(str(outbox.home()))}="write"' in profile and outbox.home().is_dir()
+        (Path(folder) / outbox.NAME).write_text(json.dumps(queued("old")) + "\n")
+        outbox.append(queued("new"))
+        outbox.flush(store)
+        outbox.flush(store)
+    return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]

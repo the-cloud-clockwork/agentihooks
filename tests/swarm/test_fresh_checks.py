@@ -236,3 +236,16 @@ def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_writ
     assert check()
     with patch.object(transfers, "TRIES", 1):
         assert not check()
+
+
+@pytest.mark.feature("codex-planner-outbox")
+def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_records_stay_behind() -> None:
+    from scripts.inbox import outbox
+    from scripts.swarm import runtime
+
+    check = fresh_proof.CHECKS["planner-outbox-folder"]
+    assert check()
+    with patch.object(runtime, "_outbox_folder", side_effect=lambda environ: Path(environ["HOME"]) / "elsewhere"):
+        assert not check()
+    with patch.object(outbox, "_movable", return_value=False):
+        assert not check()
