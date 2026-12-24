@@ -63,9 +63,7 @@ DAMAGE: list[tuple[str, Callable[[Any], object], set[int]]] = [
     ),
     (
         check.WORKFLOW,
-        lambda document: (
-            _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ github.event.workflow_run.head_sha }}"})
-        ),
+        lambda document: _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ secrets.release_sha }}"}),
         {10},
     ),
     (check.WIRING, lambda document: document["lab_gates"].pop("lab/lint"), {2}),
@@ -155,6 +153,21 @@ def test_a_listed_gate_whose_job_is_gone_fails_on_the_delivery_file_and_never_ra
     ]
 
 
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_a_listed_gate_reading_a_name_the_lab_lacks_fails_on_the_delivery_file(
+    copy: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _edit(
+        copy / check.WORKFLOW,
+        lambda document: _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ github.head_ref }}"}),
+    )
+    assert check.main(copy) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "FAIL: the checkout lacks a delivery file its reader accepts: lab.authoritative names lint, but the lab cannot "
+        "grade lint/require-trusted-actors-before-private-runner-admission (github.head_ref)."
+    ]
+
+
 @pytest.mark.feature("lab-authoritative-static-gates")
 def test_a_checkout_with_no_wiring_file_raises_and_is_never_reported_as_a_delivery_fault(copy: Path) -> None:
     (copy / check.WIRING).unlink()
@@ -198,7 +211,7 @@ def test_a_step_reading_a_context_name_that_is_not_a_commit_id_holds_the_part(
 ) -> None:
     _edit(
         copy / check.WORKFLOW,
-        lambda document: _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ github.event.number }}"}),
+        lambda document: _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ github.run_number }}"}),
     )
     assert check.main(copy) == 0
     assert capsys.readouterr().out.splitlines() == HELD
@@ -220,7 +233,7 @@ def test_the_check_holds_whatever_the_input_key_registry_file_is_since_it_never_
 def test_a_job_of_a_workflow_a_listed_gate_calls_reading_a_commit_id_outside_the_key_fails_the_part(
     copy: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    step = {"run": "python -m scripts.gate_protected", "env": {"OTHER": "${{ github.event.workflow_run.head_sha }}"}}
+    step = {"run": "python -m scripts.gate_protected", "env": {"OTHER": "${{ secrets.release_sha }}"}}
     called = {"on": "workflow_call", "jobs": {"checks": {"runs-on": "ubuntu-latest", "steps": [step]}}}
     (copy / delivery.WORKFLOWS / "lint-called.yml").write_text(yaml.safe_dump(called))
 

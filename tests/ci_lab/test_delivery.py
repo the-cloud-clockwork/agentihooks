@@ -12,7 +12,8 @@ from scripts.ci_lab import __main__ as entry
 from scripts.ci_lab import delivery, static_exclusions
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = {"on": "push", "jobs": {"lint": {}, "type-gate": {}, "unit": {}}}
+JOBS: dict[str, object] = {"lint": {}, "type-gate": {}, "unit": {}}
+WORKFLOW = {"on": "push", "jobs": JOBS}
 RUNTIME = {
     "classes": ["hotfix", "pull_request", "queue", "promotion", "backfill"],
     "backfill": {"auditShare": 0.05, "moduleSweeps": True},
@@ -152,6 +153,115 @@ def test_an_unknown_queue_gate_is_an_error(tmp_path: Path) -> None:
     assert str(unknown.value) == "lab.queue.authoritative names unknown gates: ghost, phantom"
     with pytest.raises(delivery.DeliveryError, match="lab.queue.authoritative"):
         delivery.authoritative(grader)
+
+
+def step(name: str, *reads: str) -> dict[str, object]:
+    """Return a gate step whose env reads the given context names."""
+    env = {f"VALUE_{index}": f"${{{{ {read} }}}}" for index, read in enumerate(reads)}
+    return {"name": name, "run": "python -m scripts.gate_protected", "env": env}
+
+
+def static_tree(root: Path, lab: dict[str, object], jobs: dict[str, object]) -> Path:
+    """Write a repository tree whose Tests workflow holds the given jobs in place of the empty ones."""
+    tree(root, lab)
+    workflow = {**WORKFLOW, "jobs": {**JOBS, **jobs}}
+    (root / ".github/workflows/test.yml").write_text(yaml.safe_dump(workflow))
+    return root
+
+
+HELD_STEP = step("Held check", "github.sha", "runner.temp", "secrets.TOKEN")
+MIXED_LINT = {
+    "steps": [step("Zeta check", "github.head_ref"), HELD_STEP, step("Alpha check", "github.ref", "github.actor")]
+}
+UNGRADABLE_LINT = (
+    "lint, but the lab cannot grade lint/alpha-check (github.actor, github.ref), lint/zeta-check (github.head_ref)."
+)
+
+
+def listing(key: str, gates: list[str]) -> dict[str, object]:
+    """Return a lab block that lists the gates under the given authority list only."""
+    return block(queue={"authoritative": gates}) if key == "lab.queue.authoritative" else block(authoritative=gates)
+
+
+AUTHORITY_LISTS = pytest.mark.parametrize("key", ["lab.authoritative", "lab.queue.authoritative"])
+
+
+@AUTHORITY_LISTS
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_a_listed_job_with_gates_the_lab_cannot_grade_is_refused_by_name(tmp_path: Path, key: str) -> None:
+    jobs: dict[str, object] = {"lint": MIXED_LINT, "type-gate": {"steps": [HELD_STEP]}}
+    grader = static_tree(tmp_path, listing(key, ["type-gate", "lint", "unit"]), jobs)
+    with pytest.raises(delivery.DeliveryError) as refused:
+        delivery.authoritative(grader)
+    with pytest.raises(delivery.DeliveryError) as queue_refused:
+        delivery.queue_cutover(grader, {})
+    assert str(refused.value) == str(queue_refused.value) == f"{key} names {UNGRADABLE_LINT}"
+
+
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_the_refusal_names_every_list_and_job_in_a_stable_order(tmp_path: Path) -> None:
+    jobs: dict[str, object] = {"lint": MIXED_LINT, "type-gate": {"steps": [step("Types", "github.head_ref")]}}
+    lab = block(authoritative=["type-gate", "lint"], queue={"authoritative": ["lint"]})
+    with pytest.raises(delivery.DeliveryError) as refused:
+        delivery.lab(static_tree(tmp_path, lab, jobs))
+    assert str(refused.value) == (
+        f"lab.authoritative names {UNGRADABLE_LINT} "
+        "lab.authoritative names type-gate, but the lab cannot grade type-gate/types (github.head_ref). "
+        f"lab.queue.authoritative names {UNGRADABLE_LINT}"
+    )
+
+
+@AUTHORITY_LISTS
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_a_gradeable_listed_job_is_accepted_beside_an_unlisted_ungradable_one(tmp_path: Path, key: str) -> None:
+    lab = listing(key, ["type-gate", "unit"])
+    jobs: dict[str, object] = {"lint": MIXED_LINT, "type-gate": {"steps": [HELD_STEP]}}
+    assert delivery.lab(static_tree(tmp_path, lab, jobs)) == lab
+
+
+@AUTHORITY_LISTS
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_a_gate_of_a_called_workflow_refuses_the_calling_job(tmp_path: Path, key: str) -> None:
+    jobs: dict[str, object] = {"lint": {"uses": "./.github/workflows/called.yml"}}
+    grader = static_tree(tmp_path, listing(key, ["lint"]), jobs)
+    called = {"on": "workflow_call", "jobs": {"checks": {"steps": [step("Alpha check", "github.head_ref")]}}}
+    (grader / ".github/workflows/called.yml").write_text(yaml.safe_dump(called))
+    with pytest.raises(delivery.DeliveryError) as refused:
+        delivery.lab(grader)
+    assert str(refused.value) == (
+        f"{key} names lint, but the lab cannot grade lint/checks/alpha-check (github.head_ref)."
+    )
+
+
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_an_excluded_step_does_not_hide_the_ungradable_gate_of_its_job(tmp_path: Path) -> None:
+    grader = static_tree(tmp_path, block(authoritative=["lint"]), {"lint": MIXED_LINT})
+    exclusions = grader / static_exclusions.PATH
+    exclusions.parent.mkdir(parents=True)
+    exclusions.write_text(json.dumps({"lint/zeta-check": {"reason": "planted"}}))
+    with pytest.raises(delivery.DeliveryError, match="lint/alpha-check"):
+        delivery.authoritative(grader)
+
+
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_the_cutover_command_refuses_an_ungradable_job_unless_the_lab_is_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    grader = static_tree(tmp_path / "grader", block(authoritative=["lint"]), {"lint": MIXED_LINT})
+    output = tmp_path / "output"
+    argv = ["cutover", "--grader-root", str(grader)]
+    assert delivery.main(argv, {"GITHUB_OUTPUT": str(output)}) == 1
+    assert not output.exists()
+    assert capsys.readouterr().err == f"lab.authoritative names {UNGRADABLE_LINT}\n"
+    assert delivery.main(argv, {"GITHUB_OUTPUT": str(output), "AGENTIHOOKS_LAB_OFF": "true"}) == 0
+    assert output.read_text() == "skip=[]\n"
+
+
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+def test_a_listed_static_job_outside_the_tests_workflow_is_accepted(tmp_path: Path) -> None:
+    grader = tree(tmp_path, block(authoritative=["lint"]))
+    (grader / ".github/workflows/test.yml").rename(grader / ".github/workflows/other.yml")
+    assert delivery.authoritative(grader) == ("lint",)
 
 
 def test_runtime_config_validates() -> None:
