@@ -8,6 +8,8 @@
     "tests/test_mcp_disclosure.py::test_two_callers_at_once_see_their_own_content_on_every_operation",
     "tests/test_mcp_disclosure.py::test_a_caller_that_names_no_home_sees_no_content",
     "tests/test_mcp_disclosure.py::test_an_address_that_leaves_the_home_is_refused",
-    "tests/test_mcp_disclosure.py::test_a_tampered_record_serves_no_file_outside_the_assets"
+    "tests/test_mcp_disclosure.py::test_a_tampered_record_serves_no_file_outside_the_assets",
+    "tests/test_home_by_address_check.py::test_the_probe_fails_once_a_caller_gets_anything_but_its_own_home",
+    "tests/test_home_by_address_check.py::test_the_registered_check_reads_the_probe_from_the_servers_python"
   ]
 }
