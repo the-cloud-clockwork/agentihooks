@@ -2000,7 +2000,7 @@ class Scheduler:
         the relay pushes it. A post the App token or the network refuses holds every post of the repository for
         POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
         check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
-        body and lets the grade's other checks post."""
+        body and lets the grade's other checks post in the same pass."""
         moved = _moved(state)
         if not moved:
             return []
@@ -2029,8 +2029,8 @@ class Scheduler:
                 else:
                     self.held[state.repo] = until
                 if isinstance(error, PostInvalid):
-                    refused = f"refused {check} {status} on {state.head} until its body changes: {error}"
-                    actions += [] if error.repeated else [refused]
+                    if not error.repeated:
+                        actions.append(f"refused {check} {status} on {state.head} until its body changes: {error}")
                     continue
                 actions.append(f"held {check} {status} on {state.head} for a later pass: {error}")
                 break

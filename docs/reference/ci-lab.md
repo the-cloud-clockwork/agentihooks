@@ -2778,8 +2778,9 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. An answer
    of 422 (`PostInvalid`) is final for that body: the pass records
    `refused <check> <status> on <head> until its body changes: <reason>` once, with the reason from
-   GitHub's answer, posts the grade's other checks, and sends the refused check run again only once
-   its body changes. The poster keeps this in memory, so a restarted scheduler sends it once more. A grade
+   GitHub's answer, posts the grade's other checks in the same pass, and sends the refused check run
+   again only once its body changes. The grade keeps its one minute hold between passes that post.
+   The poster keeps the refused body in memory, so a restarted scheduler sends it once more. A grade
    whose units are all final closes only once every one of its check runs is posted. The failed
    check of a head that cannot expand is outside these holds: it is tried once, since its dropped
    head keeps no grade to retry from. `GitHubAppAuth.get_token` names the permissions a refused

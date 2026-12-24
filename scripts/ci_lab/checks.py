@@ -102,8 +102,8 @@ class PostRefused(RuntimeError):
 
 
 class PostInvalid(PostRefused):
-    """GitHub answered a check run request as invalid, which is final for that request: repeated tells one the poster
-    refused again without sending it from the answer itself."""
+    """GitHub answered a check run request as invalid, which is final for that request; `repeated` is true when the
+    poster refused the same request again without sending it."""
 
     def __init__(self, reason: str, repeated: bool = False) -> None:
         super().__init__(reason)
