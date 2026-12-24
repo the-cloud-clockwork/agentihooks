@@ -39,11 +39,12 @@ def kubectl(*pods: dict[str, Any], code: int = 0, error: str = "") -> Answer:
         (pod(), True),
         (pod(ready="2026-12-24T21:04:44Z"), True),
         (pod(ready="2026-12-24T21:04:45Z"), False),
+        (pod(ready="2026-12-24T21:03:44Z"), False),
         (pod(restarts=1), False),
         (pod(ready=""), False),
         (pod(state="waiting"), False),
     ],
-    ids=["first-try", "59-seconds", "60-seconds", "restarted", "not-ready", "not-running"],
+    ids=["first-try", "59-seconds", "60-seconds", "before-start", "restarted", "not-ready", "not-running"],
 )
 def test_the_check_needs_no_restart_and_a_ready_scheduler_within_a_minute_of_its_start(
     monkeypatch: pytest.MonkeyPatch, live: dict[str, Any], passes: bool
@@ -81,7 +82,7 @@ def silent(*_command: Any, **_options: Any) -> Any:
 @pytest.mark.parametrize(
     ("answer", "reason"),
     [
-        (kubectl(code=1, error="error: You must be logged in to the server"), "You must be logged in"),
+        (kubectl(code=1, error="a login plugin printed this"), "no cluster login reads the lab: kubectl exited 1$"),
         (absent, "FileNotFoundError"),
         (silent, "TimeoutExpired"),
         (kubectl(), "no lab scheduler"),

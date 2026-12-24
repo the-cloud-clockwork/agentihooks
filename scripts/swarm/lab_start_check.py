@@ -21,7 +21,7 @@ def pods() -> list[dict[str, Any]]:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CannotTell(f"cannot tell, kubectl gave no answer: {type(error).__name__}") from error
     if done.returncode != 0:
-        raise CannotTell(f"cannot tell, no cluster login reads the lab: {done.stderr.strip()[:200]}")
+        raise CannotTell(f"cannot tell, no cluster login reads the lab: kubectl exited {done.returncode}")
     return json.loads(done.stdout)["items"]
 
 
@@ -33,7 +33,7 @@ def first_try(status: dict[str, Any]) -> bool:
     if container["restartCount"] or not running or not ready:
         return False
     began, came = (datetime.fromisoformat(at) for at in (running["startedAt"], ready[0]["lastTransitionTime"]))
-    return (came - began).total_seconds() < WITHIN_S
+    return 0 <= (came - began).total_seconds() < WITHIN_S
 
 
 def started_at_first_try() -> bool:
