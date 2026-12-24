@@ -37,7 +37,7 @@ def at(home):
 
 @pytest.fixture
 def setup(homes):
-    from scripts.hive.orders import Consumer, LaunchOrder
+    from scripts.hive.orders import Consumer, Start
     from scripts.swarm import lease
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm.tick import Placed
@@ -64,7 +64,7 @@ def setup(homes):
             runtime_target={"host_id": "host"},
         ),
     )
-    order = LaunchOrder(
+    order = Start(
         "fixture",
         agent.execution_id,
         agent.generation,

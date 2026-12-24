@@ -332,7 +332,7 @@ def _host_reading(store: RedisStore, machine: str) -> dict[str, Any] | None:
     from scripts.hive import headroom
 
     now = lease.now_ms(store)
-    reading: dict[str, Any] | None = headroom.measure(0, now, previous=headroom.read(store.redis, machine, now))
+    reading: dict[str, Any] | None = headroom.measure(now, previous=headroom.read(store.redis, machine, now))
     return reading
 
 
