@@ -228,7 +228,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/parallel_xml.py",
         ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
-        ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
         ".github/scripts/semgrep-concurrency.sh",
