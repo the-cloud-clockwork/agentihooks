@@ -128,6 +128,6 @@ def test_agent_run_is_refused_inside_a_worker_run(
 
 def test_the_server_serves_the_agents_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MCP_CATEGORIES", "agents")
-    from hooks.mcp import build_server
+    from hooks.mcp import build_server, tool_names
 
-    assert {"agent_list", "agent_show", "agent_run"} <= set(build_server()._tool_manager._tools)
+    assert {"agent_list", "agent_show", "agent_run"} <= set(tool_names(build_server()))

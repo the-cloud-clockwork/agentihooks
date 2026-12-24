@@ -13,6 +13,17 @@ pytestmark = pytest.mark.unit
 _PROJECT_ROOT = Path(__file__).parent.parent
 
 
+def test_hook_entry_point_keeps_its_public_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hooks
+    from hooks.hook_manager import main
+
+    monkeypatch.delattr(hooks, "main", raising=False)
+    assert hooks.main is main
+    assert hooks.__dict__["main"] is main
+    with pytest.raises(AttributeError, match="no attribute 'missing'"):
+        hooks.missing
+
+
 class TestSessionIdBanner:
     """SessionStart tells the agent its own session id.
 

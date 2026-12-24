@@ -6,6 +6,7 @@ import pytest
 
 from hooks.mcp import plans
 from scripts.plans import ingest
+from tests import mcp_doubles
 from tests.plans.test_ingest import MARKED, SEAT, plan_ledger, served
 
 pytestmark = pytest.mark.xdist_group("mcp-sdk")
@@ -129,8 +130,7 @@ def test_a_missing_path_is_refused(served: dict[str, Any], seat: None, tmp_path:
 def test_the_server_serves_plan_ingest_from_the_plans_category(served: dict[str, Any], seat: None) -> None:
     from hooks.mcp import build_server
 
-    server = build_server(["plans"])
-    tool = server._tool_manager._tools["plan_ingest"]
-    assert set(server._tool_manager._tools) == {"plan_ingest"}
-    reply = json.loads(tool.fn(ledger="plan-proof", text=MARKED, dry_run=True))
+    tools = mcp_doubles.served(build_server(["plans"]))
+    assert set(tools) == {"plan_ingest"}
+    reply = json.loads(tools["plan_ingest"](ledger="plan-proof", text=MARKED, dry_run=True))
     assert (reply["success"], reply["phases"], reply["state"]) == (True, ["alpha", "beta"], "dry run")

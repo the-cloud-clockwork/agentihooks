@@ -142,7 +142,9 @@ def test_under_stdio_empty_arguments_fall_back_to_the_session(monkeypatch: pytes
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
-    monkeypatch.setattr(gates.Who, "from_env", classmethod(lambda cls: SimpleNamespace(name="engineer@sw-3")))
+    monkeypatch.setattr(
+        gates.Who, "from_env", classmethod(lambda cls, environ=None: SimpleNamespace(name="engineer@sw-3"))
+    )
 
     assert culture.resolve(_store(), "", "", "") == ("codex", SLUG, SEAT)
 
@@ -171,11 +173,11 @@ def test_the_server_serves_the_templates_and_the_prompt(monkeypatch: pytest.Monk
     server = build_server(["culture"])
 
     async def served() -> tuple[list[tuple[str, str, str | None]], list[tuple[str, list[str]]], object, object, object]:
-        templates = [(t.name, t.uriTemplate, t.mimeType) for t in await server.list_resource_templates()]
+        templates = [(t.name, t.uri_template, t.mime_type) for t in await server.list_resource_templates()]
         prompts = [(p.name, [a.name for a in p.arguments or []]) for p in await server.list_prompts()]
-        culture_read = list(await server.read_resource("swarm://sw/culture"))
-        seat_read = list(await server.read_resource("swarm://sw/seats/eng-2"))
-        prompt = await server.get_prompt("swarm_culture", {"engine": "claude", "swarm": SLUG, "seat": "eng-2"})
+        culture_read = (await server.read_resource("swarm://sw/culture")).contents
+        seat_read = (await server.read_resource("swarm://sw/seats/eng-2")).contents
+        prompt = await server.render_prompt("swarm_culture", {"engine": "claude", "swarm": SLUG, "seat": "eng-2"})
         return templates, prompts, culture_read[0].content, seat_read[0].content, prompt.messages[0].content
 
     templates, prompts, culture_body, seat_body, content = asyncio.run(served())
@@ -199,7 +201,7 @@ def test_the_server_serves_the_templates_and_the_prompt(monkeypatch: pytest.Monk
 def _session_is(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     from scripts import gates
 
-    monkeypatch.setattr(gates.Who, "from_env", classmethod(lambda cls: SimpleNamespace(name=name)))
+    monkeypatch.setattr(gates.Who, "from_env", classmethod(lambda cls, environ=None: SimpleNamespace(name=name)))
 
 
 def test_the_whole_prompt_reads_culture_seat_and_reread_line_in_order() -> None:
@@ -244,7 +246,7 @@ def test_the_prompt_with_no_arguments_primes_the_calling_session(monkeypatch: py
     monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
     _session_is(monkeypatch, "engineer@sw-3")
     monkeypatch.setattr(culture, "_store", _store)
-    prompt = asyncio.run(build_server(["culture"]).get_prompt("swarm_culture", {}))
+    prompt = asyncio.run(build_server(["culture"]).render_prompt("swarm_culture", {}))
     content = prompt.messages[0].content
 
     assert isinstance(content, TextContent)
@@ -260,15 +262,15 @@ def test_the_store_is_the_swarm_redis_store(monkeypatch: pytest.MonkeyPatch) -> 
     assert culture._store() is sentinel
 
 
-def test_the_stdio_listing_skips_an_unknown_category(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hooks.mcp import _stdio
+def test_the_server_skips_an_unknown_category(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.mcp import build_server
 
     monkeypatch.setenv("MCP_CATEGORIES", "culture,unknown")
-    monkeypatch.setattr(
-        _stdio, "get_catalog", lambda: {"prompts": {"culture": [{"name": "swarm_culture"}], "channels": []}}
-    )
 
-    assert _stdio.list_served("prompts") == [{"name": "swarm_culture"}]
+    assert [prompt.name for prompt in asyncio.run(build_server().list_prompts())] == ["swarm_culture"]
+    assert "['unknown']" in capsys.readouterr().err
 
 
 def test_a_correction_by_source_withholds_a_reworded_culture_line() -> None:

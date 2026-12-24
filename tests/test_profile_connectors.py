@@ -1,9 +1,7 @@
 import json
-from contextlib import asynccontextmanager
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
 
-import httpx
 import pytest
 
 from scripts.profiles import connectors
@@ -39,49 +37,25 @@ def test_path_sits_beside_the_profile_homes(tmp_path):
     assert connectors.path("qa", "codex", tmp_path) == tmp_path / "qa" / "codex.mounts.json"
 
 
-def test_list_walks_every_page_with_the_given_headers(monkeypatch):
-    import mcp
-    import mcp.client.streamable_http as transport
+def test_list_walks_every_page_with_the_given_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp import FastMCP
 
-    seen = {}
-    pages = {None: (["a", "b"], "p2"), "p2": (["c"], "p3"), "p3": ([], None)}
+    from scripts import mcp_client
 
-    @asynccontextmanager
-    async def client(url, *, http_client: httpx.AsyncClient):
-        seen["client"] = (url, http_client.headers["H"], http_client.timeout.connect, http_client.timeout.read)
-        yield "r", "w", None
+    paged = FastMCP("paged", list_page_size=2)
+    for name in ("a", "b", "c"):
+        paged.tool(lambda: "", name=name)
+    seen: list[tuple[str, dict[str, str], dict[str, float]]] = []
+    real = mcp_client.connect
 
-    class Session:
-        def __init__(self, read, write):
-            seen["streams"] = (read, write)
-            seen["cursors"] = []
+    def connect(transport: Any, **options: float) -> Any:
+        seen.append((transport.url, transport.headers, options))
+        return real(paged)
 
-        async def __aenter__(self):
-            return self
+    monkeypatch.setattr(mcp_client, "connect", connect)
 
-        async def __aexit__(self, *exc):
-            return False
-
-        async def initialize(self):
-            seen["initialized"] = True
-
-        async def list_tools(self, *, params):
-            cursor = params.cursor
-            seen["cursors"].append(cursor)
-            assert len(seen["cursors"]) <= len(pages)
-            names, nxt = pages[cursor]
-            return SimpleNamespace(tools=[SimpleNamespace(name=n) for n in names], nextCursor=nxt)
-
-    monkeypatch.setattr(transport, "streamable_http_client", client)
-    monkeypatch.setattr(mcp, "ClientSession", Session)
-
-    assert connectors.advertised("https://g.example/mcp", {"H": "v"}) == ["a", "b", "c"]
-    assert seen == {
-        "client": ("https://g.example/mcp", "v", 30, 300),
-        "streams": ("r", "w"),
-        "cursors": [None, "p2", "p3"],
-        "initialized": True,
-    }
+    assert sorted(connectors.advertised("https://g.example/mcp", {"H": "v"})) == ["a", "b", "c"]
+    assert seen == [("https://g.example/mcp", {"H": "v"}, {"timeout": 300, "init_timeout": 30})]
 
 
 def test_resolved_expands_references_in_memory(monkeypatch):

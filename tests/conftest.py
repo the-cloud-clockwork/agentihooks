@@ -327,6 +327,8 @@ def _isolate_real_user_paths(
     # A suite run from a swarm agent's shell inherits its swarm, seat, task and routed account.
     for _inherited in [name for name in os.environ if name.startswith("AGENTIHOOKS_")]:
         monkeypatch.delenv(_inherited)
+    # init starts the MCP server on this machine's port; a test of the supervisor names its own backend.
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
     # Mutation stats collection runs this suite with its cache set; nested gate runs must not share it.
     monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     monkeypatch.delenv("MUTATION_STATS_ROOT", raising=False)

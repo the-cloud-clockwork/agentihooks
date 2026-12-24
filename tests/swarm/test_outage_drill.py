@@ -110,7 +110,7 @@ class Drill:
                 self.agent = agent
 
             async def send(self, message):
-                params = message.message.root.params
+                params = message.message.params
                 item_id = params["meta"]["item_id"]
                 assert rig.inbox.get(item_id).state == "delivered"
                 rig.inbox.read(item_id, self.agent.name)
