@@ -11,7 +11,13 @@ from scripts.targets._common import build_persona, read_manifestos
 from tests.test_profile_render import world as world
 
 SHIPPED = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
-PACKAGE = ["CI-MANIFESTO.md", "DELIVERY-REQUIREMENTS-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
+PACKAGE = [
+    "CI-MANIFESTO.md",
+    "DELIVERY-REQUIREMENTS-MANIFESTO.md",
+    "DEVELOPMENT-MANIFESTO.md",
+    "FASTMCP-MANIFESTO.md",
+]
+ENGINEER = ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md", "FASTMCP-MANIFESTO.md"]
 
 
 def _bundle(tmp_path: Path) -> Path:
@@ -421,8 +427,8 @@ def test_the_shipped_package_layer_resolves_with_no_bundle_by_role(
     monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", SHIPPED)
 
     assert _names(config._resolve_manifesto_paths()) == PACKAGE
-    assert _names(config._resolve_manifesto_paths(role="master")) == PACKAGE
-    assert _names(config._resolve_manifesto_paths(role="engineer")) == ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
+    assert _names(config._resolve_manifesto_paths(role="master")) == PACKAGE[:3]
+    assert _names(config._resolve_manifesto_paths(role="engineer")) == ENGINEER
     assert _names(config._resolve_manifesto_paths(role="cicd")) == PACKAGE[:2]
     assert _names(manifestos.paths(None, [_role("qa")])) == ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
 
@@ -551,7 +557,7 @@ def test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos(
     }
 
     assert carried == {
-        "master": PACKAGE,
-        "engineer": ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"],
+        "master": PACKAGE[:3],
+        "engineer": ENGINEER,
         "cicd": PACKAGE[:2],
     }

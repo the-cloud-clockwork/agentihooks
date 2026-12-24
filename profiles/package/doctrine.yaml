@@ -1,0 +1,38 @@
+version: 1
+instructions: |
+  agentihooks keeps this session's rules and skills on demand. Before the first change a rule covers, call
+  doctrine_read with its id or a citation; doctrine_index lists every id with one line on what it holds. Both answer
+  from the calling session's own profile home and refuse a call that names none.
+
+  Read one document at a time and only the one the next step needs. A document changed on disk is served from the home
+  it was rendered into, so read it again after the profile renders. The other tools of this server act for the calling
+  session: pass the session id they ask for and never another session's.
+sections:
+  skill/fastmcp-build:
+    digest: >
+      Build an MCP server or client from the installed FastMCP release: print a signature before writing the call,
+      one function composes the server, the caller comes from the request, tests go through a client.
+    assets:
+      - skills/fastmcp-build/templates/server.py
+  skill/handoff:
+    digest: >
+      Six headings once and in order, evidence on every Done bullet, resolving addresses under Read first, the
+      completion marker last.
+    assets:
+      - templates/handoff.md
+  skill/swarm-ledger:
+    digest: >
+      A ledger starts from one content file: a plain overview, phases in plan order, the questions only the user can
+      answer and build ready tasks.
+    assets:
+      - templates/ledger-content.json
+  rule/delivery-tiers:
+    digest: >
+      Finished work reaches the integration branch at once with its changelog fragment; only the release waits for the
+      full suite. A repository that takes pull requests gets the nine review sections in the body.
+    enforcements:
+      - branch_guard
+      - prod_lockdown
+    assets:
+      - templates/changelog.md
+      - templates/pull-request.md
