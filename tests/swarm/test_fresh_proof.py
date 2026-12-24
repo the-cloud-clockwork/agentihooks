@@ -59,10 +59,10 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
 ) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.hive import join_report
-    from scripts.swarm import seat_words_smoke
+    from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
-    from tests.swarm.test_fresh_checks import progress_email_bundle, starvation_store
+    from tests.swarm.test_fresh_checks import progress_email_bundle, runner_settings, starvation_store
 
     state = progress_email_bundle(tmp_path / "bundle")
     swarm = starvation_store([23] * 5)
@@ -73,6 +73,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
+    monkeypatch.setattr(merge_queue, "rest", runner_settings())
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",

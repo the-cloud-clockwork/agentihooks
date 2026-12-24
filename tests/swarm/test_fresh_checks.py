@@ -2,6 +2,7 @@ import json
 import re
 import sys
 import time
+from base64 import b64encode
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from scripts.swarm import (
     master_critical,
     master_fallback,
     master_move,
+    merge_queue,
     quota_refresh,
     seat_fence,
 )
@@ -87,6 +89,46 @@ def test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the
     assert not answer({**within, "message": "The swarm is open, at most 20 agents."}, ordered)
     assert not answer(ordered)
     assert not answer()
+
+
+def runner_settings(changed: str = "", field: str = "", value: str = "") -> Callable[[str, Any], dict[str, str]]:
+    """A GitHub contents read of the antoncore runner files, whose file ``changed`` names ``value`` in ``field``."""
+
+    def read(path: str, _run: Any) -> dict[str, str]:
+        name = path.partition("/k8s/charts/")[2]
+        assert name.endswith("?ref=dev")
+        spec: dict[str, Any] = {
+            "tolerations": [{"key": "anton.io/remote", "value": "aws"}],
+            "affinity": {"nodeAffinity": [{"key": "anton.io/node-pool", "values": ["antonrig"]}]},
+        }
+        if name == f"{changed}?ref=dev":
+            spec[field] = [{"key": "anton.io/cloud", "values": [value]}]
+        pod = {"template": {"spec": spec}}
+        body = {"spec": pod} if "/templates/" in name else {"gha-runner-scale-set": pod}
+        return {"content": b64encode(json.dumps(body).encode()).decode()}
+
+    return read
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("field", ["tolerations", "affinity"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "arc-runners/values.yaml",
+        "arc-runners-light/values.yaml",
+        "arc-runners-batch/values.yaml",
+        "arc-runners/templates/canary-cache.yaml",
+    ],
+)
+def test_the_private_pools_check_fails_once_a_pool_or_the_canary_cache_names_oracle(
+    monkeypatch: pytest.MonkeyPatch, changed: str, field: str
+) -> None:
+    check = fresh_proof.CHECKS["private-pools-without-oracle"]
+    monkeypatch.setattr(merge_queue, "rest", runner_settings(changed, field, "aws"))
+    assert check()
+    monkeypatch.setattr(merge_queue, "rest", runner_settings(changed, field, "oci"))
+    assert not check()
 
 
 COLLECTOR = """import sys
