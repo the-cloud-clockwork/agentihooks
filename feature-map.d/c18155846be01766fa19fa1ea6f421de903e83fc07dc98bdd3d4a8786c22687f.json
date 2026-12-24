@@ -16,6 +16,7 @@
     "tests/gates/test_intent_plan.py::test_a_stored_pass_stands_when_a_ruling_lands",
     "tests/gates/test_intent_plan.py::test_a_fail_stands_until_the_classifier_answers_on_the_ruling",
     "tests/gates/test_intent_plan.py::test_only_the_scope_questions_read_the_rulings",
-    "tests/swarm/test_trace_plan.py::test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat"
+    "tests/swarm/test_trace_plan.py::test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat",
+    "tests/swarm/test_fresh_checks.py::test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much"
   ]
 }

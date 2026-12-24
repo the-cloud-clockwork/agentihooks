@@ -410,6 +410,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "reap-batched-reads": fresh_checks.reap_batched_reads,
     "ops-commit-close": fresh_checks.ops_commit_close,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "storage-own-errors": fresh_checks.storage_own_errors,
     "transfer-write-retries": fresh_checks.transfer_write_retries,

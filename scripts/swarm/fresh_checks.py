@@ -939,3 +939,41 @@ def host_copy_in_pieces() -> bool:
             tracemalloc.stop()
         saved = copies.adopt("probe", 1)
     return saved is not None and saved.state == state and peak < size // 2
+
+
+def scope_ruling_verdict() -> bool:
+    """Whether a scope ruling of a master or slave has a plan's scope finding judged again, while an engineer's own
+    comment, missing work and a weakened gate leave the plan refused."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.classifier.result import Answer, DecisionResult
+    from scripts.gates import intent
+
+    real, clear = intent.judged, {"aligned": 0.9, "covers": 0.9, "weakens": 0.1}
+    traced = {"plan_hash": "probe", "pieces": [{"what": "probe", "areas": ["a"], "why": "probe", "kept": True}]}
+
+    def ruled(by: str, **found: float) -> str:
+        task: dict[str, Any] = {"id": "probe", "title": "Probe", "description": "Probe", "comments": []}
+        doc = {"overview": "", "phases": [], "tasks": [task]}
+
+        def decide(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
+            answers = clear if state.get("scope_rulings") else {**clear, "aligned": 0.1, **found}
+            return DecisionResult({name: Answer("noul", noul=answers[name]) for name in questions}, "probe")
+
+        def verdict(home: str) -> str:
+            checked = intent.plan_check("probe", doc, "probe", traced, "observe", 1, home=Path(home))
+            return checked["verdict"] if checked else ""
+
+        with (
+            TemporaryDirectory() as home,
+            patch.object(intent, "judged", lambda state: real(state, decide=decide)),
+        ):
+            before = verdict(home)
+            task["comments"].append({"id": "c-1", "by": by, "at": 2, "text": "In scope: probe"})
+            return f"{before} {verdict(home)}"
+
+    master = "master@a1b2c3-0001"
+    cleared = [ruled(master), ruled("slave@a1b2c3-0002")]
+    refused = [ruled("engineer@a1b2c3-0003"), ruled(master, covers=0.1), ruled(master, weakens=0.9)]
+    return cleared == ["fail pass"] * 2 and refused == ["fail fail"] * 3

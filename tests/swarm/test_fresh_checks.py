@@ -578,3 +578,22 @@ def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_
     for broken in (whole, lost):
         with patch.object(Entry, "pieces", property(broken)):
             assert not check()
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much() -> None:
+    from scripts.gates import intent
+    from scripts.swarm import trace_plan
+
+    def master_alone(comment: dict[str, Any]) -> bool:
+        return comment["by"].startswith("master@")
+
+    check = fresh_proof.CHECKS["scope-ruling-verdict"]
+    assert check()
+    with patch.object(intent, "_stands", return_value=True):
+        assert not check()
+    with patch.object(intent, "_beyond_ruling", return_value={}):
+        assert not check()
+    for authorizes in (master_alone, lambda comment: True):
+        with patch.object(trace_plan, "_authorizes", authorizes):
+            assert not check()
