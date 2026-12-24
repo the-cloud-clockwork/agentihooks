@@ -116,6 +116,13 @@ def test_lockfile_removal_rekeys_every_test(repository: Path) -> None:
     assert _plant(repository, ".github/test-requirements.lock", None) == EVERY_TEST
 
 
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_a_test_excludes_or_constraints_change_rekeys_every_test(repository: Path, path: str) -> None:
+    assert _plant(repository, path, b"old\n") == EVERY_TEST
+    assert _plant(repository, path, b"new\n") == EVERY_TEST
+
+
 @pytest.mark.parametrize(
     ("path", "content", "expected"),
     [

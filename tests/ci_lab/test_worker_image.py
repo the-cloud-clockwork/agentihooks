@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import worker_image
+from scripts.ci_lab import digests, worker_image
 
 FIRST = "ghcr.io/lab-worker@sha256:first"
 SECOND = "ghcr.io/lab-worker@sha256:second"
@@ -71,3 +71,13 @@ def test_each_loss_of_the_file_is_logged_once(tmp_path: Path, caplog: pytest.Log
         file.write_text("")
         assert [read(), read()] == [SECOND, SECOND]
     assert caplog.messages[1:] == [f"no worker image in {file}; keeping {SECOND}"]
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_a_heads_test_excludes_or_constraints_change_rekeys_its_static_and_test_units(path: str) -> None:
+    chain = digests.Toolchain("3.12", {}, "", "", "", {})
+    heads = [worker_image.keyed(chain, FIRST, files) for files in ({}, {path: "old"}, {path: "new"})]
+    static = {digests.static_key(digests.StaticInputs("gate", {}, {}, "grader", head)) for head in heads}
+    tests = {digests.test_key(digests.TestInputs({}, {}, (), head)) for head in heads}
+    assert (len(static), len(tests)) == (3, 3)

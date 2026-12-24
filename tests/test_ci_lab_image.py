@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
+from scripts.ci_lab import executors
 from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
@@ -19,6 +20,7 @@ DOCKERFILE = ROOT / "docker/ci-lab/Dockerfile"
 SMOKE = ROOT / "docker/ci-lab/smoke.sh"
 WORKFLOW = ROOT / ".github/workflows/ci-lab-image.yml"
 IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
+VENV_DIGEST = "cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1"
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case " $* " in *" -i "*) cat >> "$DOCKER_STDIN" ;; esac
@@ -104,9 +106,15 @@ def test_the_venv_installs_against_the_lock_whose_digest_it_records() -> None:
     (install,) = _runs_as("runner")
     assert "--constraint .github/test-requirements.lock --excludes .github/test-excludes.txt" in install
     assert '"agentihooks[dev,all] @ file://$(ls /tmp/agentihooks-wheel/agentihooks-*.whl)"' in install
-    recorded = "sha256sum .github/test-requirements.lock | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256"
+    recorded = f"{VENV_DIGEST} > /opt/agentihooks-venv/lockfile.sha256"
     assert recorded in install
     assert install.index("--constraint .github/test-requirements.lock") < install.index(recorded)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+def test_the_baked_marker_and_the_smoke_digest_are_the_digest_a_unit_selects_its_venv_by() -> None:
+    printed = subprocess.run(["bash", "-c", VENV_DIGEST], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert printed.strip() == executors.lockfile_digest(ROOT)
 
 
 def test_the_build_context_carries_the_lock_the_digest_names() -> None:
@@ -359,8 +367,7 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     assert guard["if"] == release["if"] == "github.event_name == 'release'"
     assert login["uses"] == "docker/login-action@v3"
     assert '--file docker/ci-lab/Dockerfile --tag "$CANDIDATE" .' in build["run"]
-    digest = "$(sha256sum .github/test-requirements.lock | cut -d ' ' -f 1)"
-    assert smoke["run"] == f'bash docker/ci-lab/smoke.sh "$CANDIDATE" "{digest}"'
+    assert smoke["run"] == f'bash docker/ci-lab/smoke.sh "$CANDIDATE" "$({VENV_DIGEST})"'
     assert "if" not in smoke
     assert publish["if"] == "github.ref == 'refs/heads/dev'"
     env = {**_fake_docker(tmp_path), "IMAGE": IMAGE, "CANDIDATE": "candidate", "GITHUB_SHA": "123456789abcdef"}

@@ -307,7 +307,7 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
 
     finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
 
-    venv = pod.venvs / hashlib.sha256(b"lock-h").hexdigest()
+    venv = pod.venvs / hashlib.sha256(b"lock-hexcluded\n").hexdigest()
     install = ["--constraint", str(head / LOCK), "--excludes", str(head / EXCLUDES), "-r", str(head / "pyproject.toml")]
     assert not (head / "uv.lock").exists()
     assert [json.loads(line) for line in record.read_text().splitlines()] == [
@@ -317,6 +317,13 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
     settings = run_static.Settings(pod.runs, venv, pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert finished.outcome == PASSED
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+def test_a_test_excludes_change_gives_the_head_another_venv(tmp_path: Path) -> None:
+    trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
+    trees += [folder(tmp_path, name, {LOCK: "lock\n", EXCLUDES: f"{name}\n"}) for name in ("old", "new")]
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
 
 
 @pytest.mark.feature("lab-worker-executors")
