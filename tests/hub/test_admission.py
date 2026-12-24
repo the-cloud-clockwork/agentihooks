@@ -646,6 +646,7 @@ def test_an_admission_never_replaces_the_agent_another_hive_started_during_its_s
 ) -> None:
     from scripts.swarm import tick as tick_module
 
+    rig.store.update(SLUG, max_agents=0)
     other, free_seat = second_engineer_task(rig), tick_module._free_seat
     started: list[Any] = []
 
