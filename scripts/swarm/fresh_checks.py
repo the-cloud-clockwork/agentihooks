@@ -1864,6 +1864,12 @@ def prepush_line_limit() -> bool:
     return refusals == [0, 1]
 
 
+def _probe_git() -> list[str]:
+    """The git options of a throwaway repository: its own author, no signing and no hooks."""
+    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
+    return [part for setting in plain for part in ("-c", setting)]
+
+
 def prepush_untested_module() -> bool:
     """Whether the prepush check refuses an added module no test reaches, by name, and passes one a test imports."""
     from contextlib import chdir, redirect_stdout
@@ -1876,8 +1882,7 @@ def prepush_untested_module() -> bool:
 
     lost, reached, module = "scripts/lost.py", "scripts/reached.py", "def load() -> int:\n    return 1\n"
     added = {lost: module, reached: module, "tests/test_other.py": "from scripts.reached import load\n"}
-    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
-    options = [part for setting in plain for part in ("-c", setting)]
+    options = _probe_git()
     said = StringIO()
     with TemporaryDirectory() as folder:
         root = Path(folder) / "repo"
@@ -1918,8 +1923,7 @@ def prepush_type_proof() -> bool:
     from scripts.gates import log
     from scripts.swarm import merge_queue
 
-    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
-    options = [part for setting in plain for part in ("-c", setting)]
+    options = _probe_git()
     told: list[list[str]] = []
     with TemporaryDirectory() as folder:
         root = Path(folder)
