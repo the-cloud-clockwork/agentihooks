@@ -1,9 +1,11 @@
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from hooks.context.credential_guard import sensitive_kind
 from hooks.secrets import redact
+from scripts.swarm_ledger import ledger_kinds
 
 DOC_TYPES = {".md", ".mdx", ".rst", ".adoc"}
 CODE_TYPES = {".py", ".sh", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".json", ".toml", ".yaml", ".yml"}
@@ -23,6 +25,7 @@ DIFF_CONTENT = ("diff", "--no-ext-diff", "--unified=3")
 TRACKED_FILES = ("ls-files", "-z")
 COMMIT_SUBJECT = ("log", "-1", "--format=%s")
 GH_OPTIONS = {"text": True, "stderr": subprocess.DEVNULL, "timeout": 60}
+COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 DIFF_SECTION = re.compile(r"^(?=diff --git )", re.MULTILINE)
 DIFF_PATH = re.compile(r"diff --git a/.+? b/(.+)")
 EXCLUDED_DOCS = {"AGENTS.md", "CLAUDE.md"}
@@ -86,17 +89,38 @@ def _local_changes(root: Path, base: str, head: str) -> tuple[list[str], str]:
     return files, changes
 
 
+def _gh(*args: str) -> str:
+    return subprocess.check_output(["gh", *args], **GH_OPTIONS)
+
+
 def pull_request_diff(url: str) -> str:
-    return subprocess.check_output(["gh", "pr", "diff", url, "--color", "never"], **GH_OPTIONS)
+    return _gh("pr", "diff", url, "--color", "never")
 
 
-def _pull_request_changes(url: str | None) -> tuple[list[str], str]:
-    if not url:
-        return [], ""
-    sections = [section for section in DIFF_SECTION.split(pull_request_diff(url)) if section]
+def commit_diff(repository: str, commit: str) -> str:
+    return _gh("api", f"repos/{repository}/commits/{commit}", "-H", "Accept: application/vnd.github.diff")
+
+
+def delivered_commits(source: dict[str, Any]) -> list[str]:
+    """The commit links a code or ci source task closed with, empty when its record names none."""
+    if ledger_kinds.kind(source) not in ledger_kinds.BRANCHED:
+        return []
+    for recorded in ((source.get("proof") or {}).get("evidence"), source.get("pr_url")):
+        links = (recorded or "").split()
+        if links and all(map(COMMIT_LINK.fullmatch, links)):
+            return links
+    return []
+
+
+def _delivered_changes(source: dict[str, Any]) -> tuple[list[str], str]:
+    commits = [COMMIT_LINK.fullmatch(link) for link in delivered_commits(source)]
+    diffs = [commit_diff(*match.groups()) for match in commits if match]
+    if not diffs and source.get("pr_url"):
+        diffs = [pull_request_diff(source["pr_url"])]
+    sections = [section for diff in diffs for section in DIFF_SECTION.split(diff) if section]
     kept = [(match.group(1), section) for section in sections if (match := DIFF_PATH.match(section))]
     kept = [(name, section) for name, section in kept if _kept(name)]
-    return [name for name, _ in kept], "".join(section for _, section in kept[:FILE_LIMIT])
+    return list(dict.fromkeys(name for name, _ in kept)), "".join(section for _, section in kept[:FILE_LIMIT])
 
 
 def collect(root: Path, base: str, context: dict | None = None) -> dict:
@@ -107,7 +131,7 @@ def collect(root: Path, base: str, context: dict | None = None) -> dict:
     except subprocess.CalledProcessError:
         head = git(root, *HEAD_REVISION)
     if context.get("id"):
-        files, changes = _pull_request_changes(context.get("pr_url"))
+        files, changes = _delivered_changes(context)
     else:
         files, changes = _local_changes(root, base, head)
     tracked = git(root, *TRACKED_FILES).split("\0")

@@ -207,31 +207,38 @@ task on the ledger.
 
 | Session | Change evidence |
 | --- | --- |
-| Bound to a source task whose record has `pr_url` | The diff of that pull request, read with `gh pr diff <pr_url> --color never` |
-| Bound to a source task whose record has no `pr_url` | None: no changed files and no diff |
+| Bound to a code or ci source task that closed with `agentihooks swarm <slug> done --commit <link>` | The diff of each recorded commit, read with `gh api repos/<owner>/<repo>/commits/<sha>`, even when the record still holds an earlier pull request |
+| Bound to a source task that records a pull request and no such commit | The diff of that pull request, read with `gh pr diff <pr_url> --color never` |
+| Bound to a source task that records neither | None: no changed files and no diff |
 | No source task, such as a standalone session or an empty `AGENTIHOOKS_SWARM_TASK` | The local git range described under [Local git evidence](#local-git-evidence) |
 
-### Pull request evidence
+### Commit and pull request evidence
 
-A source task's documentation task carries only the diff of the pull request
-recorded on that task. The checkout's history after the session started plays
+A source task's documentation task carries only the diff of the commits or the
+pull request recorded on that task. A commit counts when the task's evidence, or
+its `pr_url`, holds nothing but full GitHub commit links; a commit named inside
+a sentence, or on a task of another kind, does not. The checkout's history after the session started plays
 no part, so merges that reached `dev` from other tasks, or a primary checkout
 used after the task worktree was removed, never add their changes to it.
 
-The pull request diff is split into one section per file. Each file passes the
+The diff is split into one section per file. Each file passes the
 same filter as local evidence: code and documentation file types only, with
 credential files dropped. The first 80 kept files form the attached diff, which
 is redacted and capped at 24,000 characters like local evidence. Documentation
 matches are searched for terms from that diff.
 
-The queued task description names the pull request on its second line:
+The queued task description names the pull request or the commit on its second line:
 
 ```text
 Document the delivered behavior of Add retry policy.
 Source task: t1. Delivered pull request: https://github.com/example/repo/pull/7.
 ```
 
-When the source task records no pull request, the classifier still runs on the
+```text
+Source task: t2. Delivered commit: https://github.com/example/repo/commit/<sha>.
+```
+
+When the source task records neither, the classifier still runs on the
 source task's requirements. Documentation matches are searched for terms from
 its description, or its title when it has none. If a documentation task is
 queued, its description says why no diff follows and its delivered change
@@ -241,11 +248,13 @@ evidence is empty:
 Source task: t1. Delivered pull request: none recorded on the source task, so no delivered diff is attached.
 ```
 
-Record the pull request on the source task before it closes so its
-documentation task carries the delivered diff:
+Record the pull request on the source task before it closes, or close it with
+the commit it landed on `dev`, so its documentation task carries the delivered
+diff:
 
 ```bash
 agentihooks swarm <slug> pr https://github.com/<owner>/<repo>/pull/<number>
+agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<sha>
 ```
 
 The `gh` call runs as the hook worker's user with a 60 second timeout. When it
