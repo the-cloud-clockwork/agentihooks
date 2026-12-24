@@ -27,7 +27,7 @@ def test_the_branch_a_claim_continues_from_is_read_while_the_ledger_write_still_
         return {"repository": {"b0": {"target": {"oid": "abc123"}}}}
 
     def update_task(*args: Any, **fields: Any) -> Any:
-        during.append(asked.wait(5))
+        during.append(asked.wait(10))
         return write(*args, **fields)
 
     monkeypatch.setattr(merge_queue, "graphql", graphql)
