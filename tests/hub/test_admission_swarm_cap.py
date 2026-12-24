@@ -5,11 +5,11 @@ from typing import Any
 import pytest
 
 from scripts.hub import admission
-from scripts.swarm.store import AgentRecord, SwarmConfig, SwarmError
+from scripts.swarm.store import PREFIX, AgentRecord, SwarmConfig, SwarmError
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
 
-KEY = f"swarm:{SLUG}:admitting"
+KEY = f"{PREFIX}:{SLUG}:admitting"
 
 
 def execution(rig: SimpleNamespace, lane: str, state: str, hive: str, slug: str = SLUG) -> None:
