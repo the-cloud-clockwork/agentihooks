@@ -568,10 +568,15 @@ def _sync_progress(session_id: str) -> None:
 
 
 def _progress(session_id: str) -> dict:
+    fresh = {"version": 2, "records": {}, "accepted": {}, "pending": [], "source": {}}
     path = _cursor_path(session_id)
     if not path.exists():
-        return {"version": 2, "records": {}, "accepted": {}, "pending": [], "source": {}}
-    state = json.loads(path.read_text())
+        return fresh
+    try:
+        state = json.loads(path.read_text())
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        _log_failure(None, f"unreadable progress, reading the transcript again: {error}")
+        return fresh
     if state.get("version") == 2:
         return state
     if "version" in state:
