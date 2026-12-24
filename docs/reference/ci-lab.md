@@ -3129,6 +3129,7 @@ The static executor supplies these names:
 | `inputs.base`, `github.event.pull_request.base.sha` | The lease's base revision: the merge's first parent for a resolved pull request grade, its event base otherwise |
 | `github.sha` | The lease's graded commit, the test merge GitHub built for a resolved pull request, when it names one, else the lease's head |
 | `github.event.pull_request.head.sha` | The lease's head, whether or not the lease names a graded commit |
+| `github.event.inputs.head` | Empty: only a dispatched gate run names a commit to grade, and the lab stands aside when it is not the run's own |
 | `github.event_name` | `pull_request`, at every class, since a static unit's key holds no class |
 | `github.run_id` | The lease's job id |
 | `github.run_attempt`, `github.run_number` | `1` |

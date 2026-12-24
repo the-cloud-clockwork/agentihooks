@@ -257,6 +257,7 @@ def _context(lease: Lease, found: StaticGate, secrets: Mapping[str, str]) -> dic
     return {
         INPUTS_BASE: lease.base,
         **commit_ids(lease.graded_commit, lease.head, lease.base),
+        "github.event.inputs.head": "",
         "github.event_name": "pull_request",
         "github.run_id": lease.job,
         "github.run_attempt": "1",

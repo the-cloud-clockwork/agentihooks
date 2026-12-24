@@ -47,6 +47,7 @@ LEASE_FIELDS: frozenset[str] = frozenset(
         "github.sha",
         "github.event.pull_request.head.sha",
         "github.event.pull_request.base.sha",
+        "github.event.inputs.head",
         "github.event_name",
         "github.run_id",
         "github.run_attempt",

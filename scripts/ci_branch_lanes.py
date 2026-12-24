@@ -131,7 +131,7 @@ def deletes_path_filters(base: object, head: object) -> bool:
 
 
 def same_events(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
-    if events(baseline) == events(workflow) or drops_dev_push(baseline, workflow):
+    if events(baseline) == events(workflow) or drops_dev_push(baseline, workflow) or takes_head(baseline, workflow):
         return True
     # Deleting a pull request path filter from an otherwise identical workflow only runs it on more pull requests.
     return without_path_filters(baseline) == without_path_filters(workflow) and all(
@@ -146,6 +146,21 @@ def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
         baseline.get("name") == "Tests"
         and old.get("push") == {"branches": ["dev"]}
         and new == {event: value for event, value in old.items() if event != "push"}
+    )
+
+
+def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Tests workflow only gains the optional dispatch input that names the commit the gate grades."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    dispatch = mapping(new.get("workflow_dispatch"))
+    inputs = mapping(dispatch.get("inputs"))
+    head = mapping(inputs.get("head"))
+    kept = {name: value for name, value in inputs.items() if name != "head"}
+    return (
+        baseline.get("name") == "Tests"
+        and head.get("required") is False
+        and head.get("default") == ""
+        and {**new, "workflow_dispatch": {**dispatch, "inputs": kept}} == old
     )
 
 
