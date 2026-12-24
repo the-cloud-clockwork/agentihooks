@@ -28,7 +28,6 @@ class Passes:
         self.live: set[str] = set()
         self.store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
         self.store.create(SwarmConfig(SLUG, "/repo", max_eng=9, max_ci=1))
-        monkeypatch.setattr(agent_steps, "_LEFT", {}, raising=False)
         monkeypatch.setattr(tick, "_reap_agent", self.judge)
 
     def live_names(self) -> set[str]:

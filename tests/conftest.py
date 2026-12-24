@@ -673,6 +673,13 @@ def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _reap_starts_with_no_agent_left_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.tick.steps import agents
+
+    monkeypatch.setattr(agents, "_LEFT", {})
+
+
+@pytest.fixture(autouse=True)
 def _swarm_tick_reaps_no_real_process(tmp_path, monkeypatch):
     from scripts.swarm import tick_reaper
 
