@@ -335,6 +335,22 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
     return [f"task {task_id} done, a fresh session showed its fix", *linked_issues.settle(url, finished, view)]
 
 
+def wait_fresh(
+    ledger: Any, slug: str, row: dict[str, Any], fields: dict[str, Any], name: str, refused: SwarmError
+) -> bool:
+    """Leave the marked fix ``row`` that landed by a commit to its fresh session check with no agent, as the merge pass
+    leaves a merged one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as
+    pending; any other refusal, or a claim ``name`` no longer holds, leaves the task as it is."""
+    waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
+    if waits not in str(refused) or not fresh_proof.COMMIT_RE.match(fields.get("pr_url", "")):
+        return False
+    waiting = {**fields, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
+    live = ledger.update_task(
+        slug, row["id"], waiting, by=name, if_state=("claimed", "pr"), if_match={"claimed_by": name}
+    )
+    return all(live.get(key) == waiting[key] for key in ("state", "claimed_by", "awaiting", "pr_url"))
+
+
 def _turns(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
     """The rows in ledger order, except that under a building group limit the released rows trade places among their
     own slots: urgent and focused tasks first, then the longest released."""

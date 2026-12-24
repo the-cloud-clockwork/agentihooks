@@ -4624,7 +4624,10 @@ For `code`, `ci`, `ops` and `troubleshoot`, `done --commit` refuses unless `dev`
 names the task or its issue. An `ops` or `troubleshoot` task that already records a commit link needs no `--commit`:
 `done` judges that commit the same way. When such a task records a pull request, that pull request must be merged too.
 A `troubleshoot` task marked as a fix that records no link is judged by the commit link `--fix` gives. The commit
-becomes the link of the task, which its fresh session check reads. For `code` and `ci` without
+becomes the link of the task, which its fresh session check reads. While that check still waits for a session started
+after the release, `done` leaves the task `open` with no claimant and `awaiting` set to `fresh`, and ends the agent; the
+merge pass closes the task, its group members and its recorded issue once the check passes. A check that is not
+registered is refused and the agent stays. For `code` and `ci` without
 `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view` and refuses unless
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`
 agent marked done in the last day whose pull request is not merged is reopened, with a task comment naming the pull
@@ -9065,6 +9068,7 @@ card. The swarm writes these values:
 | `fix` | The merge pass, when a released task's checks go red, its pull request closes unmerged or conflicts with dev, the queue ejects it, GitHub refuses the queue or the pull request has another merge problem; once no live agent owns the task it reopens `open` with no claimant, and the tick offers it ahead of fresh work of the same rank | The next engineer's `swarm pr` writes it empty, or `approval` at `assist` autonomy; `swarm ready` writes `merge` |
 | `approval` | `swarm pr` at `assist` autonomy, so the merge waits on the operator; the task sits in Priorities while it is `pr` | A later `swarm pr` at another autonomy writes it empty; the label hides once the task is `done` |
 | `verify` | The merge pass, when a task with post merge proof merges before its evidence is recorded; the task reopens `open` once no live agent owns it, and until then stays `pr` while its owner waits on the proof | The evidence is recorded and the task closes, or the master runs `task set ID awaiting=` (see [Post merge proof](../reference/post-merge-proof.md)) |
+| `fresh` | `swarm done --commit`, when a fix landed straight on `dev` still waits for its fresh session check, and the merge pass, when the pull request of such a fix merged; the task is `open` with no claimant and held from claims | The merge pass closes the task once a session started after the release passes the check |
 | `recovery_pending` | The Kubernetes controller, while a fenced attempt's replacement has not launched or not yet reported its recovery outcome | The replacement reports; the controller writes back the value the task held before, so a `merge` or `approval` wait returns |
 
 The master can also set or clear the field by hand:

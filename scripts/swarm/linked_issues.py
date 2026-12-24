@@ -5,11 +5,13 @@ from collections.abc import Callable
 from typing import Any
 
 from scripts.swarm import stack
+from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
 KEYWORD = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE)
 COMMENT = "Closed by the swarm: pull request {url} merged into dev."
+LANDED = "Closed by the swarm: {url} landed on dev."
 
 
 def named(url: str) -> tuple[list[str], list[str]]:
@@ -46,7 +48,7 @@ def refuse_unnamed(url: str, body: str, row: dict[str, Any], task: Callable[[str
 def settle(url, finished, rows):
     recorded = [rows[task]["issue_url"] for task in finished if rows[task].get("issue_url")]
     held = {row.get("issue_url") for task, row in rows.items() if task not in finished and row.get("state") != "done"}
-    issues, actions = named(url)
+    issues, actions = ([], []) if COMMIT_LINK.fullmatch(url) else named(url)
     for issue in dict.fromkeys([*recorded, *issues]):
         if issue not in held:
             actions += _close(issue, url)
@@ -63,7 +65,8 @@ def _close(issue: str, url: str) -> list[str]:
     except stack.PORT_ERRORS as exc:
         return [f"could not close issue {issue}: {stack.refusal(exc)}"]
     try:
-        provider.comment(reference, COMMENT.format(url=url), deadline=Deadline.after(stack.PORT_SECONDS))
+        said = (LANDED if COMMIT_LINK.fullmatch(url) else COMMENT).format(url=url)
+        provider.comment(reference, said, deadline=Deadline.after(stack.PORT_SECONDS))
     except stack.PORT_ERRORS as exc:
         return [f"closed issue {issue}; could not comment on it: {stack.refusal(exc)}"]
     return [f"closed issue {issue}"]

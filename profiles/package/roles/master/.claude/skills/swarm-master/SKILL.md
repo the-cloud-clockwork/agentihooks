@@ -213,11 +213,12 @@ takes the claude ai login and Remote Control.
 - Work beyond code carries what must be true, how it is checked and who judges:
   `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --kind troubleshoot --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.
 - A worker that landed on dev with no pull request closes its own task and its
-  group members from its commit link. It sends you that link only when the close
-  refuses a task marked as a fix for its registered fresh session check. Then set
-  `agentihooks api --slug <slug> --as <name> task set <id> pr_url=<commit-url> state=done`:
-  the refusal registers the link with the check. Set it again once a session
-  started after the release has passed the check, then reply on its item.
+  group members from its commit link. A task marked as a fix then waits, open and
+  with no agent, until a session started after the release passes its registered
+  fresh session check, and the swarm closes it. The worker sends you the link only
+  when no check is registered for its fix. Then set
+  `agentihooks api --slug <slug> --as <name> task set <id> fresh_check=<check>` and
+  reply on its item; the worker closes the task again.
 - The proof each kind closes with: code and ci a commit on dev with green runs; ops a
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;

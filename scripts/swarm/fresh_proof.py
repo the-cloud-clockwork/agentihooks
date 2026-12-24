@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address, ledger_light_imports, server_reload, slave_seat_mail
+from scripts.feature_checks import (
+    direct_fix_wait,
+    home_by_address,
+    ledger_light_imports,
+    server_reload,
+    slave_seat_mail,
+)
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -853,6 +859,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
+    "direct-fix-waits-alone": direct_fix_wait.alone,
     "doctor-dev-workflow-no-checkout": _doctor_dev_workflow_no_checkout,
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
     "documentation-own-evidence": fresh_checks.documentation_own_evidence,
