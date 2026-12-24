@@ -10,14 +10,13 @@ from typing import Any
 
 import pytest
 
-from scripts.profiles import sidecar
-
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
-SKILL = sidecar.PACKAGE / "skills" / "fastmcp-build"
+PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
+SKILL = PACKAGE / "skills" / "fastmcp-build"
 MIGRATION = SKILL / "references" / "migration.md"
 SERVER = SKILL / "templates" / "server.py"
-TEXTS = [sidecar.PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md", *sorted(SKILL.rglob("*.md"))]
+TEXTS = [PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md", *sorted(SKILL.rglob("*.md"))]
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.M | re.S)
 CODE = re.compile(r"`([^`\n]+)`")
 DOTTED = re.compile(r"(?:fastmcp|mcp|FastMCP|Client|Context|client|ctx)(?:\.\w+)+")
