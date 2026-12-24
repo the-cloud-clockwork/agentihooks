@@ -85,7 +85,7 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
     show.assert_called_once_with(store.redis, "host")
     clock.assert_called_once_with(store)
     read.assert_called_once_with(store.redis, "host", 12345)
-    measure.assert_called_once_with(0, 12345, previous=previous)
+    measure.assert_called_once_with(12345, previous=previous)
     ceiling.assert_called_once_with(4, measured)
     room.assert_called_once_with(measured, 2, held - 2, top)
     room.return_value = SimpleNamespace(room=0, reason="memory", detail="no free memory")

@@ -15,7 +15,7 @@ def _hive(
     monkeypatch: pytest.MonkeyPatch, revisions: list[str], wait: Mock, busy: list[bool] | None = None
 ) -> tuple[list[Path], list[str]]:
     """Run the beat loop on stubs: each revision read takes the next of revisions, each beat records the hive id and
-    each order worker check after a beat takes the next of busy, idle when busy is not given."""
+    each resume worker check after a beat takes the next of busy, idle when busy is not given."""
     roots: list[Path] = []
     beats: list[str] = []
     readings = iter(revisions)
@@ -103,7 +103,7 @@ def test_a_checkout_unread_at_start_restarts_the_hive_once_it_reads(
 def test_a_moved_checkout_waits_for_running_order_workers(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    wait = Mock(side_effect=[None, AssertionError("waited after the order workers finished")])
+    wait = Mock(side_effect=[None, AssertionError("waited after the resume workers finished")])
     roots, beats = _hive(monkeypatch, ["loaded", "moved"], wait, busy=[True, False])
     daemon.run(_connect())
     assert beats == ["root", "root"]
