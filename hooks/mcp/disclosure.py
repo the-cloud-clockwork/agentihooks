@@ -66,7 +66,7 @@ async def resource_list(prefix: str = "", page: int = 1) -> str:
     """
     from fastmcp.server.dependencies import get_context
 
-    from hooks.mcp._limits import PAGE
+    from hooks.mcp.serving.limits import PAGE
 
     server = get_context().fastmcp
     rows = [
@@ -137,7 +137,7 @@ async def doctrine_brief(words: str) -> str:
     """
     from fastmcp.exceptions import ToolError
 
-    from hooks.mcp._sampler import configured
+    from hooks.mcp.serving.sampler import configured
     from scripts.profiles import doctrine
 
     def sections(root: Path) -> dict[str, Any]:
@@ -165,15 +165,15 @@ def register(mcp: Any) -> None:
     """Register the category; the brief only where a sampler is configured."""
     from mcp.types import ToolAnnotations
 
-    from hooks.mcp import _content, _sampler
+    from hooks.mcp.serving import content, sampler
 
     reads = ToolAnnotations(read_only_hint=True)
-    mcp.add_provider(_content.DoctrineProvider())
-    mcp.add_provider(_content.HomeSkills())
-    mcp.resource(_content.TEMPLATE, name="doctrine_document", mime_type=_content.MARKDOWN)(_content.read_document)
-    mcp.completion(_content.complete)
+    mcp.add_provider(content.DoctrineProvider())
+    mcp.add_provider(content.HomeSkills())
+    mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN)(content.read_document)
+    mcp.completion(content.complete)
     mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD)(doctrine_lookup)
     for tool in (resource_list, resource_read, prompt_get):
         mcp.tool(output_schema=None, annotations=reads)(tool)
-    if not isinstance(_sampler.configured(os.environ), _sampler.NoSampler):
+    if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
         mcp.tool(output_schema=None, annotations=reads)(doctrine_brief)

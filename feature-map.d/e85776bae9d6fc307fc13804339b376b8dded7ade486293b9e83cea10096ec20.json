@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
   "behaviour": "The shared MCP server cuts an answer at 80,000 characters and says so, limits the request rate of each HTTP caller, and logs a failure without its message or arguments while masking it to the caller.",
-  "seam": "an MCP client to hooks.mcp.build_server and hooks.mcp._limits",
+  "seam": "an MCP client to hooks.mcp.build_server and hooks.mcp.serving.limits",
   "tests": [
     "tests/test_mcp_limits.py::test_an_answer_over_the_limit_comes_back_cut_and_says_so",
     "tests/test_mcp_limits.py::test_one_caller_over_its_rate_is_refused_and_another_is_not",

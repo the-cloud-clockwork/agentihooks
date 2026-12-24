@@ -69,15 +69,15 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     """
     from fastmcp import FastMCP
 
-    from hooks.mcp import _limits, _visibility, _watch
+    from hooks.mcp.serving import limits, visibility, watch
 
     requested = _resolve_categories() if categories is None else categories
     mcp: FastMCP[Any] = FastMCP(
         name,
-        instructions=_watch.package_instructions() if "doctrine" in requested else None,
-        lifespan=_watch.content_lifespan,
-        middleware=[*_limits.limits(), _watch.CallerInstructions()],
-        list_page_size=_limits.PAGE,
+        instructions=watch.package_instructions() if "doctrine" in requested else None,
+        lifespan=watch.content_lifespan,
+        middleware=[*limits.limits(), watch.CallerInstructions()],
+        list_page_size=limits.PAGE,
         mask_error_details=True,
     )
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
@@ -87,8 +87,8 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
     _apply_allowed_tools_filter(mcp)
-    mcp.add_transform(_visibility.GuardedTools(ask=os.getenv(ASK_VARIABLE, "").strip().lower() in ("1", "true", "yes")))
-    mcp.add_transform(_visibility.CallerVisibility())
+    mcp.add_transform(visibility.GuardedTools(ask=os.getenv(ASK_VARIABLE, "").strip().lower() in ("1", "true", "yes")))
+    mcp.add_transform(visibility.CallerVisibility())
     if unknown:
         print(
             f"[agentihooks] WARNING: ignoring unknown MCP categories {unknown}; "

@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
   "behaviour": "One watcher per serving process reloads a changed home, reports the list changes once and adds a notice to later answers; the cache of homes is bounded and drops a removed home.",
-  "seam": "hooks.mcp._watch.refresh and hooks.mcp._library.Library",
+  "seam": "hooks.mcp.serving.watch.refresh and hooks.mcp._library.Library",
   "tests": [
     "tests/test_mcp_disclosure.py::test_a_changed_home_is_served_anew_with_a_notice_and_reported_once",
     "tests/test_mcp_disclosure.py::test_a_skill_file_changed_since_its_listing_is_refused_once_and_then_served_new",
