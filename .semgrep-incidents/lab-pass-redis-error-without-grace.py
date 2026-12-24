@@ -109,3 +109,50 @@ def exits_beside_another_handler(scheduler: Any, passes: int, clock: Clock, slee
         done += 1
         sleep(1.0)
     return 0
+
+
+def skips_forever_after_another_handler(scheduler: Any, passes: int, clock: Clock, sleep: Sleep) -> int:
+    done = 0
+    while passes == 0 or done < passes:
+        # ruleid: lab-pass-redis-error-without-grace
+        try:
+            scheduler.tick(int(clock() * 1000))
+        except verdict_bus.VerdictsUnreachable as error:
+            print(f"pass {done + 1} skipped: {error}", flush=True)
+        except RedisError as error:
+            print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
+        done += 1
+        sleep(1.0)
+    return 0
+
+
+def skips_forever_on_either_error(scheduler: Any, passes: int, clock: Clock, sleep: Sleep) -> int:
+    done = 0
+    while passes == 0 or done < passes:
+        # ruleid: lab-pass-redis-error-without-grace
+        try:
+            scheduler.tick(int(clock() * 1000))
+        except (RedisError, verdict_bus.VerdictsUnreachable) as error:
+            print(f"pass {done + 1} skipped: {error}", flush=True)
+        done += 1
+        sleep(1.0)
+    return 0
+
+
+def exits_after_another_handler(scheduler: Any, passes: int, clock: Clock, sleep: Sleep, grace_s: float) -> int:
+    outage = redis_grace.Outage(grace_s, clock)
+    done = 0
+    while passes == 0 or done < passes:
+        # ok: lab-pass-redis-error-without-grace
+        try:
+            scheduler.tick(int(clock() * 1000))
+            outage.ended()
+        except verdict_bus.VerdictsUnreachable:
+            outage.ended()
+        except RedisError as error:
+            if not outage.tolerated():
+                print(f"pass {done + 1} exits 1: {error!r}", flush=True)
+                return 1
+        done += 1
+        sleep(1.0)
+    return 0
