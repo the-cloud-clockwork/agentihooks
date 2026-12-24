@@ -20,13 +20,13 @@ CONTROLS = "only the operator or a live master of any swarm uses the controls of
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
     for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM"):
         monkeypatch.delenv(name, raising=False)
-    found = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", state="running", max_eng=1, max_ci=0))
     found.create(SwarmConfig("other", "/repo", 1, 0))
     found.put_agent("sw", AgentRecord(MASTER, "master", "master", seat="master@sw"))

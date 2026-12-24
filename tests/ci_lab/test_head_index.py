@@ -10,9 +10,9 @@ HEAD_B = "b" * 40
 
 
 def fake_redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _index() -> HeadIndex:

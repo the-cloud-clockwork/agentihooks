@@ -66,7 +66,10 @@ def test_a_reap_pass_times_each_live_agent_inside_the_reap_step(
     agent = seated.name
     named = {row["step"] for row in inside if row["step"] in pass_wide + per_agent and row.get("agent") == agent}
     assert sorted(named) == sorted(per_agent)
-    assert [sorted(row) for row in inside if row["step"] in pass_wide] == [sorted(reap)] * 2
+    if_it_asked_the_store = {"store_calls", "store_s"}
+    assert [row.keys() - if_it_asked_the_store for row in inside if row["step"] in pass_wide] == [
+        reap.keys() - if_it_asked_the_store
+    ] * 2
     assert "agent" not in reap
 
 

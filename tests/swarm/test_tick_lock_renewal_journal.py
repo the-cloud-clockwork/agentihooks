@@ -44,9 +44,9 @@ def journaled(err: str) -> list[dict[str, object]]:
 
 
 def fake_store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def renewal(renewed: list[int], clock: list[int], lock: Lock) -> tick_activity.Renewal:

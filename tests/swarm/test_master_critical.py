@@ -862,8 +862,8 @@ def test_a_held_record_lock_keeps_the_pass_from_writing(
 
     at = critical(store, Forced())
     monkeypatch.setattr(master_critical, "WAIT_S", 0.05)
-    held = store.redis.lock(store.key("sw", master_critical.LOCK), timeout=5)
-    assert held.acquire(blocking=False)
+    held = store.redis.lock(store.key("sw", master_critical.LOCK), timeout=5, blocking_timeout=0)
+    assert held.acquire()
 
     with pytest.raises(LockError):
         watch(store, at + master_critical.RETRY_MS, Forced())
@@ -1140,8 +1140,8 @@ def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_t
 ) -> None:
     at = critical(store, Forced())
     monkeypatch.setattr(master_critical, "WAIT_S", 0.05)
-    held = store.redis.lock(store.key("sw", master_critical.LOCK), timeout=5)
-    assert held.acquire(blocking=False)
+    held = store.redis.lock(store.key("sw", master_critical.LOCK), timeout=5, blocking_timeout=0)
+    assert held.acquire()
 
     def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 0, '{"master": "master@a1b2c3-0002"}\n', "")

@@ -24,9 +24,9 @@ class Signer:
 
 @pytest.fixture
 def jobs() -> queue.Queue:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return queue.Queue(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return queue.Queue(StoreDouble())
 
 
 @pytest.fixture

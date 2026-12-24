@@ -1,4 +1,4 @@
-"""Tests of the CI lab worker pod loop against the real lease API over fakeredis and a presigned upload sink."""
+"""Tests of the CI lab worker pod loop against the real lease API over the store double and a presigned upload sink."""
 
 import email.message
 import http.client
@@ -153,9 +153,9 @@ def clock() -> Clock:
 
 @pytest.fixture
 def jobs() -> queue.Queue:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return queue.Queue(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return queue.Queue(StoreDouble())
 
 
 @pytest.fixture

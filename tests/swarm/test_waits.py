@@ -171,9 +171,9 @@ def test_target_problem_reads_each_kind():
 
 @pytest.fixture
 def tick():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     inbox = InboxStore(store.redis)
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     pulls = {}
@@ -2136,12 +2136,11 @@ def test_the_required_reading_of_an_older_commit_carries_no_head():
 
 @pytest.mark.feature("reply-wait-reads-every-inbox-world")
 def test_a_hive_members_reply_wait_holds_while_its_item_is_pending_and_ends_on_the_reply() -> None:
-    import fakeredis
-
     from scripts.hive import auth
     from scripts.swarm.store import SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "agentihooks", 2, 0))
     store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
     store.redis.sadd(auth.INDEX, "m1")
@@ -2168,12 +2167,11 @@ def test_a_hive_members_reply_wait_holds_while_its_item_is_pending_and_ends_on_t
 
 @pytest.mark.feature("reply-wait-reads-every-inbox-world")
 def test_a_reply_wait_on_a_master_seat_holds_while_pending_there_and_ends_on_the_masters_reply() -> None:
-    import fakeredis
-
     from scripts.hive import auth
     from scripts.swarm.store import SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "agentihooks", 2, 0))
     store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
     store.redis.sadd(auth.INDEX, "m1")
@@ -2201,9 +2199,9 @@ def test_a_reply_wait_on_a_master_seat_holds_while_pending_there_and_ends_on_the
 
 @pytest.mark.feature("reply-wait-reads-every-inbox-world")
 def test_a_reply_wait_ends_when_its_item_is_gone_from_the_inbox() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     idle.declare_wait(store.redis, "sw", ME, 10_000_000, "", 1, on={"kind": "reply", "target": "nosuchitem"})
     assert waits.end_pass(store, "sw", {}, InboxStore(store.redis), {}.get, 5_000, {}.get) == [
@@ -2215,11 +2213,10 @@ def test_a_reply_wait_ends_when_its_item_is_gone_from_the_inbox() -> None:
 def test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
-
     from scripts.hive import scope
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     item = InboxStore(store.redis, world="").send(ME, "sw-master-1", "which branch holds the fix")
     monkeypatch.setattr(scope, "member", lambda environ=None: "m1")
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
@@ -2235,13 +2232,12 @@ def test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see
 
 
 def _relayed_ask(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, str, Item]:
-    import fakeredis
-
     from scripts.hive import auth, scope
     from scripts.inbox import relay
     from scripts.swarm.store import SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "agentihooks", 2, 0))
     for member in ("m1", "m2"):
         store.redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})

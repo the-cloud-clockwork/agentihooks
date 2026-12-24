@@ -480,7 +480,7 @@ def test_a_change_to_the_head_lockfile_or_install_excludes_rekeys_every_stats_un
 def test_generated_mutation_unit_keys_can_be_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, timeout: float, schema_delta: int
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setitem(digests.SCHEMAS, kind, digests.SCHEMAS[kind] + schema_delta)
     root = repository(tmp_path / "repo", STATS_FILES if kind == "stats" else MUTANT_FILES)
@@ -488,7 +488,7 @@ def test_generated_mutation_unit_keys_can_be_stored(
         units = expand_mutation.stats_units(root, ["tests/test_a.py", "tests/test_b.py"])
     else:
         units = expand_mutation.mutant_units(root, {PATH: [12]}, {}, {}, timeout=timeout)
-    verdicts = store.Store(fakeredis.FakeRedis(), LocalObjects(tmp_path / "objects"))
+    verdicts = store.Store(StoreDouble(), LocalObjects(tmp_path / "objects"))
     assert units
     for unit in units:
         verdict = store.Verdict(unit.kind, unit.key, True, False, 1.0)

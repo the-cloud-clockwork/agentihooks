@@ -47,9 +47,9 @@ def clock() -> Clock:
 
 @pytest.fixture
 def jobs() -> queue.Queue:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return queue.Queue(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return queue.Queue(StoreDouble())
 
 
 @pytest.fixture
@@ -64,11 +64,9 @@ def signer() -> Signer:
 
 @pytest.fixture
 def routes(clock: Clock) -> lease_api.ControlRoutes:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return lease_api.ControlRoutes(
-        fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True), TOKEN, clock
-    )
+    return lease_api.ControlRoutes(StoreDouble(), TOKEN, clock)
 
 
 def found(jobs: queue.Queue, job: str) -> queue.Job:
@@ -649,9 +647,9 @@ def test_a_control_route_refuses_any_other_authorization(
 
 @pytest.mark.feature("lab-control-routes")
 def test_a_lab_without_a_control_token_refuses_every_control_request(clock: Clock) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    routes = lease_api.ControlRoutes(fakeredis.FakeRedis(decode_responses=True), "", clock)
+    routes = lease_api.ControlRoutes(StoreDouble(), "", clock)
     assert order(routes, "/resume", {}, "Bearer ") == (401, {"error": "control token refused"})
     assert order(routes, "/resume", {}, "") == (401, {"error": "control token refused"})
 

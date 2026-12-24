@@ -19,9 +19,9 @@ def seated(store: RedisStore, ledger: FakeLedger, runtime: FakeRuntime) -> None:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return result
 

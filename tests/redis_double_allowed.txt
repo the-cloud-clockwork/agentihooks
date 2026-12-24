@@ -1,21 +1,9 @@
 tests/auth/test_service.py: moves in landing 11
 tests/chaos/hub.py: moves in landing 11
-tests/ci_lab/test_audit.py: moves in landing 5
-tests/ci_lab/test_audit_runtime.py: moves in landing 5
-tests/ci_lab/test_expand_mutation.py: moves in landing 5
-tests/ci_lab/test_grade_rewrite.py: moves in landing 5
-tests/ci_lab/test_head_index.py: moves in landing 5
-tests/ci_lab/test_lease_api.py: moves in landing 5
 tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_queue_steps_nats.py runs the rest on records
 tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
 tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
-tests/ci_lab/test_relay.py: moves in landing 5
 tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
-tests/ci_lab/test_service.py: moves in landing 5
-tests/ci_lab/test_shadow.py: moves in landing 5
-tests/ci_lab/test_store.py: moves in landing 5
-tests/ci_lab/test_worker.py: moves in landing 5
-tests/ci_lab/test_worker_memory.py: moves in landing 5
 tests/codex_session/test_binding.py: moves in landing 8
 tests/codex_session/test_ended_rows.py: moves in landing 8
 tests/codex_session/test_push_process.py: moves in landing 8
@@ -336,9 +324,6 @@ tests/sv2_ux01_cases.py: moves in landing 6
 tests/sv2_ux02_cases.py: moves in landing 6
 tests/sv2_ux04_cases.py: moves in landing 6
 tests/sv2_ux05_cases.py: moves in landing 6
-tests/swarm/expert_fixture.py: moves in landing 5
-tests/swarm/health/test_focus_unclaimed_lane_room.py: moves in landing 5
-tests/swarm/health/test_night_watch_decisions.py: moves in landing 5
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py
 tests/swarm/test_archive_in_pages.py: proves the paged archive on the Redis backend beside the records one
 tests/swarm/test_capacity.py: proves what a Redis login with a key grant may count
@@ -355,36 +340,7 @@ tests/swarm/test_restore_parts_nats.py: proves the restore on the Redis backend 
 tests/swarm/test_snapshot.py: runs the Lua DUMP_KEYS of scripts/swarm/store.py and DROP of scripts/swarm/restore_parts.py
 tests/swarm/test_stack_clients.py: proves the logins and access list file of the bundled Redis
 tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/store_steps.py
-tests/swarm/test_task_completion.py: moves in landing 5
-tests/swarm/test_tasks_read.py: moves in landing 5
-tests/swarm/test_tick.py: moves in landing 5
-tests/swarm/test_tick_cache_warm.py: moves in landing 5
-tests/swarm/test_tick_close_race.py: moves in landing 5
-tests/swarm/test_tick_connection_drop.py: moves in landing 5
-tests/swarm/test_tick_context_recycle.py: moves in landing 5
-tests/swarm/test_tick_hub_admitted.py: moves in landing 5
-tests/swarm/test_tick_load.py: moves in landing 5
-tests/swarm/test_tick_lock.py: moves in landing 5
-tests/swarm/test_tick_lock_callers.py: moves in landing 5
-tests/swarm/test_tick_lock_renewal_journal.py: moves in landing 5
-tests/swarm/test_tick_master.py: moves in landing 5
-tests/swarm/test_tick_mode.py: moves in landing 5
-tests/swarm/test_tick_reap_survivors.py: moves in landing 5
-tests/swarm/test_tick_records.py: moves in landing 5
-tests/swarm/test_tick_redis_timeout.py: moves in landing 5
-tests/swarm/test_tick_report.py: moves in landing 5
-tests/swarm/test_tick_stop.py: moves in landing 5
-tests/swarm/test_tick_time_left.py: moves in landing 5
-tests/swarm/test_tick_watch.py: moves in landing 5
-tests/swarm/test_time_left.py: moves in landing 5
-tests/swarm/test_timer_install.py: moves in landing 5
 tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
-tests/swarm/test_urgent_hold.py: moves in landing 5
-tests/swarm/test_wait_history.py: moves in landing 5
-tests/swarm/test_waits.py: moves in landing 5
-tests/swarm/test_worker_verb_neighbours.py: moves in landing 5
-tests/swarm/test_workstation_units.py: moves in landing 5
-tests/swarm/tick_scenarios/test_characterisation.py: moves in landing 5
 tests/swarm_ledger/operations_relay.py: moves in landing 10
 tests/swarm_ledger/repository_replay.py: moves in landing 10
 tests/swarm_ledger/test_api_v1.py: moves in landing 10

@@ -749,12 +749,11 @@ def test_reconcile_keeps_rerunning_ensure_while_the_tick_timer_is_kept(tmp_path,
 def test_undelivered_reads_this_machine_against_the_installed_root(monkeypatch):
     import time
 
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.swarm import scheduled_tick, store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     monkeypatch.setattr(time, "time", lambda: 1_000.0)
     assert real_undelivered() == NONE_YET
@@ -927,12 +926,11 @@ def test_only_a_holder_of_the_tick_lock_file_counts_as_a_running_tick(tmp_path, 
 
 
 def _delivering(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     return Scheduler(RedisStateStore(redis, "scheduler"))
 
@@ -1083,11 +1081,10 @@ SWARM_WORK = (
 
 def _swarm_store(*rows: tuple[str, str, str]) -> RedisStore:
     """A fake swarm store holding one swarm per row of slug, state and stored ledger address."""
-    import fakeredis
-
     from scripts.swarm.store import SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     for slug, state, api_url in rows:
         found.create(SwarmConfig(slug, "/repo", 2, 1, state=state))
         found.redis.hset(found.key(slug, "config"), "api_url", api_url)

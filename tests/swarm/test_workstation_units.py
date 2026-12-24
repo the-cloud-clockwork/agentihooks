@@ -22,12 +22,11 @@ def systemctl(calls):
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     return Scheduler(RedisStateStore(redis, "scheduler"))
 

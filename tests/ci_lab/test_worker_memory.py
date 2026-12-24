@@ -37,9 +37,9 @@ def require_complete_lease_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize("kind", ["stats", "mutant"])
 def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
+    jobs = queue.Queue(StoreDouble())
     units = [Unit(kind=kind, key=str(index), members=("module:fn",)) for index in range(5)]
     jobs.enqueue(units, "head", {})
     lab = leases.Leases(jobs, 120_000, lambda: 0, lambda _: None, 10)
@@ -119,9 +119,9 @@ def test_worker_startup_reads_its_cgroup_budget(monkeypatch: pytest.MonkeyPatch,
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
+    jobs = queue.Queue(StoreDouble())
     units = [Unit("mutant", str(index), ()) for index in range(5)]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
@@ -185,9 +185,9 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize("capacity", [4 * GIB, 7 * GIB])
 def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
+    jobs = queue.Queue(StoreDouble())
     units = [Unit("mutant", "heavy", ()), Unit("test", "small", ()), Unit("mutant", "too-big", ())]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
@@ -201,9 +201,9 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> N
     ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 3 * GIB), ("mutant", 3 * GIB)]
 )
 def test_legacy_jobs_keep_a_positive_kind_charge(kind: str, expected: int) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     jobs = queue.Queue(client)
     [identity] = jobs.enqueue([Unit(kind, "key", ())], "head", {})
     record = jobs.job(identity)
@@ -219,9 +219,9 @@ def test_legacy_jobs_keep_a_positive_kind_charge(kind: str, expected: int) -> No
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize("value", [True, -1, "7", None])
 def test_http_rejects_invalid_memory_offers(value: object) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    lab = leases.Leases(queue.Queue(fakeredis.FakeRedis(decode_responses=True)), 120_000, lambda: 0, lambda _: None, 10)
+    lab = leases.Leases(queue.Queue(StoreDouble()), 120_000, lambda: 0, lambda _: None, 10)
     body = {
         "worker": "pod",
         "free_slots": 5,
@@ -236,9 +236,9 @@ def test_http_rejects_invalid_memory_offers(value: object) -> None:
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap(capsys: pytest.CaptureFixture[str]) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     jobs = queue.Queue(client)
     [identity] = jobs.enqueue([Unit("mutant", "key", ())], "head", {})
     now = [100]
@@ -272,9 +272,9 @@ def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap(capsys: pyt
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_custom_memory_charge_survives_storage_and_http() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     jobs = queue.Queue(redis)
     item = Unit("mutant", "custom", ())
     [identity] = jobs.enqueue([item], "head", {item.key: queue.Requirement(memory_bytes=4 * GIB)})
@@ -300,9 +300,9 @@ def test_custom_memory_charge_survives_storage_and_http() -> None:
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_an_old_held_lease_without_a_charge_still_reserves_memory() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     jobs = queue.Queue(redis)
     units = [Unit("mutant", str(index), ()) for index in range(4)]
     identities = jobs.enqueue(units, "head", {})
@@ -316,9 +316,9 @@ def test_an_old_held_lease_without_a_charge_still_reserves_memory() -> None:
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     jobs = queue.Queue(redis)
     [identity] = jobs.enqueue([Unit("test", "key", ())], "head", {})
     record = jobs.job(identity)
@@ -334,9 +334,9 @@ def test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended() -> None
     [(0, 0, 200), (0, 7 * GIB, 200), (1, 7 * GIB, 200), (8 * GIB, 7 * GIB, 400), (0, -1, 400), (-1, 0, 400)],
 )
 def test_memory_offer_boundaries(free: int, capacity: int, expected: int) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    lab = leases.Leases(queue.Queue(fakeredis.FakeRedis(decode_responses=True)), 120_000, lambda: 0, lambda _: None, 10)
+    lab = leases.Leases(queue.Queue(StoreDouble()), 120_000, lambda: 0, lambda _: None, 10)
     body = {
         "worker": "pod",
         "free_slots": 5,
@@ -401,9 +401,9 @@ def test_a_one_byte_memory_budget_is_not_reported_as_zero(tmp_path: Path, capsys
 
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     jobs = queue.Queue(client)
     [identity] = jobs.enqueue([Unit("mutant", "key", ())], "head", {})
     now = [100]

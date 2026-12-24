@@ -132,10 +132,9 @@ def populate(store: RedisStore) -> tuple[FakeLedger, FakeRuntime]:
 
 def load(monkeypatch: pytest.MonkeyPatch, slowdown_s: float = 0.0) -> dict[str, Any]:
     """Run one fenced tick pass under the virtual clock and return its tick report."""
-    import fakeredis
-
     from scripts.swarm import commands, delivery, incidents, reboot
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     clock = VirtualClock()
     virtual = VirtualTime(clock)
@@ -149,7 +148,7 @@ def load(monkeypatch: pytest.MonkeyPatch, slowdown_s: float = 0.0) -> dict[str, 
     monkeypatch.setattr(timing, "time", virtual)
     monkeypatch.setattr(tick_module, "time", virtual)
     monkeypatch.setattr(cli, "now_ms", lambda: BASE_MS + int(clock.now() * 1000))
-    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client = StoreDouble()
     store = RedisStore(SlowClient(client, clock))
     store.create(SwarmConfig("sw", "/repo", max_eng=AGENTS["eng"], max_ci=AGENTS["ci"]))
     ledger, runtime = populate(store)

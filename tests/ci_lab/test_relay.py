@@ -49,9 +49,9 @@ HEADERS = {
 
 def fake_redis() -> Any:
     """Return a fresh fake Redis client."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def grade(conclusion: str, outcome: str = PASSED, superseded: bool = False, run: str = "run-7") -> State:

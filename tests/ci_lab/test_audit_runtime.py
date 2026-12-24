@@ -63,9 +63,9 @@ class Harness:
 
 
 def _harness(tmp_path: Path, passed: bool = True) -> Harness:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client = StoreDouble()
     objects = LocalObjects(tmp_path)
     store = Store(client, objects)
     units = tuple(Unit("test", key(name), (name,), manifest_digest="manifest") for name in ("one", "two"))

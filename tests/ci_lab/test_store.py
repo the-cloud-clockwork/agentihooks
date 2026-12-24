@@ -18,7 +18,7 @@ from botocore.exceptions import ClientError
 from scripts.ci_lab import digests, lease_api, objects, store
 
 if TYPE_CHECKING:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
 BUCKET = "lab-bucket"
 
@@ -63,10 +63,10 @@ def hexdigest(unit_key: str) -> str:
 
 
 @pytest.fixture
-def client() -> fakeredis.FakeRedis:
-    import fakeredis
+def client() -> StoreDouble:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture(params=["local", "s3"])
@@ -77,13 +77,11 @@ def blobs(request: pytest.FixtureRequest, tmp_path: Path) -> objects.Objects:
 
 
 @pytest.fixture
-def verdicts(client: fakeredis.FakeRedis, blobs: objects.Objects) -> store.Store:
+def verdicts(client: StoreDouble, blobs: objects.Objects) -> store.Store:
     return store.Store(client, blobs)
 
 
-def test_put_stores_the_verdict_report_and_log_and_get_returns_it(
-    verdicts: store.Store, client: fakeredis.FakeRedis
-) -> None:
+def test_put_stores_the_verdict_report_and_log_and_get_returns_it(verdicts: store.Store, client: StoreDouble) -> None:
     unit = key("test", "a")
     verdict = store.Verdict(kind="test", key=unit, passed=True, flaky=True, seconds=1.5)
 
@@ -123,9 +121,7 @@ def test_a_second_put_is_a_no_op(verdicts: store.Store) -> None:
     assert verdicts.objects.read(f"{folder}log.txt") == b"first\n"
 
 
-def test_a_second_put_never_rewrites_an_existing_index_entry(
-    verdicts: store.Store, client: fakeredis.FakeRedis
-) -> None:
+def test_a_second_put_never_rewrites_an_existing_index_entry(verdicts: store.Store, client: StoreDouble) -> None:
     unit = key("test", "kept")
     verdict = store.Verdict(kind="test", key=unit, passed=True, flaky=False, seconds=1.0)
     verdicts.put(verdict, {}, b"")
@@ -136,9 +132,7 @@ def test_a_second_put_never_rewrites_an_existing_index_entry(
     assert client.get(f"agentihooks-ci:verdict:test:{unit}") == "held"
 
 
-def test_a_put_after_the_index_is_lost_keeps_the_first_verdict(
-    verdicts: store.Store, client: fakeredis.FakeRedis
-) -> None:
+def test_a_put_after_the_index_is_lost_keeps_the_first_verdict(verdicts: store.Store, client: StoreDouble) -> None:
     unit = key("static", "ruff")
     first = store.Verdict(kind="static", key=unit, passed=False, flaky=False, seconds=2.0)
     verdicts.put(first, {"errors": 1}, b"E501\n")
@@ -149,9 +143,7 @@ def test_a_put_after_the_index_is_lost_keeps_the_first_verdict(
     assert verdicts.get("static", unit) == first
 
 
-def test_a_put_after_the_objects_are_lost_rewrites_them_and_the_index(
-    tmp_path: Path, client: fakeredis.FakeRedis
-) -> None:
+def test_a_put_after_the_objects_are_lost_rewrites_them_and_the_index(tmp_path: Path, client: StoreDouble) -> None:
     verdicts = store.Store(client, objects.LocalObjects(tmp_path))
     unit = key("test", "lost")
     later = store.Verdict(kind="test", key=unit, passed=False, flaky=False, seconds=5.0)
@@ -179,9 +171,7 @@ def test_a_put_that_finds_a_report_without_a_log_never_adds_a_log_of_another_run
     assert verdicts.objects.keys("lab/") == [f"{folder}report.json"]
 
 
-def test_get_after_a_redis_flush_plus_reindex_returns_the_verdict(
-    verdicts: store.Store, client: fakeredis.FakeRedis
-) -> None:
+def test_get_after_a_redis_flush_plus_reindex_returns_the_verdict(verdicts: store.Store, client: StoreDouble) -> None:
     passed = store.Verdict(kind="test", key=key("test", "a"), passed=True, flaky=True, seconds=3.0)
     failed = store.Verdict(kind="mutant", key=key("mutant", "f"), passed=False, flaky=False, seconds=7.25)
     verdicts.put(passed, {"tests": 1}, b"ok\n")
@@ -201,7 +191,7 @@ def test_get_after_a_redis_flush_plus_reindex_returns_the_verdict(
     assert verdicts.reindex() == 0
 
 
-def test_a_disabled_kind_always_misses(verdicts: store.Store, client: fakeredis.FakeRedis) -> None:
+def test_a_disabled_kind_always_misses(verdicts: store.Store, client: StoreDouble) -> None:
     tests = store.Verdict(kind="test", key=key("test", "a"), passed=True, flaky=False, seconds=1.0)
     static = store.Verdict(kind="static", key=key("static", "a"), passed=True, flaky=False, seconds=1.0)
     verdicts.put(tests, {}, b"")
@@ -393,7 +383,7 @@ def test_flakes_path_names_the_unit_flakes_object_and_refuses_a_key_of_another_k
 
 
 @pytest.mark.feature("lab-flakes-object-once")
-def test_reindex_counts_only_reports_beside_a_flakes_object(verdicts: store.Store, client: fakeredis.FakeRedis) -> None:
+def test_reindex_counts_only_reports_beside_a_flakes_object(verdicts: store.Store, client: StoreDouble) -> None:
     flaky = store.Verdict(kind="test", key=key("test", "a"), passed=True, flaky=True, seconds=3.0)
     flakes = f"lab/flakes/test/{hexdigest(flaky.key)}.jsonl"
     verdicts.put(flaky, {"flaky": True}, b"ok\n")

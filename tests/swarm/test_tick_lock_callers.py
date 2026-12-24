@@ -90,9 +90,9 @@ def test_the_pass_names_itself_on_take_step_keep_release_and_stop_release(
 
 @pytest.fixture
 def renaming() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    renamed = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    renamed = RedisStore(StoreDouble())
     renamed.create(SwarmConfig("sw", "/repo", 1, 0))
     renamed.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", pane_id="w1:p1"))
     return renamed

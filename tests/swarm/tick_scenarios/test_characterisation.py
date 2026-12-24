@@ -174,11 +174,10 @@ def github_reply(repo: str, args: list[str]) -> dict[str, Any]:
 
 
 def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
-    import fakeredis
-
     from scripts.inbox import store as inbox_store
     from scripts.swarm import commands, incidents, panic, reboot, timing
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(merge_stall, "request", github_reply)
     monkeypatch.setattr(inbox_store, "now_ms", lambda: BASE_MS)
@@ -188,7 +187,7 @@ def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(reboot, "boot_id", lambda: "00000000-0000-0000-0000-000000000001")
     pass_identities = count(1)
     monkeypatch.setattr(panic, "uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(int=next(pass_identities))))
-    identities = count(1)
+    identities = count(2)
     monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=next(identities)))
     for module in ("execution", "health.verdicts", "launch_evidence", "promotion_owner", "incidents"):
         monkeypatch.setattr(importlib.import_module(f"scripts.swarm.{module}"), "uuid4", uuid.uuid4)
@@ -213,7 +212,7 @@ def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path:
         lambda store, slug, record, nested=(): [appended(store, slug, "tick:steps", row) for row in (*nested, record)],
         raising=False,
     )
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "ci"}])
     runtime, messenger = FakeRuntime(), FakeHerdr({})

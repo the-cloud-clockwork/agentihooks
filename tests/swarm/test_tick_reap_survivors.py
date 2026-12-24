@@ -13,9 +13,9 @@ from scripts.tick.steps import agents as agent_steps
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     return result
 

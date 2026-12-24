@@ -62,9 +62,9 @@ def race(monkeypatch):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_settle_closes_an_open_item_and_passes_one_closed_or_gone(store):

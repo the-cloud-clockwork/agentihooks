@@ -17,9 +17,9 @@ FREEZES = [{"target": "lane:ci", "verb": "focus"}, {"target": "tasks/t1", "verb"
 
 @pytest.fixture
 def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/home/x/dev/agentihooks", 2, 1))
     seen: list[tuple[str, str]] = []
 

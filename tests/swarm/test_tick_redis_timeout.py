@@ -11,9 +11,9 @@ from tests.swarm.test_tick import FakeRuntime, tasks
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return s
 

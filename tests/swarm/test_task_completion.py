@@ -33,9 +33,9 @@ def test_the_reviewer_ships_for_both_harnesses_without_edit_tools_and_takes_no_w
 def test_a_paused_swarm_with_an_empty_list_still_runs_the_check_and_the_master_gets_it_without_a_slave(
     tmp_path: Path,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1, "paused"))
     on = seat_crons.document(store, "sw")
     seat_crons.ensure(on, store.config("sw"), tmp_path)
@@ -57,9 +57,9 @@ def test_a_paused_swarm_with_an_empty_list_still_runs_the_check_and_the_master_g
 
 @pytest.mark.feature("task-completion-check")
 def test_a_list_somebody_filled_survives_the_next_start(tmp_path: Path) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     on = seat_crons.document(store, "sw")
     seat_crons.ensure(on, store.config("sw"), tmp_path)
