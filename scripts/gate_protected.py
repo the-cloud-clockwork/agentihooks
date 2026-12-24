@@ -35,6 +35,7 @@ FULL_PREFLIGHT_CHECKOUT = {"fetch-depth": 0}
 PREFLIGHT_FETCH = 'git fetch --no-tags origin "$GITHUB_SHA"'
 SHALLOW_PREFLIGHT_FETCH = 'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"'
 EQUIVALENCE = ("equivalence.yml", "ledger-equivalence")
+MUTATION_NEEDS = frozenset({"mutation-plan", "mutation-stats", "mutation"})
 MUTATION_STAGES = ("mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard")
 BASELINE_CANCEL = "mutation-baseline-cancel"
 BASELINE_PRODUCERS = ({"mutation-plan"}, {"mutation-plan", "mutation-stats"})
@@ -233,22 +234,22 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
 
 
 def _lab_refresh_steps() -> list[dict[str, Any]]:
-    condition = "${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}"
+    """Return the steps that read the lab's grades again when the gate sums up, for the run's own head and base."""
+    condition = (
+        f"${{{{ ({LAB_GATE_CONDITION}) && needs.lab-verdict.result == 'success' "
+        "&& needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}"
+    )
     return [
         {
             "uses": "actions/checkout@v4",
             "if": condition,
-            "with": {
-                "ref": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
-                "path": "grader",
-                "persist-credentials": False,
-            },
+            "with": {"ref": LAB_GATE_BASE, "path": "grader", "persist-credentials": False},
         },
         {"uses": "actions/setup-python@v5", "if": condition, "with": {"python-version": "3.12"}},
         {
             "name": "Install the current lab verdict dependencies",
             "if": condition,
-            "run": "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1",
+            "run": LAB_PINNED_INSTALL["run"],
         },
         {
             "name": "Mint a current lab checks read token",
@@ -270,27 +271,10 @@ def _lab_refresh_steps() -> list[dict[str, Any]]:
             "env": {
                 "GH_TOKEN": "${{ steps.current-lab-token.outputs.token }}",
                 "NEEDS": "${{ toJSON(needs) }}",
-                "HEAD": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+                "HEAD": LAB_GATE_HEAD,
                 "LAB_APP": "${{ vars.AGENTIHOOKS_LAB_APP }}",
             },
-            "run": (
-                "python - <<'PY'\n"
-                "import json\n"
-                "import os\n"
-                "from pathlib import Path\n"
-                "from scripts.ci_lab_verdict import fetcher, lab_outputs\n"
-                "needs = json.loads(os.environ['NEEDS'])\n"
-                "outputs = needs['lab-verdict']['outputs']\n"
-                "app = os.environ['LAB_APP']\n"
-                "if not app:\n"
-                "    raise ValueError('no lab App is named')\n"
-                "current = lab_outputs(Path('.'), outputs['authoritative'], "
-                "fetcher(os.environ['GITHUB_REPOSITORY'], os.environ['HEAD']), app, 0)\n"
-                "outputs.update({key: value for key, value in current.items() if key.startswith('lab_')})\n"
-                "with Path(os.environ['GITHUB_OUTPUT']).open('a') as stream:\n"
-                "    stream.write('needs=' + json.dumps(needs, separators=(',', ':')) + '\\n')\n"
-                "PY\n"
-            ),
+            "run": 'python -m scripts.ci_lab_verdict current . "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"',
         },
     ]
 
@@ -307,6 +291,18 @@ def _without_lab_refresh(steps: object) -> object:
     return [{**aggregate, "env": {**aggregate["env"], "NEEDS": "${{ toJSON(needs) }}"}}]
 
 
+def _mutation_read(steps: object) -> object:
+    """Return the gate steps with their mutation inputs back when they hold the reviewed form that reads none of them:
+    mutation never due and no inline input. Any other steps come back unchanged."""
+    first: Any = cast("list[Any]", steps)[0] if isinstance(steps, list) and steps else None
+    env: Any = cast("dict[str, Any]", first).get("env") if isinstance(first, dict) else None
+    if not isinstance(env, dict) or env.get("MUTATION") != "false" or "INLINE" in env:
+        return cast(object, steps)
+    [reviewed] = ci_reuse.inline_mutation(ci_reuse.gate_steps())
+    inputs = {name: reviewed["env"][name] for name in ("MUTATION", "INLINE")}
+    return [{**cast("dict[str, Any]", first), "env": {**env, **inputs}}, *cast("list[Any]", steps)[1:]]
+
+
 def _aggregator_problems(
     base: tuple[str, str, dict], head: tuple[str, str, dict], policy: object = None, retired: frozenset = frozenset()
 ) -> list[str]:
@@ -318,6 +314,9 @@ def _aggregator_problems(
     needs = ci_wiring.needs_of(head_job)
     split = ci_gate_queue.SPLIT & needs
     head_steps = _without_lab_refresh(head_job.get("steps"))
+    if not MUTATION_NEEDS & needs:
+        retired = cast("frozenset[str]", retired) | MUTATION_NEEDS
+        head_steps = _mutation_read(head_steps)
     if "sonar-prepare" in needs:
         head_steps = ci_reuse.sonar_preparation(head_steps, reverse=True)
     problems = [
@@ -588,6 +587,14 @@ def _mutation_stage_entries(
     }
 
 
+def _beside_entries(file: str, gate: dict[str, Any], head_config: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the head's non gate entries for the mutation jobs while the gate needs none of them."""
+    declared: dict[str, Any] = head_config.get("not_gates", {})
+    if MUTATION_NEEDS & ci_wiring.needs_of(gate):
+        return {}
+    return {key: declared[key] for job in MUTATION_NEEDS if (key := f"{file}/{job}") in declared}
+
+
 def _baseline_cancel_entries(
     file: str, gate: dict[str, Any], jobs: dict[str, Any], head_config: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -695,6 +702,7 @@ def grade(
             if key in head_config.get("not_gates", {}):
                 config["not_gates"].setdefault(key, head_config["not_gates"][key])
     admitted = _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config)
+    admitted |= _beside_entries(file, cast("dict[str, Any]", head_gates[0][2]), head_config)
     admitted |= _authority_entries(file, base_workflows, head_workflows, head_config)
     admitted |= _baseline_cancel_entries(
         file,
@@ -869,8 +877,12 @@ def _frozen_problems(root: Path, merge_base: str, base: str, head: str) -> list[
         f"The head changes the frozen gate file {path} to content {FROZEN} on the base does not accept; "
         "announce its blob there by its own pull request first."
         for path, accepted in sorted(registry.items())
-        if changed(path) and _blob(root, head, path) not in accepted
+        if changed(path) and _blob(root, head, path) not in _announced_after(accepted, _blob(root, base, path))
     ]
+
+
+def _announced_after(accepted: list[str], blob: str | None) -> list[str]:
+    return accepted[len(accepted) - accepted[::-1].index(blob) :] if blob in accepted else accepted
 
 
 def main(argv: list[str] | None = None) -> int:
