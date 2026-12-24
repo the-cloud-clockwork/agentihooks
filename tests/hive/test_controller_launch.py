@@ -1101,6 +1101,25 @@ def test_a_live_acknowledgement_releases_its_admission_reservation(setup: Simple
     assert setup.store.redis.zrange(admission.key(order.hive), 0, -1) == []
 
 
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize("on", [True, False])
+def test_the_controller_records_the_acknowledged_pod_only_while_its_switch_is_on(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.hive import pod_identity, registry
+
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    monkeypatch.setattr(registry, "member_name", lambda: "pod-0")
+    _, order, ack = live_order(setup)
+    assert ack.execution["member"] == "pod-0"
+    monkeypatch.setenv(pod_identity.SETTING, str(on))
+
+    assert setup.launcher.complete(order, ack).ok
+
+    live = setup.store.execution_registry.get("fixture", order.execution_id)
+    assert (live.state, live.member) == ("working", "pod-0" if on else "")
+
+
 @pytest.mark.feature("work-folder-readers-and-launch-pointers")
 def test_a_live_acknowledgement_records_the_hive_holding_the_task_work_folder(setup: SimpleNamespace) -> None:
     _, order, ack = live_order(setup)

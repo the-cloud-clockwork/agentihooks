@@ -330,7 +330,7 @@ class Admission:
         timer.mark("withdrawal")
         row, wait = self._first_refusal(slug, view.rows[task_id], request["hive"])
         if unplaceable := (
-            self._unplaceable(row, request["hive"])
+            self._unplaceable(row, request["hive"], pod_identity.named(request))
             or self._seatless(slug, request, view.rows[task_id])
             or self._refusal_held(slug, request)
             or self._claim_refused(slug, view.rows[task_id], CLAIM_RETRY_MS)
@@ -442,15 +442,15 @@ class Admission:
         named = f"{member} of pod {pod}" if pod in runs else member
         return f"release {named} below hub release {hub}" if reported and floor and reported < floor else ""
 
-    def _unplaceable(self, row: dict[str, Any], hive: str) -> str:
-        """Why a draining hive, a hive whose record excludes the task's lane or the role it runs, a workstation task
+    def _unplaceable(self, row: dict[str, Any], hive: str, pod: str = "") -> str:
+        """Why a draining hive or asking pod, a hive whose record excludes the task's lane or the role it runs, a workstation task
         off the root hive, a task pinned to another hive or one needing what the hive lacks is never admitted; empty
         when the hive may take the task."""
         from scripts.hive import placement, registry
         from scripts.hive.launch import ROLE_PROFILES
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
-        if record.get("draining") == placement.YES:
+        if placement.YES in (record.get("draining"), record.get("members", {}).get(pod, {}).get("draining")):
             return "the hive is draining"
         lane = row.get("lane")
         excluded = set(record.get("excluded") or [])
