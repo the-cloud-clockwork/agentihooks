@@ -163,12 +163,11 @@ def test_policy_reads_the_state_store_the_routing_client_opens(monkeypatch, tmp_
 
 
 def test_the_routing_client_is_the_redis_state_store_by_default(monkeypatch):
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeStrictRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda environ: fake)
     opened = place._client({})
     assert isinstance(opened, RedisStateStore)

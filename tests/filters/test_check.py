@@ -208,9 +208,9 @@ def test_a_strip_filter_rewrites_ledger_and_inbox_text_before_it_lands(project_f
 
 @pytest.fixture
 def inbox(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(cli, "registered_name", lambda: "", raising=False)
     monkeypatch.setattr(

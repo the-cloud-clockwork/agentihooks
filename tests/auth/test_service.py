@@ -20,16 +20,15 @@ WORKER = "engineer@323133-0256"
 
 @pytest.fixture
 def hive(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_AUTH_KEY", SIGNING)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
     monkeypatch.setenv("SWARM_SECRET", SEED)
     monkeypatch.setenv("LEDGER_URL", "http://127.0.0.1:9")
     monkeypatch.delenv("AGENTIHOOKS_AUTH_LEGACY", raising=False)
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     grant = auth.mint(redis, "member", "redis://localhost:6379/0")
     store = RedisStore(redis)
     store.names.adopt(SLUG, "323133", "", "")

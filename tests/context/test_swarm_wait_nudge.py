@@ -18,9 +18,9 @@ TOLD = 'agentihooks swarm rig wait <minutes> --reason "<what you wait on>"'
 
 @pytest.fixture
 def redis(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(redis=fake))
     return fake
 

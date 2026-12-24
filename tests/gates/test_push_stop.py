@@ -56,7 +56,7 @@ class FakeLedger:
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     origin, seed, root = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "worktrees"
     git(tmp_path, "init", "--bare", "-b", "dev", str(origin))
@@ -70,7 +70,7 @@ def rig(tmp_path: Path) -> Any:
     git(seed, "worktree", "add", "-b", BRANCH, str(tree), "origin/dev")
     git(seed, "remote", "set-url", "--push", "origin", str(origin))
     git(seed, "remote", "set-url", "origin", "https://github.com/o/r.git")
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.hset(
         store.key(SLUG, "config"),
         mapping={"slug": SLUG, "repo": str(seed), "max_eng": 1, "max_ci": 0, "state": "running"},

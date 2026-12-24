@@ -34,9 +34,9 @@ class FakeLedger:
 
 @pytest.fixture
 def rig(tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent(SLUG, AgentRecord(name=ME, lane="eng", task="t1", started_at=NOW - 40 * MIN))
     rows = {"t1": {"id": "t1", "state": "claimed", "claimed_by": ME}}
     flags = Verdicts(SLUG, gate.NAME, tmp_path)

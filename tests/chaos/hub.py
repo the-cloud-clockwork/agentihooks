@@ -2,8 +2,6 @@ import argparse
 import sys
 from pathlib import Path
 
-import fakeredis
-
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
@@ -15,6 +13,7 @@ from scripts.swarm import readiness
 from scripts.swarm.store import EVENTS_ENGINE, PREFIX, RedisStore
 from tests.chaos.hive import GENERATIONS, ready_offer
 from tests.chaos.journal import Journal, now_ms
+from tests.store_double import StoreDouble
 
 LANE = "eng"
 
@@ -44,7 +43,7 @@ def main(argv: list[str]) -> int:
 
     bus = open_bus(BusConfig(backend="nats", url=args.url))
     reactor = Reactor(REACTOR, subject(args.swarm, "execution", "exited"), settle, singleton=True)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.sadd(f"{PREFIX}:index", args.swarm)
     store.redis.hset(store.key(args.swarm, "config"), "engine", EVENTS_ENGINE)
     loss = hive_loss.HiveLoss(bus, store=store)

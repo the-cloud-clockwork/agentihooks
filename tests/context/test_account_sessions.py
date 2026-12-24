@@ -214,10 +214,11 @@ def test_fleet_slots_need_redis():
 
 
 def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
-    import fakeredis
     from redis.exceptions import ConnectionError as RedisConnectionError
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
     with (
         patch("hooks._redis.get_redis", return_value=redis),
         patch.object(redis, "scan_iter", side_effect=RedisConnectionError("down")),
@@ -226,12 +227,11 @@ def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
 
 
 def test_fleet_slots_are_read_from_the_account_store():
-    import fakeredis
-
     from scripts.swarm.keyspace import ROOT
     from scripts.swarm_v2.accounts import RESERVED, Slot, encode
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     slot = Slot("alpha", "fleet/eng-1@fleet", "exe-1", 1, RESERVED, 10**15)
     redis.hset(f"{ROOT}:accounts:alpha", slot.holder, encode(slot))
 
@@ -428,12 +428,11 @@ def test_an_execution_key_names_the_execution_of_its_endpoint():
 def _held_store(monkeypatch, *rows):
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.codex_session.binding import BindingStore, TransportRecord
     from scripts.swarm.store import PREFIX, RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
     redis.sadd(f"{PREFIX}:index", "sw")
     bindings = BindingStore(RedisStore(redis))

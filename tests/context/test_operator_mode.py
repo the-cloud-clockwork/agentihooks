@@ -20,9 +20,9 @@ WINDOW = 1800
 
 @pytest.fixture(autouse=True)
 def ledgers(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     path = tmp_path / "ledgers"

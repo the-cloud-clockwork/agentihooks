@@ -11,9 +11,9 @@ WHO = Who(name="engineer@1-1", swarm="sw", task="t1")
 
 
 def saved():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/r", 1, 0))
     return store
 

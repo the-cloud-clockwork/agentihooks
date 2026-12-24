@@ -11,9 +11,9 @@ SLUG, ME = "demo", "engineer@abcdef-0001"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return progress.Progress(fakeredis.FakeRedis(decode_responses=True), SLUG)
+    return progress.Progress(StoreDouble(), SLUG)
 
 
 def test_an_agent_with_no_record_reads_empty(store):

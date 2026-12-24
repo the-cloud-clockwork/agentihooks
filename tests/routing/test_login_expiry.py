@@ -121,16 +121,15 @@ def test_the_config_home_identifies_a_slot_without_a_storage_selector(monkeypatc
 
 @pytest.mark.feature("master-login-expiry-alert")
 def test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.hive import scope
     from scripts.inbox import bus
     from scripts.routing import login_expiry
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(bus, "publish", Mock())
     monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "workstation")
-    inbox = store.InboxStore(FakeRedis(decode_responses=True))
+    inbox = store.InboxStore(StoreDouble())
     monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
     env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
     for _ in range(2):
@@ -157,16 +156,15 @@ def test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login(monkeypatch: py
 
 @pytest.mark.feature("master-login-expiry-alert")
 def test_an_already_recorded_missing_login_alert_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.hive import scope
     from scripts.inbox import bus
     from scripts.routing import login_expiry
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(bus, "publish", Mock())
     monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "workstation")
-    inbox = store.InboxStore(FakeRedis(decode_responses=True))
+    inbox = store.InboxStore(StoreDouble())
     monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
     item = inbox.send(
         "engineer@proof",

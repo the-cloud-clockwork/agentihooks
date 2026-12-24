@@ -36,9 +36,9 @@ Stop = Callable[..., Decision]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    found = RedisStore(StoreDouble())
     lineage = expert_lineage.start(found, SLUG, GOOD, "/missions/batch.md", "xhigh", "operator", 1)
     found.put_agent(SLUG, AgentRecord(ME, "expert", lineage.id, seat=lineage.seat, state="working"))
     return found

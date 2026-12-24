@@ -40,7 +40,7 @@ class FakeLedger:
 
 @pytest.fixture
 def hook(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     home, bundle = tmp_path / "ahome", tmp_path / "bundle"
     conditions = bundle / ".claude" / "conditions"
@@ -50,7 +50,7 @@ def hook(tmp_path, monkeypatch):
     (conditions / "pre-any-quiet.sh").write_text(SHIM)
     monkeypatch.setenv("HOME", str(tmp_path))
     swarm_home = tmp_path / ".agentihooks" / "swarm"
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent(SLUG, AgentRecord(name=ME, lane="eng", task="t1", started_at=NOW - 40 * MIN))
     rows = {"t1": {"id": "t1", "state": "claimed", "claimed_by": ME}}
     env = {

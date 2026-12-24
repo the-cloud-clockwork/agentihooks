@@ -38,9 +38,9 @@ class FakeForge:
 
 def store() -> RedisStore:
     """Return a swarm store on an in-memory Redis."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def swarm(name: str = REVIEWER, task: str = "r1") -> RedisStore:

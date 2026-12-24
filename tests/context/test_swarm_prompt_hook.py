@@ -57,11 +57,10 @@ def shell(command):
     [("cd /w\ngit push -u origin HEAD", "pushed"), ("gh pr create --base dev --fill", "pull request opened")],
 )
 def test_a_pinned_worker_push_or_opened_pull_request_records_its_outcome(command, kind):
-    import fakeredis
-
     from scripts.gates.progress import Mark, Progress
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert swarm_heartbeat.outcome(shell(command), SWARM_ENV, redis, now_ms=77) is True
     assert Progress(redis, "demo").read("engineer@abcdef-0001") == Mark(77, kind, 0)
 
@@ -75,9 +74,9 @@ def test_a_pinned_worker_push_or_opened_pull_request_records_its_outcome(command
     ],
 )
 def test_other_calls_and_unpinned_sessions_record_nothing(payload, env):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert swarm_heartbeat.outcome(payload, env, redis, now_ms=77) is False
     assert redis.keys() == []
 
@@ -93,12 +92,11 @@ def test_post_tool_use_hands_every_harness_call_to_the_outcome_record(monkeypatc
 
 
 def test_a_normalized_codex_push_records_the_outcome_through_the_hook(monkeypatch):
-    import fakeredis
-
     from hooks.targets.normalizer import normalize_payload
     from scripts.gates.progress import Progress
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     for key, value in SWARM_ENV.items():
         monkeypatch.setenv(key, value)
@@ -110,9 +108,9 @@ def test_a_normalized_codex_push_records_the_outcome_through_the_hook(monkeypatc
 
 
 def test_the_outcome_connects_with_the_session_environment(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis, seen = fakeredis.FakeRedis(decode_responses=True), []
+    redis, seen = StoreDouble(), []
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda env=None: seen.append(env) or redis)
     assert swarm_heartbeat.outcome(shell("git push"), SWARM_ENV) is True
     assert seen == [SWARM_ENV]

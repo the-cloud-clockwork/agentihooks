@@ -607,14 +607,13 @@ def test_a_codex_master_is_told_by_the_window_of_its_rollout(
 def test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
-
     from scripts.swarm import dead_resume, launch_check
     from scripts.tick import engine
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(engine, "resting", lambda ordered, cadence: frozenset())
     monkeypatch.setattr(launch_check, "begin", lambda *args, **kwargs: None)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     ledger, runtime = tasks(("t1", "eng")), ResumingRuntime()
     seeded(store, ledger, runtime)

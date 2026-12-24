@@ -607,11 +607,10 @@ def test_a_newer_recorded_quote_wins_over_older_migrated_words(tmp_path, monkeyp
 
 @pytest.fixture
 def shared(monkeypatch):
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     monkeypatch.setattr(operator_words, "_SHARED", [RedisStateStore(client, operator_words.BUCKET)])
     return client
 

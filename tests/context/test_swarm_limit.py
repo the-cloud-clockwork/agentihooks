@@ -12,14 +12,14 @@ WORK = ("Bash", {"command": "git commit -m x"})
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     for module in (config, context_recycle, context_usage):
         monkeypatch.setattr(module, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(context_recycle, "COMPACT_LIMIT", 600)
     monkeypatch.setattr(context_recycle, "HANDOFF_MARGIN", 50)
     monkeypatch.setattr(context_recycle, "codex_context", lambda session_id: None)
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     for slug, limit in (("low", 300), ("high", 800), ("none", 0)):
         result.create(SwarmConfig(slug, "/repo", max_eng=1, max_ci=0, compact_limit=limit))
     return result

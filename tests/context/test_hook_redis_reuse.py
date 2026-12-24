@@ -60,19 +60,19 @@ def pings() -> list[int]:
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]], pings: list[int]) -> Any:
-    import fakeredis
     import redis
 
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    inner = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    inner = StoreDouble(server)
     RedisStore(inner).create(SwarmConfig("demo", "/repo", max_eng=1, max_ci=0))
     RedisStore(inner).update("demo", gates={"watch": "off"})
 
     def from_url(url: str, **kwargs: Any) -> Counted:
         built.append({"url": url, **kwargs})
-        return Counted(fakeredis.FakeRedis(server=server, decode_responses=True), pings)
+        return Counted(StoreDouble(server), pings)
 
     monkeypatch.setattr(redis.Redis, "from_url", from_url)
     return inner

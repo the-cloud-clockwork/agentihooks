@@ -35,9 +35,9 @@ from scripts.swarm.store import PREFIX
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def expected_work(kind: str, key: str, fields: dict[str, Any], swarm: str = "drill") -> dict[str, Any]:

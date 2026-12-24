@@ -10,10 +10,10 @@ from scripts.swarm.store import AgentRecord, Unreachable
 
 @pytest.fixture
 def fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict[str, list[AgentRecord]]]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     records = {"crew": [], "other": []}
-    store = Mock(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = Mock(redis=StoreDouble())
     store.slugs.return_value = list(records)
     store.agents.side_effect = records.__getitem__
     monkeypatch.setattr(swarm_store, "connect", Mock(return_value=store))

@@ -18,11 +18,11 @@ URL = "https://github.com/o/r/pull/7"
 
 @pytest.fixture
 def hosts(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    master = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
-    hive = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    server = StoreServer()
+    master = RedisStore(StoreDouble(server))
+    hive = RedisStore(StoreDouble(server))
     master.create(SwarmConfig(SLUG, "/r", 1, 0))
     master.put_agent(SLUG, AgentRecord(name=AGENT, lane="eng", task=TASK))
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "operator")
