@@ -533,6 +533,7 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_sent_with_curl(
         f"cat change.json | curl -X POST {GITHUB}/graphql -d @-",
         f"cat change.json | xargs -0 -I{{}} curl {GITHUB}/graphql -d {{}}",
         f"curl {GITHUB}/graphql -d @- < change.json",
+        f'K=Ruleset; curl {GITHUB}/graphql -d "mutation {{ updateRepository$K(input: {{}}) {{ id }} }}"',
     ],
 )
 def test_the_shell_guard_blocks_a_master_protection_mutation_curl_reads_from_a_file_or_a_pipe(
@@ -602,6 +603,8 @@ def test_the_shell_guard_blocks_a_master_deleting_a_repository(judged: Callable[
         f"curl {GITHUB}/repos/o/r/rulesets",
         f"curl -X DELETE {GITHUB}/repos/o/r/git/refs/heads/x",
         f"curl -X PATCH {GITHUB}/repos/o/r -d '{{}}'",
+        f"curl -X PUT {GITHUB}/repos/o/r/contents/rulesets/dev.json -d @body.json",
+        f"curl -X DELETE {GITHUB}/repos/o/r/git/refs/heads/rulesets",
         f"curl {GITHUB}/repos/o/r/issues -d 'body=deleteRepositoryRuleset and /rulesets/7'",
         "curl -X DELETE https://git.example.com/api/v1/repos/o/r",
         "curl https://example.com/graphql -d 'mutation { deleteRepository(input: {}) { id } }'",

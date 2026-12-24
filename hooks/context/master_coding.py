@@ -23,10 +23,13 @@ PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/bran
 PROTECTION_MUTATION = re.compile(
     r"(?:create|update|delete)(?:RepositoryRuleset|BranchProtectionRule)\b|deleteRepository\b"
 )
-PROTECTION_PATH = re.compile(r"/(?:rulesets|branches/.+/protection)(?:/|$)")
+PROTECTION_PATH = re.compile(
+    r"/+(?:(?:repos/[^/]+|repositories|orgs|organizations|enterprises)/[^/]+/)?"
+    r"(?:rulesets|branches/.+/protection)(?:/|$)"
+)
 REPOSITORY_PATH = re.compile(r"/+(?:repos/[^/]+/[^/]+|repositories/[^/]+)/?")
 READS = frozenset({"GET", "HEAD"})
-DELETES = re.compile(r"DELETE$|\$")
+DELETE_OR_UNKNOWN = re.compile(r"DELETE$|\$")
 API_HOST = "api.github.com"
 API_ROOT = f"https://{API_HOST}"
 GITHUB_ADDRESS = re.compile(
@@ -188,7 +191,7 @@ def _changes_protection(command: str, cwd: str) -> bool:
         return True
     if not any(map(_is_graphql, judged)):
         return False
-    words = {word for found, _ in calls for word in found}
+    words = {word for found in (*(found for found, _ in calls), *judged) for word in found}
     texts = _files(words | set(pieces), cwd, {tuple(folders) for _, folders in calls})
     return any(PROTECTION_MUTATION.search(text) for text in (command, *words, *texts))
 
@@ -221,8 +224,8 @@ def _requests_change(words: list[str]) -> bool:
         (_methods(call), _paths([f"{API_HOST}/{word.removeprefix(API_ROOT)}" for word in call])) for call in api
     ]
     return any(call[:2] == ["repo", "delete"] for call in gh) or any(
-        (methods - READS and any(map(PROTECTION_PATH.search, paths)))
-        or (any(map(DELETES.match, methods)) and any(map(REPOSITORY_PATH.fullmatch, paths)))
+        (methods - READS and any(map(PROTECTION_PATH.match, paths)))
+        or (any(map(DELETE_OR_UNKNOWN.match, methods)) and any(map(REPOSITORY_PATH.fullmatch, paths)))
         for methods, paths in requests
     )
 
