@@ -2874,6 +2874,34 @@ def warm_writer_loads_first() -> bool:
             return warm_writer.serve(where, stopped) == 0 and answers == [False, True]
 
 
+def seat_launch_lines_kept() -> bool:
+    """Whether a step that fails after it read the result line of a seat launch leaves that line, so the next one
+    reports it, and the one after that reports nothing."""
+    from scripts.swarm import seat_launch
+
+    told = ["probe launch failed"]
+    rows = [json.dumps(told)]
+
+    def key(*parts: str) -> str:
+        return ":".join(parts)
+
+    def lrange(name: str, start: int, end: int) -> list[str]:
+        return list(rows)
+
+    def ltrim(name: str, start: int, end: int) -> None:
+        del rows[:start]
+
+    def failing() -> list[str]:
+        raise TimeoutError
+
+    store = SimpleNamespace(key=key, redis=SimpleNamespace(lrange=lrange, ltrim=ltrim))
+    try:
+        seat_launch.reporting(store, "probe", "slave", failing)
+    except TimeoutError:
+        return [seat_launch.reporting(store, "probe", "slave", list) for _ in range(2)] == [told, []]
+    return False
+
+
 HUNG_REFRESH_JOB = """
 import re
 from scripts.swarm import refresh_job

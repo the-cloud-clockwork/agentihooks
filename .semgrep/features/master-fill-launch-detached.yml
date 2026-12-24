@@ -4,9 +4,13 @@ rules:
     severity: ERROR
     message: The master fill pass starts each seat launch detached through the seat launch module, so the placement worker stays free while the master starts.
     patterns:
-      - pattern-inside: |
-          def run(...):
-            ...
+      - pattern-either:
+          - pattern-inside: |
+              def run(...):
+                ...
+          - pattern-inside: |
+              def _fill(...):
+                ...
       - pattern-either:
           - pattern: _place(...)
           - pattern: place(...)

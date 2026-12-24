@@ -72,6 +72,10 @@ def _token(store: RedisStore, seat: str = SLAVE_SEAT) -> str:
     return json.loads(store.redis.get(seat_launch.key(store, SLUG, seat)))["token"]
 
 
+def _reported(store: RedisStore, lane: str) -> list[str]:
+    return seat_launch.reporting(store, SLUG, lane, list)
+
+
 def _hold_master(store: RedisStore, name: str = "sw-master-1") -> AgentRecord:
     master = AgentRecord(
         name, MASTER, MASTER, seat=FRONT, harness="claude", model="opus", effort="high", state="working"
@@ -139,9 +143,9 @@ def test_the_next_pass_reads_every_queued_result_once(store: RedisStore) -> None
     queued = store.key(SLUG, "seat-launch-results", SLAVE)
     for lines in (["one"], ["two", "three"], ["four"]):
         store.redis.rpush(queued, json.dumps(lines))
-    assert seat_launch.results(store, SLUG, SLAVE) == ["one", "two", "three", "four"]
+    assert _reported(store, SLAVE) == ["one", "two", "three", "four"]
     assert not store.redis.exists(queued)
-    assert seat_launch.results(store, SLUG, SLAVE) == []
+    assert _reported(store, SLAVE) == []
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -189,7 +193,7 @@ def test_a_late_child_cannot_release_another_reservation(
     assert store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT)) == reservation
     assert seat_launch.run(store, SLUG, SLAVE_SEAT, "other token") == []
     assert seat_launch.reserved(store, SLUG) == {SLAVE_SEAT}
-    assert seat_launch.results(store, SLUG, SLAVE) == []
+    assert _reported(store, SLAVE) == []
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -205,9 +209,9 @@ def test_a_child_with_an_old_controller_epoch_refuses_and_the_next_pass_reports_
     assert seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store)) == refused
     place.assert_not_called()
     assert seat_launch.reserved(store, SLUG) == {SECOND}
-    assert seat_launch.results(store, SLUG, SLAVE) == refused
-    assert seat_launch.results(store, SLUG, SLAVE) == []
-    assert seat_launch.results(store, SLUG, MASTER) == []
+    assert _reported(store, SLAVE) == refused
+    assert _reported(store, SLAVE) == []
+    assert _reported(store, MASTER) == []
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -223,7 +227,7 @@ def test_a_child_whose_swarm_began_stopping_places_nothing_and_the_next_pass_rep
     assert seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store)) == skipped
     place.assert_not_called()
     assert seat_launch.reserved(store, SLUG) == set()
-    assert seat_launch.results(store, SLUG, SLAVE) == skipped
+    assert _reported(store, SLAVE) == skipped
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -239,7 +243,7 @@ def test_a_child_that_raises_releases_its_reservation_and_the_next_pass_reports_
     with pytest.raises(RuntimeError, match="lease read failed"):
         seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store))
     assert seat_launch.reserved(store, SLUG) == set()
-    assert seat_launch.results(store, SLUG, SLAVE) == [f"slave launch failed in seat {SLAVE_SEAT}: lease read failed"]
+    assert _reported(store, SLAVE) == [f"slave launch failed in seat {SLAVE_SEAT}: lease read failed"]
     result = store.key(SLUG, "seat-launch-results", SLAVE)
     assert store.redis.exists(result) == 0
 
@@ -311,7 +315,7 @@ def test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_
     fencing.assert_called_once_with(store, SLUG, held, routed_runtime, deployment)
     place.assert_called_once_with(SLUG, config, store, fenced, seat_launch.SeatClaim(SLAVE, "slave", payload), 55)
     assert seat_launch.reserved(store, SLUG) == set()
-    assert seat_launch.results(store, SLUG, SLAVE) == ["spawned slave sw-slave-1 in seat slave@sw"]
+    assert _reported(store, SLAVE) == ["spawned slave sw-slave-1 in seat slave@sw"]
 
 
 @pytest.mark.feature("slave-seat-launch-detached")

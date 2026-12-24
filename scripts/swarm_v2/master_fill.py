@@ -40,7 +40,15 @@ def run(
         store.redis.hset(seats.key(slug), FILL, count)
     else:
         store.redis.hdel(seats.key(slug), FILL)
-    actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
+    return seat_launch.reporting(store, slug, MASTER, lambda: _fill(slug, config, store, runtime, doc, now_ms, count))
+
+
+def _fill(
+    slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, count: int
+) -> list[str]:
+    from scripts.swarm import seat_launch
+
+    actions = retire_stuck(slug, store, runtime, now_ms)
     numbered = [a for a in store.agents(slug) if a.lane == MASTER and not masters.is_lead(slug, a)]
     finished_seats.end(store, slug, runtime, numbered, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
