@@ -8,6 +8,7 @@
     "tests/inbox/test_outbox_nats.py::test_a_send_is_kept_when_the_names_stop_answering_and_arrives_once_in_order",
     "tests/inbox/test_outbox_nats.py::test_a_send_whose_store_write_goes_unanswered_arrives_once",
     "tests/inbox/test_outbox_nats.py::test_a_pooled_send_that_landed_before_the_stall_is_delivered_once",
-    "tests/inbox/test_outbox_nats.py::test_an_answer_of_the_reply_tool_is_kept_and_arrives_once"
+    "tests/inbox/test_outbox_nats.py::test_an_answer_of_the_reply_tool_is_kept_and_arrives_once",
+    "tests/inbox/test_outbox_nats.py::test_a_stopped_server_runs_no_thread_and_greets_no_one"
   ]
 }

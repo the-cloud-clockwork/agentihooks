@@ -3,7 +3,9 @@
 import json
 import os
 import secrets
+import select
 import signal
+import socket
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -202,3 +204,17 @@ def test_an_answer_of_the_reply_tool_is_kept_and_arrives_once(
         "queued", ["hello"], ["hello"], [],
     )  # fmt: skip
     assert InboxStore(client).get(asked).state == "done"
+
+
+@pytest.mark.feature("inbox-outbox-nats-stall")
+def test_a_stopped_server_runs_no_thread_and_greets_no_one(stall: Server) -> None:
+    port, awake, greeted = int(stall.url.rpartition(":")[2]), 0, 0
+    for _ in range(200):
+        stall.stall()
+        stats = [stat.read_text() for stat in Path(f"/proc/{stall.pid}/task").glob("*/stat")]
+        awake += any(stat.rpartition(")")[2].split()[0] != "T" for stat in stats)
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as caller:
+            greeted += bool(select.select([caller], [], [], 0.005)[0])
+            stall.answer()
+            assert caller.recv(4096).startswith(b"INFO ")
+    assert (awake, greeted) == (0, 0)
