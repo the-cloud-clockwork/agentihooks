@@ -1,0 +1,12 @@
+{
+  "id": "swarm-missing-skill-finding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-missing-skill-keeps-seats",
+  "behaviour": "Swarm health raises one missing skill finding per front door skill that live agents' homes were rendered without, naming the profiles, the agents and the nearest match, and drops it when those agents are gone.",
+  "seam": "scripts.swarm.health.compute.compute over a compacted snapshot",
+  "tests": [
+    "tests/swarm/test_missing_skill_finding.py::test_one_finding_per_missing_skill_names_its_profiles_agents_and_nearest_match",
+    "tests/swarm/test_missing_skill_finding.py::test_an_agent_that_is_gone_raises_no_missing_skill_finding",
+    "tests/swarm/test_missing_skill_finding.py::test_an_agent_with_no_validation_raises_no_missing_skill_finding"
+  ]
+}
