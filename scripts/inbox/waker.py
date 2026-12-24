@@ -22,7 +22,7 @@ def wake_all(store, inbox, herdr, now_ms, window, quiet=wake.DEFAULT_QUIET_S * 1
 
 
 def run(store, herdr, now_ms, environ=None):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     env = os.environ if environ is None else environ
     inbox = InboxStore(store.redis)
@@ -40,7 +40,7 @@ def run(store, herdr, now_ms, environ=None):
                     for action in wake_all(store, inbox, herdr, now_ms(), wake.window_ms(env), wake.quiet_ms(env)):
                         print(action)
                 delay = 1.0
-            except RedisError:
+            except StoreError:
                 if pubsub is not None:
                     pubsub.close()
                     pubsub = None

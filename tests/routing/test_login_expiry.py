@@ -80,10 +80,10 @@ def test_an_expired_non_slot_check_has_no_master_notice(monkeypatch: pytest.Monk
 
 @pytest.mark.feature("master-login-expiry-alert")
 def test_a_notice_outage_preserves_expiry_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     inbox = Mock()
-    connect = Mock(side_effect=[RedisError("offline"), inbox])
+    connect = Mock(side_effect=[StoreError("offline"), inbox])
     monkeypatch.setattr(store, "connect", connect)
     env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
     for _ in range(2):

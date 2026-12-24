@@ -12,8 +12,6 @@ from typing import Any
 
 import pytest
 import redis as redis_py
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -21,6 +19,7 @@ from scripts.hive import auth, cli, hive_state, redis_acl, write_stop
 from scripts.inbox import records_move
 from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_store import Answering
+from scripts.storage.errors import NotPermitted, StoreGone
 from scripts.swarm import store
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import free_port, running
@@ -63,7 +62,7 @@ class RealRedis:
             try:
                 self.user("swarm").ping()
                 return
-            except RedisConnectionError:
+            except StoreGone:
                 if time.monotonic() > stop:
                     raise
                 time.sleep(0.05)
@@ -140,7 +139,7 @@ def allowed(server: RealRedis) -> list[str]:
     for name, write in writes(server).items():
         try:
             write()
-        except NoPermissionError:
+        except NotPermitted:
             continue
         found.append(name)
     return found
@@ -172,7 +171,7 @@ def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(
 
     records_move.move(admin, records, ON_RECORDS, settle_s=0)
     assert allowed(server) == [] and may_write(server, records) == []
-    with pytest.raises(NoPermissionError):
+    with pytest.raises(NotPermitted):
         opened_before.set(f"{ROOT}:text", "x")
     assert [server.user(name).get(f"{ROOT}:text") for name in ("swarm", "swarm-controller", MEMBER)] == ["kept"] * 3
     assert server.user("swarm-nats-trust").hgetall(f"{HIVE}:nats-revoked") == {"U1": "1", "U2": "1"}
@@ -210,7 +209,7 @@ def test_a_hive_that_joined_or_became_a_master_during_the_stop_writes_after_the_
     new = f"{ROOT}:{auth.MASTER_FAMILIES[0]}:new"
     assert joined.get(f"{ROOT}:text") == "kept"
     for user, key in ((joined, f"{ROOT}:hive:m2:new"), (master, new)):
-        with pytest.raises(NoPermissionError):
+        with pytest.raises(NotPermitted):
             user.set(key, "x")
 
     records_move.move(admin, records, ON_REDIS, settle_s=0)
@@ -304,15 +303,15 @@ def test_a_move_that_fails_or_is_released_gives_the_rights_back(
         if records.get(records_move.RIGHTS).value is None:
             return copy(*args)
         stopped.append(allowed(server))
-        raise RedisConnectionError("cut off")
+        raise StoreGone("cut off")
 
     def dead(*_: Any) -> None:
-        raise RedisConnectionError("killed")
+        raise StoreGone("killed")
 
     with monkeypatch.context() as patch:
         patch.setattr(records_move, "copy", cut_off)
         patch.setattr(records_move, "_follow", dead if killed else follow)
-        with pytest.raises(RedisConnectionError):
+        with pytest.raises(StoreGone):
             records_move.move(server.user("swarm"), records, ON_RECORDS, settle_s=0)
     assert stopped == [[]]
     if killed:

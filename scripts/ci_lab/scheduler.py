@@ -2845,7 +2845,7 @@ def serve(
     action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
     error, and the next pass runs on schedule. Once Redis errors have failed every pass for grace_s seconds, print one
     line naming that window and return 1; return 0 when the passes run out."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     outage = redis_grace.Outage(grace_s, clock)
     done = 0
@@ -2856,7 +2856,7 @@ def serve(
             for action in relaying.tick():
                 print(action, flush=True)
             outage.ended()
-        except RedisError as error:
+        except StoreError as error:
             if not outage.tolerated():
                 print(f"exiting past the {grace_s:g}s Redis grace window: {type(error).__name__}: {error}", flush=True)
                 return 1

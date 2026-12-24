@@ -112,12 +112,12 @@ class PendingAdmission:
         return {k: int(v) for k, v in self.store.redis.hgetall(self.total_key(slug)).items()}
 
     def _retry(self, attempt: Callable):
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(ATTEMPTS):
             try:
                 return attempt()
-            except WatchError:
+            except Changed:
                 continue
         raise SwarmError(CONFLICT)
 

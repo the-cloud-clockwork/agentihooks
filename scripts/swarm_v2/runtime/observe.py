@@ -328,7 +328,7 @@ def stored_each(store: Any, slug: str, execution_ids: Iterable[str]) -> dict[str
 def _write(
     store: Any, slug: str, execution_id: str, decide: Callable[[Classification | None], Classification]
 ) -> Classification:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = _key(store, slug)
     for _ in range(WRITE_ATTEMPTS):
@@ -345,7 +345,7 @@ def _write(
                     pipe.rpush(_key(store, slug, "observation-audit"), json.dumps(asdict(seen)))
                 pipe.execute()
                 return seen
-            except WatchError:
+            except Changed:
                 continue
     raise ObservationRefused("observation record kept changing; nothing recorded", "revision_conflict", True)
 

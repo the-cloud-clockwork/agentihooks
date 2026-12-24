@@ -10,9 +10,6 @@ import pytest
 from nats.aio.client import Client
 from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError, NotFoundError
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError
-from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events import nats_batch
 from scripts.events.bus import StateConflict
@@ -26,6 +23,7 @@ from scripts.inbox.record_layout import PARTS
 from scripts.inbox.record_store import Answering, RecordStore, as_redis
 from scripts.inbox.record_sweep import Sweeper, Swept
 from scripts.inbox.records import WRITTEN, Write
+from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -282,7 +280,7 @@ def test_a_call_that_fails_says_why_and_the_next_one_goes_on_from_its_last_page(
         return stored(begin)
 
     monkeypatch.setattr(records, "stored", third_fails)
-    with pytest.raises(RedisTimeout):
+    with pytest.raises(StoreSilent):
         Sweeper(records).sweep()
     assert Sweeper(records).sweep() is not None
     assert begins[3] == begins[2] > begins[1]
@@ -370,7 +368,7 @@ def test_a_key_that_fails_does_not_keep_the_next_ones_from_their_sweep(
 
     def failing(body: Any) -> Any:
         if body.args[0] == "b":
-            raise ResponseError("not this one")
+            raise StoreRefused("not this one")
         return run(body)
 
     monkeypatch.setattr(records, "run", failing)
@@ -399,7 +397,7 @@ def test_only_what_fails_for_every_key_ends_the_call(
     monkeypatch.setattr(records, "run", failing)
     sweeper = Sweeper(records)
     if isinstance(error, BusTimeout):
-        with pytest.raises(RedisTimeout):
+        with pytest.raises(StoreSilent):
             sweeper.sweep()
     else:
         assert sweeper.sweep() == (None if ends else Swept(1000, 0, False))
@@ -409,10 +407,10 @@ def test_only_what_fails_for_every_key_ends_the_call(
 @pytest.mark.feature("swarm-record-sweep")
 def test_a_server_that_does_not_answer_is_an_error(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
     def gone(key: str) -> Any:
-        raise RedisConnectionError("nats is unreachable")
+        raise StoreGone("nats is unreachable")
 
     monkeypatch.setattr(records, "get", gone)
-    with pytest.raises(RedisConnectionError, match="unreachable"):
+    with pytest.raises(StoreGone, match="unreachable"):
         Sweeper(records).sweep()
 
 
@@ -438,7 +436,7 @@ def test_a_sweep_that_fails_is_logged_and_the_next_bucket_is_still_swept(
     records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def down(key: str) -> Any:
-        raise RedisConnectionError("nats is unreachable")
+        raise StoreGone("nats is unreachable")
 
     leave_parts(records, "old")
     broken = Answering(records.bus, "broken")

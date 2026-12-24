@@ -171,7 +171,7 @@ class Orders:
         return Ack(**json.loads(raw)) if raw else None
 
     def command(self, hive: str, order: CommandOrder) -> Ack | None:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         receipt = self.command_receipt(hive, order.id)
         raw = self.redis.hget(receipt, "ack")
@@ -187,7 +187,7 @@ class Orders:
                 pipe.expire(receipt, RECEIPT_SECONDS)
                 pipe.xadd(self.commands(hive), {"order": order.encode()})
                 pipe.execute()
-            except WatchError:
+            except Changed:
                 return None
         return None
 
@@ -229,7 +229,7 @@ class Consumer:
         return len(entries)
 
     def consume(self, item: str, fields: dict) -> None:
-        from redis.exceptions import NoPermissionError
+        from scripts.storage.errors import NotPermitted
 
         try:
             order = LaunchOrder(**json.loads(fields["order"]))
@@ -243,7 +243,7 @@ class Consumer:
                 self.orders.finish(self.hive, item, order, ack)
         except (KeyError, TypeError, ValueError):
             self._drop(item, "invalid_order")
-        except NoPermissionError:
+        except NotPermitted:
             self._drop(item, "refused")
 
     def _drop(self, item: str, failure: str) -> None:
@@ -550,12 +550,12 @@ class Consumer:
             lease.require_epoch(self.store, order.slug, order.epoch)
         except SwarmError:
             return Ack("failed", {}, STALE_EPOCH)
-        from redis.exceptions import NoPermissionError
+        from scripts.storage.errors import NotPermitted
 
         try:
             agent = self.store.execution_registry.get(order.slug, order.execution_id)
             self.identity(order, agent)
-        except (SwarmError, NoPermissionError):
+        except (SwarmError, NotPermitted):
             return Ack("failed", {}, "identity")
         raw = self.store.redis.get(order.prompt_ref)
         if raw is None:

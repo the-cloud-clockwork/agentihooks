@@ -66,9 +66,9 @@ def test_the_queue_and_a_grade_outlive_a_scheduler_and_a_hub_start(
 
 @pytest.mark.feature("lab-records-store")
 def test_the_lab_does_not_start_without_the_bucket(url: str) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    with pytest.raises(RedisError):
+    with pytest.raises(StoreError):
         lab_records.opened(_environ(url))
 
 

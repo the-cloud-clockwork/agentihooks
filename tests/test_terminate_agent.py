@@ -222,8 +222,7 @@ def test_main_records_a_deliberate_exit_for_a_terminated_swarm_agent(monkeypatch
 
 @pytest.mark.parametrize("where", ["connect", "write"])
 def test_main_reports_a_deliberate_exit_the_swarm_store_refused(monkeypatch, capsys, where):
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import Unreachable
 
     item = session()
@@ -236,7 +235,7 @@ def test_main_reports_a_deliberate_exit_the_swarm_store_refused(monkeypatch, cap
     monkeypatch.setattr("scripts.terminate_agent.terminate", lambda selected, members, timeout: False)
 
     def refuse(*args):
-        raise Unreachable("down") if where == "connect" else redis.RedisError("down")
+        raise Unreachable("down") if where == "connect" else StoreError("down")
 
     monkeypatch.setattr("scripts.swarm.store.connect", refuse if where == "connect" else lambda: object())
     monkeypatch.setattr("scripts.swarm.deliberate_exit.record", refuse)

@@ -495,8 +495,7 @@ def _open_hive_buckets(signer: "Signer | None") -> None:
 def _reached_redis() -> "Redis":
     """Reach Redis at start, retrying with a capped backoff while it refuses inside the controller's Redis grace
     window, so a Redis restart ends the hive endpoint no sooner than it would end the controller."""
-    import redis
-
+    from scripts.storage.errors import LoginRefused, StoreGone, StoreSilent
     from scripts.swarm import redis_grace
 
     deadline = time.monotonic() + redis_grace.grace_seconds(os.environ)
@@ -504,9 +503,9 @@ def _reached_redis() -> "Redis":
     while True:
         try:
             return redis_client()
-        except redis.AuthenticationError:
+        except LoginRefused:
             raise
-        except (redis.ConnectionError, redis.TimeoutError) as exc:
+        except (StoreGone, StoreSilent) as exc:
             if time.monotonic() >= deadline:
                 raise
             print(

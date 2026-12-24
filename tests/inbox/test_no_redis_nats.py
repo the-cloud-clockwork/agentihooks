@@ -31,6 +31,7 @@ from scripts.instruction_register import cli as instructions
 from scripts.instruction_register.fakes import MemorySource
 from scripts.instruction_register.model import Instruction
 from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.storage.errors import StoreGone
 from scripts.swarm_v2.api import health
 from scripts.swarm_v2.standby import Standby
 from tests.codex_fakes import BAO_URL
@@ -467,7 +468,7 @@ def test_the_live_check_reads_the_keys_with_no_redis(
     assert swarm_without_redis.main() == 0
     assert "still needs one" in capsys.readouterr().out
     monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
-    with pytest.raises(Unreachable):
+    with pytest.raises(StoreGone):
         swarm_without_redis.main()
     assert asked == []
 

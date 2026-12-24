@@ -4,14 +4,15 @@ import inspect
 import itertools
 from functools import cache
 
-import redis
 from redis.client import PubSub
 from redis.lock import Lock
+
+from scripts.storage.redis_backend import BARE, redis
 
 LUA = "redis.call("
 SAMPLES = ("k", 1, ["k"], {"k": "v"})
 SPARE = 3
-REFUSED = (TypeError, ValueError, AttributeError, IndexError, redis.RedisError)
+REFUSED = (TypeError, ValueError, AttributeError, IndexError, BARE)
 
 
 class _Recorder(redis.Redis):

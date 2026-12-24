@@ -98,18 +98,17 @@ class SlotGate:
 
 
 def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
-    from redis.exceptions import RedisError
-
     from scripts.events import state
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import Unreachable
 
     try:
         try:
             accounts = master_account.load_live(environ)
-        except (Unreachable, RedisError, *state.unavailable(environ)):
+        except (Unreachable, StoreError, *state.unavailable(environ)):
             accounts = master_account.load_logins(environ)
         return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         return SlotGate(harness, frozenset())
 
 

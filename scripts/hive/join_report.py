@@ -167,7 +167,7 @@ def start(redis: "Redis", slug: str, agent: "AgentRecord", session: str, checks:
 
 
 def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, status: str | int, at: int) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     while True:
         with redis.pipeline() as pipe:
@@ -182,7 +182,7 @@ def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, st
                 pipe.hdel(key(hive), execution)
                 pipe.execute()
                 return report
-            except WatchError:
+            except Changed:
                 continue
 
 
@@ -193,7 +193,7 @@ def cheap_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
 
 
 def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with redis.pipeline() as pipe:
         try:
@@ -210,14 +210,13 @@ def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: i
             pipe.hset(key(host(agent)), agent.execution_id, json.dumps(claimed))
             pipe.execute()
             return claimed
-        except WatchError:
+        except Changed:
             return {}
 
 
 def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.hive.join_checks import ledger_checks
+    from scripts.storage.errors import Changed
 
     report = claim_ledger_retry(redis, agent, session, at)
     if not report:
@@ -240,7 +239,7 @@ def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) ->
             pipe.multi()
             pipe.hset(key(host(agent)), agent.execution_id, json.dumps(updated))
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 
@@ -314,7 +313,7 @@ def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, 
 
 def clear_ended(redis: "Redis", hive: str, at: int) -> None:
     """Move out the ended rows an older release left, writing the hash anew since a split NATS hash never rejoins."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with redis.pipeline() as pipe:
         try:
@@ -327,12 +326,12 @@ def clear_ended(redis: "Redis", hive: str, at: int) -> None:
             if still_open := {execution: raw for execution, raw in rows.items() if ends[execution] is None}:
                 pipe.hset(key(hive), mapping=still_open)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 
 def heartbeat(redis: "Redis", hive: str, at: int) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     listed = listing(redis, hive)
     if any("ended_at" in report for report in listed):
@@ -353,5 +352,5 @@ def heartbeat(redis: "Redis", hive: str, at: int) -> None:
                 pipe.multi()
                 pipe.hset(key(hive), report["execution_id"], json.dumps(updated))
                 pipe.execute()
-            except WatchError:
+            except Changed:
                 continue

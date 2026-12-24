@@ -2,7 +2,8 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from redis import Redis
-from redis.exceptions import ResponseError
+
+from scripts.storage.errors import StoreRefused
 
 SINGLE_KEY = frozenset(
     "GET|SET|SETEX|PSETEX|GETDEL|GETSET|EXISTS|EXPIRE|PEXPIRE|TTL|PTTL|INCR|INCRBY|DECR|DECRBY|"
@@ -32,7 +33,7 @@ def contextual(client: Redis) -> Redis:
     def execute_command(*args: Any, **kwargs: Any) -> Any:
         try:
             return execute(*args, **kwargs)
-        except ResponseError as exc:
+        except StoreRefused as exc:
             if keys := command_keys(args):
                 exc.add_note(f"Redis {args[0]} keys: {', '.join(keys)}")
             raise

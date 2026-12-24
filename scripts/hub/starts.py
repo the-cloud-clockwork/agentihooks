@@ -12,7 +12,7 @@ from scripts.swarm.store import RedisStore
 def claim(store: RedisStore, slug: str, request: dict[str, Any]) -> dict[str, Any] | None:
     """The start for the first pod that asks, for the same pod again and for the next one once that pod is gone; None
     for any other pod or hive, for another execution and past the start's deadline."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     redis: Any = store.redis
     now, pod = lease.now_ms(store), request["pod"]
@@ -33,5 +33,5 @@ def claim(store: RedisStore, slug: str, request: dict[str, Any]) -> dict[str, An
                 pipe.set(key, pod, px=start.expires_at - now)
                 pipe.execute()
                 return asdict(start)
-            except WatchError:
+            except Changed:
                 continue

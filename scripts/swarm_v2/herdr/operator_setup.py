@@ -249,15 +249,15 @@ def _raised(placement: Placement, message: str) -> set[str]:
 
 
 def _swarms(environ: Mapping[str, str], placed: Mapping[str, str]) -> list[str]:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         return publications.connect(transport(environ, placed)).slugs()
-    except (OSError, RedisError, SwarmError):
+    except (OSError, StoreError, SwarmError):
         pass
     try:
         return RedisStore(redis_client()).slugs()
-    except (OSError, RedisError, SwarmError):
+    except (OSError, StoreError, SwarmError):
         return []
 
 

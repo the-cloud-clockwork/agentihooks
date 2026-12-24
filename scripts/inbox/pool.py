@@ -186,12 +186,12 @@ class MasterPool:
         return intent.routes(self, slug, items, live)
 
     def _claim_next(self, slug, live, routed):
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(CLAIM_ATTEMPTS):
             try:
                 return self._try_claim(slug, live, routed)
-            except WatchError:
+            except Changed:
                 continue
         return None
 

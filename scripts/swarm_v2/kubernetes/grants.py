@@ -105,11 +105,11 @@ class PodGrants:
         self.restores, self.retain = restores, retain
 
     def hand(self, agent: AgentRecord, grant: str, opening: str = "") -> Hand:
-        from redis.exceptions import RedisError
+        from scripts.storage.errors import StoreError
 
         try:
             registration = self.verify(grant)
-        except (GrantRefused, RedisError):
+        except (GrantRefused, StoreError):
             return Hand(False, "grant_unverified")
         labels = {
             OWNER_LABEL: self.owner,
@@ -150,7 +150,7 @@ class PodGrants:
         return HANDED
 
     def _remove(self, pod: dict) -> bool:
-        from redis.exceptions import RedisError
+        from scripts.storage.errors import StoreError
 
         metadata = pod["metadata"]
         try:
@@ -165,6 +165,6 @@ class PodGrants:
                     return False
                 self.retain(current, captured)
             self.api.delete("pods", metadata["name"], metadata["uid"])
-        except (PreconditionFailed, ApiRefused, OSError, RedisError):
+        except (PreconditionFailed, ApiRefused, OSError, StoreError):
             return False
         return True

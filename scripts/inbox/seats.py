@@ -78,7 +78,7 @@ class SeatRegistry:
         return f"{PREFIX}:{address}"
 
     def occupy(self, address: str, occupant: str, at: int) -> int:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key = self.key(address)
         for _ in range(OCCUPY_ATTEMPTS):
@@ -97,7 +97,7 @@ class SeatRegistry:
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
                     return generation
-                except WatchError:
+                except Changed:
                     continue
         raise SeatError(f"seat {address} kept changing; {occupant} could not take it")
 
@@ -393,9 +393,8 @@ class SeatMemory:
     ) -> int:
         """Append `entry` when given and retire the oldest live notes past the cap and, when `ended`, every live note
         whose time to live has run out at `at`; canon never counts against the cap."""
-        from redis.exceptions import WatchError
-
         from scripts.instruction_register.swarm import unindex_notes
+        from scripts.storage.errors import Changed
 
         key = self.key(address, "learned")
         for _ in range(LEARNED_WRITE_ATTEMPTS):
@@ -421,7 +420,7 @@ class SeatMemory:
                     unindex_notes(pipe, address, (index + 1 for index, _, _ in retiring))
                     pipe.execute()
                     return len(notes) if entry is not None else len(retiring)
-                except WatchError:
+                except Changed:
                     continue
         raise SeatError(f"seat {address} kept changing; learned notes could not be written")
 
@@ -641,9 +640,8 @@ class SeatMemory:
     ) -> dict[str, Any]:
         """Replace learned note `number` (1 based) with what `change` makes of it and of the seat's notes, again
         when another writer changed the seat's list in between."""
-        from redis.exceptions import WatchError
-
         from scripts.instruction_register.swarm import unindex_notes
+        from scripts.storage.errors import Changed
 
         key = self.key(address, "learned")
         for _ in range(LEARNED_WRITE_ATTEMPTS):
@@ -660,7 +658,7 @@ class SeatMemory:
                         unindex_notes(pipe, address, (number,))
                     pipe.execute()
                     return entry
-                except WatchError:
+                except Changed:
                     continue
         raise SeatError(f"seat {address} kept changing; learned note {number} could not be written")
 
@@ -747,9 +745,8 @@ class SwarmCulture:
 
     def _drop(self, slug: str, choose: Callable[[list[str], dict[str, str]], Collection[int]]) -> list[str]:
         """Remove the lines `choose` picks from the text and the dates hash at once, then unindex the removed lines."""
-        from redis.exceptions import WatchError
-
         from scripts.instruction_register.swarm import unindex_culture
+        from scripts.storage.errors import Changed
 
         key, dates_key = self.key(slug), self.dates_key(slug)
         for _ in range(LEARNED_WRITE_ATTEMPTS):
@@ -770,7 +767,7 @@ class SwarmCulture:
                         pipe.hdel(dates_key, *gone)
                     pipe.execute()
                     break
-                except WatchError:
+                except Changed:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; lines could not be removed")
@@ -792,9 +789,8 @@ class SwarmCulture:
     ) -> str:
         """Append one instruction line ending `ttl_ms` after now, seven days by default; above seven days only when
         `operator` holds."""
-        from redis.exceptions import WatchError
-
         from scripts.instruction_register.swarm import register_culture
+        from scripts.storage.errors import Changed
 
         if self.admit:
             self.admit(slug, by)
@@ -815,7 +811,7 @@ class SwarmCulture:
                     pipe.set(key, current)
                     pipe.execute()
                     break
-                except WatchError:
+                except Changed:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")

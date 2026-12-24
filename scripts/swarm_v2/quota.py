@@ -208,7 +208,7 @@ class QuotaObservations:
         return grant
 
     def _transact(self, key: str, decide: Callable) -> object:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             with self.store.redis.pipeline() as pipe:
@@ -220,7 +220,7 @@ class QuotaObservations:
                         writes(pipe)
                         pipe.execute()
                     return result
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 
@@ -351,13 +351,12 @@ def fleet_observations(environ: Mapping[str, str], harness: str = "claude") -> l
     """The fleet's newest observations as router cache entries; empty when the path is off or Redis is down."""
     if environ.get(FLAG) != "1":
         return []
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import redis_client
 
     try:
         found = latest_all(redis_client(environ), harness)
-    except RedisError:
+    except StoreError:
         return []
     now = time.time()
     return [

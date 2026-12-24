@@ -85,10 +85,9 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import redis
-
 from scripts.hive import daemon, orders, registry
 from scripts.inbox.store import InboxStore
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import idle
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import redis_client
@@ -125,7 +124,7 @@ for command in (
 ):
     try:
         client.execute_command(*command)
-    except redis.exceptions.NoPermissionError as refused:
+    except NotPermitted as refused:
         print(f"{command[0]}: refused ({refused})")
     else:
         raise SystemExit(f"{command[0]} was allowed for a hive member")
@@ -215,13 +214,12 @@ assert f"hive-{member}" not in client.acl_users()
 print("after revoke: ledger credential and ACL user gone")
 PY
 docker exec -i "$run-member" python - <<'PY'
-import redis
-
+from scripts.storage.errors import LoginRefused
 from scripts.swarm.store import redis_client
 
 try:
     redis_client()
-except redis.exceptions.AuthenticationError as refused:
+except LoginRefused as refused:
     print(f"after revoke: Redis refused ({refused})")
 else:
     raise SystemExit("the revoked Redis user still connects")
@@ -247,10 +245,9 @@ docker exec "$run-master" "${hive[@]}" refresh
 docker exec "$run-master" python -c 'import sys; from scripts.swarm.cli import typed; sys.exit(typed(sys.argv[1:]))' \
   proof set effort-min=low effort-max=xhigh
 docker exec -i "$run-master" python - <<'PY'
-import redis
-
 from scripts.hive import auth
 from scripts.inbox.seats import SeatRegistry
+from scripts.storage.errors import NotPermitted
 from scripts.swarm.store import RedisStore, redis_client
 from scripts.swarm_v2.masters_channel import MastersChannel
 
@@ -271,7 +268,7 @@ for command in (
 ):
     try:
         client.execute_command(*command)
-    except redis.exceptions.NoPermissionError as refused:
+    except NotPermitted as refused:
         print(f"{command[0]}: refused for the master member ({refused})")
     else:
         raise SystemExit(f"{command[0]} was allowed for a master member")

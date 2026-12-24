@@ -4,13 +4,13 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from redis.exceptions import ResponseError, WatchError
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.record_names import LOGIN_ROOT
 from scripts.inbox.record_client import GATE, ON_RECORDS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
+from scripts.storage.errors import Changed, StoreRefused
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import running
 
@@ -94,7 +94,7 @@ def test_a_step_that_names_keys_of_both_buckets_is_refused_and_stores_nothing(
     refused = [transaction, after_a_watch, lambda: client.mget(SEAT, LOGIN)]
     refused += [lambda keys=keys: step(client, both, Script("", keys)) for keys in ((SEAT,), (LOGIN,), ())]
     for act in refused:
-        with pytest.raises(ResponseError, match="two NATS buckets"):
+        with pytest.raises(StoreRefused, match="two NATS buckets"):
             act()
     assert records.names() == [GATE] and records.logins.names() == []
 
@@ -108,6 +108,6 @@ def test_a_watched_login_key_that_changed_stops_the_transaction(client: StoreCli
         client.set(LOGIN, "2")
         pipe.multi()
         pipe.set(LOGIN, "3")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
     assert client.get(LOGIN) == "2"

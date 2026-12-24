@@ -125,17 +125,16 @@ def _handler(
                 return self._answer(400, {"error": bad_body})
             if not isinstance(pod, str):
                 return self._answer(400, {"error": BAD_MEMBER})
-            from redis.exceptions import ConnectionError as Unreachable
-            from redis.exceptions import TimeoutError as Stalled
+            from scripts.storage.errors import StoreGone, StoreSilent
 
             try:
                 current = signer() if callable(signer) else signer
                 grant = _grant(operation, redis, value, redis_url, current, pod)
                 return self._answer(200, {**grant, "ledger_ca": ledger_ca} if ledger_ca else grant)
             except auth.HiveError as exc:
-                if not isinstance(exc.__cause__, (Stalled, Unreachable)):
+                if not isinstance(exc.__cause__, (StoreSilent, StoreGone)):
                     return self._answer(403, {"error": _reply(exc)})
-            except (Stalled, Unreachable):
+            except (StoreSilent, StoreGone):
                 pass
             return self._answer(503, {"error": REDIS_STALLED})
 

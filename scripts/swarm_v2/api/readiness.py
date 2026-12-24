@@ -10,6 +10,7 @@ def available(client: Any) -> bool:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.storage.errors import StoreError
     from scripts.storage.redis_backend import redis
 
     asks: Any = getattr(cast(object, client).__class__, "answers", None)
@@ -17,7 +18,7 @@ def available(client: Any) -> bool:
         try:
             if asks(client):
                 return True
-        except redis.RedisError:
+        except StoreError:
             return False
     source = client.connection_pool
     options = source.connection_kwargs | {
@@ -31,7 +32,7 @@ def available(client: Any) -> bool:
     pool = redis.ConnectionPool(connection_class=source.connection_class, **options)
     try:
         return bool(cast(Any, redis.Redis(connection_pool=pool)).ping())
-    except redis.RedisError:
+    except StoreError:
         return False
     finally:
         pool.disconnect()

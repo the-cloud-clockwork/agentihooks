@@ -339,10 +339,8 @@ def launch_check_store_error() -> bool:
 def join_check_small_read() -> bool:
     """Whether the hive join check receives under ten kilobytes of a swarm with a large status, and still reports a
     store that does not answer and a login that may not read."""
-    from redis.exceptions import NoPermissionError
-    from redis.exceptions import TimeoutError as StoreTimeout
-
     from scripts.hive import join_checks
+    from scripts.storage.errors import NotPermitted, StoreSilent
     from scripts.swarm.store import RedisStore
 
     received: list[int] = []
@@ -361,13 +359,13 @@ def join_check_small_read() -> bool:
         patch.object(RedisStore, "release", return_value=True),
     ):
         passed = checked(answer)
-        failed = [checked(error) for error in (StoreTimeout("late"), NoPermissionError("refused"))]
+        failed = [checked(error) for error in (StoreSilent("late"), NotPermitted("refused"))]
     reasons = [found.get("errors", {}).get("redis_status", {}).get("error") for found in failed]
     return (
         passed["redis_status"] is True
         and 0 < sum(received) < 10_000
         and [found["redis_status"] for found in failed] == [False, False]
-        and reasons == ["TimeoutError", "NoPermissionError"]
+        and reasons == ["StoreSilent", "NotPermitted"]
     )
 
 
@@ -1267,25 +1265,24 @@ def cleanup_batched_reads() -> bool:
 
 
 def storage_own_errors() -> bool:
-    """Whether a failed call on Redis and one on NATS records each raise our class and still the Redis client's."""
-    from redis import exceptions as client
+    """Whether a failed call on Redis and one on NATS records each raise our class, the latter no Redis client error."""
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
     from scripts.inbox import record_commands
     from scripts.storage import errors
-    from scripts.storage.redis_backend import redis
+    from scripts.storage.redis_backend import BARE, redis
 
-    def raises(call: Callable[[], object], ours: type[Exception], theirs: type[Exception]) -> bool:
+    def raises(call: Callable[[], object], ours: type[Exception], on_redis: bool) -> bool:
         try:
             call()
         except Exception as error:
-            return isinstance(error, ours) and isinstance(error, theirs)
+            return isinstance(error, ours) and isinstance(error, BARE) is on_redis
         return False
 
-    gone = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
-    return raises(lambda: gone.get("probe"), errors.StoreGone, client.ConnectionError) and raises(
-        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, client.DataError
+    lost = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
+    return raises(lambda: lost.get("probe"), errors.StoreGone, True) and raises(
+        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, False
     )
 
 
@@ -1501,7 +1498,7 @@ def progress_email_list_read_again() -> bool:
     collect = _progress_email_collect()
     if collect is None:
         return False
-    slow = "redis.exceptions.TimeoutError: nats did not answer: nats: timeout"
+    slow = "scripts.storage.errors.StoreSilent: nats did not answer: nats: timeout"
     late = subprocess.TimeoutExpired("agentihooks", 60)
     listed = subprocess.CompletedProcess([], 0, "swarm@1\tprobe\tpaused\n", "")
 
@@ -2442,12 +2439,12 @@ def openbao_header_refusal() -> bool:
 def _stream_read(store: Any, key: str, **bounds: Any) -> list[Any]:
     """The rows of the stream ``key`` within ``bounds``, newest first, asked for up to four times: a session start gives
     up on each answer after a second."""
-    from redis.exceptions import TimeoutError as Late
+    from scripts.storage.errors import StoreSilent
 
     for _ in range(3):
         try:
             return store.redis.xrevrange(key, **bounds)
-        except Late:
+        except StoreSilent:
             continue
     return store.redis.xrevrange(key, **bounds)
 

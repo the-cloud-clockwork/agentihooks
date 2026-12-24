@@ -457,7 +457,7 @@ def test_invalid_decision_requests_write_nothing(pending):
 
 
 def test_missing_recovery_and_unavailable_store_are_reported(pending, monkeypatch):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     slug = pending.recovery.slug
     api = RecoveryAPI(pending.world.store, slug, lambda: None)
@@ -471,7 +471,7 @@ def test_missing_recovery_and_unavailable_store_are_reported(pending, monkeypatc
     assert result["error_class"] == "dependency_unavailable"
 
     def unavailable(*args):
-        raise RedisError("synthetic outage")
+        raise StoreError("synthetic outage")
 
     monkeypatch.setattr(pending.world.store, "agents", unavailable)
     status, result = api.route(
@@ -611,10 +611,10 @@ def test_restore_transport_uses_json_a_canonical_url_and_a_bounded_deadline(pend
 
 
 def test_a_malformed_caller_is_rejected_before_the_credential_store(pending, monkeypatch):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     def unavailable(*args):
-        raise RedisError("synthetic outage")
+        raise StoreError("synthetic outage")
 
     monkeypatch.setattr(auth, "agent_member", unavailable)
     status, result = post(pending, pending.token, {"agent": 5, "choice": "fresh"})

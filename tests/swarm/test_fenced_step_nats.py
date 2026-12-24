@@ -125,14 +125,14 @@ def test_random_batches_answer_refuse_and_store_the_same(
 def test_a_refused_batch_on_a_pipeline_raises_from_execute_and_stores_nothing(
     side: str, request: pytest.FixtureRequest
 ) -> None:
-    from redis.exceptions import ResponseError
+    from scripts.storage.errors import StoreRefused
 
     port: RedisRecords = request.getfixturevalue(f"on_{side}")
     with port.redis.pipeline() as pipe:
         pipe.watch("watched")
         pipe.multi()
         port.queue_batch(pipe, "sw", FencedBatch((put("fences", "a", 1),), LeaseFence("home", 3, 1)))
-        with pytest.raises(ResponseError, match="FENCE_STALE no controller lease"):
+        with pytest.raises(StoreRefused, match="FENCE_STALE no controller lease"):
             pipe.execute()
     assert port.record("sw", "fences", "a") is None
     assert port.redis.get(port.revision_key("sw")) is None

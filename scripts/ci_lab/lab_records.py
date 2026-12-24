@@ -49,13 +49,13 @@ def opened(environ: Mapping[str, str]) -> Any:
 def reached[T](step: Callable[[], T], grace_s: float) -> T:
     """Return what a step of the start answers. When the lab's store does not answer it, print the error, wait
     STORE_WAIT_S and run the step again; an error that comes after errors for grace_s seconds is raised."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     outage = redis_grace.Outage(grace_s, time.monotonic)
     while True:
         try:
             return step()
-        except RedisError as error:
+        except StoreError as error:
             if not outage.tolerated():
                 raise
             print(f"starting again in {STORE_WAIT_S:g}s: {type(error).__name__}: {error}", flush=True)

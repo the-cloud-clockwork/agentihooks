@@ -1,8 +1,7 @@
 import re
 from collections.abc import Mapping
 
-from redis.exceptions import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger.api.resources import revision
 from scripts.swarm_ledger.ledger_comments import OUTCOMES as WORKER_OUTCOMES
@@ -89,7 +88,7 @@ class TasksAPI:
             if isinstance(body, Mapping):
                 error.operation_id = _operation_id(body.get("operation_id"))
             return STATUS[error.error_class], error.detail()
-        except RedisError:
+        except StoreError:
             return 503, GrantRefused("dependency_unavailable", "the task store is unavailable").detail()
         return 404, GrantRefused("invalid_request", "no such task endpoint").detail()
 

@@ -42,7 +42,7 @@ class Delivery:
 def name(redis: "Redis", machine: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> str:
     """The name hive add gives a machine's hive: the one it was given before, else a fresh code. A counted name no
     hive holds any more is replaced, since only a hive made before the rule keeps one."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     client: Any = redis
     held, owned = held_names(redis, run), _owned(redis)
@@ -59,7 +59,7 @@ def name(redis: "Redis", machine: str, run: Callable[..., subprocess.CompletedPr
                 pipe.hset(MACHINES, machine, found)
                 pipe.execute()
                 return found
-            except WatchError:
+            except Changed:
                 continue
 
 

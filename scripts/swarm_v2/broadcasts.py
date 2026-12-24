@@ -147,7 +147,7 @@ class FleetBroadcasts:
         return grant
 
     def _transact(self, keys: list[str], decide: Callable) -> object:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             with self.redis.pipeline() as pipe:
@@ -159,7 +159,7 @@ class FleetBroadcasts:
                         writes(pipe)
                         pipe.execute()
                     return result
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 

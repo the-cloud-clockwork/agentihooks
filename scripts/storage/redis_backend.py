@@ -21,6 +21,13 @@ OURS: dict[type[Exception], type[errors.StoreError]] = {
     client.LockError: errors.LockFailed,
     client.LockNotOwnedError: errors.LockLost,
 }
+BARE: type[Exception] = client.RedisError
+
+
+def gone(error: Exception) -> bool:
+    """Whether the client reached no server at all: its plain error of a lost connection or a late answer, never one of
+    the kinds under it, such as a refused login or a server that is loading or full."""
+    return type(error) in (client.ConnectionError, client.TimeoutError)
 
 
 def adopt() -> None:

@@ -156,8 +156,7 @@ def test_a_real_hook_goes_on_without_a_package_nats_needs(
 ) -> None:
     import builtins
 
-    from redis.exceptions import ConnectionError as Unreachable
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import hook_process, store
 
     (tmp_path / "hidden").mkdir()
@@ -179,7 +178,7 @@ def test_a_real_hook_goes_on_without_a_package_nats_needs(
     monkeypatch.setattr(hook_process, "active", True)
     monkeypatch.setattr(builtins, "__import__", hiding)
     for ask in (hook_client, lambda: store.following(None)):
-        with pytest.raises(Unreachable, match=f"lacks a package for it: no {package}"):
+        with pytest.raises(StoreGone, match=f"lacks a package for it: no {package}"):
             ask()
 
 
@@ -298,17 +297,17 @@ def test_the_state_store_starts_tls_at_once_and_goes_the_usual_way_where_the_ser
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
         for name, value in settings(url, tmp_path).items():
             monkeypatch.setenv(name, value)
         hook_records._opened.cache_clear()
-        with pytest.raises(RedisError, match="nats is unreachable|nats did not answer"):
+        with pytest.raises(StoreError, match="nats is unreachable|nats did not answer"):
             hook_records.follow(None).ping()
         begun = time.monotonic()
-        with pytest.raises(RedisError, match="did not answer a hook less than 15 s ago"):
+        with pytest.raises(StoreError, match="did not answer a hook less than 15 s ago"):
             hook_records.follow(None).ping()
         assert time.monotonic() - begun < 0.1
         mark = tls_first.mark(url)
@@ -323,10 +322,9 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
 ) -> None:
     import asyncio
 
-    from redis.exceptions import RedisError
-
     from scripts.events.nats import Refusals
     from scripts.inbox.record_client import GATE
+    from scripts.storage.errors import StoreError
 
     class Stuck:
         _refusals = Refusals()
@@ -347,7 +345,7 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
     monkeypatch.setattr(hook_records.Answering, "_last_all", never)
     brief = hook_records.Brief(Stuck(), "nats://stuck:4222", "a login")
     for key, silent in (("a large item", False), (GATE, True)):
-        with pytest.raises(RedisError):
+        with pytest.raises(StoreError):
             brief.get(key)
         assert hook_records._recently("nats://stuck:4222") is silent
     assert not hook_records._recently("a login")
@@ -361,9 +359,8 @@ REFUSING = 'authorization: {users: [{user: a, password: b, permissions: {publish
 def test_a_login_that_fails_stops_only_the_hooks_that_have_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.events import config as bus_config
+    from scripts.storage.errors import StoreError
 
     config = tmp_path / "users.conf"
     config.write_text(f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\n{REFUSING}')
@@ -382,14 +379,14 @@ def test_a_login_that_fails_stops_only_the_hooks_that_have_it(
             monkeypatch.setattr(bus_config, "credentials_from", lambda environ: time.sleep(5))
         hook_records._opened.cache_clear()
         begun = time.monotonic()
-        with pytest.raises(RedisError) as refused:
+        with pytest.raises(StoreError) as refused:
             hook_records.follow(None).get("probe")
         assert time.monotonic() - begun < 4
         assert not hook_records._recently(url), refused.value
-        with pytest.raises(RedisError, match="refused this session's login less than 15 s ago"):
+        with pytest.raises(StoreError, match="refused this session's login less than 15 s ago"):
             hook_records.follow(None).get("probe")
         monkeypatch.setenv("AGENTIHOOKS_BUS_CREDENTIALS", "another")
-        with pytest.raises(RedisError) as other:
+        with pytest.raises(StoreError) as other:
             hook_records.follow(None).get("probe")
         assert "less than 15 s ago" not in str(other.value)
     finally:
@@ -402,11 +399,10 @@ def test_a_login_that_fails_stops_only_the_hooks_that_have_it(
 def test_a_hook_reads_a_login_key_from_its_own_bucket(
     door: Counted, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.events.record_names import LOGIN_BUCKET, LOGIN_ROOT
     from scripts.inbox.record_client import BUCKET, StoreClient
     from scripts.inbox.record_store import Answering
+    from scripts.storage.errors import Changed
 
     both = Answering(door.bus, BUCKET, LOGIN_BUCKET)
     both.logins.provision()
@@ -424,7 +420,7 @@ def test_a_hook_reads_a_login_key_from_its_own_bucket(
         StoreClient(None, lambda: both).set(key, "changed")
         pipe.multi()
         pipe.set(key, "overwritten")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
     assert client.get(key) == "changed"
     hook_records._opened.cache_clear()

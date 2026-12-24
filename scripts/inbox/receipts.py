@@ -35,7 +35,7 @@ class Delivery:
 
 def transact(redis, body, keys=()):
     """body watches what it reads and calls multi before it stages writes; a concurrent change reruns it."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     for _ in range(MOVE_ATTEMPTS):
         with redis.pipeline() as pipe:
@@ -45,7 +45,7 @@ def transact(redis, body, keys=()):
                 result = body(pipe)
                 pipe.execute()
                 return result
-            except WatchError:
+            except Changed:
                 continue
     raise InboxContention("the inbox changed meanwhile; run it again")
 
