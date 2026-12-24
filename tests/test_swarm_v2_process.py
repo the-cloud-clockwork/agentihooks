@@ -654,7 +654,7 @@ def test_a_store_call_blocked_on_its_server_fails_within_its_bound():
     server = StoreServer()
     store = RedisStore(StoreDouble(server))
     answered = threading.Event()
-    server.on_command = lambda *_: answered.wait(5)
+    server.on_command = lambda *_: answered.wait(10)
     try:
         with pytest.raises(pytest.fail.Exception, match="^swarm create did not finish within 0.5 seconds$"):
             with bounded("swarm create", 0.5):
