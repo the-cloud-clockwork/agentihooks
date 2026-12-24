@@ -1731,6 +1731,24 @@
       ]
     },
     {
+      "id": "lab-grade-ref-unexpanded-grade",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-expand-failure-grade",
+      "behaviour": "A head pushed to a lab grade ref that cannot expand keeps a readable verdict: when Scheduler.tick refuses it after cut short starts, ten unanswered manifest fetches in a row or a caught expansion error, the scheduler stores one closed grade per head, base and class with conclusion failure, a failed required check and the error's type and text, and GET /grades of the head returns it, while no check run is posted; the grade is left out while a held request or another grade of its class grades the head, a reconciliation still takes in a pull request head only such a grade names, and the relay waits for a real grade. A head pushed to no grade ref keeps posting the failed required check and stores no grade.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with a raising expander, read through Scheduler.grades_of, the recorded posts and the reconciliation actions; scripts.ci_lab.relay.closed over stored evidence markers",
+      "tests": [
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_grade_ref_head_whose_mirror_fetch_is_refused_answers_one_failed_grade_naming_the_error",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_grade_ref_head_with_five_cut_short_starts_answers_a_failed_grade",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_grade_ref_head_with_ten_unanswered_fetches_answers_a_failed_grade_only_at_the_tenth",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_the_failed_grade_is_left_out_while_the_head_is_held_again_and_once_its_class_graded_it",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_the_failed_grade_stays_beside_a_grade_of_another_class",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_head_that_fails_twice_keeps_one_failed_grade_with_the_last_error",
+        "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_head_pushed_to_no_grade_ref_that_cannot_expand_posts_its_check_and_answers_no_grade",
+        "tests/ci_lab/test_scheduler_reconciliation.py::test_a_pull_request_head_known_only_by_a_failed_expansion_on_a_grade_ref_is_still_reconciled",
+        "tests/ci_lab/test_relay.py::test_the_failed_grade_of_a_head_that_could_not_expand_answers_no_relay"
+      ]
+    },
+    {
       "id": "lab-scheduler-uncarried-head",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-mirror-missing-head-fallback",

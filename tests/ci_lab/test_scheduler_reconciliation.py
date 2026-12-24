@@ -329,6 +329,20 @@ def test_a_reconciled_head_the_scheduler_refuses_is_reconciled_once(lab: Callabl
     assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "failure")]
 
 
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_a_pull_request_head_known_only_by_a_failed_expansion_on_a_grade_ref_is_still_reconciled(
+    lab: Callable[..., Run],
+) -> None:
+    reader = FakeReader({SLUG: []}, {HEAD_A: NOW})
+    run = _merging(lab({}, reader, quiet_ms=0))
+    run.push(HEAD_A, lane="engineer-1", event="notice", ref="refs/grade/t1")
+    run.tick(NOW)
+    reader.pulls[SLUG] = [_pull(HEAD_A, NOW)]
+    actions = run.tick(NOW + reconciliation.CADENCE_MS)
+    assert actions[0] == f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab"
+    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "failure")]
+
+
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
 def test_a_rebuilt_scheduler_leaves_alone_a_head_an_earlier_one_reconciled(lab: Callable[..., Run]) -> None:
     reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})

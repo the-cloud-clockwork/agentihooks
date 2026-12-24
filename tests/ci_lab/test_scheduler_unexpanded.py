@@ -112,7 +112,6 @@ def test_a_grade_ref_head_that_cannot_expand_posts_no_check_run(lab: Callable[..
     assert run.tick(1000)[-1].startswith(f"cannot expand {HEAD_A}: ")
     assert run.lab.poster.posts == []
     assert run.lab.repos == []
-    assert run.grades() == []
 
 
 @pytest.mark.feature("lab-unparsable-head-dropped")
