@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.hub import admission_keys
 from scripts.inbox import store_calls
 from scripts.inbox.seats import SeatMemory
 from scripts.routing import reservation
@@ -189,3 +190,16 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
     assert timings.endswith(" primed=0 transfer=0")
     assert re.search(r"\brow=3/2/\d+ ", requests)
     assert re.search(r" rest=\d+/\d+/\d+$", requests)
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_what_a_claim_is_refused_for_names_no_report_of_the_hive(rig: SimpleNamespace) -> None:
+    request, offer = ask(), "agentihooks:swarm:sw:spoke-admission:t1:0"
+    before = admission_keys.judged(rig.store, SLUG, request, offer)
+    report = {key for key in before if key.startswith("agentihooks:hive:") or ":state:hive-" in key}
+    held = admission_keys.claimed(rig.store, SLUG, "t1", offer)
+
+    assert len(report) == 5
+    assert report.isdisjoint(held)
+    assert {rig.store.key(SLUG, "claim", "t1"), rig.store.key(SLUG, "agents")} <= set(held)
+    assert report <= set(admission_keys.counted(rig.store, [SLUG], request, offer))

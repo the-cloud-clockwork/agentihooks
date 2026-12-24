@@ -122,7 +122,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
 | Hub pull request events and waits | Takes GitHub webhooks and ends waits on checks and merges | 4 | 814 | `scripts/hub/registry.py`, `scripts/ci_lab/culprit.py`, `scripts/cli_delegates.py` and 2 more | Prometheus, 7 days: `hub-pulls` 5633 deliveries, `hub-wait-ends-checks` 14, 93 webhook pods | works |
 | Hive service and headroom | The process on each hive: heartbeat, headroom, reports and settings | 26 | 3842 | `scripts/hive/cli.py`, `scripts/hive/launch.py`, `scripts/hive/remove.py` and 80 more | `hive list`, 23 December: every live hive with a heartbeat under 16 seconds old; `hive.scope.readings` 9087 runs | works |
-| Hive launches and execution events | Places a launch on a hive, starts it there and reports or stops it | 14 | 4268 | `scripts/hub/admission.py`, `scripts/swarm/controller.py`, `scripts/hive/daemon.py` and 56 more | `swarm launches`, 23 December: eight lane agents started on two hives; three `execution-stop` consumers with 241 deliveries in 7 days | works |
+| Hive launches and execution events | Places a launch on a hive, starts it there and reports or stops it | 15 | 4346 | `scripts/hub/admission.py`, `scripts/swarm/controller.py`, `scripts/hive/daemon.py` and 56 more | `swarm launches`, 23 December: eight lane agents started on two hives; three `execution-stop` consumers with 241 deliveries in 7 days | works |
 | Hive join checks | Checks that a session on a hive has its home, brain and tools | 4 | 619 | `hooks/context/hive_join.py`, `scripts/hive/cli.py`, `scripts/hive/daemon.py` and 11 more | `hive list`, 23 December: twelve agents joined complete with no miss | works |
 | Hive command line and credentials | Lists hives, mints members and signs their NATS and Redis logins | 18 | 4417 | `scripts/hive/create.py`, `scripts/hive/member_swarms.py`, `scripts/hive/remove.py` and 45 more | `hive list` answered on 23 December; 6634 writes to the hive credentials bucket in 7 days | works |
 | Hive create and remove | Brings up a new Kubernetes hive or takes one away | 4 | 1346 | `scripts/hive/cli.py`, `scripts/hive/invite.py` | None seen: no create or remove was observed | unknown |
@@ -384,7 +384,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub admission and lifecycle
 
-- `scripts/hub`: `admission`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `preemption`, `readiness`, `release`
+- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `preemption`, `readiness`, `release`
 
 ### Hub pull request events and waits
 
