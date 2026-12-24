@@ -17,7 +17,7 @@ from scripts.tick.steps import CallStep, agents
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_tick import FakeLedger, FakeRuntime, store  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("orphan-sweep-runs-after-a-cut-reap")]
+pytestmark = pytest.mark.unit
 
 GONE = "engineer@a1b2c3-0009"
 HELD = "engineer@a1b2c3-0010"
@@ -49,6 +49,7 @@ def blocking() -> Iterator[Callable[..., list[str]]]:
     release.set()
 
 
+@pytest.mark.feature("orphan-sweep-runs-after-a-cut-reap")
 @pytest.mark.parametrize("lost", ["cut", "skipped"])
 def test_a_pass_whose_reap_was_lost_still_frees_only_the_claim_of_a_gone_agent(
     store: RedisStore,  # noqa: F811
@@ -82,6 +83,7 @@ def test_a_pass_whose_reap_was_lost_still_frees_only_the_claim_of_a_gone_agent(
     }
 
 
+@pytest.mark.feature("orphan-sweep-runs-after-a-cut-reap")
 def test_a_retired_agents_late_reopen_keeps_the_claim_a_new_holder_took(store: RedisStore) -> None:  # noqa: F811
     ledger, runtime = FakeLedger([{"id": "t1"}]), FakeRuntime()
     agent = replace(seat_agent(store, ledger, "sw", "t1"), state="finished")
