@@ -1043,7 +1043,7 @@ def test_a_start_that_raises_after_its_session_opened_keeps_its_record_and_refus
 
 @pytest.mark.feature("master-start-keeps-opened-session")
 def test_a_master_kept_after_its_start_raised_is_finished_once_its_session_reports(
-    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+    up: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, ledger, rt = up
     _opens_then_raises(rt, monkeypatch)
