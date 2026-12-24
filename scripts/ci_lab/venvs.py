@@ -156,11 +156,22 @@ def view(venv: Path, folder: Path) -> Path:
     return target
 
 
-def grade(viewed: Path, tree: Path) -> None:
+def grade(viewed: Path, venv: Path, tree: Path) -> None:
     """Make every process of a view's python find the project's packages in tree, after any copy its own import path
-    holds, as an editable install does, and take the copies the venv was built with out of the view."""
+    holds, as an editable install does, and take the copies venv was built with out of the view. A console script
+    that names venv's python becomes a file of the view that names the view's."""
     for purelib in viewed.glob(VIEWED[1]):
         for name in PROJECT:
             (purelib / name).unlink(missing_ok=True)
         (purelib / f"{FINDER}.py").write_text(FINDER_SOURCE.format(names=PROJECT, tree=str(tree)))
         (purelib / f"{FINDER}.pth").write_text(f"import {FINDER}\n")
+    shebang = os.fsencode(f"#!{venv / 'bin'}{os.sep}")
+    for script in filter(Path.is_file, tuple((viewed / "bin").iterdir())):
+        with script.open("rb") as handle:
+            if handle.read(len(shebang)) != shebang:
+                continue
+            text = os.fsencode(f"#!{viewed / 'bin'}{os.sep}") + handle.read()
+        mode = script.stat().st_mode
+        script.unlink()
+        script.write_bytes(text)
+        script.chmod(mode)

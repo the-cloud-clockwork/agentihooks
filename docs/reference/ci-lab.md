@@ -5918,9 +5918,10 @@ import finder, loaded by a `.pth` file, that looks them up in the graded tree af
 as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
 copy of the project, imports the graded code and never the copy the worker image was built with. Static
 and mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
-one inside a linked package folder, follows the link into the shared venv, and console scripts in the view's `bin`
-are links whose shebang names the shared venv's python. The view costs one link per entry and
-copies no data: the worker image's bubblewrap, from the Ubuntu 24.04 packages, predates the
+one inside a linked package folder, follows the link into the shared venv. `venvs.grade` writes each
+console script whose shebang names the shared venv's python as a file of the view that names the
+view's, so a command found by name runs the graded code too. The view costs one link per entry and
+copies only those scripts: the worker image's bubblewrap, from the Ubuntu 24.04 packages, predates the
 overlay options of bubblewrap 0.11.0, and a full copy of a venv costs gigabytes per attempt
 against the pod's 20 GiB `ephemeral-storage` limit.
 

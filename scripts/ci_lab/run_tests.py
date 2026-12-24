@@ -112,10 +112,11 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 def _coverage_config(tree: Path, folder: Path) -> Path:
     """Return a copy of the tree's coverage configuration under folder that keeps the data file there, since a data
-    file named in the environment would reach a coverage session a test starts, which combines and deletes it."""
+    file named in the environment would reach a coverage session a test starts, which combines and deletes it. A tree
+    without the file gets its missing path, so coverage refuses to start and names it."""
     config = ConfigParser(interpolation=None)
-    config.add_section("run")
-    config.read(tree / COVERAGE_CONFIG)
+    if not config.read(tree / COVERAGE_CONFIG):
+        return tree / COVERAGE_CONFIG
     config.set("run", "data_file", str(folder / ".coverage"))
     path = folder / "coverage.ini"
     with path.open("w") as handle:
@@ -131,7 +132,7 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
     viewed = venvs.view(venv, folder)
-    venvs.grade(viewed, tree)
+    venvs.grade(viewed, venv, tree)
     outputs = (f"--cov-config={_coverage_config(tree, folder)}", "--store-durations")
     durations = ("--durations-path", str(folder / "durations.json"))
     argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *outputs, *durations]
