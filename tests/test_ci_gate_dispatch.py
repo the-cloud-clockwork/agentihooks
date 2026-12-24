@@ -29,6 +29,10 @@ def commits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return made
 
 
+def _title(head: str) -> str:
+    return f"Tests of {head} since {'0' * 40}"
+
+
 def _answers(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -38,6 +42,7 @@ def _answers(
     message: str = "",
     tip: str = "",
     gates: list[dict[str, Any]] | None = None,
+    files: dict[str, str] | None = None,
 ) -> list[str]:
     """Answer GitHub: the short runs' heads newest first, the heads whose short set passed, main and dev, the gates."""
     asked: list[str] = []
@@ -56,6 +61,9 @@ def _answers(
                     {"head_sha": sha, "run_number": len(listed) - place} for place, sha in enumerate(listed)
                 ]
             }
+        if "/git/trees/" in path:
+            tree = (files or {}).get(path.rsplit("/", 1)[1], "same")
+            return {"tree": [{"path": "README.md", "sha": path}, {"path": ".github", "sha": tree}]}
         if "/test.yml/" in path:
             return {"workflow_runs": gates or []}
         return {"commit": {"message": message}} if path.endswith("/commits/main") else {"sha": tip}
@@ -125,27 +133,40 @@ def test_an_older_push_publishes_no_image_after_a_newer_one_passed(monkeypatch: 
     assert not gate.publishes(REPOSITORY, own)
 
 
-@pytest.mark.feature("gate-grades-since-the-last-promotion")
-def test_the_gate_starts_on_dev_from_the_revision_main_carries(
+@pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
+def test_the_gate_grades_the_green_commit_while_dev_has_moved_on(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ran: list[tuple[str, ...]] = []
     message = f"Promote green dev to main\n\nGraded dev revision: {commits[1]}\n\nTests: https://example.com"
-    red = {"status": "completed", "conclusion": "failure"}
-    asked = _answers(monkeypatch, message=message, tip=commits[3], gates=[red])
+    red = {"status": "completed", "conclusion": "failure", "head_sha": commits[2]}
+    other = {"status": "queued", "conclusion": None, "head_sha": commits[2], "display_title": _title(commits[3])}
+    asked = _answers(monkeypatch, message=message, tip=commits[3], gates=[red, other])
     monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
-    assert gate.start(REPOSITORY, commits[3]) == f"Started the gate on dev for everything since {commits[1]}"
-    query = f"branch=dev&event=workflow_dispatch&head_sha={commits[3]}"
+    assert gate.start(REPOSITORY, commits[2]) == f"Started the gate on {commits[2]} for everything since {commits[1]}"
     assert asked == [
         "repos/o/r/commits/main",
         "repos/o/r/commits/dev",
-        f"repos/o/r/actions/workflows/test.yml/runs?{query}",
+        f"repos/o/r/git/trees/{commits[3]}",
+        f"repos/o/r/git/trees/{commits[2]}",
+        "repos/o/r/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100",
     ]
     command = ("gh", "workflow", "run", "test.yml", "--repo", REPOSITORY, "--ref", "dev")
-    assert ran == [(*command, "-f", "gate_plant=true", "-f", f"base={commits[1]}")]
+    assert ran == [(*command, "-f", "gate_plant=true", "-f", f"base={commits[1]}", "-f", f"head={commits[2]}")]
+
+
+@pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
+def test_no_gate_starts_for_a_commit_whose_workflow_files_dev_has_changed(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gate, "_run", lambda *command: pytest.fail(f"started {command}"))
+    files = {commits[2]: "old", commits[3]: "new"}
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], files=files)
+    assert gate.start(REPOSITORY, commits[2]).startswith(f"dev changed its workflow files after {commits[2]}")
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("named", [True, False])
 @pytest.mark.parametrize(
     "run",
     [
@@ -155,11 +176,16 @@ def test_the_gate_starts_on_dev_from_the_revision_main_carries(
     ],
 )
 def test_a_head_the_gate_already_holds_is_not_graded_twice(
-    commits: list[str], monkeypatch: pytest.MonkeyPatch, run: dict[str, Any]
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, run: dict[str, Any], named: bool
 ) -> None:
     monkeypatch.setattr(gate, "_run", lambda *command: pytest.fail(f"started {command}"))
-    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], gates=[run])
-    assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[3]}"
+    where = (
+        {"head_sha": commits[3], "display_title": _title(commits[2])}
+        if named
+        else {"head_sha": commits[2], "display_title": f"Tests since {commits[1]}"}
+    )
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], gates=[{**run, **where}])
+    assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
 
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
