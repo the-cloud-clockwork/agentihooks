@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts import ci_jobs
 from scripts.inbox.store import InboxStore
 from scripts.swarm import promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -2115,3 +2116,96 @@ def test_a_cancelled_job_a_runner_had_taken_files_nothing(store: RedisStore) -> 
     ledger: Any = Ledger()
     assert refresh(store, ledger, lanes(runs, jobs, [])) == []
     assert ledger.added == [] and ledger.raised == []
+
+
+QUOTED_TIMEOUT = "The action 'Run tests' has timed out after 12 minutes.\\n"
+QUOTED_LOSS = "The runner has lost communication with the server.\\nAssertionError: wrong] "
+QUOTED_ANNOTATIONS = [
+    f"{QUOTED_TIMEOUT}1 failed, 40 passed] ",
+    f"{QUOTED_TIMEOUT}##[error]Process completed with exit code 1.] ",
+    f"{QUOTED_TIMEOUT}1 failed, 40 passed] ",
+    f"{QUOTED_TIMEOUT}##[error]Process completed with exit code 1.] ",
+    f"{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule] ",
+    QUOTED_LOSS,
+    QUOTED_LOSS,
+    f"{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule] ",
+    "Process completed with exit code 1.] ",
+    "Process completed with exit code 1.] ",
+]
+ROLE_TEST = "tests/test_package_role_skills.py::test_every_role_skill_command_parses"
+QUEUE_TEST = "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures"
+QUOTING_LOG = f"""2026-12-23T15:08:50.5136284Z [gw3] [  9%] FAILED {ROLE_TEST}[engineer]\x20
+2026-12-23T15:10:26.5292256Z ##[error]{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule]\x20
+2026-12-23T15:10:26.5405981Z ##[error]{QUOTED_LOSS}
+2026-12-23T15:10:27.5469980Z {QUEUE_TEST}[FAILED tests/test_rule.py::test_rule-failure]\x20
+2026-12-23T15:10:27.5895617Z [gw2] [ 64%] PASSED {QUEUE_TEST}[FAILED tests/test_rule.py::test_rule-failure]\x20
+"""
+FINISHED_LOG = f"""{QUOTING_LOG}2026-12-23T15:11:12.3487093Z FAILED {ROLE_TEST}[engineer] - SystemExit: 2
+2026-12-23T15:11:12.3487580Z FAILED {ROLE_TEST}[cicd] - SystemExit: 2
+2026-12-23T15:11:12.3493391Z = 2 failed, 4470 passed, 4 skipped, 2 warnings, 20 subtests passed, 4 rerun in 321.16s (0:05:21) =
+2026-12-23T15:11:12.6806593Z ##[error]Process completed with exit code 1.
+"""
+
+
+def quoting_run(
+    log: str | None, conclusion: str | None = "failure", protected: bool = False, refusal: str = "gh: HTTP 404"
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Answer as GitHub did for the shard whose annotations quote an outage; a log of None is refused."""
+    step = ci_jobs.CARRIER_STEP if protected else "Run tests"
+    base = outage_run([("unit (3.12, 9)", [*RAN[:1], {"name": step, "conclusion": conclusion}], QUOTED_ANNOTATIONS)])
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[2].endswith("/logs"):
+            if log is None:
+                raise subprocess.CalledProcessError(1, argv, stderr=refusal)
+            return subprocess.CompletedProcess(argv, 0, log, "")
+        if argv[2].endswith("/actions/runs/900"):
+            called = {"referenced_workflows": [{"path": ci_jobs.EXECUTOR, "ref": ci_jobs.EXECUTOR_REF}]}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(called), "")
+        result = base(argv, **kwargs)
+        if "/jobs?" in argv[2]:
+            shard, gate = [json.loads(line) for line in result.stdout.splitlines()]
+            shard["id"] = 158691001988
+            rows = [shard, gate]
+            if protected:
+                admission = {"name": f"{shard['name']} / admission", "conclusion": "success", "steps": []}
+                rows = [admission, {**shard, "name": f"{shard['name']} / execute"}, gate]
+            result.stdout = "\n".join(json.dumps(row) for row in rows)
+        return result
+
+    return run
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize("protected", [False, True])
+def test_a_red_shard_whose_annotations_quote_an_outage_files_a_fixer_for_each_failed_test_only(
+    store: RedisStore, protected: bool
+) -> None:
+    ledger = Ledger()
+    refresh(store, ledger, quoting_run(FINISHED_LOG, protected=protected))
+    assert sorted(filed(store).values()) == [f"unit test {ROLE_TEST}[cicd]", f"unit test {ROLE_TEST}[engineer]"]
+    assert len(ledger.added) == 2
+    assert "infrastructure outage" not in outage_alert(ledger)
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize(
+    ("log", "conclusion"),
+    [(None, "failure"), (QUOTING_LOG, "failure"), (None, None), (None, "cancelled")],
+    ids=["failed-without-a-log", "failed-before-a-result", "never-finished", "cancelled"],
+)
+def test_a_lost_runner_with_no_finished_test_result_stays_an_outage(
+    store: RedisStore, log: str | None, conclusion: str | None
+) -> None:
+    ledger = Ledger()
+    refresh(store, ledger, quoting_run(log, conclusion))
+    assert ledger.added == []
+    assert "the jobs unit (3.12, 9) failed on CI infrastructure" in outage_alert(ledger)
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+def test_a_quoting_shard_whose_log_read_fails_leaves_the_run_for_the_next_pass(store: RedisStore) -> None:
+    ledger = Ledger()
+    assert refresh(store, ledger, quoting_run(None, refusal="gh: HTTP 502")) == []
+    assert ledger.raised == []
+    assert not store.redis.get(promotion_watch.key(SLUG, "seen"))
