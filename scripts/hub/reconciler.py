@@ -13,7 +13,7 @@ from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
-from scripts.swarm import restore_parts
+from scripts.swarm import agent_reads, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
@@ -59,7 +59,7 @@ def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
 
 
 def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
-    agents = store.agents(slug)
+    agents = agent_reads.listed(store, slug)
     started = hub_started(slug, agents)
     return [agent for agent in agents if agent.name not in started]
 
@@ -70,7 +70,7 @@ def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[Ag
     if BusConfig.from_environ().backend == "memory":
         return []
     kept = {agent.name for agent in legacy}
-    return [agent for agent in store.agents(slug) if agent.name not in kept]
+    return [agent for agent in agent_reads.listed(store, slug) if agent.name not in kept]
 
 
 def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = None, bus: Bus | None = None) -> str:

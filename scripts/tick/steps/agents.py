@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import operator_grace, seat_heads, waits
+from scripts.swarm import agent_reads, operator_grace, seat_heads, waits
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
@@ -53,12 +53,14 @@ def _reap(
     actions = retried + _judge_all(judging, seated, started, deadline)
     actions += _judge_all(judging, others, started, deadline)
     judged = {agent.name for agent in finished} - left
-    legacy = list(tick.timing.timed(legacy_agents, store, slug))
-    tick.timing.timed(owned_leases.renew, store, slug, legacy, tick.LEASE_MS)
-    admitted = list(tick.timing.timed(admitted_agents, store, slug, legacy))
-    agents = [agent for agent in legacy + admitted if agent.name not in judged]
-    left.intersection_update(agent.name for agent in agents)
-    actions += _judge_all(judging, agents, frozenset(agent.name for agent in admitted), deadline)
+    with agent_reads.one_pass(store, slug):
+        legacy = list(tick.timing.timed(legacy_agents, store, slug))
+        tick.timing.timed(owned_leases.renew, store, slug, legacy, tick.LEASE_MS)
+        admitted = list(tick.timing.timed(admitted_agents, store, slug, legacy))
+        agents = [agent for agent in legacy + admitted if agent.name not in judged]
+        left.intersection_update(agent.name for agent in agents)
+        tick.timing.timed(agent_reads.load, store, slug)
+        actions += _judge_all(judging, agents, frozenset(agent.name for agent in admitted), deadline)
     if left:
         actions.append(f"reap stopped at the pass deadline, {len(left)} of {len(agents)} agents left for the next pass")
     return actions
@@ -579,7 +581,11 @@ def _watch_idle(
     )
     if tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms):
         return nudged
-    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and tick._retire_or_stop(slug, runtime, idle, "idle", store):
+    if (
+        idle.idle_ticks >= tick.IDLE_KILL_TICKS
+        and tick.timing.timed(_idle_live_or_cleared, slug, store, idle, observed, now_ms)
+        and tick._retire_or_stop(slug, runtime, idle, "idle", store)
+    ):
         why = (
             f"; outage recovery could not proceed: {tick.timing.timed(tick.resume.recovery_blocker, store, slug, agent)}"
             if pending
@@ -589,6 +595,23 @@ def _watch_idle(
         tick.timing.timed(tick._stop_hive, slug, store, idle, "idle", dropped)
         return nudged + [f"stalled {agent.name}" + dropped + why]
     return nudged
+
+
+def _idle_live_or_cleared(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """True when ``agent`` is still idle on its heartbeat and wait read live from the store; otherwise its idle count
+    is saved cleared and False returned, so a beat or wait that landed after the pass read its snapshot keeps the
+    agent, as a read at judgment would have."""
+    with agent_reads.live():
+        state = tick.idle_state.verdict(
+            observed.state,
+            tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, agent.name),
+            _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, agent.name), now_ms),
+            now_ms,
+        )
+    if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
+        tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
+        return False
+    return True
 
 
 def _holding_wait(store: Any, slug: str, found: Any, now_ms: int) -> Any:
