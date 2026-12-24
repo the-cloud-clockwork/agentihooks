@@ -5912,7 +5912,11 @@ view's `pyvenv.cfg` link and takes the view as `sys.prefix`. A new file a test w
 `sysconfig.get_path("purelib")` or `bin`, such as the `.pth` file `tests/dep_inputs.py` writes
 before it starts a child pytest, lands in the view: the shared venv, read only for the baked venv,
 never sees it, and the retry does not either. A prefix with no `pyvenv.cfg`, such as a system
-Python, still resolves its real prefix through the interpreter link and runs as before. Static
+Python, still resolves its real prefix through the interpreter link and runs as before.
+`venvs.grade` then takes the venv's own `hooks`, `scripts` and `profiles` out of the view and adds an
+import finder, loaded by a `.pth` file, that looks them up in the graded tree after the import path,
+as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
+copy of the project, imports the graded code and never the copy the worker image was built with. Static
 and mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
 one inside a linked package folder, follows the link into the shared venv, and console scripts in the view's `bin`
 are links whose shebang names the shared venv's python. The view costs one link per entry and

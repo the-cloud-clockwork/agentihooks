@@ -16,12 +16,30 @@ from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
 from scripts.ci_lab.uv_cache import lent
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
-__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "venv_for", "view"]
+__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "grade", "venv_for", "view"]
 
 BAKED = Path("/opt/agentihooks-venv")
 MARKER = "lockfile.sha256"
 BUILDS = "builds"
 VIEWED = ("bin", "lib/python*/site-packages")
+PROJECT = ("hooks", "scripts", "profiles")
+FINDER = "_ci_lab_graded_project"
+FINDER_SOURCE = """import os
+import sys
+from importlib.machinery import PathFinder
+
+
+class GradedProject:
+    @staticmethod
+    def find_spec(fullname, path=None, target=None):
+        parts = fullname.split(".")
+        if parts[0] in {names!r}:
+            return PathFinder.find_spec(fullname, [os.path.join({tree!r}, *parts[:-1])])
+        return None
+
+
+sys.meta_path.append(GradedProject)
+"""
 MISS = re.compile(
     r"(\S+) was not found in the cache|(\S+) needs to be downloaded from a registry|there is no version of ([^\s,]+)"
     r"|wasn't found in the cache for: `([^`]+)`"
@@ -136,3 +154,13 @@ def view(venv: Path, folder: Path) -> Path:
     target = folder / "venv"
     _mirror(venv, target, kept)
     return target
+
+
+def grade(viewed: Path, tree: Path) -> None:
+    """Make every process of a view's python find the project's packages in tree, after any copy its own import path
+    holds, as an editable install does, and take the copies the venv was built with out of the view."""
+    for purelib in viewed.glob(VIEWED[1]):
+        for name in PROJECT:
+            (purelib / name).unlink(missing_ok=True)
+        (purelib / f"{FINDER}.py").write_text(FINDER_SOURCE.format(names=PROJECT, tree=str(tree)))
+        (purelib / f"{FINDER}.pth").write_text(f"import {FINDER}\n")

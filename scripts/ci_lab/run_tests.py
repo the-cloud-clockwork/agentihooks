@@ -112,12 +112,13 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
     """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
-    writable view of venv made in that folder and removed after the run."""
+    writable view of venv made in that folder, which finds the project in the tree, and removed after the run."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
     viewed = venvs.view(venv, folder)
+    venvs.grade(viewed, tree)
     durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
     argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
