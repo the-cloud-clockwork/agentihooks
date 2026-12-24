@@ -1443,8 +1443,9 @@ def hand_started_master_record() -> bool:
     """Whether the hive of a live front door master completes the bare record a hand start left, so a slave pairs with
     it, and leaves alone a master whose hooks never beat or whose launch still runs."""
     from scripts import terminate_agent
+    from scripts.inbox.seats import seat_address
     from scripts.swarm import idle, live_binding, master_start, take_master
-    from scripts.swarm.store import MASTER, AgentRecord, seat_address
+    from scripts.swarm.store import MASTER, AgentRecord
     from scripts.swarm_v2 import slave_seats
 
     facts = {"harness": "claude", "model": "probe", "effort": "high"}
