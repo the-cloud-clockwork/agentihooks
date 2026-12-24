@@ -561,13 +561,8 @@ class Consumer:
         started = self.store.redis.hget(self.orders.receipt(order), "started")
         if started is not None:
             return self.resumed(order, int(started), now)
-        if order.expires_at - ACK_MARGIN_MS > now and self._left_to_sibling(order):
+        if self._left_to_sibling(order) or not self._begin(order, now):
             return None
-        with self.store.redis.pipeline() as pipe:
-            pipe.hsetnx(self.orders.receipt(order), "started", str(now))
-            pipe.hsetnx(self.orders.receipt(order), "pod", self.pod)
-            if not pipe.execute()[0]:
-                return None
         if order.expires_at - ACK_MARGIN_MS <= now:
             return Ack("failed", {}, "expired")
         try:
@@ -604,12 +599,21 @@ class Consumer:
             return Ack("failed", {}, RESTARTED)
         return Ack("failed", {}, "ambiguous") if now - started >= 300000 else None
 
+    def _begin(self, order: LaunchOrder, now: int) -> bool:
+        """Marks the launch started by this pod; False when another start of it was marked first."""
+        redis: Any = self.store.redis
+        with redis.pipeline() as pipe:
+            pipe.hsetnx(self.orders.receipt(order), "started", str(now))
+            pipe.hsetnx(self.orders.receipt(order), "pod", self.pod)
+            return bool(pipe.execute()[0])
+
     def _left_to_sibling(self, order: LaunchOrder) -> bool:
         """Whether a launch stays on the stream for a live sibling pod: this pod holds no login for a master order, or
-        has no room for a worker, and the sibling has it. One no pod can take is answered by the pod that reads it."""
+        has no room for a worker, and the sibling has it. One no pod can take, or past its answer margin, is answered by
+        the pod that reads it."""
         redis: Any = self.store.redis
         siblings, own = pod_owner.siblings(redis, self.hive), pod_identity.name()
-        if not siblings:
+        if not siblings or order.expires_at - ACK_MARGIN_MS <= lease.now_ms(self.store):
             return False
         if order.lane != MASTER:
             return self._room(own) == 0 and any(self._room(pod) for pod in siblings)
