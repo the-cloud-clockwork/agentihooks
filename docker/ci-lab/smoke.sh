@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, the baked lockfile digest, the venv imports
+# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest, the venv imports
 # and a trampoline of one file from the image's own working directory, then a start of the worker as the lab chart runs it,
 # on a full work root that belongs to another user, up to its first lease call.
 set -euo pipefail
@@ -21,6 +21,9 @@ if [[ -e /etc/sudoers || -e /etc/sudoers.d ]]; then
 fi
 bwrap --version
 /usr/bin/tini --version
+unit=(env "HOME=$(mktemp -d)" SEMGREP_ENABLE_VERSION_CHECK=0 PATH=/opt/agentihooks-venv/bin:/usr/local/bin:/bin:/usr/bin)
+"${unit[@]}" semgrep --version
+"${unit[@]}" helm version
 if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)" != "$LOCK_DIGEST" ]]; then
   echo "the baked lockfile digest is not the digest of the lock this image was built from" >&2
   exit 1
