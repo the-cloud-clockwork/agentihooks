@@ -311,13 +311,13 @@ def _without_lab_refresh(steps: object) -> object:
 def _mutation_read(steps: object) -> object:
     """Return the gate steps with their mutation inputs back when they hold the reviewed form that reads none of them:
     mutation never due and no inline input. Any other steps come back unchanged."""
-    first: Any = cast("list[Any]", steps)[0] if isinstance(steps, list) and steps else None
-    env: Any = cast("dict[str, Any]", first).get("env") if isinstance(first, dict) else None
-    if not isinstance(env, dict) or env.get("MUTATION") != "false" or "INLINE" in env:
-        return cast(object, steps)
+    listed = cast("list[dict[str, Any]]", steps) if isinstance(steps, list) else []
+    env: dict[str, Any] = listed[0].get("env") or {} if listed else {}
+    if env.get("MUTATION") != "false" or "INLINE" in env:
+        return steps
     [reviewed] = ci_reuse.inline_mutation(ci_reuse.gate_steps())
     inputs = {name: reviewed["env"][name] for name in ("MUTATION", "INLINE")}
-    return [{**cast("dict[str, Any]", first), "env": {**env, **inputs}}, *cast("list[Any]", steps)[1:]]
+    return [{**listed[0], "env": {**env, **inputs}}, *listed[1:]]
 
 
 def _aggregator_problems(
@@ -331,14 +331,14 @@ def _aggregator_problems(
     needs = ci_wiring.needs_of(head_job)
     split = ci_gate_queue.SPLIT & needs
     head_steps = _without_lab_refresh(head_job.get("steps"))
-    if not MUTATION_NEEDS & needs:
-        retired = retired | MUTATION_NEEDS
+    beside: frozenset[str] = frozenset() if MUTATION_NEEDS & needs else MUTATION_NEEDS
+    if beside:
         head_steps = _mutation_read(head_steps)
     if "sonar-prepare" in needs:
         head_steps = ci_reuse.sonar_preparation(head_steps, reverse=True)
     problems = [
         f"The head's {GATE} drops the base need {need}."
-        for need in sorted(ci_wiring.needs_of(base_job) - needs - retired)
+        for need in sorted(ci_wiring.needs_of(base_job) - needs - beside - retired)
     ] + [
         f"The head's {GATE} needs {job} without {missing}; the split jobs are required together."
         for job in sorted(split)
