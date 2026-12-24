@@ -427,6 +427,8 @@ def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ("cd ~/x && gh -R o/r run view 456 --json status | jq .", "456"),
         ("gh api repos/o/r/actions/runs/123 --jq .status", "123"),
         ("gh api repos/o/r/actions/runs/123/jobs?per_page=100", "123"),
+        ("for r in 789 123; do gh run view $r -R o/r --json status & done; wait", "123"),
+        ("for run in 789 456\ndo gh api repos/o/r/actions/runs/${run}/jobs; done", "456"),
     ],
 )
 def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
@@ -456,6 +458,8 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
         "gh api repos/o/r/actions/runs/1234",
         "echo gh run view 123",
         "ls 123",
+        "for r in 123 456; do gh run view $r --log-failed; done",
+        "for r in 123 456; do echo $r; done; gh run view 789 --json status",
     ],
 )
 def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:
@@ -475,13 +479,32 @@ def test_a_status_read_without_a_run_wait_is_not_logged(
 
 
 @pytest.mark.feature("waited-run-read-logged")
-def test_a_wait_that_cannot_be_read_never_stops_the_status_read(
+def test_a_status_read_while_the_wait_cannot_be_read_leaves_a_fail_open_row_per_run_and_is_allowed(
     run_waiter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def broken(slug: str, name: str) -> dict[str, Any] | None:
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(nudge, "declared_wait", broken)
+    _pre(capsys, _bash("for r in 123 789; do gh run view $r --json status; done"))
+    assert [(row["gate"], row["kind"], row["agent"], row["reason"]) for row in log.recent("rig")] == [
+        (
+            "waited-run-read",
+            "fail-open",
+            NAME,
+            f"read the status of run {number} while its own declared wait could not be read: redis down",
+        )
+        for number in ("123", "789")
+    ]
+
+
+@pytest.mark.feature("waited-run-read-logged")
+def test_a_gate_log_that_cannot_be_written_never_stops_the_status_read(
+    run_waiter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(log, "append", full)
     nudge.check_github_watch(_bash("gh run view 123 --json status"))
-    assert "waited run read not logged: redis down" in capsys.readouterr().err
-    assert log.recent("rig") == []
+    assert "waited run read not logged: disk full" in capsys.readouterr().err

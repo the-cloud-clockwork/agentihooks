@@ -1,0 +1,21 @@
+rules:
+  - id: waited-run-read-kept-when-wait-unread
+    languages: [python]
+    severity: ERROR
+    message: Write a fail-open row for each run read when the agent's own wait cannot be read, or the record of repeated reads loses every read made while the store does not answer.
+    patterns:
+      - pattern: |
+          def _log_waited_reads(...):
+              ...
+      - pattern-not: |
+          def _log_waited_reads(...):
+              ...
+              try:
+                  ...
+              except $ERRORS as $ERROR:
+                  $KIND, $RUNS, $WHY = "fail-open", $READ, $REASON
+              ...
+    paths:
+      include:
+        - /hooks/context/swarm_wait_nudge.py
+        - '*.test.py'
