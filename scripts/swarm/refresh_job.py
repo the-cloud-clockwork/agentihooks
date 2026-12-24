@@ -6,9 +6,13 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from scripts.swarm import snapshot, snapshot_job
-from scripts.swarm.store import connect
+from scripts.swarm.store import RedisStore, connect
+
+if TYPE_CHECKING:
+    from scripts.swarm.ledger_client import LedgerClient
 
 LOCK_MS = 15 * 60_000
 LIMIT_S = LOCK_MS // 1000 - 60
@@ -63,7 +67,7 @@ def _named(slug: str, name: str, refresh: Callable[[], list[str]]) -> Callable[[
     return step
 
 
-def refreshes(store, slug, ledger, now_ms):
+def refreshes(store: RedisStore, slug: str, ledger: "LedgerClient", now_ms: int) -> list[Callable[[], list[str]]]:
     from scripts.ci_budget import defects, flakes
     from scripts.doctor import cli as doctor
     from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority
