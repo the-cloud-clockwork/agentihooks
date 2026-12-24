@@ -65,6 +65,10 @@ The writer saves this host's copy of a ledger behind its reply. `warm_writer.sav
 the copy at once, and again behind the queued saves. The writer finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
 would end before a worker did.
 
+`host_entries.write` stores a copy piece by piece: the generation line, then the compact JSON of the ledger, one stored
+part at a time, so a save never holds the text of the whole ledger. The pieces go to a staged file that replaces the
+earlier copy only once it is whole. A save cut by any error removes the staged file and keeps the earlier copy.
+
 ### Where the time of a warm write goes
 
 Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host

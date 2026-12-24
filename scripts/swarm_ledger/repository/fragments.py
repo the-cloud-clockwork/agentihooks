@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from itertools import compress, islice
 from operator import is_not
@@ -20,12 +20,27 @@ class Fragment:
     data: bytes | None = field(default=None, compare=False)
 
 
-def encoded(fragment: Fragment) -> str:
+def pieces(fragment: Fragment) -> Iterator[str]:
+    """The canonical text of fragment in pieces no longer than its longest leaf, keeping none of them."""
     if fragment.parts is None:
-        return encode(fragment.value)
-    if isinstance(fragment.parts, tuple):
-        return "[" + ",".join(encoded(item) for item in fragment.parts) + "]"
-    return "{" + ",".join(encode(key) + ":" + encoded(item) for key, item in fragment.parts.items()) + "}"
+        yield encode(fragment.value)
+    elif isinstance(fragment.parts, tuple):
+        yield "["
+        for index, item in enumerate(cast(tuple[Fragment, ...], fragment.parts)):
+            if index:
+                yield ","
+            yield from pieces(item)
+        yield "]"
+    else:
+        yield "{"
+        for index, (key, item) in enumerate(cast(dict[str, Fragment], fragment.parts).items()):
+            yield ("," if index else "") + encode(key) + ":"
+            yield from pieces(item)
+        yield "}"
+
+
+def encoded(fragment: Fragment) -> str:
+    return "".join(pieces(fragment))
 
 
 def exported(fragment: Fragment) -> bytes:

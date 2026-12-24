@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import Executor, Future
 from contextlib import suppress
 from pathlib import Path
@@ -23,7 +23,7 @@ class Kept(Protocol):
     def generation(self) -> int: ...
 
     @property
-    def text(self) -> str: ...
+    def pieces(self) -> Iterable[str]: ...
 
 
 def folder(environ: Mapping[str, str]) -> Path:
@@ -51,17 +51,18 @@ def read(file: Path, generation: int) -> tuple[int, Entry] | None:
     return held, Entry(held, None, fragments.value, fragments)
 
 
-def write(file: Path, generation: int, text: str) -> None:
+def write(file: Path, generation: int, text: Iterable[str]) -> None:
+    """Replace file with generation and the pieces of text once every piece is stored; a cut write changes nothing."""
     staged = file.with_name(file.name + uuid.uuid4().hex)
-    try:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-            stream.write(str(generation).encode() + b"\n")
-            stream.write(text.encode())
-        os.replace(staged, file)
-    except OSError:
-        with suppress(OSError):
-            staged.unlink()
+    with suppress(OSError):
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(str(generation).encode() + b"\n")
+                stream.writelines(piece.encode() for piece in text)
+            os.replace(staged, file)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def failed(saved: Future[None]) -> None:
@@ -105,7 +106,7 @@ class Copies:
             if entry.generation < previous:
                 return
             if whole or entry.generation - previous >= BEHIND:
-                write(path(self.held, (self.database, slug)), entry.generation, entry.text)
+                write(path(self.held, (self.database, slug)), entry.generation, entry.pieces)
                 with self._guard:
                     self.generations[slug] = max(entry.generation, self.generations.get(slug, entry.generation))
 
