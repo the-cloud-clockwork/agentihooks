@@ -1,5 +1,6 @@
 """The master's seat words, played live on a throwaway swarm with a real Claude session: a message, a handoff that is
-held, keep going, still there after five quiet minutes, the handoff word, five quiet minutes, a successor in the seat.
+held, keep going, still there after five quiet minutes, the handoff word, five quiet minutes, a successor in the seat, and
+that successor with no keep going and under the normal context limit.
 
 One run plays the master of a ledger swarm and of a quick swarm side by side, each in a folder of its own with its own
 home, herdr server, store and ledger server, so no live swarm, pane or setting is touched. A stage that does not come
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.quick import paths, registry
+from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
 
@@ -73,11 +74,28 @@ store.create(SwarmConfig(slug, project, max_eng=0, max_ci=0, max_plan=0, scratch
 store.update(slug, state="running")
 """
 SEATED = """
-import sys
+import json, sys
 from scripts.swarm.store import MASTER, connect
-slug, first = sys.argv[1:]
-masters = [one for one in connect().agents(slug) if one.lane == MASTER and one.name != first]
-print(next((one.name for one in masters if one.state == "working"), ""))
+print(json.dumps({one.name: one.state for one in connect().agents(sys.argv[1]) if one.lane == MASTER}))
+"""
+LIMITED = """
+import json, sys
+from hooks.config import COMPACT_LIMIT, HANDOFF_MARGIN
+from hooks.context import context_recycle, context_usage, keep_going
+from scripts.terminate_agent import sessions
+name, session, seat = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+own = (one.session_id for one in sessions() if one.name == name and len(one.session_id) == 36)
+session = session or next(own, "")
+full = COMPACT_LIMIT + HANDOFF_MARGIN
+def refused(size):
+    window = {"context_window_size": size * 1000, "used_percentage": 100}
+    context_usage.record_context_usage(session, window)
+    return context_recycle.gate("Bash", {"command": "true"}, session, seat) is not None
+found = {"session": session, "going": keep_going.held(session)}
+if session:
+    found |= {"below": refused(full - 1), "at": refused(full)}
+    context_usage.forget(session)
+print(json.dumps(found))
 """
 START_S, SEAT_S, TURN_S, TICK_S = 90, 300, 420, 20
 SETTLE_S = 60
@@ -285,6 +303,21 @@ class Master(ABC):
     def successor(self) -> str:
         """The name or session of a master that took the seat after the first one; empty while none sits."""
 
+    @abstractmethod
+    def listed(self) -> bool:
+        """Whether the swarm still lists the first master as the live one of its seat."""
+
+    @abstractmethod
+    def seated(self) -> tuple[str, str, dict[str, str]]:
+        """Who sits in the seat now: its name, its session where the seat names it, and the variables of the seat."""
+
+    def limit(self) -> dict[str, Any]:
+        """What the context limit does to the master in the seat: its session, whether keep going is open for it, and
+        whether the real gate refuses a tool one step below the normal limit and at it."""
+        name, session, seat = self.seated()
+        said = self.rig.run(sys.executable, "-c", LIMITED, name, session, json.dumps(seat))
+        return json.loads(said.splitlines()[-1])
+
     def at(self, moment: str) -> float:
         """The moment in seconds; 0 when it never came."""
         first = self.kept(moment).partition(" ")[0]
@@ -325,8 +358,18 @@ class Ledger(Master):
         home = Path(self.rig.environ["AGENTIHOOKS_HOME"]) / "swarm" / self.slug / "typed"
         return paths.read_text(home / f"{self.name}.{moment}")
 
+    def _masters(self) -> dict[str, str]:
+        return json.loads(self.rig.run(sys.executable, "-c", SEATED, self.slug).splitlines()[-1])
+
     def successor(self) -> str:
-        return self.rig.run(sys.executable, "-c", SEATED, self.slug, self.name).strip()
+        return next((name for name, state in self._masters().items() if state == "working" and name != self.name), "")
+
+    def listed(self) -> bool:
+        return self._masters().get(self.name) not in (None, "finished", "ended")
+
+    def seated(self) -> tuple[str, str, dict[str, str]]:
+        name = self.successor() or self.name
+        return name, "", {"AGENTIHOOKS_SWARM": self.slug, "AGENTIHOOKS_AGENT_NAME": name}
 
 
 class Quick(Master):
@@ -359,6 +402,12 @@ class Quick(Master):
     def successor(self) -> str:
         seat = self._seat()
         return seat.session_id if seat.state == registry.READY and seat.session_id != self.first else ""
+
+    def listed(self) -> bool:
+        return self._seat().session_id == self.first
+
+    def seated(self) -> tuple[str, str, dict[str, str]]:
+        return self.name, self._seat().session_id, {member.DIR_ENV: str(self.folder), member.SEAT_ENV: MASTER}
 
 
 MASTERS: dict[str, type[Master]] = {"normal": Ledger, "quick": Quick}
@@ -396,9 +445,34 @@ class Play:
         wait(f"{words!r} kept as his word", SETTLE_S, lambda: self.master.kept("word").endswith(f" {word}"))
 
     def stays(self, pid: int) -> None:
-        """Red when the first master left its seat."""
+        """Red when the first master left its seat or is no longer listed as the live master of it."""
         if not alive(pid) or self.master.successor():
             raise Red("the master left its seat")
+        if not self.master.listed():
+            raise Red("the master sits but its seat is not listed as live")
+
+    def limit(self) -> dict[str, Any]:
+        """What the context limit does to the master in the seat, once its session is known."""
+
+        def known() -> dict[str, Any]:
+            found = self.master.limit()
+            return found if found["session"] else {}
+
+        return wait("the session of the master in the seat", SETTLE_S, known)
+
+    def lifted(self) -> None:
+        """Red when keep going lifts no context limit; it also shows that the probe can see a lifted one."""
+        found = self.limit()
+        if not found["going"] or found["at"]:
+            raise Red(f"keep going did not lift the master's context limit: {found}")
+
+    def starts_anew(self) -> None:
+        """Red when the successor holds keep going, or its context limit is lifted or another than the normal one."""
+        found = self.limit()
+        if found["going"]:
+            raise Red("the successor's session holds the keep going typed to the old master")
+        if found["below"] or not found["at"]:
+            raise Red(f"the successor's context limit is not the normal one: {found}")
 
     def run(self) -> None:
         """Every stage in order; Red at the first that does not come."""
@@ -413,6 +487,8 @@ class Play:
         self.stays(pid)
         self.came("handoff held", "keep going kept")
         self.word(GOING, idle.KEEP)
+        self.lifted()
+        self.stays(pid)
         self.came("keep going kept", "still there after five quiet minutes")
         while time.time() < self.master.released() + SETTLE_S:
             self.stays(pid)
@@ -429,7 +505,9 @@ class Play:
             raise Red(f"the master left {quiet:.0f} s after his last message")
         self.came("left after five quiet minutes", "successor seated")
         wait("a successor in the seat", SUCCESSOR_S, self.master.successor, every=5)
-        self.came("successor seated", "")
+        self.came("successor seated", "successor under the normal context limit")
+        self.starts_anew()
+        self.came("successor under the normal context limit", "")
 
 
 def alive(pid: int) -> bool:

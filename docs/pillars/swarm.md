@@ -4290,10 +4290,12 @@ hold, the reason for the end and the kind of swarm. `scripts.swarm.operator_grac
 Semgrep rule refuses a second.
 
 `agentihooks swarm <id> seat-words-smoke [--kind normal|quick]` plays the chain live, in about fifteen minutes: a message,
-a handoff that is held, keep going, five quiet minutes, the handoff word, five quiet minutes and the successor. It uses a
-throwaway ledger swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store
-and ledger server. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once
-for each new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
+a handoff that is held, keep going, five quiet minutes, the handoff word, five quiet minutes and the successor. Then it
+asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
+question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
+swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
+server. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
+new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
 check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
