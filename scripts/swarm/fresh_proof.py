@@ -362,6 +362,39 @@ def _slave_reply_route() -> bool:
     return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
 
 
+def _memory_packs_by_owner() -> bool:
+    """Whether a context pack and a lesson made from sessions of two owners open with the right to both, and answer a
+    reader of one owner as if they did not exist."""
+    from tempfile import TemporaryDirectory
+
+    from hooks.memory import revocation
+    from hooks.memory.api.ingest import Grant, stored_identity
+    from hooks.memory.catalog import Catalog, SessionSource
+
+    def read(projects: list[str], key: str) -> list[str]:
+        answers: list[str] = []
+        for reader in (stored.pack, stored.lesson):
+            try:
+                answers.append(str(reader(Grant("probe", "probe", frozenset(projects)), "probe", key)["text"]))
+            except revocation.Withheld as error:
+                answers.append(f"withheld: {error}")
+        return answers
+
+    owners = ["probe/a", "probe/b"]
+    sessions = [stored_identity(owner, "session") for owner in owners]
+    with TemporaryDirectory() as folder:
+        catalog: Any = Catalog(Path(folder) / "catalog.sqlite3")
+        for uid in sessions:
+            catalog.register(SessionSource("probe", uid, "g", "claude", uid, "retain-until-deleted"))
+        stored: Any = cast(Any, revocation).Propagator(catalog)
+        stored.put_pack("probe", "held", {"text": "held"}, sessions)
+        stored.put_lesson("probe", "held", "held", sessions)
+        opened, missing = read(owners, "held"), read(owners, "missing")
+        narrow = [read([owner], "held") for owner in owners]
+        catalog.close()
+    return opened == ["held", "held"] and narrow == [missing, missing]
+
+
 def _slave_placement_refusal() -> bool:
     from unittest.mock import Mock, patch
 
@@ -537,6 +570,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-google-launch": fresh_checks.master_google_launch,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
+    "memory-packs-by-owner": _memory_packs_by_owner,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,

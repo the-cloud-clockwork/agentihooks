@@ -1838,3 +1838,15 @@ def test_the_launch_lines_check_needs_a_line_kept_until_its_step_returned_and_re
     if fault:
         monkeypatch.setattr(launch_lines, "reporting", faulty)
     assert fresh_proof._observe("seat-launch-lines-kept") is not bool(fault)
+
+
+@pytest.mark.feature("memory-packs-and-lessons-read-by-owner")
+@pytest.mark.parametrize("kept", [None, '["probe/a"]', '["probe/c"]'])
+def test_the_memory_packs_check_fails_once_an_owner_is_forgotten_or_nobody_can_read(
+    monkeypatch: pytest.MonkeyPatch, kept: str | None
+) -> None:
+    from hooks.memory import revocation
+
+    if kept is not None:
+        monkeypatch.setattr(revocation, "_owners", lambda sessions: kept)
+    assert fresh_proof.CHECKS["memory-packs-by-owner"]() is (kept is None)
