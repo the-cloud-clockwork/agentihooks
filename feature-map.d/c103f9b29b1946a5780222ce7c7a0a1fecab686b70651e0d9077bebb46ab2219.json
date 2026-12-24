@@ -1,0 +1,14 @@
+{
+  "id": "agent-record-launch-survives-old-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agent-record-whole-write",
+  "behaviour": "A write of a whole agent record from a copy read before its launch was recorded, one with no launch time onto an execution that has one, never puts the agent back to starting and keeps the recorded pane, launch time, conversation and overlays wherever the copy has them empty, while its other fields and a state it changes, finished included, still land; when the execution already is right, the write puts a listed row that fell behind it right and never lists an agent that left the list.",
+  "seam": "scripts.swarm.execution.ExecutionRegistry.put over a launched seat head, reached through store.put_agent, the tick reap step and Claims.handle on execution.started",
+  "tests": [
+    "tests/hub/test_claim_lives.py::test_a_write_from_a_copy_read_before_the_start_keeps_the_agent_working",
+    "tests/tick/test_agents.py::test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_the_launch_still_lands_the_state_it_changes",
+    "tests/swarm/test_execution_archive.py::test_a_put_puts_a_listed_row_that_fell_behind_the_launch_right",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_the_launch_never_lists_an_unlisted_agent"
+  ]
+}

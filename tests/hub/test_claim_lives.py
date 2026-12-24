@@ -143,6 +143,26 @@ def test_a_working_write_that_raises_counts_no_life_so_redelivery_retries_both(r
     assert (agent.state, agent.pane_id, rig.store.claims(SLUG, "t1")) == ("working", "w1:p3", 1)
 
 
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_a_write_from_a_copy_read_before_the_start_keeps_the_agent_working(rig: SimpleNamespace) -> None:
+    from tests.hub.test_admission import LAUNCH
+
+    event = started(rig.admitter.admit(SLUG, ask()))
+    assert rig.admitter.launched(SLUG, ask(launch=LAUNCH)) is True
+    [stale] = rig.store.agents(SLUG)
+    assert (stale.state, stale.pane_id, stale.launched_at) == ("starting", "", 0)
+    launch = {"launched_at": 6_500, "conversation_id": "thread-a", "overlays": ["brain"]}
+    claims.Claims(rig.store).handle(replace(event, data={**event.data, **launch}))
+
+    rig.store.put_agent(SLUG, replace(stale, idle_ticks=2))
+
+    [agent] = rig.store.agents(SLUG)
+    record = rig.store.execution(SLUG, agent.execution_id)
+    for held in (agent, record):
+        assert (held.state, held.pane_id, held.launched_at) == ("working", "w1:p3", 6_500)
+        assert (held.conversation_id, held.overlays, held.idle_ticks) == ("thread-a", ["brain"], 2)
+
+
 @pytest.mark.feature("events-started-working")
 def test_a_projection_that_raises_after_the_write_is_projected_again_on_redelivery(rig, monkeypatch):
     event = started(rig.admitter.admit(SLUG, ask()))

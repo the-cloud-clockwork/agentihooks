@@ -279,6 +279,32 @@ def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_i
     assert agent.name not in {a.name for a in live_store.agents("sw")}
 
 
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded() -> None:
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    live_store = RedisStore(StoreDouble())
+    live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    name = live_store.next_name("sw", "eng")
+    copy = live_store.start_execution(
+        "sw", AgentRecord(name, "eng", "t1", seat="eng-1@sw", state="starting", started_at=1)
+    )
+    runtime = FakeRuntime()
+    runtime.live.add(name)
+    launch = {"state": "working", "pane_id": "w1:p3", "launched_at": 50}
+    assert live_store.execution_registry.set_launch("sw", copy.execution_id, launch, only_from="starting")
+    judging = agent_steps._Reaping(
+        "sw", live_store, tasks(("t1", "eng")), runtime, {"t1": {}}, runtime.live_names(), 100
+    )
+
+    agent_steps._reap_admitted(judging, copy)
+
+    [agent] = live_store.agents("sw")
+    assert (agent.state, agent.pane_id, agent.launched_at) == ("working", "w1:p3", 50)
+
+
 def test_the_orphans_step_runs_outside_the_events_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = _fakes(monkeypatch)
     step = engine.group_steps("tasks")[0]

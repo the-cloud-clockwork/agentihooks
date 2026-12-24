@@ -535,6 +535,61 @@ def test_a_put_from_a_copy_read_after_the_codex_adopt_step_still_lands_a_blanked
     assert (record.harness, record.profile, record.account) == ("codex", "engineer", "")
 
 
+LAUNCHED = {"state": "working", "pane_id": "w1:p3", "launched_at": 6_500}
+
+
+def launched_after_copy(store: RedisStore, layout: str) -> AgentRecord:
+    """A copy of a starting agent, read before the launch its execution now records."""
+    if layout == "records":
+        fencing.migrate_records(store, "fixture", writers_upgraded=True)
+    name = store.next_name("fixture", "eng")
+    store.start_execution("fixture", AgentRecord(name, "eng", "task", seat="eng-1@fixture", state="starting"))
+    [copy] = store.agents("fixture")
+    assert store.execution_registry.set_launch("fixture", copy.execution_id, LAUNCHED, only_from="starting")
+    return copy
+
+
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+@pytest.mark.parametrize("layout", ["document", "records"])
+@pytest.mark.parametrize("state", ["finished", "awaiting-decision", "suspect"])
+def test_a_put_from_a_copy_read_before_the_launch_still_lands_the_state_it_changes(
+    store: RedisStore, layout: str, state: str
+) -> None:
+    copy = launched_after_copy(store, layout)
+
+    store.put_agent("fixture", replace(copy, state=state))
+
+    [agent] = store.agents("fixture")
+    assert (agent.state, store.execution("fixture", copy.execution_id).state) == (state, state)
+
+
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+@pytest.mark.parametrize("layout", ["document", "records"])
+def test_a_put_puts_a_listed_row_that_fell_behind_the_launch_right(store: RedisStore, layout: str) -> None:
+    copy = launched_after_copy(store, layout)
+    listed = store.key("fixture", "agents")
+    row = json.loads(store.redis.hget(listed, copy.name))
+    store.redis.hset(listed, copy.name, json.dumps({**row, "state": "starting", "pane_id": "", "launched_at": 0}))
+    [behind] = store.agents("fixture")
+    assert (behind.state, behind.pane_id, behind.launched_at) == ("starting", "", 0)
+
+    store.put_agent("fixture", behind)
+
+    [agent] = store.agents("fixture")
+    assert {field: getattr(agent, field) for field in LAUNCHED} == LAUNCHED
+
+
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+@pytest.mark.parametrize("layout", ["document", "records"])
+def test_a_put_from_a_copy_read_before_the_launch_never_lists_an_unlisted_agent(store: RedisStore, layout: str) -> None:
+    copy = launched_after_copy(store, layout)
+    store.redis.hdel(store.key("fixture", "agents"), copy.name)
+
+    store.put_agent("fixture", copy)
+
+    assert store.agents("fixture") == []
+
+
 def test_archive_keeps_every_row_of_a_live_name_and_seat_head_ties(store):
     agent = AgentRecord(store.next_name("fixture", "eng"), "eng", "task", seat="eng-3@fixture")
     one = store.start_execution("fixture", agent)
