@@ -82,7 +82,7 @@ def test_main_refuses_to_start_naming_each_missing_github_app_setting(
 def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The seconds the scheduler's start slept, in order, without sleeping them."""
     slept: list[float] = []
-    monkeypatch.setattr(worktrees, "time", SimpleNamespace(sleep=slept.append), raising=False)
+    monkeypatch.setattr(worktrees, "time", SimpleNamespace(sleep=slept.append))
     return slept
 
 

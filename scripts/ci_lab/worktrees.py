@@ -7,16 +7,18 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from scripts.ci_lab.remote import checkout
 
-__all__ = ["Lab", "Mirror", "Unserved", "Worktrees", "empty", "lab"]
+__all__ = ["Lab", "Mirror", "Unserved", "Worktrees", "answered", "empty", "lab"]
 
 UNSERVED_ERRORS = ("not our ref", "unadvertised object")
+ANSWER_WAIT_S = 2.0
 
 WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
@@ -91,6 +93,17 @@ def empty(folder: Path) -> None:
             entry.rmdir()
         else:
             entry.unlink()
+
+
+def answered[T](read: Callable[[str], T], repo: str) -> T:
+    """Return what read answers for the repository, printing each git call that ran past its bound, waiting
+    ANSWER_WAIT_S and reading again until the remote answers; a call the remote refused raises at once."""
+    while True:
+        try:
+            return read(repo)
+        except subprocess.TimeoutExpired as error:
+            print(f"reading {repo} again in {ANSWER_WAIT_S:g}s: {error}", flush=True)
+            time.sleep(ANSWER_WAIT_S)
 
 
 def _owned(tree: Path) -> list[Path]:

@@ -104,7 +104,7 @@ from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
-from scripts.ci_lab.worktrees import Lab, Mirror, lab
+from scripts.ci_lab.worktrees import Lab, Mirror, answered, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
@@ -2819,14 +2819,14 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
-    retries, reports = expander.retries(repository), unit_reports.address(environ.get(contract.LAB_URL, ""))
-    settings = Settings(expander.trusted(repository), retries=retries, served=listed, reports=reports)
+    retries, reports = answered(expander.retries, repository), unit_reports.address(environ.get(contract.LAB_URL, ""))
+    settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     app = environ.get(shadow_report.LAB_APP)
     if app:
-        sources = shadow.Sources(expander.static_jobs(repository), app)
+        sources = shadow.Sources(answered(expander.static_jobs, repository), app)
         inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
     return scheduler
 
