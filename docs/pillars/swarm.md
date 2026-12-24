@@ -1397,7 +1397,8 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> tasks` | Read only: one JSON document, `{"tasks": [...], "freezes": [...]}`, with every task row of the swarm and every freeze and focus record, as the swarm's ledger reads them. A tool outside agentihooks reads tasks and freezes through this command and names only the swarm. An unreachable ledger exits 1 with the reason on stderr and prints nothing on stdout. |
 | `agentihooks swarm <id> merge-path [--hours N] [--json] [--post ITEM]` | The merge path into dev of the swarm's repository over the last N hours (default 24): merges an hour, Tests runs per merge by event, cancelled head runs, reruns, enqueues, queue removals by cause, head failure rate, failed queue runs, queue cycle, standard jobs per queue run, open ready pull requests and lead time. A window GitHub cannot list in full is refused, never undercounted. `--post` writes the plain line as a ledger comment on ITEM. |
 | `agentihooks swarm <id> set max-eng-agents=N max-ci-agents=N max-plan-agents=N max-review-agents=N` | Change the caps; `swarm <id> max-eng-agents=N` also works. Under automatic scaling a cap you set is a ceiling autoscale never passes: an eng or ci cap holds all four lanes, a plan or review cap alone holds its own lane. A held plan cap of zero still gives one planner while plan work is ready. |
-| `agentihooks swarm <id> set max-agents=N` | The only swarm wide cap: agents per swarm, masters and slaves not counted. Default 50. Automatic scaling keeps the sum of the lane ceilings at or under it, and a launch past it is refused as `swarm max agents`. `swarm status` shows it as `max agents N` beside the lane caps. |
+| `agentihooks swarm <id> set max-agents=N` | The only swarm wide cap: agents per swarm, masters and slaves not counted. Default 50. Three places read it live, so a change holds from the next read and stops no running agent. Automatic scaling, `auto` and `quota` alike, keeps the sum of the lane ceilings at or under it. A launch past it is refused as `swarm max agents`. A hive whose swarm is at it starts nothing and leaves the offer queued. Under manual scaling the lane caps stay as set, and the launch and hive checks hold the total. `0` lifts the launch and hive checks but gives automatic scaling a target of zero agents, so for no practical cap set a high number, not `0`. `swarm status` shows it as `max agents N` beside the lane caps. |
+| `agentihooks swarm <id> set scaling=auto\|manual\|quota` | Who sets the lane ceilings. `auto` (the default) computes them each tick from free quota seats, host room and ready work. `manual` holds the lane caps you set. `quota` works as `auto`, with each subscription account's sessions paced so its week lasts until its reset; see [Quota paced scaling](#quota-paced-scaling). Any other value is refused. |
 | `agentihooks swarm <id> set masters=N` | The master seat count: `master@<id>` is the lead and answers the operator, `master-2@<id>` and up each own phases assigned by code. The tick launches a master in every empty seat after the lead. |
 | `agentihooks swarm <id> set focus-weight=N` | Share of a lane, as a whole percent from 0 to 100 (default 50), past which the dispatcher stops sorting focused tasks first. Claims ignore it: focused tasks take every free seat while any is open. |
 | `agentihooks swarm <id> set review-share=N` | Share of the autoscale ceiling held for the review lane while review tasks wait, as a whole percent from 0 to 100 (default 20). The review ceiling holds one seat above its live reviewers when a review harness has a free seat, never more than the waiting review tasks or the free seats of the review lane's harnesses; with no review task waiting the share goes back to the other lanes. |
@@ -4012,6 +4013,69 @@ hours and quota held spawns read 0 percent.
 | Room fell after more agents started | The measured per agent figure rose above `memory-per-agent`; the line names the measured mean and tree count. |
 | Room reads high on a loaded machine | Codex agents and helpers outside session trees are not measured. Raise `memory-per-agent`. |
 | `swap reads stale` | Swap filled earlier and memory is free now; the swap is not subtracted. Expected. |
+
+## Quota paced scaling
+
+`scaling=auto` counts every open subscription account as free room until its week is nearly spent, so a swarm can use
+a week of quota in a few days. `scaling=quota` spreads what is left of the week over the hours to the weekly reset:
+
+```bash
+agentihooks swarm <id> set scaling=quota
+agentihooks swarm <id> set max-agents=30
+agentihooks swarm <id> status
+```
+
+### How the paced budget is computed
+
+The tick stores one sample per Claude and Codex subscription account whenever its quota has a newer reading: the week
+left, the weekly reset and the live sessions. An account keeps its last 288 samples, and a passed weekly reset clears
+them. From the samples of the current week the tick computes two figures per account:
+
+| Figure | How |
+|---|---|
+| Burn | Percent of the week spent between the first and last sample, divided by the session hours between them. |
+| Paced budget | (week left - 5) / (hours to the weekly reset x burn), rounded down, never above the account's normal session cap. The 5 is the week floor, in percent, under which an account takes no new session. |
+
+For example, an account with 65 percent of its week left, 60 hours to its reset and a burn of 0.1 percent per session
+hour has a paced budget of (65 - 5) / (60 x 0.1) = 10 sessions. The sessions already live on the account, from any
+swarm, count against that budget, and what remains is its free seats.
+
+An account keeps its normal session cap, with no pacing, while it has no burn figure: its samples span less than two
+hours, no quota was spent between them, a later sample shows more week left than an earlier one, or the week left or
+its reset is unknown.
+
+### What pacing changes and what it never touches
+
+Autoscale reads the paced free seats in place of the normal ones; everything after that is as under `auto`. Host room,
+ready work, the lane caps you set and `max-agents` still apply on top. A higher target waits two passes and then rises
+by at most two seats a pass. A lower one applies at once. Pacing alone never takes the ceilings below the agents already
+running: they finish, and no new one takes their place until the budget has room.
+
+Pacing never touches:
+
+- **The master login reservation.** The [reserved headroom](load-balancing.md#master-accounts-and-reserved-headroom)
+  is applied before pacing. An account it closes to workers stays closed, because pacing only ever lowers a session
+  cap, and master seats are placed from the readings without the reservation or the pacing.
+- **Which account an agent gets.** Pacing sets how many agents the lanes may hold. Placement still picks an account by
+  its normal session cap.
+- **API key accounts.** They have no week to pace and never count as free quota seats.
+
+### Reading it in status
+
+Under `quota` the scaling line of `agentihooks swarm <id> status` adds the pacing of each harness:
+
+```text
+paced budget claude 14 and codex 6, burn per session hour claude 0.1 and codex 0.25 percent of the week, hours to reset claude 60.0 and codex 101.5
+```
+
+| Part | Meaning |
+|---|---|
+| `paced budget` | The sessions the harness's open accounts may hold together. An account with no burn figure adds its normal session cap, which for an open account is one million, so a very large number means pacing has no estimate yet. |
+| `burn per session hour` | The mean over the accounts that have a figure, `unknown` when none has. |
+| `hours to reset` | The hours to the nearest weekly reset among the harness's accounts, `unknown` with no reset ahead. |
+
+`agentihooks swarm <id> autoscale --json` carries the same figures under `pace`. It previews `quota` only while the
+swarm runs it; under manual scaling it previews `auto`.
 
 ## Deployed host capacity
 
@@ -9121,7 +9185,7 @@ make that visible.
 - **Focus unclaimed finding.** Each tick the `focus unclaimed` step counts, for every task under a focus record
   whose verdict is `claimable`, the consecutive ticks it stays so; any other verdict drops the count. A task whose
   lane is at or over its ceiling in the tick's quota capacity decision is not counted and its count drops. That
-  ceiling is the live autoscaled ceiling when scaling is `auto`, and otherwise the stored lane cap, where a stored
+  ceiling is the live autoscaled ceiling when scaling is `auto` or `quota`, and otherwise the stored lane cap, where a stored
   zero plan cap counts as one while plan work is ready and no lane holds a reservation. A lane whose ceiling is zero
   counts as full. Past three ticks a `focus unclaimed` health finding names the task and the focus, and the findings
   pass sends it to the master inbox for a verdict.
