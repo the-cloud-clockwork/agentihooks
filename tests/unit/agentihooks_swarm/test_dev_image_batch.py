@@ -1,5 +1,6 @@
 """The dev images reach our services as one chart version, at most once in thirty minutes."""
 
+import re
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -42,6 +43,13 @@ def test_a_batch_needs_a_changed_digest_and_an_open_window(
     last = images.Batch(OLD, ONE, TWO, NOW - age)
     assert (images.held(last, images.Batch(NEW, swarm, worker, NOW)) is None) is published
     assert images.WINDOW >= timedelta(minutes=30)
+
+
+@pytest.mark.feature("dev-images-reach-services-as-one-batch")
+def test_the_timing_page_gives_the_publish_window_of_the_script() -> None:
+    page = (ROOT / "docs/ci-timing.md").read_text()
+    stated = re.findall(r"as one dev chart, at most once in (\S+) minutes", page)
+    assert stated == [str(images.WINDOW // timedelta(minutes=1))]
 
 
 @pytest.mark.feature("dev-images-reach-services-as-one-batch")

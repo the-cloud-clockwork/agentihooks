@@ -6,6 +6,7 @@
   "seam": "scripts/swarm_dev_images.py",
   "tests": [
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_batch_needs_a_changed_digest_and_an_open_window",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_timing_page_gives_the_publish_window_of_the_script",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_only_a_green_commit_with_both_images_is_picked",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_every_page_of_registry_tags_is_read",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failed_registry_read_publishes_nothing",
