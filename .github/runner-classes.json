@@ -82,6 +82,7 @@
   "semgrep.yml/feature-tests": "light",
   "semgrep.yml/gates": "standard",
   "semgrep.yml/scan": "standard",
+  "swarm-dev-images.yml/batch": "hosted",
   "swarm-node-smoke.yml/worker-image": "standard",
   "swarm-node-smoke.yml/worker-image-compare": "light",
   "swarm-smoke.yml/smoke": "standard",
