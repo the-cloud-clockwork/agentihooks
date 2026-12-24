@@ -1100,7 +1100,7 @@ console port and another LAN service were refused.
 
 | Helm value | Shipped | Effect |
 |---|---|---|
-| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:<digest>` | The one worker image, pinned by digest and pulled with `imagePullPolicy: Always`. The worker Deployment, the scheduler's `CI_LAB_IMAGE` and the node cache and node profiles DaemonSets all read it. The chart reads no `worker.image` value, so what the image updater writes there changes nothing |
+| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:<digest>` | The one worker image, pinned by digest and pulled with `imagePullPolicy: Always`. The worker Deployment, the scheduler's `CI_LAB_IMAGE` and the node cache and node profiles DaemonSets all read it. The image updater writes the digest of the `lab` tag here, and the chart drops the tag name, so the same digest written with or without it rolls no pod. The `CI lab image` workflow moves `lab` to a new `dev` image unless the image it holds was built less than thirty minutes before; an image skipped that way waits for the next build, the daily one at the latest |
 | `worker.nodeSelector` | The home lab CI pool's `node-pool` and `workload` labels | Nodes a worker may run on; keep it equal to `nodeCache.nodeSelector` |
 | `worker.replicas` | `3` | Replicas when `elasticity.enabled` is `false` |
 | `worker.slots` | `5` | `CI_LAB_SLOTS` and the ScaledObject's target per worker |
@@ -5926,7 +5926,8 @@ The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with 
 the two files it built from, and the smoke fails when the baked marker holds any other digest. A push to
 `dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
 workflow and publishes a new image. The chart runs the digest in `worker.pinnedImage`, so worker pods
-carry a venv baked from the new lock once a pull request there moves that pin.
+carry a venv baked from the new lock once the `lab` tag moves to that image, at most every thirty
+minutes.
 A head whose lock and excludes match the commit the image was built from therefore runs on the
 baked venv, and any other pair costs one build per pod.
 
