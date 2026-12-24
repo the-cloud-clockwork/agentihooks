@@ -82,9 +82,12 @@ def _report(rows: list[dict[str, Any]], counts: dict[str, dict[str, int]], folde
 
 @pytest.mark.timeout(300)
 @pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("part", range(10))
 def test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_servers_stopped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: int
 ) -> None:
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        monkeypatch.setenv("PROOF_REPORT_DIR", f"{folder}/part-{part}")
     consumers: list[dict[str, Any]] = []
     create = nats_batch._consumer
 
