@@ -365,8 +365,8 @@ def test_fail_once_keys_its_lab_marker_by_head_tree_and_node_in_the_runs_folder(
     runs, node = tmp_path / "runs", "tests/test_plant.py::test_plant"
 
     def attempt(folder: str, head: str, test: str) -> None:
-        (runs / folder / "tmp").mkdir(parents=True)
-        monkeypatch.setenv("TMPDIR", str(runs / folder / "tmp"))
+        (runs / folder / "home").mkdir(parents=True)
+        monkeypatch.setenv("HOME", str(runs / folder / "home"))
         monkeypatch.setenv(open_capture.TREE, str(tmp_path / "trees" / head))
         fail_once.fail_once(test, tmp_path / "fallback")
 

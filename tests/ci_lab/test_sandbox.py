@@ -29,6 +29,22 @@ except OSError:
 else:
     print("egress open")
 """
+BIND = """
+import os, pathlib, socket
+deepest = pathlib.Path(os.environ["TMPDIR"], "pytest-of-runner", "pytest-0", "popen-gw0", "t" * 30 + "0")
+deepest.mkdir(parents=True)
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+    sock.bind(str(deepest / "notify"))
+print("bound")
+"""
+SEAL = """
+import json, os, pathlib, stat
+folder = pathlib.Path(os.environ["TMPDIR"])
+(folder / "sealed").mkdir()
+(folder / "sealed" / "file").touch()
+(folder / "sealed").chmod(0o500)
+print(json.dumps({"folder": str(folder), "mode": stat.S_IMODE(folder.stat().st_mode)}))
+"""
 READ_ONLY = """
 import os, sys
 for tree in sys.argv[1:]:
@@ -98,11 +114,11 @@ def test_the_argv_without_bubblewrap_keeps_the_host_network() -> None:
 
 def test_the_environment_is_private_and_whitelisted(tmp_path: Path) -> None:
     ports = sandbox.PortRange(first=20000, last=20099)
-    env = sandbox.environment(tmp_path, ports, {"PATH": "/bin", "HOME": "/host"})
+    env = sandbox.environment(tmp_path, ports, {"PATH": "/bin", "HOME": "/host"}, Path("/tmp/unit"))
     assert env == {
         "PATH": "/bin",
         "HOME": str(tmp_path / "home"),
-        "TMPDIR": str(tmp_path / "tmp"),
+        "TMPDIR": "/tmp/unit",
         "XDG_CONFIG_HOME": str(tmp_path / "home" / ".config"),
         "XDG_CACHE_HOME": str(tmp_path / "home" / ".cache"),
         "XDG_DATA_HOME": str(tmp_path / "home" / ".local" / "share"),
@@ -210,9 +226,11 @@ def test_the_unit_sees_only_the_whitelist_and_its_private_environment(
     seen = json.loads(outcome.log.read_text())
     assert seen["cwd"] == str(root.resolve())
     assert "CI_LAB_HOST_SECRET" not in seen["env"]
-    expected = sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), {"KEEP": "1"})
+    temporary = Path(seen["env"]["TMPDIR"])
+    assert root not in temporary.parents
+    expected = sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), {"KEEP": "1"}, temporary)
     assert seen["env"] == expected
-    for name in ("home", "tmp", "runtime"):
+    for name in ("home", "runtime"):
         assert stat.S_IMODE((directory / name).stat().st_mode) == 0o700
 
 
@@ -220,6 +238,28 @@ def test_the_port_range_returns_to_the_allocator_after_each_run(tmp_path: Path) 
     unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
     assert unit.run(["/bin/true"], timeout=30, net=True).code == 0
     assert unit.run(["/bin/true"], timeout=30, net=True).code == 0
+
+
+@pytest.mark.feature("lab-sandbox-short-temp-root")
+@pytest.mark.parametrize("net", [False, True])
+def test_a_unit_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path, net: bool) -> None:
+    if not net and not _bwrap_isolates():
+        pytest.skip("bubblewrap cannot create a network namespace on this runner")
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcome = unit.run([sys.executable, "-c", BIND], timeout=30, net=net)
+    assert (outcome.code, outcome.log.read_text().strip()) == (0, "bound")
+
+
+@pytest.mark.feature("lab-sandbox-short-temp-root")
+def test_each_run_gets_its_own_private_temp_folder_that_is_gone_after_the_run(tmp_path: Path) -> None:
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcomes = [unit.run([sys.executable, "-c", SEAL], timeout=30, net=True) for _ in range(2)]
+    assert [outcome.code for outcome in outcomes] == [0, 0]
+    seen = [json.loads(outcome.log.read_text()) for outcome in outcomes]
+    assert [row["mode"] for row in seen] == [0o700, 0o700]
+    folders = [Path(row["folder"]) for row in seen]
+    assert folders[0] != folders[1]
+    assert [folder.exists() for folder in folders] == [False, False]
 
 
 def test_a_missing_bwrap_is_cannot_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -137,7 +137,8 @@ def test_a_build_hook_sees_only_the_whitelist_and_the_sandbox_environment(
         directory = Path(env["HOME"]).parent
         assert "CI_LAB_HOST_SECRET" not in env
         own = {"PATH": whitelist.get("PATH", os.defpath)}
-        assert env == sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), {**whitelist, **own})
+        ports, temporary = sandbox.PortRange(first=20000, last=20099), Path(env["TMPDIR"])
+        assert env == sandbox.environment(directory, ports, {**whitelist, **own}, temporary)
         assert directory.parent == root / "builds"
     assert list((root / "builds").iterdir()) == []
 

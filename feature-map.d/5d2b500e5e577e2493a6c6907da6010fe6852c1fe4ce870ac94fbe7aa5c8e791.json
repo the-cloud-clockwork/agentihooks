@@ -1,0 +1,11 @@
+{
+  "id": "lab-sandbox-short-temp-root",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-short-unit-tmpdir",
+  "behaviour": "Each lab unit runs with a private temporary folder of its own, mode 0700, cut in the worker's temporary folder instead of the unit's run folder and removed when the run ends, sealed folders included, so a unix socket bound at the deepest pytest temp depth of an xdist worker fits the 107 byte limit as it does on Actions.",
+  "seam": "scripts.ci_lab.sandbox Sandbox.run, the TMPDIR the unit runs under",
+  "tests": [
+    "tests/ci_lab/test_sandbox.py::test_a_unit_binds_a_unix_socket_at_the_deepest_pytest_temp_depth",
+    "tests/ci_lab/test_sandbox.py::test_each_run_gets_its_own_private_temp_folder_that_is_gone_after_the_run"
+  ]
+}
