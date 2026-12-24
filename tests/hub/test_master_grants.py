@@ -83,8 +83,7 @@ class Rig:
         return master_grants.MasterGrants(self.bus, bao, lambda: self.store, self.clock)
 
     def launch(self, lane: str = "master", seat: str = "master", previous: str = "") -> AgentRecord:
-        untyped: Any = self.store
-        name = untyped.next_name(RIG, lane, T0)
+        name = self.store.next_name(RIG, lane, T0)
         agent = AgentRecord(name, lane, lane, seat=f"{seat}@{RIG}", state="launching", started_at=T0, hive=HIVE)
         return self.store.start_execution(RIG, agent, previous)
 
@@ -570,7 +569,7 @@ def test_the_hub_serves_every_grant_subject_and_drops_what_nobody_waits_for() ->
 def test_only_a_hub_with_a_minter_takes_exits_for_the_grants(monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
     monkeypatch.setenv("OPENBAO_URL", "http://bao")
     monkeypatch.setenv(master_grants.TOKEN_ENV, "minter" if configured else "")
-    bus = open_bus(BusConfig())
+    bus: Any = open_bus(BusConfig())
 
     reactors = {reactor.name: reactor for reactor in registry.configured(bus)}
 
