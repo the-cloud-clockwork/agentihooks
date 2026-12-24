@@ -550,6 +550,19 @@ def test_the_master_start_check_fails_once_every_failed_start_is_kept_or_dropped
         assert not check()
 
 
+@pytest.mark.feature("launch-slot-refusals")
+def test_the_launch_slot_check_fails_once_a_small_ceiling_binds_or_a_slow_answer_ends_the_launch() -> None:
+    from scripts import session_bands
+    from scripts.hive import account_slots
+
+    check = fresh_proof.CHECKS["launch-slot-refusals"]
+    assert check()
+    with patch.object(session_bands, "shared_cap", side_effect=lambda reported, environ: reported):
+        assert not check()
+    with patch.object(account_slots, "RETRY_MS", 10**15):
+        assert not check()
+
+
 @pytest.mark.feature("codex-planner-outbox")
 def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_records_stay_behind() -> None:
     from scripts.inbox import outbox

@@ -269,22 +269,22 @@ def test_one_account_slots_bus_serves_a_whole_pass(rig: SimpleNamespace) -> None
 
 @pytest.mark.feature("hub-preemption-placeable-hive")
 @pytest.mark.parametrize(
-    ("hive", "now", "cap", "free"),
-    [("remote", 1_000, 1, False), ("remote", 2_000, 1, True), ("other", 1_000, 1, True), ("remote", 1_000, 2, True)],
+    ("credit", "now", "cap", "free"),
+    [(0, 1_000, 1, False), (0, 2_000, 1, True), (1, 1_000, 1, True), (0, 1_000, 2, True)],
 )
-def test_open_account_bucket_checks_live_hive_occupancy(
-    rig: SimpleNamespace, hive: str, now: int, cap: int, free: bool
+def test_open_account_bucket_checks_live_occupancy_less_the_freed_seat(
+    rig: SimpleNamespace, credit: int, now: int, cap: int, free: bool
 ) -> None:
     bucket = rig.bus.state("account-slots")
     key = account_slots.key("claude", "a")
     value = {"holders": {"worker": {"hive": "remote", "expires_ms": 2_000}}, "hives": {}}
     bucket.create(key, json.dumps(value).encode())
     slots = [
-        {"harness": "claude", "account": "a", "cap": cap},
+        {"harness": "claude", "account": "a", "cap": cap, "credit": credit},
         {"harness": "codex", "account": "b", "cap": 1},
     ]
 
-    assert admission_seats.available(hive, slots, ("claude",), now, lambda: bucket) is free
+    assert admission_seats.available(slots, ("claude",), now, lambda: bucket) is free
     assert json.loads(bucket.get(key).value) == value
 
 

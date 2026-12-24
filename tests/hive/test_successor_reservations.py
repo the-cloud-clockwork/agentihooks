@@ -186,6 +186,7 @@ def test_local_account_report_identifies_only_the_requested_live_execution(monke
     connect = Mock()
     monkeypatch.setattr(daemon, "observe", observed)
     monkeypatch.setattr(daemon, "_executions", executions)
+    monkeypatch.setattr(daemon, "adopt_caps", Mock())
     monkeypatch.setattr(store, "connect", connect)
     report = account_slots._reading("host", "pid:host:7")
     assert report["sessions"]["_executions"] == {"claude:a": ["pid:host:7"], "claude:b": ["stored"]}
