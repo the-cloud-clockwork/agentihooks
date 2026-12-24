@@ -10,7 +10,7 @@ from scripts.swarm.host_budget import HostSample
 from scripts.swarm.metrics_outbox import Outbox, Settings
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("metrics-live-agent-samples")]
+pytestmark = pytest.mark.unit
 SLUG = "scratch"
 NOW = 1_800_000_000_000
 LATER = NOW + 600_000
@@ -58,6 +58,7 @@ def counts(rows: list[dict[str, Any]]) -> dict[tuple[str, str, str], int]:
     return {(row["lane"], row["harness"], row["account"]): row["live"] for row in rows}
 
 
+@pytest.mark.feature("metrics-live-agent-samples")
 def test_the_sample_holds_one_row_per_group_and_its_totals_equal_the_registry(box: Outbox, store: RedisStore) -> None:
     spawn(store, "one", "eng", "claude", "a")
     spawn(store, "two", "eng", "claude", "a")
@@ -78,6 +79,7 @@ def test_the_sample_holds_one_row_per_group_and_its_totals_equal_the_registry(bo
     assert totals == Counter((agent.lane, agent.harness) for agent in store.agents(SLUG))
 
 
+@pytest.mark.feature("metrics-live-agent-samples")
 def test_an_agent_that_left_the_registry_without_a_retire_event_is_not_sampled(box: Outbox, store: RedisStore) -> None:
     spawn(store, "ghost", "eng", "claude", "a")
     spawn(store, "worker", "ci", "codex", "b")
@@ -89,6 +91,7 @@ def test_an_agent_that_left_the_registry_without_a_retire_event_is_not_sampled(b
     assert counts(rows) == {("ci", "codex", "b"): 1}
 
 
+@pytest.mark.feature("metrics-live-agent-samples")
 def test_the_same_pass_repeated_adds_no_row_and_the_next_pass_adds_its_own(box: Outbox, store: RedisStore) -> None:
     spawn(store, "one", "eng", "claude", "a")
     spawn(store, "two", "ci", "claude", "a")
@@ -99,6 +102,7 @@ def test_the_same_pass_repeated_adds_no_row_and_the_next_pass_adds_its_own(box: 
     assert len(box.recent("agent_samples", LATER)) == 4
 
 
+@pytest.mark.feature("metrics-live-agent-samples")
 def test_an_empty_registry_writes_a_single_zero_row(box: Outbox, store: RedisStore) -> None:
     sample(box, store, NOW)
     assert counts(sample(box, store, NOW)) == {("", "", ""): 0}
