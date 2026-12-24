@@ -2,7 +2,6 @@ import argparse
 import asyncio
 import importlib
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -11,7 +10,7 @@ import nats
 
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_registry import registry_sources
-from scripts.drills.work_sources import bus_sources, inbox_work, redis_tasks, settle_exited, state_work
+from scripts.drills.work_sources import bus_sources, inbox_work, reading, redis_tasks, settle_exited, state_work
 from scripts.events import nats as nats_bus
 from scripts.events.config import BusConfig
 from scripts.swarm import store
@@ -21,18 +20,23 @@ from scripts.swarm_ledger import ledger
 async def snapshot(
     js: Any, redis: Any, *, swarms: list[str] | None = None, tasks: dict[str, list[dict[str, Any]]] | None = None
 ) -> dict[str, Any]:
-    sources = await bus_sources(js, redis, swarms)
-    records, starts, buckets = state_work(sources)
-    records.extend(inbox_work(redis, sources))
-    registry = await registry_sources(js, redis, sources["swarms"])
+    with reading("NATS streams and state"):
+        sources = await bus_sources(js, redis, swarms)
+        records, starts, buckets = state_work(sources)
+    with reading("inbox items and agents"):
+        records.extend(inbox_work(redis, sources))
+    with reading("execution registry"):
+        registry = await registry_sources(js, redis, sources["swarms"])
     reclaims = {}
     for swarm in sources["swarms"]:
-        rows = (
-            tasks[swarm]
-            if tasks is not None
-            else cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
-        )
-        claims, reclaimed = redis_tasks(redis, swarm, rows)
+        with reading(f"ledger tasks of {swarm}"):
+            rows = (
+                tasks[swarm]
+                if tasks is not None
+                else cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
+            )
+        with reading(f"claims and reclaims of {swarm}"):
+            claims, reclaimed = redis_tasks(redis, swarm, rows)
         records.extend(claims)
         for row in registry[swarm]:
             claim = next(
@@ -68,23 +72,21 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 
 async def capture_live(swarms: list[str] | None) -> dict[str, Any]:
-    import redis as redis_module
-
     importlib.import_module("hooks.config")
 
     config = BusConfig.from_environ()
-    client = cast(Any, redis_module).Redis.from_url(cast(Any, store).redis_url(os.environ), decode_responses=True)
-    nc = await cast(Any, nats).connect(
-        config.url or nats_bus.DEFAULT_URL,
-        **cast(Any, nats_bus).auth_options(config.credentials),
-        **nats_bus.connect_options(config),
-    )
+    with reading("swarm store"):
+        client = cast(Any, store).redis_client()
+    with reading("NATS bus"):
+        nc = await cast(Any, nats).connect(
+            config.url or nats_bus.DEFAULT_URL,
+            **cast(Any, nats_bus).auth_options(config.credentials),
+            **nats_bus.connect_options(config),
+        )
     try:
-        client.ping()
         return await snapshot(nc.jetstream(), client, swarms=swarms)
     finally:
         await nc.close()
-        client.close()
 
 
 def main(argv: list[str] | None = None) -> int:

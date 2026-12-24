@@ -1,5 +1,7 @@
 import hashlib
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any, cast
 
 from nats.js.errors import NotFoundError
@@ -30,6 +32,21 @@ FIELDS = (
     "expires_ms",
     "heartbeat_ms",
 )
+
+
+class Unreadable(RuntimeError):
+    pass
+
+
+@contextmanager
+def reading(source: str) -> Generator[None, None, None]:
+    """Any failure inside raised as one that names the source; the innermost name wins."""
+    try:
+        yield
+    except Unreadable:
+        raise
+    except (Exception, SystemExit) as error:
+        raise Unreadable(f"the {source} could not be read: {type(error).__name__}: {error}") from error
 
 
 def work(kind: str, swarm: str, key: str, fields: Record) -> Record:
@@ -103,10 +120,13 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
 
 async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     infos = await inventory(js)
-    names = sorted(
-        set(swarms if swarms is not None else await discover_swarms(js))
-        | (set() if swarms is not None else set(redis.smembers(f"{PREFIX}:index")))
-    )
+    if swarms is None:
+        with reading("swarm index"):
+            indexed = set(redis.smembers(f"{PREFIX}:index"))
+        swarms_found = set(await discover_swarms(js)) | indexed
+    else:
+        swarms_found = set(swarms)
+    names = sorted(swarms_found)
     if not names:
         raise ValueError("no scoped swarms found")
     result: Record = {

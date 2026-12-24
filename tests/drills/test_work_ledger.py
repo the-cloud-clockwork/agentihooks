@@ -85,37 +85,34 @@ def seed(bus: NatsBus, redis: Any) -> None:
 
 @pytest.mark.feature("drill-work-ledger")
 def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, str]) -> None:
+    from scripts.inbox.record_client import StoreClient
+
     bus, redis, url = live
     seed(bus, redis)
-    before = redis.dump(f"{INBOX}:item:mail-one")
+    tasks = [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
+    before = redis.hgetall(f"{INBOX}:item:mail-one")
     commands: list[str] = []
-    execute = redis.execute_command
+    if isinstance(redis, StoreClient):
+        observed = patch.object(redis.store, "transact", side_effect=AssertionError("wrote records"))
+    else:
+        execute = redis.execute_command
 
-    def recorded(*args: Any, **kwargs: Any) -> Any:
-        commands.append(str(args[0]).lower())
-        return execute(*args, **kwargs)
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            commands.append(str(args[0]).lower())
+            return execute(*args, **kwargs)
 
-    with patch.object(redis, "execute_command", side_effect=recorded):
-        result = capture(
-            url, redis, [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
-        )
+        observed = patch.object(redis, "execute_command", side_effect=recorded)
+    with observed:
+        result = capture(url, redis, tasks)
+        again = capture(url, redis, tasks)
     assert result["version"] == 1
     assert {row["kind"] for row in result["work"]} >= {"spoke-work", "spoke-pending", "inbox", "task"}
     assert result["streams"][stream_name("drill", "STATE_spoke-work")]["last_seq"] == 1
     assert "private payload" not in json.dumps(result)
     assert set(commands) <= {"scan", "get", "hget", "hgetall", "smembers", "ping", "type"}
-    assert redis.dump(f"{INBOX}:item:mail-one") == before
-    assert (
-        compare(
-            result,
-            capture(
-                url,
-                redis,
-                [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}],
-            ),
-        )["lost"]
-        == []
-    )
+    assert redis.hgetall(f"{INBOX}:item:mail-one") == before
+    assert again["streams"] == result["streams"]
+    assert compare(result, again)["lost"] == []
 
 
 @pytest.mark.parametrize("fault", ["lost", "duplicate", "dead"])
@@ -594,7 +591,7 @@ def test_registry_archive_settlement_requires_matching_execution_generation(
     entry = states.get("drill")
     assert entry is not None
     states.update("drill", json.dumps({"executions": {}, "archive_ref": "missing-archive"}).encode(), entry.revision)
-    with pytest.raises(ValueError, match="archive"):
+    with pytest.raises(RuntimeError, match="execution registry could not be read.*archive"):
         capture(url, redis)
 
 

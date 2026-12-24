@@ -6,6 +6,8 @@
   "seam": "scripts.drills.work_ledger.snapshot, compare and main",
   "tests": [
     "tests/drills/test_work_records.py::test_live_capture_reads_nats_records_without_redis",
+    "tests/drills/test_work_records.py::test_lost_source_fails_the_snapshot_by_name",
+    "tests/drills/test_work_records.py::test_unreadable_ledger_exit_is_named_and_the_innermost_source_wins",
     "tests/drills/test_work_records.py::test_unreadable_source_names_failure_and_writes_no_snapshot",
     "tests/drills/test_work_ledger.py::test_snapshot_reads_live_sources_without_mutation",
     "tests/drills/test_work_ledger.py::test_planted_faults_fail_comparison_and_cli",

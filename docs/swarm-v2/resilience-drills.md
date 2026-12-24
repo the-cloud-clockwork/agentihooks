@@ -9,9 +9,9 @@ python -m scripts.drills.work_ledger snapshot --out after.json
 python -m scripts.drills.work_ledger compare before.json after.json
 ```
 
-Use the hub's existing NATS, Redis and ledger environment. Credentials stay in environment references and never enter the snapshot. `--swarm <slug>` limits the NATS and task capture to one swarm; use the same scope for both captures. The output file must be new.
+Use the hub's existing NATS, swarm store and ledger environment. The snapshot opens claims, agents, reclaims and inbox items through the swarm store, so it reads them from NATS once they live there and needs no Redis then. Credentials stay in environment references and never enter the snapshot. `--swarm <slug>` limits the NATS and task capture to one swarm; use the same scope for both captures. The output file must be new.
 
-The command reads existing per swarm JetStream streams and state, Redis claims and inbox records, and ledger task states. It creates no stream, consumer or key, publishes no work and acknowledges no delivery. An unreadable or missing required source fails capture. Unscoped legacy bus storage must be migrated before this drill.
+The command reads existing per swarm JetStream streams and state, the swarm store's claims and inbox records, and ledger task states. It creates no stream, consumer or key, publishes no work and acknowledges no delivery. An unreadable or missing required source fails capture with an error that names it, and no output file is written. Unscoped legacy bus storage must be migrated before this drill.
 
 The versioned JSON records stream message counts and first and last sequences, state revisions, execution starts, unacked inbox identities and claimed tasks. It excludes inbox text, launch prompts and credentials. Dead letter counts include logical letters; payload chunks remain visible in the stream counters but do not count as additional letters.
 
