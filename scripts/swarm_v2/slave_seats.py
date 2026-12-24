@@ -378,7 +378,17 @@ def run(
 
     if config.state == ENDED:
         return []
-    actions = seat_launch.results(store, slug, SLAVE)
+    return seat_launch.reporting(
+        store, slug, SLAVE, lambda: _keep_seats(slug, config, store, runtime, doc, now_ms, ledger)
+    )
+
+
+def _keep_seats(
+    slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, ledger: Any
+) -> list[str]:
+    from scripts.swarm import seat_launch
+
+    actions: list[str] = []
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     live_masters = operator_grace.seats(store, slug, live_names, now_ms) | live_masters
