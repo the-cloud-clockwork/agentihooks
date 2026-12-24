@@ -1,0 +1,10 @@
+{
+  "id": "hub-claim-lease-pass-timer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-lease-renewal",
+  "behaviour": "Every pass renews the claim lease of each unfinished agent on its own two minute timer, called from the pass's step hook, so a live agent keeps its claim across rounds whose reap step never starts or never reaches it, while a finished agent's claim is left to lapse. The timer tells a hub owned agent from a legacy one by its execution id, with no per agent hive lookup, and stops once the pass gives up its tick lock.",
+  "seam": "scripts.hub.owned_leases.Renewal, called from the pass's step hook in scripts.swarm.cli.run_tick",
+  "tests": [
+    "tests/hub/test_owned_leases.py::test_a_pass_timer_renews_a_live_claim_across_rounds_with_no_reap_step"
+  ]
+}

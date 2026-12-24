@@ -83,3 +83,19 @@ def test_the_memory_backend_owns_no_agent_and_reads_nothing(monkeypatch: pytest.
     _backend(monkeypatch, "memory")
     owned_leases.renew(store, "sw", [], LEASE_MS)
     assert store.mock_calls == []
+
+
+@pytest.mark.feature("hub-claim-lease-pass-timer")
+def test_a_pass_timer_renews_a_live_claim_across_rounds_with_no_reap_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, finished = _agent("ci@a-2", "t2"), replace(_agent("ci@a-3", "t3"), state="finished")
+    store = _store(live, finished)
+    _backend(monkeypatch, "nats")
+    clock = [0]
+    renewal = owned_leases.Renewal(store, "sw", LEASE_MS, lambda: clock[0])
+    renewal()
+    clock[0] += LEASE_MS + 50_000
+    renewal()
+    assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS
+    assert 0 < store.redis.pttl(store.key("sw", "claim", "t3")) <= SHORT_MS
