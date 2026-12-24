@@ -49,9 +49,9 @@ def _reap(
     finished = _still_running(store, slug, live)
     seated = [agent for agent in finished if agent.lane in (tick.MASTER, SLAVE)]
     others = [agent for agent in finished if agent.lane not in (tick.MASTER, SLAVE)]
-    actions = retried + _judge_all(judging, seated, frozenset(), deadline)
-    if others:
-        actions += _judge_all(judging, others, tick.timing.timed(hub_started, slug, others), deadline)
+    started = tick.timing.timed(hub_started, slug, finished)
+    actions = retried + _judge_all(judging, seated, started, deadline)
+    actions += _judge_all(judging, others, started, deadline)
     judged = {agent.name for agent in finished} - left
     legacy = list(tick.timing.timed(legacy_agents, store, slug))
     tick.timing.timed(owned_leases.renew, store, slug, legacy, tick.LEASE_MS)
@@ -76,6 +76,8 @@ def _judge_all(
 ) -> list[str]:
     """Judge ``agents``, one task per pass worker, the tasks of those an earlier pass left over first, until the
     deadline passes; return the actions in agent order and keep the names not judged in ``_LEFT``."""
+    if not agents:
+        return []
     left = _LEFT[judging.slug]
     earlier = frozenset(left)
     left.update(agent.name for agent in agents)
