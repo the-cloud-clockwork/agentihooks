@@ -8,6 +8,7 @@
     "tests/hive/test_remove.py::test_a_removed_hive_of_two_pods_stops_the_services_of_both",
     "tests/hive/test_remove.py::test_a_removal_never_reaches_a_hive_that_carries_a_pod_like_name",
     "tests/hive/test_remove.py::test_a_dry_run_names_both_terminals_and_reaches_neither",
+    "tests/hive/test_remove.py::test_a_hive_with_a_pod_like_name_is_stopped_by_that_name_after_its_records_are_gone",
     "tests/hive/test_code_names.py::test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number",
     "tests/hive/test_code_names.py::test_a_hive_that_carries_a_pod_like_name_gets_its_own_code",
     "tests/hive/test_code_names.py::test_the_pod_terminals_of_a_hive_no_store_knows_share_one_code",

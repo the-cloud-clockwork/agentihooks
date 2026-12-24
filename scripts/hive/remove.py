@@ -420,9 +420,14 @@ def stop_services(redis: "Redis", plan: Plan, host: Host) -> list[str]:
     """Stop and disable the hive and scheduler user services over the herdr SSH route of every terminal of the plan's
     hive, one per pod, so a removed hive's host stops reaching the swarm; an unreachable host is named and the later
     steps still run."""
-    own = machine.carried([*registry.hives(redis), *auth.members(redis).values()])
-    saved = sorted(machine.targets(host.run).items())
-    targets = [target for label, target in saved if machine.terminal_hive(label, own) == plan.label]
+    saved = machine.targets(host.run)
+    pods = any(machine.pod_hive(label) == plan.label for label in saved)
+    own = machine.carried([*registry.hives(redis), *auth.members(redis).values()]) if pods else set[str]()
+    targets = [
+        saved[label]
+        for label in sorted(saved)
+        if label == plan.label or machine.terminal_hive(label, own) == plan.label
+    ]
     if not targets:
         return [f"herdr holds no machine {plan.label}, so there is no SSH route to stop its services on"]
     return [_stop_services_on(target, plan, host) for target in targets]

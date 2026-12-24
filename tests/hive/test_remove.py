@@ -692,6 +692,19 @@ def test_a_dry_run_names_both_terminals_and_reaches_neither(store: Any, tmp_path
     assert _reached(run) == []
 
 
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_hive_with_a_pod_like_name_is_stopped_by_that_name_after_its_records_are_gone(
+    store: Any, tmp_path: Path
+) -> None:
+    _, run = _pods(store, ("hive-jr63", "hive-jr63-1"))
+    plan = remove.Plan("gone", "hive-jr63-1", "k8s/x", wait_s=30)
+    bao = openbao_kv.OpenBao("https://bao.example", "t", opener=Bao())
+
+    remove.remove(store, bao, plan, _host(Clock(store, "gone", 0), run, tmp_path))
+
+    assert _reached(run) == ["ssh://worker@hive-jr63-1:22"]
+
+
 @pytest.mark.feature("hive-remove-stops-host-services")
 @pytest.mark.parametrize(("code", "printed"), [(0, "agentihooks-hive.service\n"), (1, "")], ids=["stopped", "refused"])
 def test_the_host_stop_disables_only_the_installed_units_and_fails_on_a_refused_stop(
