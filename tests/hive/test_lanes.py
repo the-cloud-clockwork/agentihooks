@@ -724,7 +724,7 @@ def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     from scripts.hive import presence
     from scripts.swarm.store import Unreachable
 
-    reads = iter([["a"], Unreachable("redis down"), ["a", "b"]])
+    reads = iter([Unreachable("redis down"), ["a"], Unreachable("redis down"), ["a", "b"]])
 
     def slugs() -> list[str]:
         found = next(reads)
@@ -739,12 +739,32 @@ def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     monkeypatch.setattr(presence, "beat", lambda *args: beaten.append(args))
     waits: list[float] = []
 
-    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(4), waits.append)
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(5), waits.append)
 
     assert beaten == [("a", "hive-a", 7), ("a", "hive-a", 7), ("a", "hive-a", 7), ("b", "hive-a", 7)]
-    assert waits == [presence.BEAT_SECONDS] * 3
+    assert waits == [presence.BEAT_SECONDS] * 4
     assert [bus.close.call_count for bus in opened] == [1]
-    assert capsys.readouterr().err == "hive presence kept its last swarms; the store read failed (redis down)\n"
+    kept = "hive presence kept its last swarms; the store read failed (redis down)\n"
+    assert capsys.readouterr().err == kept * 2
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_the_presence_beats_cover_only_the_swarms_of_the_bus_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import presence
+
+    present(monkeypatch, configs({"a": "events", "b": "events"}))
+    configured = BusConfig(backend="nats", credentials="creds")
+    monkeypatch.setattr(BusConfig, "from_environ", lambda environ: configured)
+    granted = {"creds": frozenset({"b"})}
+    monkeypatch.setattr(lanes, "scoped", lambda store, credentials: lanes.InScope(store, granted[credentials]))
+    beaten: list[object] = []
+    monkeypatch.setattr(presence, "beat", lambda bus, hive, at_ms: beaten.append(bus))
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(2), Mock())
+
+    assert beaten == ["b"]
 
 
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
