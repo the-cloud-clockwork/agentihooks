@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.swarm import slice_check
+from scripts.swarm import slice_check, thin_task
 from scripts.swarm.slice_check import Limits
 
 DONE_WHEN = (
@@ -94,10 +94,12 @@ def test_code_and_ci_tasks_name_a_territory(kind):
     assert check(doc(task("a", kind=kind, lane=lane, territory=[]))) == ["Task a names no territory."]
 
 
-def test_too_many_territory_areas_are_named():
-    areas = [f"area{i}" for i in range(3)]
-    assert check(doc(task("a", territory=areas)), Limits(max_areas=2)) == ["Task a names 3 areas, more than 2."]
-    assert check(doc(task("a", territory=areas)), Limits(max_areas=3)) == []
+@pytest.mark.feature("plan-check-no-area-limit")
+def test_a_slice_with_nine_areas_passes() -> None:
+    wide = task("a", territory=[f"area{i}" for i in range(9)])
+    assert not thin_task.build_ready(wide)
+    assert check(doc(wide)) == []
+    assert slice_check.task_problems(wide, doc(wide), Limits.from_env({"AGENTIHOOKS_PLAN_MAX_AREAS": "2"})) == []
 
 
 def test_a_dependency_on_an_unfinished_other_phase_is_named():
@@ -129,9 +131,9 @@ def test_every_problem_is_reported_at_once():
 
 
 def test_limits_read_the_environment_with_defaults():
-    assert Limits.from_env({}) == Limits(12, 6)
-    env = {"AGENTIHOOKS_PLAN_MAX_TASKS": "4", "AGENTIHOOKS_PLAN_MAX_AREAS": "2"}
-    assert Limits.from_env(env) == Limits(4, 2)
+    assert Limits.from_env({}) == Limits(max_tasks=12, flag_confidence=0.7)
+    env = {"AGENTIHOOKS_PLAN_MAX_TASKS": "4", "AGENTIHOOKS_PLAN_FLAG_CONFIDENCE": "0.5"}
+    assert Limits.from_env(env) == Limits(max_tasks=4, flag_confidence=0.5)
 
 
 def test_the_plan_task_of_this_phase_is_read_even_after_another_phases_plan():

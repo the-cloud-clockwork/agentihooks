@@ -10,7 +10,6 @@ SPEC = (
     "other task held until the phase builds. Keep the planner route for tasks without a full spec. "
     "Done when tests prove a build ready task is claimable while its phase plans."
 )
-AREAS = [f"scripts/swarm/area{n}.py" for n in range(slice_check.Limits().max_areas + 1)]
 
 
 def task(**fields: Any) -> dict[str, Any]:
@@ -64,12 +63,13 @@ def test_a_build_ready_task_still_waits_for_an_earlier_phase() -> None:
 
 
 @pytest.mark.feature("swarm-build-ready")
-def test_a_build_ready_task_is_not_graded_by_the_area_limit() -> None:
-    wide = task(territory=AREAS)
+def test_a_build_ready_task_is_not_graded_by_the_slice_rules() -> None:
+    early = {"id": "early", "phase": "first", "kind": "code", "state": "open"}
+    ready = task(depends_on=["early"])
     phase = {"id": "p", "planning": "auto"}
-    document = doc(phase, wide, {**plan("done"), "proof": {"slice": "ready"}})
-    assert thin_task.build_ready(wide)
-    assert slice_check.task_problems(wide, document, slice_check.Limits()) == []
+    document = doc(phase, ready, early, {**plan("done"), "proof": {"slice": "ready"}})
+    assert thin_task.build_ready(ready)
+    assert slice_check.task_problems(ready, document, slice_check.Limits()) == []
     assert slice_check.check(phase, document, slice_check.Limits()) == []
 
 
@@ -86,7 +86,7 @@ def test_a_planner_written_build_ready_task_waits_for_the_slice_review(state: st
 
 @pytest.mark.feature("swarm-build-ready")
 def test_a_build_ready_task_in_the_plan_lane_is_still_reported() -> None:
-    misplaced = task(lane="plan", territory=AREAS)
+    misplaced = task(lane="plan")
     phase = {"id": "p", "planning": "auto"}
     document = doc(phase, misplaced, {**plan("done"), "proof": {"slice": "ready"}})
     assert thin_task.build_ready(misplaced)
