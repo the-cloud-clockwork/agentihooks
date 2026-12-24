@@ -47,22 +47,24 @@ def _guarded(name: Any) -> bool:
 
 
 def _refusing() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    class Refusing(FakeRedis):
-        """A Redis double whose whole read of a launch path hash fails the test."""
+    class Refusing(StoreDouble):
+        """A store double whose whole read of a launch path hash fails the test."""
 
         def hgetall(self, name: Any) -> Any:
             """Refuse a whole read of a launch path hash."""
             assert not _guarded(name), f"whole hash read of {name}"
-            return super().hgetall(name)
+            store: Any = super()
+            return store.hgetall(name)
 
         def hkeys(self, name: Any) -> Any:
             """Refuse a whole field listing of a launch path hash."""
             assert not _guarded(name), f"whole hash field listing of {name}"
-            return super().hkeys(name)
+            store: Any = super()
+            return store.hkeys(name)
 
-    return Refusing(decode_responses=True)
+    return Refusing()
 
 
 @pytest.fixture

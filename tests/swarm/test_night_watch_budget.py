@@ -32,11 +32,10 @@ class Stalled:
 
 
 def stalled_store():
-    import fakeredis
-
     from scripts.swarm import fencing
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     RedisStore(fake).create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING))
     RedisStore(fake).update(SLUG, state="running")
     fencing.read(RedisStore(fake), SLUG)
@@ -101,10 +100,10 @@ class SetRefused(Stalled):
 
 
 def test_a_failed_state_save_records_a_skip(monkeypatch, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(merge_stall, "findings", lambda *args: [])
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     RedisStore(fake).create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING))
     RedisStore(fake).update(SLUG, state="running")
 
@@ -168,9 +167,9 @@ def test_a_budget_refuses_at_its_exact_deadline(monkeypatch):
 
 
 def test_a_client_that_is_not_a_plain_redis_stays_as_it_is():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis()
+    client = StoreDouble()
 
     assert redis_budget.capped(client) is client
 
@@ -187,9 +186,9 @@ def test_release_disconnects_only_a_pool_built_for_the_pass():
 
 
 def test_bounded_routes_the_store_and_every_part_holding_its_client_through_the_budget():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     budget = redis_budget.Budget(store.redis, 60)
     bound = redis_budget.bounded(store, budget)
 

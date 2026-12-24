@@ -29,9 +29,9 @@ class FakeLedger:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     s.put_agent("sw", AgentRecord("sw-master-1", MASTER, MASTER, seat=MASTER_SEAT))
     s.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", seat=ENG_SEAT))
@@ -1151,13 +1151,12 @@ def test_the_view_records_whether_the_required_gate_passed_beside_a_red_job(gate
 
 @pytest.mark.feature("tick-view-pull-batch-cache-ttl")
 def test_views_batch_cache_outlives_the_default_run_ttl_on_the_given_ttl(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm import github_reads
     from scripts.tick.ports.contracts import SourceControl
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     now = [1_000.0]
     monkeypatch.setattr(ledger_events.time, "time", lambda: now[0])
     calls: list[str] = []

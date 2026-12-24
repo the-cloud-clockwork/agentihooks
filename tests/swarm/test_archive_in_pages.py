@@ -17,10 +17,10 @@ ROWS, KEPT = 600, 450
 
 @pytest.fixture(params=["redis", "records"])
 def store(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisStore]:
-    from tests.store_double import StoreDouble
+    import fakeredis
 
     if request.param == "redis":
-        yield RedisStore(StoreDouble())
+        yield RedisStore(fakeredis.FakeRedis(decode_responses=True))
         return
     with running(tmp_path_factory.mktemp("archive") / "nats") as url, opened(url, "archive") as records:
         yield RedisStore(records)

@@ -37,10 +37,10 @@ def test_provider_errors_are_matched_only_for_their_harness(harness, text, match
 
 
 def test_runtime_carries_provider_evidence_until_an_affirmative_probe_succeeds(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outage, "HOME", tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("worker", "eng", "t1", pane_id="p1", harness="claude", account="alpha", model="model")
     store.put_agent("sw", agent)
@@ -69,10 +69,10 @@ def test_runtime_carries_provider_evidence_until_an_affirmative_probe_succeeds(t
 def test_a_codex_pane_at_model_capacity_holds_with_a_stable_error_id_until_a_probe_succeeds(tmp_path, monkeypatch):
     import hashlib
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outage, "HOME", tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("worker", "eng", "t1", pane_id="p1", harness="codex", account="alpha", model="model")
     store.put_agent("sw", agent)
@@ -98,10 +98,10 @@ def test_a_codex_pane_at_model_capacity_holds_with_a_stable_error_id_until_a_pro
 
 
 def test_an_unreadable_or_remote_pane_cannot_clear_a_provider_outage(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outage, "HOME", tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("worker", "eng", "t1", pane_id="p1")
     store.put_agent("sw", agent)
@@ -121,10 +121,10 @@ def test_an_unreadable_or_remote_pane_cannot_clear_a_provider_outage(tmp_path, m
 
 @pytest.mark.parametrize("finished", [False, True])
 def test_pane_changes_never_close_provider_records_without_a_successful_probe(tmp_path, monkeypatch, finished):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outage, "HOME", tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     affected = AgentRecord("affected", "eng", "t1", harness="claude", account="alpha", model="model")
     unrelated = AgentRecord("unrelated", "eng", "t2", harness="claude")
@@ -150,10 +150,10 @@ def test_pane_changes_never_close_provider_records_without_a_successful_probe(tm
 
 
 def test_each_affected_account_is_probed_once_and_the_last_success_closes_the_episode(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outage, "HOME", tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     for name, harness, account in [("a", "claude", "alpha"), ("b", "claude", "alpha"), ("c", "codex", "beta")]:
         store.put_agent("sw", AgentRecord(name, "eng", name, harness=harness, account=account, model="model"))

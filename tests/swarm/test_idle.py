@@ -10,9 +10,9 @@ NOW = 10_000_000
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def beat(state, age_ms=0):

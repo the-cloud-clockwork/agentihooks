@@ -20,9 +20,9 @@ def native_status(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["subscription", "interactive", "api"])
 def test_route_kind_persists_and_legacy_records_default_to_subscription(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("agent", "master", "master", route_kind=kind)
     store.put_agent("proof", agent)
     assert store.agents("proof")[0].route_kind == kind

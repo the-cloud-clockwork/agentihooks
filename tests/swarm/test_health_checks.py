@@ -115,9 +115,9 @@ def test_only_idle_holders_of_a_pull_request_task_are_probed():
 
 
 def test_a_cached_probe_asks_github_once_per_ttl() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis, seen = fakeredis.FakeRedis(decode_responses=True), []
+    redis, seen = StoreDouble(), []
     probe = checks.cached(redis, f"{KEY_ROOT}:swarm:sw:checks", read=runner(PENDING, seen))
     assert [probe(URL), probe(URL)] == [True, True]
     assert len(seen) == 1
@@ -156,9 +156,9 @@ def test_only_tasks_in_pull_request_state_with_a_link_are_probed_for_green():
 
 
 def test_a_cached_green_probe_asks_github_once_per_ttl_under_its_own_key() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis, seen = fakeredis.FakeRedis(decode_responses=True), []
+    redis, seen = StoreDouble(), []
     probe = checks.cached_green(redis, f"{KEY_ROOT}:swarm:sw:checks", read=runner(PASSED, seen))
     assert [probe(URL), probe(URL)] == [True, True]
     assert len(seen) == 1
@@ -170,13 +170,12 @@ def test_a_cached_green_probe_asks_github_once_per_ttl_under_its_own_key() -> No
 
 
 def test_status_raises_worker_ceremony_only_past_the_talk_budget(monkeypatch):
-    import fakeredis
-
     from scripts.gates.progress import Progress
     from scripts.swarm import status
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("green-proof", "/repo", max_eng=1, max_ci=0)
     store.create(config)
     store.put_agent("green-proof", AgentRecord("sw-eng-1", "eng", "t1"))
@@ -199,13 +198,12 @@ def test_status_raises_worker_ceremony_only_past_the_talk_budget(monkeypatch):
 
 @pytest.mark.parametrize(("decided", "expected"), [(True, []), (False, [["53 ledger transitions", "0 outcomes"]])])
 def test_status_credits_the_dispatcher_seat_with_the_priorities_it_settled(monkeypatch, decided, expected):
-    import fakeredis
-
     from scripts.swarm import status
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     seat = "dispatcher@323133-0001"
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("triage-proof", "/repo", max_eng=1, max_ci=0)
     store.create(config)
     store.put_agent("triage-proof", AgentRecord(seat, "dispatch", "dispatcher"))

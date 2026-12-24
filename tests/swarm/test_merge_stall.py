@@ -16,12 +16,11 @@ def iso(at):
 
 @pytest.fixture
 def rig(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import status
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("proof", "/repo", max_eng=0, max_ci=0)
     store.create(config)
     state = {"at": AT, "queue": 3, "merged": AT - HOUR, "calls": []}

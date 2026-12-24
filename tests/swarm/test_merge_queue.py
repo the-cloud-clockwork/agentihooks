@@ -841,11 +841,10 @@ def unlimited_admission() -> Iterator[None]:
 def swarm_of(lane: str) -> Any:
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    metadata = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    metadata = RedisStore(StoreDouble())
     agent = SimpleNamespace(name="engineer@a1b2c3-0001", lane=lane, task="t1")
     names = SimpleNamespace(swarm_slug=lambda slug: slug, resolve=lambda name: name)
     return SimpleNamespace(
@@ -959,11 +958,10 @@ def test_cli_refuses_distributed_final_mutations_before_provider_calls(monkeypat
     monkeypatch.setattr(cli, "connect", lambda: state)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     monkeypatch.setattr(merge_queue, "operate", lambda *args: pytest.fail("provider mutation"))
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    metadata = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    metadata = RedisStore(StoreDouble())
     state.redis, state.key = metadata.redis, metadata.key
     fencing.write(state, "sw", lambda doc: doc["claims"].update({"t1": {}}))
     assert cli.main(["sw", "merge", action, URL]) == 1

@@ -8,9 +8,9 @@ from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", "/repo", 2, 1, state="paused"))
     return saved
 

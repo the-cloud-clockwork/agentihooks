@@ -13,9 +13,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def client():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

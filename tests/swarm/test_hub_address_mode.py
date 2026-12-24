@@ -38,9 +38,9 @@ def test_the_mode_rule_reads_a_hub_address_with_no_mode_as_remote(environ, local
 
 @pytest.fixture
 def swarm_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    swarms = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    swarms = RedisStore(StoreDouble())
     swarms.create(SwarmConfig("sw", ".", 1, 0, state="running"))
     return swarms
 

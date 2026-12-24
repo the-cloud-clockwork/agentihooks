@@ -17,9 +17,9 @@ LAUNCH_CHECKED = True
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     runtime, ledger = FakeRuntime(), FakeLedger([])
     tick("sw", store, ledger, runtime, 100)
@@ -271,9 +271,9 @@ def test_a_zero_wait_retires_without_asking(swarm, monkeypatch):
 
 
 def test_a_worker_record_with_an_empty_field_is_flagged_and_never_retired():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     runtime, ledger = FakeRuntime(), FakeLedger([{"id": "one", "lane": "eng"}])
     seat_owner(store, ledger, runtime, "one", 100)

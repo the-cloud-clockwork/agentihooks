@@ -36,11 +36,10 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
-
     from scripts.swarm import seat_crons
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord("sw-slave-1", SLAVE, SLAVE, seat=f"slave@{SLUG}", state="working"))
     store.seats.occupy(f"slave@{SLUG}", "sw-slave-1", at=1)

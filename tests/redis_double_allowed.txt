@@ -340,89 +340,13 @@ tests/swarm/expert_fixture.py: moves in landing 5
 tests/swarm/health/test_focus_unclaimed_lane_room.py: moves in landing 5
 tests/swarm/health/test_night_watch_decisions.py: moves in landing 5
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py
+tests/swarm/test_archive_in_pages.py: proves the paged archive on the Redis backend beside the records one
 tests/swarm/test_capacity.py: proves what a Redis login with a key grant may count
 tests/swarm/test_codex_planner_sandbox.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/test_fenced_step_nats.py: runs the Lua FENCED_BATCH of scripts/tick/adapters/records_redis.py
 tests/swarm/test_fencing_reads.py: proves how many bytes a Redis connection is sent of an archive
-tests/swarm/test_gone_inbox_reads.py: moves in landing 3
-tests/swarm/test_grafana_alerts.py: moves in landing 3
-tests/swarm/test_grouping.py: moves in landing 3
-tests/swarm/test_harness_pin.py: moves in landing 3
-tests/swarm/test_health_checks.py: moves in landing 3
-tests/swarm/test_health_proof_loop_completion.py: moves in landing 3
-tests/swarm/test_health_rows.py: moves in landing 3
-tests/swarm/test_health_verdicts.py: moves in landing 3
 tests/swarm/test_held_key_nats.py: runs the Lua TAKE and DROP of scripts/swarm/held_key.py
-tests/swarm/test_hive_caller.py: moves in landing 3
-tests/swarm/test_hive_join_grade.py: moves in landing 3
-tests/swarm/test_hive_ledger.py: moves in landing 3
-tests/swarm/test_hold_expiry.py: moves in landing 3
-tests/swarm/test_hold_registry.py: moves in landing 3
-tests/swarm/test_host_gate.py: moves in landing 3
-tests/swarm/test_hub_address_mode.py: moves in landing 3
-tests/swarm/test_idle.py: moves in landing 3
-tests/swarm/test_inbox_store_lookup.py: moves in landing 3
-tests/swarm/test_instruction_reindex.py: moves in landing 3
-tests/swarm/test_interactive_routes.py: moves in landing 3
-tests/swarm/test_knowledge_authority.py: moves in landing 3
-tests/swarm/test_lab_capacity.py: moves in landing 3
-tests/swarm/test_lane_caps_owner.py: moves in landing 3
-tests/swarm/test_langfuse.py: moves in landing 3
-tests/swarm/test_launch_bounded_reads.py: moves in landing 3
-tests/swarm/test_launch_check.py: moves in landing 3
 tests/swarm/test_launch_endings_step_nats.py: runs the Lua RECORD_REFUSAL of scripts/swarm/launch_endings.py
-tests/swarm/test_launch_grant.py: moves in landing 3
-tests/swarm/test_learned_restore.py: moves in landing 3
-tests/swarm/test_lease.py: moves in landing 3
-tests/swarm/test_lease_cache_records.py: moves in landing 3
-tests/swarm/test_lease_renewal.py: moves in landing 3
-tests/swarm/test_ledger_events.py: moves in landing 3
-tests/swarm/test_ledger_gone_tick.py: moves in landing 3
-tests/swarm/test_ledger_probe.py: moves in landing 3
-tests/swarm/test_ledger_watchdog.py: moves in landing 3
-tests/swarm/test_live_binding.py: moves in landing 3
-tests/swarm/test_lost_runner.py: moves in landing 3
-tests/swarm/test_managed_index.py: moves in landing 3
-tests/swarm/test_managed_lifecycle.py: moves in landing 3
-tests/swarm/test_master_auth.py: moves in landing 3
-tests/swarm/test_master_claude_login_setting.py: moves in landing 3
-tests/swarm/test_master_clearance.py: moves in landing 3
-tests/swarm/test_master_drill.py: moves in landing 3
-tests/swarm/test_master_fill.py: moves in landing 3
-tests/swarm/test_master_hive_list_config.py: moves in landing 3
-tests/swarm/test_master_prompt_dismissal.py: moves in landing 3
-tests/swarm/test_master_retire.py: moves in landing 3
-tests/swarm/test_master_revive_elsewhere.py: moves in landing 3
-tests/swarm/test_master_stall.py: moves in landing 3
-tests/swarm/test_master_wake.py: moves in landing 3
-tests/swarm/test_merge_queue.py: moves in landing 3
-tests/swarm/test_merge_queue_priority.py: moves in landing 3
-tests/swarm/test_merge_room.py: moves in landing 3
-tests/swarm/test_merge_stall.py: moves in landing 3
-tests/swarm/test_metrics.py: moves in landing 3
-tests/swarm/test_metrics_fleet.py: moves in landing 3
-tests/swarm/test_metrics_scratch.py: moves in landing 3
-tests/swarm/test_metrics_service.py: moves in landing 3
-tests/swarm/test_metrics_swarm.py: moves in landing 3
-tests/swarm/test_metrics_swarm_boundaries.py: moves in landing 3
-tests/swarm/test_model_catalog.py: moves in landing 3
-tests/swarm/test_model_pick.py: moves in landing 3
-tests/swarm/test_name_state.py: moves in landing 3
-tests/swarm/test_naming.py: moves in landing 3
-tests/swarm/test_naming_aliases.py: moves in landing 3
-tests/swarm/test_naming_codes.py: moves in landing 3
-tests/swarm/test_naming_names.py: moves in landing 3
-tests/swarm/test_nested_step_records.py: moves in landing 3
-tests/swarm/test_night_watch.py: moves in landing 3
-tests/swarm/test_night_watch_budget.py: moves in landing 3
-tests/swarm/test_night_watch_drill.py: moves in landing 3
-tests/swarm/test_operator_reply_entry.py: moves in landing 3
-tests/swarm/test_order_continuity.py: moves in landing 3
-tests/swarm/test_ordering_dependencies.py: moves in landing 3
-tests/swarm/test_outage_drill.py: moves in landing 3
-tests/swarm/test_outage_provider.py: moves in landing 3
-tests/swarm/test_outbox_senders.py: moves in landing 3
-tests/swarm/test_overrun.py: moves in landing 3
 tests/swarm/test_panic.py: moves in landing 4
 tests/swarm/test_panic_call.py: moves in landing 4
 tests/swarm/test_panic_lab.py: moves in landing 4

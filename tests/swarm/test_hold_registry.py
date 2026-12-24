@@ -325,7 +325,7 @@ def test_an_entry_without_its_number_direction_or_reader_registers_nothing(
 def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch: pytest.MonkeyPatch, path: str, after: float, verdict: str
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     def reader(repo_dir: str) -> hold_expiry.Measure:
         return lambda metric, since_ms, until_ms: 10.0 if since_ms < 0 else after
@@ -334,7 +334,7 @@ def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
     monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
     assert unregistered_on(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     hold_expiry.evaluate_registered(redis, 0, "")
     assert hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS - 1, "") == []
     hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS, "")

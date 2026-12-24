@@ -323,6 +323,19 @@ def test_the_hook_sees_each_command_as_redis_would_be_sent_it(double: Any) -> No
         ("SCAN", 0, "MATCH", "a*"), ("WATCH", "a"), ("GET", "a"), ("MULTI",), ("HGET", "h", "f"), ("EXEC",),
         ("INCRBY", "a"),
     ]  # fmt: skip
+    assert double.server.requests == 9
+
+
+@pytest.mark.feature("store-test-double")
+def test_a_command_of_the_pipelines_can_be_wrapped_and_many_keys_set_at_once(
+    double: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pipe_type = type(double.pipeline())
+    read, seen = pipe_type.hgetall, list[str]()
+    monkeypatch.setattr(pipe_type, "hgetall", lambda pipe, name: seen.append(name) or read(pipe, name))
+    double.hset("h", "f", "v")
+    assert double.pipeline().hgetall("h").execute() == [{"f": "v"}] and seen == ["h"]
+    assert double.mset({f"k{number}": number for number in range(2500)}) and double.dbsize() == 2501
 
 
 @pytest.mark.feature("store-test-double")

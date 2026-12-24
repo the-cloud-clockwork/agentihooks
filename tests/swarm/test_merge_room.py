@@ -105,10 +105,10 @@ def test_without_a_limit_every_green_released_pull_request_queues_in_ledger_orde
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
 def test_the_merge_group_limit_defaults_to_two_and_loads_for_swarms_stored_before_the_setting() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     assert SwarmConfig("sw", "/repo", 0, 0).merge_groups == 2
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     store.redis.hdel(store.key("sw", "config"), "merge_groups")
     assert store.config("sw").merge_groups == 2

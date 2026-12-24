@@ -221,12 +221,11 @@ def test_a_failed_queue_move_still_tells_the_lab() -> None:
 
 @pytest.mark.feature("merge-priority-reaches-lab")
 def test_the_swarm_tells_its_own_lab_of_a_priority_move(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.swarm import lab_control
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.names.mint = lambda: "a1b2c3"
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1, lab_url="http://lab:8800"))
     monkeypatch.setenv(lab_control.TOKEN, "tok")

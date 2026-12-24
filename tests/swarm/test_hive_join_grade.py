@@ -4,13 +4,12 @@ import pytest
 
 
 def test_hive_launch_uses_report_and_keeps_brain_optional():
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, state="running"))
     code = store.ensure_code("sw").code
     agent = AgentRecord(f"engineer@{code}-0001", "eng", "task", execution_id="execution", hive="worker")
@@ -25,12 +24,11 @@ def test_hive_launch_uses_report_and_keeps_brain_optional():
 
 
 def test_an_agent_placed_on_this_machine_hive_is_checked_as_local_without_a_join_report(monkeypatch):
-    from fakeredis import FakeRedis
-
     from scripts.swarm import commands, launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, state="running"))
     code = store.ensure_code("sw").code
     monkeypatch.setattr(commands, "hive_id", lambda: "root")
@@ -42,13 +40,12 @@ def test_an_agent_placed_on_this_machine_hive_is_checked_as_local_without_a_join
 
 @pytest.mark.parametrize("missing", [None, "ledger_write", "settings", "pane"])
 def test_hive_missing_required_evidence_is_enforced(missing):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, state="running"))
     code = store.ensure_code("sw").code
     agent = AgentRecord(f"engineer@{code}-0001", "eng", "task", execution_id="execution", hive="worker")
@@ -68,13 +65,12 @@ def test_required_hive_failure_retires_without_relaunch_entitlement(monkeypatch,
     import importlib
     from types import SimpleNamespace
 
-    from fakeredis import FakeRedis
-
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     controller = importlib.import_module("scripts.swarm.tick")
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = AgentRecord(store.next_name("sw", lane), lane, "task", hive="worker", started_at=1000)
     launch_check.begin(store, "sw", agent, 1000, relaunch=relaunch)
@@ -105,13 +101,12 @@ def test_optional_hive_miss_settles_admission_and_never_retires(monkeypatch):
     import importlib
     from types import SimpleNamespace
 
-    from fakeredis import FakeRedis
-
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     controller = importlib.import_module("scripts.swarm.tick")
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = AgentRecord(store.next_name("sw", "eng"), "eng", "task", hive="worker", started_at=1000)
     settled = []
@@ -126,12 +121,11 @@ def test_optional_hive_miss_settles_admission_and_never_retires(monkeypatch):
 
 
 def test_missing_hive_report_and_multiword_checks_are_named_in_plain_words():
-    from fakeredis import FakeRedis
-
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, state="running"))
     agent = AgentRecord("engineer", "eng", "task", execution_id="execution", hive="worker")
     assert launch_check.misses(store, "sw", agent, {}, {}, True, []) == {
@@ -154,13 +148,12 @@ def test_hive_launch_failures_raise_one_finding_per_check_and_error_class():
     import hashlib
     import json
 
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=4, max_ci=0, state="running"))
     code = store.ensure_code("sw").code
 
@@ -209,13 +202,12 @@ def test_failed_hive_launch_retires_records_and_drops_that_agent(monkeypatch):
     import importlib
     from types import SimpleNamespace
 
-    from fakeredis import FakeRedis
-
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     controller = importlib.import_module("scripts.swarm.tick")
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = AgentRecord(store.next_name("sw", "eng"), "eng", "task", hive="worker", started_at=1000)
     runtime, ledger, rows = SimpleNamespace(), SimpleNamespace(), {"task": {"state": "claimed"}}
@@ -238,13 +230,12 @@ def test_report_only_misses_settle_only_hive_admission(monkeypatch, hive, found,
     import importlib
     from types import SimpleNamespace
 
-    from fakeredis import FakeRedis
-
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     controller = importlib.import_module("scripts.swarm.tick")
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = AgentRecord(store.next_name("sw", "eng"), "eng", "task", hive=hive, started_at=1000)
     runtime, settled = SimpleNamespace(), []
@@ -261,14 +252,13 @@ def test_report_only_misses_settle_only_hive_admission(monkeypatch, hive, found,
 def test_status_text_prints_each_hive_agent_join_grade(monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm import cli, status
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/r", 1, 0))
     record = AgentRecord(
         store.next_name("sw", "eng", 1001), "eng", "t1", harness="claude", seat="eng-1@sw", hive="worker"

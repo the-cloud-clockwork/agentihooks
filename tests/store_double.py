@@ -25,7 +25,7 @@ from scripts.inbox.records import LAST, LAST_OF, LIFE, Message
 from tests import redis_key_guard
 
 MAX_PAYLOAD = 1024 * 1024
-FLUSHED_AT_ONCE = 500
+AT_ONCE = 500
 RENAMED = {"delete": "DEL", "incr": "INCRBY", "decr": "DECRBY"}
 UNNAMED = frozenset(
     "name key keys value values items fields mapping amount start end num min max time time_ms when src dst id".split()
@@ -153,10 +153,12 @@ class MemoryRecords(Answering):
 
 class StoreServer:
     """What the doubles of one store share: its keys, whether it can be reached, and on_command, which gets each
-    command as Redis would be sent it, before it runs, and may raise to fail it."""
+    command as Redis would be sent it, before it runs, and may raise to fail it. requests is how often they went to the
+    store: once for a command alone or on a pipeline that watches, once for all a pipeline executes."""
 
     def __init__(self) -> None:
         self._connected = True
+        self.requests = 0
         self.on_command: Callable[..., object] | None = None
         self.bus = MemoryBus(self)
         self._records = MemoryRecords(self, BUCKET, LOGIN_BUCKET)
@@ -250,16 +252,19 @@ class PipelineDouble(NeverSent, StorePipeline):
         sent = [wire(call) for call in self.calls if call[0] != "publish"]
         if sent and (self.transaction or self.explicit):
             sent = [("MULTI",), *sent, ("EXEC",)]
+        self._double.server.requests += bool(self.calls or self._started)
         try:
             for command in sent:
-                self._double.see(*command)
+                self._double.see(*command, alone=False)
         except BaseException:
             self.reset()
             raise
         return super().execute(raise_on_error)
 
 
-class StoreDouble(NeverSent, StoreClient):
+class StoreDouble(NeverSent, StoreClient, Any):
+    """A client of a StoreServer. Any as a base lets a type checker take it for the Redis client a caller names."""
+
     def __init__(self, server: StoreServer | None = None, decode_responses: bool = True) -> None:
         if not decode_responses:
             raise ValueError("the swarm's store answers in text; only a proof of the Redis backend reads bytes")
@@ -267,9 +272,11 @@ class StoreDouble(NeverSent, StoreClient):
         records = self.server.records()
         super().__init__(NoRedis(), lambda: records)
 
-    def see(self, *command: Any) -> None:
+    def see(self, *command: Any, alone: bool = True) -> None:
+        """Announce a command. One that goes to the store alone is a request; a pipeline that executes counts its own."""
         with as_redis():
             self.server.check()
+        self.server.requests += alone
         redis_key_guard.refuse_production(command)
         if self.server.on_command is not None:
             self.server.on_command(*command)
@@ -308,7 +315,8 @@ class StoreDouble(NeverSent, StoreClient):
 
     def mset(self, mapping: Mapping[str, Any]) -> bool:
         self.see("MSET", *_words(mapping))
-        self.store.transact([("set", pair, {}) for pair in mapping.items()])
+        for pairs in batched(mapping.items(), AT_ONCE):
+            self.store.transact([("set", pair, {}) for pair in pairs])
         return True
 
     def dbsize(self) -> int:
@@ -329,20 +337,21 @@ class StoreDouble(NeverSent, StoreClient):
         self.see("FLUSHALL")
         records = self.server.records()
         for held in (records, records.logins):
-            for names in batched(held.notes(HEADS), FLUSHED_AT_ONCE):
+            for names in batched(held.notes(HEADS), AT_ONCE):
                 held.run(lambda step, names=names: [step.drop(name) for name in names])
         return True
 
     flushdb = flushall
 
 
-def _method(name: str) -> Callable[..., Any]:
-    def command(self: StoreDouble, *args: Any, **kwargs: Any) -> Any:
-        return StoreClient.__getattr__(self, name)(*args, **kwargs)
+def _method(base: Any, name: str) -> Callable[..., Any]:
+    def command(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return base.__getattr__(self, name)(*args, **kwargs)
 
     command.__name__ = name
     return command
 
 
 for _name in COMMANDS:
-    setattr(StoreDouble, _name, _method(_name))
+    setattr(StoreDouble, _name, _method(StoreClient, _name))
+    setattr(PipelineDouble, _name, _method(StorePipeline, _name))

@@ -77,9 +77,9 @@ def delivery_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     return saved
 

@@ -19,9 +19,9 @@ def measuring(before: float | None, after: float | None) -> Any:
 
 
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")

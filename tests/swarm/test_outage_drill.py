@@ -201,8 +201,6 @@ def fake_runtime():
 
 @pytest.fixture
 def drill(memory_path, monkeypatch):
-    import fakeredis
-
     from scripts.inbox import cli as inbox_cli
     from scripts.inbox import outbox
     from scripts.inbox.store import InboxStore, Unreachable
@@ -210,9 +208,10 @@ def drill(memory_path, monkeypatch):
     from scripts.swarm import outage, snapshot
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm_ledger import ledger_link, ledger_server, storage
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    redis = StoreDouble(server)
     store = RedisStore(redis)
     store.create(SwarmConfig("sw", str(memory_path), max_eng=3, max_ci=0))
     ledger, runtime = fake_ledger(), fake_runtime()
