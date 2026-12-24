@@ -245,7 +245,20 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
             target.write_text(shown.stdout)
 
 
-def _size_step(root: Path, revision: str, grade: Path, moved: set[str] | None = None) -> list[tuple[str, list[str]]]:
+def _size_files(root: Path, grade: Path, own: set[str]) -> set[str]:
+    """Return the files whose size grade the branch can change: its own, and those of the allowlist entries it edits.
+
+    A list the grader cannot read adds none, since the grader refuses it."""
+    before = json.loads((grade / ALLOWLIST).read_text())
+    try:
+        after = json.loads((root / ALLOWLIST).read_text())
+    except (OSError, ValueError):
+        return own
+    edited = {unit for unit in before.keys() | after.keys() if before.get(unit) != after.get(unit)}
+    return own | {unit.rpartition("::")[0] or unit for unit in edited}
+
+
+def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tuple[str, list[str]]]:
     for name in (ALLOWLIST, GRADER):
         if not _git(root, "ls-tree", revision, name):
             print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {name} to grade against.")
@@ -256,8 +269,8 @@ def _size_step(root: Path, revision: str, grade: Path, moved: set[str] | None = 
         target.write_text(_git(root, "show", f"{revision}:{name}") + "\n")
     _snapshot_sources(root, revision, grade)
     command = [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]
-    if moved is not None and "--files" in (grade / GRADER).read_text():
-        command += ["--files", *sorted(moved)]
+    if "--files" in (grade / GRADER).read_text():
+        command += ["--files", *sorted(_size_files(root, grade, own))]
     return [("size limits", command)]
 
 
@@ -389,7 +402,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_size_step(root, merge_base, grade, None if ALLOWLIST in own else moved))
+    steps.extend(_size_step(root, merge_base, grade, own))
     if moved is None or not _comments_stand(root, moved, own):
         steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))

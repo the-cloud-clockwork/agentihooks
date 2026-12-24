@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         head = measure(args.head, names)
         recorded = load(args.head)
         if recorded is not None and names is not None:
-            recorded = {unit: rules for unit, rules in recorded.items() if unit.partition("::")[0] in names}
+            recorded = {unit: rules for unit, rules in recorded.items() if (unit.rpartition("::")[0] or unit) in names}
         base = _base(args)
     except (GradeError, SyntaxError, ValueError, OSError) as exc:
         print(f"::error::{exc}")

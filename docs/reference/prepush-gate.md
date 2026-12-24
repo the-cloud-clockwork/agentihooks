@@ -15,7 +15,7 @@ check, the gate lint stage and, for a push that adds a Python file, the
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
 and pushes only when it passes. The size stage
-grades the branch against the allowlist
+grades the files the branch changes against the allowlist
 and grader at the merge base of the branch and its base, so a unit the branch
 never touched does not fail the push after `dev` shrinks or removes that
 unit's allowlist entry.
@@ -35,8 +35,8 @@ ci_prepush: ruff check took 0.17s
 ci_prepush: ruff format
 ci_prepush: ruff format took 0.13s
 ci_prepush: size limits
-412 units over a limit, 412 on the base allowlist, 0 errors
-ci_prepush: size limits took 6.94s
+0 units over a limit, 70 on the base allowlist, 0 errors
+ci_prepush: size limits took 0.85s
 ci_prepush: Python comments
 ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
@@ -93,13 +93,12 @@ A pass also writes the graded commit and its merge base to `ci_prepush.graded` b
 gate reads that record and lists the files that differ between the recorded head and `HEAD`, and between the recorded
 merge base and the new one. Then:
 
-- the size stage grades only those files, with the grader's `--files` option; it grades the whole tree when the branch
-  changes `tests/SIZE_ALLOWLIST.json`, or when the merge base's grader has no such option;
+- the size stage grades the files the branch changes, as in a full check;
 - the Python comment stage is left out when the branch changes none of those files, none of them is gone and the branch
   leaves `tests/COMMENT_FREE_PATHS.json` alone, since every other file then equals its copy at the merge base;
 - every other stage runs as in a full check.
 
-Every stage runs in full when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
+The comment stage also runs when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
 `scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists.
 
 On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
@@ -185,26 +184,35 @@ commit into a temporary grading directory:
 - `tests/SIZE_ALLOWLIST.json`, the units allowed over a limit and their caps
 - `scripts/size_limits.py`, the grader itself
 
-It then runs that grader over the branch's whole tracked tree:
+It then runs that grader over the files whose grade the branch can change:
 
 ```bash
-python -I <grade>/scripts/size_limits.py --base <grade> --head <repo root>
+python -I <grade>/scripts/size_limits.py --base <grade> --head <repo root> --files <files>
 ```
 
-The grader measures every unit over a limit in the branch tree and compares
+Those are the files that differ between the merge base and `HEAD`, deleted ones
+and the old names of renamed ones included, and the file of every
+`tests/SIZE_ALLOWLIST.json` entry the branch adds, edits or drops. A merge base
+grader without the `--files` option grades the whole tracked tree.
+
+The grader measures every unit over a limit in those files and compares
 each with the merge base allowlist:
 
 - A unit over a limit with no merge base entry fails:
   `<unit> breaks <rule> at <value>; it is not on the base allowlist`.
 - A unit above its merge base cap fails:
   `<unit> grew on <rule> from <cap> to <value>`.
-- The branch's own `tests/SIZE_ALLOWLIST.json` must equal the measurement,
-  otherwise it fails with
+- The entries of the branch's own `tests/SIZE_ALLOWLIST.json` for those files must
+  equal the measurement, otherwise it fails with
   `tests/SIZE_ALLOWLIST.json differs from the head's measurement; run python -m scripts.size_limits --write`.
 
 A unit the branch did not change measures the same as at the merge base, where
-the allowlist recorded it, so it passes. Only units the branch changed can
-fail. Because the grader also comes from the merge base, a branch cannot
+the allowlist recorded it, so it is not read. Reading it was the cost: on a hive
+on 24 December, at a load of 14 to 16, the whole tree took 6.1 and 8.1 seconds, of
+which parsing 1291 of 5891 Python files was 19 to 20 CPU seconds, and the files of a
+push that changes six took 0.8 and 1.0 seconds. A tree whose allowlist already disagrees with
+a file nobody touches passes here; the full run on `dev`, which promotion to
+`main` needs, grades the whole tree and refuses it. Because the grader also comes from the merge base, a branch cannot
 loosen the limits it is graded by.
 
 ### Example
