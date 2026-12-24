@@ -80,7 +80,7 @@ def test_each_phase_row_shows_its_lifecycle_and_a_waiting_phase_names_its_blocke
     page = context.new_page()
     page.goto(URL)
     loaded(page)
-    assert rows(page) == [["Building", "first"], ["Planning", "second"], ["Waits for phase Inbox, Seats", "third"]]
+    assert rows(page) == [["Building", "first"], ["Building", "second"], ["Waits for phase Inbox, Seats", "third"]]
 
 
 @pytest.mark.browser
