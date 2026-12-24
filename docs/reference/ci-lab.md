@@ -3443,10 +3443,10 @@ records and pages under `lab/grades/`.
 - Every expansion parses each workflow file directly in the folder, so one file that does not
   parse drops every head the lab grades at that grader revision.
 - The scheduler reads the grader tree with the discovery code of its image, which follows the
-  `dev` tag of `agentihooks-swarm`. A change to how gates are read that lands on `dev` together with
-  the tree that needs it is misread until that tag moves to an image that holds it: after the job
-  split the released scheduler graded the step `Install dependencies` as a unit of test count and of
-  type gate. The `lint-actions` step `Hold the static gates the released lab reads equal to the
+  `dev` tag of `agentihooks-swarm` by digest. A change to how gates are read that lands on `dev`
+  together with the tree that needs it is misread until that tag moves to an image that holds it:
+  after the job split the scheduler image then running graded the step `Install dependencies` as a
+  unit of test count and of type gate. The `lint-actions` step `Hold the static gates the released lab reads equal to the
   gates the head reads` refuses such a head; it compares with `main`, which can be older than the
   running image.
   `python -m scripts.ci_lab.discovery_parity --released DIR --base DIR --head DIR` reads the gates
@@ -3508,7 +3508,7 @@ and both passed in
 | The same text names a workflow you just added to a static job | The called file is in a folder below `.github/workflows`, or not on the grader revision yet. A pull request, hotfix or merge group grade reads the base, so a new workflow counts only once the base holds it | `git ls-tree --name-only <grader> .github/workflows/` lists the file |
 | Every head graded at one grader revision is dropped with a YAML error | A workflow file directly in `.github/workflows` at that revision does not parse | In a checkout of that revision, `python -c 'import pathlib,yaml; [print(p) or yaml.safe_load(p.read_text()) for p in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))]'` prints each file before parsing it, so the last name printed before the traceback is the file |
 | The worker's standard error reads `ci-lab worker: unit <job> crashed: ValueError('semgrep uses ./.github/workflows/semgrep.yml, which was not given')` | The worker runs an image older than the fix while the scheduler expands with it | The `ci-lab-worker` image, which follows the `lab` tag; the unit's lease expires and follows step 6 of the [Scheduler loop](#scheduler-loop) |
-| A pull request grade passes `semgrep` with no units | The scheduler runs an image from before pull request frames graded reusable workflow job units under their calling job; that frame looked the job `semgrep` up by its bare name while its units sit under the `semgrep/` labels | The `ci-lab-scheduler` image, read as in the first row, names an image built before this change to pull request frames; see [Which grades run static units](#which-grades-run-static-units) |
+| A pull request grade passes `semgrep` with no units | The scheduler runs an image from before pull request frames graded reusable workflow job units under their calling job; that frame looked the job `semgrep` up by its bare name while its units sit under the `semgrep/` labels | The `ci-lab-scheduler` image, read as in the first row, names an image built before the change to pull request frames that this row describes; see [Which grades run static units](#which-grades-run-static-units) |
 
 ### Test units
 
