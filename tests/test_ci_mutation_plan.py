@@ -112,8 +112,8 @@ def test_measured_costs_merge_mappings_keep_slowest_durations_and_cover_missing_
         },
         {"tests": {"scripts.sample.x_f": ["fast", "missing"]}, "durations": {"fast": 0.1, "slow": 3}},
     ]
-    assert measured_costs(names, results) == pytest.approx({names[0]: 18.4125, names[1]: 80.6, names[2]: 5.9125})
-    assert measured_costs([names[1]], []) == {names[1]: 80.6}
+    assert measured_costs(names, results) == pytest.approx({names[0]: 18.4125, names[1]: 5.6, names[2]: 5.9125})
+    assert measured_costs([names[1]], []) == {names[1]: 5.6}
 
 
 def test_observed_mutant_execution_costs_drive_balanced_existing_workers(tmp_path, monkeypatch):
@@ -138,7 +138,7 @@ def test_observed_mutant_execution_costs_drive_balanced_existing_workers(tmp_pat
     assert set(plan["assignments"]) == set(names)
     assert plan == plan_shards(dict(reversed(list(costs.items()))), target=1, limit=4)
     assert measured_costs(names[:1], results) == {names[0]: 130.6}
-    assert measured_costs(names[:1], [], memory) == {names[0]: 80.6}
+    assert measured_costs(names[:1], [], memory) == {names[0]: 5.6}
     changed = [{"tests": {"scripts.sample.x_f": ["different"]}, "durations": {"different": 2.0}}]
     assert measured_costs(names[:1], changed, memory) == {names[0]: 8.1}
 
@@ -692,6 +692,22 @@ def test_the_measured_plan_lists_each_function_no_test_calls_in_process_once_in_
     groups = [(names, sample), (["scripts.other.x_h__mutmut_1", "scripts.other.x_g__mutmut_1"], other)]
     assert measured_plan(groups)["untested"] == ["scripts.other.x_h", "scripts.sample.x_a", "scripts.sample.x_z"]
     assert measured_plan([(names[1:2], sample)])["untested"] == []
+
+
+@pytest.mark.feature("mutation-replan-names-untested-functions")
+def test_mutants_no_test_calls_do_not_refuse_a_plan_since_mutmut_runs_nothing_for_them() -> None:
+    from scripts.ci_mutation.measured import budget_overrun, measured_plan
+
+    called = [f"scripts.sample.x_f__mutmut_{index}" for index in range(10)]
+    uncalled = [f"scripts.sample.x_main__mutmut_{index}" for index in range(909)]
+    results = [{"tests": {"scripts.sample.x_f": ["tests/test_sample.py::t"]}, "durations": {}}]
+    results[0]["durations"] = {"tests/test_sample.py::t": 300.0}
+    plan = measured_plan([(called + uncalled, results)])
+    assert plan["untested"] == ["scripts.sample.x_main"]
+    assert plan["assignments"].keys() == {*called, *uncalled}
+    assert {plan["costs"][name] for name in uncalled} == {5.6}
+    assert {plan["costs"][name] for name in called} == {380.6}
+    assert budget_overrun(plan, 1080) == ""
 
 
 def test_each_unit_runs_the_head_and_its_own_slice_and_only_on_its_shard(tmp_path, monkeypatch):
