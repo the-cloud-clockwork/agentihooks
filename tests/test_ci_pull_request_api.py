@@ -289,6 +289,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/swarm/tick.py",
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",
+        "scripts/hive/admission.py",
         "scripts/hive/rollout.py",
         "scripts/packaging/compose-effort-drill.sh",
         "scripts/packaging/compose-hive-smoke.sh",
