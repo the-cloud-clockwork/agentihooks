@@ -2423,6 +2423,6 @@ def refresh_job_ends_itself() -> bool:
     named = logged.endswith("probe: step hung started\n") and "in never_returns\n" in stack
     nodeid = f"tests/test_probe.py::test_body[[{' ' * 32_000}]]"
     started = time.thread_time()
-    found = ci_read.test_results(f"PASSED {nodeid} \n", "probe")
+    found: list[dict[str, Any]] = cast(Any, ci_read).test_results(f"PASSED {nodeid} \n", "probe")
     read = time.thread_time() - started < 1 and [test["nodeid"] for test in found] == [nodeid]
     return job.returncode == 1 and bool(ended) and named and read
