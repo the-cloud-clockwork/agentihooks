@@ -1289,9 +1289,10 @@ dispatcher` or `dispatcher spawn failed`, and starts a failed launch again. The
 child writes its output to `seat-launch.log` in the swarm's folder.
 
 The `slave-seats`, `master scale` and `dispatch seat` steps read the lines of
-their launches with `seat_launch.reporting`. A line leaves the store only once
-the step that read it returned inside its deadline, so a step that fails or is
-cut off leaves it for the next pass.
+their launches with `launch_lines.reporting` and return the removal of those
+lines as a write. The engine applies it only when the pass takes the step's
+return, so a step that fails or is given up at its budget leaves the lines for
+the next pass.
 
 ### Close (`scripts.tick.steps.tasks`)
 

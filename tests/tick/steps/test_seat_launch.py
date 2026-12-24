@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import lease, seat_crons, seat_launch
+from scripts.swarm import launch_lines, lease, seat_crons, seat_launch
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import master_fill, slave_seats
 from scripts.swarm_v2.masters import MasterSeats
@@ -73,7 +73,7 @@ def _token(store: RedisStore, seat: str = SLAVE_SEAT) -> str:
 
 
 def _reported(store: RedisStore, lane: str) -> list[str]:
-    return seat_launch.reporting(store, SLUG, lane, list)
+    return launch_lines.reporting(store, SLUG, lane, list)
 
 
 def _hold_master(store: RedisStore, name: str = "sw-master-1") -> AgentRecord:
