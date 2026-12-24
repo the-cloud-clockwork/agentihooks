@@ -1731,9 +1731,13 @@ def plan_relinked_slice() -> bool:
         "slices": [{"id": "phase.first", "phase": "phases/p", "anchor": "first", "lines": "2-3"}],
         "tasks": [task],
     }
+
+    def stored(ref: dict[str, str], doc: dict[str, Any]) -> str:
+        return texts[ref["artifact"]]
+
     context: Any = MagicMock(refused=[], meta={}, stamps={}, slug="probe", dirty=False)
     seen: list[tuple[Any, ...]] = []
-    with patch.object(plan_ranges, "stored_text", side_effect=lambda ref, doc: texts[ref["artifact"]]):
+    with patch.object(plan_ranges, "stored_text", side_effect=stored):
         for link in ("probe:own", "probe:phase"):
             write = {"op": "task_update", "by": "planner", "item": "tasks/t", "fields": {"plan_url": link}}
             seen.append((ledger_tasks.apply(doc, write, context), task["plan_lines"], task["slice"]))
