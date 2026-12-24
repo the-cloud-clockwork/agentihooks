@@ -173,6 +173,8 @@ PUBLISH = (
 
 
 def check_lane(task: dict) -> None:
+    if task.get("lane", "eng") not in LANES:
+        raise ValueError(f"lane must be one of {LANES}")
     for paired in PAIRED_LANES:
         if (ledger_kinds.kind(task) == paired) != (task.get("lane", "eng") == paired):
             raise ValueError(
@@ -233,8 +235,6 @@ def check(op: dict[str, Any]) -> None:
         )
     if "state" in fields and fields["state"] not in STATES:
         raise ValueError(f"state must be one of {STATES}")
-    if fields.get("lane", "eng") not in LANES:
-        raise ValueError(f"lane must be one of {LANES}")
     check_guards(op)
     check_generation(op)
     check_quote(op)
