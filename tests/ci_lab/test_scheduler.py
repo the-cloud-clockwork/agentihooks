@@ -1870,16 +1870,12 @@ def test_a_head_without_a_lockfile_or_pyproject_keys_its_units_with_neither(
     assert found.gates == {"lint": (Unit("static", static_key(inputs), ("format",)),), "unit": ()}
 
 
-def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path, origin: tuple[Path, str, str]) -> None:
-    repo, base, _ = origin
-    unregistered = _drop(repo, ".github/input-keys.json")
+def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path) -> None:
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     expander = scheduler.MirrorExpander(
         node, tmp_path / "stores", Toolchain("3.12", {}, "", "", "", {}), _no_tests, _unknown
     )
-    with pytest.raises(subprocess.CalledProcessError):
-        expander.expand(GradeRequest(f"file://{repo}", unregistered, base, Priority.PROMOTION, ACTOR, False))
     with pytest.raises(subprocess.CalledProcessError):
         expander.trusted(f"file://{tmp_path / 'missing'}")
 

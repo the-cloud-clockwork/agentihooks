@@ -53,6 +53,7 @@ from scripts.ci_lab import (
     head_bases,
     head_index,
     interaction,
+    lab_inputs,
     lease_api,
     memory_sink,
     merged_retirement,
@@ -2481,6 +2482,7 @@ class MirrorExpander:
                 grader, base = merge_base, diffed
         else:
             merge_base, diffed = self._diffed(mirror, request, base)
+        lab_inputs.require(request, grader, head if grader == request.head else base)
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
         registry = json.loads(self._git(mirror, "show", f"{grader}:{REGISTRY.as_posix()}"))
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
