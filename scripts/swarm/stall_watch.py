@@ -122,7 +122,7 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
         watch.store.redis.hdel(_key(watch, ANSWERED), *ended)
     for task in held:
         if _waiting(watch, task, rows):
-            _keep_alerted(watch, task["id"], marks, seen)
+            _keep_alerted(watch, task, marks, seen)
             continue
         actions += _pull_request(watch, mail, task, limit, marks, seen)
     actions += _unclaimed(watch, mail, rows, limit, marks, seen)
@@ -132,14 +132,23 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
     return actions + _escalate(watch, rows)
 
 
-def _keep_alerted(watch: Watch, tid: str, marks: dict[str, Any], seen: dict[str, int]) -> None:
-    """Keep the start of a waiting task's stall that already alerted; a start later than the alert is a new stall."""
-    store = watch.store
+def _keep_alerted(watch: Watch, task: dict[str, Any], marks: dict[str, Any], seen: dict[str, int]) -> None:
+    """Keep the start of a waiting task's stall that already alerted and still lasts; a start later than the alert is
+    a new stall."""
+    store, tid = watch.store, task["id"]
     raw = store.redis.hget(store.key(watch.slug, ALERTS), tid) or store.redis.hget(store.key(watch.slug, ANSWERED), tid)
     row = json.loads(raw or "{}")
     mark = f"{tid}:{row.get('case')}"
-    if mark in marks and int(marks[mark]) <= row["at"]:
+    if mark not in marks or int(marks[mark]) > row["at"]:
+        return
+    pull: PullRequest | None = watch.view(task["pr_url"])
+    if pull is not None and _stall(watch, task, pull, marks, {}, _owner_record(watch, task))[0] == row["case"]:
         seen[mark] = int(marks[mark])
+
+
+def _owner_record(watch: Watch, task: dict[str, Any]) -> AgentRecord | None:
+    agents = watch.store.agents(watch.slug)
+    return next((a for a in agents if a.name == task.get("claimed_by") and a.task == task["id"]), None)
 
 
 def _waiting(watch, task, rows):
@@ -219,10 +228,7 @@ def _pull_request(
     if pull.state != "OPEN":
         watch.store.redis.srem(_key(watch, QUEUED), task["id"])
         return []
-    agent = next(
-        (a for a in watch.store.agents(watch.slug) if a.name == task.get("claimed_by") and a.task == task["id"]),
-        None,
-    )
+    agent = _owner_record(watch, task)
     case, since = _judged(watch, task, pull, marks, seen, agent)
     if case is None or _minutes(watch, since) < getattr(limit, case):
         return []
