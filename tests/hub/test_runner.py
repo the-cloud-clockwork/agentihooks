@@ -688,6 +688,7 @@ def _ended(thread: threading.Thread) -> bool:
     return not thread.is_alive()
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("hub-lease-lock-bookkeeping")
 def test_a_stalled_lease_acquire_never_holds_another_loops_guard(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
     leases = _stalled_leases(bus, monkeypatch, "reconciler")

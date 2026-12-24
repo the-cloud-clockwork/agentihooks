@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import checks, scheduler, webhooks
+from scripts.ci_lab import checks, head_bases, scheduler, webhooks
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
@@ -199,6 +199,13 @@ def test_a_main_that_names_no_graded_revision_or_is_missing_grades_no_gate_head(
     inbox.pending.append(gate(repo, head))
     assert [line for line in lab.tick(2000) if line.startswith(f"{refused}Command ")]
     assert engine.runs() == []
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_promoted_revision_is_the_whole_line_a_promotion_names_and_nothing_else() -> None:
+    assert head_bases.promoted(f"Promote green dev\n\nGraded dev revision: {HEAD_A}\nMore") == HEAD_A
+    with pytest.raises(ValueError, match="^main names no graded dev revision$"):
+        head_bases.promoted(f"Graded dev revision: {HEAD_A[:39]}")
 
 
 @pytest.mark.feature("lab-gate-head-grade")
