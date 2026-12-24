@@ -13,7 +13,6 @@ from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
-FEATURE = pytest.mark.feature("master-seat-words-smoke")
 
 
 class Scene(smoke.Master):
@@ -66,7 +65,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, wrong: str = "") -> smoke.Play:
     return run
 
 
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     run = _run(monkeypatch)
     run.run()
@@ -94,7 +93,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("nobody follows", "successor seated"),
     ],
 )
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_the_live_run_is_red_at_the_stage_that_does_not_come(
     monkeypatch: pytest.MonkeyPatch, wrong: str, stage: str
 ) -> None:
@@ -119,7 +118,7 @@ def _record(**fields: Any) -> dict[str, Any]:
     return {"code": smoke.digest(), "at": 1, "passed": True, "runs": runs, **fields}
 
 
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_a_red_run_is_told_to_the_front_door_and_a_green_one_is_not(store: Any) -> None:
     from scripts.inbox.store import InboxStore
 
@@ -141,7 +140,7 @@ def test_a_red_run_is_told_to_the_front_door_and_a_green_one_is_not(store: Any) 
         (None, False),
     ],
 )
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_the_fresh_check_passes_only_on_a_green_run_of_both_kinds_on_this_code(
     store: Any, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any] | None, expected: bool
 ) -> None:
@@ -151,7 +150,7 @@ def test_the_fresh_check_passes_only_on_a_green_run_of_both_kinds_on_this_code(
     assert fresh_proof.CHECKS["master-seat-words"]() is expected
 
 
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[list[str]] = []
     images = iter(["", "one", "one", "two"])
@@ -164,7 +163,7 @@ def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monk
     assert [argv[-3:] for argv in started] == [["swarm", "sw", "seat-words-smoke"]] * 2
 
 
-@FEATURE
+@pytest.mark.feature("master-seat-words-smoke")
 def test_an_image_is_named_by_its_installed_files_and_a_checkout_has_none(tmp_path: Path) -> None:
     installed = tmp_path / "agentihooks-1.dist-info" / "RECORD"
     installed.parent.mkdir()
