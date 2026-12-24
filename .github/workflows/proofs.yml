@@ -94,7 +94,8 @@ jobs:
     - name: Restore the records of the two parts as the inline cache
       run: |
         mkdir -p engine/.mutation-stats-cache
-        cp benchmark/part-*/cache/* engine/.mutation-stats-cache/
+        cp benchmark/part-0/cache/* engine/.mutation-stats-cache/
+        cp benchmark/part-1/cache/* engine/.mutation-stats-cache/
         find engine/.mutation-stats-cache -type f | wc -l
     - name: Prepare the committed inline sample
       run: python tests/mutation_stats_cost_probe.py inline --root engine --stage prepare
