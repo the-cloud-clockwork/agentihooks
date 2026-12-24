@@ -59,6 +59,7 @@ def test_a_program_leaves_one_observe_row_and_one_event_and_is_allowed(
                 "pod": HUB,
                 "program": "python3",
                 "action": "observe",
+                "reason": _reason("python3"),
             },
         )
     ]
