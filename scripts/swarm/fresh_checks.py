@@ -566,6 +566,19 @@ def master_loop_pooled_item() -> bool:
     )
 
 
+def master_count_lanes() -> bool:
+    """Whether only engineer, CI and planner agents size the master seats: beside a master, a slave and a dispatcher,
+    one agent short of a step wants one master and the full step wants two."""
+    from scripts.swarm.store import DISPATCH, MASTER, SLAVE, AgentRecord
+    from scripts.swarm_v2 import master_scale
+
+    step, lanes = 12, ("eng", "ci", "plan")
+    beside = [AgentRecord(lane, lane, lane) for lane in (MASTER, SLAVE, DISPATCH)]
+    full = [AgentRecord(f"{lanes[i % 3]}-{i}", lanes[i % 3], f"t{i}") for i in range(step)]
+    stepped = cast(Any, master_scale).stepped
+    return (stepped(step, [*full[1:], *beside]), stepped(step, [*full, *beside])) == (1, 2)
+
+
 def lab_count_outside_turn() -> bool:
     """Whether the lab counts a finished attempt once and without the turn its other queue writes take."""
     from scripts.ci_lab import queue

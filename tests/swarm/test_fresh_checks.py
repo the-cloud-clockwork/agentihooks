@@ -462,6 +462,22 @@ def test_the_master_loop_check_fails_once_an_item_at_another_master_is_refused()
         assert not check()
 
 
+@pytest.mark.feature("master-count-three-lanes")
+@pytest.mark.parametrize(
+    "counted",
+    [("eng", "ci", "plan", "slave"), ("eng", "ci", "plan", "dispatch"), ("eng", "ci", "plan", "master"), ("eng", "ci")],
+)
+def test_the_master_count_check_fails_once_another_lane_counts_or_one_of_the_three_does_not(
+    counted: tuple[str, ...],
+) -> None:
+    from scripts.swarm_v2 import master_scale
+
+    check = fresh_proof.CHECKS["master-count-lanes"]
+    assert check()
+    with patch.object(master_scale, "SCALED_LANES", counted):
+        assert not check()
+
+
 @pytest.mark.feature("lab-tally-outside-writer-turn")
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps

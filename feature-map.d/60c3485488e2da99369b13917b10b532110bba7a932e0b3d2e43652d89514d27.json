@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_swarm_v2_master_step.py::test_masters_with_their_slaves_shrink_at_the_edge_of_a_step_after_the_cool_off",
     "tests/test_swarm_v2_master_step.py::test_an_agent_outside_the_engineer_ci_and_planner_lanes_never_raises_the_wanted_masters",
-    "tests/test_swarm_v2_master_step.py::test_twelve_engineer_ci_and_planner_agents_launch_master_two"
+    "tests/test_swarm_v2_master_step.py::test_twelve_engineer_ci_and_planner_agents_launch_master_two",
+    "tests/swarm/test_fresh_checks.py::test_the_master_count_check_fails_once_another_lane_counts_or_one_of_the_three_does_not"
   ]
 }
