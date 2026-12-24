@@ -76,7 +76,16 @@ from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
-from scripts.ci_lab.outcomes import DROPPED, FAILED, MISSING_MANIFEST, PASSED, UNGRADED, UNSTORED, missing_manifests
+from scripts.ci_lab.outcomes import (
+    DROPPED,
+    FAILED,
+    MISSING_MANIFEST,
+    PASSED,
+    UNGRADED,
+    UNSTORED,
+    lost_units,
+    missing_manifests,
+)
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
@@ -764,17 +773,6 @@ def _needs(state: State) -> dict[str, dict[str, Any]]:
 
 def _scope(state: State) -> str:
     return state.outputs.get("select", {}).get("scope", "none")
-
-
-def _lost(slots: Sequence[Slot]) -> str:
-    """Return the line the summary of a check that concludes neutral adds for its units that ended without a
-    verdict: how many, their keys and the command that grades them again."""
-    keys = [slot.key for slot in slots if slot.outcome in UNGRADED]
-    listed = ", ".join(keys)
-    return (
-        f"\n{len(keys)} units ended without a verdict, lost by the lab: {listed}. "
-        "Run agentihooks ci lab rerequest on this check run url to grade them again."
-    )
 
 
 def _fallback(state: State) -> str:
@@ -2063,7 +2061,7 @@ class Scheduler:
         title = f"{CLASSES[state.tier]} grade {status}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         if _checks(state)[check][1] == NEUTRAL:
-            summary += _lost(slots)
+            summary += lost_units([slot.key for slot in slots if slot.outcome in UNGRADED])
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += _fallback(state)

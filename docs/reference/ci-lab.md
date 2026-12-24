@@ -3319,7 +3319,9 @@ or an empty log, and the required check show only unit keys.
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
 units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
 url grades them again.
-A failed or cancelled check adds no such line, whatever its units lost.
+A failed or cancelled check adds no such line, whatever its units lost. A summary names at most 50
+unit keys and counts the rest, so a grade of thousands of units stays under GitHub's 65535 character
+summary limit.
 
 #### Limitations
 

@@ -68,4 +68,4 @@ def test_github_accepts_the_completed_check_runs_of_a_grade_with_a_thousand_unit
 @pytest.mark.parametrize(("extra", "tail"), [(0, ""), (1, " and 1 more")])
 def test_a_check_summary_names_unit_keys_up_to_its_cap_and_counts_the_rest(extra: int, tail: str) -> None:
     keys = [f"key-{number}" for number in range(outcomes.KEYS_NAMED + extra)]
-    assert outcomes.named(keys) == ", ".join(keys[: outcomes.KEYS_NAMED]) + tail
+    assert outcomes.key_list(keys) == ", ".join(keys[: outcomes.KEYS_NAMED]) + tail

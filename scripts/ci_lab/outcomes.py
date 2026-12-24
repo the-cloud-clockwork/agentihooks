@@ -18,6 +18,7 @@ __all__ = [
     "DROPPED",
     "FAILED",
     "GATE_FAILED",
+    "KEYS_NAMED",
     "LOSSES",
     "LOST",
     "MISSING_MANIFEST",
@@ -26,6 +27,8 @@ __all__ = [
     "UNGRADED",
     "UNSERVED",
     "UNSTORED",
+    "key_list",
+    "lost_units",
     "missing_manifests",
 ]
 
@@ -43,6 +46,23 @@ LOSSES = frozenset({LOST, CRASH})
 COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN, MISSING_MANIFEST, UNSERVED})
 UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED})
 UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST, UNSERVED})
+KEYS_NAMED = 50
+
+
+def key_list(keys: Sequence[str]) -> str:
+    """Return the first KEYS_NAMED unit keys and how many more there are, so a check summary that names a grade's units
+    stays under GitHub's limit however many units it has."""
+    rest = len(keys) - KEYS_NAMED
+    return ", ".join(keys[:KEYS_NAMED]) + (f" and {rest} more" if rest > 0 else "")
+
+
+def lost_units(keys: Sequence[str]) -> str:
+    """Return the line the summary of a check that concludes neutral adds for its units that ended without a
+    verdict: how many, their keys and the command that grades them again."""
+    return (
+        f"\n{len(keys)} units ended without a verdict, lost by the lab: {key_list(keys)}. "
+        "Run agentihooks ci lab rerequest on this check run url to grade them again."
+    )
 
 
 def missing_manifests(keys: Sequence[str]) -> str:
@@ -52,5 +72,5 @@ def missing_manifests(keys: Sequence[str]) -> str:
         return ""
     return (
         f"\n{len(keys)} units failed because their stored dependency manifest expired before their lease: "
-        f"{', '.join(keys)}. A rerun of this check does not grade them again; a requeue or a new push regrades them."
+        f"{key_list(keys)}. A rerun of this check does not grade them again; a requeue or a new push regrades them."
     )
