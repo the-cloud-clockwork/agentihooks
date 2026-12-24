@@ -43,7 +43,7 @@ def recorded(**changes: Any) -> Delivery:
 
 
 def gate(repo: Path, head: str, actor: str = APP) -> scheduler.Head:
-    return scheduler.Head(HeadEvent(webhooks.GATE, f"file://{repo}", head, "", actor, "completed"), head)
+    return scheduler.Head(HeadEvent(webhooks.GATE, f"file://{repo}", head, "", actor, "completed"), f"gate/{head}")
 
 
 def promote(repo: Path, message: str) -> None:
@@ -65,7 +65,7 @@ def test_the_inbox_reads_the_passed_authority_check_as_a_gate_head_and_still_obs
     delivery = recorded()
     seen: list[Mapping[str, Any]] = []
     heads = scheduler.BusInbox(Consumer([delivery]), observe=seen.append).heads()
-    assert heads == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), HEAD_A)]
+    assert heads == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), f"gate/{HEAD_A}")]
     assert seen == [delivery.event.data]
     assert delivery.acked
 
@@ -115,6 +115,22 @@ def test_a_gate_head_grades_against_the_promoted_revision_under_the_authoritativ
     assert {"lab/lint", "lab-shadow/required"} <= names
     summaries = {output.summary for _, name, _, _, output, _ in engine.poster.posts if name == "lint"}
     assert summaries == {f"1 units of lint on {head} against {promoted}"}
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(("event", "number"), [("pull_request", 7), ("notice", 0)])
+def test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head(
+    engine: Engine, origin: Origin, event: str, number: int
+) -> None:
+    repo, base, _ = origin
+    _, head = released(repo)
+    engine.quiet_ms = 500
+    lab, inbox = engine.start()
+    other = HeadEvent(event, f"file://{repo}", head, base, APP, "pushed", pull_number=number)
+    inbox.pending += [scheduler.Head(other, head), gate(repo, head), scheduler.Head(other, head)]
+    assert f"received {head} on gate/{head}" in lab.tick(1000)
+    held = [json.loads(raw)["request"] for raw in engine.client.hvals(scheduler.WAITING)]
+    assert sorted(request["gate"] for request in held) == [False, True]
 
 
 @pytest.mark.feature("lab-gate-head-grade")

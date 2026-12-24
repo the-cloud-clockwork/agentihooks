@@ -1218,7 +1218,7 @@ class Scheduler:
         a resolved merge; empty when the request itself cannot yield or neither covers it."""
         if request.pull_number or request.plant or request.bypass_negative or request.tier not in YIELDING_TIERS:
             return ""
-        if ref.startswith(GRADE_REFS):
+        if request.gate or ref.startswith(GRADE_REFS):
             return ""
         for name, raw in self.client.hgetall(WAITING).items():
             if request.head not in raw:
@@ -2131,7 +2131,7 @@ class BusInbox:
         none; terminate one it cannot read with a logged reason."""
         try:
             self.observe(check)
-            gates = [Head(event, event.head) for event in gate_heads(check, delivery.event.author)]
+            gates = [Head(event, f"{event.event}/{event.head}") for event in gate_heads(check, delivery.event.author)]
         except (KeyError, TypeError) as error:
             logging.getLogger(__name__).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
