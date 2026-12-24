@@ -53,6 +53,9 @@ GATE_CONCURRENCY = {
     "queue": "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}",
     "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
 }
+GREEN_CONCURRENCY = {
+    key: value.replace("'refs/heads/dev'", "'refs/heads/dev-green'") for key, value in GATE_CONCURRENCY.items()
+}
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
@@ -150,7 +153,7 @@ def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
 
 
 def gate_group(block: object, found_events: list[Any]) -> bool:
-    return block == GATE_CONCURRENCY and not any("push" in mapping(on) for on in found_events)
+    return block in (GATE_CONCURRENCY, GREEN_CONCURRENCY) and not any("push" in mapping(on) for on in found_events)
 
 
 def without_path_filters(workflow: dict[Any, Any]) -> dict[Any, Any]:
