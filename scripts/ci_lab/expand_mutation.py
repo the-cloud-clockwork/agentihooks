@@ -164,6 +164,7 @@ def function_units(
     path: str,
     changed: set[int],
     runner: str,
+    runtime: str | None,
     covering: Mapping[str, Mapping[str, str]],
     unlisted: Mapping[str, str],
     timeout: float,
@@ -181,7 +182,7 @@ def function_units(
         class_name = owner.name.value if isinstance(owner, cst.ClassDef) else None
         name = get_mutant_name(Path(path), mangle_function_name(name=function.name.value, class_name=class_name))
         text = wrapper.module.code_for_node(function.with_changes(leading_lines=()))
-        key = digest([name, text, module, runner, dict(covering.get(name, {})), dict(unlisted)])
+        key = digest([name, text, module, runner, runtime, dict(covering.get(name, {})), dict(unlisted)])
         parts = split_members(tuple(f"{name}__mutmut_{index}" for index in range(1, len(mutations) + 1)), timeout)
         units.extend(
             Unit(
@@ -212,10 +213,11 @@ def mutant_units(
     over it gets several units.
     """
     runner = runner_digest(root)
+    runtime = runtime_digest(root)
     return tuple(
         unit
         for path in sorted(changes)
-        for unit in function_units(root, path, set(changes[path]), runner, covering, unlisted, timeout)
+        for unit in function_units(root, path, set(changes[path]), runner, runtime, covering, unlisted, timeout)
     )
 
 

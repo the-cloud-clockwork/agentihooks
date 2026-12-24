@@ -2527,7 +2527,7 @@ key; the builders are pure and read no file, clock or network.
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
 | stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
-| mutant | `mutant_key` | 1 | the mutants of one changed function |
+| mutant | `mutant_key` | 2 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
 ### Inputs per kind
@@ -2587,8 +2587,13 @@ key; the builders are pure and read no file, clock or network.
   computing it, so the scheduler keys a stats unit exactly as the worker's stats cache stores it
   for the same head. Every CI install and the baked lab worker venv install from that file, with
   `.github/test-excludes.txt` as their excludes list, which `sources` keys.
-- A change to `.github/test-requirements.lock` or `pyproject.toml` rekeys every unit kind. A grade
-  is keyed by its head, which names both files.
+- A change to `.github/test-requirements.lock` rekeys every unit kind. Static and test keys take
+  the blob id of the file as the `lockfile` of their toolchain, stats and mutant keys take the
+  sha256 of its bytes from `stats_cache.runtime_digest`, null without the file, and a grade is
+  keyed by its head, which names the file.
+- A change to `pyproject.toml` rekeys static, test and stats units and grades. The mutant keys the
+  expander builds take only the mutmut version it pins, so any other change to it leaves them as
+  they are, apart from what it changes in the fingerprints of the tests they name.
 - The lab runs pytest itself, so no workflow file under `.github/` changes a test verdict. The
   pytest invocation, which a workflow used to define, is the test input instead. This replaces the
   manifest's `.github/` prefix invalidation, as the lab's test expansion design specifies; the
@@ -3756,8 +3761,10 @@ A mutant unit's key is the sha256 of the JSON, object keys sorted, of a list hol
    methods, so whitespace and comments do not count;
 4. `expand_mutation.runner_digest`: the mutmut pin and the sha256 of every tracked file under
    `scripts/ci_mutation/`;
-5. the function's entry of `expand_mutation.covering`: test id to fingerprint;
-6. the unlisted test hashes described above.
+5. `stats_cache.runtime_digest`: the sha256 of the head's `.github/test-requirements.lock`, the
+   digest that picks the venv the mutants run on, or null without the file;
+6. the function's entry of `expand_mutation.covering`: test id to fingerprint;
+7. the unlisted test hashes described above.
 
 Its members are `<name>__mutmut_1` to `<name>__mutmut_<n>`, one per mutation mutmut creates in the
 function. A function whose mutants price over the 1800 second sandbox timeout gets several units
@@ -3766,11 +3773,9 @@ the part's members, as [Mutant units over the sandbox timeout](#mutant-units-ove
 describes; a function priced within the timeout keeps one unit under the function's key.
 A stats unit's key is `StoredStats.identity` of its test file at the head, over the
 fields the `stats` rows of [Inputs per kind](#inputs-per-kind) list, with the worker's options
-`-q -p no:cacheprovider`. The expander builds both keys itself, without the `digests` builders, so
-they are bare 64 hex digests rather than the `<kind>-v<schema>-<digest>` form the
-[digest specification](#digest-specification) describes. `scripts.ci_lab.objects.unit_path`
-refuses a key of that form with `ValueError: not a <kind> unit key: <key>`, so the
-[verdict store](#verdict-store) cannot hold a stats or mutant verdict yet.
+`-q -p no:cacheprovider`. The expander builds both digests itself, without the `digests` builders,
+and puts the `<kind>-v<schema>-` prefix of the [digest specification](#digest-specification) before
+each, with the kind's version in `digests.SCHEMAS`.
 
 #### How a worker runs them
 
@@ -5761,12 +5766,13 @@ and any other lock costs one build per pod.
 
 A change to `.github/test-requirements.lock` gives the head's units a new venv: the worker
 computes a new digest and builds that venv on each pod that leases one of them. It also rekeys
-the head's static, test and stats units. The scheduler keys the `toolchain.lockfile` input of
-static and test units on the git blob id of the same file in `MirrorExpander.expand`, and the
-`runtime` of stats units on the sha256 of its bytes through `stats_cache.runtime_digest`, so no
-verdict stored under the old lock answers them. Mutant unit keys, built in `expand_mutation`,
-take neither input. A head without the lock is still expanded, with an empty `lockfile` input and
-a null stats `runtime`, and its units then crash on the worker as the last row above shows.
+the head's static, test, stats and mutant units. The scheduler keys the `toolchain.lockfile` input
+of static and test units on the git blob id of the same file in `MirrorExpander.expand`, and the
+`runtime` of stats units on the sha256 of its bytes through `stats_cache.runtime_digest`. Mutant
+unit keys, built in `expand_mutation`, take that same sha256, so no verdict stored under the old
+lock answers any of them. A head without the lock is still expanded, with an empty `lockfile` input
+and a null stats and mutant `runtime`, and its units then crash on the worker as the last row above
+shows.
 
 #### Verify the venv keying
 
