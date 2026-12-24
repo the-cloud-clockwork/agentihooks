@@ -1920,11 +1920,24 @@ def openbao_header_refusal() -> bool:
     return named and openbao_kv.header_token("fixture") == "fixture"
 
 
+def _stream_read(store: Any, key: str, **bounds: Any) -> list[Any]:
+    """The rows of the stream ``key`` within ``bounds``, newest first, asked for up to four times: a session start gives
+    up on each answer after a second."""
+    from redis.exceptions import TimeoutError as Late
+
+    for _ in range(3):
+        try:
+            return store.redis.xrevrange(key, **bounds)
+        except Late:
+            continue
+    return store.redis.xrevrange(key, **bounds)
+
+
 def _starvation_calls(store: Any, slug: str, ran: dict[str, Any]) -> float | None:
     """The store calls of the step starvation round of the pass ``ran``, read back from the pass's end to its start, or
     None when the pass shows no finished round."""
     newest = str(ran["end_ms"] + 1000)
-    while rows := store.redis.xrevrange(store.key(slug, "tick:steps"), max=newest, min=str(ran["start_ms"]), count=100):
+    while rows := _stream_read(store, store.key(slug, "tick:steps"), max=newest, min=str(ran["start_ms"]), count=100):
         for _, fields in rows:
             row = json.loads(fields["record"])
             if row.get("pass_id") == ran["pass_id"] and row["step"] == "step starvation":
@@ -1938,7 +1951,7 @@ def _starvation_rounds(store: Any, slug: str) -> list[float]:
     empty when none ran it. A pass refused before any step ran holds no ``critical_end_s`` and is left out; any other
     that shows no finished round counts as endless calls, never as a round left out."""
     now = int(time.time() * 1000)
-    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000))
+    newest = _stream_read(store, store.key(slug, "tick:passes"), min=str(now - 3_600_000))
     passes: list[Any] = [json.loads(fields["record"]) for _, fields in newest]
     ran = [row for row in passes if "critical_end_s" in row][:8]
     calls = [_starvation_calls(store, slug, row) for row in ran]
