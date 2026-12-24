@@ -1843,25 +1843,31 @@ def openbao_header_refusal() -> bool:
     return named and openbao_kv.header_token("fixture") == "fixture"
 
 
+def _starvation_calls(store: Any, slug: str, ran: dict[str, Any]) -> float | None:
+    """The store calls of the step starvation round of the pass ``ran``, read back from the pass's end to its start, or
+    None when the pass shows no finished round."""
+    newest = str(ran["end_ms"] + 1000)
+    while rows := store.redis.xrevrange(store.key(slug, "tick:steps"), max=newest, min=str(ran["start_ms"]), count=100):
+        for _, fields in rows:
+            row = json.loads(fields["record"])
+            if row.get("pass_id") == ran["pass_id"] and row["step"] == "step starvation":
+                return row.get("store_calls", 0) if row.get("outcome") == "success" else None
+        newest = f"({rows[-1][0]}"
+    return None
+
+
 def _starvation_rounds(store: Any, slug: str) -> list[float]:
     """The store calls of the step starvation round in each of the swarm's newest passes of the last hour, newest first,
-    empty when none ran it. The step closes a pass, so its row lies in the last 30 seconds; a pass that shows no finished
-    round there counts as endless calls, never as a round left out."""
+    empty when none ran it. A pass refused before any step ran holds no ``critical_end_s`` and is left out; any other
+    that shows no finished round counts as endless calls, never as a round left out."""
     now = int(time.time() * 1000)
-    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000), count=8)
+    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000))
     passes: list[Any] = [json.loads(fields["record"]) for _, fields in newest]
-    if not passes:
+    ran = [row for row in passes if "critical_end_s" in row][:8]
+    calls = [_starvation_calls(store, slug, row) for row in ran]
+    if all(found is None for found in calls):
         return []
-    pipe = store.redis.pipeline(transaction=False)
-    for row in passes:
-        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(row["end_ms"] + 1000), min=str(row["end_ms"] - 30_000))
-    steps: list[Any] = [json.loads(fields["record"]) for rows in pipe.execute() for _, fields in rows]
-    calls: dict[Any, float] = {
-        row.get("pass_id"): row.get("store_calls", 0)
-        for row in steps
-        if row["step"] == "step starvation" and row.get("outcome") == "success"
-    }
-    return [calls.get(row["pass_id"], float("inf")) for row in passes] if calls else []
+    return [float("inf") if found is None else found for found in calls]
 
 
 def step_starvation_rounds() -> bool:
