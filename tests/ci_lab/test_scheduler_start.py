@@ -12,6 +12,7 @@ from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.worktrees import Mirror
+from scripts.dep_manifest import _git
 from tests.ci_lab.test_scheduler import ACTORS, APP_SETTINGS, Consumer, FakeKube, fake_redis
 from tests.ci_lab.test_scheduler import origin as origin
 
@@ -138,3 +139,25 @@ def test_the_start_ends_on_a_fetch_the_remote_refuses(start: Start, waits: list[
         start({1: subprocess.CalledProcessError(128, ["git", "fetch"])})
     assert refusal.value.returncode == 128
     assert waits == []
+
+
+@pytest.mark.feature("lab-scheduler-start-fetch-retry")
+def test_the_first_fetch_into_an_empty_mirror_gets_five_minutes_and_a_later_one_sixty_seconds(
+    start: Start, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = origin
+    _git(repo, "branch", "later", head)
+    _git(repo, "reset", "-q", "--hard", base)
+    bounds: list[float | None] = []
+    real = subprocess.run
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        if "fetch" in argv:
+            bounds.append(options.get("timeout"))
+        return real(argv, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    built, _ = start({})
+    assert bounds == [300.0]
+    assert built.ports.expander.merge_base(f"file://{repo}", head) == base
+    assert bounds == [300.0, 60.0]

@@ -40,6 +40,7 @@ def hanging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[str]:
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "hanging:file")
     monkeypatch.setattr(scheduler, "FETCH_TIMEOUT_S", BOUND_S, raising=False)
+    monkeypatch.setattr(scheduler, "START_FETCH_TIMEOUT_S", BOUND_S, raising=False)
     real = subprocess.run
 
     def listed(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
