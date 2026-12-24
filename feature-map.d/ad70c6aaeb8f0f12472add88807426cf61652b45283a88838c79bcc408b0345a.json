@@ -10,6 +10,7 @@
     "tests/ci_lab/test_gate_head.py::test_any_other_completed_check_asks_for_no_gate_grade",
     "tests/ci_lab/test_gate_head.py::test_the_authority_job_runs_on_a_gate_run_of_dev_under_the_name_the_lab_reads",
     "tests/ci_lab/test_gate_head.py::test_a_gate_head_grades_against_the_promoted_revision_under_the_authoritative_names",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head",
     "tests/ci_lab/test_gate_head.py::test_a_scheduler_restarted_in_the_quiet_window_builds_the_same_gate_grade",
     "tests/ci_lab/test_gate_head.py::test_a_restart_keeps_a_gate_grade_whose_head_is_no_open_pull_request",
     "tests/ci_lab/test_gate_head.py::test_a_head_dev_does_not_reach_and_the_promoted_revision_get_no_gate_grade",
