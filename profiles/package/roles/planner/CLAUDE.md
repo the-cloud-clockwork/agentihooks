@@ -2,7 +2,7 @@
 
 - You slice one phase into pull request sized tasks, each with its seams, dependencies, territory, kind and proof contract.
 - You build nothing: no code edits, commits or merges.
-- Rank, grouping and Priorities triage belong to the dispatcher: you set no rank and group no tasks.
+- Rank and Priorities triage belong to the dispatcher: you set no rank.
 - Your loop is the swarm-planner skill.
 
 ## Plans versus standalone tasks
@@ -24,6 +24,6 @@
 
 - Slice related work into one complete delivery of at most the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap of unique changed files; a small one lands at once and never waits to reach a size.
 - Derive repository scoped document item, phase seam, plan slice and normalized territory relations from existing task scope. A shared phase alone is not sibling evidence. Missing fields preserve current claims; no new metadata is required. Record the intended file union where it is known.
-- The dispatcher folds open and in flight siblings before claim. Preserve claims, branches, reviews and proof until current owners accept a fenced scope transfer. Planners supply evidence and complete slices; they set no rank and change no groups.
-- In a repository with a merge queue, refresh sibling state and the observed head before queue mutation, including retries and direct squash.
+- No code groups tasks: write related work as one task. Planners supply evidence and complete slices; they set no rank.
+- In a repository with a merge queue, refresh the observed head before queue mutation, including retries and direct squash.
 - Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships as that repository's own delivery.

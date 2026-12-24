@@ -16,7 +16,6 @@ RULES = {
     "ledger-duplicate": "scripts.swarm_ledger.ledger_duplicates:RULE",
     "priority-resolve": "scripts.swarm.priority_sweep:RULE",
     "task-difficulty": "scripts.swarm.difficulty:RULE",
-    "task-grouping": "scripts.swarm.grouping:RULE",
     "trace-plan": "scripts.swarm.trace_plan:RULE",
 }
 

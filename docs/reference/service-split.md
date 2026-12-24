@@ -173,7 +173,7 @@ off by moving routes alone; the chain has to leave the transaction first.
 | Revision guards and operation receipts in `GuardedOperations.check` | Lost updates and replays | API (data integrity) |
 | `ledger_core.check_body`, `check_op` shape checks | Malformed ops | API (and repeated in the app server for early refusal) |
 | `scripts.gates` tool call gates (`identity`, `watch`, `quiet`, `claim_stop`, others) | Agent tool calls | Unchanged: client side hooks |
-| Tick passes (claims, rank, preempt, placement, focus expiry, reopen, sizing, grouping) | Swarm decisions | App server, where the tick moves |
+| Tick passes (claims, rank, preempt, placement, focus expiry, reopen, sizing, group release) | Swarm decisions | App server, where the tick moves |
 
 ## Side effect map
 

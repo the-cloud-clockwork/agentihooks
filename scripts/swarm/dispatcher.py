@@ -1,4 +1,4 @@
-"""The dispatcher's tick step: the claim queue by critical path and work unblocked, grouping and the priority sweep.
+"""The dispatcher's tick step: the claim queue by critical path and work unblocked, and the priority sweep.
 
 Each tick it orders every claimable task in focus, leaves included, by the longest open dependency chain behind it, then
 the open work it unblocks, the bottleneck lane, focus order, operator order time and ledger position. A follow up no
@@ -33,7 +33,6 @@ from scripts.swarm import (
     capacity,
     claim_order,
     freeze,
-    grouping,
     metrics_outbox,
     orders,
     plan_cap_floor,
@@ -52,10 +51,9 @@ APPLIES = ("delegate", "full")
 TOP = 3
 HEAD = "dispatch-head"
 LANES = {"engineering": "eng", "ci": "ci"}
-LEVERAGE, QUEUE, GROUPING, PRIORITIES = "leverage-rank", "queue-head", "grouping", "priority-sweep"
+LEVERAGE, QUEUE, PRIORITIES = "leverage-rank", "queue-head", "priority-sweep"
 CHAIN = "chain-guard"
 GUARD = -1
-SKIPPED = "skipped "
 WINDOW = (None, "high", "urgent")
 UNCOMMENTED = "; the ledger did not take its comment"
 TABLE = metrics_outbox.Table("dispatch_actions", (("rule", "String"), ("mode", "String"), ("action", "String")))
@@ -535,13 +533,6 @@ def _propose(slug, ledger, mail, task, work):
         return None
     said = f"proposed rank high for task {task['id']} to the master: it unblocks {work}"
     return Action(LEVERAGE, "propose", said + _comment(slug, ledger, task, PROPOSED.format(work=work)), task)
-
-
-def group(slug, config, store, ledger, doc, now_ms):
-    mode = "apply" if config.autonomy in grouping.APPLIES else "propose"
-    found = grouping.group_pass(slug, config, store, ledger, doc)
-    landed = [Action(GROUPING, mode, text, {}) for text in found if not text.startswith(SKIPPED)]
-    return found + log(slug, landed, now_ms)
 
 
 def priorities(store, slug, doc, ledger, view, now_ms):

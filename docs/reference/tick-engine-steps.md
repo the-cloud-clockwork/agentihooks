@@ -1208,7 +1208,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 6 | `drained resume` | After the masters | sleeping, drained resume |
 | 7 | `tasks` | After `drained resume` | orphans |
 | 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, release alert, [fleet red notice](fleet-red-notice.md) (slow lane), autoscaler alert (slow lane) |
-| 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release, dispatcher group |
+| 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release |
 | 10 | `place` | First line inside the placing lock | |
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
@@ -1235,8 +1235,7 @@ the step checks it and returns no actions when it does not hold.
 | --- | --- |
 | run window | `run_window.step` |
 | size pass | `tasks.size_writes` returns a `sizes` task write per task `difficulty.sizes` sizes, applied by `tasks.task_writer` only while the task is still unsized |
-| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds stopped, applied by `tasks.group_writer` only while the lead still holds the members it read |
-| dispatcher group | `dispatcher.group` |
+| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds without an agent, applied by `tasks.group_writer` only while the lead still holds the members it read |
 
 ### Placement (`scripts.tick.steps.place`)
 
@@ -1387,7 +1386,7 @@ lives in `scripts.tick.steps.tasks`.
 
 Each step reads the pass state and leaves it as read. `difficulty.sizes(doc)`
 yields each unsized open task's fields (at most `PER_TICK`, five, per pass);
-`grouping.releases(slug, store, doc)` returns each stopped lead with the reason
+`grouping.releases(slug, store, doc)` returns each lead no agent delivers with the reason
 and its members; `fleet_red.holds` returns new holds, lifted marks and listing
 saves; `dispatcher.rank_decision` returns one `Ranking`;
 `phases.phase_changes(doc)` returns `PhaseChange` items projected from the pass
@@ -1505,7 +1504,8 @@ The server answers each case this way:
 | Any key other than `op`, `id`, `by`, `item` and `if_match` | Rejected before apply: `task_ungroup takes only an id, by, an item tasks/<lead id> and an if_match` |
 
 The API schema lists `if_match` among the `task_ungroup` fields, so the HTTP
-ledger API accepts the same body. `task_group` takes no guard.
+ledger API accepts the same body. The ledger refuses `task_group`: nothing groups
+tasks any more, and the release step ends the groups still stored.
 
 The guard is covered by `tests/swarm_ledger/test_task_group.py` (release on a
 match, refusal after a concurrent regroup, malformed guards),

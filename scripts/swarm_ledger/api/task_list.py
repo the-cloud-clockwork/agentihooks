@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import resources
-from .errors import APIError
 
 PAGES_KEPT = 32
 ENCODER = json.JSONEncoder(ensure_ascii=False)
@@ -99,19 +98,11 @@ def targeting(rows: list[Any], url: str) -> dict[str, Any]:
 
 def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[str, Any]:
     """The task rows matching every filter the query names: ids, states, a hive or workstation pin and branch names,
-    each without its threads or cut to the named fields beside its id, in one reply."""
+    each without its threads or cut to the named fields beside its id, in one reply. A merge queue
+    of an earlier release still asks for the siblings of a task, and the answer is that task alone."""
     ids, states, fields = _listed(query.get("ids")), _listed(query.get("states")), _listed(query.get("fields"))
     if "siblings" in query:
-        from scripts.swarm_ledger import ports
-
-        delivery_relations = ports.swarm().delivery_relations
-
-        try:
-            rows = delivery_relations.select(rows, query["siblings"])
-        except ValueError as exc:
-            raise APIError(404, "not_found", str(exc)) from exc
-        if fields:
-            fields = fields | {"batching_unknown"}
+        ids = frozenset({query["siblings"]})
     branches = _listed(query.get("branches"))
     found = [
         row

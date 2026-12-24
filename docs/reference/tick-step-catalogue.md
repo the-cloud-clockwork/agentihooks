@@ -75,7 +75,6 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | release alert | reopen passes | slow | 2 | 60 | drained resume | none | none |
 | config load | start | tick | 2 | 60 | command runner, reboot pass | none | none |
 | stopped branch | start | tick | 2 | 60 | config load | none | none |
-| dispatcher group | task passes | tick | 2 | 60 | drained resume | none | none |
 | grouping release | task passes | tick | 2 | 60 | ledger state | none | none |
 | run window | task passes | tick | 2 | 60 | drained resume | none | none |
 | size pass | task passes | tick | 2 | 60 | ledger state | none | none |
