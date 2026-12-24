@@ -14,7 +14,7 @@ from hooks.memory.api import records
 from hooks.memory.api import search as search_api
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant
 from tests.sv2_idx02_cases import Session
-from tests.sv2_idx04_cases import Corpus, session_inputs
+from tests.sv2_idx04_cases import BATCH_SPAN, Corpus, session_inputs
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-tools.json"
 EVIDENCE_CLASS = (
@@ -83,7 +83,7 @@ def unnamed(bank: Bank, named: str = "") -> dict[str, Any]:
     owner = item["project"]
     fields = {**session_inputs(bank.inputs, item), "owner": owner}
     session = Session({**fields, "grant": {**fields["grant"], "projects": [named or owner, owner]}}, bank.corpus.root)
-    session.batches = 900
+    session.batches = BATCH_SPAN * len(bank.inputs["sessions"])
     call = {"kind": "tool_call", "tool_name": "Bash", "tool_input": {"command": PROBE}, "tool_use_id": "toolu_unnamed"}
     turns = [[call], [{"kind": "user_text", "text": PROBE}]] if named else [[call]]
     assert session.append(turns)["state"] == "committed"

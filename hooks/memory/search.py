@@ -232,8 +232,8 @@ class SessionSearch:
         lexical_ranked = lexical(chunks, phrases, terms)[: query.limit * CANDIDATE_FACTOR]
         vector_ranked, label = self._vector(query, embedder, chunks)
         events = _events(chunks)
-        shown = {events[chunk_id]: chunk_id for chunk_id, _, _ in lexical_ranked}
-        vector_ranked = [(shown.get(events[chunk_id], chunk_id), score) for chunk_id, score in vector_ranked]
+        matched = {events[chunk_id]: chunk_id for chunk_id, _, _ in lexical_ranked}
+        vector_ranked = [(matched.get(events[chunk_id], chunk_id), score) for chunk_id, score in vector_ranked]
         results = _results(chunks, fuse(lexical_ranked, vector_ranked)[: query.limit], query.context)
         answer = {
             "mode": "hybrid" if label["state"] == "used" else "lexical_only",
