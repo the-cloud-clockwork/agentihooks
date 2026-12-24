@@ -84,36 +84,38 @@ def _arrive(
 
 
 def test_each_shards_coverage_is_taken_as_it_lands_and_the_wait_ends_at_the_last(tmp_path: Path) -> None:
-    service = Service([{}, {"coverage-3.12-2": "7"}, {"coverage-3.12-2": "7", "coverage-3.12-1": "9"}])
+    service = Service(
+        [{}, {"sonar-coverage-3.12-2": "7"}, {"sonar-coverage-3.12-2": "7", "sonar-coverage-3.12-1": "9"}]
+    )
     left, clock = _arrive(tmp_path, service, 2)
     assert left == []
-    assert service.fetched == ["coverage-3.12-2", "coverage-3.12-1"]
+    assert service.fetched == ["sonar-coverage-3.12-2", "sonar-coverage-3.12-1"]
     assert service.listings == 3
     assert clock.pauses == [arrivals.INTERVAL, arrivals.INTERVAL]
-    assert (tmp_path / "shards/coverage-3.12-1/.coverage").read_text() == "coverage-3.12-1"
+    assert (tmp_path / "shards/coverage-3.12-1/.coverage").read_text() == "sonar-coverage-3.12-1"
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
 def test_every_shard_listed_on_the_first_poll_arrives_without_a_pause(tmp_path: Path) -> None:
-    listing = {f"{kind}-3.12-{shard}": str(shard) for shard in range(1, 21) for kind in ("coverage", "flakes")}
+    listing = {f"{kind}-3.12-{shard}": str(shard) for shard in range(1, 21) for kind in ("sonar-coverage", "flakes")}
     service = Service([listing])
     left, clock = _arrive(tmp_path, service, 20)
     assert left == []
     assert service.listings == 1
     assert clock.pauses == []
-    assert sorted(service.fetched) == sorted(f"coverage-3.12-{shard}" for shard in range(1, 21))
+    assert sorted(service.fetched) == sorted(f"sonar-coverage-3.12-{shard}" for shard in range(1, 21))
 
 
 def test_a_shard_whose_flake_report_lands_without_coverage_has_ended(tmp_path: Path) -> None:
-    service = Service([{"coverage-3.12-1": "1", "flakes-3.12-1": "2", "flakes-3.12-2": "3"}])
+    service = Service([{"sonar-coverage-3.12-1": "1", "flakes-3.12-1": "2", "flakes-3.12-2": "3"}])
     left, _ = _arrive(tmp_path, service, 2)
     assert left == []
-    assert service.fetched == ["coverage-3.12-1"]
+    assert service.fetched == ["sonar-coverage-3.12-1"]
 
 
 def test_a_listed_coverage_that_did_not_download_keeps_its_shard_waiting(tmp_path: Path) -> None:
-    listing = {"coverage-3.12-1": "1", "flakes-3.12-1": "2"}
-    service = Service([listing], refused=frozenset({"coverage-3.12-1"}))
+    listing = {"sonar-coverage-3.12-1": "1", "flakes-3.12-1": "2"}
+    service = Service([listing], refused=frozenset({"sonar-coverage-3.12-1"}))
     left, clock = _arrive(tmp_path, service, 1, seconds=3 * arrivals.INTERVAL)
     assert left == [1]
     assert clock.pauses == [arrivals.INTERVAL] * 3
@@ -134,14 +136,14 @@ def test_a_rerun_ends_a_shard_whose_first_flake_report_lands_in_it(tmp_path: Pat
 
 
 def test_a_rerun_takes_coverage_an_earlier_attempt_left(tmp_path: Path) -> None:
-    service = Service([{"coverage-3.12-1": "3", "flakes-3.12-1": "4"}])
+    service = Service([{"sonar-coverage-3.12-1": "3", "flakes-3.12-1": "4"}])
     left, _ = _arrive(tmp_path, service, 1, attempt=2)
     assert left == []
-    assert service.fetched == ["coverage-3.12-1"]
+    assert service.fetched == ["sonar-coverage-3.12-1"]
 
 
 def test_the_wait_returns_the_shards_still_running_when_it_runs_out(tmp_path: Path) -> None:
-    service = Service([{"coverage-3.12-2": "1"}])
+    service = Service([{"sonar-coverage-3.12-2": "1"}])
     left, clock = _arrive(tmp_path, service, 3, seconds=2.5 * arrivals.INTERVAL)
     assert left == [1, 3]
     assert clock.moment == 3 * arrivals.INTERVAL
@@ -164,7 +166,7 @@ def test_a_shard_still_queued_for_a_runner_does_not_spend_the_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(arrivals, "JOB_POLL", arrivals.INTERVAL)
-    rounds = [{}, {}, {}, {}, {"coverage-3.12-1": "1"}]
+    rounds = [{}, {}, {}, {}, {"sonar-coverage-3.12-1": "1"}]
     service = Service(rounds)
     clock = Clock()
     jobs = Queued(false_times=3)
@@ -177,7 +179,10 @@ def test_a_shard_still_queued_for_a_runner_does_not_spend_the_wait(
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 @pytest.mark.parametrize(
     ("attempt", "listing"),
-    [(1, {"coverage-3.12-1": "1", "flakes-3.12-1": "2"}), (2, {"coverage-3.12-1": "1", "flakes-3.12-2": "3"})],
+    [
+        (1, {"sonar-coverage-3.12-1": "1", "flakes-3.12-1": "2"}),
+        (2, {"sonar-coverage-3.12-1": "1", "flakes-3.12-2": "3"}),
+    ],
     ids=["no-artifact", "flake-report-of-an-earlier-attempt"],
 )
 def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
@@ -190,9 +195,9 @@ def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
 
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None:
-    early = {"coverage-3.12-1": "1"}
+    early = {"sonar-coverage-3.12-1": "1"}
     rounds: list[dict[str, str] | None] = [early for _ in range(15)]
-    rounds.append({**early, "coverage-3.12-2": "2"})
+    rounds.append({**early, "sonar-coverage-3.12-2": "2"})
     left, clock = _arrive(tmp_path, Service(rounds), 3, seconds=44 * 60)
     assert left == [3]
     assert clock.moment == 15 * arrivals.INTERVAL + 60
@@ -201,7 +206,7 @@ def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 @pytest.mark.parametrize(
     ("listing", "refused"),
-    [(None, frozenset()), ({"coverage-3.12-1": "1"}, frozenset({"coverage-3.12-1"}))],
+    [(None, frozenset()), ({"sonar-coverage-3.12-1": "1"}, frozenset({"sonar-coverage-3.12-1"}))],
     ids=["unanswered-listing", "download-keeps-failing"],
 )
 def test_an_artifact_service_outage_keeps_the_whole_budget(
@@ -216,7 +221,7 @@ def test_an_artifact_service_outage_keeps_the_whole_budget(
 def test_queued_shard_time_does_not_count_as_a_lost_leg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(arrivals, "JOB_POLL", arrivals.INTERVAL)
     rounds: list[dict[str, str] | None] = [{} for _ in range(40)]
-    rounds.append({"coverage-3.12-1": "1"})
+    rounds.append({"sonar-coverage-3.12-1": "1"})
     service = Service(rounds)
     clock, jobs = Clock(), Queued(false_times=40)
     left = arrivals.arrive(service, arrivals.Scope(1, "full", 1), tmp_path / "shards", 600, clock, jobs)
@@ -225,7 +230,7 @@ def test_queued_shard_time_does_not_count_as_a_lost_leg(tmp_path: Path, monkeypa
 
 
 def test_an_unanswered_listing_is_asked_again(tmp_path: Path) -> None:
-    service = Service([None, {"coverage-3.12-1": "1"}])
+    service = Service([None, {"sonar-coverage-3.12-1": "1"}])
     left, _ = _arrive(tmp_path, service, 1)
     assert left == []
     assert service.listings == 2
@@ -238,6 +243,7 @@ def test_a_selected_scope_takes_each_legs_coverage_and_branch_coverage(tmp_path:
         "branch-record-3.12-1-1": "3",
         "coverage-3.12-2": "4",
         "coverage-3.12-3": "5",
+        "sonar-coverage-3.12-2": "7",
         "durations-3.12-2": "6",
     }
     service = Service([listing])
@@ -308,7 +314,7 @@ class Raising(Service):
 
 
 def _coverage(shards: int) -> dict[str, str]:
-    return {f"coverage-3.12-{shard}": str(shard) for shard in range(1, shards + 1)}
+    return {f"sonar-coverage-3.12-{shard}": str(shard) for shard in range(1, shards + 1)}
 
 
 @pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
@@ -328,46 +334,55 @@ def test_each_artifact_of_a_full_pass_unpacks_into_its_own_folder(tmp_path: Path
     listing = _coverage(20)
     left, _ = _arrive(tmp_path, Service([listing]), 20)
     assert left == []
-    assert sorted(path.name for path in (tmp_path / "shards").iterdir()) == sorted(listing)
-    assert all((tmp_path / "shards" / name / ".coverage").read_text() == name for name in listing)
+    folders = {f"coverage-3.12-{shard}": f"sonar-coverage-3.12-{shard}" for shard in range(1, 21)}
+    assert sorted(path.name for path in (tmp_path / "shards").iterdir()) == sorted(folders)
+    assert all((tmp_path / "shards" / folder / ".coverage").read_text() == name for folder, name in folders.items())
 
 
 @pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
 def test_a_fetch_refused_once_is_taken_on_the_next_pass_beside_the_rest_of_its_pass(tmp_path: Path) -> None:
-    service = RefusedOnce([_coverage(3)], frozenset({"coverage-3.12-2"}))
+    service = RefusedOnce([_coverage(3)], frozenset({"sonar-coverage-3.12-2"}))
     left, clock = _arrive(tmp_path, service, 3)
     assert left == []
     assert service.listings == 2
     assert clock.pauses == [arrivals.INTERVAL]
-    assert sorted(service.tries) == ["coverage-3.12-1", "coverage-3.12-2", "coverage-3.12-2", "coverage-3.12-3"]
-    assert (tmp_path / "shards/coverage-3.12-2/.coverage").read_text() == "coverage-3.12-2"
+    assert sorted(service.tries) == [
+        "sonar-coverage-3.12-1",
+        "sonar-coverage-3.12-2",
+        "sonar-coverage-3.12-2",
+        "sonar-coverage-3.12-3",
+    ]
+    assert (tmp_path / "shards/coverage-3.12-2/.coverage").read_text() == "sonar-coverage-3.12-2"
 
 
 @pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
 def test_a_shard_whose_fetch_keeps_failing_is_left_while_the_rest_of_its_pass_is_taken(tmp_path: Path) -> None:
-    service = Service([_coverage(3)], refused=frozenset({"coverage-3.12-2"}))
+    service = Service([_coverage(3)], refused=frozenset({"sonar-coverage-3.12-2"}))
     left, clock = _arrive(tmp_path, service, 3, seconds=2 * arrivals.INTERVAL)
     assert left == [2]
-    assert sorted(service.fetched) == ["coverage-3.12-1", "coverage-3.12-3"]
+    assert sorted(service.fetched) == ["sonar-coverage-3.12-1", "sonar-coverage-3.12-3"]
     assert clock.pauses == [arrivals.INTERVAL, arrivals.INTERVAL]
     assert not (tmp_path / "shards/coverage-3.12-2").exists()
 
 
 @pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
 def test_a_fetch_that_raises_still_fails_the_wait(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="coverage-3.12-2"):
-        _arrive(tmp_path, Raising([_coverage(3)], "coverage-3.12-2"), 3)
+    with pytest.raises(ValueError, match="sonar-coverage-3.12-2"):
+        _arrive(tmp_path, Raising([_coverage(3)], "sonar-coverage-3.12-2"), 3)
 
 
 @pytest.mark.parametrize(
     ("name", "scope", "shard"),
     [
-        ("coverage-3.12-12", "full", 12),
-        ("coverage-3.12-13", "full", None),
-        ("coverage-3.12-0", "full", None),
+        ("sonar-coverage-3.12-12", "full", 12),
+        ("sonar-coverage-3.12-13", "full", None),
+        ("sonar-coverage-3.12-0", "full", None),
         ("branch-coverage-3.12-4-2", "full", None),
         ("branch-coverage-3.12-4-2", "selected", 4),
         ("branch-coverage-3.12-4", "selected", None),
+        ("coverage-3.12-4", "full", None),
+        ("coverage-3.12-4", "selected", 4),
+        ("sonar-coverage-3.12-4", "selected", None),
         ("coverage-3.12-4-2", "selected", None),
         ("coverage-3.13-4", "selected", None),
         ("flakes-3.12-4", "selected", None),
@@ -415,10 +430,12 @@ def test_databases_it_holds_are_flattened_beside_them_while_shards_run(
     (carried / ".coverage.empty").write_text("")
     first = tmp_path / "shards/coverage-3.12-1/flat-.coverage"
     service = Landing(
-        {"coverage-3.12-1": "1"}, {"coverage-3.12-1": "1", "coverage-3.12-2": "2"}, [first, carried / "flat-.coverage"]
+        {"sonar-coverage-3.12-1": "1"},
+        {"sonar-coverage-3.12-1": "1", "sonar-coverage-3.12-2": "2"},
+        [first, carried / "flat-.coverage"],
     )
     assert _arrive_in_real_time(tmp_path, service, 2) == []
-    assert first.read_text() == "coverage-3.12-1"
+    assert first.read_text() == "sonar-coverage-3.12-1"
     assert (carried / "flat-.coverage").read_text() == "carried"
     assert not (carried / "flat-.coverage.empty").exists()
     assert not (tmp_path / "shards/coverage-3.12-2/flat-.coverage").exists()
@@ -430,9 +447,11 @@ def test_a_flatten_still_running_when_the_last_shard_lands_leaves_no_copy(
 ) -> None:
     _stub_flatten(tmp_path, monkeypatch, blocked=True)
     partial = tmp_path / "shards/coverage-3.12-1/flat-.coverage.part"
-    service = Landing({"coverage-3.12-1": "1"}, {"coverage-3.12-1": "1", "coverage-3.12-2": "2"}, [partial])
+    service = Landing(
+        {"sonar-coverage-3.12-1": "1"}, {"sonar-coverage-3.12-1": "1", "sonar-coverage-3.12-2": "2"}, [partial]
+    )
     assert _arrive_in_real_time(tmp_path, service, 2) == []
-    assert service.fetched == ["coverage-3.12-1", "coverage-3.12-2"]
+    assert service.fetched == ["sonar-coverage-3.12-1", "sonar-coverage-3.12-2"]
     assert not list((tmp_path / "shards").rglob("flat-*"))
 
 
@@ -465,12 +484,12 @@ def results() -> Iterator[tuple[str, list[tuple[str, str, dict[str, object]]]]]:
             if method == "ListArtifacts":
                 answer: dict[str, object] = {
                     "artifacts": [
-                        {"name": "coverage-3.12-1", "database_id": "41", **UPLOADER},
+                        {"name": "sonar-coverage-3.12-1", "database_id": "41", **UPLOADER},
                         {"name": "flakes-3.12-1", "database_id": "40", **UPLOADER},
                         {"name": "flakes-3.12-1", "database_id": "44", **UPLOADER},
                     ]
                 }
-            elif body == {**UPLOADER, "name": "coverage-3.12-1"}:
+            elif body == {**UPLOADER, "name": "sonar-coverage-3.12-1"}:
                 answer = {"signed_url": f"http://{self.headers['Host']}/blob"}
             else:
                 self.send_response(404)
@@ -507,7 +526,7 @@ def test_the_results_service_lists_each_name_once_at_its_newest_id(
 ) -> None:
     base, calls = results
     token = _token("run-1", "job-2")
-    assert arrivals.Results(base, token).listed() == {"coverage-3.12-1": "41", "flakes-3.12-1": "44"}
+    assert arrivals.Results(base, token).listed() == {"sonar-coverage-3.12-1": "41", "flakes-3.12-1": "44"}
     path, authorization, body = calls[0]
     assert path == "/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts"
     assert authorization == f"Bearer {token}"
@@ -520,13 +539,13 @@ def test_a_fetched_artifact_is_unpacked_into_its_own_folder(
     base, _ = results
     out = tmp_path / "artifacts"
     out.mkdir()
-    folder = out / "coverage-3.12-1"
+    folder = out / "sonar-coverage-3.12-1"
     service = arrivals.Results(base, _token("run-1", "job-2"))
     assert service.listed() is not None
-    assert service.fetch("coverage-3.12-1", folder) is True
+    assert service.fetch("sonar-coverage-3.12-1", folder) is True
     assert (folder / ".coverage").read_text() == "database"
     assert (folder / "reused-coverage/.coverage").read_text() == "reused"
-    assert sorted(path.name for path in out.iterdir()) == ["coverage-3.12-1"]
+    assert sorted(path.name for path in out.iterdir()) == ["sonar-coverage-3.12-1"]
 
 
 def test_a_download_is_signed_for_the_job_that_uploaded_the_artifact(
@@ -535,9 +554,9 @@ def test_a_download_is_signed_for_the_job_that_uploaded_the_artifact(
     base, calls = results
     service = arrivals.Results(base, _token("run-1", "job-2"))
     service.listed()
-    service.fetch("coverage-3.12-1", tmp_path / "coverage-3.12-1")
+    service.fetch("sonar-coverage-3.12-1", tmp_path / "sonar-coverage-3.12-1")
     assert calls[1][0] == "/twirp/github.actions.results.api.v1.ArtifactService/GetSignedArtifactURL"
-    assert calls[1][2] == {**UPLOADER, "name": "coverage-3.12-1"}
+    assert calls[1][2] == {**UPLOADER, "name": "sonar-coverage-3.12-1"}
 
 
 def test_an_artifact_the_service_does_not_sign_is_not_fetched(

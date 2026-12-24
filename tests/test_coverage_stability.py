@@ -55,7 +55,9 @@ class _GitHub:
             return "\n".join(run for run, (commit, _) in self.runs.items() if commit == sha)
         run = path.split("/actions/runs/")[1].split("/")[0]
         if path.endswith("/artifacts?per_page=100"):
-            return "\n".join(f"coverage-3.12-{n}" for n in range(1, self.kept[run] + 1)) + "\nsonar-report"
+            names = [f"other-{n}" for n in range(90)]
+            names += [f"coverage-3.12-{n}" for n in range(1, self.kept[run] + 1)]
+            return "\n".join(names if "--paginate" in args else names[:100])
         return self.runs[run][0]
 
 
