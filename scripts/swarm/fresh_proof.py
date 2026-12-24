@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
+from scripts.feature_checks import home_by_address
 from scripts.swarm import fresh_checks, hash_pages
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -588,6 +589,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-image-release": fresh_checks.hive_image_release,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
+    "home-served-by-address": home_by_address.served,
     "hold-expiry-verdict": _hold_expiry,
     "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
