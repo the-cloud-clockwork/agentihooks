@@ -15,8 +15,7 @@ FOUR_PROTECTIONS = re.compile(
     re.IGNORECASE,
 )
 AREA_LIMIT = re.compile(
-    r"AGENTIHOOKS_PLAN_MAX_AREAS|max_areas|(?:at most|more than|over|above) (?:six|6) (?:territory )?areas"
-    r"|(?:six|6) territory areas",
+    r"AGENTIHOOKS_PLAN_MAX_AREAS|max_areas|\b(?:six|6) (?:territory )?areas\b|\bareas (?:each|per task)\b",
     re.IGNORECASE,
 )
 
