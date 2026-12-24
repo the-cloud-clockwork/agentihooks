@@ -207,7 +207,7 @@ def test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one(
 def test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Once 35 starved steps are alarmed, the next pass reads, reads the records and saves, and sends nothing."""
+    """Once 35 starved steps are alarmed, the next pass reads its state and the records, saves its state and sends nothing."""
     names = [f"step {number}" for number in range(35)]
     windows = dict.fromkeys(names, 60.0)
     step_starvation.step(store, SLUG, START, windows)

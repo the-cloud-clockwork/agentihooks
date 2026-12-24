@@ -170,10 +170,10 @@ def alarm(store: Any, slug: str, state: Mapping[str, Any], at: int) -> list[str]
                     SENDER, master, text, ref=f"{KEY}:{slug}:{name}:{entry['missed']}", item_id=item_id
                 )
             except DuplicateItem:
-                pass
-            else:
-                lines.append(f"step starvation: alarmed {master}: {summary}")
+                alarmed[name] = entry["missed"]
+                continue
             alarmed[name] = entry["missed"]
+            lines.append(f"step starvation: alarmed {master}: {summary}")
     finally:
         if alarmed != state.get("alarmed", {}):
             _save(store, slug, {**state, "alarmed": alarmed})
