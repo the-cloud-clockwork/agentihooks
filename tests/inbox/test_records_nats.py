@@ -338,6 +338,30 @@ def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_listing_a_server_answered_from_behind_its_leader_is_asked_for_again_without_a_consumer(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {key_of("row", str(number)): Write(b"x") for number in range(3)}
+    records.load(rows)
+    together, consumer = records._together, nats_batch._consumer
+    answers, consumers = list[int](), list[list[str]]()
+
+    async def behind_once(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        found, upto, left = await together(subjects)
+        answers.append(upto)
+        return (found, upto, left) if len(answers) > 1 else ({}, upto - 1, left)
+
+    async def counted(js: Any, stream: str, group: list[str], *args: Any) -> Any:
+        consumers.append(group)
+        return await consumer(js, stream, group, *args)
+
+    monkeypatch.setattr(records, "_together", behind_once)
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    assert records.under("row").keys() == rows.keys()
+    assert (len(answers), consumers) == (2, [])
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_a_listing_ends_when_a_record_it_counted_ends_its_life_before_it_was_sent(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:

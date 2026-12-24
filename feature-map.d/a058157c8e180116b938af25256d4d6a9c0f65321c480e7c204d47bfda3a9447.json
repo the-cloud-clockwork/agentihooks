@@ -46,6 +46,7 @@
     "tests/inbox/test_records_nats.py::test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored",
     "tests/inbox/test_records_nats.py::test_two_large_reads_share_the_answers_that_run_at_once",
     "tests/inbox/test_records_nats.py::test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket",
+    "tests/inbox/test_records_nats.py::test_a_listing_a_server_answered_from_behind_its_leader_is_asked_for_again_without_a_consumer",
     "tests/inbox/test_records_nats.py::test_a_listing_ends_when_a_record_it_counted_ends_its_life_before_it_was_sent",
     "tests/inbox/test_records_nats.py::test_the_first_key_that_cannot_be_read_ends_the_reads_of_the_others",
     "tests/inbox/test_records_nats.py::test_a_name_that_goes_between_two_pages_hides_no_other",
