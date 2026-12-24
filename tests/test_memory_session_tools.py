@@ -1,5 +1,6 @@
 """Tests for SV2-IDX-05 session tools and citation ready record range expansion."""
 
+import inspect
 import json
 import sqlite3
 from datetime import datetime
@@ -9,7 +10,7 @@ from typing import Any
 import pytest
 
 from hooks.mcp import sessions as mcp_sessions
-from hooks.memory import archive
+from hooks.memory import archive, revocation
 from hooks.memory import search as core
 from hooks.memory.api import records
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest
@@ -234,6 +235,23 @@ def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_gr
             assert uid in json.dumps(shown) and hidden["state"] == "answered", name
         else:
             assert error(hidden) == unavailable, name
+    domain, propagator = inputs["grant"]["corpus"], revocation.Propagator(bank.corpus.catalog)
+    propagator.put_pack(domain, "held", {"text": "kernel feed"}, [uid])
+    propagator.put_lesson(domain, "held", "kernel feed", [uid])
+    reads = {
+        name: getattr(propagator, name)
+        for name, method in inspect.getmembers(revocation.Propagator, inspect.isfunction)
+        if "grant" in inspect.signature(method).parameters
+    }
+    assert set(reads) == {"pack", "lesson"}
+    for name, read in reads.items():
+        assert read(grant(inputs), domain, "held")["text"] == "kernel feed", name
+        refusals = []
+        for key in ("held", "missing"):
+            with pytest.raises(revocation.Withheld) as raised:
+                read(narrow, domain, key)
+            refusals.append(str(raised.value))
+        assert refusals == [revocation.WITHHELD] * 2, name
 
 
 @pytest.mark.parametrize(

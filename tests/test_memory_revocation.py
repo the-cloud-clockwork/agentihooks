@@ -14,7 +14,8 @@ from tests import sv2_ret02_cases as cases
 pytestmark = pytest.mark.unit
 EVIDENCE = Path(__file__).parents[1] / "evidence" / "SV2-RET-02"
 DOMAIN = "corpus-a"
-GRANT = Grant("p", DOMAIN, frozenset({"proj"}))
+GRANT = Grant("p", DOMAIN, frozenset({"s1", "s2"}))
+SHARED = ["team/a%20b:s", "other:s"]
 
 
 @pytest.fixture
@@ -122,6 +123,53 @@ def test_an_unknown_or_foreign_lesson_is_withheld(propagator, domain, lesson_id)
     with pytest.raises(revocation.Withheld) as raised:
         propagator.lesson(GRANT, domain, lesson_id)
     assert str(raised.value) == revocation.WITHHELD
+
+
+def _derived(catalog: Catalog, propagator: revocation.Propagator) -> None:
+    for uid in SHARED:
+        catalog.register(SessionSource(DOMAIN, uid, "g", "claude", f"origin-{uid}", "retain-until-deleted"))
+    propagator.put_pack(DOMAIN, "shared", {"text": "both"}, SHARED)
+    propagator.put_lesson(DOMAIN, "shared", "both", SHARED)
+
+
+def _reader(*projects: str) -> Grant:
+    return Grant("p", DOMAIN, frozenset(projects))
+
+
+@pytest.mark.feature("memory-packs-and-lessons-read-by-owner")
+@pytest.mark.parametrize("name", ["pack", "lesson"])
+def test_one_made_from_sessions_of_several_owners_needs_the_right_to_all(
+    catalog: Catalog, propagator: revocation.Propagator, name: str
+) -> None:
+    _derived(catalog, propagator)
+    read = getattr(propagator, name)
+    assert read(_reader("team/a b", "other", "more"), DOMAIN, "shared")["text"] == "both"
+    for reader in (_reader("team/a b"), _reader("other"), _reader()):
+        with pytest.raises(revocation.Withheld, match=f"^{revocation.WITHHELD}$"):
+            read(reader, DOMAIN, "shared")
+
+
+@pytest.mark.feature("memory-packs-and-lessons-read-by-owner")
+def test_a_lesson_whose_support_was_narrowed_or_redacted_keeps_its_first_owners(
+    catalog: Catalog, propagator: revocation.Propagator
+) -> None:
+    _derived(catalog, propagator)
+    both, one = _reader("team/a b", "other"), _reader("other")
+    for uid, state in zip(SHARED, ("revalidated", "redacted"), strict=True):
+        catalog.set_state(DOMAIN, uid, "deleted", 1, 10.0)
+        propagator.replay(DOMAIN, "lessons", 11.0)
+        assert propagator.lesson(both, DOMAIN, "shared")["state"] == state
+        with pytest.raises(revocation.Withheld, match=f"^{revocation.WITHHELD}$"):
+            propagator.lesson(one, DOMAIN, "shared")
+
+
+@pytest.mark.feature("memory-packs-and-lessons-read-by-owner")
+def test_a_pack_or_lesson_that_names_no_session_is_withheld(propagator: revocation.Propagator) -> None:
+    propagator.put_pack(DOMAIN, "none", {}, [])
+    propagator.put_lesson(DOMAIN, "none", "t", [])
+    for read in (propagator.pack, propagator.lesson):
+        with pytest.raises(revocation.Withheld, match=f"^{revocation.WITHHELD}$"):
+            read(GRANT, DOMAIN, "none")
 
 
 def test_replay_reads_only_tombstones_after_its_own_cursor(catalog, propagator, monkeypatch):
