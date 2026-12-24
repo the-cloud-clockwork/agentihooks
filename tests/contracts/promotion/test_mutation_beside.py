@@ -1,5 +1,6 @@
 """The mutation jobs run beside a release: they keep their own colour and hold nothing."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -30,6 +31,7 @@ JOBS = {
 READY = "promotion-ready"
 LIMIT = "Let two releases at most go out beside a red Gate Required"
 LAST = "47dfe22480b6e2c115781b3ca395c5ecf26a2f7c"
+ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
 SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind", "launch-hotfix"}
 
 
@@ -91,44 +93,68 @@ def test_promotion_ready_holds_on_every_graded_job_that_did_not_pass(tmp_path: P
                 assert ready(tmp_path, name, state).returncode != 0, (name, state)
 
 
-def counted(folder: Path, answer: str | None) -> subprocess.CompletedProcess[str]:
-    """Run the step that counts the releases with a gh that gives the answer, or fails when there is none."""
+def counted(folder: Path, releases: str | None, grader: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run the step that counts the releases with a gh that gives both answers, or fails where there is none."""
     [step] = [step for step in workflow()[READY]["steps"] if step.get("name") == LIMIT]
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "LAST": LAST}
+    literal = {"LAST": LAST, "GRADER": ANNOUNCED}
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", **literal}
+    count, blob = (
+        "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'" for answer in (releases, grader)
+    )
     tool = folder / "gh"
-    said = "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'"
-    tool.write_text(f'#!/usr/bin/env bash\necho "$*" > "{folder}/asked"\n{said}\n')
+    tool.write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{folder}/asked"\n'
+        f'case "$2" in */compare/*) {count} ;; */contents/*) {blob} ;; *) exit 2 ;; esac\n'
+    )
     tool.chmod(0o755)
     path = f"{folder}{os.pathsep}{os.environ['PATH']}"
-    env = {**os.environ, "PATH": path, "LAST": LAST, "GITHUB_REPOSITORY": "owner/repo"}
+    env = {**os.environ, **literal, "PATH": path, "GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": "a" * 40}
     return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
 
 
 @pytest.mark.feature("mutation-beside-release")
-@pytest.mark.parametrize("answer", ["0", "1"])
-def test_promotion_ready_lets_the_first_two_releases_go_out(tmp_path: Path, answer: str) -> None:
-    done = counted(tmp_path, answer)
+def test_the_step_that_counts_releases_names_the_announced_grader() -> None:
+    accepted = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())
+    assert ANNOUNCED in json.dumps(accepted)
+    text = (ROOT / "tests/registry/FROZEN_CANDIDATES" / ANNOUNCED).read_bytes()
+    assert hashlib.sha1(b"blob %d\0" % len(text) + text, usedforsecurity=False).hexdigest() == ANNOUNCED
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(("releases", "grader"), [("0", None), ("1", ANNOUNCED)])
+def test_promotion_ready_lets_any_first_release_out_and_a_second_with_the_new_grader(
+    tmp_path: Path, releases: str, grader: str | None
+) -> None:
+    done = counted(tmp_path, releases, grader)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert (tmp_path / "asked").read_text() == f"api repos/owner/repo/compare/{LAST}...main --jq .ahead_by\n"
+    asked = (tmp_path / "asked").read_text().splitlines()
+    assert asked[0] == f"api repos/owner/repo/compare/{LAST}...main --jq .ahead_by"
+    read = f"api repos/owner/repo/contents/scripts/gate_protected.py?ref={'a' * 40} --jq .sha"
+    assert asked[1:] == ([read] if grader else [])
 
 
 @pytest.mark.feature("mutation-beside-release")
 @pytest.mark.parametrize(
-    ("answer", "said"),
+    ("releases", "grader", "said"),
     [
-        ("2", "The operator allowed two"),
-        ("11", "The operator allowed two"),
-        ("null", "cannot be counted"),
-        ("", "cannot be counted"),
-        (None, "cannot be counted"),
+        ("1", "512f9c37d46dd4d67e1fab0045093d7e2a58c782", "waits for the head that holds the new protected grader"),
+        ("1", "null", "protected grader of this head cannot be read"),
+        ("1", "", "protected grader of this head cannot be read"),
+        ("1", None, "protected grader of this head cannot be read"),
+        ("2", ANNOUNCED, "The operator allowed two"),
+        ("11", ANNOUNCED, "The operator allowed two"),
+        ("null", ANNOUNCED, "cannot be counted"),
+        ("", ANNOUNCED, "cannot be counted"),
+        (None, ANNOUNCED, "cannot be counted"),
     ],
 )
-def test_promotion_ready_is_red_after_two_releases_or_without_a_count(
-    tmp_path: Path, answer: str | None, said: str
+def test_promotion_ready_is_red_and_says_which_limit_holds_the_release(
+    tmp_path: Path, releases: str | None, grader: str | None, said: str
 ) -> None:
-    done = counted(tmp_path, answer)
+    done = counted(tmp_path, releases, grader)
     assert done.returncode == 1
-    assert "::error::" in done.stdout and said in done.stdout
+    [line] = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
+    assert said in line
 
 
 @pytest.mark.feature("mutation-beside-release")
