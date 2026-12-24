@@ -750,6 +750,7 @@ def test_a_regrowth_passes_over_an_ask_whose_record_is_gone_and_still_raises_the
     run(store, runtime, NOW + 2 * MINUTE + HOLD)
 
     assert inbox.get(kept.id).state == "cancelled"
+    assert store.redis.hget(masters.MasterSeats(store.redis).key(SLUG), master_scale.RETIRING) is None
     assert count(store) == 5
     assert masters.seats(SLUG, 5)[4] in [agent.seat for agent in extras(store)]
 

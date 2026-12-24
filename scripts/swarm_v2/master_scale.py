@@ -13,7 +13,7 @@ from typing import Any
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
-from scripts.swarm.store import MASTER
+from scripts.swarm.store import MASTER, RedisStore
 from scripts.swarm_v2 import master_fill, masters
 from scripts.swarm_v2.masters_channel import SWARM, MastersChannel
 
@@ -168,8 +168,7 @@ def _retire_early(slug, store, doc, address, asked, now_ms):
     return action
 
 
-def _withdraw_asks(store: Any, retiring: dict[str, list[Any]]) -> None:
-    """Each ask is withdrawn from the inbox that holds it, a hive's included; one whose record is gone is skipped."""
+def _withdraw_asks(store: RedisStore, retiring: dict[str, list[Any]]) -> None:
     for address, (_, ask_id) in retiring.items():
         reason = f"the swarm grew again, so seat {address} stays"
         for inbox in InboxStore(store.redis).worlds():
