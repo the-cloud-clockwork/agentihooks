@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm import done_gate, ledger_events
@@ -403,3 +405,71 @@ def test_events_for_missing_tasks_or_other_targets_are_skipped(store):
 def test_a_ledger_without_events_reads_nothing(store):
     actions, _, read = recheck(store, {"tasks": [task()]}, "OPEN")
     assert (actions, read.seen) == ([], [])
+
+
+def landings(monkeypatch: pytest.MonkeyPatch, message: str | None) -> list[str]:
+    """Answer every commit read with the message and return the links read."""
+    seen: list[str] = []
+
+    def read(link: str) -> str | None:
+        seen.append(link)
+        return message
+
+    monkeypatch.setattr(ledger_events, "landed", read)
+    return seen
+
+
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+@pytest.mark.parametrize("given", [{}, {"evidence": "the short set is green"}])
+def test_a_task_closed_by_its_commit_on_dev_stays_done_beside_an_old_closed_pull_request(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, given: dict[str, str]
+) -> None:
+    seen = landings(monkeypatch, "Land t1")
+    row = task(proof=done_gate.evidenced(task(), given, LANDED))
+    document = doc([row], [done("t1", "engineer@a1b2c3-0001")])
+    for _ in range(2):
+        actions, ledger, _ = recheck(store, document, "CLOSED")
+        assert (actions, ledger.updates, ledger.comments) == ([], [], [])
+    assert seen == [LANDED]
+    kept = store.key("sw", "done-landed", "t1", LANDED)
+    assert (store.redis.get(kept), store.redis.ttl(kept)) == ("1", done_gate.SEEN_TTL_S)
+
+
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({}, "Land t1"),
+        ({"proof": {"evidence": "the short set is green"}}, "Land t1"),
+        ({"proof": {"evidence": LANDED}}, ""),
+        ({"proof": {"evidence": LANDED}}, "Land t2"),
+        ({"proof": {"evidence": LANDED}, "split": ["one", "two"]}, "Land t1"),
+    ],
+    ids=["no proof", "no commit", "commit off dev", "commit of another task", "split"],
+)
+def test_a_done_task_without_its_own_commit_on_dev_still_reopens_on_a_closed_pull_request(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any], message: str
+) -> None:
+    landings(monkeypatch, message)
+    actions, ledger, _ = recheck(store, doc([task(**fields)], [done("t1", "engineer@a1b2c3-0001")]), "CLOSED")
+    assert actions == ["task t1 reopened, its pull request is closed"]
+    assert ledger.updates == [("t1", {"state": "open", "claimed_by": "", "pr_url": URL})]
+
+
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+def test_a_silent_github_leaves_a_task_with_a_commit_proof_done_until_it_answers(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = doc([task(proof={"evidence": LANDED})], [done("t1", "engineer@a1b2c3-0001")])
+    landings(monkeypatch, None)
+    assert recheck(store, document, "CLOSED")[0] == []
+    landings(monkeypatch, "")
+    assert recheck(store, document, "CLOSED")[0] == ["task t1 reopened, its pull request is closed"]
+
+
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+def test_a_merged_pull_request_needs_no_read_of_the_commit(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = landings(monkeypatch, "Land t1")
+    document = doc([task(proof={"evidence": LANDED})], [done("t1", "engineer@a1b2c3-0001")])
+    assert recheck(store, document, "MERGED")[0] == []
+    assert seen == []

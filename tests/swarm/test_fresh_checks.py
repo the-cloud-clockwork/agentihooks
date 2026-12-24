@@ -644,6 +644,17 @@ def test_the_troubleshoot_close_check_fails_once_its_commit_is_refused_or_lost()
         assert not check()
 
 
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+def test_the_done_recheck_check_fails_once_the_proof_is_ignored_or_any_proof_is_accepted() -> None:
+    from scripts.swarm import done_gate
+
+    check = fresh_proof.CHECKS["done-recheck-dev-commit"]
+    assert check()
+    for accepted in (False, True):
+        with patch.object(done_gate, "_landed", return_value=accepted):
+            assert not check()
+
+
 @pytest.mark.feature("ledger-host-copy-in-pieces")
 def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_part() -> None:
     from scripts.swarm_ledger.repository.entry import Entry
