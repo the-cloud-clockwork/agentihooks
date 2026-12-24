@@ -657,9 +657,6 @@ def test_a_hive_refuses_lane_spokes_on_the_memory_bus_and_says_why(
     )
 
 
-PRESENCE = "hive-presence-outlives-held-lane-loop"
-
-
 def present(monkeypatch: pytest.MonkeyPatch, store: object) -> list[Mock]:
     from scripts.events import factory
     from scripts.swarm import commands
@@ -683,7 +680,7 @@ def passes(count: int) -> Any:
     return iter([True] * count + [False] * 3).__next__
 
 
-@pytest.mark.feature(PRESENCE)
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 def test_a_held_lane_loop_leaves_every_events_swarm_presence_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
     import time
@@ -720,7 +717,7 @@ def test_a_held_lane_loop_leaves_every_events_swarm_presence_fresh(monkeypatch: 
     assert not keeper.is_alive()
 
 
-@pytest.mark.feature(PRESENCE)
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -750,7 +747,7 @@ def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     assert capsys.readouterr().err == "hive presence kept its last swarms; the store read failed (redis down)\n"
 
 
-@pytest.mark.feature(PRESENCE)
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 def test_a_failed_beat_reopens_the_bus_and_beats_again(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -776,7 +773,7 @@ def test_a_failed_beat_reopens_the_bus_and_beats_again(
     assert capsys.readouterr().err == "hive presence beats stopped (RuntimeError: nats down); starting again\n"
 
 
-@pytest.mark.feature(PRESENCE)
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 def test_a_hive_that_serves_no_lane_beats_no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
     opened = present(monkeypatch, configs({"a": "events"}))
 
