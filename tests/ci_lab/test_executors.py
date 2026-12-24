@@ -32,7 +32,7 @@ from scripts.ci_lab import (
     venvs,
     worker,
 )
-from scripts.ci_lab.outcomes import FAILED, PASSED
+from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import CannotRun, Outcome, PortAllocator, PortRange
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.units import Unit
@@ -1005,42 +1005,43 @@ def test_the_grader_trees_runner_answers_a_stats_unit_whatever_the_head_runner_a
 
 @pytest.mark.feature("lab-mutation-units-work-on-the-change")
 @pytest.mark.usefixtures("venv", "trampolines")
-@pytest.mark.parametrize(
-    ("members", "manifest", "refusal"),
-    [
-        (
-            ("scripts.alpha.x_first__mutmut_1",),
-            "",
-            "^mutant unit m1 carries no manifest of the test files to trace$",
-        ),
-        (
-            ("scripts.alpha.x_third__mutmut_1", "scripts.alpha.x_first__mutmut_2", "scripts.alpha.x_second__mutmut_1"),
-            "[]",
-            "^mutant unit m1 names mutants its tree holds behind no trampoline: "
-            r"\['scripts.alpha.x_second__mutmut_1', 'scripts.alpha.x_third__mutmut_1'\]$",
-        ),
-    ],
-)
-def test_mutation_refuses_a_mutant_unit_with_no_manifest_or_a_member_its_tree_holds_behind_no_trampoline(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    mutation_tree: Path,
-    members: tuple[str, ...],
-    manifest: str,
-    refusal: str,
+def test_mutation_refuses_a_mutant_unit_with_a_member_its_tree_holds_behind_no_trampoline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path
 ) -> None:
     box = Box([], tmp_path)
     monkeypatch.setattr(executors, "Sandbox", box)
     trees = FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"})
+    members = ("scripts.alpha.x_third__mutmut_1", "scripts.alpha.x_first__mutmut_2", "scripts.alpha.x_second__mutmut_1")
+    refusal = (
+        "^mutant unit m1 names mutants its tree holds behind no trampoline: "
+        r"\['scripts.alpha.x_second__mutmut_1', 'scripts.alpha.x_third__mutmut_1'\]$"
+    )
 
     pod = pod_of(tmp_path, trees)
     with pytest.raises(ValueError, match=refusal):
-        executors.mutation(
-            pod, mutation_settings(tmp_path), lease("mutant", "m1", members, manifest=manifest), pod.runs
-        )
+        executors.mutation(pod, mutation_settings(tmp_path), lease("mutant", "m1", members, manifest="[]"), pod.runs)
 
     assert box.runs == []
     assert trees.calls == [("lease", "g1"), ("own", "h1", "b1"), ("drop", mutation_tree), ("release", "g1")]
+
+
+@pytest.mark.feature("lab-missing-manifest-fails")
+@pytest.mark.usefixtures("venv", "trampolines")
+def test_a_mutant_lease_without_its_stored_manifest_ends_missing_manifest_before_any_tree_or_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path
+) -> None:
+    box = Box([], tmp_path)
+    monkeypatch.setattr(executors, "Sandbox", box)
+    trees = FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"})
+    pod = pod_of(tmp_path, trees)
+
+    finished = executors.mutation(pod, mutation_settings(tmp_path), lease("mutant", "m1", MUTANTS), pod.runs)
+
+    assert finished.outcome == MISSING_MANIFEST
+    assert report(finished, pod) == {"missing_manifest": "m1", "seconds": 0.0}
+    assert finished.log.read_text() == "m1: missing manifest\n"
+    assert box.runs == []
+    assert trees.calls == []
 
 
 @pytest.mark.feature("lab-mutation-units-work-on-the-change")
