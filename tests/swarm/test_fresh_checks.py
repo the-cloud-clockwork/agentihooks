@@ -851,7 +851,7 @@ def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content()
     def unchecked(token: str) -> str:
         return token
 
-    check = fresh_proof.CHECKS["openbao-header-refusal"]
+    check = fresh_proof.CHECKS["refused-token-unshown"]
     assert check()
     for wrong in (shown, unchecked):
         with patch.object(openbao_kv, "header_token", wrong):

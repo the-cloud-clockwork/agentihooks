@@ -424,7 +424,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slave-placement-refusal": _slave_placement_refusal,
     "load-shard-median-ratio": _load_shard_median_ratio,
     "reap-batched-reads": fresh_checks.reap_batched_reads,
-    "openbao-header-refusal": fresh_checks.openbao_header_refusal,
+    "refused-token-unshown": fresh_checks.openbao_header_refusal,
     "ops-commit-close": fresh_checks.ops_commit_close,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
