@@ -1523,11 +1523,7 @@ class Scheduler:
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
-            reason = (
-                f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
-                if (repo, head) in self._reached
-                else f"no merge group ref of {repo} carries {head}"
-            )
+            reason = f"no merge group ref of {repo} carries {head}"
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
 
