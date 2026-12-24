@@ -7,7 +7,10 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.inbox.seats import SeatMemory
-from scripts.swarm import merge_queue
+from scripts.routing import reservation
+from scripts.swarm import merge_queue, offer_quota
+from scripts.swarm import store as swarm_store
+from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 from tests.hub.test_admission import SLUG, ask, task_copy
@@ -93,3 +96,65 @@ def test_the_seat_notes_and_the_copied_work_folder_are_read_while_the_ledger_wri
     assert [note["text"] for note in task["learned"]] == ["keep the turn short because others wait"]
     assert task["hive_seeds"]["progress.md"] == "half done"
     assert "steering.md" in task["hive_seeds"]
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_accounts_are_checked_while_the_agents_of_the_hive_are_still_counted(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = Event()
+    during: list[bool] = []
+    accounts, full = offer_quota.accounts, rig.admitter._full
+
+    def read_accounts(*args: Any, **fields: Any) -> Any:
+        asked.set()
+        return accounts(*args, **fields)
+
+    def count_agents(*args: Any) -> str:
+        during.append(asked.wait(10))
+        return full(*args)
+
+    monkeypatch.setattr(offer_quota, "accounts", read_accounts)
+    monkeypatch.setattr(rig.admitter, "_full", count_agents)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+    assert during == [True]
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_one_account_check_of_a_claim_looks_up_the_live_masters_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gates: list[frozenset[str]] = []
+    census = Mock(redis=rig.store.redis)
+    census.slugs.return_value = [SLUG]
+    census.agents.return_value = [
+        AgentRecord("master@1-1", "master", "", seat=f"master@{SLUG}", harness="claude", account="first")
+    ]
+    accounts = offer_quota.accounts
+
+    def read_accounts(environ: dict[str, str], *args: Any, **fields: Any) -> Any:
+        gates.extend(reservation.slot_gate(harness, environ).accounts for harness in ("claude", "codex"))
+        return accounts(environ, *args, **fields)
+
+    monkeypatch.setattr(swarm_store, "connect", Mock(return_value=census))
+    monkeypatch.setattr(offer_quota, "accounts", read_accounts)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+    assert gates == [frozenset({"first"}), frozenset()]
+    assert census.agents.call_count == 1
+
+
+@pytest.mark.feature("hub-admission-step-timing")
+def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.admitter.admit(SLUG, ask())
+
+    printed = capsys.readouterr()
+    [line] = printed.out.splitlines()
+    assert printed.err == ""
+    assert line.startswith(
+        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
+    )
+    assert line.endswith(" primed=0 transfer=0")

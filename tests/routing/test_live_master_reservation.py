@@ -196,3 +196,34 @@ def test_unreadable_bus_master_state_retains_the_wider_hold(
     assert reservation.slot_gate("claude", {state.BACKEND_ENV: "bus"}).accounts == frozenset(
         {"first", "second", "third"}
     )
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+def test_a_new_check_looks_up_the_live_masters_again(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]],
+) -> None:
+    _, records = fleet
+    master = AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="second")
+    records["crew"] = [master]
+    with master_account.one_reading():
+        assert reservation.slot_gate("claude", {}).accounts == frozenset({"second"})
+    records["crew"] = [replace(master, account="third")]
+    with master_account.one_reading():
+        assert reservation.slot_gate("claude", {}).accounts == frozenset({"third"})
+    records["crew"] = [master]
+    assert reservation.slot_gate("claude", {}).accounts == frozenset({"second"})
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+def test_a_failed_lookup_is_not_kept_for_the_rest_of_a_check(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]],
+) -> None:
+    store, records = fleet
+    records["crew"] = [
+        AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="second")
+    ]
+    with master_account.one_reading():
+        store.agents.side_effect = Unreachable("unavailable")
+        assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
+        store.agents.side_effect = records.__getitem__
+        assert reservation.slot_gate("claude", {}).accounts == frozenset({"second"})
