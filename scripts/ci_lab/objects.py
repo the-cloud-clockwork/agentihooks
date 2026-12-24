@@ -92,25 +92,29 @@ def is_report(path: str) -> bool:
 class LocalObjects:
     """Objects in a local directory: atomic writes, write once by hard link, file URLs for uploads."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, durable: bool = True) -> None:
         self.root = root
         self.backend = LocalBackend(root)
+        self.durable = durable
 
     def write_once(self, path: str, data: bytes) -> bool:
-        """Write an object only when its path is free; return whether this call wrote it. The hard link that
-        publishes it is the only step that must be atomic, so the staging write skips the fsync pair a durable
-        replace spends on every call; a store of many small objects, a lab check's units among them, does not pay
-        that cost once per object."""
-        staging = contain(self.root, path + uuid.uuid4().hex)
-        final = contain(self.root, path)
-        staging.parent.mkdir(parents=True, exist_ok=True)
-        staging.write_bytes(data)
+        """Write an object only when its path is free; return whether this call wrote it. Durable by default: the
+        staging write spends the fsync pair a crash must not lose it to, same as every caller sees today. Only a
+        store opened with durable=False, for a test that writes many small objects and does not need them to survive
+        a crash, skips that pair and publishes by the hard link alone."""
+        staging = path + uuid.uuid4().hex
+        if self.durable:
+            self.backend.write(staging, data)
+        else:
+            written = contain(self.root, staging)
+            written.parent.mkdir(parents=True, exist_ok=True)
+            written.write_bytes(data)
         try:
-            os.link(staging, final)
+            os.link(contain(self.root, staging), contain(self.root, path))
         except FileExistsError:
             return False
         finally:
-            staging.unlink(missing_ok=True)
+            self.backend.remove(staging)
         return True
 
     def read(self, path: str) -> bytes:

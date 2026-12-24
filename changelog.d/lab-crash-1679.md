@@ -1,3 +1,3 @@
 ### Fixed
 
-- A lab check's completed update of a grade that ended a thousand units without a verdict no longer crashes its pytest worker in the full gate: writing an object once published it by hard link after a durable replace's fsync pair on every one of the grade's units, which took the test past the gate's per-test timeout under coverage; the staging write now skips that pair, since only the hard link must be atomic.
+- Two lab check tests that record a thousand units' worth of objects no longer crash their pytest worker in the full gate: each object write spent a durable replace's fsync pair, which took the test past the gate's per-test timeout under coverage. The two tests now open their local object store with durable=False, so the staging write skips that pair and the hard link alone publishes the object; every other caller, and a store opened the usual way, keeps the fsync pair unchanged.

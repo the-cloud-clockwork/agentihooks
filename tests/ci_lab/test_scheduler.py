@@ -255,9 +255,10 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
         plans: dict[str, scheduler.Plan],
         quiet_ms: int = 0,
         retries: Policy = Policy(),
+        durable: bool = True,
     ) -> Run:
         client = fake_redis()
-        state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans))
+        state = Lab(client, LocalObjects(tmp_path / "objects", durable=durable), Inbox(), Expander(plans))
         return Run(state, state.build(quiet_ms, retries))
 
     return make
