@@ -857,13 +857,13 @@ def plan_check(
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
-    unchanged = (
-        previous
-        and previous.get("planned") == traced["plan_hash"]
-        and previous.get("inputs") == inputs
-        and _same_phase(previous, task)
-    )
-    if unchanged and _stands(previous, ruled, pieces):
+    if previous and (
+        previous.get("planned") != traced["plan_hash"]
+        or previous.get("inputs") != inputs
+        or not _same_phase(previous, task)
+    ):
+        previous = None
+    if previous and _stands(previous, ruled, pieces):
         return {"verdict": previous["verdict"], "reason": previous["reason"]}
     state = intent_history.prepare(plan_state(doc, task, kept))
     answer = judged(state)
@@ -872,7 +872,7 @@ def plan_check(
     who = Who(name=task.get("claimed_by", ""), task=task_id)
     if verdict == UNCHECKED:
         log.append(slug, log.Row.of(NAME, "count", who, reason=reason), home)
-        if unchanged and previous["verdict"] == FAIL:
+        if previous and previous["verdict"] == FAIL:
             return {"verdict": FAIL, "reason": previous["reason"]}
     elif verdict == FAIL:
         log.append(slug, log.Row.of(NAME, _fail_kind(mode), who, reason=reason), home)
@@ -1476,13 +1476,13 @@ class IntentGate:
         queued = _queue_target(call.command)
         if queued:
             return queue_decision(who, state, queued, mode)
-        verdict = record and record["verdict"]
+        verdict = record["verdict"] if record else None
         if mode == "coach" and record and record.get("head"):
             head = pr_head(record["url"])
             if head and head != record["head"]:
                 state.write(who.task, PENDING, RUNNING, int(self.clock() * 1000))
                 return Decision.deny("Intent must be checked on the new head. Wait for the tick to rerun the check.")
-        if verdict == FAIL:
+        if record and verdict == FAIL:
             rounds = record.get("coach_rounds", 0)
             merged = mode == "coach" and bool(record.get("url")) and pr_merged(record["url"])
             if mode == "coach" and (rounds >= 2 or merged):
