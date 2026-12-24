@@ -209,7 +209,8 @@ generation, a symlinked store or mirror, and a mirror in which git cannot read t
 ref, as after a pack was cut short, are never adopted. Foreign directories and symlink
 targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
 A scheduler that ends on a failed local git call marks its generation invalid, so the next start has
-an empty mirror; a failed `git fetch` or `git ls-remote`, as in a GitHub outage, keeps it.
+an empty mirror. A failed `git ls-remote`, as in a GitHub outage, keeps it, and so does a failed
+`git fetch` unless `git fsck --connectivity-only` then finds an object missing.
 
 Allocated blocks are scanned every ten seconds plus scan time, without following symlinks
 or counting hardlinks twice. This is an asynchronous threshold, so usage can overshoot the

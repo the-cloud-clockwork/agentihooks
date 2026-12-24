@@ -357,11 +357,12 @@ def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_i
     policy: dict[str, str], origin: tuple[Path, str, str]
 ) -> None:
     repo, _base, head = origin
-    fetched: list[bool] = []
+    held: list[bool] = []
 
     def fetch(found: Mapping[str, str]) -> Path:
         store = Path(found["CI_LAB_MIRROR_STORE"]) / "repo.git"
-        fetched.append(Mirror(Path(found[contract.GIT_MIRROR]), store, f"file://{repo}").fetch(head))
+        held.append(store.exists())
+        assert Mirror(Path(found[contract.GIT_MIRROR]), store, f"file://{repo}").fetch(head)
         return store
 
     def old(found: Mapping[str, str]) -> int:
@@ -379,7 +380,31 @@ def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_i
     roomy = policy | {cache.LIMIT: str(64 * 1024 * 1024)}
     cache.run(old, roomy)
     cache.run(new, roomy | {cache.POD_UID: SECOND_POD})
-    assert fetched == [True, True]
+    assert held == [False, False]
+
+
+@pytest.mark.feature("lab-scheduler-mirror-adoption")
+def test_a_failed_fetch_over_a_mirror_with_a_lost_older_commit_leaves_the_next_start_an_empty_mirror(
+    policy: dict[str, str], origin: tuple[Path, str, str]
+) -> None:
+    repo, base, head = origin
+    seen: list[Path] = []
+
+    def fail(found: Mapping[str, str]) -> int:
+        store = Path(found["CI_LAB_MIRROR_STORE"]) / "repo.git"
+        assert Mirror(Path(found[contract.GIT_MIRROR]), store, f"file://{repo}").fetch(head)
+        (store / "objects" / base[:2] / base[2:]).unlink()
+        raise subprocess.CalledProcessError(128, ["git", "-C", str(store), "fetch", "remote"])
+
+    def restart(found: Mapping[str, str]) -> int:
+        seen.extend(Path(found["CI_LAB_MIRROR_STORE"]).iterdir())
+        return 0
+
+    roomy = policy | {cache.LIMIT: str(64 * 1024 * 1024)}
+    with pytest.raises(subprocess.CalledProcessError):
+        cache.run(fail, roomy)
+    cache.run(restart, roomy | {cache.POD_UID: SECOND_POD})
+    assert seen == []
 
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")

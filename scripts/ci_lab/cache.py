@@ -20,7 +20,6 @@ LIMIT = "CI_LAB_CACHE_LIMIT_BYTES"
 POD_UID = "CI_LAB_CACHE_POD_UID"
 SCAN_SECONDS = 10.0
 MARKER = "ci-lab-cache-v1\n"
-REMOTE_CALLS = frozenset({"fetch", "ls-remote"})
 _pid = os.getpid
 _uid = os.getuid
 _terminate = os._exit
@@ -102,6 +101,14 @@ def _readable(mirror: Path) -> bool:
     ref, which opens each pack a fetch wrote and finds a cut one."""
     command = ["git", f"--git-dir={mirror}", "for-each-ref", "--format=%(objecttype)"]
     return subprocess.run(command, stdout=subprocess.DEVNULL).returncode == 0
+
+
+def _connected(store: Path) -> bool:
+    """Return whether every mirror of the store holds all commits and trees its refs reach, which takes git half a
+    minute on this repository, so only a failed fetch asks for it."""
+    check = ["fsck", "--connectivity-only", "--no-dangling"]
+    mirrors = [mirror for mirror in store.iterdir() if (mirror / "objects").is_dir()]
+    return all(subprocess.run(["git", f"--git-dir={mirror}", *check]).returncode == 0 for mirror in mirrors)
 
 
 def _adopt(previous: Path, generation: Path) -> None:
@@ -222,8 +229,9 @@ def run(
     required: bool = False,
 ) -> int:
     """Return what start answers over this Pod's cache generation, or over environ without a policy. A failed git call
-    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged; one
-    that asks a remote does not, since an outage says nothing about the mirror."""
+    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged. An
+    outage says nothing about the mirrors, so a failed listing never does, and a failed fetch only when git finds an
+    object missing."""
     configuration = _configuration(environ, required)
     if configuration is None:
         return start(environ)
@@ -238,7 +246,7 @@ def run(
         try:
             return start(resolved)
         except subprocess.CalledProcessError as error:
-            if REMOTE_CALLS.isdisjoint(error.cmd):
+            if "ls-remote" not in error.cmd and ("fetch" not in error.cmd or not _connected(generation / "store")):
                 (generation / ".invalid").touch()
             raise
         finally:
