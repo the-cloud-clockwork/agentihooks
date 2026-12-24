@@ -97,6 +97,7 @@ def _receipt_rule() -> bool:
     return not admits(published, 1000) and admits(published, 1001)
 
 
+<<<<<<< HEAD
 def _unloaded_repo_fix() -> bool:
     """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
     and one judged while a hive has not reported, are registered as pending."""
@@ -122,6 +123,13 @@ def _unloaded_repo_fix() -> bool:
 
     asked = (waits("elsewhere", reports), waits("loaded", reports), waits("elsewhere", {"one": reports["one"]}))
     return asked == (False, True, True) and kept.hset.call_count == 2
+=======
+def _thread_patch_scan_offline() -> bool:
+    """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
+    from scripts import ci_thread_patches
+
+    return "--disable-version-check" in ci_thread_patches.command(ci_thread_patches.RULE)
+>>>>>>> 1ad5a3dd9 (Scan for shared Thread patches without asking for the newest Semgrep version, whose retries without network took 384 of the 408 seconds of the CI lab unit; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51663426085; task t-lab-thread-patch-check-time, closes #16512)
 
 
 def _hold_expiry() -> bool:
@@ -537,6 +545,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
+    "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,

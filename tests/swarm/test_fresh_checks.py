@@ -1797,10 +1797,8 @@ def test_the_hive_release_check_needs_a_live_hive_past_the_last_image_with_two_r
 def test_the_thread_patch_scan_check_fails_once_a_scan_asks_for_the_version(asks: bool) -> None:
     from scripts import ci_thread_patches
 
-    def asking(root: Path, rule: str) -> None:
-        ci_thread_patches.subprocess.run(["semgrep", "scan", "--config", rule, "tests"], cwd=root)
-
-    with patch.object(ci_thread_patches, "scan", asking if asks else ci_thread_patches.scan):
+    given = [part for part in ci_thread_patches.command("rule") if not asks or part != "--disable-version-check"]
+    with patch.object(ci_thread_patches, "command", return_value=given):
         assert fresh_proof.CHECKS["thread-patch-scan-offline"]() is not asks
 
 
