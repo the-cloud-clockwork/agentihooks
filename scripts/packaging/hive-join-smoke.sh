@@ -149,10 +149,6 @@ class NoOrders:
     def __init__(self, redis, hive):
         self.hive = hive
         self.store = SimpleNamespace(redis=redis)
-        self.orders = orders.Orders(redis)
-
-    def poll(self):
-        return 0
 
     def poll_commands(self):
         return 0

@@ -2,10 +2,11 @@
   "id": "controller-places-starts-to-claim",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-old-launch-path-rest",
-  "behaviour": "The controller starts a master, a slave, the dispatcher, an expert and an outage restart by placing a start for the chosen hive to claim, with its prompt beside it in one transaction, and sends no launch order. A hive that has not looked for starts inside the live window gets none and the placement moves on to the next hive.",
+  "behaviour": "The controller starts a master, a slave, the dispatcher, an expert and an outage restart by placing a start for the chosen hive to claim, with its prompt beside it in one transaction, and no launch order is left in the package. A hive that has not looked for starts inside the live window gets none and the placement moves on to the next hive.",
   "seam": "scripts.hive.launch.HiveLaunch.start, scripts.hive.launch.HiveLaunch.hive_refusal",
   "tests": [
     "tests/hive/test_controller_launch.py::test_every_lane_starts_by_a_placed_start_and_sends_no_order",
-    "tests/hive/test_controller_launch.py::test_a_hive_that_does_not_look_for_starts_gets_none"
+    "tests/hive/test_controller_launch.py::test_a_hive_that_does_not_look_for_starts_gets_none",
+    "tests/hive/test_orders.py::test_the_launch_order_path_is_gone"
   ]
 }

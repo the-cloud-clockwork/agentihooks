@@ -36,7 +36,6 @@ from scripts.swarm.commands import hive_id
 if TYPE_CHECKING:
     from redis import Redis
 
-    from scripts.hive.orders import Consumer
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
@@ -118,7 +117,6 @@ def beat(redis: "Redis", local_id: str) -> None:
         _refresh_launch_slots(redis, executions)
     adopt_capabilities(redis, local_id)
     if not fenced and not registry.member_draining(redis, local_id, registry.member_name()):
-        dispatch.poll(consumer)
         RunConsumer(redis, local_id).poll()
     consumer.poll_commands()
     consumer.sync_workspaces(TTL_SECONDS)
@@ -169,14 +167,6 @@ def _master_login_inventory() -> list[dict[str, Any]]:
         }
         for number in ordered
     ]
-
-
-def poll_orders(consumer: "Consumer", apply: Callable[[], None] | None = None) -> None:
-    apply = consumer.poll if apply is None else apply
-    if consumer.store.redis.xlen(consumer.orders.stream(consumer.hive)):
-        with_hosted_secret(consumer.hive, apply)
-    else:
-        apply()
 
 
 def with_hosted_secret(hive: str, apply: Callable[[], None]) -> None:
