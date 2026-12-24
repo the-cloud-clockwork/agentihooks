@@ -686,7 +686,7 @@ class Consumer:
         if not pane:
             return Ack("failed", {}, _failure(outcome))
         failed = replace(agent, pane_id=pane)
-        cleanup = {"agent": asdict(failed), "failure": _failure(outcome)}
+        cleanup = {"agent": failed.row(), "failure": _failure(outcome)}
         self.store.redis.hset(self.orders.receipt(order), "cleanup", json.dumps(cleanup))
         return self._cleanup_failed_launch(cleanup)
 

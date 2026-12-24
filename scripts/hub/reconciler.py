@@ -2,7 +2,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any
 
 from scripts.events.bus import Bus, StateEntry
@@ -79,7 +79,7 @@ def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = No
     if bus is None and config.backend == "memory":
         return execution_stop.UNKNOWN
     if bus is None and store is not None and os.environ.get(BIND_ENV) == "1" and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason, "forward": True})
+        held = json.dumps({"agent": agent.row(), "reason": reason, "forward": True})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
         return execution_stop.PENDING
     try:
@@ -124,7 +124,7 @@ def stop_dropped(store: Any, slug: str, agent: AgentRecord, reason: str) -> str:
     a stop to reach."""
     outcome = stop_admitted(slug, agent, reason, store=store)
     if outcome.startswith(execution_stop.FAILED) and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason})
+        held = json.dumps({"agent": agent.row(), "reason": reason})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
     return outcome
 

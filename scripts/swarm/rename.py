@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any, cast
 
 from scripts.swarm import commands, controller, lease, live_binding, naming, restore_parts
@@ -125,12 +125,12 @@ def _new_name(store, slug, agent, at):
     return new
 
 
-def _move_agent(store, slug, agent, new, at):
+def _move_agent(store: RedisStore, slug: str, agent: AgentRecord, new: str, at: int) -> None:
     if agent.name != new:
         key = store.key(slug, "agents")
         claim = store.key(slug, "claim", agent.task)
         with store.redis.pipeline() as pipe:
-            pipe.hset(key, new, json.dumps(asdict(replace(agent, name=new))))
+            pipe.hset(key, new, json.dumps(replace(agent, name=new).row()))
             pipe.hdel(key, agent.name)
             if agent.task != MASTER and store.claimant(slug, agent.task) == agent.name:
                 pipe.set(claim, new, keepttl=True)
