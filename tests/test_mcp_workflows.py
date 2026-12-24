@@ -44,7 +44,7 @@ class Collector:
     def __init__(self) -> None:
         self.tools: dict[str, Callable[..., str]] = {}
 
-    def tool(self) -> Callable[[Callable[..., str]], Callable[..., str]]:
+    def tool(self, output_schema: None = None) -> Callable[[Callable[..., str]], Callable[..., str]]:
         def keep(fn: Callable[..., str]) -> Callable[..., str]:
             self.tools[fn.__name__] = fn
             return fn

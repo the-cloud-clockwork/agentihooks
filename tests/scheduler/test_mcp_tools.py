@@ -29,7 +29,7 @@ class Collector:
     def __init__(self):
         self.tools = {}
 
-    def tool(self):
+    def tool(self, output_schema: None = None):
         def keep(fn):
             self.tools[fn.__name__] = fn
             return fn

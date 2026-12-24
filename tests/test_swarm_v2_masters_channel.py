@@ -184,7 +184,7 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
     tools = {}
 
     class Mcp:
-        def tool(self):
+        def tool(self, output_schema: None = None):
             def keep(fn):
                 tools[fn.__name__] = fn
                 return fn

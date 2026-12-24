@@ -175,7 +175,7 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self):
+    def tool(self, output_schema: None = None):
         def register(func):
             self.tools[func.__name__] = func
             return func
