@@ -31,6 +31,7 @@ README = "README.md"
 SHA_LENGTH = 40
 PER_PAGE = 100
 PAGES = 30
+HISTORY = 1000
 RECHECK_MS = 24 * 60 * 60_000
 SEEN_TTL_S = 2 * 24 * 3600
 REOPENED = (
@@ -76,15 +77,23 @@ def visible(path: str) -> bool:
 def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> str:
     """The first file of the task's landing that an agent or the operator sees, or '' when it changed none.
 
-    ``ref`` is a pull request number or a commit on dev; a commit is judged with the commits before it that name the
-    task, since a direct landing may take several. ``read`` answers one GitHub REST path.
+    ``ref`` is a pull request number or a commit on dev; a commit is judged with those of the HISTORY commits up to it
+    that name the task, since a direct landing may take several. ``read`` answers one GitHub REST path.
     """
     if ref.isdigit() and len(ref) < SHA_LENGTH:
         return _first_visible(f"repos/{repo}/pulls/{ref}/files?", read)
-    history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}")
-    earlier = [row["sha"] for row in history if row["sha"] != ref and names_task(task, row["commit"]["message"])]
-    found = (_first_visible(f"repos/{repo}/commits/{sha}?", read) for sha in [ref, *earlier])
-    return next(filter(None, found), "")
+    if path := _first_visible(f"repos/{repo}/commits/{ref}?", read):
+        return path
+    for page in range(1, HISTORY // PER_PAGE + 1):
+        history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}&page={page}")
+        for row in history:
+            if row["sha"] == ref or not names_task(task, row["commit"]["message"]):
+                continue
+            if path := _first_visible(f"repos/{repo}/commits/{row['sha']}?", read):
+                return path
+        if len(history) < PER_PAGE:
+            break
+    return ""
 
 
 def _first_visible(resource: str, read: Callable[[str], Any]) -> str:

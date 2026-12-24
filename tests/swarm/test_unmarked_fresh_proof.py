@@ -47,9 +47,9 @@ class GitHub:
         if self.gone:
             raise SwarmError("gh: timed out")
         resource, _, query = path.partition("?")
-        if resource.endswith("/commits"):
-            return self.history
         page = int(query.rpartition("page=")[2])
+        if resource.endswith("/commits"):
+            return self.history[(page - 1) * 100 : page * 100]
         parts = resource.split("/")
         rows = self.files[parts[4]][(page - 1) * 100 : page * 100]
         return {"files": rows} if parts[3] == "commits" else rows
@@ -115,6 +115,7 @@ def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_tas
     github.landed(EARLIER, CODE)
     github.history = [
         {"sha": SHA, "commit": {"message": "Test it; task t1"}},
+        *({"sha": f"{n:040x}", "commit": {"message": "Work of others; task t2"}} for n in range(150)),
         {"sha": EARLIER, "commit": {"message": message}},
     ]
     assert run("sw", "done", "--commit", COMMIT) == code
