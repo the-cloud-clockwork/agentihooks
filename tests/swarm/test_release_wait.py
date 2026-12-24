@@ -65,9 +65,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Api]:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(config())
     return saved
 
@@ -369,9 +369,8 @@ def test_outside_a_pass_every_tag_read_asks_again(api: Callable[..., Api]) -> No
 
 @pytest.mark.feature("release-tags-once-per-pass")
 def test_the_tick_pass_opens_the_shared_tag_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.swarm import cli, controller
+    from tests.store_double import StoreDouble
 
     kept: list[object] = []
 
@@ -380,7 +379,7 @@ def test_the_tick_pass_opens_the_shared_tag_read(monkeypatch: pytest.MonkeyPatch
         return "another pass holds the lock"
 
     monkeypatch.setattr(controller, "begin_pass", begun)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     assert cli.run_tick(store, "sw", ledger=object(), runtime=object(), scheduled=True) == [
         "another pass holds the lock"
     ]

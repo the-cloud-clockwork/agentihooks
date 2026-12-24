@@ -28,9 +28,9 @@ class Ledger:
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 2, 1))
     monkeypatch.setattr(commands, "hive_id", lambda: "home")
     assert lease.acquire(store, "sw", "home") is not None

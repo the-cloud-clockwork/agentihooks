@@ -139,9 +139,9 @@ def test_a_reserved_master_login_gives_a_quota_swarm_no_seat() -> None:
 
 @pytest.mark.feature("swarm-quota-scaling-mode")
 def test_pace_estimates_read_each_subscription_accounts_stored_samples(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     for observed in (0.0, 7200.0):
         sample = quota_samples.Sample(observed, 80.0, int(NOW) + 7200, 2)
         redis.rpush(quota_samples.key("claude", "a"), quota_samples.encode(sample))
@@ -166,9 +166,9 @@ def test_auto_scaling_never_reads_the_pace(monkeypatch: pytest.MonkeyPatch) -> N
 @pytest.mark.feature("swarm-quota-scaling-mode")
 @pytest.mark.parametrize(("scaling", "cap"), [("auto", 5), ("quota", 5), ("manual", 1)])
 def test_launch_admission_holds_the_lane_ceiling_of_an_automatic_swarm(scaling: str, cap: int) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = replace(CONFIG, scaling=scaling)
     store.create(config)
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps({"configured": {"eng": 5}}))
@@ -210,9 +210,9 @@ def test_the_autoscale_preview_shows_quota_ceilings_as_in_force() -> None:
 
 @pytest.mark.feature("swarm-quota-scaling-mode")
 def test_the_store_accepts_quota_scaling() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(replace(CONFIG, scaling="quota"))
     assert scaling_refusal(store.config("sw")) == ""
     assert store.config("sw").scaling == "quota"

@@ -42,9 +42,9 @@ def _owns_all(branch: str) -> bool:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     found = RedisStore(redis)
     found.names.mint = lambda: CODE
     found.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))

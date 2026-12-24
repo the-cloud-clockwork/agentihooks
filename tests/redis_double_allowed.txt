@@ -6,7 +6,7 @@ tests/ci_lab/test_expand_mutation.py: moves in landing 5
 tests/ci_lab/test_grade_rewrite.py: moves in landing 5
 tests/ci_lab/test_head_index.py: moves in landing 5
 tests/ci_lab/test_lease_api.py: moves in landing 5
-tests/ci_lab/test_leases.py: moves in landing 5
+tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_queue_steps_nats.py runs the rest on records
 tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
 tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
 tests/ci_lab/test_relay.py: moves in landing 5
@@ -347,88 +347,14 @@ tests/swarm/test_fenced_step_nats.py: runs the Lua FENCED_BATCH of scripts/tick/
 tests/swarm/test_fencing_reads.py: proves how many bytes a Redis connection is sent of an archive
 tests/swarm/test_held_key_nats.py: runs the Lua TAKE and DROP of scripts/swarm/held_key.py
 tests/swarm/test_launch_endings_step_nats.py: runs the Lua RECORD_REFUSAL of scripts/swarm/launch_endings.py
-tests/swarm/test_panic.py: moves in landing 4
-tests/swarm/test_panic_call.py: moves in landing 4
-tests/swarm/test_panic_lab.py: moves in landing 4
-tests/swarm/test_panic_scope.py: moves in landing 4
-tests/swarm/test_pass_reads_mixed_releases.py: moves in landing 4
-tests/swarm/test_pass_whole_reads.py: moves in landing 4
-tests/swarm/test_phase_release.py: moves in landing 4
-tests/swarm/test_phase_state.py: moves in landing 4
-tests/swarm/test_phases.py: moves in landing 4
-tests/swarm/test_planner_controls.py: moves in landing 4
-tests/swarm/test_pod_gone.py: moves in landing 4
-tests/swarm/test_pr_wait.py: moves in landing 4
-tests/swarm/test_preempt.py: moves in landing 4
-tests/swarm/test_prerequisite_wait.py: moves in landing 4
-tests/swarm/test_priority_sweep.py: moves in landing 4
-tests/swarm/test_profile_choice.py: moves in landing 4
-tests/swarm/test_profile_first.py: moves in landing 4
-tests/swarm/test_profiles.py: moves in landing 4
-tests/swarm/test_promotion_owner.py: moves in landing 4
-tests/swarm/test_promotion_watch.py: moves in landing 4
-tests/swarm/test_prompt_backlog.py: moves in landing 4
-tests/swarm/test_publish.py: moves in landing 4
-tests/swarm/test_pull_views.py: moves in landing 4
-tests/swarm/test_push_master.py: moves in landing 4
-tests/swarm/test_quota_handoff.py: moves in landing 4
-tests/swarm/test_quota_notice.py: moves in landing 4
-tests/swarm/test_quota_refresh.py: moves in landing 4
+tests/swarm/test_prerequisite_wait.py: proves what the Redis login of a hive member may read and write
 tests/swarm/test_quota_samples_step_nats.py: runs the Lua APPLY of scripts/swarm/quota_samples.py
-tests/swarm/test_quota_scaling_mode.py: moves in landing 4
-tests/swarm/test_quota_snapshot_reads.py: moves in landing 4
-tests/swarm/test_readiness.py: moves in landing 4
-tests/swarm/test_ready.py: moves in landing 4
-tests/swarm/test_reap_order.py: moves in landing 4
-tests/swarm/test_reboot.py: moves in landing 4
-tests/swarm/test_recovery_view.py: moves in landing 4
-tests/swarm/test_refresh_job.py: moves in landing 4
-tests/swarm/test_refused_admission_counts.py: moves in landing 4
-tests/swarm/test_release_wait.py: moves in landing 4
-tests/swarm/test_remote_control_notice.py: moves in landing 4
-tests/swarm/test_rename.py: moves in landing 4
-tests/swarm/test_rename_lock.py: moves in landing 4
-tests/swarm/test_rename_recovery.py: moves in landing 4
-tests/swarm/test_reopen_merged_history.py: moves in landing 4
+tests/swarm/test_refused_admission_counts.py: proves the counts a Redis login refuses
 tests/swarm/test_restore_neighbours_nats.py: proves that a restore on the Redis backend ends a removal
 tests/swarm/test_restore_parts_nats.py: proves the restore on the Redis backend beside the records one
-tests/swarm/test_resume.py: moves in landing 4
-tests/swarm/test_retire_watch.py: moves in landing 4
-tests/swarm/test_review_affinity_quota.py: moves in landing 4
-tests/swarm/test_review_lane.py: moves in landing 4
-tests/swarm/test_review_lane_reporting.py: moves in landing 4
-tests/swarm/test_run_window.py: moves in landing 4
-tests/swarm/test_scheduled_tick.py: moves in landing 4
-tests/swarm/test_seat_crons.py: moves in landing 4
-tests/swarm/test_set_latency.py: moves in landing 4
-tests/swarm/test_slave_inbox_routing.py: moves in landing 4
-tests/swarm/test_slave_seats.py: moves in landing 4
 tests/swarm/test_snapshot.py: runs the Lua DUMP_KEYS of scripts/swarm/store.py and DROP of scripts/swarm/restore_parts.py
-tests/swarm/test_snapshot_job.py: moves in landing 4
-tests/swarm/test_snapshot_natives.py: moves in landing 4
-tests/swarm/test_snapshot_sources.py: moves in landing 4
-tests/swarm/test_spawn_counts.py: moves in landing 4
-tests/swarm/test_stack_clients.py: moves in landing 4
-tests/swarm/test_stage_cover.py: moves in landing 4
-tests/swarm/test_stages.py: moves in landing 4
-tests/swarm/test_stale_nudge.py: moves in landing 4
-tests/swarm/test_stall_blockers.py: moves in landing 4
-tests/swarm/test_stall_watch.py: moves in landing 4
-tests/swarm/test_standing.py: moves in landing 4
-tests/swarm/test_standing_rewrites.py: moves in landing 4
-tests/swarm/test_startup_prompts.py: moves in landing 4
-tests/swarm/test_status.py: moves in landing 4
-tests/swarm/test_status_activity_reads.py: moves in landing 4
-tests/swarm/test_status_batched_reads.py: moves in landing 4
-tests/swarm/test_status_capabilities.py: moves in landing 4
-tests/swarm/test_status_rows.py: moves in landing 4
-tests/swarm/test_status_tick_reads.py: moves in landing 4
-tests/swarm/test_store.py: moves in landing 4
+tests/swarm/test_stack_clients.py: proves the logins and access list file of the bundled Redis
 tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/store_steps.py
-tests/swarm/test_successor_keeps_predecessor_tracked.py: moves in landing 4
-tests/swarm/test_swarm_freeze_cli.py: moves in landing 4
-tests/swarm/test_swarm_name.py: moves in landing 4
-tests/swarm/test_swarm_remove.py: moves in landing 4
 tests/swarm/test_task_completion.py: moves in landing 5
 tests/swarm/test_tasks_read.py: moves in landing 5
 tests/swarm/test_tick.py: moves in landing 5
@@ -452,7 +378,7 @@ tests/swarm/test_tick_time_left.py: moves in landing 5
 tests/swarm/test_tick_watch.py: moves in landing 5
 tests/swarm/test_time_left.py: moves in landing 5
 tests/swarm/test_timer_install.py: moves in landing 5
-tests/swarm/test_unread_keys.py: moves in landing 5
+tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
 tests/swarm/test_urgent_hold.py: moves in landing 5
 tests/swarm/test_wait_history.py: moves in landing 5
 tests/swarm/test_waits.py: moves in landing 5

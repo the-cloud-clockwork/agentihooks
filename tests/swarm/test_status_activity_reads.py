@@ -6,9 +6,9 @@ from scripts.swarm_v2 import accounts
 
 
 def test_status_batches_account_discovery_without_losing_findings():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     redis.mset({f"historical:{number}": "old" for number in range(12_000)})
@@ -22,8 +22,9 @@ def test_status_batches_account_discovery_without_losing_findings():
 
     fencing.read(store, "sw")
 
-    with patch.object(redis, "execute_command", wraps=redis.execute_command) as commands:
+    with patch.object(redis, "see", wraps=redis.see) as seen:
         report = status.status_report(store, "sw", {"tasks": []})
+    alone = [call for call in seen.call_args_list if call.kwargs.get("alone", True)]
 
     assert report["account_reconciliation"]["findings"] == [
         {
@@ -38,4 +39,4 @@ def test_status_batches_account_discovery_without_losing_findings():
         for account, holder in holders.items()
     ]
     assert redis.hget(accounts.account_key("foreign"), foreign.holder) == accounts.encode(foreign)
-    assert commands.call_count < 100
+    assert 0 < len(alone) < 100

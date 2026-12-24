@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -20,9 +20,9 @@ MOST_REQUESTS = 150
 
 
 def opened() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("sw", "agentihooks", 40, 0))
     for hive in filter(None, HIVES):
@@ -54,23 +54,12 @@ def shown(store: RedisStore, agents: list[AgentRecord]) -> dict[str, dict[str, A
     return {row["name"]: row for row in report["agents"]}
 
 
-def requests(store: RedisStore, agents: list[AgentRecord], monkeypatch: pytest.MonkeyPatch) -> int:
+def requests(store: RedisStore, agents: list[AgentRecord]) -> int:
     """How often one report goes to the store: each command alone, each one on a watching pipeline, each execute."""
-    from redis.client import Pipeline
-
-    made: list[Any] = []
-    redis: Any = store.redis
-    direct, watching, batched = redis.execute_command, Pipeline.immediate_execute_command, Pipeline.execute
-
-    def counted(send: Any) -> Any:
-        return lambda *args, **kwargs: made.append(send) or send(*args, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(redis, "execute_command", counted(direct))
-        patch.setattr(Pipeline, "immediate_execute_command", counted(watching))
-        patch.setattr(Pipeline, "execute", counted(batched))
-        assert len(shown(store, agents)) == len(agents)
-    return len(made)
+    server: Any = cast(Any, store.redis).server
+    before = server.requests
+    assert len(shown(store, agents)) == len(agents)
+    return server.requests - before
 
 
 @pytest.mark.feature("swarm-status-batched-agent-reads")
@@ -127,13 +116,13 @@ def test_the_agent_rows_hold_what_the_readers_of_one_agent_give() -> None:
 
 
 @pytest.mark.feature("swarm-status-batched-agent-reads")
-def test_a_report_over_forty_agents_makes_no_more_requests_than_one_over_ten(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_report_over_forty_agents_makes_no_more_requests_than_one_over_ten() -> None:
     made: dict[int, int] = {}
     for count in (10, 40):
         store = opened()
         agents = [started(store, number) for number in range(count)]
         shown(store, agents)
-        made[count] = requests(store, agents, monkeypatch)
+        made[count] = requests(store, agents)
     print("store requests of one report by agents", made)
     assert made[40] == made[10]
     assert made[40] < MOST_REQUESTS

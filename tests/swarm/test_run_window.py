@@ -41,11 +41,10 @@ def _doc():
 
 @pytest.fixture
 def swarm():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(replace(SwarmConfig(SLUG, "/repo", 1, 1), window=dict(WINDOW)))
     store.put_agent(SLUG, AgentRecord(OWNER, "eng", "t1", seat="eng-1@sw", started_at=START))
     return store, Ledger()

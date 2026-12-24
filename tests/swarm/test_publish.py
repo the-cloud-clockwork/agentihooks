@@ -1651,12 +1651,11 @@ def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
 
 
 def test_publication_preserves_the_enforced_build_gate(publication, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import publish, store
     from scripts.swarm.store import SwarmError
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda environ: fake)
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     publication.task["claimed_by"] = agent.name
@@ -2415,13 +2414,12 @@ def test_only_the_task_owner_can_publish(publication, fields):
 
 @pytest.mark.feature("panic-publish-holds")
 def test_publish_under_panic_refuses_an_unregistered_branch_and_pushes_nothing(publication, monkeypatch):
-    import fakeredis
-
     from hooks.context import blocker_window
     from scripts.swarm import panic, publish, store
     from scripts.swarm.store import RedisStore, SwarmError
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda environ=None: fake)
     panic.engage(RedisStore(fake), "swarm", "60 errors in the last hour", False, [], 0)
     with pytest.raises(SwarmError) as refused:
@@ -2570,12 +2568,11 @@ def test_lab_publication_records_its_head_and_wait_before_polling(
 ) -> None:
     from typing import Any
 
-    import fakeredis
-
     from hooks.context import swarm_heartbeat
     from scripts.swarm import cli, idle, pr_wait, publish, waits
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store: Any = SimpleNamespace(redis=redis, agents=lambda slug: [publication.agent])
     monkeypatch.setattr(pr_wait, "time", SimpleNamespace(time=lambda: 2.0))
     monkeypatch.setattr(cli, "_worker", lambda store, args: publication.agent)

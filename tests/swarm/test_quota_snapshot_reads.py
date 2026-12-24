@@ -11,20 +11,14 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("quota-snapshot-batched-reads")
 def test_the_launches_of_ready_tasks_take_two_requests_however_many_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     envelope, saved = {"reason": "quota"}, {"harness": "codex"}
     store.redis.set(store.key("sw", "handoff-envelope", "b"), json.dumps(envelope))
     store.redis.hset(store.key("sw", "launch-assignments"), "c", json.dumps(saved))
     asked: list[str] = []
-    execute = store.redis.execute_command
-
-    def counted(*args: Any, **options: Any) -> Any:
-        asked.append(args[0])
-        return execute(*args, **options)
-
-    monkeypatch.setattr(store.redis, "execute_command", counted)
+    monkeypatch.setattr(store.redis.server, "on_command", lambda name, *args: asked.append(name))
     ready: dict[str, list[dict[str, Any]]] = {
         "eng": [{"id": "a"}, {"id": "b"}],
         "ci": [{"id": "c", "profile": "cicd"}],

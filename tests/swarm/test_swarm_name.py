@@ -11,9 +11,9 @@ from tests.swarm.test_cli import env, run  # noqa: F401
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/home/x/dev/agentihooks", 2, 1))
     return store
 

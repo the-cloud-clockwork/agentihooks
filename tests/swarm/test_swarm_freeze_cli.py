@@ -19,9 +19,9 @@ DISPATCHER, CI, PLANNER = "dispatcher@c4d5e6-0003", "ci@c4d5e6-0004", "planner@c
 
 @pytest.fixture
 def swarm(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", state="running", max_eng=2, max_ci=1))
     store.put_agent("demo", AgentRecord(MASTER, "master", "master", seat="master@demo"))
     store.put_agent("demo", AgentRecord(ENGINEER, "eng", "t1"))

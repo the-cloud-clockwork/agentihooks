@@ -56,10 +56,10 @@ class _Retiring:
 
 @pytest.fixture
 def store() -> RedisStore:
-    """Return a fakeredis swarm store for one running swarm."""
-    import fakeredis
+    """Return a swarm store in memory for one running swarm."""
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     return result
 

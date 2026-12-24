@@ -63,9 +63,9 @@ class Swarm:
         live: bool = True,
         environ: dict[str, str] | None = None,
     ) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "/repo", 1, 1, gates={"stall": "enforce"}))
         self.ledger = Ledger(
             [{"id": "t1", "state": "pr", "pr_url": URL, "claimed_by": OWNER, "branch": "b1", **(task or {})}]
@@ -1508,9 +1508,9 @@ def test_a_new_owner_inside_its_limit_costs_no_github_reread():
 
 
 def _doctor_store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return store
 

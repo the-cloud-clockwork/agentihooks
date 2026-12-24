@@ -51,9 +51,9 @@ def answered(choice, confidence=0.9, source="pplx-decider-v1-27b", calibrated=Tr
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = store.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = store.RedisStore(StoreDouble())
     saved.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return saved
 

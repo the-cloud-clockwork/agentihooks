@@ -18,7 +18,7 @@ MASTER_SEAT = f"master@{SLUG}"
 
 @pytest.fixture
 def env(monkeypatch, memory_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "LEDGER_DIR", memory_path)
     monkeypatch.setenv("LEDGER_DIR", str(memory_path))
@@ -29,7 +29,7 @@ def env(monkeypatch, memory_path):
         "phases": [{"title": "Build", "description": "d"}, {"title": "Later", "description": "d"}],
     }
     assert new_ledger.create(SLUG, content)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     from tests.conftest import patch_swarm_store_connect
 
     monkeypatch.setattr(swarm_cli, "connect", lambda: store)

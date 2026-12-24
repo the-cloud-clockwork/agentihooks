@@ -132,9 +132,9 @@ def test_a_decision_without_a_recorded_time_waits_until_now():
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 3, 0, state="running"))
     return store
 

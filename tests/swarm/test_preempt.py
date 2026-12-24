@@ -12,9 +12,9 @@ SLUG = "sw"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -196,22 +196,14 @@ def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: Re
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
-def test_reserved_lanes_takes_two_requests_however_many_tasks_wait(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_reserved_lanes_takes_two_requests_however_many_tasks_wait(store: RedisStore) -> None:
     for task_id, lane, at in (("a", "eng", 5), ("b", "ci", 5), ("c", "plan", 5 - preempt.ANSWER_MS)):
         store.redis.sadd(store.key(SLUG, preempt.WAITING), task_id)
         store.redis.set(store.key(SLUG, preempt.EPISODE, task_id), at)
         store.redis.set(store.key(SLUG, preempt.LANE, task_id), lane)
     store.redis.sadd(store.key(SLUG, preempt.WAITING), "gone")
     asked: list[str] = []
-    execute = store.redis.execute_command
-
-    def counted(*args: Any, **options: Any) -> Any:
-        asked.append(args[0])
-        return execute(*args, **options)
-
-    monkeypatch.setattr(store.redis, "execute_command", counted)
+    store.redis.server.on_command = lambda *command: asked.append(command[0])
     assert preempt.reserved_lanes(store, SLUG, 5) == frozenset({"eng", "ci"})
     assert asked == ["SMEMBERS", "MGET"]
 

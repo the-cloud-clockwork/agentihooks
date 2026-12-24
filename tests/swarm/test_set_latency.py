@@ -7,9 +7,9 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 
 
 def test_setting_a_running_swarm_returns_without_running_a_tick(monkeypatch, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0, state="running"))
     tick = Mock(side_effect=AssertionError("settings must not wait for reconciliation"))
     monkeypatch.setattr(cli, "run_tick", tick)

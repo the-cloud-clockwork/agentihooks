@@ -633,9 +633,9 @@ class Ledger:
 
 @pytest.fixture
 def merging(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     rows = {
         "t1": {"id": "t1", "state": "pr", "claimed_by": AGENT, "pr_url": URL, "awaiting": "merge"},
         "t2": {"id": "t2", "state": "open", "claimed_by": ""},

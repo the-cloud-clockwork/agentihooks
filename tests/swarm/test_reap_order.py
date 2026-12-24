@@ -22,11 +22,11 @@ class Passes:
     """Reap passes that each judge three agents before their deadline; a judged agent stays recorded and running."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
         self.now, self.judged = 0.0, list[str]()
         self.live: set[str] = set()
-        self.store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "/repo", max_eng=9, max_ci=1))
         monkeypatch.setattr(tick, "_reap_agent", self.judge)
 

@@ -56,13 +56,12 @@ env, run = test_cli.env, test_cli.run
 @pytest.fixture(autouse=True)
 def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real seat cron hooks, over one fake scheduler and swarm store per test in place of this host's."""
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler.core import Scheduler
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     for name, hook in HOOKS.items():
         monkeypatch.setattr(seat_crons, name, hook)
     monkeypatch.setattr(

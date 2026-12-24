@@ -13,9 +13,9 @@ HURRY = "Your account has fifteen percent or less quota left. Finish the current
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1, code="a1b2c3"))
     return result
 

@@ -917,8 +917,8 @@ def test_swarm_status_lists_the_top_stages(monkeypatch, capsys, store):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, ".", 0, 0))
     return found

@@ -92,9 +92,9 @@ def gh(runs, jobs=PROMOTED, calls=None):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def refresh(store, ledger, run, now=NOW):

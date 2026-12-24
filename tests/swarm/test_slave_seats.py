@@ -31,16 +31,16 @@ SLAVE_SECOND = f"slave-2@{SLUG}"
 
 
 def _client(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
+    return StoreDouble(server)
 
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture

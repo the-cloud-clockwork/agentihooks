@@ -37,9 +37,9 @@ class Herdr(FakeHerdr):
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    made = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    made = RedisStore(StoreDouble())
     made.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return made
 

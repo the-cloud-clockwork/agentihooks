@@ -323,9 +323,9 @@ def test_an_urgent_offer_in_another_lane_leaves_the_older_normal_offers_in_place
 def test_the_seat_a_preempted_normal_worker_frees_goes_to_the_urgent_offer_not_the_older_normal_one(
     bus: Bus, clock: Clock
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     readiness.publish(bus, snapshot(doc([task("n1")])), NOW)
     clock.now += BusConfig().dedupe_window_ms
