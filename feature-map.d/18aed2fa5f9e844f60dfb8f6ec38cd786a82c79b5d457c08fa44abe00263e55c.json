@@ -1,0 +1,16 @@
+{
+  "id": "troubleshoot-landing-closes-its-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-done-commit-fresh-link",
+  "behaviour": "swarm done --commit closes a troubleshoot task that landed directly, once dev contains the commit, its message names the task or its issue, any pull request the task records is merged and the proof holds the root cause, the evidence and a fix or a filed follow up. The commit is recorded as the task's link, so a task marked as a fix waits for its fresh session check under that commit; a marked one that names the commit only as its fix waits under it too.",
+  "seam": "scripts.swarm.cli.cmd_done through done_gate.landing, done_gate.evidenced, done_gate.refuse and fresh_proof.require",
+  "tests": [
+    "tests/swarm/test_done_troubleshoot_commit.py::test_a_troubleshoot_task_closes_on_its_commit_and_keeps_its_proof",
+    "tests/swarm/test_done_troubleshoot_commit.py::test_the_fresh_check_of_a_troubleshoot_fix_waits_under_its_commit",
+    "tests/swarm/test_done_troubleshoot_commit.py::test_a_troubleshoot_task_stays_open_while_dev_lacks_its_commit",
+    "tests/swarm/test_done_troubleshoot_commit.py::test_a_troubleshoot_task_with_a_commit_still_needs_its_proof",
+    "tests/swarm/test_done_troubleshoot_commit.py::test_a_commit_never_closes_a_troubleshoot_task_past_its_open_pull_request",
+    "tests/swarm/test_done_troubleshoot_commit.py::test_an_unmarked_troubleshoot_task_names_any_commit_as_its_fix",
+    "tests/swarm/test_fresh_checks.py::test_the_troubleshoot_close_check_fails_once_its_commit_is_refused_or_lost"
+  ]
+}

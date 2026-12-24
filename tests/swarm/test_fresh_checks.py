@@ -620,6 +620,30 @@ def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is
         assert not check()
 
 
+@pytest.mark.feature("troubleshoot-landing-closes-its-task")
+def test_the_troubleshoot_close_check_fails_once_its_commit_is_refused_or_lost() -> None:
+    from scripts.swarm import done_gate
+
+    def link_lost(
+        task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None
+    ) -> tuple[str, str]:
+        return "", commit or ""
+
+    def evidence_lost(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
+        return {**proof, "evidence": commit}
+
+    check = fresh_proof.CHECKS["troubleshoot-commit-close"]
+    assert check()
+    with patch.object(done_gate, "DIRECT", done_gate.COMMITTED):
+        assert not check()
+    with patch.object(done_gate, "landing", link_lost):
+        assert not check()
+    with patch.object(done_gate, "evidenced", evidence_lost):
+        assert not check()
+    with patch.object(done_gate, "off_dev", return_value=""):
+        assert not check()
+
+
 @pytest.mark.feature("ledger-host-copy-in-pieces")
 def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_part() -> None:
     from scripts.swarm_ledger.repository.entry import Entry
