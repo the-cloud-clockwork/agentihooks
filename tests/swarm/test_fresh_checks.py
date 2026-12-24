@@ -539,6 +539,17 @@ def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_writ
         assert not check()
 
 
+@pytest.mark.feature("master-start-keeps-opened-session")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_master_start_check_fails_once_every_failed_start_is_kept_or_dropped(answer: bool) -> None:
+    from scripts.swarm import seat_spawn
+
+    check = fresh_proof.CHECKS["master-start-keeps-session"]
+    assert check()
+    with patch.object(seat_spawn, "may_live", return_value=answer):
+        assert not check()
+
+
 @pytest.mark.feature("codex-planner-outbox")
 def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_records_stay_behind() -> None:
     from scripts.inbox import outbox

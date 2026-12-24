@@ -745,6 +745,42 @@ def transfer_write_retries() -> bool:
         return written(1) and not written(transfers.TRIES)
 
 
+def master_start_keeps_session() -> bool:
+    """Whether a master start whose spawn call raised keeps its record while the session lives or cannot be read, and
+    drops it once the session is gone."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+
+    from scripts.handoff import transfers
+    from scripts.swarm import affinity, capacity, master_launch, master_start
+    from scripts.swarm.store import SwarmError
+
+    name = "master@abcdef-0001"
+
+    def kept(**live: Any) -> bool:
+        store: Any = Mock(**{"next_name.return_value": name})
+        runtime = Mock(**{"spawn.side_effect": SwarmError("probe"), **live})
+        try:
+            cast(Any, master_launch)._new(store, "probe", runtime, 1, False)
+        except SwarmError:
+            return runtime.spawn.called and not store.drop_agent.called
+        return False
+
+    with (
+        patch.multiple(transfers, attach=Mock(), failed=Mock()),
+        patch.multiple(affinity, handed_off=Mock(), failed=Mock()),
+        patch.multiple(master_start, read=Mock(return_value={}), begin=Mock()),
+        patch.multiple(master_launch, primed=Mock(), _filled=Mock(return_value={})),
+        patch.object(capacity, "feed_spent"),
+        redirect_stderr(StringIO()),
+    ):
+        return [
+            kept(**{"live_names.return_value": {name}}),
+            kept(**{"live_names.side_effect": SwarmError("probe")}),
+            kept(**{"live_names.return_value": set[str]()}),
+        ] == [True, True, False]
+
+
 def planner_outbox_folder() -> bool:
     """Whether a Codex planner launch creates and grants the outbox folder, and old records replay first and once."""
     from contextlib import redirect_stderr
