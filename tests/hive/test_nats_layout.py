@@ -36,6 +36,7 @@ LAYOUT: list[dict[str, Any]] = [
             "swarm.>",
             "slots.*.*",
             "exits.*.*",
+            "grants.*.*",
             "agentihooks.bell.*",
         ],
         "streams": ["agentihooks.bell.*"],

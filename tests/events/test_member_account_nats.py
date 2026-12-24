@@ -14,7 +14,7 @@ from scripts.events.bus import PayloadTooLarge, StateConflict
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.record_names import BELL
-from scripts.events.subjects import exit_report, inbox, slot_request, subject
+from scripts.events.subjects import exit_report, grant_request, inbox, slot_request, subject
 from scripts.hive import execution_stop, nats_grant
 from scripts.inbox import record_bell
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
@@ -38,6 +38,7 @@ SERVICES = (
     "swarm.rig.>",
     "slots.rig.*",
     "exits.rig.*",
+    "grants.rig.*",
     f"{BELL}*",
 )
 UNLIMITED = {**nats_grant.UNLIMITED, "imports": -1, "exports": -1, "wildcards": True, "conn": -1, "leaf": -1}
@@ -228,7 +229,7 @@ class Hive:
         assert [entry and entry.value for entry in found] == [b"two", b"theirs", None]
 
     def asks_the_hub(self) -> None:
-        for wanted in (slot_request("rig", self.name), exit_report("rig", self.name)):
+        for wanted in (ask("rig", self.name) for ask in (slot_request, exit_report, grant_request)):
             assert json.loads(self.bus.request(wanted, b"{}", 5000)) == {"answered": wanted}
 
     def reports_and_stops(self) -> None:
@@ -255,6 +256,7 @@ def hive(accounts: Accounts, hub: Any, monkeypatch: pytest.MonkeyPatch) -> Itera
 
     hub.serve("slots.rig.*", "slots", answer)
     hub.serve("exits.rig.*", "exits", answer)
+    hub.serve("grants.rig.*", "grants", answer)
 
     def member(name: str, own_account: bool) -> Hive:
         login = accounts.login(name, own_account)

@@ -300,7 +300,7 @@ def test_the_member_grants_render_the_minted_member_claims() -> None:
     claims = nats_grant.member_claims(grants.MEMBER_KEY)
     rendered = grants.member_grants(str(ROOT))
     assert claims["sub"] == {"allow": [grants.MEMBER_INBOX]}
-    publish = frozenset({*nats_grant.MEMBER_PUBLISH, "slots.*.*", "exits.*.*"})
+    publish = frozenset({*nats_grant.MEMBER_PUBLISH, "slots.*.*", "exits.*.*", "grants.*.*"})
     assert rendered["publish"] == {
         "allow": publish,
         "deny": frozenset(
@@ -446,7 +446,9 @@ def test_the_controller_grants_render_the_controller_claims():
     assert grants.controller_grants(str(ROOT)) == {
         "publish": {"allow": frozenset(nats_grant.CONTROLLER_PUBLISH), "deny": frozenset()},
         "subscribe": {
-            "allow": frozenset({"_INBOX.>", "swarm.*.slots", "slots.*.*", "exits.*.*", "agentihooks.bell.*"}),
+            "allow": frozenset(
+                {"_INBOX.>", "swarm.*.slots", "slots.*.*", "exits.*.*", "grants.*.*", "agentihooks.bell.*"}
+            ),
             "deny": frozenset(),
         },
     }
@@ -455,7 +457,7 @@ def test_the_controller_grants_render_the_controller_claims():
 def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     from scripts.events import nats, state
     from scripts.hive import buckets, execution_events, hive_state, presence
-    from scripts.hub import hive_loss, lease, pulls, reconciler, runner, slots, timers
+    from scripts.hub import hive_loss, lease, master_grants, pulls, reconciler, runner, slots, timers
     from scripts.routing import settings
     from scripts.scheduler import core
     from scripts.swarm import metrics, metrics_fleet, name_state
@@ -478,6 +480,7 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
         runner.VERSIONS,
         lease.BUCKET,
         hive_loss.BUCKET,
+        master_grants.BUCKET,
         timers.BUCKET,
         pulls.BUCKET,
         reconciler.BUCKET,
