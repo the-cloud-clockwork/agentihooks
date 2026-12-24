@@ -32,9 +32,9 @@ class GitHub:
         self.sent: list[tuple[str, str]] = []
 
     def __call__(self, method: str, url: str, **options: Any) -> Mock:
-        body = options["json"]
-        self.sent.append((body["name"], body["status"]))
-        if body["name"] != LINT:
+        name, status = options["json"].get("name", url), options["json"]["status"]
+        self.sent.append((name, status))
+        if name != LINT:
             return answer(201)
         if isinstance(self.refusal, Exception):
             raise self.refusal
