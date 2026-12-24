@@ -2,12 +2,14 @@
   "id": "push-stop-unmarked-push",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-stop-unmarked-push",
-  "behaviour": "The push stop gate asks for a progress line newer than the last push also while the push has no push mark, an older push mark or an older outcome of another kind, in one repository or in the second of two. A line written earlier in the second of the push does not count as newer. An outcome of another kind recorded after the push still lets the stop through.",
+  "behaviour": "The push stop gate asks for a progress line newer than the last push also while the push has no push mark, an older push mark or an older outcome of another kind, in one repository or in the second of two. A line written earlier in the second of the push does not count as newer. A fetch that moves the branch is no push, and work not on origin yet is asked for its push alone. An outcome of another kind recorded after the push still lets the stop through.",
   "seam": "scripts.gates.push_stop.PushStop.decide",
   "tests": [
     "tests/gates/test_push_stop.py::test_a_push_the_tick_has_not_marked_is_refused_until_a_line_follows_it",
     "tests/gates/test_push_stop.py::test_an_unmarked_push_in_the_second_repository_is_refused_until_a_line_follows_it",
     "tests/gates/test_push_stop.py::test_a_line_counts_from_the_mark_in_the_second_of_the_push_else_from_the_next_second",
+    "tests/gates/test_push_stop.py::test_a_fetch_that_moves_the_branch_after_the_line_is_no_push",
+    "tests/gates/test_push_stop.py::test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push",
     "tests/swarm/test_fresh_checks.py::test_the_late_push_mark_check_fails_once_a_push_with_no_mark_asks_for_no_line"
   ]
 }

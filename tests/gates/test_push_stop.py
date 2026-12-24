@@ -1409,9 +1409,9 @@ def test_resolved_red_closed_queued_or_unstarted_checks_still_demand_the_push(
     assert rig.stop().reason == TEMPLATE
 
 
+@pytest.mark.feature("push-stop-unmarked-push")
 def test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push(rig: SimpleNamespace) -> None:
     refuse_the_push(rig)
-    line_at(rig, NOW // 1000 + 1)
     rig.ledger.task["pr_url"] = "https://github.com/o/elsewhere/pull/3"
     rig.gate._github = lambda url: running_pull()
     assert rig.stop().reason == TEMPLATE
@@ -1695,3 +1695,19 @@ def test_a_line_counts_from_the_mark_in_the_second_of_the_push_else_from_the_nex
         progress.outcome(ME, "pushed", mark)
     rig.ledger.events.append({"by": ME, "at": line, "kind": "comment added"})
     assert rig.stop().allowed is allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+def test_a_fetch_that_moves_the_branch_after_the_line_is_no_push(
+    rig: SimpleNamespace, push_at: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_010)
+    other = rig.root.parent / "elsewhere"
+    git(rig.root.parent, "clone", "-b", BRANCH, str(rig.origin), str(other))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@4020 +0000")
+    git(other, "commit", "--allow-empty", "-m", "theirs")
+    git(other, "push", "origin", f"HEAD:refs/heads/{BRANCH}")
+    git(rig.tree, "fetch", str(rig.origin), f"refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")
+    assert git(rig.tree, "rev-parse", f"origin/{BRANCH}") == git(other, "rev-parse", "HEAD")
+    assert rig.stop().allowed
