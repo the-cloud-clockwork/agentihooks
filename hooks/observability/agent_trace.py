@@ -12,10 +12,14 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.memory.records import is_inbox_delivery
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace.export import SpanExporter
 
 CURSOR_DIR = AGENTIHOOKS_HOME / "agent_trace"
 SYSTEM = "anthropic"
@@ -870,7 +874,7 @@ def _json_acknowledged(acknowledgement: object) -> bool:
     ) and isinstance(acknowledgement.get("data"), dict)
 
 
-def _send_pending(session_id: str, state: dict, exporter) -> None:
+def _send_pending(session_id: str, state: dict, exporter: SpanExporter) -> None:
     trace = trace_id(session_id)
     specs = [SpanSpec(**record) for record in state["pending"]]
     for batch in _batches(specs):
