@@ -637,13 +637,18 @@ class HiveLaunch:
         self.end(previous, "hive start expired without an acknowledgement")
 
     def end_leftover(self, seat: str) -> None:
-        """Ends the seat's launch that no placed start stands for, such as one a former controller ordered, once its
-        deadline passed; its record would refuse every later start of the seat."""
+        """Ends the seat's launch once its deadline passed, such as one a former controller ordered; its record would
+        refuse every later start of the seat."""
         left = self.store.execution_occupants(self.slug).get(seat)
         if left is None or left.state != "launching":
             return
-        if lease.now_ms(self.store) - left.started_at >= _ttl(left.route_kind):
+        start = self.start_for(left.task)
+        if lease.now_ms(self.store) >= (start.expires_at if start else left.started_at + _ttl(left.route_kind)):
             self.retire(left)
+            self.unplace(left.task)
+
+    def unplace(self, task: str) -> None:
+        self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), task)
 
     def reap(self, agent: AgentRecord) -> None:
         command = CommandOrder(f"reap:{agent.name}:{agent.execution_id}", "reap", name=agent.name)
@@ -737,7 +742,7 @@ class HiveLaunch:
         if order := self.start_for(request.task["id"]):
             previous = self.store.execution_registry.get(self.slug, order.execution_id)
             if previous.state in ("ended", "finished"):
-                self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
+                pass
             elif self.stale(order):
                 if (ack := self.orders.ack(order)) is not None and ack.status == "live":
                     self.reap_execution(order)
@@ -753,6 +758,7 @@ class HiveLaunch:
                 return Outcome("spawn", Status.REFUSED, HIVE, detail="another claimant owns the hive start")
             else:
                 return self.wait(order)
+            self.unplace(order.task)
         else:
             self.end_leftover(request.task["seat"])
         return self._placed(request)
@@ -959,7 +965,7 @@ class HiveLaunch:
                 self.reap(agent)
             if ack.failure != "ambiguous":
                 self.end(agent, ack.failure)
-                self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
+                self.unplace(order.task)
             status = Status.AMBIGUOUS if ack.failure == "ambiguous" else Status.REFUSED
             return Outcome("spawn", status, HIVE, detail=f"hive launch failed: {ack.failure}")
         try:
@@ -979,7 +985,7 @@ class HiveLaunch:
         ):
             self.reap(agent)
             self.end(agent, LATE)
-            self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
+            self.unplace(order.task)
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
