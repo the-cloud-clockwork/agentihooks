@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from weakref import WeakKeyDictionary
 
@@ -113,6 +113,9 @@ async def last_per_subject(
     Any server that holds the stream may serve a consumer, one that is behind the leader too. The read goes on until
     that server holds what the leader held when the read began, and fails when it stays behind.
 
+    A subject that is written again before it was sent may be left out. When a write during the read shows, the named
+    subjects still missing are read from the leader; those a wildcard stands for are not known and stay left out.
+
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
     time. A message that ends its life after the server counted it is never sent; a paced read then ends without it.
@@ -127,11 +130,17 @@ async def last_per_subject(
 async def _spread(
     js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
 ) -> dict[str, Last]:
-    if len(wanted) > WIDE and (shared := _shared(wanted)):
+    shared = _shared(wanted) if len(wanted) > WIDE else ""
+    found, written = await _last(js, stream, [f"{shared}.>"] if shared else wanted, headers_only, paced)
+    if shared:
         held = set(wanted)
-        every = await _last(js, stream, [f"{shared}.>"], headers_only, paced)
-        return {subject: last for subject, last in every.items() if subject in held}
-    return await _last(js, stream, wanted, headers_only, paced)
+        found = {subject: last for subject, last in found.items() if subject in held}
+    if written:
+        missing = [one for one in wanted if one not in found and not {"*", ">"} & set(one.split("."))]
+        for subject, last in zip(missing, await one_by_one(js, stream, missing)):
+            if last is not None:
+                found[subject] = replace(last, data=b"") if headers_only else last
+    return found
 
 
 async def _consumer(
@@ -219,9 +228,12 @@ async def newest(js: JetStreamContext, stream: str) -> tuple[int, str]:
 
 async def _last(
     js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
-) -> dict[str, Last]:
+) -> tuple[dict[str, Last], bool]:
+    """The last message of each subject, and whether one came that was stored after the read began. Such a message
+    takes a place in the server's count, so one that was written again before it was sent may be left out."""
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     found: dict[str, Last] = {}
+    written = False
     held, leader = await newest(js, stream)
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only, paced)
@@ -233,11 +245,12 @@ async def _last(
                 number += 1
                 if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
                     break
-                found[msg.subject] = _read(msg)
-                after = found[msg.subject].seq
+                last = _read(msg)
+                written = written or last.seq > held or msg.subject in found
+                found[msg.subject], after = last, last.seq
         finally:
             await _end(js, stream, sub, info)
-    return found
+    return found, written
 
 
 async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], mark: str) -> dict[str, Last]:
