@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,6 +52,23 @@ def test_paired_load_keeps_the_server_log_and_removes_storage_when_the_run_raise
         assert (tmp_path / "server.log").read_text() == log
         assert (tmp_path / "server-read.log").read_text() == "reader failed\n"
     assert not folders[0].exists()
+
+
+@pytest.mark.feature("ledger-load-memory-store")
+def test_a_server_that_died_during_the_run_is_still_stopped_by_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped: list[subprocess.Popen[bytes]] = []
+    server = subprocess.Popen([sys.executable, "-c", ""])
+    server.wait(timeout=30)
+
+    def command() -> int:
+        gate.stop_server(server)
+        return 0
+
+    monkeypatch.setattr(gate, "stop_server", stopped.append)
+    monkeypatch.setattr(gate, "run", gate.run)
+    monkeypatch.setattr(gate, "main", command)
+    assert memory.main() == 0
+    assert stopped == [server]
 
 
 @pytest.mark.feature("ledger-load-server-resources")

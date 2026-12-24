@@ -8,7 +8,7 @@ nav_order: 27
 
 The ledger load gate starts a scratch ledger server holding a ledger the size of the live one, drives ninety seconds of writes and reads from ten clients, and fails when the server is too slow, too busy or keeps growing. A write latency check alone can pass a server whose thread count or memory grows steadily, and such a server stalls the live swarm once the growth adds up. The gate therefore also samples the server's thread count and resident memory through the whole run and fails when either keeps rising past a limit set in code.
 
-The gate is `tests.ledger_load.gate`. The `Ledger server load` workflow runs it.
+The gate is `tests.ledger_load.gate`. The `Ledger server load` workflow runs it: its `load` job through `tests.ledger_load.memory`, which keeps the test ledger in memory, and its compare mode directly, with the test ledger on the runner's disk.
 
 ## Where it runs
 

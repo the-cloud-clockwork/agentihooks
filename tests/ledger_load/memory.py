@@ -10,9 +10,10 @@ def main() -> int:
     stop, run = gate.stop_server, gate.run
 
     def measured_stop(process):
-        status = Path(f"/proc/{process.pid}/status").read_text().splitlines()
-        peak = next(int(line.split()[1]) for line in status if line.startswith("VmHWM:"))
-        print(json.dumps({"server_peak_rss_kib": peak}), flush=True)
+        if process.poll() is None:
+            status = Path(f"/proc/{process.pid}/status").read_text().splitlines()
+            peak = next(int(line.split()[1]) for line in status if line.startswith("VmHWM:"))
+            print(json.dumps({"server_peak_rss_kib": peak}), flush=True)
         return stop(process)
 
     def memory_run(folder: Path) -> tuple[list[str], float | None]:
