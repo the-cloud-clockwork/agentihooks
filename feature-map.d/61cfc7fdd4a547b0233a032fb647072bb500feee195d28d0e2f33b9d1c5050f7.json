@@ -2,8 +2,8 @@
   "id": "hive-claims-its-placed-starts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-old-launch-path-rest",
-  "behaviour": "A hive claims each start placed on it from the hub, launches it once in its own process with the checks of a launch order and keeps the first answer in its launch record. A launch that ended without an answer is tried again one beat later, a draining or fenced pod claims nothing, a running launch holds the restart of the hive, and the hive record says when the hive last looked for starts.",
-  "seam": "scripts.hive.starts.Claimer.poll, scripts.hive.starts.run, scripts.hive.orders.Consumer.begin",
+  "behaviour": "A hive claims each start placed on it from the hub, launches it once in its own process with the launch checks and keeps the first answer in its launch record. A launch that ended without an answer is tried again one beat later, a draining or fenced pod claims nothing, a running launch holds the restart of the hive, and the hive record says when the hive last looked for starts.",
+  "seam": "scripts.hive.starts.Claimer.claim_placed, scripts.hive.starts.run, scripts.hive.orders.Consumer.begin",
   "tests": [
     "tests/hive/test_starts.py::test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs",
     "tests/hive/test_starts.py::test_two_pods_of_one_hive_launch_a_start_once",
