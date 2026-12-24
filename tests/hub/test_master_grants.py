@@ -27,7 +27,7 @@ from scripts.events.subjects import grant_request
 from scripts.hive import agent_hives, auth, hive_state, presence
 from scripts.hub import master_grants, reconciler, registry
 from scripts.openbao_kv import OpenBao
-from scripts.swarm import restore_parts
+from scripts.swarm import fencing, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -92,7 +92,7 @@ class Rig:
 
     def rewrite(self, agent: AgentRecord, **changed: Any) -> None:
         """What a member's own login may write: the execution record of any agent."""
-        self.store.execution_registry.update(RIG, replace(agent, **changed))
+        fencing.write(self.store, RIG, lambda doc: doc["executions"][agent.execution_id].update(changed))
 
     def master_members(self, *members: str) -> None:
         hive_state.amend(hive_state.credentials(self.store.redis, auth.PREFIX), auth.MASTERS, lambda _: list(members))
@@ -501,6 +501,33 @@ def test_the_sweep_tries_a_failed_revoke_again_and_goes_on_to_the_next(
     rig.api.refusing = ""
     rig.grants.sweep(rig.store)
     assert rig.api.revoked == ["accessor-1", "accessor-2"]
+
+
+@pytest.mark.feature("master-google-grant")
+def test_the_sweep_goes_on_to_the_next_grant_when_one_stays_contended(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    masters = [rig.launch(), rig.launch(seat="slave")]
+    for master in masters:
+        rig.ask(master)
+        rig.settle(master, "ended")
+    state = rig.bus.state(master_grants.BUCKET)
+    write, conflicts = state.update, iter(range(master_grants.EDITS))
+
+    def contended(*args: Any) -> Any:
+        if next(conflicts, None) is not None:
+            raise StateConflict("moved")
+        return write(*args)
+
+    monkeypatch.setattr(state, "update", contended)
+
+    rig.grants.sweep(rig.store)
+
+    assert rig.api.revoked == ["accessor-2"]
+    assert masters[0].execution_id in capsys.readouterr().err
+
+    rig.grants.sweep(rig.store)
+    assert rig.api.revoked == ["accessor-2", "accessor-1"]
 
 
 @pytest.mark.feature("master-google-grant")

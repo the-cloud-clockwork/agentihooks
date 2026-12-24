@@ -31,6 +31,7 @@
     "tests/hub/test_master_grants.py::test_the_sweep_ends_the_token_of_a_replaced_master_once_and_forgets_it",
     "tests/hub/test_master_grants.py::test_the_sweep_ends_the_token_of_a_dropped_master_once",
     "tests/hub/test_master_grants.py::test_the_sweep_tries_a_failed_revoke_again_and_goes_on_to_the_next",
+    "tests/hub/test_master_grants.py::test_the_sweep_goes_on_to_the_next_grant_when_one_stays_contended",
     "tests/hub/test_master_grants.py::test_the_sweep_leaves_a_swarm_under_restore_and_stops_with_its_lease",
     "tests/hub/test_master_grants.py::test_the_reconciler_sweeps_the_grants_even_when_its_pass_fails",
     "tests/hub/test_master_grants.py::test_the_reconciler_sweeps_nothing_once_it_lost_its_lease",
