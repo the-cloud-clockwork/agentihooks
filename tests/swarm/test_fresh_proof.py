@@ -54,9 +54,14 @@ def published(root: Path) -> int:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hooks.context import enforcement
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import enforcement, profile_chain
+    from tests.swarm.test_fresh_checks import progress_email_bundle
 
+    state = progress_email_bundle(tmp_path / "bundle")
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
