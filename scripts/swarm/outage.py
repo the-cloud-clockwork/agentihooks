@@ -289,7 +289,7 @@ def connect_tick(connector: Callable[[], RedisStore], clock: Callable[[], int]) 
 
 def guard_tick(function: Callable) -> Callable:
     @wraps(function)
-    def guarded(store, slug, *args, **kwargs):
+    def guarded(store: RedisStore, slug: str, *args: Any, **kwargs: Any) -> Any:
         from scripts.storage.errors import StoreError
         from scripts.swarm.cli import now_ms
 
@@ -313,7 +313,7 @@ def guard_tick(function: Callable) -> Callable:
 
 def guard_command(function: Callable) -> Callable:
     @wraps(function)
-    def guarded(store, args):
+    def guarded(store: RedisStore, args: Any) -> Any:
         from scripts.storage.errors import StoreError
         from scripts.swarm.cli import now_ms
 

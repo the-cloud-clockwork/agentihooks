@@ -1223,7 +1223,7 @@ def redis_url(environ):
     return environ.get("AGENTIHOOKS_SWARM_REDIS_URL") or DEFAULT_URL
 
 
-def redis_client(environ=None):
+def redis_client(environ: Any = None) -> Any:
     import os
 
     import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
@@ -1256,7 +1256,7 @@ def _adopt_saved_member(environ):
         environ.update(saved)
 
 
-def _hive_recovered(redis, environ, refused):
+def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
     from scripts.hive import auth, cli
     from scripts.storage.errors import LoginRefused
 
@@ -1317,7 +1317,7 @@ def shared_client() -> Any:
         return None
 
 
-def connect(environ=None):
+def connect(environ: Any = None) -> RedisStore:
     from scripts.storage.errors import StoreError
 
     try:

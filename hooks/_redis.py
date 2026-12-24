@@ -6,15 +6,16 @@ entries with redis_key.
 """
 
 import os
+from typing import Any
 
-_redis_client = None
+_redis_client: Any = None
 _redis_checked = False
 
 _KEY_PREFIX: str = os.getenv("REDIS_KEY_PREFIX", "agenticore")
 _installations: dict[str, str] = {}
 
 
-def get_redis():
+def get_redis() -> Any:
     """Return a ``redis.Redis`` client or ``None`` if unavailable.
 
     Lazily connects on first call.  Returns ``None`` when ``REDIS_URL`` is

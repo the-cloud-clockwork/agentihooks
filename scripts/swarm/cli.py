@@ -2790,7 +2790,7 @@ def typed(argv):
     return main(argv)
 
 
-def dispatch(argv):
+def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
@@ -2836,7 +2836,7 @@ def dispatch(argv):
     return 0
 
 
-def failed(args, who, exc) -> int:
+def failed(args: argparse.Namespace, who: Who, exc: Exception) -> int:
     """A say to agents that met a Redis outage is queued; any other failure is reported, a bare Redis error raised."""
     from scripts.storage.errors import StoreError
 

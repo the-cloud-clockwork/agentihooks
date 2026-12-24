@@ -232,7 +232,7 @@ def refusal(name: str, op: dict[str, Any]) -> str:
     return ""
 
 
-def claim_refusal(by):
+def claim_refusal(by: str) -> str:
     from scripts.storage.errors import StoreError
 
     NameRegistry = ports.swarm().naming.NameRegistry

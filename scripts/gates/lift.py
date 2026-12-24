@@ -7,6 +7,8 @@ import json
 import re
 import time
 import uuid
+from pathlib import Path
+from typing import Any
 
 from scripts.gates import log
 from scripts.gates.log import safe_name
@@ -38,7 +40,7 @@ def lifted(slug, session_id, gate, home=None, now=None):
     return _fresh(lift_path(slug, session_id, gate, home), now)
 
 
-def _shared(home):
+def _shared(home: Path | str | None) -> Any:
     from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError, connect
 
@@ -50,7 +52,7 @@ def _shared(home):
         return None
 
 
-def _load(slug, scope, subject, gate, home):
+def _load(slug: str, scope: str, subject: str, gate: str, home: Path | str | None) -> dict[str, Any]:
     from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError
 
