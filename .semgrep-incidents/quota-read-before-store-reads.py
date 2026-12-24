@@ -52,6 +52,20 @@ def fed_on_one_branch(runtime: object, store: object, config: object, agents: li
     return runtime.quota_capacity(config, agents, 1.0)
 
 
+def prepared_too_late(slug: str, config: object, store: object, ledger: object, runtime: object, now_ms: int) -> tuple:
+    with timing.step("quota prepare", report=False):
+        # ruleid: quota-read-before-store-reads
+        read = runtime.quota_snapshot(config, [], now_ms / 1000)
+        found = capacity.prepare(slug, config, store, ledger, runtime, now_ms)
+    return read, found
+
+
+class UnfedRuntime:
+    def spawn(self, config: object, agents: list) -> tuple:
+        # ruleid: quota-read-before-store-reads
+        return self.quota_snapshot(config, agents, 1.0)
+
+
 def eligible(runtime: object, store: object, config: object, agents: list) -> dict:
     if reader := getattr(runtime, "quota_capacity", None):
         runtime.quota_previous(capacity.read(store, "sw"))
