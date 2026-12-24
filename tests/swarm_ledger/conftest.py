@@ -1,5 +1,8 @@
 import os
+import shutil
 import sys
+from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -18,10 +21,18 @@ def derived_paths(path):
     }
 
 
+@pytest.fixture(scope="module")
+def memory_free() -> int:
+    return shutil.disk_usage(MEMORY).free if MEMORY.is_dir() else 0
+
+
 @pytest.fixture(scope="module", autouse=True)
-def ledger_dir(tmp_path_factory):
-    path = tmp_path_factory.mktemp("ledger")
-    with pytest.MonkeyPatch.context() as patch:
+def ledger_dir(tmp_path_factory: pytest.TempPathFactory, memory_free: int) -> Iterator[Path]:
+    """The ledger folder a module's tests share, in memory while MEMORY_ROOM is free there, else on the runner's disk."""
+    from tests.conftest import memory_folder
+
+    folder = memory_folder() if memory_free >= MEMORY_ROOM else nullcontext(tmp_path_factory.mktemp("ledger"))
+    with folder as path, pytest.MonkeyPatch.context() as patch:
         patch.setenv("LEDGER_DIR", str(path))
         patch.setattr(ledger_core, "LEDGER_DIR", path)
         for module, values in derived_paths(path).items():
