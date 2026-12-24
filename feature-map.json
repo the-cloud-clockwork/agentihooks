@@ -8068,6 +8068,18 @@
       ]
     },
     {
+      "id": "lab-image-tag-thirty-minutes",
+      "origin": "task",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-image-loop",
+      "behaviour": "After a dev build publishes its lab worker image, the job moves the tag lab to that image, unless the image the tag holds was built less than thirty minutes before it. A missing lab tag is made; any other registry error fails the step and moves nothing.",
+      "seam": ".github/jobs/ci-lab-image/image/action.yml, step Move the lab tag at most every thirty minutes",
+      "tests": [
+        "tests/test_ci_lab_image.py::test_the_lab_tag_moves_to_an_image_built_thirty_minutes_after_the_one_it_holds",
+        "tests/test_ci_lab_image.py::test_the_lab_tag_stays_when_its_image_is_less_than_thirty_minutes_older",
+        "tests/test_ci_lab_image.py::test_the_first_lab_tag_is_made_and_an_unreadable_registry_moves_nothing"
+      ]
+    },
+    {
       "id": "lab-worker-seat-keeping-restart",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
