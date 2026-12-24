@@ -17,7 +17,7 @@ class Session:
         self.shown: list[str] = []
 
     async def send(self, message: Any) -> None:
-        self.shown.append(message.message.root.params["meta"]["item_id"])
+        self.shown.append(message.message.params["meta"]["item_id"])
 
 
 def _three(inbox: InboxStore) -> list[Item]:

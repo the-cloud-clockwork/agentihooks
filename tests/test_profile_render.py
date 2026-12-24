@@ -938,7 +938,7 @@ def test_claude_render_mcp_and_shared_data(world, capsys):
     out = render.render_claude("rb-role")
 
     claude_json = json.loads((out / ".claude.json").read_text())
-    agentihooks = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+    agentihooks = install._build_mcp_config()["mcpServers"]["agentihooks"]
     assert claude_json["mcpServers"] == {
         "agentihooks": agentihooks,
         "bundle-srv": {"command": "bundle-server"},

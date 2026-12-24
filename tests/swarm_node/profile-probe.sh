@@ -20,6 +20,7 @@ pair() {
 case "$1" in
 positive)
     pair a1 > /tmp/record.json
+    python -m scripts.install mcp start
     HOME="$attempts/a1/homes/claude" timeout 120 claude mcp list > /tmp/claude-mcp.txt 2>&1
     HOME="$attempts/a1/homes/codex" timeout 120 codex mcp list > /tmp/codex-mcp.txt 2>&1
     mkdir -p /home/worker/work

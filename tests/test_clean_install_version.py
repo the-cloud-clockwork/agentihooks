@@ -101,6 +101,7 @@ def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
         "PATH": f"{bin_dir}:{uv_dir}:/usr/bin:/bin",
         "TERM": "dumb",
         "AGENTIHOOKS_SWARM_REDIS_URL": UNREACHABLE_REDIS,
+        "AGENTIHOOKS_MCP_SUPERVISOR": "none",
     }
 
     _run([str(bin_dir / "agentihooks"), "init"], env=env, cwd=home)

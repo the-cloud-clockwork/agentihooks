@@ -14,6 +14,7 @@ from scripts.recall.search import DAY, Filters
 from scripts.recall.search import get as get_item
 from scripts.recall.store import SourceCount, SQLiteRecallStore, default_path
 from scripts.swarm_ledger.repository.sqlite import DATABASE, SQLiteLedgerRepository
+from tests import mcp_doubles
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -96,7 +97,7 @@ def test_the_registry_serves_the_four_recall_tools():
     from hooks.mcp._registry import CATEGORY_MODULES
 
     assert CATEGORY_MODULES["recall"] == "hooks.mcp.recall"
-    names = set(build_server(["recall"])._tool_manager._tools)
+    names = set(mcp_doubles.served(build_server(["recall"])))
     assert names == {"recall_search", "recall_get", "recall_timeline", "recall_sources"}
 
 
@@ -319,7 +320,7 @@ def test_the_mcp_tools_answer_json_for_the_session_swarm(environ, monkeypatch):
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: 0)
     from hooks.mcp import build_server
 
-    served = {name: tool.fn for name, tool in build_server(["recall"])._tool_manager._tools.items()}
+    served = mcp_doubles.served(build_server(["recall"]))
     assert served.keys() == {"recall_search", "recall_get", "recall_timeline", "recall_sources"}
     assert callable(recall_mcp.register)
     assert [hit["item"] for hit in json.loads(served["recall_search"]("shared"))["hits"]] == ["alpha/tasks/t1"]
@@ -378,7 +379,7 @@ def test_an_mcp_tool_failure_is_logged_and_answered(monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(tools, "search", boom)
-    served = {name: tool.fn for name, tool in build_server(["recall"])._tool_manager._tools.items()}
+    served = mcp_doubles.served(build_server(["recall"]))
     assert json.loads(served["recall_search"]("words")) == {"success": False, "error": "boom"}
     assert logged == [("MCP recall_search failed", {"error": "boom"})]
 

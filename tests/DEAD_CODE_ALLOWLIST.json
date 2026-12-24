@@ -36,7 +36,6 @@
  "hooks/memory/importer.py": 1,
  "hooks/memory/index_worker.py": 1,
  "hooks/memory/search.py": 1,
- "hooks/memory/server.py": 7,
  "hooks/memory/spool.py": 5,
  "hooks/memory/store.py": 1,
  "hooks/observability/agent_trace.py": 2,
