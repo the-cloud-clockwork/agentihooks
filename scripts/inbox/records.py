@@ -296,7 +296,7 @@ class Records:
 
     async def _newest(self) -> int:
         """The sequence of the last message the stream's leader stored."""
-        return int((await self._info())["state"]["last_seq"])
+        return (await nats_batch.newest(self._bus._js, self._stream))[0]
 
     async def _caught_up(
         self, subjects: list[str], leader: asyncio.Future[int]
