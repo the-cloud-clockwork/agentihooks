@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import context_recycle, keep_going
 from scripts.swarm import expert_launch, expert_lineage, outage, spawn_counts
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 
 if TYPE_CHECKING:
@@ -183,7 +184,7 @@ def reopen(
                 replace(
                     agent,
                     pane_id=placed.pane_id,
-                    launched_at=placed.launched_at or at,
+                    launched_at=relaunched_at(agent, placed.launched_at or at),
                     idle_ticks=0,
                     account=placed.account or agent.account,
                     model=placed.model or agent.model,

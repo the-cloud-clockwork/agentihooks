@@ -1355,6 +1355,26 @@ def test_a_retire_cannot_follow_a_reopened_session_or_another_name(setup: Simple
     assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "recorded")
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_resume_on_a_hive_whose_clock_runs_behind_still_replaces_the_launch(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import DONE, CommandOrder
+
+    copy = replace(setup.agent, state="working", pane_id="old", launched_at=9_000)
+    setup.store.put_agent("fixture", copy)
+    assert setup.store.claim("fixture", "task", copy.name, 600_000)
+    placed = replace(setup.runtime.spawn.return_value.value, pane_id="new", launched_at=1_234)
+    setup.runtime.recover.return_value = replace(setup.runtime.spawn.return_value, value=placed)
+    order = CommandOrder(
+        "resume:1", "resume", "fixture", copy.name, copy.execution_id, copy.generation, "back", 9_000, "old"
+    )
+
+    assert setup.consumer.resume(order).status == DONE
+
+    setup.store.put_agent("fixture", copy)
+    for held in (setup.store.agents("fixture")[0], setup.store.execution("fixture", copy.execution_id)):
+        assert (held.pane_id, held.launched_at) == ("new", 9_001)
+
+
 @pytest.mark.feature("hive-command-freshness")
 @pytest.mark.parametrize("reason", ["recorded", "expired"])
 def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamespace, reason: str) -> None:

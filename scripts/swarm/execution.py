@@ -596,23 +596,31 @@ def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
 
 
 def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) -> AgentRecord:
-    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over what the copy has
-    empty when it holds no launch, else over all a launch writes, and over any state that does not end the agent."""
+    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over its pane and what
+    the copy has empty when it holds no launch, else over all a launch writes, and over any state that does not end the
+    agent."""
     if not _read_before_launch(current, agent):
         return written
     if agent.launched_at:
         kept = [*RELAUNCH_RECORD, *(["state"] if written.state not in TERMINAL_STATES else [])]
     else:
         kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
+        kept += ["pane_id"] if current.pane_id else []
         kept += ["state"] if written.state == "starting" else []
     return replace(written, **{field: getattr(current, field) for field in kept})
 
 
+def relaunched_at(agent: AgentRecord, at: int) -> int:
+    """The launch time of a launch or pane that replaces the one ``agent`` records: ``at``, or one step past the recorded
+    time when the clock that gave ``at`` runs behind, so every copy read before it is older."""
+    return max(at, agent.launched_at + 1)
+
+
 def moved(agent: AgentRecord, pane_id: str) -> AgentRecord:
-    """The agent in another pane of the same launch, its launch time one step on so every copy read before is older."""
+    """The agent in another pane of the launch it records, if any, so every copy read before the move is older."""
     if agent.pane_id == pane_id or not agent.launched_at:
         return replace(agent, pane_id=pane_id)
-    return replace(agent, pane_id=pane_id, launched_at=agent.launched_at + 1)
+    return replace(agent, pane_id=pane_id, launched_at=relaunched_at(agent, agent.launched_at))
 
 
 def _read_before_ack(written, stored):
