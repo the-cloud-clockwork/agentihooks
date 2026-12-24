@@ -324,7 +324,7 @@ def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
     return found
 
 
-def _withdraw(store, slug):
+def _withdraw(store: RedisStore, slug: str) -> None:
     found = pending(store, slug)
     if found and found.get("item"):
         InboxStore(store.redis).settle_everywhere(found["item"], "operator", "cancel", "the master move was replaced")
@@ -342,7 +342,7 @@ def pinned(store: RedisStore, slug: str, task: dict[str, Any], transfer: dict[st
     return {**kept, **pin, **login}
 
 
-def placed(store, slug):
+def placed(store: RedisStore, slug: str) -> None:
     found, inbox = pending(store, slug), InboxStore(store.redis)
     item = inbox.find(found["item"], "master-move") if found and found.get("item") else None
     if item:
