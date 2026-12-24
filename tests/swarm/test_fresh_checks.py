@@ -525,3 +525,20 @@ def test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_i
     for broken in (listing, restarting):
         with patch.object(record_sweep.Sweeper, "_pages", broken):
             assert not check()
+
+
+@pytest.mark.feature("plan-shared-slice-own-document")
+def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link() -> None:
+    from scripts.swarm_ledger import plan_read
+
+    def phase_alone(doc: dict[str, Any], task: dict[str, Any]) -> str:
+        return ""
+
+    def raw_link(doc: dict[str, Any], task: dict[str, Any]) -> str:
+        return str(task["plan_url"])
+
+    check = fresh_proof.CHECKS["plan-own-document"]
+    assert check()
+    for broken in (phase_alone, raw_link):
+        with patch.object(plan_read, "_document", broken):
+            assert not check()

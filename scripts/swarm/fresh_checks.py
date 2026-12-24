@@ -884,3 +884,15 @@ def record_sweep_pages() -> bool:
     swept = Sweeper(records).sweep()
     listed = call(PARTS) in records.names.call_args_list
     return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
+
+
+def plan_own_document() -> bool:
+    """Whether tasks of one phase share a slice on the same lines only when their links name one plan."""
+    from scripts.swarm_ledger import plan_read
+
+    links = {"first": "probe:a", "second": "probe:a.md", "other": "probe:b"}
+    tasks = [{"id": tid, "phase": "p", "plan_lines": "2-3", "plan_url": link} for tid, link in links.items()]
+    plans = [{"id": name, "url": f"probe:{name}", "artifact": f"probe:{name}.md"} for name in ("a", "b")]
+    doc: dict[str, Any] = {"plans": plans, "tasks": tasks}
+    shared = [plan_read.sharers(doc, task) for task in tasks]
+    return shared == [["second"], ["first"], []]
