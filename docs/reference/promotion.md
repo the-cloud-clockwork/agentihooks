@@ -58,6 +58,10 @@ The job summary records the graded `dev` commit, the promoted `main` commit and 
 
 Promotion never publishes to PyPI and never dispatches another workflow. PyPI publication stays the operator's `publish-pypi.yml` run from `main`, with the `pypi` environment reviewer.
 
+## Who posts the required gate
+
+`main` requires `Gate — Required` from the `tcc-main-ci` App, `integration_id` 5243008, and exactly one thing may post it on the promotion pull request. `python -m scripts.ci_wiring` counts the producers and is red with two or none. It counts the CI lab when `delivery.yaml` sets `lab.gate_required: true`, and `promote.yml` and each file under `.github/scripts` that names the gate and posts a commit status or a check run. Today the one producer is `promote.cjs`. `gate-protected.yml` posts its own `Gate — Required` status on pull request heads as the tamper guard; it posts with the Actions App, which `main` does not accept, so it is not counted.
+
 ## Merge step time
 
 The `Squash the graded tree snapshot into main` step runs `promote.cjs`, so it covers steps 2 to 8 of the list above: snapshot, pull request, the mergeability wait, the squash, the tree check and the branch delete. Its time is the step 5 wait plus the API calls of the other steps; the command below reports only the step total.

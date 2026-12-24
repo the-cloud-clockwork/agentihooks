@@ -503,3 +503,66 @@ def test_the_lab_gate_required_flag_lifts_only_the_pull_request_trigger(
     lab = {"authoritative": [], "gate_required": gate_required}
     assert _main_with_lab(tmp_path, workflow, {}, lab) == code
     assert capsys.readouterr().out == out
+
+
+_READER = "const GRADE = 'Gate — Required';\nmodule.exports = github => github.rest.checks.listForRef({ check_name: GRADE });\n"
+_POSTER = "const GRADE = 'Gate — Required';\nmodule.exports = github => github.rest.repos.createCommitStatus({ context: GRADE });\n"
+_ONE = "of the promotion pull request into main; exactly one must post it.\n"
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+@pytest.mark.parametrize(
+    ("flag", "scripts", "problem"),
+    [
+        (True, {"promote.cjs": _READER}, ""),
+        (False, {"promote.cjs": _POSTER}, ""),
+        (
+            True,
+            {"promote.cjs": _POSTER},
+            f"2 producers (delivery.yaml lab.gate_required, .github/scripts/promote.cjs) post Gate — Required {_ONE}",
+        ),
+        (
+            True,
+            {
+                "a.js": _POSTER.replace("repos.createCommitStatus", "checks.create"),
+                "b.sh": 'gh api "repos/$R/statuses/$S" -f "context=Gate — Required"\n',
+            },
+            "3 producers (delivery.yaml lab.gate_required, .github/scripts/a.js, .github/scripts/b.sh) "
+            f"post Gate — Required {_ONE}",
+        ),
+        (False, {"promote.cjs": _READER}, f"0 producers (none) post Gate — Required {_ONE}"),
+        (None, {}, f"0 producers (none) post Gate — Required {_ONE}"),
+        (True, {"other.cjs": _POSTER.replace("Gate — Required", "Another status")}, ""),
+    ],
+    ids=["lab-alone", "script-alone", "lab-and-script", "three", "none", "no-flag-no-script", "another-context"],
+)
+def test_the_promotion_gate_has_exactly_one_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: bool | None, scripts: dict[str, str], problem: str
+) -> None:
+    lab: dict[str, Any] = {"authoritative": []} | ({} if flag is None else {"gate_required": flag})
+    _write(tmp_path, {"test.yml": _gate_workflow(), "promote.yml": {"on": "workflow_call", "jobs": {}}}, {})
+    (tmp_path / "delivery.yaml").write_text(yaml.safe_dump({"lab": lab}))
+    (tmp_path / ".github/scripts").mkdir()
+    for name, text in scripts.items():
+        (tmp_path / ".github/scripts" / name).write_text(text)
+    assert ci_wiring.main(["--root", str(tmp_path)]) == int(bool(problem))
+    assert capsys.readouterr().out == (
+        f"2 workflows, 3 jobs, {int(bool(problem))} wiring problems\n" + (f"::error::{problem}" if problem else "")
+    )
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+def test_a_promotion_workflow_that_posts_the_gate_itself_is_a_second_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    promote = {"on": "workflow_call", "jobs": {"promote": {"steps": [{"with": {"script": _POSTER}}]}}}
+    _write(tmp_path, {"test.yml": _gate_workflow(), "promote.yml": promote}, {})
+    (tmp_path / "delivery.yaml").write_text(yaml.safe_dump({"lab": {"authoritative": [], "gate_required": True}}))
+    assert ci_wiring.main(["--root", str(tmp_path)]) == 1
+    assert "2 producers (delivery.yaml lab.gate_required, .github/workflows/promote.yml)" in capsys.readouterr().out
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+def test_the_promotion_script_is_the_one_producer_of_the_promotion_gate_in_this_repository() -> None:
+    lab = yaml.safe_load((_ROOT / "delivery.yaml").read_text())["lab"]
+    assert ci_wiring.promotion_producers(_ROOT, lab) == [".github/scripts/promote.cjs"]

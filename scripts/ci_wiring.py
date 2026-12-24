@@ -17,6 +17,9 @@ LAB_FIELDS = (*FIELDS, "replaces")
 LAB_PREFIX = "lab/"
 LAB_GATE_EVENTS = ("merge_group",)
 DELIVERY = "delivery.yaml"
+PROMOTION = "promote.yml"
+SCRIPTS = ".github/scripts"
+STATUS_POST = re.compile(r"\bcreateCommitStatus\b|\bchecks\.create\b|/statuses/")
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 Declarations = dict[str, dict[str, Any]]
 Wiring = TypedDict(
@@ -191,6 +194,28 @@ def check(workflows: dict[str, dict[Any, Any]], config: Wiring, lab: Lab | None 
     return problems
 
 
+def promotion_producers(root: Path, lab: Lab | None) -> list[str]:
+    """Return what posts the required gate on the promotion pull request into main: the lab when delivery.yaml sets
+    its gate_required flag, then the promotion workflow and each .github script that names the gate and posts a
+    commit status or a check run. The protected grader posts with the Actions App, which main does not accept."""
+    files = [root / ".github/workflows" / PROMOTION, *sorted((root / SCRIPTS).glob("*"))]
+    texts = {path: path.read_text() for path in files if path.is_file()}
+    posters = [
+        path.relative_to(root).as_posix() for path, text in texts.items() if GATE in text and STATUS_POST.search(text)
+    ]
+    return [f"{DELIVERY} lab.gate_required"] * bool(lab and lab.get("gate_required")) + posters
+
+
+def _promotion_problems(root: Path, workflows: dict[str, dict[Any, Any]], lab: Lab | None) -> list[str]:
+    producers = promotion_producers(root, lab)
+    if PROMOTION not in workflows or len(producers) == 1:
+        return []
+    return [
+        f"{len(producers)} producers ({', '.join(producers) or 'none'}) post {GATE} of the promotion pull request "
+        "into main; exactly one must post it."
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"fail unless every pull request job is a need of {GATE}")
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -199,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     config = json.loads((args.root / CONFIG).read_text())
     delivery = args.root / DELIVERY
     lab: Lab | None = yaml.safe_load(delivery.read_text())["lab"] if delivery.is_file() else None
-    problems = check(workflows, config, lab)
+    problems = check(workflows, config, lab) + _promotion_problems(args.root, workflows, lab)
     jobs = sum(len(workflow.get("jobs") or cast(dict[Any, Any], {})) for workflow in workflows.values())
     print(f"{len(workflows)} workflows, {jobs} jobs, {len(problems)} wiring problems")
     for problem in problems:

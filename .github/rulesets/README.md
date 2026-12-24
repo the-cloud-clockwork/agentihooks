@@ -59,6 +59,7 @@ effective main rules. Main requires `Gate — Required` from the `tcc-main-ci`
 App, `integration_id` 5243008, which the promotion workflow reports on the
 snapshot commit it opens as the promotion pull request head, so promotion
 cannot merge with the grade missing, pending or red.
+`python -m scripts.ci_wiring` is red unless that grade has exactly one producer.
 Agents cannot mutate remote rulesets.
 
 Verify the effective rules and bypass lists:
