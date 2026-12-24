@@ -4665,6 +4665,7 @@ jobs:
         env:
           BASE: ${{ inputs.base || 'origin/dev' }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MUTATION_KEPT: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
           MUTATION_SHARD_CPU_QUOTA: "3"
           PYTHONUNBUFFERED: "1"
         run: python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
@@ -4720,6 +4721,7 @@ jobs:
           path: |
             .mutation-selection.json
             .mutation-direct.json
+            .mutation-kept.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -4879,6 +4881,24 @@ jobs:
           name: mutation-report-0
           path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
           include-hidden-files: true
+          retention-days: 7
+
+      - name: Keep the files the only shard graded for the next gate
+        if: always() && steps.mutate.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: |
+          mkdir -p .mutation-shards/mutation-report-0
+          cp .mutation-gate/report.json .mutation-shards/mutation-report-0/
+          python -m scripts.ci_mutation.merge .mutation-shards --shards 1 --output .mutation-merged
+
+      - name: Upload the graded files for the next gate
+        if: always() && steps.mutate.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-kept
+          path: .mutation-merged/kept.json
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Retain the native timeout hook mutation source
@@ -5981,6 +6001,17 @@ jobs:
           name: mutation-report
           path: .mutation-gate/
           include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the graded files for the next gate
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-kept
+          path: .mutation-gate/kept.json
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Fail when a shard did not finish

@@ -1825,6 +1825,27 @@ def prepush_untested_module() -> bool:
     return refused == 1 and f"::error::{lost}: " in found and f"::error::{reached}: " not in found
 
 
+def mutation_kept_results() -> bool:
+    """Whether a file whose kept result an earlier gate stored is repeated by one shard and mutated by none, a file
+    without one is mutated, and a file left over is named as not mutated by every shard."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+
+    from scripts.ci_mutation import kept
+
+    changes: dict[str, set[int]] = {name: {1} for name in ("held.py", "open.py", "over.py")}
+    row = {"name": "held.x_f__mutmut_1", "status": "killed", "lines": [], "fingerprint": ""}
+    with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+        root = Path(folder)
+        kept.write_plan(root, dict.fromkeys(changes, "key"), {"held.py": [row]}, ["open.py"])
+        shares = [kept.take(root, changes, shard, None) for shard in (0, 1)]
+    return [share.rows for share in shares] == [{"held.py": [row]}, {"held.py": []}] and all(
+        list(share.todo) == ["open.py"] and share.reasons == {"over.py": kept.LEFT} and share.changes == changes
+        for share in shares
+    )
+
+
 def ops_commit_close() -> bool:
     """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
     recorded pull request still waits for that pull request."""

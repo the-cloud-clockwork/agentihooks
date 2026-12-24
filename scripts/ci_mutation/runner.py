@@ -14,6 +14,7 @@ from typing import Any
 
 import tomlkit
 
+from scripts.ci_mutation import kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
@@ -445,7 +446,13 @@ def record_shard_measurement(
     }
     graded = max(
         len(completed),
-        sum(count for file in report["files"] for status, count in file["counts"].items() if status != "not checked")
+        sum(
+            count
+            for file in report["files"]
+            if file["path"] not in report.get("kept", ())
+            for status, count in file["counts"].items()
+            if status != "not checked"
+        )
         + sum(row["status"] != "not checked" for entry in report.get("units", []) for row in entry["rows"]),
     )
     exhausted = any(entry["reason"] == "over budget" for entry in report["not_mutated"])
@@ -460,6 +467,7 @@ def record_shard_measurement(
         "budget_exhausted": exhausted,
         "estimated_worker_seconds": sum(unit_cost(plan, name, shard[0]) for name in owned) if plan else 0.0,
     }
+    report.update(kept.planned(report, plan))
     print(json.dumps({"shard": report["shard"]}), flush=True)
 
 
@@ -500,9 +508,10 @@ def run_gate(
     selection_path = root / ".mutation-selection.json"
     selection = json.loads(selection_path.read_text()) if selection_path.is_file() else None
     split = split_plan_names(stats)
-    report = {"files": [], "not_mutated": [], "failed": False}
-    rows, reasons, selected, failing = {}, {}, {}, []
-    for path, lines in changes.items():
+    share = kept.take(root, changes, shard[0], stats)
+    report = {"files": [], "not_mutated": [], "failed": False, **share.record}
+    rows, reasons, selected, failing = dict(share.rows), dict(share.reasons), {}, []
+    for path, lines in share.todo.items():
         source = root / path
         if source.is_file() and not any(
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -536,7 +545,7 @@ def run_gate(
         else:
             rows.update(results)
     report.update({"failing_tests": list(dict.fromkeys(failing))} if failing else {})
-    for path, lines in changes.items():
+    for path, lines in share.changes.items():
         if path in reasons:
             report["not_mutated"].append({"path": path, "reason": reasons[path]})
             print(f"{path}: not mutated, {reasons[path]}", flush=True)
@@ -547,7 +556,7 @@ def run_gate(
         if path in selected:
             print(json.dumps(result), flush=True)
         else:
-            print(f"{path}: no mutable functions", flush=True)
+            print(f"{path}: {kept.note(report, path)}", flush=True)
         if result["failures"]:
             print(survivor_text(result))
             report["failed"] = True

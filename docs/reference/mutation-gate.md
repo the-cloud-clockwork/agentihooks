@@ -1890,6 +1890,55 @@ The `see` path at the end of the reason is the absolute path on the runner, show
 
 The behavior is pinned by `tests/test_ci_mutation_runner.py`, which feeds a planted pytest summary through `run_gate` and checks the reason, the printed red message and `report.json`, and by `tests/test_ci_mutation_main.py`, which checks the job summary block and that a run without failing tests leaves the summary untouched.
 
+## Results kept between release gates
+
+The release gate on dev grades every line changed since the last promoted revision, which holds more mutants than one gate can run. A gate therefore keeps the raw rows of every file it graded completely, and the next gate mutates only files without a kept result. The code is `scripts/ci_mutation/kept.py`. Only a Tests run dispatched on `dev` uses it: the plan step sets `MUTATION_KEPT` for that run alone, so a pull request run, a plant branch and a focused proof plan and grade as if nothing was kept.
+
+### One gate
+
+1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
+2. It takes the other files in order of their number of selected tests, fewest first, until the shards or the statistics parts are full. The first file is always taken.
+3. Every file left over is named in each report as not mutated, `left for the next gate`.
+4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor fails the gate until a test or a clearance covers it.
+5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
+
+The gate stays red while a file is left, a survivor is uncleared, a shard is missing or a mutant has no settled result. Kept rows stay out of the shard measurements. The plan and the merge each print one line:
+
+```text
+Mutation files kept from earlier gates: 190; graded by this gate: 41; left for the next gate: 330
+```
+
+A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant grades the file again.
+
+### The key of a file
+
+Any difference in one of these grades the file again:
+
+| Part | What it holds |
+|---|---|
+| The file | Its path, its content and its changed lines |
+| Its tests | The selected entries, the content of their test files, of every module under `tests/` they import at any depth, and of their conftests |
+| The grading code | `runner`, `selection`, `report` and `identity` in `scripts/ci_mutation` and every module of this repository that loads with them |
+| The tools | The mutmut and Python versions, `pyproject.toml`, `uv.lock`, `.github/test-requirements.lock`, `.github/test-excludes.txt` and `.github/test-constraints.txt` |
+
+Known limit: a change in other product code, or in a data file a test reads, does not break the key. A kept result can therefore be older than the code its tests also run. Imports inside a function of the grading code are outside the key too, because through them it reaches the whole repository.
+
+### Where kept results come from
+
+The plan reads the five newest `mutation-kept` artifacts of completed Tests runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record that cannot be read keeps nothing, and a store that cannot be reached keeps nothing at all: the gate then grades from the start and passes no file for it. Both print a `Kept mutation results` warning. Artifacts live seven days.
+
+### Size of one gate
+
+`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The statistics parts are full at 24 parts whose buckets hold `STATS_BUCKET_SECONDS` each.
+
+### Troubleshooting
+
+| Symptom | Meaning and action |
+|---|---|
+| The kept count falls to zero | Something every key holds changed: the grading code, a dependency file, the root conftest or a helper it imports |
+| Two gates grade the same batch | The first one kept nothing. Read its merge job: a red statistics part or a plan over budget ends a gate before the merge, and the kept count then does not grow |
+| `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades these files again |
+
 ## Planner tests that check behaviour
 
 The mutation planner tests check what a plan does, never how the planner spells a command or which arguments it passes to its estimator. A harmless planner change, such as a reworded command, a reordered argument or an added step setting, leaves them green; a change that selects the wrong tests, overruns a budget or publishes a different matrix turns them red.
