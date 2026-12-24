@@ -63,9 +63,9 @@ refused() {
   fi
 }
 record() {
-  while true; do
+  for _ in {1..600}; do
     kubectl get pods -l app.kubernetes.io/component=worker-hive \
-      -o jsonpath='{range .items[*]}{.metadata.name},{.metadata.uid},{.metadata.labels.controller-revision-hash},{.status.conditions[?(@.type=="Ready")].status} {end}{"\n"}' || true
+      -o jsonpath='{range .items[*]}{.metadata.name},{.metadata.uid},{.metadata.labels.controller-revision-hash},{.status.conditions[?(@.type=="Ready")].status},{.metadata.deletionTimestamp} {end}{"\n"}' || true
     sleep 1
   done > "$1"
 }
@@ -75,13 +75,13 @@ import sys
 
 path, zero, one = sys.argv[1:]
 rows = [{pod.split(",")[0]: pod.split(",")[1:] for pod in line.split()} for line in open(path) if line.strip()]
-assert rows and all(any(pod[2] == "True" for pod in row.values()) for row in rows), "a reading showed no ready pod"
+assert rows and all(any(pod[2:] == ["True", ""] for pod in row.values()) for row in rows), "a reading showed no serving pod"
 first, last = rows[0], rows[-1]
 assert last[zero][1] == last[one][1] != first[one][1], (first, last)
-led = next(i for i, row in enumerate(rows) if one in row and row[one][1] == last[one][1] and row[one][2] == "True")
+led = next(i for i, row in enumerate(rows) if one in row and row[one][1] == last[one][1] and row[one][2:] == ["True", ""])
 left = next(i for i, row in enumerate(rows) if zero not in row or row[zero] != first[zero])
 assert led <= left, f"pod 0 left at reading {left}, before pod 1 was ready on the new revision at reading {led}"
-print(f"{len(rows)} readings: pod 1 ready on the new revision at {led}, pod 0 left at {left}, one pod ready in each")
+print(f"{len(rows)} readings: pod 1 ready on the new revision at {led}, pod 0 left at {left}, one pod serving in each")
 PY
 }
 folders() {

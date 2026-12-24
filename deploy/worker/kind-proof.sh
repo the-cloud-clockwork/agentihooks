@@ -242,6 +242,7 @@ elif os.environ['STEP'] == 'draining':
         raise AssertionError('the preStop did not mark the hive draining')
 else:
     store.drop_agent('drain-proof', os.environ['NAME'])
+    store.redis.srem(f'{PREFIX}:index', 'drain-proof')
 PY
 }
 held="$(hold_agent start)"
