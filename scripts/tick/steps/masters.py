@@ -508,22 +508,8 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
 
     try:
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
-    except tick.seat_spawn.SeatFailed as spawn_failure:
-        exc, record = spawn_failure.error, spawn_failure.record
-        no_room = tick.seat_spawn.room_refused(exc)
-        if launched and not no_room and tick.seat_spawn.may_live(runtime, record.name):
-            from scripts.swarm import master_launch
-
-            store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
-            return [master_launch.KEPT.format(name=record.name, error=exc)]
-        store.drop_agent(slug, record.name)
-        if no_room:
-            tick.transfers.detach(store, slug, record)
-            tick.master_start.withdraw(store, slug, pending)
-            return master_refusals.record(store, slug, tick.MASTER, f"the master waits: {exc}", now_ms)
-        tick.transfers.failed(store, slug, record)
-        tick.affinity.failed(store, slug, str(exc))
-        return tick.master_start.failed(store, slug, f"master spawn failed: {exc}", now_ms)
+    except tick.seat_spawn.SeatFailed as failure:
+        return _launch_failed(slug, store, runtime, failure, bool(launched), pending, now_ms)
     tick.affinity.placed(store, slug, placed.harness)
     tick.master_move.placed(store, slug)
     record = tick.placed_record(record, placed)
@@ -535,6 +521,28 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         store.clear_handoff(slug, tick.MASTER)
     store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
     return [f"spawned master {record.name}", *tick.master_move.account_moved(slug, launched, record)]
+
+
+def _launch_failed(
+    slug: str, store: Any, runtime: Any, failure: Any, spawning: bool, pending: dict[str, Any], now_ms: int
+) -> list[str]:
+    """Settle a failed front door launch: keep the starting record when its spawn call was made and its session may
+    live, else drop it."""
+    from scripts.swarm import master_launch
+
+    exc, record = failure.error, failure.record
+    no_room = tick.seat_spawn.room_refused(exc)
+    if spawning and not no_room and tick.seat_spawn.may_live(runtime, record.name):
+        store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
+        return [master_launch.KEPT.format(name=record.name, error=exc)]
+    store.drop_agent(slug, record.name)
+    if no_room:
+        tick.transfers.detach(store, slug, record)
+        tick.master_start.withdraw(store, slug, pending)
+        return master_refusals.record(store, slug, tick.MASTER, f"the master waits: {exc}", now_ms)
+    tick.transfers.failed(store, slug, record)
+    tick.affinity.failed(store, slug, str(exc))
+    return tick.master_start.failed(store, slug, f"master spawn failed: {exc}", now_ms)
 
 
 def _retire_master(slug: Any, store: Any, runtime: Any, master: Any, now_ms: Any) -> Any:
