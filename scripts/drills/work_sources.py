@@ -1,12 +1,13 @@
+import asyncio
 import hashlib
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any, cast
 
-from nats.js.errors import NotFoundError
+from nats.js.errors import APIError, NotFoundError
 
-from scripts.events import nats_names, nats_payload
+from scripts.events import nats_batch, nats_names, nats_payload
 from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.nats_scope import discover_swarms
 from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
@@ -32,6 +33,10 @@ FIELDS = (
     "expires_ms",
     "heartbeat_ms",
 )
+LIST_S = 30
+OVERLAP = 1_000
+PAGE = 1_024
+SPAN = 4_096
 
 
 class Unreadable(RuntimeError):
@@ -81,14 +86,77 @@ async def inventory(js: Any) -> dict[str, Any]:
 
 
 async def messages(js: Any, info: Any) -> list[Any]:
-    result: list[Any] = []
-    for sequence in range(max(1, info.state.first_seq), info.state.last_seq + 1):
+    async def read(sequence: int) -> Any:
         try:
-            result.append(await js.get_msg(info.config.name, sequence))
+            return await js.get_msg(info.config.name, sequence)
         except NotFoundError:
-            continue
+            return None
+
+    result: list[Any] = []
+    end = info.state.last_seq + 1
+    for begin in range(max(1, info.state.first_seq), end, nats_batch.READERS):
+        page = range(begin, min(begin + nats_batch.READERS, end))
+        result.extend(row for row in await asyncio.gather(*map(read, page)) if row is not None)
     if len(result) != info.state.messages:
         raise RuntimeError(f"NATS stream changed during capture: {info.config.name}")
+    return result
+
+
+async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int]:
+    """The messages each subject under wanted holds, and the last sequence of the stream when its first page was read.
+    Pages overlap, because a subject that goes meanwhile moves the ones after it forward."""
+    found: dict[str, int] = {}
+    begin, last = 0, 0
+    while True:
+        asked = json.dumps({"subjects_filter": wanted, "offset": begin}).encode()
+        answer = await js._nc.request(f"{js._prefix}.STREAM.INFO.{stream}", asked, timeout=LIST_S)
+        page: Record = json.loads(answer.data)
+        if error := page.get("error"):
+            raise APIError.from_error(error)
+        last = last or page["state"]["last_seq"]
+        subjects: dict[str, int] = page["state"].get("subjects") or {}
+        found |= subjects
+        end = begin + len(subjects)
+        if not subjects or end >= page.get("total", 0):
+            return found, last
+        begin = max(end - OVERLAP, begin + 1)
+
+
+async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
+    subjects = list((await listed(js, stream, ">"))[0])
+    result: dict[str, nats_batch.Last] = {}
+    for begin in range(0, len(subjects), PAGE):
+        page = subjects[begin : begin + PAGE]
+        found = zip(page, await nats_batch.one_by_one(js, stream, page), strict=True)
+        result.update({subject: last for subject, last in found if last is not None})
+    if lost := [name for name in subjects if name not in result and "._chunks." not in name]:
+        raise RuntimeError(f"NATS stream lost {len(lost)} listed keys during capture: {stream}")
+    return result
+
+
+async def filtered(js: Any, stream: str, wanted: str) -> list[Any]:
+    subjects, last = await listed(js, stream, wanted)
+    gate = asyncio.Semaphore(nats_batch.READERS)
+
+    async def read(begin: int) -> list[Any]:
+        rows: list[Any] = []
+        end = min(begin + SPAN, last + 1)
+        async with gate:
+            while begin < end:
+                try:
+                    message = await js.get_msg(stream, begin, subject=wanted, next=True)
+                except NotFoundError:
+                    break
+                if message.seq >= end:
+                    break
+                rows.append(message)
+                begin = message.seq + 1
+        return rows
+
+    pages = await asyncio.gather(*(read(begin) for begin in range(1, last + 1, SPAN)))
+    result = [row for page in pages for row in page]
+    if len(result) != sum(subjects.values()):
+        raise RuntimeError(f"NATS stream changed during capture: {stream}")
     return result
 
 
@@ -97,17 +165,20 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
     if metadata.get(IMPORT_PENDING):
         raise RuntimeError("scoped state migration is incomplete")
     prefix = subject(swarm, "state", name) + "."
-    latest = {message.subject: message for message in await messages(js, info)}
+    held = await latest(js, info.config.name)
 
     async def chunk(key: str) -> bytes:
-        return latest[prefix + key].data
+        found = held.get(prefix + key) or (await nats_batch.one_by_one(js, info.config.name, [prefix + key]))[0]
+        if found is None:
+            raise ValueError(f"state page {key!r} is missing")
+        return found.data
 
     result: dict[str, Any] = {}
-    for address, message in latest.items():
+    for address, message in held.items():
         if not address.startswith(prefix):
             raise ValueError(f"unexpected state subject in {info.config.name}")
         key = address[len(prefix) :]
-        headers: Record = message.headers or {}
+        headers = message.headers
         if key.startswith("_chunks.") or headers.get("KV-Operation") in {"DEL", "PURGE"}:
             continue
         value = await nats_payload.decode(chunk, message.data)
@@ -155,7 +226,12 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
             stream = await cast(Any, nats_names).existing_stream(
                 js, stream_name(swarm, family), legacy_stream_name(swarm, family)
             )
-            rows = [json.loads(message.data) for message in await messages(js, infos[stream])]
+            found = (
+                await messages(js, infos[stream])
+                if family == "DEAD"
+                else await filtered(js, stream, subject(swarm, "events", "execution") + ".>")
+            )
+            rows = [json.loads(message.data) for message in found]
             if family == "DEAD":
                 letters = sorted({row["id"] for row in rows if row["type"] == "dead_lettered"})
                 result["dead"][stream] = {**result["streams"][stream], "count": len(letters), "ids": letters}
