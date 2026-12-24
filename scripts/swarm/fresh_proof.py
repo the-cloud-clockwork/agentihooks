@@ -116,6 +116,39 @@ def _slave_lane_held() -> bool:
     return False
 
 
+def _hive_pod_identity() -> bool:
+    """Whether the hub writes the pod a launch report names on the agent record, and a quiet pod is told from the
+    sibling that keeps its hive beating, each only while pod identity is switched on."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hive import account_slots, pod_identity, presence, registry
+    from scripts.hub import admission
+
+    held = {"hive": "probe", "name": "agent", "task": {"seat": "seat"}}
+    launch = dict.fromkeys(account_slots.LAUNCH_DECISION, "")
+    report = {"task": "t", "generation": 0, "hive": "probe", pod_identity.FIELD: "pod-0", "launch": launch}
+
+    def played(switch: str) -> tuple[str, bool]:
+        store: Any = MagicMock()
+        store.redis.get.return_value = json.dumps(held)
+        store.execution_occupants.return_value = {"seat": SimpleNamespace(name="agent", execution_id="e")}
+        bus: Any = open_bus(BusConfig())
+        with patch.dict(os.environ, {pod_identity.SETTING: switch}):
+            admission.Admission(store, MagicMock(), MagicMock()).launched("probe", report)
+            for beats, pod in enumerate(("pod-0", "pod-1")):
+                with patch.object(registry, "member_name", return_value=pod):
+                    presence.beat(bus, "probe", beats)
+            quiet = presence.pod_lost(bus, "probe", "pod-0", presence.TTL_MS)
+        bus.close()
+        written: dict[str, str] = store.execution_registry.set_launch.call_args.args[2]
+        return written.get(pod_identity.FIELD, ""), quiet
+
+    return (played("true"), played("false")) == (("pod-0", True), ("", False))
+
+
 def _relinked(named: dict[str, str], others: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
     """What a task on the plan of its phase holds after a link to its own plan and after the link back."""
     from unittest.mock import MagicMock, patch
@@ -783,6 +816,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hand-started-master-record": fresh_checks.hand_started_master_record,
     "hive-code-names": fresh_checks.hive_code_names,
     "hive-image-release": fresh_checks.hive_image_release,
+    "hive-pod-identity": _hive_pod_identity,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "home-served-by-address": home_by_address.served,

@@ -2,11 +2,12 @@
   "id": "hive-pod-identity",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-03-write-member",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive's asks, launch acknowledgements, started events and heartbeats name the pod that acts for it, and the hub and the controller write that pod on the agent record. Hive loss ends only the agents of a pod that went quiet while its sibling beats, the hub refuses only the pod older than itself, a pod's own heartbeat is refreshed while a long launch holds its beat, and a task handed off by a stopping pod is kept for its sibling for 60 seconds. An ask that names no pod is judged by its hive. Off, the default, no pod is named, written or read.",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive's asks, launch acknowledgements, started events and heartbeats name the pod that acts for it, and the hub and the controller write that pod on the agent record. Hive loss ends only the agents of a pod that went quiet while its sibling beats, the hub refuses only the pod older than itself, a pod's own heartbeat is refreshed while a long launch holds its beat, and a task handed off by a stopping pod is kept for its sibling for 60 seconds. An ask that names no pod is judged by its hive. Off, the default, no pod is named, written or read. The fresh session check hive-pod-identity plays a launch report and two pods' beats in both positions of the switch.",
   "seam": "scripts.hive.pod_identity, presence.beat and pod_lost, registry.join and touch, LaneTasks, Spoke.poll, Consumer.launch, HiveLoss.poll and Admission.admit and launched",
   "tests": [
     "tests/hive/test_pod_identity.py::test_the_switch_is_off_unless_the_setting_says_yes",
     "tests/hive/test_pod_identity.py::test_the_switch_is_read_from_the_environment_a_caller_names",
+    "tests/hive/test_pod_identity.py::test_the_fresh_session_check_fails_once_a_pod_is_not_written_not_judged_or_not_switched",
     "tests/hive/test_pod_traffic.py::test_a_beat_renews_the_hive_and_its_own_pod",
     "tests/hive/test_pod_traffic.py::test_a_beat_with_the_switch_off_writes_only_the_hive_as_before",
     "tests/hive/test_pod_traffic.py::test_a_pod_is_lost_only_once_its_beat_lapsed_and_another_pod_beat_the_hive_last",
