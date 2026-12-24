@@ -11,7 +11,9 @@ import pytest
 from scripts.ci_budget import rate_limit
 from scripts.ci_lab import __main__ as entrypoint
 from scripts.ci_lab import plant_grade, plant_proofs, plant_publish
+from scripts.ci_lab.checks import CONCLUSIONS
 from scripts.ci_lab.digests import GradeInputs, grade_key
+from scripts.ci_lab.remote.checkout import GIT_TIMEOUT_S
 from scripts.ci_lab.webhooks import PLANT_PREFIX
 from tests.ci_lab.test_plant_publish import GitHub
 
@@ -467,14 +469,17 @@ def test_the_command_uses_real_transport_adapters_and_normalizes_the_remote(
     lab = Lab(repository)
     api = GitHub(repository)
     real_run = subprocess.run
+    listed: list[str] = []
 
     def transport(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if arguments[3:] == ["remote", "get-url", "origin"]:
             assert arguments[:3] == ["git", "-C", str(repository)]
             return subprocess.CompletedProcess(arguments, 0, "git@github.com:Acme/widgets.git\n", "")
         if Path(arguments[0]).name == "git":
-            if arguments[3] == "ls-tree" and kwargs["timeout"] == 30:
-                assert len(arguments) == 8 and arguments[4] == "-z" and arguments[6] == "--"
+            if arguments[3] == "ls-tree":
+                assert arguments[-2:] == ["--", "sample.py"]
+                assert kwargs["timeout"] == GIT_TIMEOUT_S
+                listed.append(arguments[-3])
             if arguments[3:5] == ["cat-file", "blob"]:
                 assert kwargs == {"capture_output": True, "check": True, "timeout": 30}
             return real_run(arguments, **kwargs)
@@ -516,6 +521,7 @@ def test_the_command_uses_real_transport_adapters_and_normalizes_the_remote(
     assert plant_grade.main(["--plant", "lint", "--base", "HEAD"], {}) == 0
     assert json.loads(capsys.readouterr().out)["plant"] == "lint"
     assert len(lab.heads) == 2
+    assert listed.count(lab.heads[1]) == 1
     assert lab.now == 10
     assert any(method == "PATCH" for method, _, _ in api.calls)
 
@@ -680,6 +686,49 @@ def test_a_grade_requires_its_named_gate_and_no_other_failure(
         return result
 
     with pytest.raises(ValueError, match="wrong verdict"):
+        plant_grade.prove(
+            repository, "lint", "HEAD", REPOSITORY, plant_grade.Ports(checks, lab.sleep, lab.clock, lab.push)
+        )
+
+
+@pytest.mark.parametrize("planted", [False, True])
+@pytest.mark.parametrize("conclusion", sorted(CONCLUSIONS - {"success"}))
+@pytest.mark.feature("lab-plant-grade-skipped-checks")
+def test_an_extra_lab_check_fails_the_grade_only_when_its_conclusion_is_a_failure(
+    repository: Path, conclusion: str, planted: bool
+) -> None:
+    lab = Lab(repository)
+
+    def checks(path: str, timeout_s: float) -> Mapping[str, Any]:
+        result = lab.fetch(path, timeout_s)
+        head = path.split("/")[4]
+        if (git(repository, "show", f"{head}:sample.py") == "after") == planted:
+            run = grade_key(GradeInputs(REPOSITORY, head, lab.base, "pull_request", lab.base))
+            result["check_runs"].append(lab.check("lab-shadow/type-gate", conclusion, run))
+        return result
+
+    ports = plant_grade.Ports(checks, lab.sleep, lab.clock, lab.push)
+    if conclusion in {"skipped", "neutral"}:
+        proof = plant_grade.prove(repository, "lint", "HEAD", REPOSITORY, ports)
+        assert proof["green"] == proof["red"] == "https://github.com/acme/widgets/runs/required"
+    else:
+        with pytest.raises(ValueError, match=f"{'plant' if planted else 'twin'} grade has the wrong verdict"):
+            plant_grade.prove(repository, "lint", "HEAD", REPOSITORY, ports)
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "neutral"])
+@pytest.mark.feature("lab-plant-grade-skipped-checks")
+def test_a_twin_whose_named_gate_is_skipped_is_refused(repository: Path, conclusion: str) -> None:
+    lab = Lab(repository)
+
+    def checks(path: str, timeout_s: float) -> Mapping[str, Any]:
+        result = lab.fetch(path, timeout_s)
+        for row in result["check_runs"]:
+            if row["name"] == "lab-shadow/lint" and row["conclusion"] == "success":
+                row["conclusion"] = conclusion
+        return result
+
+    with pytest.raises(ValueError, match="twin grade has the wrong verdict"):
         plant_grade.prove(
             repository, "lint", "HEAD", REPOSITORY, plant_grade.Ports(checks, lab.sleep, lab.clock, lab.push)
         )
