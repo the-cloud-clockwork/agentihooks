@@ -44,15 +44,13 @@ PHASES = {
 
 @pytest.mark.parametrize("state", sorted(PHASES))
 @pytest.mark.feature("swarm-build-ready")
-def test_a_build_ready_task_in_a_phase_being_planned_is_admitted_and_never_marked_thin(state: str) -> None:
+def test_a_build_ready_task_in_a_phase_being_planned_is_admitted(state: str) -> None:
     phase, plans = PHASES[state]
     ready = task()
     document = doc(phase, ready, *plans)
     assert phase_state.lifecycle(phase, document) == state
     assert thin_task.build_ready(ready)
     assert phase_state.admits(ready, document)
-    assert thin_task.exempt(ready)
-    assert thin_task.thin(ready) == []
 
 
 @pytest.mark.feature("swarm-build-ready")
@@ -111,7 +109,6 @@ def test_a_task_that_is_not_build_ready_still_goes_to_the_planner(fields: dict[s
     document = doc(phase, thin, *plans)
     assert not thin_task.build_ready(thin)
     assert not phase_state.admits(thin, document)
-    assert not thin_task.exempt(thin)
 
 
 def release() -> dict[str, Any]:

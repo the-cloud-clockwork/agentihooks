@@ -109,14 +109,3 @@ def test_no_package_file_keeps_the_standalone_line() -> None:
     ]
 
     assert held == []
-
-
-@pytest.mark.feature("planners-first-rule")
-def test_planner_skill_plans_one_thin_task_as_well_as_a_phase() -> None:
-    raw = PLANNER_SKILL.read_text()
-    description = _flat(raw.split("---")[1])
-    slice_section = _flat(raw.split("\n## Slice\n", 1)[1].split("\n## ", 1)[0])
-
-    assert "one thin or vague task" in description
-    assert "names a single thin or vague task" in slice_section
-    assert [part for part in PLAN_PARTS if part not in slice_section] == []

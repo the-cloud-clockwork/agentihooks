@@ -1,4 +1,3 @@
-import copy
 import itertools
 import time
 from dataclasses import asdict
@@ -12,7 +11,7 @@ from scripts import ttl
 from scripts.swarm import troubleshooting_crew
 from scripts.swarm.freeze import held
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_enhancement, ledger_freezes, ledger_relay, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger_freezes, ledger_relay, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
 from scripts.swarm_ledger.repository import rows
 from scripts.swarm_ledger.repository.hierarchy import project
@@ -529,174 +528,6 @@ def test_the_api_refuses_a_non_boolean_only_flag() -> None:
     assert raised.value.code == "schema_invalid"
 
 
-def grading_row(state: dict[str, Any], task_id: str = "t2") -> dict[str, Any]:
-    return next(task for task in state["tasks"] if task["id"] == task_id)
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("target", ["tasks/t2", "phases/p2", "plans/b", "lane:ci", "kind:code"])
-def test_effective_thaw_grades_before_exposing_thin_work(target: str) -> None:
-    frozen, rejected = freeze(target, by=MASTER)
-    assert rejected == []
-    assert not grading_row(frozen).get("enhancement")
-    assert not any(task.get("enhances") == "t2" for task in frozen["tasks"])
-    thawed, rejected = write("freeze_clear", by=MASTER, target=target)
-    assert rejected == []
-    assert grading_row(thawed)["enhancement"] == "needed"
-    assert ledger_enhancement.frozen(thawed, grading_row(thawed)) is False
-    assert [task["id"] for task in thawed["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
-    repeated, rejected = write("freeze_clear", by=MASTER, target=target)
-    assert rejected == []
-    assert [task["id"] for task in repeated["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_remaining_freeze_prevents_thaw_grading() -> None:
-    freeze("phases/p2", by=MASTER)
-    freeze("tasks/t2", by=MASTER)
-    state, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
-    assert rejected == []
-    assert not grading_row(state).get("enhancement")
-    assert not any(task.get("enhances") == "t2" for task in state["tasks"])
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_focus_that_effectively_thaws_work_commits_its_grade() -> None:
-    freeze("phases/p2", by=MASTER)
-    state, rejected = freeze("tasks/t2", verb="focus", by=MASTER)
-    assert rejected == []
-    assert grading_row(state)["enhancement"] == "needed"
-    assert grading_row(state, "enhance-t2")["enhances"] == "t2"
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("plan_state", ["open", "claimed", "parked", "blocked"])
-def test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity(plan_state: str) -> None:
-    _, rejected = write(
-        "task_add",
-        by="swarm",
-        task="enhance-t2",
-        title="Plan the work",
-        lane="plan",
-        kind="plan",
-        phase="p2",
-        enhances="t2",
-        description="Preserve this planner work.",
-    )
-    assert rejected == []
-    _, rejected = write(
-        "task_update",
-        by="swarm",
-        item="tasks/enhance-t2",
-        fields={"state": "open", "parked_on": ["t1"]} if plan_state == "parked" else {"state": plan_state},
-    )
-    assert rejected == []
-    _, rejected = write("task_enhancement", by="swarm", item="tasks/t2", enhancement="needed")
-    assert rejected == []
-    frozen, rejected = freeze("tasks/t2", by=MASTER)
-    assert rejected == []
-    plan = grading_row(frozen, "enhance-t2")
-    assert plan["out_of_scope"] is True
-    assert plan["description"] == "Preserve this planner work."
-    thawed, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
-    assert rejected == []
-    plan = grading_row(thawed, "enhance-t2")
-    assert plan["out_of_scope"] is False
-    assert plan["state"] == "open"
-    assert [task["id"] for task in thawed["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_thaw_preserves_the_slice_exemption_and_unrelated_frozen_work() -> None:
-    from tests.swarm_ledger.plan_slices import anchored
-
-    anchored(SLUG, "first", core=core)
-    _, rejected = write("task_update", by="swarm", item="tasks/t1", fields={"plan_slice": "first"})
-    assert rejected == []
-    freeze("tasks/t1", by=MASTER)
-    freeze("tasks/t2", by=MASTER)
-    state, rejected = write("freeze_clear", by=MASTER, target="tasks/t1")
-    assert rejected == []
-    assert all(not task.get("enhancement") for task in state["tasks"])
-    assert not any(task.get("enhances") for task in state["tasks"])
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_refused_thaw_preserves_the_freeze_target_and_colliding_planner() -> None:
-    _, rejected = write(
-        "task_add",
-        by="swarm",
-        task="enhance-t2",
-        title="Other planning",
-        lane="plan",
-        kind="plan",
-        phase="p1",
-        enhances="t1",
-    )
-    assert rejected == []
-    frozen, rejected = freeze("tasks/t2", by=MASTER)
-    assert rejected == []
-    before = (list(frozen["freezes"]), dict(grading_row(frozen)), dict(grading_row(frozen, "enhance-t2")))
-    refused, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
-    assert rejected
-    assert (refused["freezes"], grading_row(refused), grading_row(refused, "enhance-t2")) == before
-
-
-def held_freeze(task_id: str) -> dict[str, Any]:
-    return {"id": f"f-{task_id}", "verb": "freeze", "target": f"tasks/{task_id}", "by": "operator", "at": 1}
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_refused_thaw_restores_planning_it_withdrew_in_place() -> None:
-    complete = "words " * 40 + "\nDone when the stored claim names its current agent."
-    state: dict[str, Any] = {
-        "tasks": [
-            {"id": "t1", "lane": "eng", "state": "open", "description": "Thin."},
-            {"id": "enhance-t1", "lane": "plan", "kind": "plan", "state": "open", "enhances": "t9"},
-            {"id": "t3", "lane": "eng", "state": "open", "description": complete},
-            {"id": "enhance-t3", "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER},
-        ],
-        "freezes": [held_freeze("t1"), held_freeze("t3")],
-        "phases": [],
-        "plans": [],
-        "slices": [],
-        "alerts": [],
-    }
-    state["tasks"][3]["enhances"] = "t3"
-    before = copy.deepcopy(state)
-    ctx = core.Context({"rev": 1, "stamps": {}}, 1791605100000, SLUG)
-    assert ledger_freezes.apply(state, {"op": "freeze_clear", "id": "thaw", "target": "tasks/t1"}, ctx) is False
-    assert ctx.refused == ["enhancement identity for task t1 is already used"]
-    assert state == before
-    assert (ctx.events, ctx.stamps) == ([], {})
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_existing_owner_updates_do_not_restart_thin_grading() -> None:
-    complete = "word " * 40 + "\nProof: the stored outcome passes."
-    state, rejected = write(
-        "task_update",
-        by="swarm",
-        item="tasks/t2",
-        fields={"description": complete, "state": "claimed", "claimed_by": ENGINEER},
-    )
-    assert rejected == []
-    generation = grading_row(state).get("claim_generation", 0)
-    state, rejected = write(
-        "task_update",
-        by="swarm",
-        item="tasks/t2",
-        fields={"description": "Thin again.", "claimed_by": ENGINEER},
-    )
-    assert rejected == []
-    target = grading_row(state)
-    assert target["description"] == "Thin again."
-    assert target["claimed_by"] == ENGINEER
-    assert target.get("claim_generation", 0) == generation
-    assert not target.get("enhancement")
-    assert not any(task.get("enhances") == "t2" for task in state["tasks"])
-
-
 @pytest.mark.feature("swarm-operator-focus-sticks")
 def test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus():
     freeze("plans/a", verb="focus")
@@ -1190,11 +1021,10 @@ def test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
-@pytest.mark.parametrize("enhances", [None, "gone"])
-def test_a_plan_task_that_enhances_no_task_on_the_ledger_is_focused_on_its_phase(enhances: str | None) -> None:
+def test_a_plan_task_is_focused_on_its_phase_beside_a_task_named_none() -> None:
     _, rejected = write("task_add", by="planner", task="None", title="Sibling", lane="eng", phase="p2")
     assert rejected == []
-    add_plan_task("plan-p2", phase="p2", **({"enhances": enhances} if enhances else {}))
+    add_plan_task("plan-p2", phase="p2")
     state, rejected = freeze("tasks/plan-p2", verb="focus", by=MASTER)
     assert rejected == []
     assert targets(state) == [("focus", "phases/p2")]
@@ -1212,14 +1042,6 @@ def test_unfreezing_a_plan_task_clears_the_focus_stored_for_it_and_no_freeze_on_
     state, rejected = write("freeze_clear", target="tasks/plan-p2")
     assert rejected == []
     assert targets(state) == [("freeze", "phases/p2")]
-
-
-@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
-def test_a_focus_on_an_enhancement_plan_task_is_stored_on_the_task_it_enhances() -> None:
-    add_plan_task("enhance-t2", phase="p2", enhances="t2")
-    state, rejected = freeze("tasks/enhance-t2", verb="focus", by=MASTER)
-    assert rejected == []
-    assert targets(state) == [("focus", "tasks/t2")]
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")

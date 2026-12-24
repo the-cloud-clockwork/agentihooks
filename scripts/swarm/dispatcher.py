@@ -268,8 +268,6 @@ def rank_payload(found: Gathered) -> Gathered:
         "slice",
         "kind",
         "lane",
-        "enhances",
-        "enhancement",
         "pr_url",
         "awaiting",
         "contract",

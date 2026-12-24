@@ -65,7 +65,6 @@ UPDATABLE = (
     "seams",
     "intended_files",
     "watchdog",
-    "enhances",
     "recovery",
     "review_rounds",
     "review_readers",
@@ -593,7 +592,6 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "requires_harness",
         "needs",
         "covers_job",
-        "enhances",
         *CLASS_FIELDS,
         *ledger_kinds.WORKFLOW_FIELDS,
     ):
@@ -931,9 +929,6 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
-    if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
-        ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
-        return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
     _flush_pending_comments(task, fields, ctx)

@@ -62,18 +62,6 @@ def test_every_task_of_a_phase_an_ordered_phase_waits_on_carries_its_order_time(
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
-def test_the_plan_task_that_enhances_ordered_work_and_what_it_waits_on_carry_the_order_time() -> None:
-    tasks = [
-        task("o", ordered=order(6)),
-        task("thin", lane="plan", enhances="o", depends_on=["before"]),
-        task("before"),
-        task("elsewhere", lane="plan", enhances="plain"),
-        task("plain"),
-    ]
-    assert orders.stamps(doc(tasks)) == {"o": 6, "thin": 6, "before": 6}
-
-
-@pytest.mark.feature("ready-ordered-offer-first")
 def test_the_lead_an_ordered_task_is_merged_into_and_what_it_waits_on_carry_the_order_time() -> None:
     tasks = [
         task("member", ordered=order(8), merged_into="lead"),
@@ -89,13 +77,11 @@ def test_the_order_time_travels_through_every_link_of_the_work_it_reaches() -> N
     tasks = [
         task("o", ordered=order(6), depends_on=["dep"]),
         task("dep", merged_into="lead"),
-        task("thin", lane="plan", enhances="dep"),
         task("lead", parked_on=["parked"]),
-        task("polish", lane="plan", enhances="lead"),
         task("parked"),
         task("plain"),
     ]
-    assert orders.stamps(doc(tasks)) == {"o": 6, "dep": 6, "thin": 6, "lead": 6, "polish": 6, "parked": 6}
+    assert orders.stamps(doc(tasks)) == {"o": 6, "dep": 6, "lead": 6, "parked": 6}
 
 
 @pytest.mark.feature("ready-ordered-offer-first")

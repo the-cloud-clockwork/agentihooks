@@ -5,7 +5,6 @@ def build_parser() -> argparse.ArgumentParser:
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
-        enhance_sweep,
         instruction_cli,
         launch_starts,
         master_drill,
@@ -71,9 +70,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("save-template").add_argument("template_name", metavar="name")
     sub.add_parser("status").add_argument("--json", action="store_true")
     sub.add_parser("tasks").set_defaults(handler=tasks_read.command)
-    enhance = sub.add_parser("enhance").add_subparsers(dest="action", required=True).add_parser("sweep")
-    enhance.add_argument("--dry-run", action="store_true")
-    enhance.set_defaults(handler=enhance_sweep.command)
     sub.add_parser("launches").set_defaults(handler=launch_starts.command)
     sub.add_parser("probe").set_defaults(handler=probe_command)
     sub.add_parser("tick").set_defaults(handler=cmd_swarm_tick)
@@ -167,8 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan = sub.add_parser("plan").add_subparsers(dest="action", required=True)
     for action in plan_review.DECISIONS:
         decision = plan.add_parser(action)
-        decision.add_argument("phase", nargs="?")
-        decision.add_argument("--task")
+        decision.add_argument("phase")
         decision.add_argument("--note", required=action == "send-back")
         if action == "approve":
             decision.add_argument("--override", default="")

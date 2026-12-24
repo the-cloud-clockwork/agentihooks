@@ -5,8 +5,8 @@ import pytest
 from hooks.classifier import Answer, DecisionResult
 from scripts.doctor import priming
 from scripts.inbox.store import InboxStore
-from scripts.swarm import claim_hold, ledger_client, phase_planning, phase_state, slice_screen
 from scripts.swarm import cli as swarm_cli
+from scripts.swarm import ledger_client, phase_planning, phase_state, slice_screen
 from scripts.swarm.store import RedisStore
 from tests.doctor.test_doctor_cli import FileLedger, core, new_ledger, state
 from tests.swarm.test_delivery import FakeHerdr
@@ -759,11 +759,6 @@ def test_an_auto_phase_whose_every_task_is_build_ready_releases_and_ticks_with_n
     current, rows = state(SLUG), {t["id"]: t for t in tasks("p1")}
     assert "plan-p1" not in rows
     assert phase_state.lifecycle(phase("p1"), current) == "building"
-    mark = {"op": "task_enhancement", "id": "plan-release", "by": "operator", "item": "tasks/release-p1"}
-    assert core.sync(SLUG, ops=[{**mark, "expected": "needed", "enhancement": "planned"}])[1] == []
-    current = state(SLUG)
-    release = next(t for t in current["tasks"] if t["id"] == "release-p1")
-    assert claim_hold.thin(release) == ""
     finish_release(ledger)
     assert "phase p1 ticked" in run(store, ledger) + run(store, ledger)
     assert phase("p1")["done"] is True
