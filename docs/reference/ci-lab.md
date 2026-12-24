@@ -202,13 +202,14 @@ and no required flag, existing paths and startup behavior remain unchanged.
 The policy derives `CI_LAB_GIT_MIRROR` and `CI_LAB_MIRROR_STORE` under a Pod-specific
 generation in the root. An exclusive root lock protects ownership. A container restart in
 the same Pod retains healthy cache data. A replacement Pod starts a fresh generation, moves the
-git mirrors (`store/*.git`) of each earlier healthy generation into it without the `*.lock` files
-a killed git left, and removes the rest of every earlier generation marked as owned. An invalid
+git mirrors in the store of each earlier healthy generation into it without the `*.lock` files a
+killed git left, and removes the rest, leftover checkouts included, of every earlier generation
+marked as owned. An invalid
 generation, a symlinked store or mirror, and a mirror in which git cannot read the object of every
 ref, as after a pack was cut short, are never adopted. Foreign directories and symlink
 targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
-A start that ends on a failed local git call marks its generation invalid, so the next one begins
-with an empty mirror; a failed `git fetch` or `git ls-remote`, as in a GitHub outage, keeps it.
+A scheduler that ends on a failed local git call marks its generation invalid, so the next start has
+an empty mirror; a failed `git fetch` or `git ls-remote`, as in a GitHub outage, keeps it.
 
 Allocated blocks are scanned every ten seconds plus scan time, without following symlinks
 or counting hardlinks twice. This is an asynchronous threshold, so usage can overshoot the

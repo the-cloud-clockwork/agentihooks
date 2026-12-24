@@ -98,8 +98,9 @@ def _folder(path: Path) -> bool:
 
 
 def _readable(mirror: Path) -> bool:
-    """Return whether git reads the object of every ref, which opens each pack a fetch wrote and finds a cut one."""
-    command = ["git", "-C", str(mirror), "for-each-ref", "--format=%(objecttype)"]
+    """Return whether the folder is itself a git repository, no checkout of one, in which git reads the object of every
+    ref, which opens each pack a fetch wrote and finds a cut one."""
+    command = ["git", f"--git-dir={mirror}", "for-each-ref", "--format=%(objecttype)"]
     return subprocess.run(command, stdout=subprocess.DEVNULL).returncode == 0
 
 
@@ -108,7 +109,7 @@ def _adopt(previous: Path, generation: Path) -> None:
     killed git left, which refuse every later fetch; the root lock shows that no git still runs in them."""
     if _invalid(previous) or not _folder(previous / "store"):
         return
-    for mirror in sorted((previous / "store").glob("*.git")):
+    for mirror in sorted((previous / "store").iterdir()):
         target = generation / "store" / mirror.name
         if _folder(mirror) and not target.exists() and _readable(mirror):
             for stale in list(mirror.rglob("*.lock")):
