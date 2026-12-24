@@ -49,8 +49,12 @@ def _reading(session_id: str) -> Reading | None:
     if found is None:
         return None
     at, account, limits = found
-    windows = {name: (limits.get(name) or {}).get("used_percentage") for name in LABELS}
-    return at, account, {name: float(used) for name, used in windows.items() if isinstance(used, (int, float))}
+    windows: dict[str, float] = {}
+    for name in LABELS:
+        used = cast("dict[str, Any]", limits.get(name) or {}).get("used_percentage")
+        if isinstance(used, (int, float)):
+            windows[name] = float(used)
+    return at, account, windows
 
 
 def _seen(handle: IO[str]) -> dict[str, Any]:
