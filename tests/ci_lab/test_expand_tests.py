@@ -172,6 +172,16 @@ def test_workflow_change_rekeys_nothing_while_the_invocation_rekeys_every_test(r
     assert {test for test in default if default[test] != other[test]} == EVERY_TEST
 
 
+@pytest.mark.feature("lab-test-key-follows-workflow-reads")
+@pytest.mark.parametrize("reader", [FIRST, SPAWN])
+def test_a_workflow_file_a_test_read_rekeys_only_that_test(repository: Path, reader: str) -> None:
+    path = ".github/workflows/smoke.yml"
+    (repository / path).write_text("on: push\n")
+    manifest = copy.deepcopy(MANIFEST)
+    manifest["tests"][reader]["files"].append(path)
+    assert _plant(repository, path, b"on: push\n\n", manifest) == {reader}
+
+
 def test_a_test_that_opened_files_outside_the_manifest_is_keyed_on_the_measured_tree(repository: Path) -> None:
     manifest = copy.deepcopy(MANIFEST)
     manifest["tests"]["tests/test_alpha.py::test_second"]["outside"] = ["/var/cache/sample"]

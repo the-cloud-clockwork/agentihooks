@@ -1,9 +1,11 @@
 import ast
 import functools
+import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 import tomllib
 from collections import Counter
 from collections.abc import Iterator
@@ -1104,6 +1106,28 @@ def test_each_intentional_install_smoke_is_a_measured_install_with_a_reason() ->
     assert Counter(finding.key for finding in smokes) == Counter(list(INTENTIONAL_SMOKES))
     assert all(UNCONSTRAINED in finding.reasons for finding in smokes)
     assert all(reason.strip() for reason in INTENTIONAL_SMOKES.values())
+
+
+@pytest.mark.feature("lab-test-key-follows-workflow-reads")
+def test_every_user_of_the_repository_walk_records_the_workflow_files_it_read(tmp_path: Path) -> None:
+    users = [
+        test_every_ci_tool_install_pins_an_exact_version_under_a_checked_in_constraint.__name__,
+        test_each_intentional_install_smoke_is_a_measured_install_with_a_reason.__name__,
+    ]
+    nodes = [f"{Path(__file__).relative_to(ROOT).as_posix()}::{user}" for user in users]
+    inputs = tmp_path / "inputs"
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", *nodes],
+        cwd=ROOT,
+        env={**os.environ, "DEP_INPUTS_DIR": str(inputs), "PYTEST_ADDOPTS": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    rows = [json.loads(line) for report in inputs.glob("*.jsonl") for line in report.read_text().splitlines()]
+    workflows = {path.relative_to(ROOT).as_posix() for path in (ROOT / ".github/workflows").glob("*.yml")}
+    assert {row["test"]: workflows.difference(row["files"]) for row in rows} == dict.fromkeys(nodes, set())
 
 
 PINNED_TOOL_STEPS = {
