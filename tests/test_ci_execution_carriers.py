@@ -409,8 +409,9 @@ def test_every_carried_call_names_a_composite_its_context_and_secrets_feed() -> 
         given = context(job)
         shared = {"proofs/focused-tests", "swarm-image/publish", "swarm-node-image/image"}
         shared |= {"hive-worker/kind", "hive-worker/contracts"}
-        borrowed = workflow == "dev-push" and given["job"] in shared
-        assert borrowed or given["job"].split("/")[0] == workflow, name
+        borrowed = workflow in ("dev-push", "dev-short") and given["job"] in shared
+        home = "dev-push" if workflow == "dev-short" else workflow
+        assert borrowed or given["job"].split("/")[0] == home, name
         assert carriers.minutes(json.dumps(given)) == given["minutes"], (workflow, name)
         action = composites[given["job"]]
         held = ci_executor.CARRIERS[job["with"]["recipe"]].secrets
