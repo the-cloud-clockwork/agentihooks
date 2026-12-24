@@ -96,7 +96,7 @@ in step 3. Never publish that plan again.
    `cleanup-batched-reads`, `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
    `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
-   `lab-count-outside-turn`, `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `message-step-expiry`, `nats-member-accounts`, `planner-outbox-folder`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`,
+   `lab-count-outside-turn`, `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `message-step-expiry`, `nats-member-accounts`, `planner-outbox-folder`, `push-stop-late-push-mark`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`,
    `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `storage-own-errors`, `transfer-write-retries`, `unmarked-landing-judged`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is

@@ -667,3 +667,41 @@ def quick_master_grace() -> bool:
             return handed, cli.main(["stop"], environ)
 
     return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
+
+
+def push_stop_late_push_mark() -> bool:
+    """Whether a clean stop in two repositories passes once a line follows both pushes, however late the tick marked
+    them, and is refused after a push with no line since."""
+    from pathlib import Path
+    from subprocess import CompletedProcess
+
+    from scripts.gates import Call, Who, progress, push_stop
+
+    pushes = {"/probe/one": 1, "/probe/two": 2}
+    found = [push_stop.Tree(Path(path), "probe", False, 0, 1) for path in pushes]
+    who = Who(name="engineer@abcdef-0001", swarm="probe", lane="eng", task="probe")
+
+    def git(path: Path, *args: str) -> CompletedProcess[str]:
+        shown = f"origin/probe@{{{pushes[str(path)]}}}" if args[0] == "reflog" else ""
+        return CompletedProcess(args, 0, shown, "")
+
+    def allowed(line: int) -> bool:
+        doc = {"tasks": [{"id": "probe"}], "_meta": {"events": [{"by": who.name, "at": line}]}}
+        ledger = Mock(state=Mock(return_value=doc))
+        with (
+            patch.object(push_stop, "trees", return_value=found),
+            patch.object(push_stop, "git", git),
+            patch.object(progress.Progress, "read", return_value=progress.Mark(9_000, push_stop.PUSHED)),
+            patch.multiple(
+                push_stop.PushStop,
+                frozen=Mock(return_value=False),
+                paused=Mock(return_value=False),
+                waiting=Mock(return_value=False),
+                notify=Mock(),
+                settle=Mock(),
+            ),
+        ):
+            gate = push_stop.PushStop(connect=Mock, ledger=lambda: ledger)
+            return gate.decide(Call(""), who, None).allowed
+
+    return allowed(2_500) and not allowed(1_500)
