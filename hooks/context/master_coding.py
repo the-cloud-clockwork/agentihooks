@@ -44,7 +44,7 @@ GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
 QUERY_FIELD = re.compile(r"^(?:--(?:raw-)?field=|-[fF])?query=")
 FIELD_OPTION = re.compile(r"--(?:raw-)?field|-[fF]")
 VARIABLE_FIELD = re.compile(r"(--(?:raw-)?field=|-[fF])?(?!query=)[^=\s]+=")
-TEXT_VALUE = re.compile(r'"""(?:\\"""|(?!""").)*+"""|"(?:\\.|[^"\\\n])*+"|#[^\n]*', re.DOTALL)
+TEXT_VALUE = re.compile(r'"""(?:\\"""|(?!""").)*+"""|"(?:\\.|[^"\\\r\n])*+"|#[^\r\n]*', re.DOTALL)
 DOCUMENT = re.compile(
     r"\s*(?:\{|(?:query|mutation|subscription|fragment)\b)(?:[(\[:,]\s*+(?:\$\w+)?+|\$\w+\s*:|[^\"\\`$(\[:,])*+"
 )
@@ -203,9 +203,9 @@ def _changes_protection(command: str, cwd: str) -> bool:
         return True
     if not any(map(_is_graphql, judged)):
         return False
-    said = [*(found for found, _ in calls), *judged]
-    values = {word for found in said for word in _values(found)}
-    words = {word for found in said for word in found} - values
+    forms = [*(found for found, _ in calls), *judged]
+    values = {word for found in forms for word in _values(found)}
+    words = {word for found in forms for word in found} - values
     named = words | (set(pieces) - {piece for word in values for piece in SHELL_BREAKS.split(word)})
     texts = {*words, *(found[3] for found in HEREDOC.finditer(command))}
     files = _files(named, cwd, {tuple(folders) for _, folders in calls})

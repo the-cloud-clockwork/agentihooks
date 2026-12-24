@@ -502,6 +502,7 @@ def test_the_protection_mutation_refusal_binds_the_master_alone(
 
 
 ESCAPED_CHANGE = r'{"query": "mutation { update\u0052epositoryRuleset(input: {}) { clientMutationId } }"}'
+CHANGE_AFTER_A_RETURN = json.dumps({"query": "mutation {\r# x\rupdateRepositoryRuleset(input: {}) { id }\r}"})
 MENTION = 'mutation { addComment(input: {subjectId: "I_1", body: "never send updateRepositoryRuleset"}) { clientMutationId } }'
 MENTION_BY_VARIABLE = "mutation($b: String!) { addComment(input: {body: $b}) { clientMutationId } }"
 MENTION_BODY = json.dumps({"query": MENTION_BY_VARIABLE, "variables": {"b": "never send updateRepositoryRuleset"}})
@@ -537,6 +538,8 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_e
         "gh api graphql -f query='mutation { a(b: \"x\") { id } updateRepositoryRuleset(input: {}) { id } }'",
         "gh api graphql -f query='mutation { # \"\n updateRepositoryRuleset(input: {}) { id } # \"\n }'",
         'gh api graphql -f query=\'mutation { a(b: """"x""") { id } updateRepositoryRuleset(input: {}) { id } }\'',
+        f"curl https://api.github.com/graphql -d '{CHANGE_AFTER_A_RETURN}'",
+        f"gh api graphql --input - <<'EOF'\n{CHANGE_AFTER_A_RETURN}\nEOF",
         "gh api graphql -f b=updateRepositoryRuleset -f query='mutation { updateRepositoryRuleset(input: {}) { id } }'",
         f"gh api graphql -f query='{MENTION}' && gh api graphql -F query=@change.graphql",
     ],
