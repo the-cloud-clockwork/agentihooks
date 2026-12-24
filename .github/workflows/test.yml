@@ -1966,6 +1966,27 @@ jobs:
           if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
           python -m scripts.coverage_check "${databases[@]}"
 
+      # Sonar merges lines and branches only; the test contexts and dependency inputs are most of the full upload.
+      - name: Copy the coverage without test contexts for Sonar
+        if: matrix.python-version == '3.12' && github.event_name != 'merge_group'
+        run: |
+          for database in .coverage reused-coverage/.coverage; do
+            [[ -f "$database" ]] || continue
+            mkdir -p "sonar-coverage/$(dirname "$database")"
+            python .github/coverage/flatten.py "$database" "sonar-coverage/$database"
+          done
+          if [[ -d js-coverage ]]; then cp -r js-coverage sonar-coverage/; fi
+
+      - name: Upload the small coverage for Sonar
+        if: matrix.python-version == '3.12' && github.event_name != 'merge_group'
+        uses: ./.github/actions/retry-upload
+        with:
+          name: sonar-coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: sonar-coverage/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload coverage
         if: matrix.python-version == '3.12'
         uses: ./.github/actions/retry-upload

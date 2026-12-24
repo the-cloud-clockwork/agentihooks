@@ -42,7 +42,8 @@ def report(runs: list[str], found: list[tuple[str, int, list[str], list[str]]]) 
 
 def _shard_count(run: str) -> int:
     unexpired = ".artifacts[] | select(.expired | not) | .name"
-    names = set(_gh("api", f"repos/{_repo()}/actions/runs/{run}/artifacts?per_page=100", "--jq", unexpired).split())
+    listing = f"repos/{_repo()}/actions/runs/{run}/artifacts?per_page=100"
+    names = set(_gh("api", listing, "--paginate", "--jq", unexpired).split())
     return sum(f"coverage-3.12-{n}" in names for n in range(1, SHARDS + 1))
 
 

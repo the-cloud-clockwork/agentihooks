@@ -145,8 +145,12 @@ limit and must be measured together. `Take each shard's coverage as it lands` ru
 `github-token: none`. Every 3 seconds it lists the run's artifacts through the
 results service, the same service `download-artifact` uses for the current run,
 with the job's runtime token. It holds no GitHub token, so it spends no REST
-quota. It downloads each shard's coverage artifact into
-`.coverage-shards/<artifact name>` when the artifact is listed. The artifacts
+quota. In the full scope it downloads each shard's `sonar-coverage-3.12-<shard>`
+into `.coverage-shards/coverage-3.12-<shard>` when the artifact is listed; a
+selected scope unpacks each artifact under its own name. The small artifact holds
+the leg's databases without test contexts and its page captures, so it merges into
+the same reports as the full `coverage-3.12-<shard>`, which stays for the readers
+of contexts and dependency inputs. The artifacts
 one listing offers download side by side, at most eight at once (`WORKERS`).
 It flattens each downloaded database into `flat-<name>` beside it.
 
