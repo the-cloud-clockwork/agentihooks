@@ -1,5 +1,7 @@
 """Every hold found in the source is registered with the number it moves, or sits on the list of holds that predate
-the 48 hour rule, which may only shrink.
+the 48 hour rule, which may only shrink. The one other list, ``STANDING_ORDERS``, names the holds of a standing order of
+the operator, which never end by themselves: the swarm's max agents at hub admission, ordered on 6 December 2026, as
+its refusal and as the claim it undoes when its lock lapsed. It grows for such an order alone.
 
 Holds are discovered, never listed by hand: the reasons the claim hold chain calls, every swarm gate by name, and what
 the entry functions of the claim, stop, push and close paths refuse. A new hold is its own function, named as its
@@ -46,8 +48,10 @@ PREDATES_RULE = frozenset(
 )
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
+STANDING_ORDERS = frozenset({"swarm.full", "_claim"})
 PATHS_PREDATE_RULE = {
-    "claim": frozenset(
+    "claim": STANDING_ORDERS
+    | frozenset(
         {
             "released",
             "applied",
