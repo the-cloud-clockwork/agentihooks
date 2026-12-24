@@ -40,6 +40,8 @@ CHAIN = (
     "hooks/context/swarm_heartbeat.py",
     "hooks/lifecycle/handoff_close.py",
     "scripts/quick/grace.py",
+    "scripts/quick/handoff.py",
+    "scripts/swarm/idle.py",
     "scripts/swarm/operator_grace.py",
     "scripts/swarm/seat_words_smoke.py",
     "scripts/swarm/typed_time.py",
@@ -459,9 +461,15 @@ def play(kind: str, base: Mapping[str, str], say: Callable[[str], None]) -> dict
 
 def _scene(rig: Rig) -> dict[str, Any]:
     """What the pane and the servers of a red run showed last."""
-    logs = {log.name: log.read_text(errors="replace")[-600:] for log in sorted(rig.folder.glob("*.log"))}
+    from hooks.secrets import redact
+
+    logs = {
+        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
+        for log in sorted(rig.folder.glob("*.log"))
+    }
     try:
-        shown = "\n".join(line for line in rig.screen().splitlines() if line.strip())[-1500:]
+        screen = redact(rig.screen(), mode="strict")
+        shown = "\n".join(line for line in screen.splitlines() if line.strip())[-1500:]
     except BROKEN as error:
         shown = f"the pane could not be read: {error}"[:300]
     return {"screen": shown, "logs": logs}
@@ -509,17 +517,15 @@ def report(store: Any, slug: str, record: dict[str, Any]) -> None:
 
 
 def proven() -> bool:
-    """Whether the last live run of a swarm passed for both kinds of master on the very code loaded here."""
+    """Whether the newest live run of the very code loaded here, in any swarm, passed for both kinds of master."""
     from scripts.swarm.store import connect
 
     store: Any = connect()
     raw: list[str | None] = [store.redis.get(store.key(slug, KEY)) for slug in store.slugs()]
     records: list[dict[str, Any]] = [json.loads(one) for one in raw if one]
     here = digest()
-    return any(
-        record["code"] == here and record["passed"] and {run["kind"] for run in record["runs"]} == set(KINDS)
-        for record in records
-    )
+    ours = sorted((record for record in records if record["code"] == here), key=lambda record: record["at"])
+    return bool(ours) and ours[-1]["passed"] and {run["kind"] for run in ours[-1]["runs"]} == set(KINDS)
 
 
 def command(store: Any, args: argparse.Namespace) -> None:

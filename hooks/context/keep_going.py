@@ -223,13 +223,13 @@ def notice(payload: dict[str, Any], typed: bool) -> str:
     said, folder = order(prompt), quick_folder(prompt)
     if not said or not (folder or master_coding.is_master(session_id)):
         return ""
+    _keep_word(session_id, folder, said)
     if said == "keep":
         _path(session_id).parent.mkdir(parents=True, exist_ok=True)
         _path(session_id).touch()
         _path(session_id, "compacted").unlink(missing_ok=True)
     else:
         _close(session_id)
-    _keep_word(session_id, folder, said)
     return OPEN_NOTICE if said == "keep" else _handoff_ordered(session_id, folder)
 
 
