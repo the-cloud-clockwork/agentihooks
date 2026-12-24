@@ -17250,6 +17250,7 @@
       "tests": [
         "tests/swarm/test_execution_identity.py::test_a_write_onto_a_dropped_execution_leaves_it_ended_and_unlisted",
         "tests/swarm/test_execution_identity.py::test_an_explicit_revival_lands_on_an_ended_execution",
+        "tests/swarm/test_execution_identity.py::test_only_a_handoff_that_was_taken_back_lets_a_finished_head_work_again",
         "tests/swarm/test_execution_identity.py::test_a_revival_onto_a_finished_head_keeps_finished",
         "tests/swarm/test_execution_identity.py::test_an_ordinary_write_with_a_different_pane_onto_an_ended_execution_stays_skipped",
         "tests/tick/test_agents.py::test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_is_not_relisted"

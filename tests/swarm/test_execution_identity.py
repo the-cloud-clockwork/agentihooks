@@ -402,6 +402,17 @@ def test_a_revival_onto_a_finished_head_keeps_finished(store: RedisStore, agent:
 
 
 @pytest.mark.feature("registry-update-skips-ended-execution")
+def test_only_a_handoff_that_was_taken_back_lets_a_finished_head_work_again(
+    store: RedisStore, agent: AgentRecord
+) -> None:
+    current = store.start_execution("fixture", agent)
+    store.execution_registry.update("fixture", replace(current, state="finished"))
+    store.revive_agent("fixture", replace(current, state="working"), taken_back=True)
+    assert store.execution("fixture", current.execution_id).state == "working"
+    assert [a.state for a in store.agents("fixture")] == ["working"]
+
+
+@pytest.mark.feature("registry-update-skips-ended-execution")
 def test_an_ordinary_write_with_a_different_pane_onto_an_ended_execution_stays_skipped(
     store: RedisStore, agent: AgentRecord
 ) -> None:

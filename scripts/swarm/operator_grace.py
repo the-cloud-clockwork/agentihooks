@@ -133,7 +133,7 @@ def withdraws(kept_at: int, handed_at: int | None) -> bool:
 def withdrawn(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     """Whether his keep going took back the handoff of ``agent``, until his handoff word makes it count again. One
     that already finished its record is taken back only while no successor sits."""
-    handed = _at(store, slug, agent, LEFT if agent.state == "finished" else HANDED)
+    handed = _handed_at(store, slug, agent)
     if handed is None or not withdraws(lifted_at(store.redis, slug, agent.name), handed):
         return False
     listed: list[AgentRecord] = store.agents(slug) if agent.state == "finished" else []  # pyright: ignore[reportUnknownMemberType]
@@ -147,6 +147,13 @@ def _key(store: RedisStore, slug: str, name: str, kind: str) -> str:
 def _at(store: RedisStore, slug: str, agent: AgentRecord, kind: str) -> int | None:
     raw = store.redis.get(_key(store, slug, agent.name, kind)) if agent.lane == MASTER else None
     return int(raw) if raw else None
+
+
+def _handed_at(store: RedisStore, slug: str, agent: AgentRecord) -> int | None:
+    """When the handoff of ``agent`` was accepted. A finished record with only the held mark is one an older copy
+    wrote over a master his keep going had brought back."""
+    left = _at(store, slug, agent, LEFT) if agent.state == "finished" else None
+    return _at(store, slug, agent, HANDED) if left is None else left
 
 
 def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
@@ -177,20 +184,36 @@ def answering(slug: str, name: str, now_ms: int) -> bool:
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:
     """``agent``, finished when it is a master whose marked handoff nothing holds or took back any longer."""
     if agent.state == "finished":
-        if live:
-            _open_seat(store, slug, agent, now_ms)
-        return agent
+        return _open_seat(store, slug, agent, now_ms) if live else agent
     marked = _at(store, slug, agent, HANDED)
     if marked is None or keeps(store, slug, agent, live, now_ms) or (live and withdrawn(store, slug, agent)):
         return agent
     return _finish(store, slug, agent, marked)
 
 
-def _open_seat(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
-    """Give the seat's mail back to a finished master his keep going took back. The store never lets a finished record
-    work again, so the record stays as it is and ``sits`` holds the seat."""
-    if withdrawn(store, slug, agent) and store.seats.left(agent.name, agent.seat):
+def take_back(store: RedisStore, slug: str, name: str, now_ms: int) -> None:
+    """Bring ``name`` back the moment he types keep going, when its accepted handoff had already finished its record."""
+    listed: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    for agent in listed:
+        if agent.name == name and agent.lane == MASTER and agent.state == "finished":
+            _open_seat(store, slug, agent, now_ms)
+
+
+def _open_seat(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> AgentRecord:
+    """Make a finished master his keep going took back a working one again, with its seat and its mail, so no reader
+    of the record takes its seat for empty. Its handoff is held again, and his handoff word completes it. A record
+    with no execution stays finished, and ``sits`` holds its seat."""
+    if not withdrawn(store, slug, agent):
+        return agent
+    if store.seats.left(agent.name, agent.seat):
         store.seats.occupy(agent.seat, agent.name, now_ms)
+    held_key, left_key = (_key(store, slug, agent.name, kind) for kind in (HANDED, LEFT))
+    store.redis.set(held_key, _handed_at(store, slug, agent) or now_ms)
+    store.revive_agent(slug, replace(agent, state="working"), taken_back=True)
+    listed: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    back = next((one for one in listed if one.name == agent.name), agent)
+    store.redis.delete(held_key if back.state == "finished" else left_key)
+    return back
 
 
 def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:

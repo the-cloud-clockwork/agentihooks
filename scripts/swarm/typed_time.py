@@ -5,6 +5,7 @@ A prompt hook writes the file before it asks the store for anything, so message 
 the time; every later hook call and hive heartbeat sends what the store has not taken yet.
 """
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,11 @@ def _send_word(redis: Any, slug: str, name: str) -> None:
     if word == idle.NO_WORD or word == idle.said(_text(_file(slug, name, WORD_SENT))):
         return
     idle.order(redis, slug, name, word)
+    if word[1] == idle.KEEP:
+        from scripts.swarm import operator_grace
+        from scripts.swarm.store import RedisStore
+
+        operator_grace.take_back(RedisStore(redis), slug, name, time.time_ns() // 1_000_000)
     _write(_file(slug, name, WORD_SENT), f"{word[0]} {word[1]}")
 
 

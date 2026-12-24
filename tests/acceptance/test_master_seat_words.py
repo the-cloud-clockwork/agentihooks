@@ -20,6 +20,7 @@ from scripts import terminate_agent
 from scripts.quick import handoff, member, registry
 from scripts.swarm import idle, master_retire, operator_grace, tick_master, typed_time
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_v2 import master_fence
 from scripts.tick.steps import agents as agent_steps
 from scripts.tick.steps import observe
 from tests.quick.test_master_grace import Clock, Seat, clock, seat
@@ -394,24 +395,32 @@ def test_an_end_ordered_with_now_acts_at_once(pane: Pane) -> None:
     assert (pane.pane_stop(), pane.pane_stop(now=True)) == (STAYS, GOES)
 
 
+def _launched(pane: Normal, monkeypatch: pytest.MonkeyPatch) -> AgentRecord:
+    """The master as a launch records it, with an execution of its own, in the front door seat."""
+    name = pane.store.next_name(SLUG, MASTER, 1)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    pane.runtime.live = {name}
+    record = AgentRecord(name, MASTER, MASTER, pane_id="w1:p1", seat="master@sw", harness="claude", started_at=1)
+    pane.store.start_execution(SLUG, record)
+    pane.store.seats.occupy(record.seat, name, 1)
+    return record
+
+
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)
 @pytest.mark.parametrize("judge", [agent_steps._reap_agent, agent_steps._reap_admitted])
 @pytest.mark.feature("master-seat-words")
 def test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_successor_sits(
     pane: Normal, judge: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    name = pane.store.next_name(SLUG, MASTER, 1)
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    pane.runtime.live = {name}
-    launched = AgentRecord(name, MASTER, MASTER, pane_id="w1:p1", seat="master@sw", harness="claude", started_at=1)
-    pane.store.start_execution(SLUG, launched)
-    pane.store.seats.occupy(launched.seat, name, 1)
+    launched = _launched(pane, monkeypatch)
+    name = launched.name
     pane.hand_off()
     assert pane.master.state == "finished"
     pane.types("keep going")
     pane.answers()
     pane.clock.seconds += 900
     assert pane.reap(judge) == STAYS
+    assert pane.master.state == "working"
     assert pane.store.seats.left(name, launched.seat) is False
     bound = tick_master._bound(pane.store, SLUG, pane.runtime, {}, pane.now_ms)
     assert bound is not None and bound.name == name
@@ -419,6 +428,37 @@ def test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_su
     pane.answers()
     pane.clock.seconds += 301
     assert pane.reap(judge) == GOES
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-seat-words")
+def test_a_master_his_keep_going_took_back_is_the_master_for_every_command_at_once(
+    pane: Normal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launched = _launched(pane, monkeypatch)
+    pane.hand_off()
+    assert master_fence.Seats(SLUG, pane.store, {}).live == []
+    pane.types("keep going")
+    assert pane.master.state == "working"
+    seats = master_fence.Seats(SLUG, pane.store, {})
+    assert (seats.live, seats.lead) == ([launched.seat], launched.seat)
+    assert seats.writer(launched.name) == launched.seat
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-seat-words")
+def test_an_old_finished_copy_never_puts_out_a_master_his_keep_going_took_back(
+    pane: Normal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _launched(pane, monkeypatch)
+    pane.hand_off()
+    old = pane.master
+    pane.types("keep going")
+    pane.answers()
+    pane.clock.seconds += 900
+    pane.store.put_agent(SLUG, old)
+    assert pane.reap() == STAYS
+    assert pane.master.state == "working"
 
 
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)

@@ -390,8 +390,10 @@ class ExecutionRegistry:
         elif _read_before_launch(current, agent):
             self._project(slug, (written.name,), written, current, listed_only=True, held=held)
 
-    def _land(self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord) -> AgentRecord:
-        written, conflict = _resolve(current, written, revive=True)
+    def _land(
+        self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord, *, taken_back: bool = False
+    ) -> AgentRecord:
+        written, conflict = _resolve(current, written, revive=True, taken_back=taken_back)
         if conflict:
             self.conflict(slug, "runtime target identity is immutable after binding")
         self.check_uid(slug, written, doc)
@@ -399,27 +401,28 @@ class ExecutionRegistry:
             doc["executions"][written.execution_id] = written.row()
         return written
 
-    def revive(self, slug: str, agent: AgentRecord) -> None:
+    def revive(self, slug: str, agent: AgentRecord, *, taken_back: bool = False) -> None:
         """Land an explicit resume onto its own execution even when that execution is ``ended``, carrying the same
         identity routing store.put_agent uses: a legacy agent with no execution identity still lands through the
         plain projection write; a stale write has no path to this method, only the deliberate revival a seat's own
-        resume constructs."""
+        resume constructs. Only ``taken_back``, a handoff the operator's keep going took back, lets a finished
+        execution work again."""
         managed = _has_identity(agent) or self.managed(slug, agent.name)
         with _writes(slug):
-            timing.timed(self._revive_dispatch, slug, agent, managed)
+            timing.timed(self._revive_dispatch, slug, agent, managed, taken_back)
 
-    def _revive_dispatch(self, slug: str, agent: AgentRecord, managed: bool) -> None:
+    def _revive_dispatch(self, slug: str, agent: AgentRecord, managed: bool, taken_back: bool = False) -> None:
         if managed or not self.store.project_legacy(slug, agent, lambda: self.named(slug, agent.name)):
-            self._revive(slug, agent)
+            self._revive(slug, agent, taken_back)
 
-    def _revive(self, slug: str, agent: AgentRecord) -> None:
+    def _revive(self, slug: str, agent: AgentRecord, taken_back: bool = False) -> None:
         self.validate(slug, agent)
 
         def change(doc: dict[str, Any]) -> tuple[AgentRecord, AgentRecord]:
             current = occupants_of(doc).get(agent.seat)
             if not current or any(getattr(agent, field) != getattr(current, field) for field in IMMUTABLE):
                 self.conflict(slug, "stale or changed execution identity")
-            written = self._land(slug, doc, current, agent)
+            written = self._land(slug, doc, current, agent, taken_back=taken_back)
             return written, current
 
         written, current = self._fenced(slug, change)
@@ -564,15 +567,18 @@ def _binding_conflict(previous: dict[str, Any], current: dict[str, Any]) -> bool
     return bool(reasons)
 
 
-def _resolve(current: AgentRecord, agent: AgentRecord, *, revive: bool = False) -> tuple[AgentRecord, bool]:
-    """Resolve an execution write, preserving ended records unless revival is explicit, keeping the launch decision
+def _resolve(
+    current: AgentRecord, agent: AgentRecord, *, revive: bool = False, taken_back: bool = False
+) -> tuple[AgentRecord, bool]:
+    """Resolve an execution write, preserving ended records unless revival is explicit and finished ones unless
+    their handoff was taken back, keeping the launch decision
     the execution holds wherever a write lacking both its profile and its profile decision, a copy read before that
     decision landed, carries it empty, and keeping the recorded launch from a copy read before it."""
     if current.state == "ended":
         if not revive:
             return current, False
     written = agent
-    if current.state == "finished" and written.state != "ended":
+    if current.state == "finished" and written.state != "ended" and not taken_back:
         written = replace(written, state="finished")
     if _read_before_ack(written.runtime_target, current.runtime_target):
         written = replace(written, **{field: getattr(current, field) for field in LAUNCH_BINDING})
