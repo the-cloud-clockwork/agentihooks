@@ -272,7 +272,7 @@ def test_an_admitted_session_left_without_a_check_is_ended_past_the_launch_limit
         f"freed {admitted['name']} and reopened t1 because its launch check failed on launched and no hive started it"
     )
     assert rig.store.agents(SLUG) == []
-    assert rig.store.execution_occupants(SLUG) == {}
+    assert {seat: agent.state for seat, agent in rig.store.execution_occupants(SLUG).items()} == {"eng-1@sw": "ended"}
     assert (rig.rows["t1"]["state"], rig.rows["t1"]["claimed_by"]) == ("open", "")
     assert launch_check.pending(rig.store, SLUG) == {}
 
