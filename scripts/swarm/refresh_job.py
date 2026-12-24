@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from scripts.swarm import snapshot, snapshot_job
@@ -66,18 +67,21 @@ def _logged_step(slug: str, name: str, refresh: Callable[[], list[str]]) -> Call
 
 
 def refreshes(store: RedisStore, slug: str, ledger: "LedgerClient", now_ms: int) -> list[Callable[[], list[str]]]:
+    """Every refresh of the swarm in order. The GitHub steps get the repository by the owner and name its settings
+    hold, so they need no checkout folder, and by its checkout path only when the settings name none on GitHub."""
     from scripts.ci_budget import defects, flakes
     from scripts.doctor import cli as doctor
-    from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority
+    from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority, release_wait
 
     config = store.config(slug)
+    named = replace(config, repo=release_wait.repository(config) or config.repo)
     from scripts.swarm import timing
 
     steps = [
         ("queue priority", lambda: queue_priority.refresh(store, slug, ledger.state(slug)["tasks"], ledger)),
-        ("ci speed", lambda: ci_speed.refresh(slug, config, store, now_ms)),
-        ("defects", lambda: defects.refresh(slug, config, store, now_ms)),
-        ("flakes", lambda: flakes.refresh(slug, config, store, ledger, now_ms)),
+        ("ci speed", lambda: ci_speed.refresh(slug, named, store, now_ms)),
+        ("defects", lambda: defects.refresh(slug, named, store, now_ms)),
+        ("flakes", lambda: flakes.refresh(slug, named, store, ledger, now_ms)),
         ("langfuse", lambda: langfuse.refresh(store, slug, now_ms)),
         ("grafana alerts", lambda: grafana_alerts.refresh(store.redis, slug, now_ms)),
     ]

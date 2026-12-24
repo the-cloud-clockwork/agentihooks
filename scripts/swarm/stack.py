@@ -197,6 +197,15 @@ def origin_source_control(root: Path) -> "SourceControl":
     return GitHubSourceControl(origin_key(str(root)).removeprefix("github.com/"), root, "dev")
 
 
+def located_source_control(repo: str) -> "SourceControl":
+    """Return the source control port of a repository given as a checkout path or as an owner and name."""
+    from scripts.tick.adapters.github import GitHubSourceControl
+
+    if Path(repo).is_absolute():
+        return origin_source_control(Path(repo))
+    return GitHubSourceControl(repo, Path.cwd(), "dev")
+
+
 def refusal(exc: Exception) -> str:
     """Return the words a failed port call gives: the provider's error output, else the exception text."""
     if isinstance(exc, subprocess.CalledProcessError):

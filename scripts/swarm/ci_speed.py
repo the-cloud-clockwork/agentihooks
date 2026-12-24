@@ -8,7 +8,6 @@ import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scripts.swarm import stack
@@ -69,14 +68,14 @@ def median_minutes(window: dict[str, list[float]]) -> float | None:
 
 
 def read_runs(
-    repo_dir: str,
+    repo: str,
     since_s: float,
-    ports: Callable[[Path], SourceControl] = stack.origin_source_control,
+    ports: Callable[[str], SourceControl] = stack.located_source_control,
     event: str = "pull_request",
 ) -> list[dict]:
-    """Read the finished Tests runs for an event created since a time, through the checkout's source control port."""
+    """Read the finished Tests runs for an event created since a time, through the repository's source control port."""
     since = datetime.fromtimestamp(since_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    provider = ports(Path(repo_dir))
+    provider = ports(repo)
 
     def read(conclusion: str) -> tuple[WorkflowRun, ...]:
         """Read every run that finished with one conclusion."""
@@ -108,7 +107,7 @@ def refresh(
     config: SwarmConfig,
     store: RedisStore,
     now_ms: int,
-    ports: Callable[[Path], SourceControl] = stack.origin_source_control,
+    ports: Callable[[str], SourceControl] = stack.located_source_control,
 ) -> list[str]:
     """Refresh the cached median of the last day's pull request Tests runs at most hourly, keeping it on a failed read."""
     cached = {**EMPTY, **(get(store.redis, slug) or {})}

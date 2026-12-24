@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 from scripts.ci_budget import defects, seconds
+from scripts.swarm import github_reads
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
@@ -26,11 +27,11 @@ RAISED_TTL_S = 7 * 24 * 3600
 READ_ERRORS = (*defects.READ_ERRORS, zipfile.BadZipFile)
 
 
-def _newest(repo_dir: str, branch: str, run: Callable) -> str:
+def _newest(repo: str, branch: str, run: Callable) -> str:
     jq = f'[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "{branch}")][0].id // empty'
     return run(
         ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/artifacts?name={ARTIFACT}&per_page=100", "--jq", jq],
-        cwd=repo_dir,
+        **github_reads.location(repo),
         capture_output=True,
         text=True,
         check=True,
@@ -38,13 +39,13 @@ def _newest(repo_dir: str, branch: str, run: Callable) -> str:
     ).stdout.strip()
 
 
-def read_budget(repo_dir: str, branch: str, run: Callable) -> dict | None:
-    artifact = _newest(repo_dir, branch, run)
+def read_budget(repo: str, branch: str, run: Callable) -> dict | None:
+    artifact = _newest(repo, branch, run)
     if not artifact:
         return None
     archive = run(
         ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/artifacts/{artifact}/zip"],
-        cwd=repo_dir,
+        **github_reads.location(repo),
         capture_output=True,
         check=True,
         timeout=60,
@@ -63,10 +64,10 @@ def text(test: dict) -> str:
     )
 
 
-def _github(repo_dir: str, endpoint: str, jq: str, run: Callable) -> str:
+def _github(repo: str, endpoint: str, jq: str, run: Callable) -> str:
     return run(
         ["gh", "api", f"repos/{{owner}}/{{repo}}/{endpoint}", "--jq", jq],
-        cwd=repo_dir,
+        **github_reads.location(repo),
         capture_output=True,
         text=True,
         check=True,
@@ -74,13 +75,13 @@ def _github(repo_dir: str, endpoint: str, jq: str, run: Callable) -> str:
     ).stdout.strip()
 
 
-def _since_fix(repo_dir: str, branch: str, test: dict[str, Any], run: Callable) -> tuple[list[str], list[str]]:
+def _since_fix(repo: str, branch: str, test: dict[str, Any], run: Callable) -> tuple[list[str], list[str]]:
     query = urlencode({"sha": branch, "path": test["test"].split("::")[0], "per_page": 1})
-    commit = _github(repo_dir, f"commits?{query}", ".[0].sha // empty", run)
+    commit = _github(repo, f"commits?{query}", ".[0].sha // empty", run)
     if not commit:
         return test["runs"], []
     merged = _github(
-        repo_dir,
+        repo,
         f"commits/{commit}/pulls",
         f"[.[] | select(.base.ref == {json.dumps(branch)} and .merged_at != null) | .merged_at] | max // empty",
         run,
@@ -93,7 +94,7 @@ def _since_fix(repo_dir: str, branch: str, test: dict[str, Any], run: Callable) 
         if sources.get(run_id) == "lab":
             current.append(run_id)
             continue
-        created = _github(repo_dir, f"actions/runs/{run_id}", ".created_at", run)
+        created = _github(repo, f"actions/runs/{run_id}", ".created_at", run)
         (before if seconds(created) < seconds(merged) else current).append(run_id)
     return current, before
 

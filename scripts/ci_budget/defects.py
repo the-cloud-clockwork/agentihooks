@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from scripts import ci_budget, ci_jobs
-from scripts.swarm import ci_speed, metrics_ci, metrics_outbox
+from scripts.swarm import ci_speed, github_reads, metrics_ci, metrics_outbox
 from scripts.swarm.health import standing
 from scripts.swarm.store import PREFIX
 
@@ -40,11 +40,12 @@ def _skipped(what: str, exc: Exception) -> None:
     print(f"ci budget skipped {what}: {error}", file=sys.stderr)
 
 
-def _jobs(repo_dir: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]]:
+def _jobs(repo: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]]:
     url = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"
+    where = github_reads.location(repo)
 
     def read(*args: str) -> str:
-        return run(["gh", "api", *args], cwd=repo_dir, capture_output=True, text=True, check=True, timeout=60).stdout
+        return run(["gh", "api", *args], **where, capture_output=True, text=True, check=True, timeout=60).stdout
 
     listed = read(f"{url}/jobs?per_page=100", "--paginate", "--jq", JOBS_JQ)
     jobs = [json.loads(line) for line in listed.splitlines() if line]
@@ -110,10 +111,10 @@ def _stage_evidence(redis: Any, slug: str, item: dict, jobs: list[dict], now_ms:
     return evidence, tuple(links)
 
 
-def _log(repo_dir: str, job_id: int, run: Callable) -> str:
+def _log(repo: str, job_id: int, run: Callable) -> str:
     return run(
         ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs", "--allow-escape-sequences"],
-        cwd=repo_dir,
+        **github_reads.location(repo),
         capture_output=True,
         text=True,
         check=True,
