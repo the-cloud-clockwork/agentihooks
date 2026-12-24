@@ -68,5 +68,5 @@ def clear(scheduler: Scheduler, request: GradeRequest) -> None:
 def shown(head: str, grades: Sequence[dict[str, Any]], waiting: Iterable[str]) -> list[dict[str, Any]]:
     """Return a commit's grades without the failed expansion of each class a held request is about to grade again."""
     requests = [json.loads(raw)["request"] for raw in waiting]
-    held = {CLASSES[request["tier"]] for request in requests if request["head"] == head}
+    held = {CLASSES[int(request["tier"])] for request in requests if request["head"] == head}
     return [grade for grade in grades if not (grade.get("error") and grade["class"] in held)]
