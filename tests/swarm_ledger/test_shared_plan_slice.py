@@ -5,6 +5,7 @@ import pytest
 from scripts.gates import intent
 from scripts.swarm_ledger import plan_read
 from tests.gates.test_intent import PR, chunk_classifier
+from tests.swarm_ledger.test_plan_backfill_edges import context
 from tests.swarm_ledger.test_plan_kind import add
 from tests.swarm_ledger.test_plan_ranges import PLAN, plan_ledger, published  # noqa: F401
 
@@ -361,6 +362,23 @@ class TestRelink:
         relinked, rejected = relink(published, plan_url=links.get(back, ""))
         assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "first", "4-6")
         assert relinked["slice"] == f"slices/{phase_plan}.first"
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_an_unpublished_link_gives_the_lines_of_a_phase_plan_known_only_by_its_link(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        from scripts.swarm_ledger import ledger_tasks
+
+        own, _ = own_plan(published, "alpha", OWN)
+        doc, _ = add(published, "a", plan_url=own, plan_slice="first")
+        phase = doc["phases"][0]
+        phase["plan_url"] = phase.pop("plan_ref")["artifact"]
+        link = f"{PLANS}/unpublished"
+        op = {"op": "task_update", "by": "planner", "item": "tasks/a", "fields": {"plan_url": link}}
+        ctx = context()
+        assert (ledger_tasks.apply(doc, op, ctx), ctx.refused) == (True, [])
+        assert (task(doc, "a")["plan_url"], task(doc, "a")["plan_lines"]) == (link, "4-6")
 
     @pytest.mark.feature("plan-shared-slice-own-document")
     def test_a_link_to_a_plan_without_the_held_slice_is_refused_and_keeps_the_task(

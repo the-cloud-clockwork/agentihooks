@@ -468,6 +468,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "plan-own-document": fresh_checks.plan_own_document,
     "plan-own-slice-record": fresh_checks.plan_own_slice_record,
+    "plan-relinked-slice": fresh_checks.plan_relinked_slice,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "prepush-untested-module": fresh_checks.prepush_untested_module,

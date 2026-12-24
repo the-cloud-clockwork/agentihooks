@@ -114,6 +114,16 @@ def sharers(doc: dict[str, Any], task: dict[str, Any]) -> list[str]:
     ]
 
 
+def moves_plan(doc: dict[str, Any], task: dict[str, Any], after: dict[str, Any]) -> bool:
+    """True when a write leaves the task's lines counting in another plan than before."""
+    return _document(doc, after) != _document(doc, task)
+
+
+def published_link(doc: dict[str, Any], link: str) -> str:
+    """The link when it names a published plan, else empty: such a task counts in its phase's plan."""
+    return link if _plan_of(doc, link) else ""
+
+
 def _document(doc: dict[str, Any], task: dict[str, Any]) -> str:
     """The plan a task's lines count in: its slice's plan, which a republish moves while the task's link stays, else the
     plan its own link names, else its phase's plan."""

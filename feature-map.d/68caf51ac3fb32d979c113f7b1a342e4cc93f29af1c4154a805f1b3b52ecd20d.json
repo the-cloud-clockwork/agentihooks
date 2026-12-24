@@ -13,6 +13,7 @@
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_task_linked_to_its_phase_plan_or_to_no_published_plan_keeps_its_slice_record",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_another_plan_takes_the_lines_of_the_held_slice_in_that_plan",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_back_to_the_phase_plan_gives_its_lines_and_its_slice_record",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_an_unpublished_link_gives_the_lines_of_a_phase_plan_known_only_by_its_link",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_a_plan_without_the_held_slice_is_refused_and_keeps_the_task",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_a_plan_whose_slice_another_open_task_holds_is_refused_and_keeps_the_task",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_that_names_its_slice_takes_the_lines_of_that_slice",
