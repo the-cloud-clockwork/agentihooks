@@ -2849,7 +2849,7 @@ def serve(
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
     action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
     error, and the next pass runs on schedule; return 0."""
-    from scripts.storage.errors import StoreError
+    from redis import RedisError
 
     done = 0
     while passes == 0 or done < passes:
@@ -2858,7 +2858,7 @@ def serve(
                 print(action, flush=True)
             for action in relaying.tick():
                 print(action, flush=True)
-        except StoreError as error:
+        except RedisError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:
             print(f"pass {done + 1} skipped: {error}", flush=True)
