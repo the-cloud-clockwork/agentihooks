@@ -378,7 +378,7 @@ def test_the_live_dispatcher_at_full_autonomy_focuses_and_unfreezes_under_its_na
     assert state["_meta"]["stamps"]["freezes"]["by"] == DISPATCHER
 
 
-def stored_without_freezes() -> tuple[dict[str, Any], core.Context]:
+def stored_without_freezes() -> tuple[dict[str, Any], Any]:
     state = core.sync(SLUG)[0]
     meta = state.pop("_meta")
     del state["freezes"]
@@ -406,7 +406,7 @@ def test_the_first_freeze_on_a_ledger_without_a_freezes_collection_creates_it() 
 def test_the_server_path_stores_the_first_focus_on_a_ledger_saved_without_freezes() -> None:
     from scripts.swarm_ledger.storage import default as default_repository
 
-    repository = default_repository()
+    repository: Any = default_repository()
 
     stored = repository.bound(core)
     state = stored.get_document(SLUG)

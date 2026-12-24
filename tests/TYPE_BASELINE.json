@@ -1501,7 +1501,6 @@
   "tests/swarm_ledger/test_ledger_closed.py": 7,
   "tests/swarm_ledger/test_ledger_complexity.py": 1,
   "tests/swarm_ledger/test_ledger_duplicates.py": 32,
-  "tests/swarm_ledger/test_ledger_freezes.py": 1,
   "tests/swarm_ledger/test_ledger_gate.py": 2,
   "tests/swarm_ledger/test_ledger_layout.py": 1,
   "tests/swarm_ledger/test_ledger_link.py": 1,
