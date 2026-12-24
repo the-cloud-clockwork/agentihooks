@@ -789,3 +789,20 @@ def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_
     assert check()
     with patch.object(master_coding, "PROTECTION_MUTATION", re.compile(pattern)):
         assert not check()
+
+
+@pytest.mark.feature("openbao-header-refusal")
+def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content() -> None:
+    from scripts import openbao_kv
+
+    def shown(token: str) -> str:
+        raise openbao_kv.OpenBaoError(0, f"{openbao_kv.TOKEN_ENV} {token}")
+
+    def unchecked(token: str) -> str:
+        return token
+
+    check = fresh_proof.CHECKS["openbao-header-refusal"]
+    assert check()
+    for wrong in (shown, unchecked):
+        with patch.object(openbao_kv, "header_token", wrong):
+            assert not check()

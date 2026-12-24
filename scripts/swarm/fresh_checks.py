@@ -1485,3 +1485,24 @@ def graphql_protection_refused() -> bool:
         payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in commands]
         answers = [master_coding.protection_refusal(payload) for payload in payloads]
     return answers == [master_coding.PROTECTION_REFUSAL] * 3 + [""]
+
+
+def openbao_header_refusal() -> bool:
+    """Whether the gws install and the accounts command name the variable of an OpenBao token that holds a line break
+    and show none of its content, while the client takes a valid token as is."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+
+    from scripts import account_env, gws_credentials, openbao_kv
+
+    environ = {
+        openbao_kv.URL_ENV: "http://127.0.0.1:9",
+        openbao_kv.TOKEN_ENV: "madeupalpha\nmadeupomega",
+        "AGENTIHOOKS_HOME": "/nonexistent",
+    }
+    with redirect_stderr(StringIO()) as said:
+        account_env.load(environ, account_env.CLAUDE)
+    texts = [gws_credentials.install(environ, Path("/nonexistent")), said.getvalue()]
+    named = all(openbao_kv.TOKEN_ENV in text and "madeup" not in text for text in texts)
+    return named and openbao_kv.header_token("fixture") == "fixture"
