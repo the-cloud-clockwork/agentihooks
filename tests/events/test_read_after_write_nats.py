@@ -7,7 +7,7 @@ import os
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -192,11 +192,11 @@ def test_a_batch_read_from_a_server_behind_the_leader_waits_for_the_last_write(
 ) -> None:
     with _behind(tmp_path, monkeypatch) as (bus, catch_up), ThreadPoolExecutor(1) as pool:
         read = pool.submit(bus.state(BUCKET).get_many, KEYS[WIDE])
-        early = wait([read], timeout=0.5).done
+        with pytest.raises(TimeoutError):
+            read.result(0.5)
         catch_up(2)
         entries = read.result(10)
     assert [entry and entry.value for entry in entries] == [*[b"1"] * len(BESIDE), b"2"]
-    assert not early
 
 
 @pytest.mark.feature("bus-state-batch")
