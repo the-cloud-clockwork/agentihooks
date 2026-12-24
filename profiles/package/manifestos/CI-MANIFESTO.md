@@ -139,7 +139,7 @@ Severities: `LOW` (cosmetic), `MED` (fix soon), `HIGH` (blocks future work).
 
 ### 12.1 Done Means Verified
 
-**Completion criterion**: checkable evidence — commit SHA, green CI run/lab grade (Delivery Requirements §1.2), the rollout, or **one command, already run, with invocation and output pasted**, exercising it on the deployed target (§2 fixes it for behavior changes). No evidence = not done; fuzzy → say so, name what would sharpen it.
+**Completion criterion**: checkable evidence — commit SHA, green CI run/lab grade (Delivery Requirements §1.2), the rollout, or **one command, already run, with invocation and output pasted**, exercising it on the deployed target (§2 fixes it for behavior changes). No evidence = not done; fuzzy → say so and name what sharpens it.
 
 ---
 

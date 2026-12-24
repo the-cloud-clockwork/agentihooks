@@ -13,7 +13,7 @@ roles: [engineer, expert, master, planner, qa, reviewer]
 - Agents decide only what code cannot: specs, reviews, design.
 - Names/ids/paths/schedules/state/checks come from code, never invented by hand.
 - Repeated step → a script agents call.
-- Determinism audit skill splits a workflow into code steps and judgment.
+- The determinism audit skill splits a workflow into code steps and judgment.
 
 ## 1. Design — Single Responsibility First
 
@@ -182,32 +182,32 @@ Each repo's linter enforces the §2 limits; a line-count gate alone proves neith
 
 ## 8. Enforcement Mapping
 
-A tool swap edits this table and §6.3, never the rules.
+A tool swap edits this table and §6.3, never a rule.
 
 | Rule | Enforced by |
 |---|---|
-| §2/§6.1 integration gates | prepush check (lint/format/size/complexity, §6.3); type gate + touched tests on push |
+| §2/§6.1 integration gates | prepush check (lint/format/size/complexity, §6.3); type gate + touched tests after the push |
 | §6.1 promotion gates | lab for `lab.authoritative` gates, else the release gate (unit suite, test-count floor, coverage+mutation, equivalence); CI §3 |
 | §6.1 tests only in CI | PreToolUse guard, lifted by `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; unset → prepush skips types/tests |
-| Lab authority and shadow | Delivery Requirements §7 |
-| §4.1 swarm/lanes/master/handoff | `init-swarm` skill, `agentihooks swarm` |
-| §4.1 related-work delivery | whoever files it; merge-queue: refuses an over-cap delivery w/o a master decision |
+| Lab authority, shadow | Delivery Requirements §7 |
+| §4.1 swarm, lanes, master, handoff | `init-swarm` skill, `agentihooks swarm` |
+| §4.1 related-work delivery | whoever files it; a merge queue refuses an over-cap delivery without a master decision |
 | §4.1 planner lane | master adds `plan` task: `agentihooks api --slug <slug> task add <id> "<title>" --lane plan --kind plan --phase <phase>` |
 | §4.1 seats/Handoff v2/recaps/learned | `handoff` skill, runtime envelope + checker; `agentihooks swarm <slug> handoff <doc>`, derived recap, `learned`; recycle gate |
 | §4.1 continuity/binding/recovery | transfer records, `confirm-handoff`, `restore-decision` |
-| §4.1 inbox | `agentihooks msg`; tick wake pass every `AGENTIHOOKS_INBOX_RETRY_WINDOW_S`, escalates master→operator |
-| §4.1/4.2 parent-intent refocus | hook re-injects overview/phase/task on the first prompt and after compaction |
+| §4.1 inbox | `agentihooks msg`; tick wake pass every `AGENTIHOOKS_INBOX_RETRY_WINDOW_S`, then master, then operator |
+| §4.1/4.2 parent-intent refocus | a hook re-injects overview/phase/task on the first prompt and after compaction |
 | Task deps/territories | tick claims once deps are done/claimed/in-PR; a park holds till its blockers clear; territory only orders claims; planning seats, `swarm park` |
-| §4.5 task kinds/proof | swarm tick; `swarm done` refuses a non-code task w/o its proof |
+| §4.5 task kinds/proof | swarm tick; `swarm done` refuses a non-code task without its proof |
 | §9 coordination-failure signals | `swarm <slug> status` health counts vs `AGENTIHOOKS_HEALTH_*`; a rising kind → seated slave, else lead master (§9) |
 | §9 gates | `scripts.gates` (`python -m scripts.gates NAME`) by role shim or at its choke point (task add/tick/injection); keyed on `identity`, operator-set modes; gate log read by `doctor rates`/`swarm status` |
 | §3 no comments | `python -m scripts.no_comments` in PR lint: comment/prose on a changed line = red; grow-only comment-free list stays at 0; `--all` = whole tree |
 | §3 strict typing | annotation rule per new/changed function; basedpyright strict: PR = changed files+importers, promotion = whole tree, per-file totals vs a shrink-only baseline |
 | Feature map | `scripts.feature_map`: each entry names behaviour/seam/tests; tests carry `@pytest.mark.feature`; deleted/skipped/unmarked = red |
-| §7 symbol reads/edits/binding/refusal | Serena (mandatory for Python) via the agentihooks Serena router: one endpoint, one Serena per worktree |
-| Secrets in tool input | PreToolUse scan: Write, Edit, every MCP call |
-| Dev-env dependencies | `agentihooks deps ensure` before every launch, from bundle `deps.json` |
-| Sessions current after dep change | drain, restart on Stop, for `agentihooks init-agent` launches |
+| §7 symbol reads/edits/binding/refusal | Serena (mandatory for Python) via the agentihooks router: one endpoint, one Serena per worktree |
+| Secrets in tool input | PreToolUse scan on Write, Edit, every MCP call |
+| Dev-env dependencies | `agentihooks deps ensure` before every launch, from the bundle's `deps.json` |
+| Sessions current after a dep change | drain, restart on Stop (`agentihooks init-agent` launches) |
 
 ## 9. Coordination Failures
 
