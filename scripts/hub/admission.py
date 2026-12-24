@@ -245,8 +245,7 @@ class Admission:
         queued_ms = SERVE_WAITED_MS.get()
         started = begun - queued_ms
         timer = _StepTimer(self.clock, begun)
-        reported = admission_keys.hive(self.store, request["hive"])
-        if older := as_one(self.store.redis, lambda: self._outdated(request["hive"]), reported, checked=False):
+        if older := self._outdated(request["hive"]):
             refused(slug, request, older)
             return {hive_admission.HELD: older}
         timer.mark("release")
@@ -741,12 +740,18 @@ class Admission:
     def _taken(
         self, slug: str, request: dict[str, Any], now: int, swarm: SwarmTurn, timer: _StepTimer, names: list[str]
     ) -> AgentRecord | dict[str, Any] | None:
-        """The claim of the task with its agent's name, its execution and the hub launch check that frees both when no
-        hive starts it; a held answer for a full swarm and None when another holder has the task."""
-        from scripts.swarm import launch_check, tick
-
+        """A held answer for a full swarm, else what _recorded wrote in the same step as this count."""
         if full := swarm.full():
             return {hive_admission.HELD: full}
+        return self._recorded(slug, request, now, timer, names)
+
+    def _recorded(
+        self, slug: str, request: dict[str, Any], now: int, timer: _StepTimer, names: list[str]
+    ) -> AgentRecord | None:
+        """The claim of the task with its agent's name, its execution and the hub launch check that frees both when no
+        hive starts it; None when another holder has the task."""
+        from scripts.swarm import launch_check, tick
+
         task_id, lane = request["task"], request["lane"]
         redis = cast(Any, self.store).redis
         redis.set(claiming_key(self._key(slug, request)), request["hive"], px=tick.LEASE_MS)

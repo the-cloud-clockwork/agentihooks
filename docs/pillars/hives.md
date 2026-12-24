@@ -2373,7 +2373,6 @@ the step changed in one atomic batch (`scripts.inbox.record_step.as_one`). The k
 
 | Step | Reads | Writes |
 |---|---|---|
-| Release | Hive record | Nothing |
 | Checks before the turn | Hive record, swarm settings, agents, kept admission, claim, held refusals | Nothing, or a refusal hold it lifts |
 | Count inside the turn | Agents of every swarm, expert lineages, hive record | Nothing, or an expert room hold |
 | Claim | Settings, agents, executions, claim, launch checks | Claim, name, execution, agent row, hub launch check |
