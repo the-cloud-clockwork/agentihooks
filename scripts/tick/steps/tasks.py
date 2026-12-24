@@ -7,6 +7,7 @@ from typing import Any, Unpack, cast
 from scripts.swarm import (
     autoscaler_watch,
     capacity,
+    dev_push_watch,
     dev_red,
     dispatcher,
     fleet_red,
@@ -143,7 +144,9 @@ def _prerequisite_reopen(tick: Any, get: Get) -> Any:
 
 def _promotion_refresh(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "doc", "now_ms")
-    return tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    actions = tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    keys = ("slug", "config", "store", "doc", "now_ms")
+    return actions + tick.skip_refused(dev_push_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
 
 
 def _release_alert(tick: Any, get: Get) -> Any:

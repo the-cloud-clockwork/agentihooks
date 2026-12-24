@@ -1264,6 +1264,22 @@ def promotion_unread_unit_log() -> bool:
     return ledger.add_task.call_args.args[1]["title"] == watch.title(shard) and "run 900 " in alert and shard in alert
 
 
+def dev_push_red_told() -> bool:
+    """Whether the live lander of a file hears of the type error a Dev push round added to it, and no one else does."""
+    from scripts.swarm import dev_push_watch
+
+    watch = cast(Any, dev_push_watch)
+    log = "2026-12-24T12:00:00Z ##[error]scripts/one.py has 1 type errors, more than the 0 the base allows"
+    mail = MagicMock(seats={"ci@1": "ci-1@probe", "ci@2": "ci-2@probe"}, master="master@probe")
+    doc = {"tasks": [{"id": "t-one", "claimed_by": "ci@1"}, {"id": "t-two", "claimed_by": "ci@2"}]}
+    with patch.object(watch, "_read", return_value=[{"sha": "a"}]):
+        errors = watch.errors_of("type-gate-tree", log)
+        suspects = watch._suspects("/repo", "head", errors, {"a": "t-one", "b": "t-two"}, Mock())
+    watch._tell(mail, doc, {"id": 900, "html_url": "https://example.com/900"}, suspects)
+    told = [call.args[1:] for call in mail.send.call_args_list]
+    return len(told) == 1 and told[0][0] == "ci-1@probe" and "type errors in scripts/one.py" in told[0][1]
+
+
 def record_sweep_pages() -> bool:
     """Whether the sweep of unused records reads page after page from its kept place and never lists every part."""
     from scripts.inbox.record_client import GATE, ON_RECORDS
