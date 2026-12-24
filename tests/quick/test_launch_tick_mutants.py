@@ -253,6 +253,16 @@ def test_a_line_already_told_is_not_repeated_when_another_seat_gets_a_line(tmp_p
     assert tick.tell(tmp_path, seat, FakeHerdr()) == "idle"
 
 
+@pytest.mark.feature("quick-room-notice-after-read")
+def test_the_first_line_of_a_new_room_is_told_over_the_stamp_of_the_old_room(tmp_path: Path) -> None:
+    paths.create(tmp_path, ["master"])
+    seat = registry.Seat(1, "master", "w1:p1", "claude", "n")
+    (paths.seat_dir(tmp_path, "master") / "room.told").write_text("5")
+    room.post(tmp_path, "eng-1", "master", "plan ready", 1)
+    assert tick.tell(tmp_path, seat, FakeHerdr()) == "room"
+    assert tick.tell(tmp_path, seat, FakeHerdr()) == "idle"
+
+
 def test_tell_reports_idle_when_nothing_is_waiting(tmp_path: Path) -> None:
     paths.create(tmp_path, ["master"])
     seat = registry.Seat(1, "master", "w1:p1", "claude", "n")

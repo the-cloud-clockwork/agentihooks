@@ -6,6 +6,7 @@
   "seam": "scripts.quick.tick.tell over the room file of a quick swarm",
   "tests": [
     "tests/quick/test_launch_tick_mutants.py::test_a_line_posted_after_the_seat_read_the_room_is_told_in_its_pane",
-    "tests/quick/test_launch_tick_mutants.py::test_a_line_already_told_is_not_repeated_when_another_seat_gets_a_line"
+    "tests/quick/test_launch_tick_mutants.py::test_a_line_already_told_is_not_repeated_when_another_seat_gets_a_line",
+    "tests/quick/test_launch_tick_mutants.py::test_the_first_line_of_a_new_room_is_told_over_the_stamp_of_the_old_room"
   ]
 }
