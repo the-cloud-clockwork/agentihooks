@@ -111,7 +111,7 @@ async def test_the_guarded_tools_are_marked_destructive_and_ask_the_user_only_wh
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hooks.mcp import build_server
-    from hooks.mcp.serving.visibility import GUARDED
+    from scripts.mcp_serving.visibility import GUARDED
 
     async def marks() -> dict[str, tuple[bool, bool]]:
         async with caller(build_server(["conditions"]), None) as client:
