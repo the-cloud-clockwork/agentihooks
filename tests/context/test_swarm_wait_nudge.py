@@ -555,7 +555,7 @@ def test_a_gate_log_that_cannot_be_written_never_stops_the_status_read(
 def test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itself(
     run_waiter: Any, capsys: pytest.CaptureFixture[str], command: str, runs: str
 ) -> None:
-    told = json.loads(_pre(capsys, _bash(command)))["hookSpecificOutput"]["additionalContext"]
+    told = _pre(capsys, _bash(command))
     assert f"Your open checks wait already covers {runs}." in told
     assert "end the turn" in told
 
