@@ -4,7 +4,7 @@ import threading
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import registry
+from scripts.hive import parts, registry
 from scripts.routing.slots import account_key
 from scripts.swarm_v2.runtime.base import LOCAL, RuntimeRouter
 
@@ -108,12 +108,13 @@ def elsewhere(redis: "Redis", harness: str, now: float, own: str) -> dict[str, i
     for hive in registry.hives(redis):
         if not registry.live(hive, int(now * 1000)):
             continue
-        report = json.loads(redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
+        document = f"{registry.key(hive['id'])}:sessions"
+        report = json.loads(redis.get(document) or "{}")
         seen.update(execution for ids in report.get("_executions", {}).values() for execution in ids)
-        if hive["id"] != own:
-            for slot, count in report.items():
-                if slot.startswith(f"{harness}:"):
-                    slots[slot] = slots.get(slot, 0) + count
+        counted = parts.summed(parts.others(redis, own, document)) if hive["id"] == own else report
+        for slot, count in counted.items():
+            if slot.startswith(f"{harness}:"):
+                slots[slot] = slots.get(slot, 0) + count
     for slot, count in LaunchSlots(redis).counts(seen).items():
         if slot.startswith(f"{harness}:"):
             slots[slot] = slots.get(slot, 0) + count

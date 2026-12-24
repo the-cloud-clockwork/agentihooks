@@ -326,6 +326,8 @@ def _unhanded(
 def _sibling_names(client: Any, hive: str, leaving: Leaving) -> frozenset[str]:
     """The agents another live member of the hive lists in the hive's last report; none when leaving wrote it."""
     report: dict[str, Any] = reports.Reports(client).read(hive) or {}
+    if told := reports.pods(report):
+        return frozenset(name for pod, part in told.items() if pod != leaving.member for name in part["names"])
     if abs(report.get("started_at", 0) - leaving.started_ms) <= SAME_POD_MS:
         return frozenset()
     return frozenset(report.get("names") or ())

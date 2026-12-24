@@ -36,6 +36,7 @@
     "tests/hive/test_reports_pods.py::test_the_sessions_of_both_pods_add_up_for_every_reader",
     "tests/hive/test_reports_pods.py::test_the_sessions_of_the_own_hive_are_not_counted_elsewhere_with_the_switch_off",
     "tests/hive/test_reports_pods.py::test_a_leaving_pod_takes_its_siblings_names_from_the_siblings_part",
-    "tests/observability/test_presence_pods.py::test_the_hive_gauges_name_the_pod_only_while_the_switch_is_on"
+    "tests/observability/test_presence_pods.py::test_the_hive_gauges_name_the_pod_only_while_the_switch_is_on",
+    "tests/swarm_ledger/test_hives_panel.py::test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one"
   ]
 }

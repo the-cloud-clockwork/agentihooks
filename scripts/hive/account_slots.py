@@ -9,7 +9,7 @@ from scripts import session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
-from scripts.hive import presence
+from scripts.hive import pod_identity, presence
 
 TTL_MS = presence.TTL_MS
 LIVE = frozenset({"working", "running", "idle", "waiting", "blocked"})
@@ -99,9 +99,21 @@ def _slot_allowed(value: dict[str, Any], cap: int, master: bool, previous: str, 
 
 class Slots:
     def __init__(
-        self, bus: Bus, hive: str, read: Callable[[], dict], clock: Callable[[], int] = presence.now_ms
+        self,
+        bus: Bus,
+        hive: str,
+        read: Callable[[], dict],
+        clock: Callable[[], int] = presence.now_ms,
+        member: str = "",
     ) -> None:
-        self.bus, self.hive, self.read, self.clock = bus, hive, read, clock
+        self.bus, self.hive, self.read, self.clock, self.member = bus, hive, read, clock, member
+
+    def _place(self) -> dict[str, str]:
+        """The hive, and the pod where it names its pods, that a seat of this one is held from."""
+        return {"hive": self.hive, **({pod_identity.FIELD: self.member} if self.member else {})}
+
+    def _own(self, row: dict[str, Any]) -> bool:
+        return row["hive"] == self.hive and self.member in ("", row.get(pod_identity.FIELD))
 
     def _accounts(self, slots):
         def remember(value):
@@ -132,15 +144,16 @@ class Slots:
                     if name in value["holders"] and value["holders"][name]["hive"] == self.hive
                 ]
                 slot = slots.get((harness, account))
-                if slot is not None or any(row["hive"] == self.hive for row in value["holders"].values()):
-                    value["hives"][self.hive] = {
+                place = "/".join(self._place().values())
+                if slot is not None or any(self._own(row) for row in value["holders"].values()):
+                    value["hives"][place] = {
                         "cap": slot["cap"] if slot is not None else 0,
                         "sessions": report["sessions"].get(f"{harness}:{account}", 0),
                         "observed": observed,
                         "expires_ms": now + TTL_MS,
                     }
                 else:
-                    value["hives"].pop(self.hive, None)
+                    value["hives"].pop(place, None)
 
             _change(self.bus.state("account-slots"), key(harness, account), renew)
 
@@ -165,14 +178,14 @@ class Slots:
                 credit = _replacement(value, report, self.hive, harness, slot["account"], previous, master)
                 if not _slot_allowed(value, cap, master, previous, credit):
                     return False
-                row: dict[str, Any] = {"hive": self.hive, "expires_ms": now + TTL_MS}
+                row: dict[str, Any] = {**self._place(), "expires_ms": now + TTL_MS}
                 if credit:
                     row["previous"] = previous
                     if old:
                         row["previous_holder"] = {
                             key: value
                             for key, value in holders.pop(previous).items()
-                            if key in ("hive", "expires_ms", "master")
+                            if key in ("hive", pod_identity.FIELD, "expires_ms", "master")
                         }
                 if master:
                     row["master"] = True
@@ -265,7 +278,8 @@ class Remote(Slots):
                 self.sleep(RETRY_MS / 1_000)
 
     def heartbeat(self, report: dict, executions: dict) -> Any:
-        return self.ask({"op": "heartbeat", "hive": self.hive, "report": report, "executions": executions})
+        request = {"op": "heartbeat", "hive": self.hive, "report": report, "executions": executions}
+        return self.ask({**request, **pod_identity.own()})
 
     def take(
         self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
@@ -280,7 +294,7 @@ class Remote(Slots):
             request["master"] = True
         if previous:
             request["previous"] = previous
-        return self._answered({"op": "take", "hive": self.hive, **request})
+        return self._answered({"op": "take", "hive": self.hive, **request, **pod_identity.own()})
 
     def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
         request = {"op": "release", "hive": self.hive, "execution": execution, "harness": harness, "account": account}
@@ -295,7 +309,7 @@ def _swarm(environ: Mapping[str, str]) -> str:
 
 def _slots(bus: Bus, backend: str, hive: str, read: Callable[[], dict], environ: Mapping[str, str]) -> Slots:
     if backend == "memory":
-        return Slots(bus, hive, read)
+        return Slots(bus, hive, read, member=pod_identity.name())
     return Remote(asker(bus, _swarm(environ), hive), hive, read, int(environ.get(UNTIL_ENV) or 0))
 
 

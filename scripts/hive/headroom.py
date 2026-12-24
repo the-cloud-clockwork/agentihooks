@@ -6,11 +6,12 @@ import json
 import math
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
-from scripts.hive import registry
+from scripts.hive import parts, pod_identity, registry
 from scripts.swarm import host_budget
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ CGROUP = Path("/sys/fs/cgroup")
 MIB = 1024 * 1024
 WINDOWS = Path("/mnt/c")
 CPU_REQUEST_ENV = "HIVE_CPU_REQUEST_MILLICPU"
+POD_FIGURES = ("pod_total_mb", "pod_available_mb", "pod_cpus", "pod_load", "pod_cpu_request")
 
 
 def key(hive: str) -> str:
@@ -156,9 +158,51 @@ def _limit(path: Path) -> list[str] | None:
 def publish(redis: "Redis", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
     from scripts.hive.orders import Orders
 
-    measured = measure(redis.xlen(Orders(redis).stream(hive)), now_ms, proc, read(redis, hive, now_ms))
+    measured = measure(redis.xlen(Orders(redis).stream(hive)), now_ms, proc, earlier(redis, hive, now_ms))
     if measured is not None:
-        redis.set(key(hive), json.dumps(measured), px=STALE_MS)
+        redis.set(key(hive), json.dumps(shared(redis, hive, measured, now_ms, keep=True)), px=STALE_MS)
+
+
+def shared(redis: "Redis", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
+    """This pod's reading with those of the hive's other live pods added; with ``keep`` it becomes this pod's part."""
+
+    def join(found: Mapping[str, parts.Part | None]) -> parts.Part:
+        return joined([part for part in found.values() if part and _fresh(part, now_ms)] or [measured])
+
+    if keep:
+        return parts.joined(redis, hive, key(hive), measured, join)
+    pod = pod_identity.name()
+    return join({pod: measured, **parts.others(redis, hive, key(hive))}) if pod else measured
+
+
+def joined(readings: list[parts.Part]) -> parts.Part:
+    """One hive's reading from those of its pods on one node: the figures of the node are taken from one pod, the one
+    with the longest CPU record, and those of the pods add up. A pod figure one of them has not read is left out."""
+    node = max(readings, key=lambda part: ("used_cpus5" in part, part["measured_at"]))
+    whole = {field: figure for field, figure in node.items() if field not in (*POD_FIGURES, "pod_cpu_usec")}
+    for field in POD_FIGURES:
+        if all(field in part for part in readings):
+            whole[field] = sum(part[field] for part in readings)
+    agents: list[dict[str, int]] = [part.get("agents", {}) for part in readings]
+    harnesses = sorted({harness for counts in agents for harness in counts})
+    whole["agents"] = {harness: sum(counts.get(harness, 0) for counts in agents) for harness in harnesses}
+    whole["measured_at"] = max(part["measured_at"] for part in readings)
+    return whole
+
+
+def _fresh(measured: parts.Part, now_ms: int) -> bool:
+    return now_ms - measured["measured_at"] <= STALE_MS
+
+
+def earlier(redis: "Redis", hive: str, now_ms: int) -> dict[str, Any] | None:
+    """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time."""
+    pod = pod_identity.name()
+    return of_pod(redis, hive, pod, now_ms) if pod else read(redis, hive, now_ms)
+
+
+def of_pod(redis: "Redis", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
+    measured = parts.read(redis, key(hive), pod)
+    return measured if measured and _fresh(measured, now_ms) else None
 
 
 def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
@@ -166,7 +210,7 @@ def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
     if raw is None:
         return None
     measured = json.loads(raw)
-    return measured if now_ms - measured["measured_at"] <= STALE_MS else None
+    return measured if _fresh(measured, now_ms) else None
 
 
 def summary(measured: dict | None) -> str:

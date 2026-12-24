@@ -52,8 +52,13 @@ function ceilingBox(hive) {
   return box;
 }
 
+function nameCell(hive) {
+  const pods = Object.keys(hive.members || {}).sort(), name = h("span", { class: "sw-id", title: called(hive), text: called(hive) });
+  return !(hive.members_wanted > 1) ? name : h("span", {}, name, h("span", { class: "sw-sub", title: pods.join(" · "), text: pods.join(" · ") }));
+}
+
 function hiveRow(hive) {
-  const values = [h("span", { class: "sw-id", title: called(hive), text: called(hive) }), label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled"),
+  const values = [nameCell(hive), label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled"),
     flag(hive, "ui"), flag(hive, "ephemeral"), text(hive, "excluded", (hive.excluded || []).join(",")),
     ceilingCell(hive), `${hive.agents}/${hive.unread ? "?" : hive.max_agents}`,
     hive.master ? h("span", { class: "sw-id", title: hive.master.name, text: hive.master.name }) : "—", moveButton(hive)];

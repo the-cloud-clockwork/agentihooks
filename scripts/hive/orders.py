@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from scripts import mcp_daemon, serena_router_daemon
-from scripts.hive import dispatch, placement, pod_identity, pod_owner, registry
+from scripts.hive import admission, dispatch, headroom, parts, placement, pod_identity, pod_owner, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -309,7 +309,13 @@ class Consumer:
 
     def sync_workspaces(self, ttl: int) -> None:
         """Publishes the work folder of each worker task whose latest execution runs here: the hive its host target
-        names, else the hive on its record, which a hub admission and a session the hive started itself both carry."""
+        names, else the hive on its record, which a hub admission and a session the hive started itself both carry. A pod
+        publishes only the folders of its own agents, so an older copy in its home never replaces its sibling's."""
+        redis: Any = self.store.redis
+
+        def runs(agent: AgentRecord) -> bool:
+            return pod_owner.runs(redis, self.hive, agent.member, lambda: pod_owner.here(self.runtime, agent.name))
+
         hosted = [
             (slug, task)
             for slug in self.store.slugs()
@@ -317,8 +323,13 @@ class Consumer:
             if agent.execution_id
             and agent.lane != MASTER
             and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
+            and runs(agent)
         ]
-        ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
+
+        def shared(key: str, copy: parts.Part) -> parts.Part:
+            return parts.joined(redis, self.hive, key, copy, ledger_workspace.lines)
+
+        ledger_workspace.sync(redis, self.hive, hosted, ttl, shared)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:
@@ -550,6 +561,8 @@ class Consumer:
         started = self.store.redis.hget(self.orders.receipt(order), "started")
         if started is not None:
             return self.resumed(order, int(started), now)
+        if order.expires_at - ACK_MARGIN_MS > now and self._left_to_sibling(order):
+            return None
         with self.store.redis.pipeline() as pipe:
             pipe.hsetnx(self.orders.receipt(order), "started", str(now))
             pipe.hsetnx(self.orders.receipt(order), "pod", self.pod)
@@ -590,6 +603,26 @@ class Consumer:
         if self.orphaned(order):
             return Ack("failed", {}, RESTARTED)
         return Ack("failed", {}, "ambiguous") if now - started >= 300000 else None
+
+    def _left_to_sibling(self, order: LaunchOrder) -> bool:
+        """Whether a launch stays on the stream for a live sibling pod: this pod holds no login for a master order, or
+        has no room for a worker, and the sibling has it. One no pod can take is answered by the pod that reads it."""
+        redis: Any = self.store.redis
+        siblings, own = pod_owner.siblings(redis, self.hive), pod_identity.name()
+        if not siblings:
+            return False
+        if order.lane != MASTER:
+            return self._room(own) == 0 and any(self._room(pod) for pod in siblings)
+        record: dict[str, Any] = registry.show(redis, self.hive) or {}
+        key = placement.account_key(order.slot)
+        rows: list[dict[str, Any]] = record.get("master_logins", [])
+        holding = {row.get(pod_identity.FIELD) for row in rows if placement.account_key(row["account"]) == key}
+        return order.route_kind == placement.MASTER_LOGIN and own not in holding and bool(holding & siblings)
+
+    def _room(self, pod: str) -> int | None:
+        """The launches a pod's own fresh headroom reading leaves room for, None without one."""
+        reading = headroom.of_pod(self.store.redis, self.hive, pod, registry.wall_ms())
+        return admission.room(reading).room if reading else None
 
     def _sibling_launched(self, order: LaunchOrder) -> bool:
         """Whether a sibling pod that still runs started this launch, so the pane it left is that pod's to close."""
