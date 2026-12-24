@@ -105,7 +105,6 @@ from scripts.swarm import (
     phase_state,
     phases,
     plan_cap_floor,
-    plan_review,
     prerequisite_wait,
     priming_trace,
     prompt,
@@ -2506,13 +2505,6 @@ def cmd_progress(store, args):
     line = quiet.report(store, LedgerClient(), args.slug, agent, quiet.Status(args.doing, args.ends_when), now_ms())
     waits.settle_notices(InboxStore(store.redis), agent, "progress")
     print(json.dumps({"agent": agent.name, "task": agent.task, "progress": line}))
-
-
-def cmd_plan(store: RedisStore, args: argparse.Namespace) -> None:
-    agent, autonomy = _me(store, args), store.config(args.slug).autonomy
-    decision = plan_review.Decision(args.action, args.note, args.override)
-    result = plan_review.decide(LedgerClient(), args.slug, agent, autonomy, args.phase, decision)
-    print(json.dumps(result))
 
 
 def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:

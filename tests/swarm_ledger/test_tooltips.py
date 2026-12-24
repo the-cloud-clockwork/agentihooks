@@ -145,7 +145,7 @@ def assert_every_control_has_a_short_tip(page, least):
 def test_every_button_like_control_on_the_ledger_page_has_a_tip_of_at_most_25_words(tab):
     page = tab(ledger_html(), "#swarm")
     loaded(page)
-    for row in ("#swarm-agents [data-terminate]", "[data-restore-choice]", ".phase-review button"):
+    for row in ("#swarm-agents [data-terminate]", "[data-restore-choice]"):
         page.locator(row).first.wait_for(state="attached")
     page.locator("#chat-fab").click()
     page.locator("#art-fab").click()

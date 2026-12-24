@@ -14,9 +14,9 @@ rules:
           metavariable: $FILTER
           regex: .*(ready|claim).*
       - pattern-either:
-          - pattern: phase_state.admits(...)
+          - pattern: phase_state.lifecycle(...)
           - pattern: freeze.held(...)
           - pattern: task_dependencies.ready(...)
-          - pattern: scripts.swarm.phase_state.admits(...)
+          - pattern: scripts.swarm.phase_state.lifecycle(...)
           - pattern: scripts.swarm.freeze.held(...)
           - pattern: scripts.swarm_ledger.task_dependencies.ready(...)

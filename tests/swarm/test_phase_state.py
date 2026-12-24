@@ -35,62 +35,9 @@ def test_lifecycle_row(case):
     assert phase_state.lifecycle(phase, doc(case["phases"], case["tasks"])) == case["state"]
 
 
-@pytest.mark.parametrize(
-    ("task", "admitted"),
-    [
-        ({"id": "t", "phase": ""}, True),
-        ({"id": "t"}, True),
-        ({"id": "t", "phase": "nowhere"}, True),
-        ({"id": "t", "phase": "build"}, True),
-        ({"id": "t", "phase": "wait"}, False),
-        ({"id": "t", "phase": "done"}, False),
-        ({"id": "t", "phase": "slice"}, False),
-        (plan("slice"), True),
-        (plan("build"), False),
-        (plan("wait"), False),
-    ],
-)
-def test_admits_only_building_tasks_and_the_planning_plan_task(task, admitted):
-    phases = [
-        {"id": "build"},
-        {"id": "wait", "depends_on": ["build"]},
-        {"id": "done", "done": True},
-        {"id": "slice", "planning": "auto"},
-    ]
-    assert phase_state.admits(task, doc(phases, [task, plan("slice")])) is admitted
-
-
-def enhancement(phase: str, state: str = "open") -> dict[str, str]:
-    return {"id": f"enhance-{phase}", "phase": phase, "kind": "plan", "lane": "plan", "state": state, "enhances": "t"}
-
-
-@pytest.mark.feature("swarm-phase-admits-enhancement")
-@pytest.mark.parametrize(("phase", "admitted"), [("build", True), ("slice", True), ("wait", False), ("done", False)])
-def test_an_enhancement_task_is_admitted_while_its_phase_plans_or_builds(phase: str, admitted: bool) -> None:
-    """A plan kind task carrying enhances is admitted while its phase is planning or building, so the planner that
-    enhances a thin task in a building phase can claim it; a waiting or finished phase still holds it."""
-    phases = [
-        {"id": "build"},
-        {"id": "wait", "depends_on": ["build"]},
-        {"id": "done", "done": True},
-        {"id": "slice", "planning": "auto"},
-    ]
-    task = enhancement(phase)
-    assert phase_state.admits(task, doc(phases, [task, plan("slice")])) is admitted
-
-
-@pytest.mark.feature("swarm-phase-admits-enhancement")
-def test_an_enhancement_task_is_never_taken_for_its_phase_plan_task() -> None:
-    """An enhancement plan task in an automatic phase leaves the phase lifecycle to the phase's own plan task."""
-    phases = [{"id": "slice", "planning": "auto"}]
-    assert phase_state.lifecycle(phases[0], doc(phases, [enhancement("slice", "done")])) == "to_plan"
-    assert phase_state.lifecycle(phases[0], doc(phases, [enhancement("slice", "done"), plan("slice")])) == "planning"
-
-
 def test_a_ledger_without_a_phases_list_holds_nothing():
     old = {"tasks": [{"id": "t", "phase": "p1", "state": "open"}]}
     assert phase_state.lifecycle({"id": "p1", "depends_on": ["p0"]}, old) == "waiting"
-    assert phase_state.admits(old["tasks"][0], old) is True
     assert phase_state.report(old) == []
 
 
@@ -111,15 +58,20 @@ def test_a_swarm_with_no_free_slot_but_a_building_task_stays_running(store):
     assert store.config("sw").state == "running"
 
 
-def test_held_lists_each_open_task_a_phase_holds_with_its_state():
-    phases = [{"id": "p1"}, {"id": "p2", "depends_on": ["p1"]}]
+def test_only_a_phase_out_of_scope_lists_its_open_tasks_as_held() -> None:
+    phases = [{"id": "p1"}, {"id": "p2", "depends_on": ["p1"]}, {"id": "p3", "out_of_scope": True}]
     tasks = [
         {"id": "a", "phase": "p1", "state": "open"},
         {"id": "b", "phase": "p2", "state": "open"},
-        {"id": "c", "phase": "p2", "state": "done"},
-        {"id": "d", "phase": "p2", "state": "open", "out_of_scope": True},
+        {"id": "c", "phase": "p3", "state": "done"},
+        {"id": "d", "phase": "p3", "state": "open", "out_of_scope": True},
+        {"id": "e", "phase": "p3", "state": "open"},
     ]
-    assert phase_state.report(doc(phases, tasks)) == [("p1", "building", []), ("p2", "waiting", ["b"])]
+    assert phase_state.report(doc(phases, tasks)) == [
+        ("p1", "building", []),
+        ("p2", "waiting", []),
+        ("p3", "out_of_scope", ["e"]),
+    ]
 
 
 class CountedRows(list[dict[str, object]]):
@@ -149,7 +101,7 @@ def test_status_scans_phases_and_tasks_a_fixed_number_of_times_whatever_the_phas
     phase_state.status(large)
 
     assert large_counts == small_counts
-    assert large_counts["tasks"] <= 1
+    assert large_counts["tasks"] == 0
 
 
 @pytest.mark.feature("swarm-phase-status-linear")
@@ -162,22 +114,12 @@ def test_status_reports_each_phase_s_lifecycle_and_label_exactly() -> None:
         {"id": "untitled", "title": ""},
         {"id": "waits-untitled", "depends_on": ["untitled"]},
         {"id": "manual"},
-        {"id": "unplanned", "planning": "auto"},
-        {"id": "planning", "planning": "auto"},
-        {"id": "reviewing", "planning": "auto"},
-        {"id": "approved", "planning": "auto", "review": {"state": "approved"}},
-        {"id": "twice", "planning": "auto"},
+        {"id": "automatic", "planning": "auto"},
+        {"id": "reviewing", "planning": "auto", "review": {"state": "pending"}},
+        {"id": "twice"},
         {"id": "twice", "done": True},
     ]
-    tasks = [
-        {"id": "loose"},
-        {"id": "enhancer", "phase": "planning", "kind": "plan", "enhances": "t1", "state": "done"},
-        plan("planning"),
-        plan("planning", state="done"),
-        plan("reviewing", state="done"),
-        plan("approved", state="done"),
-    ]
-    data = doc(phases, tasks)
+    data = doc(phases, [{"id": "loose"}, plan("automatic"), plan("reviewing", state="done")])
     before = copy.deepcopy(data)
 
     found = phase_state.status(data)
@@ -186,14 +128,14 @@ def test_status_reports_each_phase_s_lifecycle_and_label_exactly() -> None:
     assert found == expected
     assert found["blocked"] == {"state": "waiting", "label": "Waits for phase gone, Open dependency, gone"}
     assert found["waits-untitled"] == {"state": "waiting", "label": "Waits for phase untitled"}
-    assert [found[key]["state"] for key in ("gone-scope", "finished", "manual", "unplanned", "planning")] == [
+    assert [found[key]["state"] for key in ("gone-scope", "finished", "manual", "automatic", "reviewing", "twice")] == [
         "out_of_scope",
         "done",
         "building",
-        "to_plan",
-        "planning",
+        "building",
+        "building",
+        "done",
     ]
-    assert [found[key]["state"] for key in ("reviewing", "approved", "twice")] == ["in_review", "building", "done"]
     assert list(found) == list(dict.fromkeys(p["id"] for p in phases))
     assert data == before
     assert phase_state.status({}) == {}
@@ -202,22 +144,6 @@ def test_status_reports_each_phase_s_lifecycle_and_label_exactly() -> None:
         "m": {"state": "building", "label": phase_state.LABELS["building"]},
         "w": {"state": "waiting", "label": "Waits for phase m"},
     }
-
-
-def test_phase_pass_never_ticks_a_phase_to_plan_or_planning(store):
-
-    class Ledger:
-        ticked = []
-
-        def set_phase(self, slug, phase_id, done, status):
-            self.ticked.append(phase_id)
-
-        def hierarchy(self, slug):
-            raise AssertionError("the phase pass projects the pass document")
-
-    data = doc([{"id": "p1", "planning": "auto"}, {"id": "p2", "planning": "auto"}], [plan("p2")])
-    assert [phase_state.lifecycle(p, data) for p in data["phases"]] == ["to_plan", "planning"]
-    assert phase_pass(None, store, "sw", data, Ledger()) == [] and Ledger.ticked == []
 
 
 def test_phase_pass_reads_each_phase_s_tasks_and_states_from_the_pass_document(store):

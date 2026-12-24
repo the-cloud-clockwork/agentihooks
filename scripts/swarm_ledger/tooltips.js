@@ -75,8 +75,6 @@
     ["[data-terminate]", "End this agent's session now."],
     ['[data-restore-choice="resume"]', "Resume this seat's earlier conversation after the restore."],
     ['[data-restore-choice="fresh"]', "Start this seat fresh from its handoff instead of its earlier conversation."],
-    [".phase-review button:first-of-type", "Approve this phase plan so engineers can claim its tasks."],
-    [".phase-review button:last-of-type", "Send this phase plan back to the planner with the note you wrote."],
     ["#stats-sync", "Ask the master to recheck the stats and answer you here."],
     ["#sync", "Ask every agent on this ledger to read it again now. The badge counts agents still to sync."],
     ["#to-top", "Scroll back to the top of the page."],

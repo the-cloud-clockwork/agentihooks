@@ -7,7 +7,7 @@ description: >
   context limit, or block when stuck. Builds nothing. Use when a session is
   spawned in the plan lane, when the operator says "slice this phase", "plan
   this task", "you are a planner in swarm", or when a plan task,
-  inbox item or send back note arrives for a planner seat.
+  or inbox item arrives for a planner seat.
 argument-hint: "<slug> <name>"
 ---
 
@@ -16,7 +16,7 @@ argument-hint: "<slug> <name>"
 Slice one phase into tasks the engineers can claim. Edit no code, commit
 nothing, merge nothing. The launch prompt names the swarm `<slug>`, your agent
 `<name>`, the plan task and its phase. Read `steering.md` in the work folder
-first: the project intent, the phase intent and any send back note.
+first: the project intent and the phase intent.
 
 ## Plans versus standalone tasks
 
@@ -124,9 +124,8 @@ in step 3. Never publish that plan again.
 `agentihooks api --slug <slug> --as <name> leave`, then
 `agentihooks swarm <slug> done --slice <ids>` with the comma separated ids of
 the tasks you added. The ledger refuses unknown ids and tasks without the plan
-reference, computed range and unique anchor. A review approves the slice or
-sends the plan task back with a note; a send back starts the loop again from
-that note. Stop after `done`.
+reference, computed range and unique anchor. Engineers claim your tasks at once,
+so every spec is complete before you add it. Stop after `done`.
 
 ## Block
 

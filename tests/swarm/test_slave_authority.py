@@ -92,17 +92,6 @@ def test_the_slave_chooses_resume_or_fresh(
 
 
 @pytest.mark.feature("slave-master-authority")
-def test_the_slave_reviews_a_plan_at_delegate_autonomy(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import phase_state, plan_review
-
-    monkeypatch.setattr(phase_state, "lifecycle", lambda phase, doc: "in_review")
-    slave = AgentRecord(SLAVE, "slave", "", seat="slave@demo")
-    assert plan_review.refusal(slave, "delegate", {"id": "p1"}, {}) == ""
-    engineer = AgentRecord("engineer@a1b2c3-0002", "eng", "t1")
-    assert plan_review.refusal(engineer, "delegate", {"id": "p1"}, {}).startswith("only the swarm master")
-
-
-@pytest.mark.feature("slave-master-authority")
 def test_the_slave_chooses_resume_or_fresh_on_a_kubernetes_seat(swarm: Any) -> None:  # noqa: F811
     from scripts.swarm_v2.api.recovery import RecoveryAPI
 

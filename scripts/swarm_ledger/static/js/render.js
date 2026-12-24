@@ -17,7 +17,6 @@ import { readWorkspace } from "./api.js";
 import { closedMore, firstPage, moreButton, openMore } from "./pages.js";
 import { frozen, held, ownFreeze, snowflake } from "./freezes.js";
 import { prepareFrozenView, viewCount, viewItems, viewVisible } from "./frozen_view.js";
-import { phaseReview, phaseStatus } from "./phase_review.js";
 
 function scopeDot(key, item, off) {
   if (item.done) return null;
@@ -71,6 +70,10 @@ function checkRow(list, item, n, titleText, descText) {
   return h("li", { class: itemClass(item, key), id: `item-${list}-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));
 }
 
+function phaseStatus(phase) {
+  return doc.phase_status[phase.id] || { state: "", label: "" };
+}
+
 function phaseRow(item, n) {
   const key = `phases/${item.id}`;
   const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": item.title, disabled: item.out_of_scope || frozen(doc, key) ? "" : false });
@@ -78,7 +81,7 @@ function phaseRow(item, n) {
   box.addEventListener("change", () => toggle(key, box.checked, "done"));
   const body = h("div", { class: "phase-body" },
     h("div", { class: "phase-head" }, h("span", { class: "item-title", text: item.title }), h("span", { class: "phase-state", text: phaseStatus(item).label })),
-    item.description ? h("p", { class: "desc", text: item.description }) : null, phaseSlices(item), phaseReview(item));
+    item.description ? h("p", { class: "desc", text: item.description }) : null, phaseSlices(item));
   const row = h("div", { class: "row" }, box, h("span", { class: "num", text: `${n}.` }), h("div", {}, body), itemActions(key, item));
   return h("li", { class: itemClass(item, key), id: `item-phases-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));
 }

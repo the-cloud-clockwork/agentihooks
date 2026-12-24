@@ -26,7 +26,6 @@ def build_parser() -> argparse.ArgumentParser:
         handoff_envelope,
         ledger_kinds,
         master_launch,
-        plan_review,
         prerequisite_wait,
     )
 
@@ -160,15 +159,6 @@ def build_parser() -> argparse.ArgumentParser:
     block.add_argument("note")
     block.add_argument("--dev-red", action="store_true")
     sub.add_parser("trace-plan")
-    plan = sub.add_parser("plan").add_subparsers(dest="action", required=True)
-    for action in plan_review.DECISIONS:
-        decision = plan.add_parser(action)
-        decision.add_argument("phase")
-        decision.add_argument("--note", required=action == "send-back")
-        if action == "approve":
-            decision.add_argument("--override", default="")
-        else:
-            decision.set_defaults(override="")
     wait = sub.add_parser("wait")
     wait.add_argument("minutes", type=int, nargs="?")
     prerequisite_wait.arguments(wait)

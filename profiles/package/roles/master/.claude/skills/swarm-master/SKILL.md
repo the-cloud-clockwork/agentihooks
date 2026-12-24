@@ -258,9 +258,9 @@ reads only its slice and the tick's intent verdict judges the work against it.
 
 ## Planner slices
 
-Review each slice against its phase intent, then
-`agentihooks swarm <slug> plan approve <phase>` or
-`agentihooks swarm <slug> plan send-back <phase> --note "<what to change>"`.
+The swarm queues no planner on its own. For work with no spec add the plan task yourself:
+`agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane plan --kind plan --phase <phase> --description "<work to slice>"`.
+Engineers claim the tasks a planner adds at once; correct one with `task set` when it misses the phase intent.
 
 ## Steering and health
 
