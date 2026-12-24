@@ -12,6 +12,7 @@ from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger, ledger_tasks
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
+from tests.swarm.test_done_direct_fix import judge, turn
 
 _fixture = env
 REPO = "the-cloud-clockwork/agentihooks"
@@ -152,24 +153,18 @@ def test_done_on_a_marked_direct_landing_leaves_the_check_to_the_ledger_and_hand
 ) -> None:
     store, rows, _ = seated
     rows.rows["t1"][fresh_proof.FIELD] = CHECK
-    written = rows.update_task
-
-    def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
-        if refusal := fresh_proof.require(store.redis, slug, {**rows.rows[task_id], **fields}):
-            raise SwarmError(refusal)
-        return written(slug, task_id, fields, **guards)
+    judge(store, rows, monkeypatch)
 
     def require_landed(*args: Any) -> str:
         pytest.fail("a hive worker may not write the pending record")
 
-    monkeypatch.setattr(rows, "update_task", update_task)
     monkeypatch.setattr(fresh_proof, "require_landed", require_landed)
     capsys.readouterr()
-    assert run("sw", "done", "--commit", COMMIT) == 1
-    assert "waits for a session started after its release" in capsys.readouterr().err
+    assert run("sw", "done", "--commit", COMMIT) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["awaiting"] == fresh_proof.FRESH
     assert json.loads(store.redis.hget(fresh_proof.PENDING, f"{SLUG}/t1"))["pr_url"] == COMMIT
     prove(store.redis, COMMIT)
-    assert run("sw", "done", "--commit", COMMIT) == 0
+    assert "a fresh session showed its fix" in turn(store, rows)[0]
     assert (rows.rows["t1"]["state"], rows.rows["t1"]["pr_url"]) == ("done", COMMIT)
     assert github.reads == []
 
