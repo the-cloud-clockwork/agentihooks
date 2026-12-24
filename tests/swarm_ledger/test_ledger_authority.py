@@ -104,10 +104,6 @@ def crew(live):
     return live
 
 
-def first_phase_comments():
-    return ledger.request(SLUG)["phases"][0]["comments"]
-
-
 def tasks(reply):
     return {task["id"] for task in reply["tasks"]}
 
@@ -210,11 +206,11 @@ def test_the_operator_credential_keeps_full_administration(crew):
 
 def test_the_swarm_client_keeps_service_authority_inside_a_pinned_session(crew):
     with pinned():
-        LedgerClient().comment_phase(SLUG, "p1", "Service control", by="swarm")
+        LedgerClient().say(SLUG, "Service control", by="swarm")
         LedgerClient().say(SLUG, "Unsigned control")
-        LedgerClient(service=True).comment_phase(SLUG, "p1", "Tick relay", by=OTHER)
+        LedgerClient(service=True).say(SLUG, "Tick relay", by=OTHER)
         chat = LedgerClient().chat(SLUG)
-    said = [(entry.get("by"), entry["text"]) for entry in chat + first_phase_comments()]
+    said = [(entry.get("by"), entry["text"]) for entry in chat]
     assert ("swarm", "Service control") in said
     assert ("operator", "Unsigned control") in said
     assert (OTHER, "Tick relay") in said
@@ -224,10 +220,10 @@ def test_the_swarm_client_binds_agent_authored_writes_to_the_session(
     crew: dict[str, str | int], capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pinned():
-        LedgerClient().comment_phase(SLUG, "p1", "Own swarm line", by=WORKER)
+        LedgerClient().say(SLUG, "Own swarm line", by=WORKER)
         with pytest.raises(SwarmError) as refused:
-            LedgerClient().comment_phase(SLUG, "p1", "Forged swarm line", by=MASTER)
-    said = [(entry.get("by"), entry["text"]) for entry in first_phase_comments()]
+            LedgerClient().say(SLUG, "Forged swarm line", by=MASTER)
+    said = [(entry.get("by"), entry["text"]) for entry in ledger.request(SLUG)["chat"]]
     assert (WORKER, "Own swarm line") in said
     assert "Forged swarm line" not in [text for _, text in said]
     assert str(refused.value).endswith(f"refused: {WORKER} cannot write as {MASTER}")

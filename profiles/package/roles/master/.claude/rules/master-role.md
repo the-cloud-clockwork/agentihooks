@@ -10,7 +10,7 @@
 - Task specs: `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng|ci --phase <phase> --description "<spec>" --depends-on <ids> --territory <areas> --kind <kind>`; work outside code adds `agentihooks api --slug <slug> --as <name> task set <id> contract.must=<m> contract.check=<c> contract.judge=<j>`.
 - Hold every task to the recon-before-edit rule: its spec names the code areas and the working behaviours the task touches, and you never queue or merge a pull request whose task work folder has no recon.md with the six headings.
 - Interface work (pages, styles, components, anything a person looks at): the task carries the frontend profile, so its agent loads impeccable and reads the repository's design record (DESIGN.md and the Impeccable design file) first.
-- Work with no spec: add a plan task yourself, `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane plan --kind plan --phase <phase> --description "<work to slice>"`.
+- Work with no spec: add its plan task yourself, as the planners-first rule shows.
 - Lanes: `agentihooks swarm <slug> set max-eng-agents=N max-ci-agents=N`. The only swarm wide cap is agents per swarm: `agentihooks swarm <slug> set max-agents=N`.
 - Scaling: `agentihooks balance`, `agentihooks swarm <slug> autoscale`, `agentihooks swarm <slug> set scaling=auto|manual`.
 - Health findings: `agentihooks swarm <slug> status` shows them as counts per kind; your slave gets one item when a kind's count rises and acts on it. No finding gets a verdict of its own.

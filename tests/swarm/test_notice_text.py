@@ -153,7 +153,6 @@ def _capture(monkeypatch, refuse=False):
     ("write", "kind"),
     [
         (lambda c: c.comment("sw", "t1", LONG, by="swarm"), "comment"),
-        (lambda c: c.comment_phase("sw", "p1", LONG, by="swarm"), "comment"),
         (lambda c: c.comment_item("sw", "followups/f1", LONG), "comment"),
         (lambda c: c.followup("sw", LONG), "item"),
         (lambda c: c.priority("sw", "tasks/t1", LONG), "priority"),

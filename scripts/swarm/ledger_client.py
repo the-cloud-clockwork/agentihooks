@@ -394,9 +394,6 @@ class LedgerClient:
     def set_phase(self, slug, phase_id, done, status):
         self._call(slug, [_op("set", "swarm", path=f"phases/{phase_id}/done", value=done, status=status)])
 
-    def comment_phase(self, slug, phase_id, text, by):
-        self._write(slug, _op("add", by, thread=f"phases/{phase_id}/comments", text=text))
-
     def say(self, slug, text, by=None):
         op = _op("add", by, thread="chat", text=text, to="operator")
         if by is None:
