@@ -688,14 +688,14 @@ def _doctor_dev_workflow_no_checkout() -> bool:
         rows = runs if command[2] == ci_read.DEV_PUSHES else []
         return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, rows)), "")
 
-    def read(run: Runner) -> tuple[list[str], int]:
+    def read(run: Runner) -> tuple[list[str], list[str]]:
         with patch.object(ci_read, "dev_pushes", partial(ci_read.dev_pushes, run=run)):
             reader = detect.readers(store, None, "probe", 1, environ={})["dev workflow"]
             found, failed = cast(Any, detect).collect({"dev workflow": reader})
-        return [finding.id for finding in found], len(failed)
+        return [finding.id for finding in found], [line.split(": ")[1] for line in failed]
 
     down = Mock(side_effect=subprocess.CalledProcessError(1, "gh"))
-    return read(answers) == (["red-dev-workflow/probe.yml"], 0) and read(down) == ([], 1)
+    return read(answers) == (["red-dev-workflow/probe.yml"], []) and read(down) == ([], ["CalledProcessError"])
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
