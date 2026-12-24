@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import head_cache, lease_api, loads
-from tests.store_double import StoreDouble
 
 LOCK = "# made by uv\nanyio==4.14.0\ncffi==2.1.1 ; platform_python_implementation != 'PyPy'\n    # via x\n"
 PROJECT = {"name": "p", "dependencies": ["anyio>=4"], "extras": {"dev": ["pytest<9.2"], "all": ["p[dev]"]}}
@@ -71,6 +70,8 @@ class Node:
 
 @pytest.fixture
 def node(tmp_path: Path) -> Iterator[Node]:
+    from tests.store_double import StoreDouble
+
     client = StoreDouble()
 
     def reply(method: str, target: str, raw: bytes, authorization: str | None) -> lease_api.Reply:
