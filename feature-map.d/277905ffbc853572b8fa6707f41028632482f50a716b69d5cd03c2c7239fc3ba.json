@@ -1,0 +1,12 @@
+{
+  "id": "dev-count-record-line-never-fills",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-record-queue-full",
+  "behaviour": "The line of dev test count records holds one waiting push, the newest, so a push to dev never fails because the line is full. The gate run on dev records the count of the head it grades, so the record of a promoted head exists even when the line skipped it.",
+  "seam": "the concurrency group of .github/workflows/count-record.yml and the head count steps of the collect job in .github/workflows/test.yml",
+  "tests": [
+    "tests/test_ci_gate_workflow.py::test_the_newest_waiting_dev_head_records_its_count_outside_the_promotion_queue",
+    "tests/test_ci_gate_workflow.py::test_the_gate_run_on_dev_records_the_count_of_the_head_it_grades",
+    "tests/test_ci_gate_workflow.py::test_a_landed_head_counts_with_its_own_grader_and_a_queued_one_with_the_base_grader"
+  ]
+}

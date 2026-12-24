@@ -429,8 +429,8 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     recorded = next(step for step in recorder["steps"] if step.get("name") == "Upload the suite count record")
     count = _workflow()["jobs"]["collect"]["steps"]
     names = [step.get("name") for step in count]
-    record = count[names.index("Record the head count for the next queue group")]
-    upload = count[names.index("Upload the head count for the next queue group")]
+    record = count[names.index("Record the head count for later bases")]
+    upload = count[names.index("Upload the head count for later bases")]
     assert names.index("Upload the early collection") < names.index(record["name"]) < names.index(upload["name"])
     for step in (record, upload):
         assert _evaluate("${{ " + step["if"] + " }}", event_name="merge_group") is True
@@ -443,18 +443,74 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     assert upload["uses"] == recorded["uses"] == "./.github/actions/retry-upload"
 
 
-def test_every_dev_head_records_its_count_outside_the_promotion_queue():
+@pytest.mark.feature("dev-count-record-line-never-fills")
+def test_the_newest_waiting_dev_head_records_its_count_outside_the_promotion_queue() -> None:
     from scripts.ci_branch_lanes import problems
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text())
     assert workflow[True] == {"push": {"branches": ["dev"]}}
     assert problems(workflow) == []
-    assert workflow["concurrency"]["queue"] == "max"
-    assert workflow["concurrency"].get("cancel-in-progress", False) is False
+    assert workflow["concurrency"] == {
+        "group": "count-record-${{ github.ref }}",
+        "queue": "single",
+        "cancel-in-progress": False,
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"count-record"}
     assert "needs" not in workflow["jobs"]["count-record"]
     assert "count-record" not in _workflow()["jobs"]
+
+
+@pytest.mark.feature("dev-count-record-line-never-fills")
+@pytest.mark.parametrize(
+    ("event_name", "ref", "records"),
+    [
+        ("workflow_dispatch", "refs/heads/dev", True),
+        ("workflow_dispatch", "refs/heads/task", False),
+        ("merge_group", "refs/heads/gh-readonly-queue/dev/pr-1", True),
+        ("pull_request", "refs/pull/1/merge", False),
+    ],
+)
+def test_the_gate_run_on_dev_records_the_count_of_the_head_it_grades(event_name: str, ref: str, records: bool) -> None:
+    from tests.test_ci_hosted_lanes import _evaluate
+
+    for name in ("Record the head count for later bases", "Upload the head count for later bases"):
+        condition = "${{ " + _step("collect", name)["if"] + " }}"
+        assert _evaluate(condition, event_name=event_name, ref=ref) is records
+
+
+@pytest.mark.feature("dev-count-record-line-never-fills")
+@pytest.mark.parametrize(
+    ("ref", "grader_changed", "recorder"),
+    [
+        ("refs/heads/dev", False, "head"),
+        ("refs/heads/dev", True, "head"),
+        ("refs/heads/gh-readonly-queue/dev/pr-1", False, "base"),
+        ("refs/heads/gh-readonly-queue/dev/pr-1", True, None),
+    ],
+)
+def test_a_landed_head_counts_with_its_own_grader_and_a_queued_one_with_the_base_grader(
+    tmp_path: Path, ref: str, grader_changed: bool, recorder: str | None
+) -> None:
+    source, runner, tools = tmp_path / "source", tmp_path / "runner", tmp_path / "tools"
+    for folder in (source / "tests", runner / "base/tests", tools):
+        folder.mkdir(parents=True)
+    (runner / "base/tests/count_floor.py").write_text("base")
+    (source / "tests/count_floor.py").write_text("head" if grader_changed else "base")
+    git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "tests"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "head"], check=True)
+    calls = tmp_path / "calls"
+    (tools / "python").write_text(f'#!/usr/bin/env bash\nbasename "$PWD" > "{calls}"\n')
+    (tools / "python").chmod(0o755)
+    subprocess.run(
+        ["bash", "-e", "-c", _step("collect", "Record the head count for later bases")["run"]],
+        cwd=source,
+        env={"PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": str(runner), "GITHUB_REF": ref},
+        check=True,
+    )
+    assert (calls.read_text().strip() if calls.exists() else None) == recorder
 
 
 @pytest.mark.parametrize("answer", ["fail", "none", "branch", "badzip", "match"])
