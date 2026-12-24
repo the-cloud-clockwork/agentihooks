@@ -190,12 +190,18 @@ def test_status_as_json_carries_each_running_record_and_its_occupant(
         {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
     ]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}}]
+    assert json.loads(capsys.readouterr().out) == [
+        {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}}
+    ]
     ended = expert_lineage.stop(store, "sw", "expert-1", MASTER, "superseded", 3)
     assert run("sw", "expert", "status", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}]
+    assert json.loads(capsys.readouterr().out) == [
+        {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}
+    ]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(ended), "occupant": "", "launch_failure": {}, "launch_wait": {}}]
+    assert json.loads(capsys.readouterr().out) == [
+        {**asdict(ended), "occupant": "", "launch_failure": {}, "launch_wait": {}}
+    ]
 
 
 @pytest.mark.feature("expert-launch-failure-reason")
