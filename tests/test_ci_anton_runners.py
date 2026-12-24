@@ -67,7 +67,7 @@ MOVED = {
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
-    ("proofs.yml", "tests-leg"): STANDARD,
+    ("proofs.yml", "tests-leg"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
@@ -410,7 +410,7 @@ def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
     jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
     assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, STANDARD, LIGHT]
+    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, BATCH, LIGHT]
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
