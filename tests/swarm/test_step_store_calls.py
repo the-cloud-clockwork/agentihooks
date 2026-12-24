@@ -10,7 +10,7 @@ from scripts.inbox.records import Record, Records
 from scripts.swarm import timing
 from scripts.tick import pool
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-tick-store-calls")]
+pytestmark = pytest.mark.unit
 
 WAIT_S = 0.02
 
@@ -34,6 +34,7 @@ def finished(capsys: pytest.CaptureFixture[str]) -> dict[str, dict[str, Any]]:
     return {row["step"]: row for row in rows if row["phase"] == "finished"}
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_a_step_names_its_store_requests_and_the_time_it_waited_on_them(
     records: Records, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -44,12 +45,14 @@ def test_a_step_names_its_store_requests_and_the_time_it_waited_on_them(
     assert 2 * WAIT_S <= row["store_s"] <= row["wall_s"]
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_a_step_without_a_store_request_names_none(capsys: pytest.CaptureFixture[str]) -> None:
     with timing.tick("sw"), timing.step("idle"):
         pass
     assert not {"store_calls", "store_s"} & finished(capsys)["idle"].keys()
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_requests_of_nested_steps_and_fanned_out_work_count_in_the_step_around_them(
     records: Records, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -63,6 +66,7 @@ def test_requests_of_nested_steps_and_fanned_out_work_count_in_the_step_around_t
     assert rows["outer"]["store_s"] >= rows["inner"]["store_s"] + 2 * WAIT_S
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_a_request_that_failed_counts(capsys: pytest.CaptureFixture[str]) -> None:
     def refused() -> Any:
         raise ConnectionError
