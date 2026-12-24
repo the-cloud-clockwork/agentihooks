@@ -1389,3 +1389,26 @@ def test_the_refresh_job_check_fails_once_the_job_hangs_or_logs_too_little_or_bl
         patch.object(ci_read, "TEST", unbounded if fault == "slow line" else ci_read.TEST),
     ):
         assert fresh_proof.CHECKS["refresh-job-ends-itself"]() is not bool(fault)
+
+
+@pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("fault", ["", "one page", "no total", "no entry"])
+def test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missing_total_passes(fault: str) -> None:
+    from scripts.drills import work_sources
+
+    real, items = work_sources.listed, work_sources.inbox_items
+
+    async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int]:
+        try:
+            found, last = await real(js, stream, wanted)
+        except KeyError:
+            if fault == "no total":
+                return {"one": 1}, 3
+            raise
+        return ({"one": 1} if fault == "one page" else found), last
+
+    def inbox_items(redis: Any, hives: set[str]) -> list[dict[str, str]]:
+        return [] if fault == "no entry" else items(redis, hives)
+
+    with patch.object(work_sources, "listed", listed), patch.object(work_sources, "inbox_items", inbox_items):
+        assert fresh_proof.CHECKS["work-sources-read"]() is not bool(fault)

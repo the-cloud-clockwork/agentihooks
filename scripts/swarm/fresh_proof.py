@@ -467,6 +467,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
+    "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
 }
 

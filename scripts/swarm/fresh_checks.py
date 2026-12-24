@@ -2453,3 +2453,33 @@ def refresh_job_ends_itself() -> bool:
     found: list[dict[str, Any]] = cast(Any, ci_read).test_results(f"PASSED {nodeid} \n", "probe")
     read = time.thread_time() - started < 1 and [test["nodeid"] for test in found] == [nodeid]
     return job.returncode == 1 and bool(ended) and named and read
+
+
+def work_sources_read() -> bool:
+    """Whether a work snapshot joins the pages of a subject listing, refuses an answer that names no total, and reads
+    one inbox entry as the pending work of its owner."""
+    import asyncio
+
+    from scripts.drills import work_sources
+
+    def listed(*pages: dict[str, Any]) -> tuple[dict[str, int], int]:
+        request = AsyncMock(side_effect=[SimpleNamespace(data=json.dumps(page).encode()) for page in pages])
+        js = SimpleNamespace(_prefix="$JS.API", _nc=SimpleNamespace(request=request))
+        return asyncio.run(work_sources.listed(js, "probe", ">"))
+
+    first, second = ({"last_seq": 3, "subjects": {name: 1}} for name in ("one", "two"))
+    joined = listed({"total": 2, "state": first}, {"total": 2, "state": second}) == ({"one": 1, "two": 1}, 3)
+    try:
+        listed({"state": first})
+        refused = False
+    except KeyError:
+        refused = True
+    redis = MagicMock()
+    redis.hgetall.return_value = {}
+    redis.scan_iter.return_value = ["item"]
+    pipe = redis.pipeline.return_value.__enter__.return_value
+    pipe.execute.return_value = [{"id": "item", "address": "eng-1@probe", "state": "pending"}]
+    buckets: dict[str, Any] = {"probe": {"inbox": {}, "hive-presence": {}}}
+    rows = work_sources.inbox_work(redis, {"swarms": ["probe"], "all_swarms": False, "buckets": buckets})
+    read = [(row["key"], row["swarm"], row["owner"], row["state"]) for row in rows]
+    return joined and refused and read == [("item", "probe", "eng-1@probe", "pending")]
