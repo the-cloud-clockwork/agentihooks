@@ -35,7 +35,7 @@ def _seated(swarm: RedisStore, world: str, lane: str = MASTER, seat: str = MASTE
     """The agent of seat, run by hive world or by the controller for '', and the inbox its mail lands in."""
     name, address = swarm.next_name(SLUG, lane), f"{seat}@{SLUG}"
     record = AgentRecord(name, lane, seat, seat=address, hive=world, harness="claude", pane_id="w1:m1")
-    agent = swarm.start_execution(SLUG, replace(record, state="working"))
+    agent = swarm.start_execution(SLUG, replace(record, state="working", account="one"))
     swarm.seats.occupy(address, name, 1)
     return agent, InboxStore(swarm.redis, world=world)
 
