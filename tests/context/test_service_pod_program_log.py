@@ -8,8 +8,6 @@ from hooks.hook_manager import BlockAction
 from hooks.observability import otel
 from scripts.gates import log
 
-pytestmark = pytest.mark.feature("service-pod-program-logged")
-
 NAME = "engineer@abc123-0001"
 HUB = "agentihooks-swarm-hub-0"
 IN_HUB = f"kubectl -n agentihooks-swarm exec {HUB}"
@@ -37,6 +35,7 @@ def _reason(program: str, namespace: str = "agentihooks-swarm", pod: str = HUB) 
     )
 
 
+@pytest.mark.feature("service-pod-program-logged")
 def test_a_program_leaves_one_observe_row_and_one_event_and_is_allowed(
     events: list[tuple[str, dict[str, Any]]],
 ) -> None:
@@ -65,6 +64,7 @@ def test_a_program_leaves_one_observe_row_and_one_event_and_is_allowed(
     ]
 
 
+@pytest.mark.feature("service-pod-program-logged")
 @pytest.mark.parametrize(
     ("command", "program"),
     [
@@ -83,6 +83,7 @@ def test_each_way_to_start_a_program_is_logged_once(command: str, program: str) 
     assert [row["reason"] for row in log.recent("rig")] == [_reason(program)]
 
 
+@pytest.mark.feature("service-pod-program-logged")
 @pytest.mark.parametrize(
     ("command", "namespace"),
     [
@@ -95,6 +96,7 @@ def test_a_service_is_known_by_the_quick_start_namespace_or_by_its_pod_name(comm
     assert [row["reason"] for row in log.recent("rig")] == [_reason("python", namespace)]
 
 
+@pytest.mark.feature("service-pod-program-logged")
 @pytest.mark.parametrize(
     "command",
     [
@@ -113,6 +115,7 @@ def test_a_plain_read_leaves_nothing(command: str, events: list[tuple[str, dict[
     assert (log.recent("rig"), events) == ([], [])
 
 
+@pytest.mark.feature("service-pod-program-logged")
 @pytest.mark.parametrize(
     "command",
     [
@@ -125,12 +128,14 @@ def test_a_program_in_another_namespace_leaves_nothing(command: str, events: lis
     assert (log.recent("rig"), events) == ([], [])
 
 
+@pytest.mark.feature("service-pod-program-logged")
 def test_a_refused_write_is_still_refused_and_leaves_no_row() -> None:
     with pytest.raises(BlockAction, match="exec-shell-c:redirect-to-fs-path"):
         _run(f"{IN_HUB} -- sh -c 'python x.py > /etc/config'")
     assert log.recent("rig") == []
 
 
+@pytest.mark.feature("service-pod-program-logged")
 def test_outside_a_swarm_only_the_event_is_left(
     monkeypatch: pytest.MonkeyPatch, events: list[tuple[str, dict[str, Any]]]
 ) -> None:
@@ -140,6 +145,7 @@ def test_outside_a_swarm_only_the_event_is_left(
     assert [attributes["program"] for _, attributes in events] == ["python"]
 
 
+@pytest.mark.feature("service-pod-program-logged")
 def test_a_log_that_cannot_be_written_never_stops_the_call(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
