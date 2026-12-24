@@ -1938,3 +1938,34 @@ def test_the_changed_tests_check_needs_the_whole_list_from_one_fetch(
     elif fault == "a test left out":
         monkeypatch.setattr(scope, "branch_tests", lambda *args: listed(*args)[1:])
     assert fresh_proof._observe("changed-tests-one-fetch") is not bool(fault)
+
+
+@pytest.mark.feature("doctor-dev-workflow-no-checkout")
+@pytest.mark.parametrize("fault", ["", "settings unread", "gh in a folder", "failed read passes"])
+def test_the_doctor_workflow_check_fails_once_the_read_needs_a_folder_or_a_failed_read_passes(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.doctor import ci_read
+    from scripts.swarm import github_reads, release_wait
+
+    rows = ci_read._repo_rows
+
+    def unread(config: object) -> str:
+        return ""
+
+    def folder(repo: str) -> dict[str, str]:
+        return {"cwd": repo}
+
+    def swallowed(*args: Any) -> list[dict[str, Any]]:
+        try:
+            return rows(*args)
+        except subprocess.CalledProcessError:
+            return []
+
+    if fault == "settings unread":
+        monkeypatch.setattr(release_wait, "repository", unread)
+    elif fault == "gh in a folder":
+        monkeypatch.setattr(github_reads, "location", folder)
+    elif fault == "failed read passes":
+        monkeypatch.setattr(ci_read, "_repo_rows", swallowed)
+    assert fresh_proof.CHECKS["doctor-dev-workflow-no-checkout"]() is not bool(fault)
