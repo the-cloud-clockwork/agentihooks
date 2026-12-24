@@ -1,0 +1,14 @@
+{
+  "id": "lab-scheduler-mirror-adoption",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-first-start",
+  "behaviour": "A replacement CI lab scheduler Pod starts with the git mirrors of the healthy cache generation before it, so its first fetch brings only new commits. Lock files a killed git left and everything else of that generation are removed. An invalid generation and a linked store or mirror are never adopted, an interrupted adoption ends at the next start, and a start ended by a failed git call leaves the next start an empty mirror.",
+  "seam": "scripts.ci_lab.cache.run over scripts.ci_lab.worktrees.Mirror.fetch",
+  "tests": [
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_fetches_only_new_commits_into_the_mirror_of_the_pod_before_it",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_adopts_the_mirror_without_stale_locks_or_leftover_checkouts",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_never_adopts_an_invalid_or_linked_mirror",
+    "tests/ci_lab/test_scheduler_cache.py::test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_start_ended_by_a_failed_git_call_leaves_no_mirror_to_the_next_start"
+  ]
+}
