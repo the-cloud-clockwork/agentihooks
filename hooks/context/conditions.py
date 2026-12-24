@@ -5,7 +5,8 @@ Scripts live in ``<bundle>/.claude/conditions`` and
 The filename is the whole configuration: a cached index keyed on directory
 mtimes answers "which scripts fire for this call" without listing a directory.
 A runtime store condition ends seven days after it is written (scripts.ttl);
-a package, bundle or profile condition ends by its row in condition-ends.json.
+a package, bundle or profile condition ends by its row in condition-ends.json, the package's own table keyed by
+each file's short name (package_row_keys), a bundle or profile table by the full file name.
 Reference: docs/hooks/conditions.md.
 """
 
@@ -125,6 +126,7 @@ def runtime_ends(directory: Path) -> dict[str, int]:
 
 ENDS_FILE = "condition-ends.json"
 NOT_SHIPPED = ("runtime", "directory")
+PACKAGE_ENDS_FILE = profile_chain.BUILT_IN_PROFILES / "package" / ENDS_FILE
 
 
 def ends_table(directory: Path) -> Path | None:
@@ -137,10 +139,32 @@ def ends_table(directory: Path) -> Path | None:
     return None
 
 
+def short_name(filename: str) -> str:
+    """A condition's name after its tools, with its extension: the package table's row key for *filename*."""
+    meta = parse_filename(filename)
+    return meta["name"] + meta["ext"]
+
+
+def package_row_keys(filenames: list[str]) -> dict[str, str]:
+    """Each package condition file's row key in its table of ends: its short name, the file's own full name instead
+    where two files share one."""
+    short: dict[str, str] = {}
+    for filename in filenames:
+        try:
+            short[filename] = short_name(filename)
+        except ValueError:
+            short[filename] = filename
+    counts: dict[str, int] = {}
+    for key in short.values():
+        counts[key] = counts.get(key, 0) + 1
+    return {filename: filename if counts[key] > 1 else key for filename, key in short.items()}
+
+
 def shipped_ends(directory: Path) -> dict[str, int]:
     """Each package, bundle or profile condition file's end in epoch milliseconds, from its row in the table of ends,
     else seven days after the file was last written. A table that cannot be read ends nothing, so a broken file never
-    switches a guard off."""
+    switches a guard off. The package's own table, shipped in git and scanned for an internal name, is keyed by
+    ``package_row_keys``; a bundle or profile table keeps the full file name as its row's key."""
     from scripts import ttl
 
     table = ends_table(directory)
@@ -149,10 +173,15 @@ def shipped_ends(directory: Path) -> dict[str, int]:
         if not isinstance(rows, dict):
             return {}
         held = cast(dict[str, dict[str, Any]], rows)
+        filenames = [path.name for path in directory.iterdir() if not is_ignored(path.name) and path.is_file()]
+        keys = (
+            package_row_keys(filenames) if table == PACKAGE_ENDS_FILE else dict(zip(filenames, filenames, strict=True))
+        )
         return {
-            path.name: ttl.standing_end(held.get(path.name) or {"at": int(path.stat().st_mtime * 1000)})
-            for path in directory.iterdir()
-            if not is_ignored(path.name) and path.is_file()
+            filename: ttl.standing_end(
+                held.get(keys[filename]) or {"at": int((directory / filename).stat().st_mtime * 1000)}
+            )
+            for filename in filenames
         }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}

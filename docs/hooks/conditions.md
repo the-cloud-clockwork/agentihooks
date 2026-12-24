@@ -89,6 +89,9 @@ made. A package, bundle or profile condition ends by its row in `condition-ends.
 - An `at` before 24 December 2026 counts as that day.
 - A file with no row ends seven days after it was last written. A table that cannot be read ends nothing, so a
   broken file never switches a guard off.
+- The package's own table keys each row by the file's name after its tools (`pre-bash-guard.sh` rows as
+  `guard.sh`), the full file name instead where two files share one; a bundle or profile table keys every row by
+  the full file name.
 
 The scan skips an ended condition and the cached index lapses when the next live one ends. Conditions of the
 `directory` layer carry no end.

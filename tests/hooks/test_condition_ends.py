@@ -97,8 +97,18 @@ def test_every_shipped_package_condition_has_a_row_with_its_day_and_his_words_be
         for path in folder.iterdir()
         if path.is_file() and not conditions.is_ignored(path.name)
     }
-    assert set(rows) == shipped
+    assert set(rows) == set(conditions.package_row_keys(sorted(shipped)).values())
     today = datetime.now(timezone.utc).date().isoformat()
     for name, row in rows.items():
         assert row["at"] <= max(today, "2026-12-24"), name
         assert "ends_at" not in row or ttl.forced(row), name
+
+
+@pytest.mark.feature("standing-instructions-end")
+def test_a_package_condition_is_found_by_its_short_name_with_its_last_day() -> None:
+    folder = PACKAGE / "roles" / "master" / ".claude" / "conditions"
+    filename = next(path.name for path in folder.iterdir() if path.name.endswith("-no_dev_pull_request.py"))
+
+    assert conditions.short_name(filename) == "no_dev_pull_request.py"
+    ends = conditions.shipped_ends(folder)
+    assert ttl.iso(ends[filename]) == "2027-12-18T00:00:00Z"
