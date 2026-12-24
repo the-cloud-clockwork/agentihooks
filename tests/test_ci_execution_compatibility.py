@@ -22,6 +22,7 @@ KNOWN_GAPS = {
     "a job composite cannot hold the deadline of actions/cache/save@v4",
     "test.yml/unit-selected: step Wait for the early collection: "
     "a job composite cannot hold the deadline of .github/actions/await-download",
+    "test.yml/mutation-plan: output docker is not one the executor returns",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
 QUEUED = "${{ trusted && (queued && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}"

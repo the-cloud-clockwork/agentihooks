@@ -30,6 +30,7 @@ from scripts.ci_executor.transfer import EXPRESSION
 from scripts.ci_runner_trust import (
     ADMITTED_RUNNER,
     CLASS_POOLS,
+    DOCKER_OUTPUT,
     DOCKER_POOLS,
     EXECUTOR_FILE,
     HOSTED,
@@ -187,7 +188,8 @@ def _recipe(secrets: Sequence[str], services: Sequence[str]) -> str | None:
 def _pool(runner: object) -> str | None:
     labels = set(LABEL.findall(json.dumps(runner, default=str)))
     labels -= {queue for label, queue in QUEUE_POOLS.items() if label in labels}
-    labels -= {docker for batch, docker in DOCKER_POOLS.items() if labels == {batch, docker}}
+    if isinstance(runner, str) and f"{DOCKER_OUTPUT} == 'true'" in runner:
+        labels -= {docker for batch, docker in DOCKER_POOLS.items() if labels == {batch, docker}}
     return next((name for name, label in CLASS_POOLS.items() if labels == {label}), None)
 
 
