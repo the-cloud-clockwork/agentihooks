@@ -12,8 +12,6 @@ import pytest
 from scripts.packaging import failover_drill as drill
 from scripts.packaging.failover_evidence import CRONS, EvidenceError, inventory
 
-pytestmark = pytest.mark.feature("workstation-failover-independent-drill")
-
 RUNNING = ("inspect", "--format", "{{.State.Running}}")
 LONG = "a" + "b" * 3000
 
@@ -101,6 +99,7 @@ def host_command(host: str, action: str, mode: str, fault: str = "") -> tuple[st
     )
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_docker_runs_a_bounded_captured_command(docker: Docker) -> None:
     assert drill.docker("ps").returncode == 0
     drill.docker("rm", "one", check=False)
@@ -108,6 +107,7 @@ def test_docker_runs_a_bounded_captured_command(docker: Docker) -> None:
     assert docker.options == [options(True), options(False)]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_docker_refuses_new_work_once_halted(docker: Docker) -> None:
     drill.HALTED.set()
     with pytest.raises(SystemExit) as stopped:
@@ -116,6 +116,7 @@ def test_docker_refuses_new_work_once_halted(docker: Docker) -> None:
     assert docker.calls == []
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_host_call_runs_one_isolated_container(docker: Docker) -> None:
     docker.answer = lambda args: '{"host": "vm"}'
     assert drill.Drill("net", "image", 3).call("vm", "seed") == {"host": "vm"}
@@ -125,6 +126,7 @@ def test_a_host_call_runs_one_isolated_container(docker: Docker) -> None:
     assert docker.calls[1] == host_command("vm", "seed", "--rm", "stale-lease")
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_failed_host_call_reports_the_end_of_its_error(docker: Docker) -> None:
     docker.answer = lambda args: (1, "", LONG)
     with pytest.raises(RuntimeError) as failed:
@@ -132,6 +134,7 @@ def test_a_failed_host_call_reports_the_end_of_its_error(docker: Docker) -> None
     assert str(failed.value) == "vm seed: " + "b" * 3000
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_started_hosts_are_remembered_and_stopped_off_the_network(docker: Docker) -> None:
     docker.answer = lambda args: " one\n" if args[0] == "run" else ""
     subject = drill.Drill("net", "image", 3)
@@ -148,6 +151,7 @@ def test_started_hosts_are_remembered_and_stopped_off_the_network(docker: Docker
     assert docker.options == [options(True)] * 4
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_original_container_returns_to_the_network(docker: Docker) -> None:
     subject = drill.Drill("net", "image", 3)
     docker.answer = lambda args: '{"stale_lease": "refused"}' if args[0] == "exec" else ""
@@ -188,6 +192,7 @@ def inspected(
         (False, ["net"], "running False, connected True"),
     ],
 )
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_isolation_is_read_from_the_containers(docker: Docker, running: bool, networks: list[str], state: str) -> None:
     hosts = [
         inspected("vm", True, ["net"], [mount("own"), mount("both"), mount("read", "bind", False)]),
@@ -215,6 +220,7 @@ def test_isolation_is_read_from_the_containers(docker: Docker, running: bool, ne
     ]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_holder_is_awaited_until_it_owns_the_lease(docker: Docker, clock: Clock) -> None:
     answers = iter(['{"holder": null}', '{"holder": {"pid": 7}}'])
     docker.answer = lambda args: "one" if args[1] == "-d" else next(answers)
@@ -227,6 +233,7 @@ def test_the_holder_is_awaited_until_it_owns_the_lease(docker: Docker, clock: Cl
     assert clock.now == 100.1
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_holder_without_a_lease_is_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
     docker.answer = lambda args: "one" if args[1] == "-d" else '{"holder": null}'
     with pytest.raises(RuntimeError, match="^scheduler holder never acquired its lease$"):
@@ -376,6 +383,7 @@ STEPS: dict[str, tuple[list[str], list[float]]] = {
 
 
 @pytest.mark.parametrize("scenario", list(STEPS))
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw(docker: Docker, clock: Clock, scenario: str) -> None:
     world = World(docker, clock)
     observed = drill.Drill("net", "image", 3).exercise(scenario)
@@ -406,6 +414,7 @@ def test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw(docker: Docker,
     }
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_dead_source_and_a_living_holder_are_reported_as_seen(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
     seen = {"workstation-heartbeat": "false\n", "workstation-hold": "true\n"}
@@ -451,6 +460,7 @@ def expected_rows(world: World, host: str) -> list[dict[str, Any]]:
     return list(rows.values())
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
     observed = {
@@ -486,6 +496,7 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
 
 
 @pytest.mark.parametrize("scenario", list(STEPS))
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_healthy_run_is_graded_and_leaves_no_container(docker: Docker, clock: Clock, scenario: str) -> None:
     world = World(docker, clock)
     result = drill.Drill("net", "image", 3).run(scenario)
@@ -502,6 +513,7 @@ def test_a_healthy_run_is_graded_and_leaves_no_container(docker: Docker, clock: 
     assert docker.options[-4:] == [options(False)] * 4
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_failed_run_still_removes_its_containers(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
     docker.answer = lambda args: (1, "", "refused") if args[-1] == "seed" else world.answer(args)
@@ -550,6 +562,7 @@ def subject(monkeypatch: pytest.MonkeyPatch) -> type[Subject]:
         ("fixture-live", EvidenceError("brain: fixture cannot prove live behavior")),
     ],
 )
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_planted_fault_is_red_only_for_its_own_reason(
     subject: type[Subject], monkeypatch: pytest.MonkeyPatch, fault: str, error: Exception
 ) -> None:
@@ -564,6 +577,7 @@ def test_a_planted_fault_is_red_only_for_its_own_reason(
         drill.fault_run("net", "image", 6, fault)
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_cleanup_removes_only_what_carries_the_label(docker: Docker) -> None:
     docker.answer = lambda args: "one\ntwo\n" if args[1] == "ls" else ""
     drill.cleanup_resources("net")
@@ -583,6 +597,7 @@ def test_cleanup_removes_only_what_carries_the_label(docker: Docker) -> None:
     assert [call[1] for call in docker.calls] == ["ls", "ls"]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_signal_halts_the_drill_and_cleans_up(docker: Docker, monkeypatch: pytest.MonkeyPatch) -> None:
     handlers: dict[int, Callable[[int, Any], None]] = {}
     cleaned: list[str] = []
@@ -640,6 +655,7 @@ def services(docker: Docker, pings: list[str], probes: list[int], running: str =
     docker.answer = answer
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock) -> None:
     services(docker, ["", "PONG\n", "PONG\n"], [0, 1, 0])
     drill.start_services("net", "image")
@@ -648,6 +664,7 @@ def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock:
     assert clock.now == 100.4
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock) -> None:
     services(docker, ["PONG\n"], [0], "false\n")
     with pytest.raises(RuntimeError) as failed:
@@ -657,6 +674,7 @@ def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Cl
     assert docker.options[-1] == options(False)
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
     services(docker, [""] * 200, [1] * 200)
     with pytest.raises(RuntimeError) as failed:
@@ -687,6 +705,7 @@ CLEAN = ["silence", "drain", "scheduler-death", "fallback", "stale-return"]
 FAULTS = ["local-path", "stale-lease", "missing-receipt", "fixture-live"]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_suite_runs_every_case_in_parallel_and_keeps_its_evidence(
     subject: type[Subject], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -706,6 +725,7 @@ def test_the_suite_runs_every_case_in_parallel_and_keeps_its_evidence(
     assert capsys.readouterr().out.splitlines() == lines
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_suite_reports_every_failed_case_after_all_have_run(
     subject: type[Subject], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -719,6 +739,7 @@ def test_the_suite_reports_every_failed_case_after_all_have_run(
     assert len(list(tmp_path.iterdir())) == 9
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_interruption_proof_kills_a_real_run_and_finds_nothing_left(
     docker: Docker, named: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -741,6 +762,7 @@ def test_the_interruption_proof_kills_a_real_run_and_finds_nothing_left(
 
 
 @pytest.mark.parametrize("kind", ["container", "network"])
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_an_interruption_that_leaks_is_refused_and_cleaned(docker: Docker, tmp_path: Path, kind: str) -> None:
     docker.answer = lambda args: (143, "", "") if args[0] == drill.sys.executable else "left\n" * (args[0] == kind)
     with pytest.raises(RuntimeError, match=f"^interruption leaked a {kind}$"):
@@ -749,6 +771,7 @@ def test_an_interruption_that_leaks_is_refused_and_cleaned(docker: Docker, tmp_p
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_an_interruption_with_the_wrong_exit_is_refused(docker: Docker, tmp_path: Path) -> None:
     docker.answer = lambda args: (1, "", "a" + "b" * 2000) if args[0] == drill.sys.executable else ""
     with pytest.raises(RuntimeError) as failed:
@@ -767,6 +790,7 @@ def stages(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     return seen
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_command_runs_the_drill_then_its_interruption_proof(
     docker: Docker, named: str, stages: list[tuple[Any, ...]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -790,6 +814,7 @@ def test_the_command_runs_the_drill_then_its_interruption_proof(
     assert stages[0] == ("install_cleanup", "given")
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_failed_suite_is_cleaned_and_skips_the_interruption_proof(
     docker: Docker, named: str, stages: list[tuple[Any, ...]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -803,6 +828,7 @@ def test_a_failed_suite_is_cleaned_and_skips_the_interruption_proof(
     assert stages[-1] == ("cleanup_resources", f"failover-{named}")
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_interrupted_command_starts_one_host_and_signals_itself(
     docker: Docker,
     subject: type[Subject],
@@ -820,6 +846,7 @@ def test_the_interrupted_command_starts_one_host_and_signals_itself(
     assert stages == [("install_cleanup", "given"), ("cleanup_resources", "given")]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_the_command_requires_an_output_folder(
     docker: Docker, stages: list[tuple[Any, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
