@@ -20,6 +20,7 @@ from scripts.hive import (
     execution_stop,
     nats_grant,
     pod_identity,
+    pod_owner,
     presence,
     registry,
     starts,
@@ -164,6 +165,7 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
                     fit=fit(store, hive),
                     committed=committed,
                     swarm_room=partial(swarm_room, store, slug),
+                    alone=partial(pod_owner.alone, getattr(store, "redis", None), hive),
                 )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
@@ -182,7 +184,7 @@ def stop_once(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, exe
     outcomes: list[str] = []
     for slug in readiness.Source(store).slugs():
         if slug not in held:
-            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime)
+            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime, getattr(store, "redis", None))
         outcomes += held[slug].poll()
     return outcomes
 

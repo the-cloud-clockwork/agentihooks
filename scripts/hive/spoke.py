@@ -63,10 +63,15 @@ class SpokeConfig:
     room_at_launch: bool = True
     committed: "Committed | None" = None
     swarm_room: Callable[[str], tuple[int, int]] | None = None
+    alone: Callable[[], bool] = lambda: True
 
 
 def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
+
+
+def _pending_key(named: list[str], pod: str) -> str:
+    return hashlib.sha256(json.dumps([*named, pod] if pod else named).encode()).hexdigest()
 
 
 def _holds(spoke: "Spoke") -> bool:
@@ -161,9 +166,9 @@ class Spoke:
         self.clock = clock or presence.now_ms
         source = readiness.Source()
         self.view = view or (lambda: source.snapshot(config.swarm.slug))
-        self._pending_key = hashlib.sha256(
-            json.dumps([config.swarm.slug, config.lane, config.hive]).encode()
-        ).hexdigest()
+        named = [config.swarm.slug, config.lane, config.hive]
+        self._pending_key = _pending_key(named, pod_identity.name())
+        self._unnamed_key = _pending_key(named, "") if pod_identity.enabled() else ""
 
     def _measure(self) -> dict | None:
         sample = headroom.measure(0, time.time_ns() // 1_000_000, previous=self._previous)
@@ -264,9 +269,35 @@ class Spoke:
         state = prior.get("state")
         if state not in ("claimed", "launching", ASKED):
             return None
-        if presence.lost(self.bus, prior.get("owner"), self.clock()):
+        hive, now = prior.get("owner"), self.clock()
+        if presence.lost(self.bus, hive, now):
+            return None
+        if (pod := pod_identity.named(prior)) and presence.pod_lost(self.bus, hive or "", pod, now):
             return None
         return "uncertain" if state == "launching" else "busy"
+
+    def _own(self, claim: dict[str, Any]) -> bool:
+        """Whether this pod wrote the claim, or its hive did before it named its pods."""
+        return claim.get("owner") == self.config.hive and pod_identity.named(claim) in ("", pod_identity.name())
+
+    def _adopt_unnamed(self) -> None:
+        """Moves the launch this hive left pending before it named its pods to this pod, once no other pod is live."""
+        if not self._unnamed_key:
+            return
+        pending = self.bus.state("spoke-pending")
+        left = pending.get(self._unnamed_key)
+        if left is None or not json.loads(left.value):
+            self._unnamed_key = ""
+            return
+        held = pending.get(self._pending_key)
+        if (held and json.loads(held.value)) or not self.config.alone():
+            return
+        if held:
+            pending.update(self._pending_key, left.value, held.revision)
+        else:
+            pending.create(self._pending_key, left.value)
+        pending.update(self._unnamed_key, b"{}", left.revision)
+        self._unnamed_key = ""
 
     def _end_leftover(self, name: str) -> bool:
         found = self.runtime.find(name)
@@ -281,6 +312,7 @@ class Spoke:
         return self._claimed_seen[1]
 
     def _recover(self, heartbeat: presence.Heartbeat) -> str | None:
+        self._adopt_unnamed()
         pending = self.bus.state("spoke-pending").get(self._pending_key)
         if pending is None or not (record := json.loads(pending.value)):
             return None
@@ -288,14 +320,14 @@ class Spoke:
         entry = self.bus.state("spoke-work").get(claim_key(event))
         state = json.loads(entry.value)
         status = state["state"]
-        if status in (ASKED, "claimed") and state.get("owner") == self.config.hive:
+        if status in (ASKED, "claimed") and self._own(state):
             if (
                 status == "claimed"
                 and self.clock() - self._first_seen(pending.revision) < account_slots.REQUEST_TIMEOUT_MS
             ):
                 return "busy"
             return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
-        if status == "launching" and state.get("owner") == self.config.hive:
+        if status == "launching" and self._own(state):
             if not self._end_leftover(state["name"]):
                 return "uncertain"
             if record["attempt"] < self.config.policy.max_deliver:
@@ -339,7 +371,7 @@ class Spoke:
         if entry and prior["state"] not in ("ready", "claimed", "launching", ASKED, "withdrawn"):
             delivery.nak(self.config.policy.ack_wait_ms)
             return "busy"
-        value = json.dumps({"owner": self.config.hive, "state": "claimed"}).encode()
+        value = json.dumps({"owner": self.config.hive, **pod_identity.own(), "state": "claimed"}).encode()
         try:
             revision = claims.update(key, value, entry.revision) if entry else claims.create(key, value)
         except StateConflict:
@@ -463,7 +495,8 @@ class Spoke:
             heartbeat.check()
         except Exception as error:
             asked = isinstance(error, admission.Unanswered)
-            unsettled = {"state": ASKED, "owner": self.config.hive} if asked else {"state": "ready"}
+            owner = {"owner": self.config.hive, **pod_identity.own()}
+            unsettled = {"state": ASKED, **owner} if asked else {"state": "ready"}
             claims.update(key, json.dumps(unsettled).encode(), revision)
             raise
         if request is None:
@@ -472,8 +505,8 @@ class Spoke:
         if self.config.room_at_launch and (refused := admission.refusal(self._room(False, request.name))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise SpawnUnavailable(f"spawn refused: {refused}", "")
-        intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
-        revision = claims.update(key, intent, revision)
+        intent = {"state": "launching", "owner": self.config.hive, **pod_identity.own(), "name": request.name}
+        revision = claims.update(key, json.dumps(intent).encode(), revision)
         request = replace(
             request,
             task={

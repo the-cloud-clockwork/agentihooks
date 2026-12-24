@@ -12,7 +12,7 @@ from scripts.events.bus import Bus, Consumer, Delivery
 from scripts.events.config import QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
-from scripts.hive import execution_events
+from scripts.hive import execution_events, pod_identity, pod_owner
 from scripts.hive.stop_names import durable
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_v2.runtime.base import NamedRuntime
@@ -25,10 +25,12 @@ ENDED = "ended"
 FOREIGN = "foreign"
 STOPPED = "stopped"
 FAILED = "failed"
+SIBLING = "sibling"
 REASON = "stopped"
 BATCH = 10
 PENDING = "pending"
 RETRY_MS = 30_000
+HAND_BACK_MS = 2_000
 POLICY = QueuePolicy(max_deliver=100_000, ack_wait_ms=RETRY_MS)
 SETTLING = frozenset({"launching", "started", "exiting"})
 
@@ -81,9 +83,11 @@ def settled(bus: Bus, event: Envelope) -> bool:
     return launch != _fields(event)["claim_revision"] or claim.get("state") not in SETTLING
 
 
-def request(event: Envelope, reason: str) -> Envelope:
-    """The stop event for one started execution."""
-    data = {"name": _fields(event)["name"], "hive": _fields(event)["hive"], "reason": reason}
+def request(event: Envelope, reason: str, member: str = "") -> Envelope:
+    """The stop event for one started execution, naming the pod its agent record does, which a resume may have moved
+    since the execution started."""
+    named = {"name": _fields(event)["name"], "hive": _fields(event)["hive"], "reason": reason}
+    data = {**named, **pod_owner.field(member)}
     return replace(event, id=f"stop:{event.id}", type=TYPE, time=_now(), author="hub", data=data, cause=event.id)
 
 
@@ -99,7 +103,7 @@ def stop(bus: Bus, slug: str, agent: AgentRecord, reason: str) -> str:
     hive = _fields(event)["hive"]
     stops = bus.for_swarm(slug).stops
     stops.consumer(durable(slug, hive), stop_subject(slug, hive), POLICY)
-    return SENT if stops.publish(stop_subject(slug, hive), request(event, reason)) else PENDING
+    return SENT if stops.publish(stop_subject(slug, hive), request(event, reason, agent.member)) else PENDING
 
 
 def _unprovisioned(exc: Exception) -> bool:
@@ -110,10 +114,12 @@ def _unprovisioned(exc: Exception) -> bool:
 
 
 class Stopper:
-    """A hive's reader of the stops addressed to it in one swarm."""
+    """A hive's reader of the stops addressed to it in one swarm, which every pod of the hive shares; ``redis`` holds
+    the hive record that lists them."""
 
-    def __init__(self, bus: Bus, swarm: str, hive: str, runtime: NamedRuntime) -> None:
+    def __init__(self, bus: Bus, swarm: str, hive: str, runtime: NamedRuntime, redis: Any = None) -> None:
         self.bus, self.swarm, self.hive, self.runtime = bus.for_swarm(swarm), swarm, hive, runtime
+        self.redis = redis
         self._consumer: Consumer | None = None
 
     def poll(self, timeout_ms: int = 0) -> list[str]:
@@ -137,7 +143,7 @@ class Stopper:
 
     def _settle(self, delivery: Delivery) -> str:
         """Acks a settled stop; a stop whose reap failed or raised is said on stderr and redelivered after a delay, so
-        it is kept for as long as the agent lives."""
+        it is kept for as long as the agent lives, and one for a sibling pod's agent goes back for that pod."""
         try:
             outcome = self.handle(delivery.event)
         except Exception as exc:
@@ -147,6 +153,8 @@ class Stopper:
             name = _fields(delivery.event).get("name")
             print(f"hive execution stop for {name} in swarm {self.swarm} could not reap it; retrying", file=sys.stderr)
             delivery.nak(RETRY_MS)
+        elif outcome == SIBLING:
+            delivery.nak(HAND_BACK_MS)
         else:
             delivery.ack()
         return outcome
@@ -160,6 +168,9 @@ class Stopper:
         if found is None or found.key != event.key or _fields(found).get("hive") != self.hive:
             return FOREIGN
         gone = ended(self.bus, found)
+        pod = pod_identity.named(_fields(event)) or pod_identity.named(_fields(found))
+        if (pod or not gone) and pod_owner.elsewhere(self.redis, self.hive, pod, self.runtime, _fields(event)["name"]):
+            return SIBLING
         if not self._reap(_fields(event)["name"]):
             return FAILED
         if gone:

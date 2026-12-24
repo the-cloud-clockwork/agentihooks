@@ -303,20 +303,25 @@ def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
 
 
 def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
-    """Terminate the superseded executions the controller fenced on this hive; True while any still runs."""
+    """Terminate the superseded executions the controller fenced on this hive, leaving those a live sibling pod owns to
+    that pod; True while any other still runs."""
+    from scripts.hive import pod_owner
     from scripts.swarm import master_move
     from scripts.swarm.store import RedisStore, SwarmError
 
     store, key = RedisStore(redis), master_move.fenced(local_id)
+    left: set[str] = set()
     for execution_id, raw in redis.hgetall(key).items():
         try:
             agent = store.execution(json.loads(raw)["slug"], execution_id)
         except SwarmError:
             redis.hdel(key, execution_id)
             continue
-        if runtime.terminate(agent).ok:
+        if pod_owner.elsewhere(redis, local_id, agent.member, runtime, agent.name):
+            left.add(execution_id)
+        elif runtime.terminate(agent).ok:
             redis.hdel(key, execution_id)
-    return redis.hlen(key) > 0
+    return bool(set(redis.hgetall(key)) - left)
 
 
 def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:

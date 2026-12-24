@@ -9,7 +9,7 @@ from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
-from scripts.hive import execution_events, execution_stop, pod_identity, presence, reports
+from scripts.hive import execution_events, execution_stop, pod_identity, pod_owner, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.master_grants import MasterGrants
@@ -407,7 +407,7 @@ class Reconciler:
         if "event" in value:
             event = Envelope.from_dict(value["event"])
         else:
-            claimed = json.dumps({"owner": hive, "state": "claimed"}).encode()
+            claimed = json.dumps({"owner": hive, **pod_owner.field(agent.member), "state": "claimed"}).encode()
             revision = entry.revision if entry else claims.create(key, claimed)
             event = _rebuilt(slug, agent, hive, key, revision, row.get("claim_generation", 0))
             value = {"state": "started", "claim_revision": revision, "event": event.to_dict()}
