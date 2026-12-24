@@ -28,6 +28,7 @@ class GitHub:
         self.commits: list[dict[str, str]] = []
         self.touching: dict[str, list[str]] = {}
         self.asked: list[str] = []
+        self.scheduled: list[dict[str, Any]] | None = []
 
     def round(self, run_id: int, jobs: dict[int, str], status: str = "completed") -> None:
         conclusion = ("failure" if jobs else "success") if status == "completed" else None
@@ -49,7 +50,11 @@ class GitHub:
         path = argv[2]
         self.asked.append(path)
         rows: list[Any] = []
-        if path.endswith("/logs"):
+        if "/antoncore/" in path:
+            if self.scheduled is None:
+                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
+            rows = [run for run in self.scheduled if f"event={run['event']}&" in path]
+        elif path.endswith("/logs"):
             log = self.logs[int(path.split("/")[-2])]
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
@@ -271,3 +276,81 @@ def test_a_round_with_many_failed_jobs_is_read_over_several_passes(swarm: Swarm)
     swarm.refresh()
     assert sum(path.endswith("/logs") for path in swarm.github.asked) == len(logs)
     assert all(f"::test_{n}" in "".join(swarm.mail(seat)) for n in logs)
+
+
+def _agentihooks(_: SwarmConfig) -> str:
+    return "The-Cloud-Clockwork/agentihooks"
+
+
+def _scheduled(run_id: int, **fields: str | None) -> dict[str, Any]:
+    """A run of an antoncore workflow, failed in its schedule run unless the fields say otherwise."""
+    return {
+        "id": run_id,
+        "name": f"Audit {run_id}",
+        "event": "schedule",
+        "actor": "someone",
+        "conclusion": "failure",
+        "html_url": URL.format(run_id),
+        **fields,
+    }
+
+
+@pytest.fixture
+def audited(swarm: Swarm, monkeypatch: pytest.MonkeyPatch) -> Swarm:
+    monkeypatch.setattr(watch.release_wait, "repository", _agentihooks)
+    return swarm
+
+
+@pytest.mark.feature("antoncore-scheduled-run-failure-told")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"conclusion": "timed_out"},
+        {"event": "workflow_dispatch", "actor": "github-actions[bot]"},
+    ],
+    ids=["schedule", "timed-out", "dispatched-by-its-schedule"],
+)
+def test_the_master_hears_once_of_a_failed_scheduled_run(audited: Swarm, fields: dict[str, str]) -> None:
+    audited.github.scheduled = [_scheduled(70, **fields)]
+    told = [action for _ in range(12) for action in audited.refresh()]
+    (address,) = [action.split()[1].rstrip(":") for action in told]
+    assert address.startswith("master")
+    (text,) = audited.mail(address)
+    assert "Audit 70" in text and URL.format(70) in text
+
+
+@pytest.mark.feature("antoncore-scheduled-run-failure-told")
+def test_a_run_that_did_not_fail_or_a_person_started_is_told_to_nobody(audited: Swarm) -> None:
+    audited.github.scheduled = [
+        _scheduled(70, conclusion="success"),
+        _scheduled(71, conclusion=None),
+        _scheduled(72, event="workflow_dispatch"),
+    ]
+    assert audited.refresh() == []
+    assert any("/antoncore/" in path for path in audited.github.asked)
+
+
+@pytest.mark.feature("antoncore-scheduled-run-failure-told")
+def test_only_runs_of_the_last_two_days_are_asked_for(audited: Swarm) -> None:
+    audited.refresh()
+    asked = [path for path in audited.github.asked if "/antoncore/" in path]
+    assert len(asked) == 2
+    assert all("created=%3E%3D2027-01-13&" in path for path in asked)
+
+
+@pytest.mark.feature("antoncore-scheduled-run-failure-told")
+def test_a_swarm_on_another_repository_reads_no_scheduled_run(swarm: Swarm) -> None:
+    swarm.github.scheduled = [_scheduled(70)]
+    assert swarm.refresh() == []
+    assert not any("/antoncore/" in path for path in swarm.github.asked)
+
+
+@pytest.mark.feature("antoncore-scheduled-run-failure-told")
+def test_unreadable_scheduled_runs_leave_the_push_round_told(audited: Swarm) -> None:
+    seat = audited.lander("a", "t-one")
+    audited.github.scheduled = None
+    audited.github.round(900, {7: TYPE_LOG})
+    audited.refresh()
+    (text,) = audited.mail(seat)
+    assert TYPE_ERROR in text
