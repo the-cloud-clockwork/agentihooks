@@ -172,7 +172,7 @@ def load_saved(repository: Any) -> None:
     if copies is None:
         return
     with repository.snapshot() as stored:
-        slugs: list[str] = stored.slugs()
+        slugs: list[str] = [] if stored is None else stored.slugs()
     for slug in slugs:
         if not host_entries.path(copies.held, (copies.database, slug)).is_file():
             continue

@@ -847,6 +847,22 @@ def test_a_writer_that_cannot_load_a_saved_ledger_still_answers(
     assert not served.is_alive()
 
 
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_writer_on_a_host_with_no_ledger_database_answers(memory_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = sqlite.SQLiteLedgerRepository(memory_path / "empty" / sqlite.DATABASE)
+    repository.copies = host_entries.Copies(memory_path / "entries", "database")
+    monkeypatch.setattr(warm_writer, "revision", same_revision)
+    monkeypatch.setattr(database_ledger, "services", lambda: SimpleNamespace(repository=repository))
+    where, stopped = memory_path / "w.sock", threading.Event()
+    served = serving(where, stopped)
+    try:
+        assert raw(where, b"") == b""
+    finally:
+        stopped.set()
+    served.join(10.0)
+    assert not served.is_alive()
+
+
 CHILD = """
 import os, signal, sys, time
 def say(word):
