@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import time
 from typing import Any
 
 import pytest
@@ -163,6 +164,19 @@ def test_only_the_lander_of_the_module_a_failure_names_hears_of_it(swarm: Swarm,
     assert TEST_ERROR in text and "one of the 1" in text
     assert swarm.mail(other) == []
     assert not any("path=scripts/two.py" in path for path in swarm.github.asked)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_long_test_name_and_a_heading_full_of_brackets_are_read_in_linear_time(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
+    swarm.github.round(900, {7: _pytest_log(**{f"test_it{'[a' * 20_000}": "scripts/one.py:3: in find"})})
+    started = time.perf_counter()
+    swarm.refresh()
+    assert watch.FILE.findall(f"tests/test_two.py::{'a' * 40_000}") == ["tests/test_two.py"]
+    assert time.perf_counter() - started < 1
+    assert len(swarm.mail(mine)) == 1 and swarm.mail(other) == []
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")

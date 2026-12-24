@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -92,3 +93,11 @@ def test_a_report_line_hides_the_account() -> None:
         "[agenti] account=operatoratexample_com slot=1\nrefused account=operatoratexample_com operator@example.com"
     )
     assert smoke.told(printed) == "refused … …"
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("claude-ai-slot-live-smoke")
+def test_a_report_line_with_a_long_word_hides_the_account_in_linear_time() -> None:
+    started = time.perf_counter()
+    assert smoke.told(f"to operator@example.com-x and a.b+c@example.com {'a' * 40_000}").startswith("to … and … aaa")
+    assert time.perf_counter() - started < 1

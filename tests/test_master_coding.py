@@ -1,5 +1,6 @@
 import json
 import runpy
+import time
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
@@ -501,6 +502,7 @@ def test_the_protection_mutation_refusal_binds_the_master_alone(
     judged("gh api graphql -F query=@change.graphql")
 
 
+BACKSLASH = "\\"
 ESCAPED_CHANGE = r'{"query": "mutation { update\u0052epositoryRuleset(input: {}) { clientMutationId } }"}'
 CHANGE_AFTER_A_RETURN = json.dumps({"query": "mutation {\r# x\rupdateRepositoryRuleset(input: {}) { id }\r}"})
 MENTION = 'mutation { addComment(input: {subjectId: "I_1", body: "never send updateRepositoryRuleset"}) { clientMutationId } }'
@@ -526,6 +528,16 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_e
     with pytest.raises(hook_manager.BlockAction) as refused:
         judged(command)
     assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("master-graphql-protection-refused")
+def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(judged: Callable[[str], None]) -> None:
+    started = time.perf_counter()
+    judged(f"gh api graphql -f query='{BACKSLASH * 20_000}'")
+    assert time.perf_counter() - started < 1
+    with pytest.raises(hook_manager.BlockAction):
+        judged(f"gh api graphql -f query='x {BACKSLASH * 4}nupdate{BACKSLASH * 4}u0052epositoryRuleset'")
 
 
 @pytest.mark.feature("master-graphql-protection-refused")

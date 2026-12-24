@@ -10,6 +10,7 @@
     "tests/test_claude_slot_smoke.py::test_no_live_session_starts_by_itself_without_an_address",
     "tests/test_claude_slot_smoke.py::test_the_tested_name_changes_with_the_watched_files_and_the_claude_version",
     "tests/test_claude_slot_smoke.py::test_an_answer_with_an_old_word_or_without_a_new_one_is_wrong",
-    "tests/test_claude_slot_smoke.py::test_a_report_line_hides_the_account"
+    "tests/test_claude_slot_smoke.py::test_a_report_line_hides_the_account",
+    "tests/test_claude_slot_smoke.py::test_a_report_line_with_a_long_word_hides_the_account_in_linear_time"
   ]
 }
