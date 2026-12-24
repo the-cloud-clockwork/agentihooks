@@ -1,6 +1,7 @@
 """Master seats two and up: the tick launches a master in each seat of the count that no unfinished or live master
 holds, so a raised count fills its seats and a seat whose master ended is filled again."""
 
+from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox.seats import seat_address
@@ -102,7 +103,15 @@ def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
     return held | seat_launch.reserved(store, slug)
 
 
-def place(slug, config, store, runtime, seat_name, now_ms, prepare):
+def place(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    seat_name: str,
+    now_ms: int,
+    prepare: Callable[[AgentRecord], dict[str, Any]],
+) -> AgentRecord:
     """The master launched in seat_name; a failed launch raises seat_spawn.SeatFailed and drops its record unless its
     session may be alive, so retire_stuck ends that session with its record."""
     from scripts.swarm import tick
