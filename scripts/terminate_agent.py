@@ -124,7 +124,7 @@ def sessions(
         result.append(Session("", target, name, process, "", "unregistered"))
     from scripts.swarm.naming import resolve_names
 
-    names = resolve_names([*dict.fromkeys(item.name for item in result if item.name)])
+    names: dict[str, str] = resolve_names([*dict.fromkeys(item.name for item in result if item.name)])
     result = [replace(item, name=names.get(item.name, item.name)) for item in result]
     return sorted(result, key=lambda item: (item.target, item.name, item.session_id, item.process.pid))
 
