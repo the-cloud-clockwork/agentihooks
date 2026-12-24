@@ -86,6 +86,16 @@ def test_an_ended_rule_never_takes_package_doctrine_or_the_words_of_a_live_rule(
 
 
 @pytest.mark.feature("standing-instructions-end")
+def test_an_ended_rule_never_cuts_inside_another_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _clock(monkeypatch, 30)
+    _register(tmp_path, _dated("operator-ended", "Use ruff", "a.md"))
+
+    kept = operator_rules.lapsed(tmp_path).drop("Use ruffled paper. Reuse ruff. Use ruff.")
+
+    assert kept == "Use ruffled paper. Reuse ruff. ."
+
+
+@pytest.mark.feature("standing-instructions-end")
 def test_the_culture_check_skips_an_ended_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     records = operator_rules.RECORDS.as_posix()
     (tmp_path / records).parent.mkdir(parents=True)

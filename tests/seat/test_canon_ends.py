@@ -120,3 +120,23 @@ def test_a_renewal_above_seven_days_needs_his_recorded_words(
     note = memory.learned(SEAT)[0]
     assert (note["ends_at"], note["forced"]) == (now + 30 * DAY, WORDS)
     assert json.loads(capsys.readouterr().out)["ends"] == ttl.iso(now + 30 * DAY)
+
+
+@pytest.mark.feature("standing-instructions-end")
+def test_a_restored_canon_note_keeps_the_end_he_forced(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    memory = _swarm(env).memory
+    now = _at(monkeypatch, 1)
+    for text in ("forced order", "plain order"):
+        memory.learn(SEAT, MASTER, text, SHIPPED, "canon", warrant="he typed the order")
+    memory.renew(SEAT, 1, MASTER, "he forced it", now, ttl_ms=30 * DAY, forced=WORDS)
+    for number in (1, 2):
+        memory.retire(SEAT, number, MASTER, "by mistake", now)
+        memory.restore(SEAT, number, MASTER, "it holds", now, memory.learned(SEAT)[number - 1]["retired"])
+
+    forced, plain = memory.learned(SEAT)
+
+    assert (ttl.standing_end(forced), forced["forced"]) == (now + 30 * DAY, WORDS)
+    assert ttl.standing_end(plain) == now + 7 * DAY
