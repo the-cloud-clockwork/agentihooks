@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 Row = dict[str, Any]
 Dirs = list[tuple[str, Path]]
-STAGE = ".agentihooks-"
+STAGE = ".agentihooks-stage-"
 SET_ASIDE = "set-aside"
 SHARING = ("codex", "copilot")
 
@@ -99,28 +99,39 @@ class Wanted:
     listed: bool
 
 
-def _publish(owner: str, folder: Path, wanted: Mapping[str, Wanted]) -> None:
-    """Write each wanted skill as a folder of its own. All are copied beside their place before one is moved in."""
-    ledger = _ledger()
+@contextmanager
+def _stage(folder: Path) -> Generator[Path]:
+    """A place beside the folder's own entries, on its file system, emptied of what a killed run left."""
     folder.mkdir(parents=True, exist_ok=True)
+    for left in folder.glob(f"{STAGE}*"):
+        shutil.rmtree(left)
+    with tempfile.TemporaryDirectory(prefix=STAGE, dir=folder) as stage:
+        yield Path(stage)
+
+
+@contextmanager
+def _published(owner: str, folder: Path, wanted: Mapping[str, Wanted]) -> Generator[None]:
+    """Copy each wanted skill beside its place, and move the changed ones in once the block ends well."""
+    ledger = _ledger()
     rows: list[Row] = []
     changed: list[Path] = []
-    with tempfile.TemporaryDirectory(prefix=STAGE, dir=folder) as stage:
+    with _stage(folder) as stage:
         for name, skill in sorted(wanted.items()):
             path, row = folder / name, ledger.get(str(folder / name))
             if not _ours(path, row):
                 _say(f"  [!!] skill '{name}' exists at {path} and agentihooks did not write it; skipping")
                 continue
-            skill_folders.copy(skill.source, Path(stage, name), skill.listed)
-            digest = skill_folders.digest(Path(stage, name))
+            skill_folders.copy(skill.source, stage / name, skill.listed)
+            digest = skill_folders.digest(stage / name)
             owners = {owner, *(cast(list[str], row["owners"]) if row and "owners" in row else ())}
             rows.append({**_row(path, skill.source, "skills", digest, owners), "listed": skill.listed})
             if skill_folders.digest(path) != digest:
                 changed.append(path)
+        yield
         _record(rows)
         for path in changed:
             _clear(path, ledger.get(str(path)))
-            Path(stage, path.name).rename(path)
+            (stage / path.name).rename(path)
     if changed:
         _say(f"  [OK] {len(changed)} skill folder(s) written → {folder}")
 
@@ -182,9 +193,8 @@ def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
 
     path = home / doctrine.DIR
     row = _ledger().get(str(path))
-    home.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=STAGE, dir=home) as stage:
-        staged, last = Path(stage, "new"), Path(stage, "last")
+    with _stage(home) as stage:
+        staged, last = stage / "new", stage / "last"
         doctrine.write(staged, compiled, home)
         _record([_row(path, home, doctrine.DIR, skill_folders.digest(staged / doctrine.DIR), {owner})])
         held = path.exists()
@@ -203,44 +213,46 @@ def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
             _set_aside(last, doctrine.DIR)
 
 
+def _doctrine_path(adapter: TargetAdapter) -> Path:
+    from scripts.profiles import doctrine
+
+    return adapter.home() / doctrine.DIR
+
+
 @dataclass(frozen=True)
-class Disclosed:
-    """A harness adapter whose feature and persona steps install a chain compiled into a plan."""
+class _Standing:
+    """Stands in for a harness adapter: every step it does not define is the adapter's own."""
 
     adapter: TargetAdapter
-    dirs: Dirs
-    compiled: Plan
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.adapter, name)
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
-        """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand."""
-        if subdir == "skills":
-            self._install_skills()
-        compiled = subdir in ("skills", "rules")
-        self.adapter.install_features(subdir, [] if compiled else layers, filter_fn)
 
-    def _install_skills(self) -> None:
-        from scripts.targets._common import reap_translated_commands
+@dataclass(frozen=True)
+class Disclosed(_Standing):
+    """Installs a chain compiled into a plan. The skills move in last, once the persona that lists them is written."""
 
-        target = self.adapter.name
-        folder = _skills_home(target)
-        found = {doc.id.partition("/")[2]: doc for doc in self.compiled.docs if doc.skill is not None}
-        wanted = {
-            name: Wanted(cast(Path, doc.skill), self.compiled.placed[doc.id] == "front") for name, doc in found.items()
+    dirs: Dirs
+    compiled: Plan
+
+    def _skills(self) -> dict[str, Wanted]:
+        placed = self.compiled.placed
+        return {
+            doc.id.partition("/")[2]: Wanted(doc.skill, placed[doc.id] == "front")
+            for doc in self.compiled.docs
+            if doc.skill is not None
         }
-        if _inline_neighbour(target, folder):
-            wanted = {name: skill for name, skill in wanted.items() if skill.listed or not (folder / name).is_symlink()}
-        if target in SHARING:
-            reap_translated_commands(set(wanted), reason="a real skill now owns the name")
-        _publish(target, folder, wanted)
-        withdraw(target, {self._doctrine_path(), *(folder / name for name in wanted)})
 
-    def _doctrine_path(self) -> Path:
-        from scripts.profiles import doctrine
-
-        return self.adapter.home() / doctrine.DIR
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
+        """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand.
+        Where a command becomes a skill folder, one a skill shares its name with stays out."""
+        taken = set(self._skills()) if subdir == "commands" and self.adapter.name in SHARING else set[str]()
+        self.adapter.install_features(
+            subdir,
+            [] if subdir in ("skills", "rules") else layers,
+            lambda path: filter_fn(path) and path.stem not in taken,
+        )
 
     def install_persona(
         self,
@@ -251,50 +263,79 @@ class Disclosed:
         shared_dir: Path | None = None,
     ) -> None:
         from scripts.profiles import render
+        from scripts.targets._common import reap_translated_commands
 
-        placed: list[tuple[str, str, str]] = getattr(self.adapter, "_pending_rules", [])
+        target = self.adapter.name
+        folder, wanted = _skills_home(target), self._skills()
+        if _inline_neighbour(target, folder):
+            wanted = {name: skill for name, skill in wanted.items() if skill.listed or not (folder / name).is_symlink()}
+        if target in SHARING:
+            reap_translated_commands(set(wanted), reason="a real skill now owns the name")
+        placed = self.adapter.placed_rules()
         rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
         own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
         compiled = replace(self.compiled, parts=[*self.compiled.parts, *own])
         text = render.native_persona(compiled, self.dirs, self.adapter.markers)
-        with _doctrine(self.adapter.home(), self.compiled, self.adapter.name):
+        with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
             self.adapter.write_instructions(text, profile_chain)
+        withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 
-def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed:
-    """What installs a chain's features and persona: the adapter itself, or its compiled output when the chain declares
-    disclosure. The chain is compiled here, before the install writes anything, so a faulty one changes nothing."""
-    from scripts.profiles import doctrine, render
+@dataclass(frozen=True)
+class Returned(_Standing):
+    """Installs an inline chain where a compiled one was: each part of the compiled output leaves as it is replaced."""
 
-    home = adapter.home()
-    path = home / doctrine.DIR
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
+        if subdir == "skills":
+            withdraw(self.adapter.name, {_doctrine_path(self.adapter)})
+            _unlisted(_skills_home(self.adapter.name))
+        self.adapter.install_features(subdir, layers, filter_fn)
+
+    def install_persona(
+        self,
+        profile_dirs: Dirs,
+        profile_chain: list[str],
+        bundle_dir: Path | None,
+        user_dir: Path | None = None,
+        shared_dir: Path | None = None,
+    ) -> None:
+        self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+        withdraw(self.adapter.name)
+
+
+def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+    """What installs a chain: the adapter itself for an inline one, else its compiled output. The chain is compiled
+    here, before anything is written; a faulty chain or a doctrine folder nobody recorded raises ValueError."""
+    from scripts.profiles import render
+
+    path = _doctrine_path(adapter)
+    compiled = render.native_plan(dirs, adapter.home())
+    if compiled is None:
+        return Returned(adapter) if _folders() else adapter
+    if not _ours(path, _ledger().get(str(path))):
+        raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
+    return Disclosed(adapter, dirs, compiled)
+
+
+def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+    """``standing`` for the init command: it ends the command where the chain cannot be installed."""
     try:
-        compiled = render.native_plan(dirs, home)
-        if compiled is not None and not _ours(path, _ledger().get(str(path))):
-            raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
+        return standing(adapter, dirs)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
-    if compiled is not None:
-        return Disclosed(adapter, dirs, compiled)
-    withdraw(adapter.name)
-    _unlisted(_skills_home(adapter.name))
-    return adapter
 
 
 def refresh(adapter: TargetAdapter) -> bool:
     """Compile the installed home of this harness again from its recorded chain; whether it is a disclosed one."""
-    from scripts.profiles import doctrine
-
-    if adapter.home() / doctrine.DIR not in _folders():
+    if _doctrine_path(adapter) not in _folders():
         return False
     _i = _installer()
     chain = str(_i._global_record(_i._load_state(), adapter.name).get("profile") or "")
     dirs = cast(Dirs, _i._resolve_complete_profile_chain(chain))
-    if doctrine.declared(dirs) is None:
+    found = standing(adapter, dirs)
+    if not isinstance(found, Disclosed):
         return False
-    found = installer(adapter, dirs)
-    found.install_features("skills", [], lambda _path: False)
     found.install_persona(dirs, [name for name, _ in dirs], None)
     return True
 
@@ -305,4 +346,5 @@ def repair() -> None:
         source = Path(row["target"])
         damaged = row["kind"] == "skills" and _ours(path, row) and skill_folders.digest(path) != row["digest"]
         if damaged and (source / skill_folders.SKILL_FILE).is_file():
-            _publish(row["owners"][0], path.parent, {path.name: Wanted(source, row["listed"])})
+            with _published(row["owners"][0], path.parent, {path.name: Wanted(source, row["listed"])}):
+                pass

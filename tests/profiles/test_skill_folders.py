@@ -91,7 +91,7 @@ def test_a_codex_or_copilot_home_reads_the_checked_folder(source: Path, target: 
 @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 @pytest.mark.parametrize("kind", ["changed", "missing", "mode", "extra", "gone"])
 @pytest.mark.feature("profile-skill-folders")
-def test_a_launch_repairs_a_damaged_folder_of_the_installed_home(
+def test_the_dependency_check_repairs_a_damaged_folder_of_the_installed_home(
     machine: Any, source: Path, target: str, kind: str
 ) -> None:
     from scripts import skill_links

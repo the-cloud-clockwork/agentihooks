@@ -695,6 +695,9 @@ class CopilotAdapter:
         )
         self.write_instructions(managed_text, profile_chain)
 
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        return self._pending_rules
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         _i = _install_module()
         dst = self.home() / "copilot-instructions.md"

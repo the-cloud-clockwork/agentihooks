@@ -774,6 +774,9 @@ class CodexAdapter:
         )
         self.write_instructions(managed_text, profile_chain)
 
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        return self._pending_rules
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
         Codex caps the combined instruction doc (project_doc_max_bytes, default 32 KiB). The ceiling is raised so

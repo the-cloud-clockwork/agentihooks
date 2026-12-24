@@ -128,6 +128,10 @@ class TargetAdapter(Protocol):
         """Assemble and write the persona/system-prompt file for this target."""
         ...
 
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        """The label, name and text of each rule the last rules step left for this target's instruction file."""
+        ...
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """Write *text*, opened and closed by ``markers``, as this target's instruction file, keeping what the
         operator or another tool put there."""

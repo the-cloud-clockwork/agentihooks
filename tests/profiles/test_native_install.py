@@ -165,7 +165,7 @@ def test_a_chain_that_does_not_compile_leaves_the_last_good_home(
 
 @pytest.mark.feature("profile-native-install")
 @pytest.mark.parametrize("target", TARGETS)
-def test_a_persona_that_cannot_be_written_puts_the_last_doctrine_back(
+def test_a_persona_that_cannot_be_written_leaves_the_last_good_home(
     machine: Any, doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     from scripts.profiles import doctrine
@@ -177,6 +177,9 @@ def test_a_persona_that_cannot_be_written_puts_the_last_doctrine_back(
     persona = _persona(target).read_bytes()
     manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
     manifesto.write_text(manifesto.read_text().replace("TWO ONE MARKER", "CHANGED MARKER"))
+    skill = doctrine_world["profiles"] / "engineer" / ".claude" / "skills" / "eng-skill" / "SKILL.md"
+    before = skill.read_text()
+    skill.write_text(before + "CHANGED SKILL\n")
 
     def fail(*_args: object) -> None:
         raise OSError("disk full")
@@ -186,6 +189,32 @@ def test_a_persona_that_cannot_be_written_puts_the_last_doctrine_back(
         _install(machine, target)
 
     assert "TWO ONE MARKER" in doctrine.read(home, "ci#2.1")
+    assert _persona(target).read_bytes() == persona
+    assert (_skills(target) / "eng-skill" / "SKILL.md").read_text() == before
+    assert not list(home.glob(".agentihooks-stage-*")) and not list(_skills(target).glob(".agentihooks-stage-*"))
+
+
+@pytest.mark.feature("profile-native-install")
+@pytest.mark.parametrize("target", TARGETS)
+def test_a_failed_return_to_the_inline_install_keeps_the_doctrine(
+    machine: Any, doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    from scripts.profiles import doctrine
+    from scripts.targets import get_adapter
+
+    disclose(doctrine_world["profiles"])
+    _install(machine, target)
+    persona = _persona(target).read_bytes()
+    _undisclose(doctrine_world)
+
+    def fail(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(get_adapter(target)), "install_persona", fail)
+    with pytest.raises(OSError, match="disk full"):
+        _install(machine, target)
+
+    assert "TWO ONE MARKER" in doctrine.read(_persona(target).parent, "ci#2.1")
     assert _persona(target).read_bytes() == persona
 
 

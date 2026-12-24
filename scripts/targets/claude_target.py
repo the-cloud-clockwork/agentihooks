@@ -454,6 +454,9 @@ class ClaudeAdapter:
     ) -> None:
         _install_module()._install_claude_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
 
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        return []
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """The install's own CLAUDE.md writer, which keeps the operator's original and the blocks of other tools."""
         _i = _install_module()

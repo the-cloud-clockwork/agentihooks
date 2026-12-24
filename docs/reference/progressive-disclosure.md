@@ -79,10 +79,12 @@ no manifestos. A chain without the key installs whole instructions and linked sk
 | Any other skill folder or link of the same name | Leaves it and says so |
 | A `doctrine/` folder agentihooks did not write | Refuses before it writes anything |
 
-The chain is compiled before the first write, so a chain that does not compile leaves the home as it was. Each launch
-also checks the installed folders and writes a damaged one again from its source. Codex and Copilot share
-`~/.agents/skills`: a folder stays until neither needs it, and when only one of the two chains declares `disclosure`,
-the other keeps its linked skills.
+The chain is compiled before the first write, and the skills move in only once the persona is written, so an install
+that fails leaves the last good persona, doctrine and skills. `agentihooks deps ensure` checks the installed folders and
+writes a damaged one again from its source; `init` runs it, and so does the start of a session once the last run is six
+hours old. Codex and Copilot share `~/.agents/skills`: a folder stays until neither needs it, and when only one of the
+two chains declares `disclosure`, the other keeps its linked skills. When both ship a skill of the same name, the
+last install wins, as it does with links.
 
 Taking the key out and running `init` returns to the inline install. `agentihooks uninstall` removes the compiled
 output and leaves everything agentihooks did not write.
