@@ -156,6 +156,12 @@ def serving(deployment: Json) -> bool:
     )
 
 
+def all_serving(api: Kubernetes, namespace: str, deployments: str) -> bool:
+    """Tell whether every named deployment is there and serving."""
+    found = [api.request("GET", apps_path(namespace, "deployments", name)) for name in deployments.split(",") if name]
+    return all(item is not None and serving(item) for item in found)
+
+
 def lease_path(namespace: str, name: str) -> str:
     return f"/apis/coordination.k8s.io/v1/namespaces/{quote(namespace, safe='')}/leases/{quote(name, safe='')}"
 
@@ -365,9 +371,12 @@ def acquire(
 
 
 @retry_conflicts
-def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
+def abandon(
+    api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str = "", deployment: str = ""
+) -> None:
     """Free the rollout lease after a sync failed before any release attempt; a failed release check keeps the
-    lease held instead, so the master's recovery command is the only way to free it."""
+    lease held instead, so the master's recovery command is the only way to free it. A hive that acquire found started
+    and that no longer serves keeps the lease too, marked 1, so a later sync of that hive that passes frees it."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
@@ -376,8 +385,12 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
     annotations: Json = metadata.get("annotations") or {}
     if annotations.get(RELEASE_FAILED_ANNOTATION):
         return
-    lease["spec"]["holderIdentity"] = ""
-    annotations.pop(HEALTHY_ANNOTATION, None)
+    started_before = hive_records(lease, time.time()).get(owner, {}).get("workers")
+    if started_before and not all_serving(api, hive_namespace, deployment):
+        annotations[RELEASE_FAILED_ANNOTATION] = "1"
+    else:
+        lease["spec"]["holderIdentity"] = ""
+        annotations.pop(HEALTHY_ANNOTATION, None)
     api.request("PUT", path, lease)
 
 
@@ -867,7 +880,7 @@ def main() -> None:
         try:
             unpause_restamped(api, args.hive_namespace, args.deployment)
         finally:
-            abandon(api, args.namespace, args.name, args.owner)
+            abandon(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:

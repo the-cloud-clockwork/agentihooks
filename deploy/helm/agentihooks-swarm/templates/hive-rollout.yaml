@@ -161,7 +161,7 @@ spec:
       {{- include "swarm.podSecurityContext" $ | nindent 6 }}
       containers:
         - name: rollout
-          image: {{ include "swarm.image" (dict "Values" (dict "image" $hookImage)) }}
+          image: {{ include "swarm.hiveImage" (dict "root" $ "image" $hookImage) }}
           imagePullPolicy: {{ $workers.image.pullPolicy }}
           {{- include "swarm.containerSecurity" $ | nindent 10 }}
           command:

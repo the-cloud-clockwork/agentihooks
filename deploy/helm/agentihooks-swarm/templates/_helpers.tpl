@@ -32,6 +32,18 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s:%s" .Values.image.repository $tag -}}
 {{- end -}}
 
+{{- define "swarm.hiveImage" -}}
+{{- $dev := toString (.root.Values.workers.devImage | default "") -}}
+{{- $image := .image -}}
+{{- if $dev -}}
+{{- if ne (toString .root.Chart.AppVersion) "dev" -}}
+{{- fail "workers.devImage belongs to a dev hive chart, which carries it; a release chart runs workers.image.tag" -}}
+{{- end -}}
+{{- $image = merge (dict "tag" $dev) $image -}}
+{{- end -}}
+{{- include "swarm.image" (dict "Values" (dict "image" $image)) -}}
+{{- end -}}
+
 {{- define "swarm.ledgerUrl" -}}
 {{- printf "%s://%s-ledger:%v" (ternary "https" "http" (not (empty .Values.ledger.tls.secretName))) (include "swarm.fullname" .) .Values.ledger.port -}}
 {{- end -}}

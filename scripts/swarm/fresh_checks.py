@@ -1984,3 +1984,32 @@ def size_cap_current_dev() -> bool:
 
     with patch.object(merge_queue.ledger_client, "LedgerClient", return_value=Mock(**owned)):
         return admitted(3) and not admitted(reported)
+
+
+def lost_hive_keeps_lease() -> bool:
+    """Whether a failed sync keeps the scratch rollout lease of a hive it found serving and left down, and frees it
+    when the hive still serves."""
+    from scripts.hive import rollout
+
+    def holder(serves: bool) -> str:
+        records = {"hive": {"since": 0, "seen": time.time(), "workers": {"worker": 0}}}
+        lease: dict[str, Any] = {
+            "metadata": {"annotations": {rollout.HIVES_ANNOTATION: json.dumps(records)}},
+            "spec": {"holderIdentity": "hive"},
+        }
+
+        def request(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+            if "/leases/" in path:
+                lease.update(body or {})
+                return json.loads(json.dumps(lease))
+            counts = dict.fromkeys(("updatedReplicas", "readyReplicas", "availableReplicas"), int(serves))
+            return {
+                "metadata": {"generation": 1},
+                "spec": {"replicas": 1},
+                "status": {"observedGeneration": 1, **counts},
+            }
+
+        rollout.abandon(cast(Any, SimpleNamespace(request=request)), "default", "lease", "hive", "hive", "worker")
+        return str(lease["spec"]["holderIdentity"])
+
+    return holder(False) == "hive" and holder(True) == ""

@@ -2,7 +2,11 @@
 chart, 0.1.0-dev.BATCHTIME. The last published dev chart is the only state: it names its commit, time and digests.
 
 ArgoCD can notice a new chart up to four minutes late, so batches are published 35 minutes apart to roll at least 30
-minutes apart."""
+minutes apart.
+
+The worker hives follow a chart of their own, 0.2.0-dev.BATCHTIME, which carries the newest green hive image and is
+published at most once in three hours, since each one drains and restarts every hive. Its base version keeps it out of
+the range the services follow."""
 
 import argparse
 import json
@@ -11,6 +15,7 @@ import re
 import subprocess
 import tempfile
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,13 +27,16 @@ HOST = "ghcr.io"
 OWNER = "the-cloud-clockwork"
 SWARM = "agentihooks-swarm"
 WORKER = "agentihooks-worker"
+HIVE = "agentihooks-hive-worker"
 CHART = "charts/agentihooks-swarm"
 SOURCE = "deploy/helm/agentihooks-swarm"
 CHECKSUMS = "deploy/helm/agentihooks-swarm-deps.sha256"
 VERSION = re.compile(r"0\.1\.0-dev\.([0-9]{14})")
+HIVE_VERSION = re.compile(r"0\.2\.0-dev\.([0-9]{14})")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CLOCK = "%Y%m%d%H%M%S"
 WINDOW = timedelta(minutes=35)
+HIVE_WINDOW = timedelta(hours=3)
 HISTORY = 2000
 TIMEOUT_S = 60
 ACCEPT = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"
@@ -49,6 +57,21 @@ class Batch:
     @property
     def digests(self) -> tuple[str, str]:
         return self.swarm, self.worker
+
+
+@dataclass(frozen=True)
+class HiveBatch:
+    commit: str
+    image: str
+    time: datetime
+
+    @property
+    def version(self) -> str:
+        return f"0.2.0-dev.{self.time.strftime(CLOCK)}"
+
+    @property
+    def digests(self) -> tuple[str, ...]:
+        return (self.image,)
 
 
 def _run(*command: str) -> str:
@@ -87,15 +110,29 @@ def digest(name: str, tag: str) -> str:
     return found
 
 
-def last_batch() -> Batch | None:
-    versions = [tag for tag in tags(CHART) if VERSION.fullmatch(tag)]
+def _last_notes(pattern: re.Pattern[str]) -> tuple[dict[str, str], datetime] | None:
+    """The annotations and the time of the newest published chart whose version the pattern names."""
+    versions = [tag for tag in tags(CHART) if pattern.fullmatch(tag)]
     if not versions:
         return None
     version = max(versions)
     chart = _run("helm", "show", "chart", f"oci://{HOST}/{OWNER}/{CHART}", "--version", version)
     notes = dict(re.findall(r'^\s+agentihooks/([a-z-]+): "?([^"\n]+)"?$', chart, re.MULTILINE))
-    time = datetime.strptime(version.rsplit(".", 1)[1], CLOCK).replace(tzinfo=UTC)
+    return notes, datetime.strptime(version.rsplit(".", 1)[1], CLOCK).replace(tzinfo=UTC)
+
+
+def last_batch() -> Batch | None:
+    if (found := _last_notes(VERSION)) is None:
+        return None
+    notes, time = found
     return Batch(notes["commit"], notes["swarm-digest"], notes["jump-digest"], time)
+
+
+def last_hive_batch() -> HiveBatch | None:
+    if (found := _last_notes(HIVE_VERSION)) is None:
+        return None
+    notes, time = found
+    return HiveBatch(notes["commit"], notes["hive-digest"], time)
 
 
 def newest_pair(repository: str, history: list[str], last: Batch | None) -> str | None:
@@ -109,14 +146,25 @@ def newest_pair(repository: str, history: list[str], last: Batch | None) -> str 
     return None
 
 
-def held(last: Batch | None, candidate: Batch) -> str | None:
+def newest_hive(repository: str, history: list[str], last: HiveBatch | None) -> str | None:
+    """The newest commit after the last hive batch's own that has a hive image and a green short set."""
+    built = tags(HIVE)
+    for commit in history:
+        if last and commit == last.commit:
+            return None
+        if f"dev-{commit}" in built and graded(repository, commit):
+            return commit
+    return None
+
+
+def held(last: Batch | HiveBatch | None, candidate: Batch | HiveBatch, window: timedelta = WINDOW) -> str | None:
     """Why the candidate is not published, or None when it is."""
     if last is None:
         return None
     if last.digests == candidate.digests:
-        return f"both digests are those of {last.version}"
-    if candidate.time - last.time < WINDOW:
-        return f"{last.version} is younger than {int(WINDOW.total_seconds() // 60)} minutes"
+        return f"it carries the digests of {last.version}"
+    if candidate.time - last.time < window:
+        return f"{last.version} is younger than {int(window.total_seconds() // 60)} minutes"
     return None
 
 
@@ -131,48 +179,78 @@ def write_tags(chart: Path, swarm: str, worker: str) -> None:
     values.write_text(text)
 
 
-def package(batch: Batch, chart: Path, destination: Path) -> Path:
-    write_tags(chart, f"dev@{batch.swarm}", f"dev@{batch.worker}")
-    notes = {
-        "batch-time": batch.time.isoformat(),
-        "commit": batch.commit,
-        "swarm-digest": batch.swarm,
-        "jump-digest": batch.worker,
-    }
+def _pack(batch: Batch | HiveBatch, digests: dict[str, str], chart: Path, destination: Path) -> Path:
+    notes = {"batch-time": batch.time.isoformat(), "commit": batch.commit, **digests}
     with (chart / "Chart.yaml").open("a") as output:
         output.write("annotations:\n" + "".join(f'  agentihooks/{key}: "{value}"\n' for key, value in notes.items()))
     _run("helm", "package", str(chart), "--version", batch.version, "--app-version", "dev", "-d", str(destination))
     return destination / f"agentihooks-swarm-{batch.version}.tgz"
 
 
-def publish(repository: str, now: datetime) -> str:
-    last = last_batch()
-    history = _run("git", "log", f"--max-count={HISTORY}", "--format=%H").split()
-    commit = newest_pair(repository, history, last)
-    if commit is None:
-        return "Nothing published: no newer commit has a green short set and both images"
-    batch = Batch(commit, digest(SWARM, f"dev-{commit[:7]}"), digest(WORKER, f"sha-{commit}"), now)
-    if reason := held(last, batch):
-        return f"Nothing published: {reason}"
+def package(batch: Batch, chart: Path, destination: Path) -> Path:
+    write_tags(chart, f"dev@{batch.swarm}", f"dev@{batch.worker}")
+    return _pack(batch, {"swarm-digest": batch.swarm, "jump-digest": batch.worker}, chart, destination)
+
+
+def package_hive(batch: HiveBatch, chart: Path, destination: Path) -> Path:
+    values = chart / "values.yaml"
+    text, count = re.subn(r'^  devImage: ""$', f"  devImage: dev@{batch.image}", values.read_text(), flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"{values} names the hive dev image {count} times, not once")
+    values.write_text(text)
+    return _pack(batch, {"hive-digest": batch.image}, chart, destination)
+
+
+def _history() -> list[str]:
+    return _run("git", "log", f"--max-count={HISTORY}", "--format=%H").split()
+
+
+def _push(commit: str, pack: Callable[[Path, Path], Path]) -> None:
+    """Pack the chart as the commit holds it and push it."""
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         _run("git", "archive", "--output", str(root / "chart.tar"), commit, SOURCE, CHECKSUMS)
         _run("tar", "-xf", str(root / "chart.tar"), "-C", folder)
         subprocess.run(["sha256sum", "-c", CHECKSUMS], cwd=root, check=True, timeout=TIMEOUT_S)
-        _run("helm", "push", str(package(batch, root / SOURCE, root)), f"oci://{HOST}/{OWNER}/charts")
+        _run("helm", "push", str(pack(root / SOURCE, root)), f"oci://{HOST}/{OWNER}/charts")
+
+
+def publish(repository: str, now: datetime) -> str:
+    last = last_batch()
+    commit = newest_pair(repository, _history(), last)
+    if commit is None:
+        return "Nothing published: no newer commit has a green short set and both images"
+    batch = Batch(commit, digest(SWARM, f"dev-{commit[:7]}"), digest(WORKER, f"sha-{commit}"), now)
+    if reason := held(last, batch):
+        return f"Nothing published: {reason}"
+    _push(commit, lambda chart, destination: package(batch, chart, destination))
     return f"Published {batch.version} from {commit}: swarm {batch.swarm}, jump {batch.worker}"
+
+
+def publish_hive(repository: str, now: datetime) -> str:
+    last = last_hive_batch()
+    commit = newest_hive(repository, _history(), last)
+    if commit is None:
+        return "No hive chart published: no newer commit has a green short set and a hive image"
+    batch = HiveBatch(commit, digest(HIVE, f"dev-{commit}"), now)
+    if reason := held(last, batch, HIVE_WINDOW):
+        return f"No hive chart published: {reason}"
+    _push(commit, lambda chart, destination: package_hive(batch, chart, destination))
+    return f"Published hive chart {batch.version} from {commit}: hive {batch.image}"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("publish")
+    actions.add_parser("publish-hive")
     actions.add_parser("release-tags").add_argument("version")
     args = parser.parse_args(argv)
     if args.action == "release-tags":
         write_tags(Path(SOURCE), args.version, args.version)
         return 0
-    outcome = publish(os.environ["GITHUB_REPOSITORY"], datetime.now(UTC))
+    send = publish_hive if args.action == "publish-hive" else publish
+    outcome = send(os.environ["GITHUB_REPOSITORY"], datetime.now(UTC))
     print(outcome)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as output:
