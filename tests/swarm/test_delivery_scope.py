@@ -5,7 +5,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import delivery_batching
 from scripts.swarm import delivery_scope as scope
 
 pytestmark = pytest.mark.unit
@@ -13,10 +12,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def swarm_port(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    port = SimpleNamespace(
-        trace_plan=SimpleNamespace(_authorizes=Mock(return_value=True)), delivery_batching=delivery_batching
-    )
-    return port
+    return SimpleNamespace(trace_plan=SimpleNamespace(_authorizes=Mock(return_value=True)))
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
@@ -204,24 +200,3 @@ def test_flush_requires_a_settle_clearing_an_existing_batch(task: dict[str, Any]
     scope.flush_pending_comments(task, fields, ctx)
     assert task == before
     ctx.record.assert_not_called()
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-@pytest.mark.parametrize("state", ["claimed", "pr"])
-def test_fold_refusal_names_the_related_inflight_target(swarm_port: SimpleNamespace, state: str) -> None:
-    task = {"id": "new", "phase": "p1", "doc_items": ["item"]}
-    target = {"id": "held", "state": state, "phase": "p1", "doc_items": ["item"]}
-    assert scope.fold_refusal(task, [target]) == delivery_batching.fold_message("task new", "held", state, "a new task")
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-@pytest.mark.parametrize("fields", [{"lane": "review"}, {"lane": "plan"}, {"covers_job": "failed"}, {"critical": True}])
-def test_fold_refusal_preserves_delivery_exceptions(swarm_port: SimpleNamespace, fields: dict[str, Any]) -> None:
-    task = {"id": "new", "phase": "p1", "doc_items": ["item"], **fields}
-    target = {"id": "held", "state": "pr", "phase": "p1", "doc_items": ["item"]}
-    assert scope.fold_refusal(task, [target]) == ""
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_fold_refusal_leaves_unrelated_work_unheld(swarm_port: SimpleNamespace) -> None:
-    assert scope.fold_refusal({"id": "new"}, []) == ""

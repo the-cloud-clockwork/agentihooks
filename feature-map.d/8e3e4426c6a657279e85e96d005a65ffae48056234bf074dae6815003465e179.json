@@ -1,0 +1,16 @@
+{
+  "id": "lab-stale-test-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
+  "behaviour": "A CI lab test batch is named from a manifest older than the graded head. A listed test module that changed since the manifest runs whole, one the head no longer holds makes no unit, a batch whose attempt ran no test is retried on its whole modules and is no flake when its names were stale, a whole module without tests is green, and a module that fails stays red.",
+  "seam": "scripts.ci_lab.expand_tests.units, scripts.ci_lab.run_tests.run and scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture",
+  "tests": [
+    "tests/ci_lab/test_stale_selection.py::test_a_listed_module_changed_since_the_manifest_runs_whole_and_a_gone_one_makes_no_unit",
+    "tests/ci_lab/test_stale_selection.py::test_a_whole_module_unit_rekeys_on_a_file_its_manifest_tests_opened",
+    "tests/ci_lab/test_stale_selection.py::test_a_head_runs_a_test_module_changed_since_the_manifest_whole",
+    "tests/ci_lab/test_stale_selection.py::test_a_batch_naming_a_test_the_head_lacks_runs_its_module_and_is_no_flake",
+    "tests/ci_lab/test_stale_selection.py::test_a_stale_batch_whose_module_fails_stays_red_after_a_retry",
+    "tests/ci_lab/test_stale_selection.py::test_a_module_that_fails_to_import_stays_red",
+    "tests/ci_lab/test_stale_selection.py::test_a_whole_module_that_holds_no_test_is_green"
+  ]
+}

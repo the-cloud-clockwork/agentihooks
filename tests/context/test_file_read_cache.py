@@ -137,8 +137,6 @@ def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
     monkeypatch.setattr("hooks.context.conditions.post_effect", lambda _: None)
     monkeypatch.setattr("hooks.context.conditions.write_guard", lambda *args: None)
     monkeypatch.setattr("hooks.targets.capabilities.can_inject_context", lambda _: True)
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", lambda **kwargs: None)
-    monkeypatch.setattr("hooks.tool_memory.record_error", lambda _: None)
     path = tmp_path / "opening.md"
     path.write_text("opening line\n" * 1545)
     return {

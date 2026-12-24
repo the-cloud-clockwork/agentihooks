@@ -20,6 +20,7 @@ UNSERVED_ERRORS = ("not our ref", "unadvertised object")
 
 WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
+OPEN = ".open"
 
 
 def _git(repo: Path, *args: str, env: Mapping[str, str] | None = None, timeout: float | None = None) -> None:
@@ -106,6 +107,10 @@ def _unseal(tree: Path) -> None:
         path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
+def _name(head: str, sealed: bool) -> str:
+    return head if sealed else f"{head}{OPEN}"
+
+
 @dataclass(frozen=True)
 class Mirror:
     """The node's bare mirror, shared and read only, and the pod's private store that borrows its objects, with the
@@ -117,11 +122,14 @@ class Mirror:
     lab: Lab | None = None
     repository: str | None = None  # pragma: no mutate
     environ: Mapping[str, str] | None = field(default=None, repr=False)
+    timeout_s: float | None = None
 
     def fetch(self, sha: str, timeout: float | None = None) -> bool:
         """Make sha present in the store, fetching only its missing objects from the remote, else from the lab remote
         when it serves the repository, or the remote's repository when the repository is None; True when anything was
-        fetched. A caller bounding the network fetch in time passes timeout; every other caller leaves it unbound."""
+        fetched. The network fetch is bound in time by timeout, else by the mirror's timeout_s, and unbound with
+        neither."""
+        timeout = self.timeout_s if timeout is None else timeout
         if not self.store.exists():
             _git(self.store.parent, "init", "--quiet", "--bare", str(self.store))
             if (self.node / "objects").is_dir():
@@ -158,33 +166,37 @@ class Mirror:
 
 @dataclass
 class Worktrees:
-    """Read only worktrees per head shared by that head's units, evicted least recently leased once idle."""
+    """Worktrees per head shared by that head's units, one sealed read only and one with git's file modes, evicted
+    least recently leased once idle."""
 
     mirror: Mirror
     root: Path
     capacity: int
     live: OrderedDict[str, int] = field(default_factory=OrderedDict)
 
-    def lease(self, head: str) -> tuple[Path, bool]:
+    def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         """Return the head's shared tree, cutting it on first use, and whether the store fetched the head for it; count
-        one more live unit on it."""
-        tree = self.root / head
+        one more live unit on it. An unsealed lease returns the head's other tree, which keeps git's file modes, for a
+        unit whose sandbox binds it read only."""
+        name = _name(head, sealed)
+        tree = self.root / name
         fetched = False
-        if head not in self.live:
+        if name not in self.live:
             fetched = self.mirror.fetch(head)
             if tree.exists():
                 self.drop(tree)
             _git(self.mirror.store, "worktree", "add", "--quiet", str(tree), head)
-            _seal(tree)
-            self.live[head] = 0
-        self.live[head] += 1
-        self.live.move_to_end(head)
+            if sealed:
+                _seal(tree)
+            self.live[name] = 0
+        self.live[name] += 1
+        self.live.move_to_end(name)
         self._evict()
         return tree, fetched
 
-    def release(self, head: str) -> None:
-        """Count one live unit off the head's tree."""
-        self.live[head] -= 1
+    def release(self, head: str, sealed: bool = True) -> None:
+        """Count one live unit off the tree the lease of head with the same sealed value returned."""
+        self.live[_name(head, sealed)] -= 1
         self._evict()
 
     def own(self, head: str, base: str) -> tuple[Path, bool]:

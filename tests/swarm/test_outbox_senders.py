@@ -17,9 +17,9 @@ BOSS = AgentRecord("sw-master-1", MASTER, MASTER, pane_id="pm", seat=f"master@{S
 
 @pytest.fixture
 def swarm(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))
     for agent in (ENG, BOSS):
         store.put_agent(SLUG, agent)

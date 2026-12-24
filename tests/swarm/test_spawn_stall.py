@@ -3,7 +3,7 @@ import pytest
 from scripts.hive import admission, placement, placement_waits
 from scripts.inbox import store as inbox_store
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, cli, commands, lease, local_slots, status, tick
+from scripts.swarm import capacity, cli, commands, lease, local_slots, preempt, status, tick
 from scripts.swarm.health import spawn_stall
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.helpers import store_seed
@@ -398,8 +398,10 @@ def test_quota_handoff_requires_an_account_other_than_its_predecessor(stalled, m
     monkeypatch.setattr(plugins, "claude_only", lambda profile: False)
     monkeypatch.setattr(
         store,
-        "handoff_envelope",
-        lambda slug, task: {"reason": "quota", "launch": {"harness": "claude", "account": "acct"}},
+        "handoff_envelopes",
+        lambda slug, tasks: dict.fromkeys(
+            tasks, {"reason": "quota", "launch": {"harness": "claude", "account": "acct"}}
+        ),
     )
     tick_failure(stalled)
     clock[0] += 600_000
@@ -441,23 +443,27 @@ def test_capacity_reader_receives_demand_clock_and_previous_state_without_refres
     received = []
     runtime.quota_previous = received.append
 
-    expected_store = store
-
-    def reader(config, agents, now, demand, requirements, *, refresh, store=None):
+    def reader(config, agents, now, demand, requirements, *, refresh):
         assert config.slug == "sw"
         assert [agent.name for agent in agents] == ["boss"]
         assert now == 10_000
         assert demand == {"eng": 1, "ci": 1, "plan": 0, "review": 0}
         assert requirements is None
         assert refresh is False
-        assert store is expected_store
         return {"placements": {"eng": [{"harness": "claude", "account": "acct"}]}}
 
     runtime.quota_capacity = reader
     counters = []
     runtime.quota_spent = counters.append
+    reservations = []
+    runtime.quota_reserved = reservations.append
     store.redis.zadd(tick.HOST_SPENDS, {"now": clock[0], "later": clock[0] + 1})
+    store.redis.sadd(store.key("sw", preempt.WAITING), "fix")
+    store.redis.set(store.key("sw", preempt.EPISODE, "fix"), clock[0])
+    store.redis.set(store.key("sw", preempt.LANE, "fix"), "eng")
     assert spawn_stall.eligible(store, "sw", ledger, clock[0], runtime)
+    (reserved,) = reservations
+    assert reserved("sw", clock[0]) == frozenset({"eng"})
     assert received == [previous]
     (counter,) = counters
     assert counter(clock[0]) == 1
@@ -603,7 +609,7 @@ def test_a_doctor_held_by_the_watched_focus_is_not_a_spawn_stall(stalled, monkey
     own, watched = ledger.state, {"tasks": [], "freezes": []}
     monkeypatch.setattr(ledger, "state", lambda slug: own(slug) if slug == "sw" else watched)
     assert spawn_stall.eligible(store, "sw", ledger, clock[0], runtime)
-    watched["freezes"] = [{"verb": "focus", "target": "lane:ci"}]
+    watched["freezes"] = [{"verb": "focus", "target": "lane:ci", "by": "operator"}]
     assert not spawn_stall.eligible(store, "sw", ledger, clock[0], runtime)
 
 

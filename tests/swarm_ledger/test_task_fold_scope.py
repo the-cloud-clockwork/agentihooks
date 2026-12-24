@@ -13,12 +13,8 @@ pytestmark = pytest.mark.unit
 SLUG = "taskfold-2026-01-01"
 MASTER = "master@abcdef-0001"
 RELATED: dict[str, Any] = {"territory": ["scripts/swarm"], "repository_ids": ["github.com/o/r"]}
-SPEC = " ".join(["The owner task changes the swarm ledger fold path"] * 6)
-CONTRACT = {"must": "the fold refusal names the owner", "check": "the ledger refusal text", "judge": "the master"}
-FOLD = (
-    "{subject} is related to tasks/owner, which is claimed: add this scope to tasks/owner "
-    "with an in scope comment instead of {verb}"
-)
+SPEC = " ".join(["The owner task changes the swarm ledger filing path"] * 6)
+CONTRACT = {"must": "related work is filed", "check": "the ledger row", "judge": "the master"}
 
 
 @pytest.fixture(autouse=True)
@@ -67,73 +63,22 @@ def claim_owner() -> tuple[dict[str, Any], list[str]]:
     return update("owner", {"state": "claimed", "claimed_by": "engineer@abcdef-0001"})
 
 
-@pytest.mark.feature("fold-scope-in-flight")
-def test_a_related_task_add_is_refused_and_names_the_fold_target() -> None:
+@pytest.mark.feature("swarm-related-work-unheld")
+def test_a_task_related_to_one_in_flight_is_filed() -> None:
     state, rejected = claim_owner()
     assert rejected == []
     assert row(state, "owner")["state"] == "claimed"
     state, rejected = add("rival", lane="eng", **RELATED)
-    assert rejected == ["add-rival-0"]
-    assert state["_meta"]["warnings"] == [FOLD.format(subject="task rival", verb="a new task")]
-    assert "rival" not in [t["id"] for t in state["tasks"]]
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_a_related_split_is_refused_and_names_the_fold_target() -> None:
-    state, rejected = add("mine", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
     assert rejected == []
-    assert "mine" in [t["id"] for t in state["tasks"]]
+    assert row(state, "rival")["state"] == "open"
+
+
+@pytest.mark.feature("swarm-related-work-unheld")
+def test_a_task_related_to_one_in_flight_is_split() -> None:
+    state, rejected = add("mine", lane="eng", **RELATED)
+    assert rejected == []
     state, rejected = claim_owner()
-    assert rejected == []
-    assert row(state, "owner")["state"] == "claimed"
-    state, rejected = update("mine", RELATED)
     assert rejected == []
     state, rejected = split("mine", ["compatibility", "repair"])
-    assert rejected == ["split-1"]
-    assert "split" not in row(state, "mine")
-    assert state["_meta"]["warnings"][-1] == FOLD.format(subject="tasks/mine", verb="a split")
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_an_unrelated_task_add_still_passes() -> None:
-    state, rejected = add("lone", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
     assert rejected == []
-    assert "lone" in [t["id"] for t in state["tasks"]]
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_an_unrelated_split_still_passes() -> None:
-    add("alone", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
-    state, rejected = split("alone", ["compatibility", "repair"])
-    assert rejected == []
-    assert row(state, "alone")["split"] == ["compatibility", "repair"]
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"lane": "review", "kind": "review"},
-        {"lane": "plan", "kind": "plan"},
-        {"lane": "eng", "kind": "ci", "covers_job": "unit"},
-        {"lane": "eng", "kind": "code", "critical": True, "follow_up": True},
-    ],
-    ids=["review-lane", "plan-lane", "covers-job", "critical"],
-)
-@pytest.mark.feature("fold-scope-in-flight")
-def test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check(fields: dict[str, Any]) -> None:
-    state, rejected = claim_owner()
-    assert rejected == []
-    state, rejected = add("exempt", **{**RELATED, **fields})
-    assert rejected == []
-    assert "exempt" in [t["id"] for t in state["tasks"]]
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_a_split_of_a_critical_task_is_exempt_from_the_fold_check() -> None:
-    state, rejected = claim_owner()
-    assert rejected == []
-    state, rejected = add("urgent", lane="eng", kind="code", critical=True, follow_up=True, **RELATED)
-    assert rejected == []
-    state, rejected = split("urgent", ["compatibility", "repair"])
-    assert rejected == []
-    assert row(state, "urgent")["split"] == ["compatibility", "repair"]
+    assert row(state, "mine")["split"] == ["compatibility", "repair"]

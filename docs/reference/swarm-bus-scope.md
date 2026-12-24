@@ -191,6 +191,8 @@ Never write `_gate` by hand: once it says `records` the hub and the hive join en
 buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
+A state admin and the hive join endpoint may also publish on `$JS.API.DIRECT.GET.KV_<bucket>` for both buckets, so the
+record client reads up to 500 keys in one request. Any other hive login in the swarm account reads them one by one.
 
 The hub and the controllers, which sign in as `swarm-controller`, and the ledger and its API, which sign in as
 `swarm-ledger`, read both buckets and write every record of `swarm-records` but `_gate`. Of the login keys each writes
@@ -620,17 +622,16 @@ users files and compares the grants agentihooks renders with the antoncore users
 | `member_claims`, with its `_INBOX.<user>.>` read as `_INBOX.>` | `swarm-hive` | Compared while the user exists; skipped with a notice once it is gone |
 | `controller_claims` | `swarm-controller` | Always compared; a missing user fails the check |
 
-It also holds the `swarm-ci-lab-scheduler` user to the names the lab scheduler binds. It reads `LAB_STREAM` and
-`LAB_CONSUMER` from `scripts/events/lab_names.py`, a module with no imports, without running it; tests hold that
-module equal to the stream, durables and subjects `scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and
-`scripts/ci_lab/relay.py` bind. Every
-binding of each name must be a top level non-empty string literal assignment, and the last one is graded; a
-binding made only at run time, through `globals()`, `exec` or `setattr` on the module, is outside what this read sees.
-The user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
-`$JS.ACK.<stream>.<durable>.>` and `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the user stay
-allowed. A missing user, or a name bound any other way, fails with
-`::error::The swarm NATS grants cannot be read (...)`, so renaming the stream or the durable fails the check until
-the users file grants the new name.
+It also holds the `swarm-ci-lab-scheduler` user to the names the lab scheduler binds, its own durable and the lab
+relay's. It reads `LAB_STREAM`, `LAB_CONSUMER` and `RELAY_CONSUMER` from `scripts/events/lab_names.py`, a module with
+no imports, without running it; tests hold that module equal to the stream, durables and subjects
+`scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and `scripts/ci_lab/relay.py` bind. Every binding of each name
+must be a top level non-empty string literal assignment, and the last one is graded; a binding made only at run time,
+through `globals()`, `exec` or `setattr` on the module, is outside what this read sees. For each of the two durables
+the user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
+`$JS.ACK.<stream>.<durable>.>`, and also `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the
+user stay allowed. A missing user, or a name bound any other way, fails with `::error::The swarm NATS grants cannot be
+read (...)`, so renaming the stream or either durable fails the check until the users file grants the new name.
 
 Run it from an agentihooks checkout beside an antoncore checkout:
 
@@ -646,7 +647,7 @@ The antoncore swarm-hive user is retired, so hives connect only with minted memb
 The controller NATS grants match antoncore: <n> publish and <m> subscribe subjects.
 ```
 
-then a line of the same form for the ledger and a last line counting the 3 publish and 1 subscribe subjects the
+then a line of the same form for the ledger and a last line counting the 6 publish and 1 subscribe subjects the
 `swarm-ci-lab-scheduler` user grants the lab scheduler,
 and exits 0. A subject granted on one side only prints one `::error::` line naming the side that grants it, for
 example `publish allow <subject> is granted only by the antoncore swarm-controller user

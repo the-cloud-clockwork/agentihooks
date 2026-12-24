@@ -1,0 +1,17 @@
+{
+  "id": "claude-ai-slot-links-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-slot-only-login",
+  "behaviour": "A claude ai slot folder carries only its login files, the account file, the binding record and a real plans folder, since Claude Code refuses a plan written through a link; the policy and remote settings files it fetches per account stay out, and every other entry is a link to the folder the instructions come from, the profile render of the launch or the operator's main Claude folder, so nothing in a slot ages. A launch from inside a slot or master login folder takes the main folder, never that folder, and a quick seat or an init-agent launch never inherits such a folder from its caller. An older copied slot folder is set aside whole after its session files moved to the main folder, and a render stays while a slot session links to it.",
+  "seam": "scripts.claude_config.outside_login; scripts.routing.slot_links.build; scripts.quick.launch.environ; scripts.init_agent.main and _config_home_export; scripts.profiles.homes.live_homes",
+  "tests": [
+    "tests/test_claude_ai_route.py::test_a_launch_from_inside_a_login_folder_links_to_the_main_folder",
+    "tests/test_claude_ai_route.py::test_two_slots_on_one_main_folder_keep_their_own_account",
+    "tests/test_claude_ai_route.py::test_an_old_copied_slot_folder_is_set_aside_and_its_session_files_survive",
+    "tests/test_claude_ai_route.py::test_a_slot_keeps_a_real_plans_folder_and_no_file_fetched_for_another_account",
+    "tests/test_claude_ai_route.py::test_a_file_a_slot_session_made_moves_to_the_main_folder_at_the_next_launch",
+    "tests/quick/test_recipe.py::test_a_seat_started_by_a_slot_master_never_inherits_its_login_folder",
+    "tests/test_init_agent.py::test_the_launched_claude_reads_the_config_holding_the_recorded_trust",
+    "tests/test_profile_homes.py::test_the_home_a_slot_folder_links_to_counts_as_live"
+  ]
+}

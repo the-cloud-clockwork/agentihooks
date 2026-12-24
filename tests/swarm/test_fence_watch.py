@@ -16,9 +16,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     for slug in ("sw", "other"):
         saved.create(SwarmConfig(slug, "/repo", 1, 0))
         fencing.migrate_records(saved, slug, writers_upgraded=True)

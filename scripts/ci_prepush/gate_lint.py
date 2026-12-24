@@ -1,4 +1,5 @@
-"""Grade the files of a push on the design rules and swallowed exceptions the gate to main holds against the last release.
+"""Grade the files of a push on the design rules and swallowed exceptions the gate to main holds against the last release,
+and on the line limits a test on dev holds.
 
 A check that cannot run says so and lets the push through; the gate still runs it."""
 
@@ -9,6 +10,8 @@ from pathlib import Path
 
 from scripts import design_rules, swallowed_exceptions
 from scripts.size_limits import RUFF_VERSION, GradeError
+
+LINE_LIMITS = {"scripts/swarm/cli.py": 2850}
 
 
 def _design(base: Path, head: Path, names: Collection[str]) -> list[str]:
@@ -26,7 +29,17 @@ def _swallowed(base: Path, head: Path, names: Collection[str]) -> list[str]:
     return swallowed_exceptions.grade(allowed, pushed, listed)
 
 
-CHECKS = {"design rules": _design, "swallowed exceptions": _swallowed}
+def _lines(base: Path, head: Path, names: Collection[str]) -> list[str]:
+    pushed = {name: limit for name, limit in LINE_LIMITS.items() if name in names and (head / name).is_file()}
+    counts = {name: len((head / name).read_text().splitlines()) for name in pushed}
+    return [
+        f"{name} has {counts[name]} lines and must stay below {limit}; move the addition into the module it calls"
+        for name, limit in pushed.items()
+        if counts[name] >= limit
+    ]
+
+
+CHECKS = {"design rules": _design, "swallowed exceptions": _swallowed, "line limits": _lines}
 
 
 def main(argv: list[str] | None = None) -> int:

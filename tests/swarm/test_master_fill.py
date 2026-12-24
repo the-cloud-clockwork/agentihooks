@@ -11,9 +11,9 @@ from tests.swarm.test_tick import FakeRuntime, masters, tasks
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -466,3 +466,28 @@ def test_a_stuck_seat_master_its_runtime_cannot_retire_keeps_its_record_and_item
     ]
     assert {a.name for a in store.agents("sw")} == {first.name, second.name}
     assert inbox.get(item_id).address == "master-2@sw"
+
+
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+def test_a_stuck_seat_master_placed_on_a_hive_leaves_its_message_with_the_front_door_once(store: RedisStore) -> None:
+    from scripts.hive import auth
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import master_start
+
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    stuck = replace(_seat_record(store.names.next("sw", "master"), "master-2@sw", 1), hive="m1")
+    store.start_execution("sw", stuck)
+    store.seats.occupy("master-2@sw", stuck.name, 1)
+    item = InboxStore(store.redis).send("engineer@a1b2c3-0001", "master-2@sw", "a question for seat two")
+    assert [row.id for row in InboxStore(store.redis, world="m1").pending_items("master-2@sw")] == [item.id]
+
+    master_fill.retire_stuck("sw", store, FakeRuntime(), 1 + master_start.deadline_ms(stuck))
+
+    held = [
+        (world.world, row.id, row.address, row.state)
+        for world in InboxStore(store.redis).worlds()
+        for address in ("master@sw", "master-2@sw")
+        for row in world.inbox(address)
+    ]
+    assert held == [("", item.id, "master@sw", "pending")]

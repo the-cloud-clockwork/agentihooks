@@ -1,0 +1,11 @@
+{
+  "id": "mutation-stats-round-fits-its-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-baseline",
+  "behaviour": "A mutation statistics shard collects the selected test ids on all its workers, reports that time as its own phase, and stops saving its statistics cache at a fixed limit, so a round whose tests all passed is not ended by the time budget. Every worker count gives the same ids in the same order, and a stopped save still returns every collected result.",
+  "seam": "collect_test_ids and load_or_collect_stats in scripts/ci_mutation/selection.py, and SAVE_SECONDS in collect_cached_stats of scripts/ci_mutation/stats_cache.py",
+  "tests": [
+    "tests/test_ci_mutation_stats_round.py::test_several_workers_collect_the_ids_one_worker_collects",
+    "tests/test_ci_mutation_stats_round.py::test_a_cache_save_past_its_limit_keeps_every_collected_result"
+  ]
+}

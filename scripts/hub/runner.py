@@ -96,6 +96,7 @@ class HubRunner:
             for r in self._reactors
             if r.singleton
         }
+        self._turns = {name: threading.Lock() for name in self._leases}
         self._holding: set[str] = set()
         self._lock = threading.Lock()
         self.stopped = threading.Event()
@@ -181,16 +182,30 @@ class HubRunner:
         return passes
 
     def renew(self) -> None:
+        """Renew the held leases, passing over one a loop is acquiring: that acquire renews it, and a wait for a
+        stalled one would let the other leases expire."""
         with self._lock:
             held = sorted(self._holding)
         for name in held:
-            self._hold(name)
+            if self._turns[name].acquire(blocking=False):
+                try:
+                    self._acquire(name)
+                finally:
+                    self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
+        with self._turns[name]:
+            return self._acquire(name)
+
+    def _acquire(self, name: str) -> bool:
+        """Acquire the lease whose turn the caller holds; the shared lock covers only the record of it, so a stalled
+        bus call holds back no other lease."""
+        if self.stopped.is_set():
+            return False
+        held = self._leases[name].acquire()
         with self._lock:
             if self.stopped.is_set():
                 return False
-            held = self._leases[name].acquire()
             if held != (name in self._holding):
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
@@ -212,7 +227,8 @@ class HubRunner:
                 lingering = {reactor.name for reactor in self._detached}
         for name, held in [(name, held) for name, held in self._leases.items() if name not in lingering]:
             try:
-                held.release()
+                with self._turns[name]:
+                    held.release()
             except Exception:
                 print(f"hub: reactor {name} lease release failed", file=sys.stderr)
                 traceback.print_exc()
@@ -364,6 +380,7 @@ def main(argv: list[str]) -> int:
     buckets.provision(bus)
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
+    admission.seats = functools.partial(bus.state, "account-slots")
     copier = None
     if source is not None:
         admission.copy()

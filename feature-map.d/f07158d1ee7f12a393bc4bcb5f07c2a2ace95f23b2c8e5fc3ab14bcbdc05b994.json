@@ -1,0 +1,17 @@
+{
+  "id": "mutation-stats-round-runs-to-the-end",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-baseline",
+  "behaviour": "The mutation statistics round runs its shared tests to the end: the plan reports when the selected tests run the Docker CLI and the statistics job then takes the Docker pool, and the tests that read repository source or the work tree read the tracked copy, not the trampolined copy mutmut writes under mutants/. The sandbox configuration the round writes names no selected test, so the locked test scan passes there.",
+  "seam": "needs_docker in scripts/ci_mutation/browser.py and the docker output of scripts/ci_mutation/plan.py, the runs-on of job mutation-stats in .github/workflows/test.yml, tracked in tests/swarm/hold_discovery.py, tracked_tests in tests/test_import_time_writes.py and the worker folder of _findings in tests/test_ci_semgrep.py, _python_lists in tests/test_ci_test_dependencies.py, prepare_workspace in scripts/ci_mutation/runner.py and run_selected in scripts/ci_mutation/selection.py",
+  "tests": [
+    "tests/test_ci_mutation_stats_round.py::test_tests_that_run_the_docker_cli_directly_or_through_a_helper_need_docker",
+    "tests/test_ci_mutation_stats_round.py::test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests",
+    "tests/test_ci_mutation_stats_round.py::test_hold_discovery_reads_the_tracked_module_beside_a_mutants_copy",
+    "tests/test_ci_mutation_stats_round.py::test_the_import_write_walk_reads_the_tracked_tests_beside_a_mutants_copy",
+    "tests/test_ci_mutation_stats_round.py::test_the_timeout_rescan_ignores_a_changed_ci_helper_in_the_work_tree",
+    "tests/test_ci_mutation_stats_round.py::test_a_workspace_that_selects_a_locked_test_passes_the_locked_config_scan",
+    "tests/test_ci_mutation_stats_round.py::test_the_engine_takes_every_selected_test_from_the_selection_file",
+    "tests/test_ci_mutation_stats_round.py::test_the_install_walk_reads_the_tracked_module_beside_a_mutants_copy"
+  ]
+}

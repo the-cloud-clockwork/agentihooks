@@ -47,6 +47,10 @@ from .bus import (
 from .config import BusConfig, QueuePolicy
 from .dead import DEAD_STREAM, DEAD_SUBJECT, dead_letter
 from .envelope import Envelope
+from .lab_names import LAB_CONSUMER as LAB_CONSUMER
+from .lab_names import LAB_DURABLES, LAB_STREAM, LAB_SUBJECT
+from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
+from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
 from .memory import subject_matches
 from .nats_legacy import legacy_filters, legacy_target, provision_events
 from .nats_names import existing_consumer, existing_stream, queue_binding, root_stream
@@ -59,12 +63,6 @@ from .subjects import subject as event_subject
 
 DEFAULT_URL = "nats://127.0.0.1:4222"
 EVENT_STREAM = "AGENTIHOOKS-EVENTS"
-LAB_STREAM = "AGENTIHOOKS-CI-LAB-HEADS"
-LAB_SUBJECT = "ci.lab.head.>"
-LAB_CONSUMER = "ci-lab-scheduler"
-RELAY_CONSUMER = "ci-lab-relay"
-RELAY_SUBJECT = "ci.lab.head.notice"
-LAB_DURABLES = ((LAB_CONSUMER, LAB_SUBJECT), (RELAY_CONSUMER, RELAY_SUBJECT))
 QUEUE_SUBJECT = "agentihooks.queue"
 MSG_ID = "Nats-Msg-Id"
 KV_HISTORY = 64

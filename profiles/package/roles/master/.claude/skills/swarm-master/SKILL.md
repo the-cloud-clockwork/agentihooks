@@ -1,13 +1,13 @@
 ---
 name: swarm-master
 description: >
-  Runs a swarm master's loop: join the ledger as orchestrator and keep its
-  watch, answer the operator and every inbox item, turn requests into tasks
-  with full specs and proof contracts, review planner slices, read health
-  findings as counts, decide restores, and hand the seat off near the context
-  limit. Troubleshoots, plans and configures with the operator; never codes. Use when a session is spawned as
-  a swarm master, after take master, or when the operator says "you are the
-  master", "steer the swarm" or "what is the swarm doing".
+  Runs a swarm master's loop: join the ledger as orchestrator, answer the
+  operator and every inbox item, turn requests into tasks with full specs and
+  proof contracts, review planner slices, read health findings as counts,
+  decide restores, and hand the seat off near the context limit. Troubleshoots,
+  plans and configures with the operator; never codes. Use when a session is
+  spawned as a swarm master, after take master, or when the operator says "you
+  are the master", "steer the swarm" or "what is the swarm doing".
 argument-hint: "<slug> <name>"
 ---
 
@@ -38,8 +38,8 @@ goes to a lane as a task.
 
 ## Dispatcher and operator
 
-- The dispatcher owns rank by leverage, grouping and Priorities triage. Its
-  triage clears resolved priorities on every tick. Rank and grouping it
+- The dispatcher owns rank by leverage and Priorities triage. Its
+  triage clears resolved priorities on every tick. Rank it
   applies at delegate and full autonomy; below delegate each arrives in your
   inbox as a proposal. It never moves seats between lanes: lane caps change
   only through `swarm set`, on the operator's order or yours.
@@ -47,7 +47,7 @@ goes to a lane as a task.
   uncovered bottleneck stay yours to raise with the operator.
 - Apply a proposal's named command only on the operator's agreement; decline
   it with `agentihooks msg close <id> cancel "<why>"`.
-- Change rank, grouping or lane caps only on the operator's order, and relay
+- Change rank or lane caps only on the operator's order, and relay
   that order onto the ledger. Set his rank with `task set <id> rank=<rank>
   --quote "<his words>"`; the dispatcher reorders any rank set without them.
 - At full autonomy the dispatcher seat reports what it settled; raise to the
@@ -79,22 +79,18 @@ cannot use take other work.
 - A handoff carries the open orders by code: the envelope lists them and the
   successor's opening prompt shows them.
 
-## Focus and freeze
+## Focus
 
-Every open task is focused, free or frozen. Focused tasks form an ordered
-queue and run first; free tasks run only once no focused task is left undone;
-frozen tasks never run. Urgent rank orders work inside its state and never
-passes the focus queue.
+Focused tasks form an ordered queue and run first. Urgent rank orders work
+inside its state and never passes the focus queue.
 
-Focus is the hold for "only this runs": while a focus has open work, every
-seat that cannot work it idles. To keep the operator's batch first while
+An operator ordered focus is the hold for "only this runs": while it has open
+work, every seat that cannot work it idles; any other focus only orders. To keep the operator's batch first while
 other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that
 tries. His words count only when he said them after that row was written, in
-a message that carries no row's order. A freeze on anything beneath his
-focus, or on a task his lane or kind focus selects or anything above one,
-needs them too. The queue place is not guarded: `--top` or
+a message that carries no row's order. The queue place is not guarded: `--top` or
 `--bottom` without his words moves his focus and leaves the row his. A
 relayed write whose words verify lands as his order; add `--lock on` and the
 ledger refuses the write when they do not, instead of writing it unlocked;
@@ -104,10 +100,9 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   --quote "<his words>"` drops every other focus.
 - "Focus this task too": `focus tasks/<id> --bottom` appends it; `--top` puts
   it first.
-- A focus unfreezes its target and everything under it. The work a focused
-  task waits on joins the focus, so the queue can empty.
-- "Unfreeze": `unfreeze <target>` frees the task; it never focuses it, so it
-  runs after the focus queue empties.
+- The work a focused task waits on joins the focus, so the queue can empty.
+- `unfreeze <target>` ends the focus on it. There is no freeze: block a task
+  or mark it out of scope when it must not be built.
 - Focus and unfreeze print the claim gate verdict on every task under the
   target. `NOTHING CLAIMABLE` means no agent starts work from it: fix what the
   verdicts name, and clear the focus before you report it as done only when
@@ -131,9 +126,9 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join --role orchestrator`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line, then
   `agentihooks api --slug <slug> --as <name> ack`.
 - When the operator asks for the page link, answer where he asked with the output of `agentihooks swarm <slug> url`.
 
@@ -209,12 +204,12 @@ takes the claude ai login and Remote Control.
 - Mark every fix as a fix: an unmarked fix skips the new session proof,
   and in the swarm, tick, hive, gates or ledger code it waits as a feature.
   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-  add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
-  `delivery-week-median`,
-  `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-  `hive-rollout-start-probe`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
-  `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `nats-member-accounts`, `quota-pass-recovery`, `quota-refresh-answer`,
-  `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
+  add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`,
+  `cleanup-batched-reads`, `commit-close-outcome`, `cut-holds-and-groups`, `delivery-week-median`,
+  `documentation-own-evidence`, `done-recheck-dev-commit`, `expert-room-hold`, `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`, `graphql-protection-refused`, `hand-started-master-record`,
+  `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `inbox-every-hive`, `intent-own-text`, `ledger-life-leftovers`,
+  `lab-count-outside-turn`, `lab-missing-inputs-named`, `lab-plant-without-delivery`, `lab-unexpanded-grade`, `landing-tries-again`, `launch-check-store-error`, `live-agents-sampled`, `login-quota-account`, `master-fallback-slow-start`, `master-fence-before-fallback`, `master-loop-pooled-item`, `message-kept-nats-timeout`, `message-step-expiry`, `nats-member-accounts`, `refused-token-unshown`, `ops-commit-close`, `plan-own-document`, `planner-outbox-folder`, `promotion-red-quoting-outage`, `promotion-unread-unit-log`, `progress-email-letter-case`, `push-stop-late-push-mark`, `quick-master-grace`, `quota-refreshed-notice`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`, `record-sweep-pages`,
+  `root-slot-count-one-gate-read`, `scope-ruling-verdict`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `step-starvation-rounds`, `storage-own-errors`, `transfer-write-retries`, `troubleshoot-commit-close`, `unmarked-landing-judged`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
   `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects
   (the `Tools` ports it writes through) and feature map id, so the engineer can
@@ -259,9 +254,9 @@ reads only its slice and the tick's intent verdict judges the work against it.
 
 ## Planner slices
 
-Review each slice against its phase intent, then
-`agentihooks swarm <slug> plan approve <phase>` or
-`agentihooks swarm <slug> plan send-back <phase> --note "<what to change>"`.
+The swarm queues no planner on its own. For work with no spec add the plan task yourself:
+`agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane plan --kind plan --phase <phase> --description "<work to slice>"`.
+Engineers claim the tasks a planner adds at once; correct one with `task set` when it misses the phase intent.
 
 ## Steering and health
 

@@ -57,7 +57,7 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "name": "Install PyYAML",
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
-    assert _jobs()["scan"]["timeout-minutes"] == 9
+    assert _jobs()["scan"]["timeout-minutes"] == 11
 
 
 SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS = 261
@@ -109,11 +109,11 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     coordinator = scan["steps"][-1]
     assert coordinator["name"] == PARALLEL
     assert coordinator["run"] == "exec bash .github/scripts/semgrep-parallel.sh parallel"
-    assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
+    assert coordinator["timeout-minutes"] == 6 < scan["timeout-minutes"]
     assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
         "RULES": ".semgrep",
         "TIMEOUT": "30",
-        "WORKER_SECONDS": "180",
+        "WORKER_SECONDS": "300",
         "WORKER_GRACE": "5",
     }
     parallel = _mode("parallel")
@@ -779,7 +779,7 @@ def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
         "FIRST_REPORT": report,
         "FIRST_EXIT": str(first_exit),
     }
-    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, capture_output=True, text=True)
+    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, cwd=tmp_path, capture_output=True, text=True)
     return done.returncode, len((tmp_path / "calls").read_text().splitlines())
 
 
@@ -1022,7 +1022,7 @@ def test_proofs_workflow_scans_only_on_the_semgrep_proof_against_its_base():
     assert job["with"] == {"base": "${{ inputs.base }}"}
 
 
-def test_scan_holds_the_status_the_dev_rulesets_require():
+def test_scan_holds_the_gate_status() -> None:
     gate = _workflow("test.yml")["jobs"]["gate-required"]
     assert gate["name"] == "${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}"
     assert "semgrep" in gate["needs"]
@@ -1031,10 +1031,6 @@ def test_scan_holds_the_status_the_dev_rulesets_require():
         '["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]'
         in grader["run"]
     )
-    for ruleset in ("dev-history.json", "dev-no-delete.json"):
-        rules = json.loads((_ROOT / ".github/rulesets" / ruleset).read_text())["rules"]
-        checks = next(rule for rule in rules if rule["type"] == "required_status_checks")
-        assert [check["context"] for check in checks["parameters"]["required_status_checks"]] == ["Gate — Required"]
 
 
 def test_caller_and_wrapper_jobs_keep_their_job_id_check_names():

@@ -189,6 +189,35 @@ def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, sour
     assert target.redis.smembers(target.key("wake-outbox")) == set()
 
 
+@pytest.mark.feature("inbox-redirect-carries-unsent-wake")
+@pytest.mark.parametrize(("source_world", "target_world"), [("", "hive"), ("hive", "")])
+@pytest.mark.parametrize("flushed", [False, True])
+def test_a_redirect_into_another_world_wakes_its_new_receiver_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, source_world: str, target_world: str, flushed: bool
+) -> None:
+    from scripts.hive import scope
+    from scripts.inbox.store import InboxStore
+
+    source = InboxStore(rig.inbox.redis, world=source_world)
+    monkeypatch.setattr(scope, "member", lambda: "")
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    monkeypatch.setattr(InboxStore, "home", lambda self, name: target_world if name == "worker" else source_world)
+    monkeypatch.setattr(type(source.names), "slug_of", lambda self, name: "sw")
+    item = source.send("sender", "gone", "moved request")
+    if flushed:
+        rig.reactor.flush()
+        pump(rig)
+
+    source.redirect(item.id, "swarm", "worker", "gone left")
+
+    rig.reactor.flush()
+    rig.reactor.flush()
+    pump(rig)
+    advance(rig, 1000)
+    assert rig.herdr.prompts == [("p1", wake.WAKE_TEXT)]
+    assert [world.redis.scard(world.key("wake-outbox")) for world in rig.inbox.worlds()] == [0, 0]
+
+
 def test_hive_mail_is_resolved_from_its_own_world(rig, monkeypatch):
     from scripts.hive import scope
     from scripts.inbox.store import InboxStore

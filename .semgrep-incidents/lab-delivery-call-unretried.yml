@@ -1,0 +1,17 @@
+rules:
+  - id: lab-delivery-call-unretried
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A delivery call the scheduler or the object store does not answer raises out of a finished unit, so every
+      scheduler roll crashes the units delivering at that moment, and a second roll loses them. Pass the call to
+      Worker._answered, which tries it again while the lease heartbeats.
+    paths:
+      include:
+        - /scripts/ci_lab/worker.py
+        - lab-delivery-call-unretried.py
+    patterns:
+      - pattern: $WORKER.client.$CALL(...)
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: ^(upload_url|put|complete)$

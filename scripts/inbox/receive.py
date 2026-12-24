@@ -17,6 +17,9 @@ def _listened(store: InboxStore, me: str, deadline: float) -> list[Item] | None:
     from redis.exceptions import ConnectionError as RedisConnectionError
     from redis.exceptions import TimeoutError as RedisTimeout
 
+    from scripts.inbox.cli import refuse_replaced
+
+    refuse_replaced(store, me)
     subscription = store.redis.pubsub()
     try:
         subscription.subscribe(NOTIFY)

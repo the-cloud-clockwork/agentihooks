@@ -58,26 +58,6 @@ class TestMcpReporter:
         assert "MCP Surface Area Report" in result
         assert "test-server" in result
 
-    def test_generate_warning_below_threshold(self):
-        from scripts.mcp_reporter import generate_warning
-
-        servers = {
-            "small": {"source": "user", "config": {"args": ["test"]}},
-        }
-        # Default heuristic = 10 tools, threshold 40 → no warning
-        result = generate_warning(servers, threshold=40)
-        assert result is None
-
-    def test_generate_warning_above_threshold(self):
-        from scripts.mcp_reporter import generate_warning
-
-        # Create enough servers to exceed threshold
-        servers = {f"server-{i}": {"source": "user", "config": {"args": ["test"]}} for i in range(5)}
-        # 5 servers * 10 tools = 50, threshold 40 → warning
-        result = generate_warning(servers, threshold=40)
-        assert result is not None
-        assert "MCP overhead" in result
-
     def test_load_mcp_from_project(self, tmp_path):
         from scripts.mcp_reporter import load_all_mcp_configs
 

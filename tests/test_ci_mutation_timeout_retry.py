@@ -87,7 +87,11 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
             152: "timeout",
             255: "timeout",
         },
-        Config=SimpleNamespace(get=lambda: SimpleNamespace(timeout_constant=1.5, timeout_multiplier=3.0)),
+        Config=SimpleNamespace(
+            get=lambda: SimpleNamespace(
+                timeout_constant=1.5, timeout_multiplier=3.0, pytest_add_cli_args_test_selection=[]
+            )
+        ),
         register_timeout=lambda **kwargs: state.timers.append(kwargs),
         ceil=math.ceil,
         process_time=lambda: 2.5,

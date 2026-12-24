@@ -1,5 +1,9 @@
 """Every hold found in the source is registered with the number it moves, or sits on the list of holds that predate
-the 48 hour rule, which may only shrink.
+the 48 hour rule, which may only shrink. The one other list, ``STANDING_ORDERS``, names the holds of a standing order of
+the operator, which never end by themselves: the swarm's max agents at hub admission, ordered on 6 December 2026, as
+its refusal and as the claim it undoes when its lock lapsed, and the refusal to close a landing no fresh session showed,
+by his reply of 14 December 2026 accepting "Count a fix as done only when a session started after it shows the new
+behaviour"; it refuses only landings that change more than text or tests. It grows for such an order alone.
 
 Holds are discovered, never listed by hand: the reasons the claim hold chain calls, every swarm gate by name, and what
 the entry functions of the claim, stop, push and close paths refuse. A new hold is its own function, named as its
@@ -7,7 +11,6 @@ register entry, which gives its number, the way that number should move and the 
 """
 
 import ast
-from pathlib import Path
 
 import pytest
 
@@ -19,13 +22,10 @@ FEATURE = "swarm-hold-registered-or-shrinking"
 CHAIN = "hold"
 PREDATES_RULE = frozenset(
     {
-        "verification",
         "fresh_proof",
-        "phased",
-        "frozen",
+        "scoped",
+        "focused",
         "waits",
-        "thin",
-        "settled",
         "change_class",
         "build",
         "claim-stop",
@@ -46,8 +46,10 @@ PREDATES_RULE = frozenset(
 )
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
+STANDING_ORDERS = {"claim": frozenset({"swarm.full", "_claim"}), "close": frozenset({"_require_shown"})}
 PATHS_PREDATE_RULE = {
-    "claim": frozenset(
+    "claim": STANDING_ORDERS["claim"]
+    | frozenset(
         {
             "released",
             "applied",
@@ -122,7 +124,8 @@ PATHS_PREDATE_RULE = {
             "through_lab",
         }
     ),
-    "close": frozenset(
+    "close": STANDING_ORDERS["close"]
+    | frozenset(
         {
             "cmd_done",
             "cmd_done 2",
@@ -132,8 +135,6 @@ PATHS_PREDATE_RULE = {
             "_dispatcher_done",
             "done_gate.require_local",
             "review.require_done",
-            "enhance_review.close",
-            "enhance_review.close 2",
             "idle.declare_wait",
             "waits.on",
             "cmd_ready",
@@ -185,7 +186,7 @@ PATHS = tuple(PATHS_PREDATE_RULE)
 REFUSED = "    if refused:\n        raise BlockAction(refused)\n"
 CLOSING = "    refused = done_gate.refuse("
 PLANTS = {
-    "claim": ("scripts.swarm.admission_view", "and not lab(task)", "and not lab(task) and not planted(task)"),
+    "claim": ("scripts.swarm.admission_view", "and unshared(task)", "and unshared(task) and not planted(task)"),
     "stop": (
         "hooks.hook_manager",
         "or master_question.stop(payload)",
@@ -196,7 +197,7 @@ PLANTS = {
 }
 REFUSER = '\n\ndef planted(subject: object) -> None:\n    raise SwarmError("planted")\n'
 ADMISSION = ("claim", "scripts.hub.admission", '        if older := self._outdated(request["hive"]):\n')
-VIEW = ("claim", "scripts.swarm.admission_view", "    return lambda task: (\n")
+VIEW = ("claim", "scripts.swarm.admission_view", "    return lambda task: config.state")
 CLOSE = ("close", "scripts.swarm.cli", CLOSING)
 CHECKOUT = ("close", "scripts.swarm.ready", '    if _git("status", "--porcelain"):\n')
 SHAPES = [
@@ -226,7 +227,7 @@ def unregistered(found: set[str]) -> set[str]:
 
 
 def claim_source() -> str:
-    return Path(claim_hold.__file__).read_text()
+    return hold_discovery.source(claim_hold.__name__)
 
 
 def planted_source() -> str:
@@ -241,16 +242,7 @@ def test_every_hold_is_registered_or_on_the_list_that_only_shrinks() -> None:
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_the_claim_chain_is_read_from_the_source() -> None:
-    assert claim_holds(claim_source()) == {
-        "verification",
-        "fresh_proof",
-        "phased",
-        "frozen",
-        "waits",
-        "thin",
-        "settled",
-        "change_class",
-    }
+    assert claim_holds(claim_source()) == {"fresh_proof", "scoped", "focused", "waits", "change_class"}
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
@@ -270,9 +262,9 @@ def test_a_planted_hold_registered_with_its_number_passes(monkeypatch: pytest.Mo
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_registering_a_listed_hold_turns_the_check_red_until_the_list_shrinks(monkeypatch: pytest.MonkeyPatch) -> None:
-    spec = hold_expiry.HoldSpec("thin", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
-    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "thin": spec})
-    assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"thin"}
+    spec = hold_expiry.HoldSpec("waits", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
+    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "waits": spec})
+    assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"waits"}
 
 
 def numbered(spec: hold_expiry.HoldSpec) -> bool:
@@ -287,11 +279,10 @@ def registered() -> set[str]:
 
 
 def unregistered_on(path: str, module: str = "", text: str = "") -> set[str]:
-    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source. The
-    claim filters call the lab hold by a shorter name than its entry."""
+    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source."""
     entries = [entry for entry in hold_discovery.ENTRIES if entry.path == path]
     found = {name for entry in entries for name in hold_discovery.holds(entry, text if entry.module == module else "")}
-    return {name for name in found if {"lab": claim_hold.LAB_HOLD}.get(name, name.split(" ")[0]) not in registered()}
+    return {name for name in found if name.split(" ")[0] not in registered()}
 
 
 def planted_path(path: str) -> tuple[str, str]:
@@ -337,7 +328,7 @@ def test_an_entry_without_its_number_direction_or_reader_registers_nothing(
 def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch: pytest.MonkeyPatch, path: str, after: float, verdict: str
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     def reader(repo_dir: str) -> hold_expiry.Measure:
         return lambda metric, since_ms, until_ms: 10.0 if since_ms < 0 else after
@@ -346,7 +337,7 @@ def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
     monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
     assert unregistered_on(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     hold_expiry.evaluate_registered(redis, 0, "")
     assert hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS - 1, "") == []
     hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS, "")

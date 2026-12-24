@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from urllib.parse import unquote
 
+import pytest
+
 from scripts.swarm import context_view as cv
 from tests.swarm_ledger import test_swarm_layout as layout
 from tests.swarm_ledger.test_swarm_layout import status
@@ -34,6 +36,7 @@ def item(page, n):
     return page.tab.locator(f'[id="context-{TASK}"] .ctx-item').nth(n)
 
 
+@pytest.mark.browser
 def test_the_context_row_shows_brain_purpose_receipt_delivery_and_labelled_items(open_page):
     page = open_page(payload())
     row = page.table("swarm-context")[0]
@@ -46,6 +49,7 @@ def test_the_context_row_shows_brain_purpose_receipt_delivery_and_labelled_items
     assert "1 omitted" in row[5] and "arc:old-ci-speed" not in row[5]
 
 
+@pytest.mark.browser
 def test_an_item_from_another_brain_shows_no_reference_summary_or_evidence_button(open_page):
     page = open_page(payload())
     private = item(page, 4)
@@ -54,6 +58,7 @@ def test_an_item_from_another_brain_shows_no_reference_summary_or_evidence_butto
     assert private.locator("button").count() == 0
 
 
+@pytest.mark.browser
 def test_evidence_opens_inline_and_a_refusal_shows_unavailable(open_page):
     page = open_page(payload())
     session = {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}}
@@ -68,6 +73,7 @@ def test_evidence_opens_inline_and_a_refusal_shows_unavailable(open_page):
     assert "unavailable: the session was deleted by its owner" in item(page, 0).inner_text()
 
 
+@pytest.mark.browser
 def test_an_unreachable_ledger_shows_unavailable_on_the_item(open_page):
     page = open_page(payload())
     page.tab.route("**/swarm/context/**", lambda route: route.abort())
@@ -76,6 +82,7 @@ def test_an_unreachable_ledger_shows_unavailable_on_the_item(open_page):
     assert "unavailable: the ledger could not be reached" in item(page, 0).inner_text()
 
 
+@pytest.mark.browser
 def test_opened_evidence_hides_again_and_each_item_names_its_reference(open_page):
     page = open_page(payload())
     session = {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}}
@@ -89,6 +96,7 @@ def test_opened_evidence_hides_again_and_each_item_names_its_reference(open_page
     assert item(page, 3).locator("button").inner_text() == "evidence"
 
 
+@pytest.mark.browser
 def test_a_revoked_source_replaces_opened_evidence_with_its_reason(open_page):
     page = open_page(payload())
     session = {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}}
@@ -105,12 +113,14 @@ def test_a_revoked_source_replaces_opened_evidence_with_its_reason(open_page):
     assert item(page, 3).locator("button").count() == 0
 
 
+@pytest.mark.browser
 def test_without_context_the_table_says_so(open_page):
     page = open_page(status())
     assert page.table("swarm-context") == [["No task has been given brain context yet."]]
     assert page.text("#context-count").lower() == "none delivered"
 
 
+@pytest.mark.browser
 def test_with_inspection_off_the_panel_and_its_grip_are_hidden(open_page):
     page = open_page(status(context=None))
     assert page.tab.locator("#context-box").is_hidden()

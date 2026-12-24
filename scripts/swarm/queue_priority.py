@@ -269,7 +269,7 @@ def lineage(
 def covering(
     ledger: Any, slug: str, tasks: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], OSError | None]:
-    """The tasks whose covering freezes read answered, the freeze and focus records covering them and the last
+    """The tasks whose covering focus read answered, the focus records covering them and the last
     refusal: a task whose read is refused is left out, never judged without the records that cover it."""
     answered: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
@@ -286,13 +286,13 @@ def covering(
 
 
 def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
-    """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides. Each task
-    is judged as its hierarchy read returns, each node is read once, and a task whose covering freezes or hierarchy
-    read is refused is passed over; a refusal is raised only when no other task is entitled."""
+    """Whether a task naming the pull request is urgent or sits under a focus, for a follow up an operator
+    ordered one. Each task is judged as its hierarchy read returns, each node is read once, and a task whose covering
+    focus or hierarchy read is refused is passed over; a refusal is raised only when no other task is entitled."""
     if any(task.get("rank") == "urgent" for task in tasks):
         return True
     judged, records, refused = covering(ledger, slug, tasks)
-    focus = [record["target"] for record in records if record.get("verb") == "focus"]
+    focus = [record for record in records if record.get("verb") == "focus"]
 
     @remembered
     def above(node: str) -> list[dict[str, Any]]:
@@ -309,7 +309,8 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
             refused = exc
             continue
         chain = ancestry(task, graph)
-        if any(covers(target, task, chain) for target in focus) and not freeze.frozen(task, records, chain):
+        lifting = [record for record in focus if not task.get("follow_up") or freeze.ordered(record)]
+        if any(covers(record["target"], task, chain) for record in lifting):
             return True
     if refused is not None:
         raise refused
@@ -320,7 +321,7 @@ def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, 
     """Move a pull request that just entered the merge queue ahead of the waiting entries when its task is urgent or
     focused, leaving the groups under test in place; None when no such task names it. When the ledger goes offline
     during the pass the decision is deferred to the next refresh."""
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     try:
         tasks: list[dict[str, Any]] = ledger.tasks_targeting(slug, url)
@@ -331,7 +332,7 @@ def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, 
         return {"url": url, "deferred": DEFERRED_NOTE}
     try:
         return apply(store, slug, url, SWARM, tasks, queue_record.Journal(url))
-    except (SwarmError, NoPermissionError) as exc:
+    except (SwarmError, NotPermitted) as exc:
         return {"url": url, "errors": [str(exc)]}
 
 

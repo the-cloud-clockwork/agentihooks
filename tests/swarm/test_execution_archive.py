@@ -13,9 +13,9 @@ from tests.swarm.external_archive import externalize
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     return store
 
@@ -236,13 +236,11 @@ def test_a_hive_member_reads_the_archive_it_may_only_read(store, monkeypatch):
         monkeypatch.setenv(variable, "redis://hive.example:6380/0")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     archive = store.key("fixture", "executions-archive")
-    script = store.redis.eval
 
-    def refusing(source, keys, *args):
-        assert args[0] != archive, "the archive key was declared to a script"
-        return script(source, keys, *args)
+    def refusing(name, *args):
+        assert name != "EVAL" or args[2] != archive, "the archive key was declared to a script"
 
-    monkeypatch.setattr(store.redis, "eval", refusing)
+    monkeypatch.setattr(store.redis.server, "on_command", refusing)
     assert registry.managed("fixture", first.name) is True
     assert registry.managed("fixture", third.name) is True
     assert registry.managed("fixture", "nobody@fixture") is False
@@ -502,6 +500,39 @@ def test_a_registry_update_that_clears_the_profile_decision_still_clears_it(stor
     record = store.execution("fixture", current.execution_id)
     assert record.profile_decision == {}
     assert (record.harness, record.profile, record.account) == ("codex", "engineer", "work")
+
+
+ADOPTED = {"harness": "codex", "transport": "app_server", "profile": "engineer", "account": "work"}
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_put_from_a_copy_read_while_the_codex_adopt_step_lands_keeps_the_launch_record(store: RedisStore) -> None:
+    current = started(store, "eng-1@fixture")
+    listed = store.key("fixture", "agents")
+    before = store.redis.hget(listed, current.name)
+    store.execution_registry.set_launch("fixture", current.execution_id, ADOPTED)
+    store.redis.hset(listed, current.name, before)
+    [stale] = store.agents("fixture")
+    assert (stale.transport, stale.harness, stale.profile, stale.account) == ("app_server", "", "", "")
+
+    store.put_agent("fixture", replace(stale, model="gpt-5.1"))
+
+    record = store.execution("fixture", current.execution_id)
+    assert record.profile_decision == {}
+    assert {field: getattr(record, field) for field in ADOPTED} == ADOPTED
+    assert record.model == "gpt-5.1"
+
+
+@pytest.mark.feature("codex-adopt-keeps-launch-record")
+def test_a_put_from_a_copy_read_after_the_codex_adopt_step_still_lands_a_blanked_account(store: RedisStore) -> None:
+    current = started(store, "eng-1@fixture")
+    store.execution_registry.set_launch("fixture", current.execution_id, ADOPTED)
+    [fresh] = store.agents("fixture")
+
+    store.put_agent("fixture", replace(fresh, account=""))
+
+    record = store.execution("fixture", current.execution_id)
+    assert (record.harness, record.profile, record.account) == ("codex", "engineer", "")
 
 
 def test_archive_keeps_every_row_of_a_live_name_and_seat_head_ties(store):

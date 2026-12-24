@@ -96,10 +96,8 @@ FLOORS: dict[str, Timing] = {
     "lost runner": Timing(LIGHT_S, CRITICAL_S),
     "time left": Timing(LIGHT_S, CRITICAL_S),
     "run window": Timing(LIGHT_S, CRITICAL_S),
-    "verification notices": Timing(LIGHT_S, CRITICAL_S),
     "size pass": Timing(LIGHT_S, CRITICAL_S),
     "grouping release": Timing(LIGHT_S, CRITICAL_S),
-    "dispatcher group": Timing(LIGHT_S, CRITICAL_S),
     "settle": Timing(LIGHT_S, CRITICAL_S),
     "close space": Timing(LIGHT_S, CRITICAL_S),
     "codex hook order": Timing(LIGHT_S, CRITICAL_S),
@@ -157,7 +155,7 @@ FLOORS: dict[str, Timing] = {
     "order waiting": Timing(LIGHT_S, SLOW_S),
     "expert seats": Timing(LIGHT_S, CRITICAL_S),
     "review pass": Timing(LIGHT_S, CRITICAL_S),
-    "thin task pass": Timing(LIGHT_S, WIDE_S),
+    "generated task cleanup": Timing(LIGHT_S, WIDE_S),
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
     "master loop": Timing(LIGHT_S, WIDE_S),
@@ -224,7 +222,7 @@ def resolve(store: Any, slug: str) -> dict[str, float]:
 def _walls(store: Any, slug: str) -> dict[str, list[float]]:
     """Return the last walls of every declared step, rebuilding missing windows from the steps stream at most once
     every slow interval, empty when Redis fails."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     names = list(FLOORS)
     try:
@@ -235,7 +233,7 @@ def _walls(store: Any, slug: str) -> dict[str, list[float]]:
         missing = {name for name, walls in found.items() if not walls}
         if missing and store.redis.set(store.key(slug, REBUILT), "1", nx=True, ex=int(SLOW_S)):
             found.update(_rebuild(store, slug, missing))
-    except RedisError:
+    except StoreError:
         return {}
     return found
 

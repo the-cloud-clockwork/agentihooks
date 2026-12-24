@@ -55,6 +55,7 @@ def tab(browser):
 
 
 @pytest.mark.parametrize(("prio", "label", "title", "ask", "href"), ROWS)
+@pytest.mark.browser
 def test_each_priority_leads_with_a_red_label_then_its_item_title_and_the_ask_below(tab, prio, label, title, ask, href):
     row = tab.locator(f"#item-priorities-{prio}")
     link = row.locator(".prio-link")
@@ -67,12 +68,14 @@ def test_each_priority_leads_with_a_red_label_then_its_item_title_and_the_ask_be
     assert ask_box["y"] >= title_box["y"] + title_box["height"] - 1
 
 
+@pytest.mark.browser
 def test_no_priority_shows_the_internal_item_id_of_a_question_or_follow_up(tab):
     text = tab.locator("#priorities").inner_text()
     for raw in ("q-x83kd", "f-9zq1m", "f-gone1", "#"):
         assert raw not in text
 
 
+@pytest.mark.browser
 def test_clicking_the_item_title_jumps_to_the_item(tab):
     tab.locator("#item-priorities-a4 .prio-title").click()
     target = tab.locator("#item-followups-f-9zq1m")
@@ -80,6 +83,7 @@ def test_clicking_the_item_title_jumps_to_the_item(tab):
     assert "flash" in target.get_attribute("class")
 
 
+@pytest.mark.browser
 def test_a_priority_whose_item_was_removed_says_so(tab):
     row = tab.locator("#item-priorities-a5")
     assert row.locator(".prio-link").text_content() == "follow up"

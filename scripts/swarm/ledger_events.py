@@ -26,11 +26,11 @@ from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, 
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
 from scripts.swarm.store import MASTER, PREFIX, SwarmError
+from scripts.swarm_ledger.ledger_kinds import COMMIT_LINK
 from scripts.swarm_v2 import masters
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
 
-COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
 MERGED_VIEW_TTL_S = 2 * 24 * 3600
@@ -912,7 +912,7 @@ def _events(mail: Any, events: list[dict[str, Any]], tasks: dict[str, Any], rais
         if text:
             sent += mail.send(
                 f"event:{event['rev']}:{event['kind']}:{event['target']}",
-                event.get("recipient") or mail.owner(event["target"]),
+                mail.owner(event["target"]),
                 text,
                 ref=f"{mail.slug}:event:{event['target']}:{event['rev']}",
                 fyi=event["kind"] == "task done",
@@ -934,8 +934,6 @@ def _describe(slug: str, event: dict[str, Any], tasks: dict[str, dict[str, Any]]
         return f"{by} asked on ledger {slug}: {event.get('text', '')}\nAnswer it, or raise it to the operator."
     task = tasks.get(item, {})
     title = f"task {item} ({task.get('title', 'no title')})"
-    if kind == "enhancement withdrawn":
-        return f"Planning for {title} was withdrawn on ledger {slug}. Read its current target before continuing."
     if kind == "task blocked":
         return f"{by} blocked {title} on ledger {slug}. Read its last comment, then unblock, rewrite or raise it."
     if kind == "task done":

@@ -1,0 +1,13 @@
+{
+  "id": "monitor-running-beside-starting",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3064",
+  "behaviour": "The agent number of the HOME resource monitor, in the total and in each machine row, counts the swarm sessions that run, and the Claude and Codex split adds up to it. A seat still starting or launching, or with no harness recorded yet, is counted in a small starting figure beside the number, shown only when there are any. A seat that ended, finished, was fenced or awaits a recovery decision counts in neither.",
+  "seam": "scripts.swarm_ledger.api.monitor.seats and tally behind the monitor route, and the monitor module of HOME",
+  "tests": [
+    "tests/swarm_ledger/test_api_monitor.py::test_a_seat_counts_as_running_or_starting_and_as_neither_once_its_session_is_gone",
+    "tests/swarm_ledger/test_api_monitor.py::test_two_running_and_three_starting_seats_read_two_and_three_starting_and_the_split_adds_up",
+    "tests/swarm_ledger/test_api_monitor.py::test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_harness",
+    "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_there_are_any"
+  ]
+}

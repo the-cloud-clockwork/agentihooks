@@ -9,6 +9,7 @@
 /scripts/ci_*.py @nestorcolt
 /scripts/ci_lab/checks.py @nestorcolt
 /scripts/ci_lab/discovery_parity.py @nestorcolt
+/scripts/swarm_dev_images.py @nestorcolt
 /scripts/feature_map.py @nestorcolt
 /scripts/feature_checks/ @nestorcolt
 /feature-map.json @nestorcolt

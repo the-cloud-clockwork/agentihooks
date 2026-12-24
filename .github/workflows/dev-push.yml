@@ -13,108 +13,16 @@ permissions:
   contents: read
 
 jobs:
-  base:
-    runs-on: ubuntu-latest
+  short:
     concurrency:
-      group: dev-push-base-${{ github.ref }}
-      queue: max
+      group: dev-push-short-${{ github.ref }}
+      queue: single
       cancel-in-progress: false
-    timeout-minutes: 3
     permissions:
       actions: read
       checks: read
       contents: read
-    outputs:
-      base: ${{ steps.base.outputs.base }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Find the last green short run
-        id: base
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        run: python3 -m scripts.ci_gate_dispatch selection-base --head "$GITHUB_SHA" --before "$BEFORE"
-
-  lint:
-    needs: base
-    permissions:
-      contents: read
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: light
-      recipe: job
-      command: '{"job": "dev-push/lint", "minutes": 5, "base": ${{ toJSON(needs.base.outputs.base) }}}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  tick-pattern-tree:
-    permissions:
-      contents: read
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: light
-      recipe: job
-      command: '{"job": "dev-push/tick-pattern-tree", "minutes": 5}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  type-gate-tree:
-    permissions:
-      contents: read
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "dev-push/type-gate-tree", "minutes": 15}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  docs:
-    needs: base
-    permissions:
-      contents: read
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "dev-push/docs", "minutes": 10, "base": ${{ toJSON(needs.base.outputs.base) }}}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  select:
-    needs: base
-    permissions:
-      actions: read
-      contents: read
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "dev-push/select", "minutes": 5, "base": ${{ toJSON(needs.base.outputs.base) }}}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  tests:
-    name: tests leg ${{ matrix.leg }}
-    needs: select
-    if: needs.select.outputs.scope == 'selected'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(matrix.paths) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": false, "browser": true, "replay": false}'
+    uses: ./.github/workflows/dev-short.yml
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -125,8 +33,8 @@ jobs:
       group: dev-push-short-set-${{ github.ref }}
       queue: max
       cancel-in-progress: false
-    if: always()
-    needs: [base, lint, tick-pattern-tree, type-gate-tree, docs, select, tests]
+    if: ${{ always() && needs.short.result != 'cancelled' }}
+    needs: short
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -140,8 +48,8 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          jq -e 'all(to_entries[]; .value.result == "success" or (.key == "tests" and .value.result == "skipped"))
-            and (.tests.result == "success" or .select.outputs.scope == "none")' <<< "$NEEDS"
+          jq -e '.short.result == "success"
+            and (.short.outputs.tests == "success" or .short.outputs.tests == "skipped" and .short.outputs.scope == "none")' <<< "$NEEDS"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}

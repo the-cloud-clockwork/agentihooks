@@ -1,0 +1,10 @@
+{
+  "id": "plan-check-no-area-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3047",
+  "behaviour": "No code limits the areas a code or ci task names, and no doc, rule, skill or prompt tells a planner to stop at six areas (operator answer to C2, 14 December).",
+  "seam": "scripts.swarm.prompt.plan_steps and the swarm-planner skill",
+  "tests": [
+    "tests/profiles/test_fix_protections.py::test_no_text_limits_the_areas_of_a_planned_task"
+  ]
+}

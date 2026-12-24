@@ -148,13 +148,12 @@ def test_an_added_event_without_a_target_queues_nothing() -> None:
 def test_the_verdict_record_stores_the_rows_and_the_last_outcome() -> None:
     import json
 
-    from fakeredis import FakeRedis
-
     from scripts.swarm.health.verdicts import VerdictStore
+    from tests.store_double import StoreDouble
 
     events = ceremony_events()
     [finding] = finding_rows.attach(health.ceremony(events, tasks(), health.Limits()), events, tasks(), [])
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     board = VerdictStore(redis, "findings")
     [shown] = board.visible([finding], NOW, MIN)
     assert shown["rows"][-1]["target"] == "tasks/t1"

@@ -42,9 +42,9 @@ class Unread(Ledger):
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", 1, 1))
     return found
 
@@ -88,9 +88,9 @@ def test_an_engineer_envelope_carries_no_orders_and_reads_none(store: RedisStore
 @pytest.mark.feature("master-handoff-carries-orders")
 @pytest.mark.parametrize(("template", "claimable"), [(priming.TEMPLATE, 1), ("", 0)])
 def test_a_master_envelope_reads_the_orders_with_the_fix_phase_of_its_swarm(template: str, claimable: int) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", 1, 1, template=template))
     rows = [task("t1", phase=loop.FIX_PHASE), task("t9")]
     ledger = Ledger(ledger_doc(rows, record("phases/p1", "focus"), **{loop.FIX_PHASE: ORDER}))

@@ -1,0 +1,13 @@
+{
+  "id": "codex-adopt-keeps-launch-record",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-adopt-launch-record",
+  "behaviour": "The Codex adopt step writes the launch profile and account together with harness and transport onto the execution the hub admitted, so a launch that fails or stalls before the hive reports it keeps all four on its execution, its transport record and its history row, and its hive slot is taken and released on the routed account instead of the first Codex account with room. A whole agent record write built from a copy read while the adopt step lands, which joins the new transport to the old projection and carries no harness, profile or profile decision, keeps the harness, profile and account although the execution holds no profile decision, while a copy that names its harness still lands what it blanks, such as the account a reboot drops or the profile of a legacy record whose task names another.",
+  "seam": "scripts.codex_session.supervisor.adopt through ExecutionRegistry.set_launch, and ExecutionRegistry.put through _resolve",
+  "tests": [
+    "tests/codex_session/test_supervisor.py::test_a_failed_hub_admitted_launch_keeps_its_profile_and_account",
+    "tests/codex_session/test_supervisor.py::test_a_stalled_hub_admitted_launch_keeps_its_profile_and_account",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_while_the_codex_adopt_step_lands_keeps_the_launch_record",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_after_the_codex_adopt_step_still_lands_a_blanked_account"
+  ]
+}

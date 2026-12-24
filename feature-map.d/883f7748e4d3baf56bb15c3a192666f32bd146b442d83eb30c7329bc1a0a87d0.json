@@ -1,0 +1,17 @@
+{
+  "id": "hive-survives-store-outage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-survives-store-outage",
+  "behaviour": "A hive daemon step, its failure report or its headroom write that meets an unavailable answer, a timeout or a lost connection of the message servers is recorded, waits its recovery time and reconnects while the daemon and its agents keep running. A message server client that closed for good is opened anew. Any other error still ends the daemon.",
+  "seam": "scripts.hive.daemon_failures.WriteFailures.step and publish, scripts.hive.daemon.run and publish_headroom",
+  "tests": [
+    "tests/hive/test_store_outage.py::test_an_unanswered_step_is_recorded_and_waits_its_recovery_time",
+    "tests/hive/test_store_outage.py::test_the_daemon_goes_on_after_an_unanswered_step",
+    "tests/hive/test_store_outage.py::test_the_daemon_goes_on_after_an_unanswered_failure_report",
+    "tests/hive/test_store_outage.py::test_another_error_still_ends_the_daemon",
+    "tests/hive/test_store_outage.py::test_only_a_client_closed_for_good_is_opened_anew",
+    "tests/hive/test_store_outage.py::test_the_readiness_marker_is_refreshed_again_after_an_unanswered_headroom_write",
+    "tests/hive/test_store_outage.py::test_a_hive_without_the_message_server_client_still_reconnects_to_redis",
+    "tests/swarm/test_fresh_checks.py::test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_is_kept"
+  ]
+}

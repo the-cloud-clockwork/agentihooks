@@ -1,13 +1,12 @@
 ---
 name: swarm-engineer
 description: >
-  Runs a swarm engineer's loop on one claimed task: join the ledger and keep
-  its watch, answer the inbox, record the issue and pull request, wait on
-  checks, close with the proof the task kind needs, hand off near the context
-  limit, or block when stuck. Use when a session is spawned as a swarm
-  engineer, when the operator says "work this swarm task", "you are an
-  engineer in swarm", or when a task, inbox item or handoff directive arrives
-  for an engineer seat.
+  Runs a swarm engineer's loop on one claimed task: join the ledger, answer the
+  inbox, record the issue and pull request, wait on checks, close with the
+  proof the task kind needs, hand off near the context limit, or block when
+  stuck. Use when a session is spawned as a swarm engineer, when the operator
+  says "work this swarm task", "you are an engineer in swarm", or when a task,
+  inbox item or handoff directive arrives for an engineer seat.
 argument-hint: "<slug> <name>"
 ---
 
@@ -27,9 +26,9 @@ step and to `proof.md` per piece of evidence.
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your task, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your task, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Recon
@@ -175,8 +174,9 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 Fast to dev, gate at main (the delivery-tiers rule). In agentihooks and agentihooks-bundle land
 on dev with no pull request and no merge queue; any other repository keeps its
-own way in. When the local prepush check passes, rebase on `origin/dev` and
-`git push origin HEAD:dev`; never a merge commit, never a force push, never
+own way in. Land with `agentihooks swarm <slug> land`: it rebases on
+`origin/dev`, runs the prepush check, does `git push origin HEAD:dev` and starts again when dev
+moved; a conflict or a red check stops it with the reason. Never a merge commit, never a force push, never
 main. The type gate and the tests of what changed run on dev after it; a red
 one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task yourself
@@ -218,8 +218,8 @@ your task kind needs. The ledger refuses `done` without it.
 | Kind | Close |
 |---|---|
 | code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
-| ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
-| troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix` |
+| ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`; add `--commit <commit-url>` to an ops task whose work landed by a commit on dev |
+| troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix`; add `--commit <commit-url>` when it landed by a commit on dev |
 | research | `agentihooks swarm <slug> done --finding <url>` |
 
 Stop after `done`; the swarm closes the session.

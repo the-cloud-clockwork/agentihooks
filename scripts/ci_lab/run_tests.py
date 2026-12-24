@@ -8,6 +8,7 @@ manifest records leave out is listed on the verdict and makes it broad.
 
 import json
 import os
+import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,9 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import open_capture
-from scripts.ci_lab.expand_tests import PYTEST_INVOCATION
+from scripts.ci_lab import open_capture, venvs
+from scripts.ci_lab.expand_tests import PYTEST_INVOCATION, module_of
 from scripts.ci_lab.outcomes import FAILED, PASSED
+from scripts.ci_lab.run_static import IMAGE_TOOLS
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox
 
 __all__ = ["COVERAGE", "Attempt", "Lab", "Verdict", "flake_rows", "outside", "run"]
@@ -29,6 +31,7 @@ COVERAGE = (
     "--cov-config=.github/coverage/coverage.ini",
     "--cov-context=test",
 )
+NO_TESTS = 5
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/")
 SITE = (
     "import importlib.util\n"
@@ -97,7 +100,7 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
     """Return the whitelist with venv first on the path and the attempt's output files under folder."""
     return {
         **whitelist,
-        "PATH": os.pathsep.join((str(venv / "bin"), whitelist.get("PATH", os.defpath))),
+        "PATH": os.pathsep.join((str(venv / "bin"), whitelist.get("PATH", f"{IMAGE_TOOLS}{os.pathsep}{os.defpath}"))),
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
@@ -108,17 +111,20 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
-    """Run the batch's pytest once in a fresh output folder under the lab root."""
+    """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
+    writable view of venv made in that folder and removed after the run."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
+    viewed = venvs.view(venv, folder)
     durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
-    argv = [str(venv / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
-    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist))
+    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
+    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
-    selection.write_text("\n".join(_nodes(batch)))
+    selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
+    shutil.rmtree(viewed)
     return Attempt(code=outcome.code, folder=folder, log=outcome.log)
 
 
@@ -153,21 +159,41 @@ def flake_rows(first: Attempt, batch: Sequence[str]) -> list[dict[str, Any]]:
     return [{**row, "attempts": 2, "outcome": "flaky"} for row in rows]
 
 
+def _green(attempt: Attempt, batch: Sequence[str]) -> bool:
+    """Return whether the attempt passed: pytest exited zero, or found no test in a batch of whole modules."""
+    return attempt.code == 0 or (attempt.code == NO_TESTS and not any("::" in member for member in batch))
+
+
+def _stale(batch: Sequence[str], whole: Attempt) -> bool:
+    """Return whether the run of the batch's whole modules shows they no longer hold a test the batch names."""
+    ran = {dep_manifest.node(test) for test in _durations(whole)}
+    return bool(ran or whole.code == NO_TESTS) and not ran.issuperset(_nodes(batch))
+
+
 def run(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Verdict:
     """Run a batch from tree with venv's python on slots workers, at least one, and once more on identical inputs after
-    a failure."""
+    a failure. A batch that ended before any test ran is run again on its whole modules, since one name the tree no
+    longer holds ends pytest before its first test; when they lack such a name, that run counts as the first attempt."""
     attempts = [_attempt(batch, tree, venv, slots, lab)]
-    if attempts[0].code != 0:
-        attempts.append(_attempt(batch, tree, venv, slots, lab))
+    named = chosen = batch
+    if attempts[0].code and not _durations(attempts[0]):
+        chosen = tuple(dict.fromkeys(map(module_of, batch)))
+    if not _green(attempts[0], batch):
+        attempts.append(_attempt(chosen, tree, venv, slots, lab))
+    if chosen != batch and _stale(batch, attempts[-1]):
+        named, attempts = chosen, attempts[1:]
+        if not _green(attempts[0], chosen):
+            attempts.append(_attempt(chosen, tree, venv, slots, lab))
     final = attempts[-1]
-    flaky = final.code == 0 and len(attempts) == 2
-    rows = flake_rows(attempts[0], batch) if flaky else []
+    passed = _green(final, chosen)
+    flaky = passed and len(attempts) == 2
+    rows = flake_rows(attempts[0], named) if flaky else []
     if flaky:
         with lab.flakes.open("a") as ledger:
             ledger.writelines(json.dumps(row) + "\n" for row in rows)
     opened = {path for attempt in attempts for path in _opened(attempt)}
     return Verdict(
-        outcome=PASSED if final.code == 0 else FAILED,
+        outcome=PASSED if passed else FAILED,
         flaky=flaky,
         outside=outside(opened, batch, tree, lab.manifest),
         durations=_durations(final),

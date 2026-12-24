@@ -51,13 +51,12 @@ def _state(cap: int | None, left: float | None) -> str:
 
 
 def _master_snapshot(environ: dict, now: float) -> dict[str, tuple[float, balancer.ProbeResult]]:
-    from redis.exceptions import RedisError
-
     from hooks.context import quota_usage
+    from scripts.storage.errors import StoreError
 
     try:
         master = master_account.load(environ).get("claude")
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         return {}
     if master is None or master.kind != INTERACTIVE:
         return {}
@@ -482,6 +481,10 @@ def no_pace(observations: Iterable[Account] = ()) -> Pace:
     return {}
 
 
+def no_reserved(slug: str, now_ms: int) -> frozenset[str]:
+    return frozenset()
+
+
 def pace_estimates(redis: Any, observations: Iterable[Account]) -> dict[tuple[str, str], float | None]:
     """The burn estimate of each subscription account from the quota samples stored for it."""
     return {
@@ -678,6 +681,8 @@ def feed_spent(runtime: Any, store: RedisStore, now_ms: int) -> None:
         runtime.quota_spent(spawn_counter(store, now_ms))
     if hasattr(runtime, "quota_paced"):
         runtime.quota_paced(partial(pace_estimates, store.redis))
+    if hasattr(runtime, "quota_reserved"):
+        runtime.quota_reserved(partial(preempt.reserved_lanes, store))
 
 
 def fixture_inputs(readings: dict) -> ScaleInputs:
@@ -898,12 +903,23 @@ def status_line(decision: dict) -> str:
     return f"quota capacity eng {caps['eng']} ci {caps['ci']} plan {caps['plan']} because {decision['reason']}"
 
 
-def _prepared(store, slug: str, task: dict) -> dict:
-    saved = store.redis.hget(store.key(slug, "launch-assignments"), task["id"])
+def with_launches(store: Any, slug: str, ready: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
+    """Each ready task with its handoff envelope and launch assignment, those of all tasks read in two requests."""
+    ids = [task["id"] for tasks in ready.values() for task in tasks]
+    if not ids:
+        return {lane: [] for lane in ready}
+    envelopes = store.handoff_envelopes(slug, ids)
+    saved = dict(zip(ids, store.redis.hmget(store.key(slug, "launch-assignments"), ids), strict=True))
     return {
-        **task,
-        "handoff_envelope": store.handoff_envelope(slug, task["id"]),
-        "launch_assignment": json.loads(saved) if saved else {},
+        lane: [
+            {
+                **task,
+                "handoff_envelope": envelopes[task["id"]],
+                "launch_assignment": json.loads(saved[task["id"]] or "{}"),
+            }
+            for task in tasks
+        ]
+        for lane, tasks in ready.items()
     }
 
 
@@ -966,8 +982,7 @@ def prepare(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_m
     demand = ready_demand(ready)
     requirements = None
     if hasattr(runtime, "quota_requirements"):
-        prepared = {lane: [_prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
-        requirements = runtime.quota_requirements(config, prepared)
+        requirements = runtime.quota_requirements(config, with_launches(store, slug, ready))
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     previous = read(store, slug)
     if hasattr(runtime, "quota_previous"):

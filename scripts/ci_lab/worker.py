@@ -11,10 +11,13 @@ import base64
 import contextlib
 import functools
 import http.client
+import io
 import json
+import re
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -27,7 +30,7 @@ from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
 from scripts.ci_lab import contract, requirements, worktrees
-from scripts.ci_lab.outcomes import COMPLETED, UNSERVED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
 
@@ -43,6 +46,7 @@ __all__ = [
     "Refused",
     "Worker",
     "build",
+    "crash_reason",
     "environment",
     "slots",
 ]
@@ -59,12 +63,18 @@ HEARTBEAT_SECONDS = 10.0
 UNIT_TIMEOUT_SECONDS = 1_800.0
 TIMEOUT_SECONDS = 60.0
 DELIVERY_CALLS = 5
-GRACE_SECONDS = UNIT_TIMEOUT_SECONDS + DELIVERY_CALLS * TIMEOUT_SECONDS
+DELIVERY_SECONDS = DELIVERY_CALLS * TIMEOUT_SECONDS
+GRACE_SECONDS = UNIT_TIMEOUT_SECONDS + DELIVERY_SECONDS
+UNANSWERED = (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException)
 REFUSED = 403
 NOT_FOUND = 404
 RESTART = 426
 SERVER_ERROR = 500
 REDIS = "REDIS"
+STORAGE_CODE = re.compile(rb"<Code>([A-Za-z0-9]{1,64})</Code>")
+EXPIRED = b"<Message>Request has expired</Message>"
+CRASH_FRAMES = 5
+URL_QUERY = re.compile(r"\?[^\s'\"=]*=[^\s'\"]*")
 
 
 @dataclass(frozen=True)
@@ -108,6 +118,16 @@ class Refused(RuntimeError):
 
 class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
+
+
+def crash_reason(error: BaseException) -> str:
+    """Return the exception's type and message, then the end of its CRASH_FRAMES last frames, in at most CRASH_CHARS
+    characters, half of them for the frames. A URL's query is left out, since a presigned URL or a lease token would be
+    in it."""
+    frames = URL_QUERY.sub("", "".join(traceback.format_tb(error.__traceback__, limit=-CRASH_FRAMES)))
+    frames = frames[-(CRASH_CHARS // 2) :]
+    message = URL_QUERY.sub("", "".join(traceback.format_exception_only(error)).strip())
+    return f"{message[: CRASH_CHARS - len(frames) - 1]}\n{frames}"
 
 
 def _lease(grant: Mapping[str, Any]) -> Lease:
@@ -200,10 +220,25 @@ class Client:
         """Record the job's outcome; False when the token no longer holds the lease."""
         return self._held("/complete", {"job": job, "token": token, "outcome": outcome}) is not None
 
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Record why the lease's unit raised; False when the token no longer holds the lease."""
+        return self._held("/crash", {"job": job, "token": token, "reason": reason}) is not None
+
     def put(self, url: str, path: Path) -> None:
-        """Upload a file's bytes to a presigned PUT URL."""
+        """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
+        still readable and a message that adds the error code of the S3 body, and that the request expired when the
+        body says so, but never the URL or any other body field."""
         request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
-        urllib.request.urlopen(request, timeout=self.timeout).close()
+        try:
+            urllib.request.urlopen(request, timeout=self.timeout).close()
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            reason = error.reason
+            if code := STORAGE_CODE.search(body):
+                reason = f"{reason}, storage code {code[1].decode()}"
+            if EXPIRED in body:
+                reason = f"{reason}, request has expired"
+            raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
 
 
 @dataclass
@@ -280,7 +315,7 @@ class Worker:
             return []
         self.backoff_s = BACKOFF_SECONDS
         for lease in leases:
-            self.running[self.pool.submit(self._unit, lease)] = lease
+            self.running[self.pool.submit(self._reported, lease)] = lease
         return leases
 
     def _back_off(self, error: OSError | http.client.HTTPException) -> None:
@@ -310,14 +345,24 @@ class Worker:
         self.free()
         return list(self.running.values())
 
+    def _reported(self, lease: Lease) -> None:
+        """Run one unit; when it raises, post its crash reason under the lease and raise on. A scheduler that does not
+        take the reason changes nothing."""
+        try:
+            self._unit(lease)
+        except BaseException as error:
+            with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+                self.client.crash(lease.job, lease.token, crash_reason(error))
+            raise
+
     def _unit(self, lease: Lease) -> None:
-        """Run one unit in its own fresh folder under runs while its lease heartbeats, then deliver it unless its
-        lease was lost or run abandoned it; an executor that raises leaves it to reap, except one whose commit the
-        remote no longer serves, which completes the lease as unserved so the scheduler retires it at once, and a
-        heartbeat that hangs only ends the heartbeats. The folder is cut before the first heartbeat, so a unit whose
-        folder cannot be cut sends none and reaps. The folder is removed once the unit ends, delivered or not, after
-        its report and log are read, read only folders inside it included; a folder that resists removal is left for
-        the next restart's wipe."""
+        """Run one unit in its own fresh folder under runs, then deliver it unless its lease was lost or run abandoned
+        it, while its lease heartbeats until the delivery ends; an executor that raises leaves it to reap, except one
+        whose commit the remote no longer serves, which completes the lease as unserved so the scheduler retires it at
+        once, and a heartbeat that hangs only ends the heartbeats. The folder is cut before the first heartbeat, so a
+        unit whose folder cannot be cut sends none and reaps. The folder is removed once the unit ends, delivered or
+        not, after its report and log are read, read only folders inside it included; a folder that resists removal is
+        left for the next restart's wipe."""
         root = Path(tempfile.mkdtemp(dir=self.runs))
         lost = threading.Event()
         beat = Interval(functools.partial(self._beat, lease, lost), every=self.heartbeat_s)
@@ -327,19 +372,16 @@ class Worker:
                 finished = self.executors[lease.unit.kind](lease, root)
             except worktrees.Unserved:
                 finished = None
-            finally:
+            with contextlib.suppress(Lost):
+                self._deliver(lease, finished, lost)
+        finally:
+            try:
                 with contextlib.suppress(RuntimeError):
                     beat.close()
-            if lost.is_set() or self.abandoned.is_set():
-                return
-            if finished is None:
-                self.client.complete(lease.job, lease.token, UNSERVED)
-            else:
-                self._deliver(lease, finished)
-        finally:
-            with contextlib.suppress(OSError):
-                worktrees.empty(root)
-                root.rmdir()
+            finally:
+                with contextlib.suppress(OSError):
+                    worktrees.empty(root)
+                    root.rmdir()
 
     def _beat(self, lease: Lease, lost: threading.Event) -> None:
         """Heartbeat the lease, skipping a beat that cannot reach the scheduler or whose reply is cut short; raise Lost
@@ -352,15 +394,37 @@ class Worker:
                 lost.set()
                 raise Lost
 
-    def _deliver(self, lease: Lease, finished: Finished) -> None:
+    def _deliver(self, lease: Lease, finished: Finished | None, lost: threading.Event) -> None:
         """Upload the unit's report and log through their presigned URLs and complete its lease, stopping at the
-        first call the scheduler refuses for the token."""
+        first call the scheduler refuses for the token; a unit with nothing finished only completes as unserved."""
+        until = time.monotonic() + DELIVERY_SECONDS
+        if finished is None:
+            self._answered(lost, until, functools.partial(self.client.complete, lease.job, lease.token, UNSERVED))
+            return
         for name, path in (("report", finished.report), ("log", finished.log)):
-            url = self.client.upload_url(lease.job, lease.token, name)
+            url = self._answered(lost, until, functools.partial(self.client.upload_url, lease.job, lease.token, name))
             if url is None:
                 return
-            self.client.put(url, path)
-        self.client.complete(lease.job, lease.token, finished.outcome)
+            self._answered(lost, until, functools.partial(self.client.put, url, path))
+        self._answered(lost, until, functools.partial(self.client.complete, lease.job, lease.token, finished.outcome))
+
+    def _answered[T](self, lost: threading.Event, until: float, call: Callable[[], T]) -> T:
+        """Return the delivery call's answer, trying again after a doubling backoff while it gets none or a server
+        error; raise Lost before any try once the lease is lost or run abandoned the unit, and the error itself when
+        it is another answer or its next try could still run at the monotonic time until."""
+        delay = BACKOFF_SECONDS
+        while not (lost.is_set() or self.abandoned.is_set()):
+            try:
+                return call()
+            except UNANSWERED as error:
+                if isinstance(error, urllib.error.HTTPError) and error.code < SERVER_ERROR:
+                    raise
+                if time.monotonic() + delay + self.client.timeout > until:
+                    raise
+                print(f"ci-lab worker: delivery call failed, retrying in {delay:g}s: {error!r}", file=sys.stderr)
+            self.abandoned.wait(delay)
+            delay = min(delay * 2, BACKOFF_CAP_SECONDS)
+        raise Lost
 
 
 def environment(environ: Mapping[str, str]) -> dict[str, str]:

@@ -1,0 +1,21 @@
+rules:
+  - id: lab-expand-reads-input-unchecked
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The lab expander reads a file of the grader revision with `git show` before `lab_inputs.require` checked that
+      the revision carries the lab's inputs. A repository without them is then refused with a git command and
+      `exit status 128`, on the scheduler log and on the head's failed check, and neither names what to add. Call
+      `lab_inputs.require` with the grader's tree before the first read.
+    paths:
+      include:
+        - /scripts/ci_lab/scheduler.py
+        - lab-expand-reads-input-unchecked.py
+    patterns:
+      - pattern-inside: |
+          def expand(...):
+              ...
+      - pattern-not-inside: |
+          lab_inputs.require(...)
+          ...
+      - pattern: self._git($MIRROR, "show", ...)

@@ -1,0 +1,29 @@
+rules:
+  - id: admission-step-skips-release
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hub admission step after the ledger mark runs outside the block that releases on error, so an error there
+      leaves a starting agent with no harness, profile, account or launch check while its task stays claimed. Run the
+      step inside the try whose handler calls self._release and raises again.
+    paths:
+      include:
+        - /scripts/hub/admission.py
+        - admission-step-skips-release.py
+    patterns:
+      - pattern-inside: |
+          $LIVE = self._mark(...)
+          ...
+      - pattern-inside: |
+          if $LIVE is None:
+              return None
+          ...
+      - pattern: $STEP(...)
+      - pattern-not-inside: |
+          try:
+              ...
+          except Exception:
+              ...
+              self._release(...)
+              ...
+              raise

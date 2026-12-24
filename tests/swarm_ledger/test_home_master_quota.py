@@ -82,7 +82,68 @@ def monitor_rows(browser: Any, masters: list[dict[str, str]] | None) -> tuple[li
         ),
     ],
 )
+@pytest.mark.browser
 def test_home_shows_the_front_door_master_quota_from_the_monitor_read(
     browser: Any, masters: list[dict[str, str]] | None, rows: list[list[str]]
 ) -> None:
     assert monitor_rows(browser, masters) == (rows, "ellipsis")
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+@pytest.mark.parametrize(
+    ("age_ms", "stale", "tip"), [(4000, "no", ""), (45000, "yes", "These figures were read 45 seconds ago")]
+)
+@pytest.mark.browser
+def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
+    browser: Any, age_ms: int, stale: str, tip: str
+) -> None:
+    reply = {"data": MONITOR, "age_ms": age_ms, "revision": "r"}
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json=reply))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale]')")
+        agents = page.text_content(".monitor .fm[data-key=agents] dd")
+        shown = page.eval_on_selector(".monitor", "el => [el.dataset.stale, el.dataset.tip]")
+        page.close()
+    assert agents == "1"
+    assert shown == [stale, tip]
+
+
+AGENTS_JS = """els => els.map(el => {
+  const dd = el.querySelector('dd'), figure = dd.querySelector('.starting');
+  const inside = [...el.querySelectorAll('dt, dd, .starting')].every(part => {
+    const box = part.getBoundingClientRect(), row = el.getBoundingClientRect();
+    return box.left >= row.left - 0.5 && box.right <= row.right + 0.5 && (part === figure || part.scrollWidth <= part.clientWidth + 1);
+  });
+  return [dd.firstChild.textContent, figure ? figure.textContent : null, inside];
+})"""
+
+
+@pytest.mark.feature("monitor-running-beside-starting")
+@pytest.mark.parametrize("width", [1920, 1000, 375])
+@pytest.mark.parametrize(
+    ("starting", "shown"),
+    [
+        (3, [["2", "+3 starting", True], ["2", "+3", True]]),
+        (0, [["2", None, True], ["2", None, True]]),
+        (None, [["2", None, True], ["2", None, True]]),
+    ],
+)
+@pytest.mark.browser
+def test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_there_are_any(
+    browser: Any, starting: int | None, shown: list[list[Any]], width: int
+) -> None:
+    agents: dict[str, Any] = {"total": 2, "of": 1, "claude": 1, "codex": 1}
+    row: dict[str, Any] = {"name": "swarm-hive-003", "agents": 2}
+    if starting is not None:
+        agents["starting"] = row["starting"] = starting
+    data = {**MONITOR, "agents": agents, "hives": {"live": 1, "measured": 0, "rows": [row]}}
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": width, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json={"data": data, "age_ms": 0, "revision": "r"}))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale=no]')")
+        rows = page.eval_on_selector_all(".monitor .fm[data-key=agents], .monitor .fm[data-hive]", AGENTS_JS)
+        page.close()
+    assert rows == shown

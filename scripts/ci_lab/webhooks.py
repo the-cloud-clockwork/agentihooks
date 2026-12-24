@@ -19,6 +19,9 @@ LAB = "ci-lab"
 ENTITY = "head"
 NOTICE = "notice"
 PLANT = "plant"
+GATE = "gate"
+GATE_JOB = "lab-authority"
+ACTIONS = "github-actions"
 PUSHED = "pushed"
 COMPLETED = "completed"
 CHECK_COMPLETED = "check_completed"
@@ -114,6 +117,15 @@ def _completed(payload: Mapping[str, Any]) -> CheckEvent:
     }
     delivery = {"action": COMPLETED, "repository": {"html_url": repo}, "check_run": check}
     return CheckEvent(repo, run["head_sha"], payload["sender"]["login"], delivery)
+
+
+def gate_heads(delivery: Mapping[str, Any], actor: str) -> list[HeadEvent]:
+    """Return the gate head a recorded completed check names: that of the passed `GATE_JOB` check of GitHub Actions,
+    sent by the actor. It has no base, and the scheduler bases a head dev reaches on the revision main last promoted."""
+    run = delivery["check_run"]
+    if (run["name"], run["app"]["slug"], run["conclusion"]) != (GATE_JOB, ACTIONS, "success"):
+        return []
+    return [HeadEvent(GATE, delivery["repository"]["html_url"], run["head_sha"], "", actor, COMPLETED)]
 
 
 def _check_run(payload: Mapping[str, Any]) -> list[HeadEvent | CheckEvent]:

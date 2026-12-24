@@ -356,7 +356,7 @@ def test_status_observation_carries_source_and_time_for_recorded_and_legacy_agen
 
     store, agent, observer = fixture
     seen = observer.observe("fixture", agent, [beat(agent), pod(agent)], NOW)
-    assert status.observation(store, "fixture", agent) == {
+    assert status.observations(store, "fixture", [agent])[agent.name] == {
         "state": "working",
         "terminal": "unobserved",
         "failure": "none",
@@ -367,9 +367,13 @@ def test_status_observation_carries_source_and_time_for_recorded_and_legacy_agen
         "sources": seen.sources,
     }
     legacy = AgentRecord("sw-eng-1", "eng", "t1")
-    assert status.observation(store, "fixture", legacy) == {"state": "unclassified", "observed_at": None, "sources": {}}
+    assert status.observations(store, "fixture", [legacy])[legacy.name] == {
+        "state": "unclassified",
+        "observed_at": None,
+        "sources": {},
+    }
     idle.beat(store.redis, "fixture", "sw-eng-1", "working", 1_500)
-    assert status.observation(store, "fixture", legacy) == {
+    assert status.observations(store, "fixture", [legacy])[legacy.name] == {
         "state": "unclassified",
         "observed_at": 1.5,
         "sources": {"heartbeat": {"reading": "ok", "observed_at": 1.5, "value": "working"}},
@@ -611,11 +615,11 @@ def test_status_shows_a_ruled_state_apart_from_an_observed_one(cautious):
     store, agent, observer = cautious
     flagged(observer, agent)
     rule(store, "fixture", agent.execution_id, "working", REASON, "operator", NOW + 10)
-    held = status.observation(store, "fixture", agent)
+    held = status.observations(store, "fixture", [agent])[agent.name]
     assert (held["state"], held["needs_operator"], held["failure"]) == ("working", False, "worker_loss")
     assert held["ruling"] == {"state": "working", "reason": REASON, "by": "operator", "at": NOW + 10}
     observer.observe("fixture", agent, [beat(agent, -20.0), pod(agent, age=-20.0)], NOW + 20)
-    assert "ruling" not in status.observation(store, "fixture", agent)
+    assert "ruling" not in status.observations(store, "fixture", [agent])[agent.name]
 
 
 @pytest.mark.parametrize(

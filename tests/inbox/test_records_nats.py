@@ -187,6 +187,53 @@ def test_many_records_come_in_one_answer_unless_its_server_lags(
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_page_a_server_answered_from_behind_its_leader_is_asked_for_again_and_no_key_by_itself(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = [f"r{number}" for number in range(1100)]
+    records.load({name: Write(name.encode()) for name in names})
+    together, from_leader = records._together, records._from_leader
+    late, single = set[str](), list[str]()
+
+    async def behind_once(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        found, upto, left = await together(subjects)
+        if subjects[0] in late:
+            return found, upto, left
+        late.add(subjects[0])
+        return {}, upto - 1, left
+
+    async def noted(keys: list[str]) -> list[Any]:
+        single.extend(keys)
+        return await from_leader(keys)
+
+    monkeypatch.setattr(records, "_together", behind_once)
+    monkeypatch.setattr(records, "_from_leader", noted)
+    found = records.many(names)
+    assert {name: held.value for name, held in found.items()} == {name: name.encode() for name in names}
+    assert (len(late), single) == (3, [])
+    late.clear()
+    assert records.at_once(names[:2])[1]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(records, a=b"1", b=b"2")
+    together, asked = records._together, list[int]()
+
+    async def slow_and_behind(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        _, upto, left = await together(subjects)
+        asked.append(upto)
+        await asyncio.sleep(0.2)
+        return {}, upto - 1, left
+
+    monkeypatch.setattr(records, "_together", slow_and_behind)
+    assert [held.value for held in records.many(["a", "b"]).values()] == [b"1", b"2"]
+    assert len(asked) <= 3
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
     """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
     names = [key_of("large", str(number)) for number in range(110)]
@@ -335,6 +382,30 @@ def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
         listed = [pool.submit(read, "row") for read in reads * 3]
         assert all(len(found.result()) == 3000 for found in listed)
     assert (most, open_now) == ([1], [0])
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listing_a_server_answered_from_behind_its_leader_is_asked_for_again_without_a_consumer(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {key_of("row", str(number)): Write(b"x") for number in range(3)}
+    records.load(rows)
+    together, consumer = records._together, nats_batch._consumer
+    answers, consumers = list[int](), list[list[str]]()
+
+    async def behind_once(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        found, upto, left = await together(subjects)
+        answers.append(upto)
+        return (found, upto, left) if len(answers) > 1 else ({}, upto - 1, left)
+
+    async def counted(js: Any, stream: str, group: list[str], *args: Any) -> Any:
+        consumers.append(group)
+        return await consumer(js, stream, group, *args)
+
+    monkeypatch.setattr(records, "_together", behind_once)
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    assert records.under("row").keys() == rows.keys()
+    assert (len(answers), consumers) == (2, [])
 
 
 @pytest.mark.feature("swarm-record-store")

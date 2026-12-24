@@ -5,6 +5,7 @@ from tests.swarm_ledger.test_swarm_layout import browser, open_page, status
 __all__ = ["browser", "open_page"]
 
 
+@pytest.mark.browser
 def test_top_stage_trend_and_action_fit_the_operator_viewport(open_page):
     page = open_page(
         status(
@@ -32,6 +33,7 @@ def test_top_stage_trend_and_action_fit_the_operator_viewport(open_page):
     assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 1920
 
 
+@pytest.mark.browser
 def test_stats_show_seat_wait_and_queue_wait_with_their_meaning(open_page):
     waits = [
         "Seat wait 1.5 task hours: ready while every seat of its lane was busy",
@@ -53,11 +55,13 @@ def test_stats_show_seat_wait_and_queue_wait_with_their_meaning(open_page):
         ({"stage": ""}, "TOP BOTTLENECK · NEVER\nnone\nTrend unknown\nLast action none recorded"),
     ],
 )
+@pytest.mark.browser
 def test_stats_distinguish_missing_status_from_no_active_finding(open_page, top, shown):
     page = open_page(status(top_bottleneck=top), width=1920)
     assert page.tab.locator("#stats .top-bottleneck").inner_text() == shown
 
 
+@pytest.mark.browser
 def test_action_is_text_and_long_actions_wrap_within_stats(open_page):
     action = '<img src=x onerror="window.injected=true"> ' + "Proposed a remedy " * 8
     page = open_page(

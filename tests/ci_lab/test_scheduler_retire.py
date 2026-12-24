@@ -97,10 +97,6 @@ def _retired(run: str, dropped: int, repo: str = REPO, head: str = HEAD_A) -> st
     return f"retired {run}: no merge group ref of {repo} carries {head}, dropped {dropped} pending units"
 
 
-def _stranded(run: str, dropped: int, head: str = HEAD_A) -> str:
-    return f"retired {run}: {head} merged while the queue class is shed, dropped {dropped} pending units"
-
-
 def _shed(run: Run) -> None:
     run.lab.client.set("agentihooks-ci:budget:1970-01-01", "1000000", ex=172800)
 

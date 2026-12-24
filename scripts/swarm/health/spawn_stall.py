@@ -47,12 +47,11 @@ def eligible(store: RedisStore, slug: str, ledger: Any, at: int, runtime: Any, s
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     requirements = None
     if hasattr(runtime, "quota_requirements"):
-        prepared = {lane: [capacity._prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
-        requirements = runtime.quota_requirements(config, prepared)
+        requirements = runtime.quota_requirements(config, capacity.with_launches(store, slug, ready))
     if reader := getattr(runtime, "quota_capacity", None):
         runtime.quota_previous(capacity.read(store, slug))
         capacity.feed_spent(runtime, store, at)
-        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False, store=store)
+        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False)
     else:
         inputs = capacity.live_inputs(slug, store, ledger, dict(os.environ), at)
         host = capacity.granted(capacity.host_room(config, inputs), inputs.previous, inputs.now_ms)

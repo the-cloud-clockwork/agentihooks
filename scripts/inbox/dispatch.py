@@ -11,6 +11,7 @@ from dataclasses import replace
 from scripts.inbox.receipts import Delivery, DispatchError, Receipts, check_owner, delivery_fields, transact
 from scripts.inbox.seen import SEEN_ON_LEDGER, SeenMarks
 from scripts.inbox.store import close_reason, now_ms, owner_key, owner_ttl_s
+from scripts.swarm import seat_fence
 
 SHOWN = "its ref was already accepted or shown"
 
@@ -75,9 +76,12 @@ class Dispatcher:
 
         return transact(self.redis, drop, [key, self.key("deliveries", recipient)])
 
-    def reserve(self, recipient, owner):
-        """Reserve each pending item in inbox order; an item whose ref was accepted or shown closes as shown."""
+    def reserve(self, recipient: str, owner: str) -> list[Delivery]:
+        """Reserve each pending item in inbox order; an item whose ref was accepted or shown closes as shown. A master
+        that another one replaced reserves nothing."""
         recipient = self.store.names.resolve(recipient)
+        if seat_fence.refusal(self.redis, recipient):
+            return []
         items = self.store.pending_mail(recipient)
         return transact(self.redis, lambda pipe: self._reserve(pipe, recipient, owner, items))
 

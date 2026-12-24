@@ -30,7 +30,9 @@ MARKDOWN_GLOB = re.compile(r"glob\(\s*['\"][^'\"]*\*\.md['\"]")
 # Changing any of these changes how every test runs, so only the full suite grades them.
 HARNESS = frozenset(
     {
+        ".github/test-constraints.txt",
         ".github/test-excludes.txt",
+        ".github/test-requirements.lock",
         "tests/__init__.py",
         "tests/shards.py",
         "scripts/shard_sizing.py",
@@ -58,7 +60,8 @@ CONFTEST = "conftest.py"
 PYPROJECT = "pyproject.toml"
 # Only the full suite ran these checks, so a new or edited test module could pass its own tier and fail the queue.
 SUITE_SPEED = "tests/test_suite_speed.py"
-FAKEREDIS = "fakeredis"
+REDIS_DOUBLE_GATE = "tests/test_redis_double_gate.py"
+STORE_DOUBLES = ("fakeredis", "store_double")
 # The manifest names its locked tests through a constant, so neither file name selects its agreement check.
 LOCKED_CHECK = f"{TESTS}/test_locked_tests.py"
 # Only the queue ran these whole tree checks, so a pull request adding, removing or moving a file passed its own tier.
@@ -83,6 +86,11 @@ def changed_files(root: Path, base: str, head: str) -> list[str]:
 
 def is_test(path: str) -> bool:
     return path.startswith(f"{TESTS}/") and Path(path).name.startswith("test_") and path.endswith(".py")
+
+
+def _names_a_double(path: Path) -> bool:
+    text = path.read_text()
+    return any(double in text for double in STORE_DOUBLES)
 
 
 def nested_conftest(path: str) -> bool:
@@ -224,12 +232,8 @@ def selected_tests(
     tests = {path for path in tests if SAFE.fullmatch(path) and (root / path).is_file()}
     if tests and (root / TICK_CATALOGUE).is_file() and any(path.startswith(TICK_STEPS) for path in changed):
         tests.add(TICK_CATALOGUE)
-    if (
-        tests
-        and (root / SUITE_SPEED).is_file()
-        and (any(is_test(path) for path in changed) or any(FAKEREDIS in (root / path).read_text() for path in tests))
-    ):
-        tests.add(SUITE_SPEED)
+    if tests and (any(is_test(path) for path in changed) or any(_names_a_double(root / path) for path in tests)):
+        tests |= {path for path in (SUITE_SPEED, REDIS_DOUBLE_GATE) if (root / path).is_file()}
     return tests
 
 

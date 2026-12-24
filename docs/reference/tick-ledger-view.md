@@ -68,9 +68,9 @@ document:
 | --- | --- |
 | A pass holding a clean view of `slug` | `view.document(slug)`: the held view's document, with no ledger read |
 | A pass holding a view of `slug` that a ledger write left stale | `view.document(slug)`: the held view patched with one delta read, which replaces `view.CURRENT` and the held view and clears the stale mark |
-| A pass holding a view of another ledger, such as the peer a freeze watches or an earlier promotion owner | `ledger.state(slug)`, the whole read |
+| A pass holding a view of another ledger, such as the peer whose focus a Doctor watches or an earlier promotion owner | `ledger.state(slug)`, the whole read |
 | A pass holding no view (stand-in ledger, a server that refused named parts) | `ledger.state(slug)` |
-| A command outside a pass, such as `swarm park`, `swarm restack` or a plan review decision | `ledger.state(slug)` |
+| A command outside a pass, such as `swarm park` or `swarm restack` | `ledger.state(slug)` |
 
 A call on a clean view costs no ledger read. A step that writes the ledger and
 then calls `pass_state` again sees its own write, because the write marks the
@@ -79,7 +79,7 @@ held view stale and the next call reads the changes. The pass's own reads
 in the stopped branch) and the steps that read the document go through
 `pass_state`: ledger state, exits sweep, stopped swarm collection, launch
 checks, capacity and spawn stall readiness, master stall and recycle, metrics,
-promotion watch, recovery resume, freeze watching, and the declared wait
+promotion watch, recovery resume, focus watching, and the declared wait
 sweep (`run_waits`).
 
 A pass holding a view makes no whole ledger state call:

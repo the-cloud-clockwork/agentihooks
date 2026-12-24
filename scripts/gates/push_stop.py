@@ -38,6 +38,7 @@ SENDER = "swarm"
 SETTLED = "a later stop passed with the work committed, on origin and recorded"
 PUSHED = "pushed"
 GITHUB_RE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
+REFLOG_RE = re.compile(r"\{(\d+)\}")
 GIT_TIMEOUT_S = 60
 # Measured: a GitHub push takes up to 2.3 s, the ledger write after it up to 0.52 s and the hook's startup up to 0.23 s.
 RESERVE_S = 3.5
@@ -157,6 +158,13 @@ def target(tree, task):
     return branch if continues.returncode == 0 else tree.branch
 
 
+def pushed_at(path: Path, branch: str) -> int | None:
+    """When the branch last moved on origin by the clone's own reflog, in milliseconds, or None where it keeps none."""
+    shown = git(path, "reflog", "show", "-1", "--date=unix", "--format=%gd", f"refs/remotes/origin/{branch}", "--")
+    found = REFLOG_RE.search(shown.stdout)
+    return int(found[1]) * 1000 if found else None
+
+
 def record_text(remote, branch, head):
     found = GITHUB_RE.search(remote)
     if not found:
@@ -259,7 +267,9 @@ class PushStop:
             elif tree.unpushed and push(tree, branch := target(tree, task), self.left() + RESERVE_S - FLOOR_S):
                 self.record(store, ledger, who, tree, branch)
             owed = owed or (tree.dirty and not reviewing) or (tree.unpushed and not self.on_origin(tree))
-            progress = progress or (doc and tree.own and not own_pull(tree, task) and self.unrecorded(store, doc, who))
+            progress = progress or (
+                doc and tree.own and not own_pull(tree, task) and self.unrecorded(store, doc, who, tree, task)
+            )
         if not (owed or progress):
             self.settle(store, who)
             return Decision(reason=CHECKS.format(url=checks, swarm=who.swarm)) if checks else Decision()
@@ -306,21 +316,20 @@ class PushStop:
 
     def frozen(self, store: Any, slug: str) -> bool:
         """Whether the swarm's panic holds, which denies every push but the fix; a Redis error reads as no panic."""
-        from redis.exceptions import RedisError
-
+        from scripts.storage.errors import StoreError
         from scripts.swarm import panic
 
         try:
             return panic.state(store, slug) is not None
-        except RedisError:
+        except StoreError:
             return False
 
     def paused(self, store: Any, slug: str) -> bool:
-        from redis.exceptions import RedisError
+        from scripts.storage.errors import StoreError
 
         try:
             return store.config(slug).state == "paused"
-        except RedisError:
+        except StoreError:
             return False
 
     def reviewing(self, session: str) -> bool:
@@ -349,13 +358,18 @@ class PushStop:
             return False
         return waits.dependency(on, task, {row.get("id"): row for row in doc["tasks"]}, None)
 
-    def unrecorded(self, store: Any, doc: Any, who: Any) -> bool:
+    def unrecorded(self, store: Any, doc: Any, who: Any, tree: Tree, task: Any) -> bool:
+        """Whether no line of the agent follows the worktree's last push. The tick rewrites the one mark whenever it
+        notices a head, so the clone's own push time decides where it is earlier."""
         from scripts.gates.progress import Progress
 
         mark = Progress(store.redis, who.swarm).read(who.name)
-        return mark.outcome == PUSHED and not spoke_since(
-            doc.get("_meta", {}).get("events", []), who.name, mark.outcome_at
-        )
+        if mark.outcome != PUSHED:
+            return False
+        pushes = [pushed_at(tree.path, branch) for branch in {tree.branch, target(tree, task)}]
+        newest = max((at for at in pushes if at is not None), default=mark.outcome_at)
+        events = doc.get("_meta", {}).get("events", [])
+        return not spoke_since(events, who.name, min(mark.outcome_at, newest))
 
     def record(self, store, ledger, who, tree, branch):
         from scripts.gates.progress import Progress

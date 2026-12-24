@@ -7,12 +7,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "release", "solo", "unstored"]
 
 REQUEUES = 1
 
@@ -21,6 +21,11 @@ Manifests = Callable[[Unit], str]
 
 def unstored(unit: Unit) -> str:
     """The manifests port where no object store holds batch manifests: a lease carries none."""
+    return ""
+
+
+def unwanted() -> str:
+    """The image port where nothing names a wanted worker image: no worker is stale."""
     return ""
 
 
@@ -56,13 +61,13 @@ class Leases:
     poll_ms: int
     pods: Pods = unmanaged
     manifests: Manifests = unstored
-    image: str = ""
+    image: Callable[[], str] = unwanted
     images: PodImages = unread
     retention_ms: int = RETENTION_MS
 
     def stale(self, worker: str) -> bool:
         """Whether the worker's pod runs a floating image other than the one the lab wants."""
-        _, _, wanted = self.image.partition("@")
+        _, _, wanted = self.image().partition("@")
         if not wanted:
             return False
         found = self.images(worker)
@@ -79,7 +84,8 @@ class Leases:
         free_memory_bytes: int = requirements.UNBOUNDED,
         memory_bytes: int = requirements.UNBOUNDED,
     ) -> list[Grant]:
-        """Grant fitting pending jobs, polling until some are granted or the wait ends; the worker's offer is its free
+        """Grant fitting pending jobs, polling until some are granted, the wait ends or the wanted image changes, so a
+        worker found fresh before the change takes no unit keyed after it; the worker's offer is its free
         slots while it waits and what its grants leave once it returns, and a poll that grants marks its pod busy. A
         worker that holds a solo unit is granted no other one, so its memory never holds two; the test reads the unit
         when the lease is taken, whenever the job was enqueued."""
@@ -100,6 +106,7 @@ class Leases:
         memory_bytes: int,
     ) -> list[Grant]:
         deadline = self.clock() + wait_ms
+        wanted = self.image()
         while not (
             grants := self._take(
                 worker, free_slots, capabilities, free_memory_bytes, memory_bytes, deadline if wait_ms > 0 else None
@@ -109,6 +116,8 @@ class Leases:
             if left <= 0:
                 return []
             self.sleep(min(self.poll_ms, left))
+            if self.image() != wanted:
+                return []
         return grants
 
     def _take(
@@ -192,6 +201,11 @@ class Leases:
         release(self.queue, self.pods, record.worker)
         return True
 
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Keep why the worker of a live lease raised, cut to CRASH_CHARS whatever its worker sent; the lease stays and
+        still reaps."""
+        return self.queue.crash(job, token, reason.encode(errors="replace").decode()[:CRASH_CHARS])
+
     def reap(self, now_ms: int) -> list[tuple[str, str]]:
         """Requeue each expired lease once; a job that expires again is lost."""
         reaped: list[tuple[str, str]] = []
@@ -212,3 +226,21 @@ def release(queue: Queue, pods: Pods, worker: str) -> None:
         pods(worker, False)
         if queue.holds(worker):
             pods(worker, True)
+
+
+@dataclass
+class ReapHold:
+    """The time from a scheduler's first pass in which it reaps nothing, so a worker whose heartbeats no scheduler
+    answered renews its expired lease first; no time at all unless one is given."""
+
+    ms: int = 0
+    until_ms: int | None = None
+    ended: bool = False
+
+    def over(self, now_ms: int) -> bool:
+        """Whether the hold, which starts at the first call, has ended; an ended hold stays so if the clock steps
+        back."""
+        if self.until_ms is None:
+            self.until_ms = now_ms + self.ms
+        self.ended = self.ended or now_ms >= self.until_ms
+        return self.ended

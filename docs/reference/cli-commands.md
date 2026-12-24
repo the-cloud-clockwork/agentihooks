@@ -361,8 +361,14 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 ```bash
 agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--home <home>]
+agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
+agentihooks doctrine check [--home <home>]
 agentihooks profile measure --static <name>
 ```
+
+`lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
+size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
+not change the exit code.
 
 `measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
 
@@ -450,7 +456,7 @@ the linked bundle, or the folder `--bundle` names, takes the rules the register
 recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
 `present` (the ids the culture or a live canon note on any master seat still holds) and
 `missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
-back by the master with `culture add` or a canon note. With no linked bundle or
+back by the master with `culture add` or a canon note. A rule past its end is not checked. With no linked bundle or
 no register the command fails and names what is missing.
 
 ---
@@ -977,7 +983,7 @@ agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this 
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
-agentihooks quick stop                    # remove the room and the registry; seat folders stay
+agentihooks quick stop [--now]            # remove the room and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```
 
 Authentication applies to native engineers; the calling session remains master
@@ -1963,3 +1969,7 @@ tick reopens the matching blocked task after the prerequisite merges. An open,
 closed unmerged or unreadable prerequisite leaves it blocked. A subsequent
 checked wait invalidates the earlier continuation offer; unrelated block notes
 do not consume it.
+
+To block behind another task, name it in the note by its task id or its full
+title. It must be a dependency of the blocked task that is not done. The tick
+reopens the task in the pass after every dependency the note names is done.

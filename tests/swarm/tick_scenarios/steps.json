@@ -15,6 +15,9 @@
   "doc items map": [
    "running"
   ],
+  "exits sweep": [
+   "running"
+  ],
   "expert seats": [
    "running"
   ],
@@ -26,6 +29,9 @@
    "running"
   ],
   "freeze expiry": [
+   "running"
+  ],
+  "generated task cleanup": [
    "running"
   ],
   "health findings": [
@@ -104,10 +110,6 @@
   "step starvation": [
    "running"
   ],
-  "thin task pass": [
-   "running",
-   "thin-accepted"
-  ],
   "tick master": [
    "running"
   ],
@@ -129,12 +131,10 @@
   "dependency audit",
   "dev red reopen",
   "dispatch seat",
-  "dispatcher group",
   "doc report",
   "done recheck",
   "drained resume",
   "execution reconcile",
-  "exits sweep",
   "failed panes",
   "findings pass",
   "fleet red notice",
@@ -199,7 +199,6 @@
   "time left",
   "track outages",
   "urgent hold",
-  "verification notices",
   "verify",
   "waits end"
  ]

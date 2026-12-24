@@ -246,7 +246,7 @@ def test_the_lookup_only_checks_the_key_and_reports_a_hit_as_true_or_false():
 
 def _keyed() -> list[tuple[str, str]]:
     """Every keyed job with each workflow that runs it."""
-    homes = {"tick-scale": ["test.yml"], "type-gate-tree": ["dev-push.yml", "test.yml"]}
+    homes = {"tick-scale": ["test.yml"], "type-gate-tree": ["dev-short.yml", "test.yml"]}
     return [(job, home) for job in sorted(_registry()) for home in homes.get(job, [f"{job}.yml"])]
 
 

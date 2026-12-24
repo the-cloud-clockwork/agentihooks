@@ -16,7 +16,7 @@ from typing import Any
 
 from hooks.context import broadcast
 from scripts.master_login_chain import BUDGET
-from scripts.swarm import lifetime, master_start, operator_grace, runtime
+from scripts.swarm import lifetime, master_move, master_start, operator_grace, runtime
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER, SwarmError
 from scripts.swarm_v2 import front_door
@@ -141,12 +141,17 @@ def _pass(
     environ: Mapping[str, str],
     force: Callable[[str, int], int],
 ) -> Change:
-    """The record's part of a watch pass, run under the swarm's lock."""
+    """The record's part of a watch pass, run under the swarm's lock. The outage starts at the last beat of the front
+    door master's own hooks, and no start is forced within a retry window of one."""
     state = read(store, slug)
     if why:
         return _clear(store, slug, state, why)
-    state.setdefault("since", now_ms)
-    due = now_ms - state["since"] >= minutes(environ) * MINUTE_MS
+    beat = min(master_move.reported_at(store, slug), now_ms)
+    since = state.setdefault("since", now_ms)
+    if "critical_at" not in state:
+        state["since"] = max(since, beat)
+    reports = bool(beat) and now_ms - beat < RETRY_MS
+    due = now_ms - state["since"] >= minutes(environ) * MINUTE_MS and not reports
     change = _critical(store, slug, state, now_ms, live, force) if due else Change([])
     _save(store, slug, state)
     return change

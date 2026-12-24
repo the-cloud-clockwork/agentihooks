@@ -3,13 +3,12 @@ import pytest
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("SWARM_HIVE_ID", "anton")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", ".", 2, 1, state="running", max_plan=1))
     return saved
 

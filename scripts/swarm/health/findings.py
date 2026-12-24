@@ -104,7 +104,7 @@ def limits(environ=None):
 
 
 def ci_behind_minutes(environ: Mapping[str, str] | None = None) -> int:
-    """Whole minutes the lab may run behind on pull request grading before eng claims wait, from its environment
+    """Whole minutes the lab may run behind on pull request grading before the Doctor reports it, from its environment
     variable when that holds a positive whole number."""
     raw = (os.environ if environ is None else environ).get(ENV["ci_behind_minutes"])
     return int(raw) if raw and raw.isdigit() and int(raw) > 0 else CI_BEHIND_MINUTES
@@ -152,10 +152,12 @@ def _title(tasks, tid):
 
 
 def has_outcome(task: dict[str, Any]) -> bool:
-    """Whether a done task closed with the merged pull request or proof its kind needs."""
+    """Whether a done task closed with the merged pull request, landed commit or proof its kind needs."""
     if task.get("state") != "done":
         return False
-    return bool(task.get("pr_url")) or (ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task))
+    if task.get("pr_url") or ledger_kinds.landed_commit(task):
+        return True
+    return ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task)
 
 
 def _is_dispatcher(by):

@@ -67,7 +67,7 @@ def test_the_selection_covers_a_push_whose_short_set_was_not_green(
     asked = _answers(monkeypatch, runs=commits[::-1], green={commits[1], commits[0]})
     assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[1]
     assert asked == [
-        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=20",
+        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=100",
         f"repos/o/r/commits/{commits[2]}/check-runs?check_name=Short%20set",
         f"repos/o/r/commits/{commits[1]}/check-runs?check_name=Short%20set",
     ]
@@ -92,7 +92,7 @@ def test_an_older_push_publishes_no_image_after_a_newer_one_passed(monkeypatch: 
     asked = _answers(monkeypatch, runs=[newer, own, older], green={older})
     assert gate.publishes(REPOSITORY, own)
     assert asked == [
-        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=20",
+        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=100",
         f"repos/o/r/commits/{newer}/check-runs?check_name=Short%20set",
     ]
     _answers(monkeypatch, runs=[newer], green={newer})

@@ -59,22 +59,12 @@ def test_a_targeting_read_asks_the_ledger_for_the_tasks_naming_one_pull(monkeypa
     assert reads == [("demo", "tasks?targets=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F7", False)]
 
 
-@pytest.mark.feature("master-freeze-queue")
-def test_a_freeze_read_asks_the_ledger_for_its_whole_freeze_collection(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows = [{"verb": "freeze", "target": "tasks/t2", "by": "master@a1b2c3-0001"}]
+@pytest.mark.feature("swarm-tasks-read-command")
+def test_a_focus_read_asks_the_ledger_for_its_whole_freezes_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [{"verb": "focus", "target": "tasks/t2", "by": "master@a1b2c3-0001"}]
     reads = served(monkeypatch, rows)
     assert ledger_client.LedgerClient().freezes("demo") == rows
     assert reads == [("demo", "freezes", True)]
-
-
-@pytest.mark.feature("swarm-enhance-sweep")
-def test_a_work_tree_read_asks_the_ledger_for_its_plans_phases_and_slices_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = [{"id": "p1", "plan": "plans/a"}]
-    reads = served(monkeypatch, rows)
-    assert ledger_client.LedgerClient().work_tree("demo") == {"plans": rows, "phases": rows, "slices": rows}
-    assert reads == [("demo", "plans", True), ("demo", "phases", True), ("demo", "slices", True)]
 
 
 def test_an_alerts_read_asks_the_ledger_for_its_alert_collection_alone(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -295,6 +295,31 @@ def test_quota_deadline_rejects_before_parent_effects(
         worker.assert_called_once_with(quota_compute.JOB, parent.state["numeric"], deadline)
 
 
+@pytest.mark.feature("quota-step-failure-keeps-the-pass")
+def test_a_deadline_that_ends_in_the_second_snapshot_expires_the_step_and_writes_nothing(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deadline = Deadline.after(10, clock=lambda: parent.state["clock"])
+    read = quota_path.gather
+
+    def slow(*args: Any) -> dict[str, Any]:
+        found = read(*args)
+        if parent.events.count("gather") == 2:
+            parent.state["clock"] = 10.0
+        return found
+
+    monkeypatch.setattr(quota_path, "gather", slow)
+    monkeypatch.setattr(
+        cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1))
+    )
+
+    with pytest.raises(cpu_worker.Expired, match="^quota application deadline ended$"):
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, deadline)
+
+    assert parent.events == ["gather", "gather"]
+    parent.runtime.quota_capacity.assert_not_called()
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_host_description_changes_keep_fresh_numeric_capacity(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch

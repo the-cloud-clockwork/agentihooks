@@ -24,9 +24,9 @@ Close every probe pane you open.
 
 @pytest.fixture
 def client() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    return FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

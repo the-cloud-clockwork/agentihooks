@@ -12,6 +12,7 @@ const GATE_LABELS = { enforce: "deny", observe: "log only", off: "skip" };
 const STEPS = { eng: ["max_eng", 1], ci: ["max_ci", 1], plan: ["max_plan", 1], masters: ["masters_step", 1, "masters step"], compact: ["compact_limit", 50, "compact limit"], focus: ["focus_weight", 1, "focus weight"] };
 const EFFORT_CAPS = { effort_min: "effort floor", effort_max: "effort ceiling" };
 const MASTER_AGENTS = ["claude", "codex"];
+const AUTOMATIC = ["auto", "quota"];
 const LANE_STEP = /^(eng|ci|plan)_(up|down)$/;
 
 let models = {};
@@ -159,15 +160,15 @@ function renderFocus(config) {
 
 function controlState() {
   const config = swarm ? swarm.config : {};
-  const auto = config.scaling === "auto", ceilings = swarm ? laneCeilings(swarm) : {};
+  const scaling = config.scaling || "manual", auto = AUTOMATIC.includes(scaling), ceilings = swarm ? laneCeilings(swarm) : {};
   if (auto) for (const key of Object.keys(ceilings)) delete capDraft[key];
   const signature = JSON.stringify([!!swarm, config, swarm && swarm.compact_limit, swarm && swarm.master_affinity, swarm && swarm.gate_modes,
     swarm && swarm.commands, ceilings, capDraft, models, pageLimits(), pending, applied, doctorOn(swarm)]);
-  return { config, auto, ceilings, signature };
+  return { config, scaling, auto, ceilings, signature };
 }
 
 export function renderControls() {
-  const { config, auto, ceilings, signature } = controlState();
+  const { config, scaling, auto, ceilings, signature } = controlState();
   if (controlsSignature === signature) return;
   controlsSignature = signature;
   renderFocus(config);
@@ -185,7 +186,7 @@ export function renderControls() {
     btn.disabled = !swarm || !!pending;
   }
   for (const btn of $("swarm-scaling").querySelectorAll("button[data-scaling]")) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.scaling === (auto ? "auto" : "manual")));
+    btn.setAttribute("aria-pressed", String(btn.dataset.scaling === scaling));
     btn.disabled = !swarm || !!pending;
   }
   for (const btn of $("swarm-gates").querySelectorAll("button[data-gate]")) btn.disabled = !swarm || !!pending;

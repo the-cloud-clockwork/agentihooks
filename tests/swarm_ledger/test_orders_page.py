@@ -74,6 +74,7 @@ def orders_page(browser: Any, request: pytest.FixtureRequest) -> Iterator[tuple[
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_existing_phase_and_overview_remain_visible(orders_page: Any) -> None:
     tab, _ = orders_page
     assert tab.locator("#overview").inner_text() == "Work directed by the operator."
@@ -81,6 +82,7 @@ def test_existing_phase_and_overview_remain_visible(orders_page: Any) -> None:
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_ordered_phase_shows_quoted_words_and_master_counts(orders_page: Any) -> None:
     tab, _ = orders_page
     row = tab.locator("#orders > li")
@@ -100,6 +102,7 @@ def test_ordered_phase_shows_quoted_words_and_master_counts(orders_page: Any) ->
 
 @pytest.mark.feature("ledger-orders-panel")
 @pytest.mark.parametrize("orders_page", ["empty"], indirect=True)
+@pytest.mark.browser
 def test_no_open_order_has_an_explicit_empty_state(orders_page: Any) -> None:
     tab, _ = orders_page
     tab.locator("#orders .empty").wait_for()
@@ -107,6 +110,7 @@ def test_no_open_order_has_an_explicit_empty_state(orders_page: Any) -> None:
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_every_open_order_is_rendered_oldest_first_with_safe_text(orders_page: Any) -> None:
     tab, doc = orders_page
     tab.locator("#orders > li .item-title").wait_for()
@@ -125,6 +129,7 @@ def test_every_open_order_is_rendered_oldest_first_with_safe_text(orders_page: A
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_order_counts_refresh_and_closed_orders_leave_the_panel(orders_page: Any) -> None:
     tab, doc = orders_page
     tab.locator("#orders > li .item-title").wait_for()
@@ -140,6 +145,7 @@ def test_order_counts_refresh_and_closed_orders_leave_the_panel(orders_page: Any
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_failed_read_preserves_orders_and_recovers_on_the_next_update(orders_page: Any) -> None:
     tab, doc = orders_page
     tab.locator("#orders > li .item-title").wait_for()
@@ -163,6 +169,7 @@ def test_failed_read_preserves_orders_and_recovers_on_the_next_update(orders_pag
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_order_panel_fold_choice_survives_reload(orders_page: Any) -> None:
     tab, _ = orders_page
     tab.locator("#orders > li .item-title").wait_for()

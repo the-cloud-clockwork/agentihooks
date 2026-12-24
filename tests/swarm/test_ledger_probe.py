@@ -54,9 +54,9 @@ class ProbedLedger(FakeLedger):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     s.put_agent("sw", AgentRecord("master@a1b2c3-0001", "master", "", seat="master@sw"))
     return s
@@ -532,9 +532,9 @@ def test_notice_cpu_covers_each_triggering_pass_instead_of_notice_time(store, mo
 
 
 def test_the_alert_goes_to_the_master_seat_when_no_master_is_live():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     clock = Clock()
     ledger = ProbedLedger(clock, read_s=6.0)
@@ -691,9 +691,9 @@ def test_the_master_is_told_first_and_the_clear_is_for_its_awareness(store):
 
 
 def test_a_master_without_a_seat_gets_the_alert_at_its_name():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     store.put_agent("sw", AgentRecord("master@a1b2c3-0001", "master", ""))
     clock = Clock()

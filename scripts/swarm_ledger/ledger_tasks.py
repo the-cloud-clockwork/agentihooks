@@ -8,7 +8,7 @@ import ledger_comments
 import ledger_kinds
 
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_enhancement, ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -65,14 +65,12 @@ UPDATABLE = (
     "seams",
     "intended_files",
     "watchdog",
-    "enhances",
     "recovery",
     "review_rounds",
     "review_readers",
     "pending_scope",
     "pending_comments",
     "pending_release",
-    "batching_outage",
     "batching_oversize",
     "change",
     "repairs",
@@ -129,10 +127,9 @@ OBJECT_FIELDS = (
     "review_rounds",
     "pending_comments",
     "pending_release",
-    "batching_outage",
     "batching_oversize",
 )
-MASTER_RECORDS = frozenset({"batching_outage", "batching_oversize"})
+MASTER_RECORDS = frozenset({"batching_oversize"})
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -220,7 +217,6 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
-    _check_outage(by, fields)
     _check_oversize(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
@@ -247,21 +243,6 @@ def check(op: dict[str, Any]) -> None:
     check_rank(fields)
     ledger_kinds.check(fields)
     ports.swarm().change_class.check(fields)
-
-
-def _check_outage(by: str, fields: dict[str, Any]) -> None:
-    if "batching_outage" not in fields:
-        return
-    delivery_batching = ports.swarm().delivery_batching
-
-    value = fields["batching_outage"]
-    if not isinstance(value, dict):
-        raise ValueError("outage admission evidence must be an object")
-    proof: dict[str, Any] = {**value}
-    if not by.startswith("master@") or proof.get("approved_by") != by:
-        raise ValueError("only the current master may record outage admission evidence")
-    if not delivery_batching.outage(fields, str(proof.get("head")), {by}):
-        raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 
 def _check_oversize(by: str, fields: dict[str, Any]) -> None:
@@ -593,7 +574,6 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "requires_harness",
         "needs",
         "covers_job",
-        "enhances",
         *CLASS_FIELDS,
         *ledger_kinds.WORKFLOW_FIELDS,
     ):
@@ -617,12 +597,9 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         task["plan_slice"] = op["plan_slice"]
     from scripts.swarm_ledger import ledger_freezes
 
-    if refusal := (
-        ledger_plans.task_refusal(doc, task)
-        or shared_refusal(doc, task)
-        or ledger_rank.urgent_refusal(task, doc)
-        or fold_refusal(task, tasks)
-    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
+    if refusal := (ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task)) or (
+        task.get("follow_up") and ledger_freezes.filing_refusal(task, sent, ctx)
+    ):
         ctx.refused.append(refusal)
         return False
     tasks.append(task)
@@ -714,11 +691,7 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return (
-        park_refusal(op, task)
-        or urgent_update_refusal(op, task, doc)
-        or class_refusal(task, op["fields"], op["by"], doc)
-    )
+    return park_refusal(op, task) or urgent_update_refusal(op, task) or class_refusal(task, op["fields"], op["by"], doc)
 
 
 def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:
@@ -738,16 +711,14 @@ def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
     return "only the current master may record batching admission evidence"
 
 
-def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:
+def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any]) -> str:
     fields = op["fields"]
-    if "rank" not in fields and "phase" not in fields:
+    if "rank" not in fields:
         return ""
-    rank = fields.get("rank", task.get("rank"))
-    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
+    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(fields["rank"], fields["rank"])}
     held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
     relay = ledger_rank.rank_route(op["item"].removeprefix("tasks/"))
-    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
-    return promoted or ledger_rank.urgent_refusal(ranked, doc)
+    return ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
 
 
 def park_refusal(op: dict, task: dict) -> str:
@@ -890,14 +861,14 @@ def _done_refusal(doc, op, after, slug=""):
 
 def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
     """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
-    if swarm.change_class.classify(task) != swarm.change_class.FIX:
+    if not swarm.fresh_proof.marked(task):
         return ""
     try:
         return swarm.fresh_proof.require(swarm.store.connect().redis, slug, task)
-    except (swarm.store.SwarmError, RedisError) as exc:
+    except (swarm.store.SwarmError, StoreError) as exc:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
@@ -931,26 +902,6 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     return None
 
 
-def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
-    if not ledger_enhancement.assigning(task, fields):
-        return
-    names = (
-        "description",
-        "territory",
-        "kind",
-        "contract",
-        "lane",
-        "phase",
-        "slice",
-        "plan_slice",
-        "branch",
-        "pr_url",
-        "merged_into",
-    )
-    staged = {key: value for key, value in fields.items() if key in names and task.get(key) != value}
-    _apply_update(task, {**task, **staged}, staged, op, ctx)
-
-
 def _flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> None:
     ports.swarm().delivery_scope.flush_pending_comments(task, fields, ctx)
 
@@ -960,9 +911,6 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
-    if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
-        ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
-        return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
     _flush_pending_comments(task, fields, ctx)
@@ -970,9 +918,6 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     check_lane(after)
     if refusal := _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
-        return False
-    _stage_grading(task, fields, op, ctx)
-    if ledger_enhancement.assignment(doc, task, fields, ctx):
         return False
     _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)
     return True
@@ -984,9 +929,6 @@ def _relay_rank(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), None)
     rank, words = ledger_rank.canonical(op["fields"]["rank"]), relayed(op, ctx.meta)
     if refusal := _relay_refusal(task, op, ctx.meta, rank, words):
-        ctx.refused.append(refusal)
-        return False
-    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc):
         ctx.refused.append(refusal)
         return False
     task["rank"] = rank
@@ -1081,12 +1023,8 @@ def shared_refusal(doc: dict, task: dict) -> str:
         return ""
     return (
         f"plan slice {task['plan_slice']} already belongs to open task {', '.join(others)}: give each task its own "
-        "slice anchor, a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
+        "slice anchor, a <!-- slice: name --> line above its own row or section"
     )
-
-
-def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
-    return ports.swarm().delivery_scope.fold_refusal(task, tasks)
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

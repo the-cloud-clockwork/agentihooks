@@ -1,0 +1,15 @@
+{
+  "id": "ledger-refresh-reads-reached-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-latency",
+  "behaviour": "When another process moved a ledger, refreshing a held copy reads only the events added since the newest one it holds and only the records the change reached, records added at the end of a list included, and keeps every other event, record and encoded part. A log the store does not continue, or a list changed anywhere but at its end, is read whole, so the refreshed copy always equals the whole load.",
+  "seam": "scripts.swarm_ledger.repository.events.read_events, refresh.relisted and fragments.document over a second repository's write",
+  "tests": [
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_held_event_log_reads_only_the_events_added_since",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_held_event_log_the_store_does_not_continue_is_read_whole",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_foreign_write_refresh_reads_no_untouched_record_and_no_older_event",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_records_added_at_the_end_of_a_list_are_read_alone",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_list_changed_anywhere_but_its_end_is_reread",
+    "tests/swarm_ledger/test_fragment_encoding.py::test_an_event_log_that_dropped_its_oldest_keeps_the_parts_of_the_rest"
+  ]
+}

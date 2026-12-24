@@ -80,10 +80,14 @@ def openbao(environ: Mapping[str, str], opener: Opener = urllib.request.urlopen)
     states = [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
     if not (url and token):
         return states
-    request = urllib.request.Request(url.removesuffix("/") + LOOKUP_PATH, headers={TOKEN_HEADER: token})
     try:
+        headers = {TOKEN_HEADER: openbao_kv.header_token(token)}
+        request = urllib.request.Request(url.removesuffix("/") + LOOKUP_PATH, headers=headers)
         with opener(request, timeout=PROBE_TIMEOUT_S):
             lookup = "ok"
+    except openbao_kv.OpenBaoError as exc:
+        lookup = "unreachable"
+        _diagnostic("openbao", str(exc), environ)
     except urllib.error.HTTPError:
         lookup = "refused"
     except (urllib.error.URLError, OSError, ValueError):

@@ -8,6 +8,7 @@
     "tests/hive/test_account_push_nats.py::test_a_push_names_the_servers_that_did_not_confirm",
     "tests/hive/test_account_push_nats.py::test_a_push_ends_at_the_first_server_that_refuses",
     "tests/hive/test_account_push_nats.py::test_several_accounts_go_in_order_and_stop_at_the_first_that_fails",
-    "tests/hive/test_account_push_nats.py::test_a_push_names_a_server_that_is_down_and_a_repeat_reaches_it"
+    "tests/hive/test_account_push_nats.py::test_a_push_names_a_server_that_is_down_and_a_repeat_reaches_it",
+    "tests/hive/test_account_push_nats.py::test_the_leader_counts_only_once_it_lists_both_others"
   ]
 }

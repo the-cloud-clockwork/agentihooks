@@ -124,17 +124,18 @@ class TestFrozenAdmission:
 
     @pytest.mark.feature("ledger-stats-admission-batch")
     def test_frozen_propagates_held_status_through_a_dependency_chain(self):
-        x, y, z = task("x", "open"), task("y", "open", depends_on=["x"]), task("z", "open", depends_on=["y"])
+        x, y = task("x", "open"), task("y", "open", "p2", depends_on=["x"])
+        z = task("z", "open", "p2", depends_on=["y"])
         pending = {"x": x, "y": y, "z": z}
-        d = doc(tasks=[x, y, z], freezes=[{"verb": "freeze", "target": "tasks/x"}])
-        assert ledger_stats.frozen(d, pending, {}) == {"x", "y", "z"}
+        d = doc(tasks=[x, y, z], freezes=[])
+        assert ledger_stats.frozen(d, pending, {"fix_phase": "p2", "watched": ["a focus"]}) == {"x", "y", "z"}
 
     @pytest.mark.feature("ledger-stats-admission-batch")
     def test_frozen_leaves_a_chain_with_no_frozen_ancestor_free(self):
-        x, y, w = task("x", "open"), task("y", "open", depends_on=["x"]), task("w", "open")
+        x, y, w = task("x", "open"), task("y", "open", "p2", depends_on=["x"]), task("w", "open", "p2")
         pending = {"x": x, "y": y, "w": w}
-        d = doc(tasks=[x, y, w], freezes=[{"verb": "freeze", "target": "tasks/x"}])
-        assert ledger_stats.frozen(d, pending, {}) == {"x", "y"}
+        d = doc(tasks=[x, y, w], freezes=[])
+        assert ledger_stats.frozen(d, pending, {"fix_phase": "p2", "watched": ["a focus"]}) == {"x", "y"}
 
 
 class TestTimeLeft:

@@ -1,4 +1,5 @@
 import copy
+from typing import Any
 
 import pytest
 
@@ -315,11 +316,14 @@ def test_refreshed_rebuilds_the_held_copy_by_the_same_paths_and_releases_it(monk
 
 def test_refreshed_reads_the_stored_events_into_the_rebuilt_copy_only_when_it_keeps_events(monkeypatch):
     monkeypatch.setattr(writer_copy.refresh, "refreshed", lambda connection, slug, value, paths: copy.deepcopy(value))
-    monkeypatch.setattr(writer_copy, "read_events", lambda connection, slug: [{"rev": 2, "from": (connection, slug)}])
+    monkeypatch.setattr(
+        writer_copy, "read_events", lambda connection, slug, log: [*log, {"rev": 2, "from": (connection, slug)}]
+    )
+    db: Any = "db"
     held = {"_meta": {"events": [{"rev": 1}]}}
-    _, writer = writer_copy.refreshed("db", "ledger", Entry(1, None, {"_meta": {}}, writer=held), {"p"})
-    assert writer == {"_meta": {"events": [{"rev": 2, "from": ("db", "ledger")}]}}
-    _, plain = writer_copy.refreshed("db", "ledger", Entry(1, None, {"_meta": {}}, writer={"_meta": {"rev": 1}}), {"p"})
+    _, writer = writer_copy.refreshed(db, "ledger", Entry(1, None, {"_meta": {}}, writer=held), {"p"})
+    assert writer == {"_meta": {"events": [{"rev": 1}, {"rev": 2, "from": ("db", "ledger")}]}}
+    _, plain = writer_copy.refreshed(db, "ledger", Entry(1, None, {"_meta": {}}, writer={"_meta": {"rev": 1}}), {"p"})
     assert plain == {"_meta": {"rev": 1}}
 
 

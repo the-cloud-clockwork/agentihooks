@@ -8,9 +8,10 @@ from tests.test_swarm_v2_controller import agent, fixture, request
 
 
 def _process_admission(address, barrier, outcomes):
-    from redis import Redis
+    from scripts.storage.redis_backend import redis
 
-    store = RedisStore(Redis(host=address[0], port=address[1], decode_responses=True, protocol=3, socket_timeout=2))
+    client = redis.Redis(host=address[0], port=address[1], decode_responses=True, protocol=3, socket_timeout=2)
+    store = RedisStore(client)
     controller = Controller(store, "fixture", [], lambda: True)
     barrier.wait(timeout=10)
     won = controller.acquire()

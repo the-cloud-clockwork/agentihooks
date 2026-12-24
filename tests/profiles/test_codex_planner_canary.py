@@ -254,7 +254,8 @@ def test_planner_permissions_keep_the_repository_read_only(tmp_path: Path, monke
         'permissions.planner={extends=":read-only", network={enabled=true}, filesystem={'
         f'"{tmp_path}/development-ledger"="write", '
         f'"{tmp_path}/.agentihooks/swarm"="write", "{tmp_path}/scratchpad"="write", '
-        f'"{tmp_path}/.agentihooks/ledger-exports"="write", "{checkout}/.git"="write", '
+        f'"{tmp_path}/.agentihooks/ledger-exports"="write", '
+        f'"{tmp_path}/.agentihooks/inbox-outbox"="write", "{checkout}/.git"="write", '
         f'"{tmp_path}/dev/worktrees"="write", "{tmp_path}/tmp"="write"}}}}',
         "-c",
         'default_permissions="planner"',

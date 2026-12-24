@@ -1,0 +1,13 @@
+{
+  "id": "hub-release-refused-retire",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-release-refusal-visible",
+  "behaviour": "The shared release step of the hub retires the agent before it gives the agent's claim back. When the store refuses to retire it, by its answer or because its registry kept changing, one line in the hub log names the swarm, the task, the agent and the refusal, the claim and the ledger row stay as they are so no other agent is admitted to the task, and a hub launch check stays on the agent. That check frees the task once the store retires the agent, and one whose own retire is refused tries again one deadline later. A normal release opens the task at once and prints nothing.",
+  "seam": "scripts.hub.release behind Admission.reopen, Admission.free and the claim failures of Admission.admit, and LaunchChecks._halt",
+  "tests": [
+    "tests/hub/test_release.py::test_a_normal_release_opens_the_task_and_says_nothing",
+    "tests/hub/test_release.py::test_a_refused_retire_is_logged_and_keeps_the_task_closed_until_the_hub_check_retires_the_agent",
+    "tests/hub/test_release.py::test_a_launch_check_whose_agent_the_store_keeps_stays_and_frees_the_task_one_deadline_later",
+    "tests/hub/test_release.py::test_a_refused_retire_after_a_failed_claim_keeps_the_claim_under_a_hub_check"
+  ]
+}

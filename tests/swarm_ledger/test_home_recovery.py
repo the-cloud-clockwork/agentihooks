@@ -7,6 +7,7 @@ pytest_plugins = ["tests.swarm_ledger.test_ledger_server_home_rows"]
 
 
 @pytest.mark.parametrize("view,columns,links", [("home", 9, 2), ("archive", 6, 3), ("bin", 6, 3)])
+@pytest.mark.browser
 def test_columns_and_navigation_are_accessible(context, view, columns, links):
     page = context.new_page()
     archived = [{"slug": "h", "title": "Ledger h", "overview": "", "size": "small", "archived_at": 0, "active": True}]
@@ -25,6 +26,7 @@ def test_columns_and_navigation_are_accessible(context, view, columns, links):
 
 
 @pytest.mark.parametrize("failure", ["network", "server"])
+@pytest.mark.browser
 def test_collection_failures_offer_retry_without_raw_errors(context, failure):
     page = context.new_page()
     route = "**/api/v1/ledgers?*"
@@ -43,6 +45,7 @@ def test_collection_failures_offer_retry_without_raw_errors(context, failure):
 
 
 @pytest.mark.parametrize("failure", ["network", "server"])
+@pytest.mark.browser
 def test_action_failure_restores_button_and_retry(context, failure):
     page = context.new_page()
     route = "**/api/v1/bin/actions"
@@ -66,6 +69,7 @@ def test_action_failure_restores_button_and_retry(context, failure):
     assert calls == [{"action": "delete", "slug": "b"}]
 
 
+@pytest.mark.browser
 def test_undo_retries_restore_of_same_ledger_without_swarm_command(context):
     page = context.new_page()
     calls = []
@@ -94,6 +98,7 @@ def test_undo_retries_restore_of_same_ledger_without_swarm_command(context):
 
 
 @pytest.mark.parametrize("view", ["home", "bin"])
+@pytest.mark.browser
 def test_empty_views_explain_supported_actions(context, view):
     page = context.new_page()
     for name in ("ledgers", "bin"):
@@ -106,6 +111,7 @@ def test_empty_views_explain_supported_actions(context, view):
         expect(page.locator("code")).to_contain_text("agentihooks ledger new")
 
 
+@pytest.mark.browser
 def test_reduced_motion_removes_all_home_transitions(context):
     page = context.new_page()
     page.emulate_media(reduced_motion="reduce")

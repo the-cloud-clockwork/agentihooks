@@ -47,7 +47,9 @@ DELEGATED_CLIS = {
 
 def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
-    add_parser("doctrine", help="Read a rendered profile's doctrine: index | read ID [--home HOME]")
+    add_parser(
+        "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
+    )
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:

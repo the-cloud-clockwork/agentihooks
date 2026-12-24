@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
 import ledger_core as core  # noqa: E402
@@ -39,12 +41,14 @@ class Home(unittest.TestCase):
     def tearDownClass(cls):
         cls.browsers.close()
 
+    @pytest.mark.browser
     def test_summaries_discover_every_ledger_in_the_store(self):
         found = {s["slug"]: s for s in server.ledger_summaries()}
         self.assertLessEqual(set(LEDGERS), set(found))
         self.assertEqual(found["alpha-2026-01-01"]["title"], "Alpha plan")
         self.assertEqual(found["alpha-2026-01-01"]["overview"], "Alpha overview")
 
+    @pytest.mark.browser
     def test_index_lists_name_overview_and_link_escaped(self):
         page = rendered_home(server, self.browser, "home")
         for slug, (title, overview) in LEDGERS.items():
@@ -53,6 +57,7 @@ class Home(unittest.TestCase):
         self.assertIn("Beta &lt;plan&gt;", page)
         self.assertNotIn("Beta <plan>", page)
 
+    @pytest.mark.browser
     def test_ledger_page_has_home_link_above_the_bell(self):
         shell = core.SHELL.read_text(encoding="utf-8")
         home, bell = shell.index('id="home"'), shell.index('id="bell"')
@@ -60,6 +65,7 @@ class Home(unittest.TestCase):
         self.assertIn("fab-home", shell)
         self.assertIn(".fab-home", (SCRIPTS / "static" / "css" / "ledger.css").read_text(encoding="utf-8"))
 
+    @pytest.mark.browser
     def test_home_and_bin_render_from_the_home_html_source(self):
         source = core.HOME.read_text(encoding="utf-8")
         server.served_page.cache_clear()
@@ -79,6 +85,7 @@ class Home(unittest.TestCase):
             server.served_page.cache_clear()
         self.assertTrue(source.rstrip().endswith("</html>"))
 
+    @pytest.mark.browser
     def test_home_template_edit_leaves_the_page_version_current(self):
         server.served_page.cache_clear()
         try:

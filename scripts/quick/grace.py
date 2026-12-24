@@ -1,0 +1,49 @@
+"""The operator's 300 second grace for the master of a quick swarm: the rule of scripts.swarm.operator_grace, read from
+three times the hooks keep in the master's seat folder, because a quick swarm asks no store."""
+
+import time
+from pathlib import Path
+
+from scripts.quick import paths
+from scripts.quick.layout import MASTER
+from scripts.quick.member import Member
+
+TYPED, WORKED, ANSWERED = "typed", "worked", "answered"
+
+
+def _file(folder: Path, moment: str) -> Path:
+    return paths.seat_dir(folder, MASTER) / f"{moment}.at"
+
+
+def _at(folder: Path, moment: str) -> int | None:
+    try:
+        return int(_file(folder, moment).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def keep(folder: Path, moment: str) -> None:
+    """Keep now as the time the operator last typed to the master, it last worked or its last turn ended."""
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
+
+    atomic_write(_file(folder, moment), str(_now_ms()))
+
+
+def held(folder: Path) -> bool:
+    """Whether the operator typed to the master inside the grace, or the answer to his last message still runs."""
+    from scripts.swarm import idle, operator_grace
+
+    typed = _at(folder, TYPED)
+    if typed is None:
+        return False
+    beat = {"state": idle.WORKING, "at": max(typed, _at(folder, WORKED) or 0)}
+    return _now_ms() < operator_grace.released_at(typed, _at(folder, ANSWERED), beat)
+
+
+def holds(found: Member | None) -> bool:
+    """Whether the member is the master of its quick swarm and the operator still talks to it."""
+    return found is not None and found.seat.seat == MASTER and held(found.folder)

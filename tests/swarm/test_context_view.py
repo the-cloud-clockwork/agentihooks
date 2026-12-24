@@ -19,9 +19,9 @@ TASK = FIXTURE["task"]
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 3, 0, state="running"))
     cv.record(store, SLUG, TASK, FIXTURE["pack"], FIXTURE["evidence"])
     return store
@@ -113,9 +113,9 @@ def test_evidence_held_under_another_brain_is_refused_even_when_the_item_names_t
 
 
 def test_an_unknown_task_and_a_missing_source_are_refused():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     with pytest.raises(cv.Refused) as refused:
         cv.expand(store, SLUG, "nope", "arc:merge-queue")
     assert refused.value.reason == "not_in_pack"

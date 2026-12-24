@@ -24,9 +24,9 @@ def isolated_accounts(monkeypatch):
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def account(name="a", cap=3, sessions=0, left=90, harness="claude"):
@@ -830,14 +830,12 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     registry.register(store.redis, "other", "other", [])
     monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
-    allowed = store.redis.execute_command
 
-    def refused(*args: Any, **options: Any) -> Any:
-        if any(str(arg) == headroom.key("other") for arg in args[1:]):
+    def refused(*command: Any) -> None:
+        if any(str(part) == headroom.key("other") for part in command[1:]):
             raise NoPermissionError("No permissions to access a key")
-        return allowed(*args, **options)
 
-    monkeypatch.setattr(store.redis, "execute_command", refused)
+    store.redis.server.on_command = refused
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out.splitlines()
     assert "hive admission unreadable: No permissions to access a key" in out
@@ -1430,12 +1428,7 @@ def test_capacity_apply_preserves_saved_options_and_controller_evidence(tmp_path
     saved = {"profile": "engineer", "harness": "codex", "model": "sol", "effort": "high"}
     store.redis.hset(store.key("sw", "launch-assignments"), "saved", json.dumps(saved))
     envelope = {"launch": {"profile": "frontend", "harness": "claude"}}
-
-    def handoff(slug, task):
-        assert slug == "sw" and task in {"fixed", "saved"}
-        return envelope if task == "fixed" else {}
-
-    monkeypatch.setattr(store, "handoff_envelope", handoff)
+    store.redis.set(store.key("sw", "handoff-envelope", "fixed"), json.dumps(envelope))
     rt = module.HerdrRuntime(home=tmp_path)
     monkeypatch.setattr(module.plugins, "claude_only", lambda profile: profile == "frontend")
     original = rt.quota_requirements
@@ -1443,7 +1436,7 @@ def test_capacity_apply_preserves_saved_options_and_controller_evidence(tmp_path
     def requirements(cfg, ready):
         assert cfg == config
         assert ready["eng"][0] == {**doc.rows["fixed"], "handoff_envelope": envelope, "launch_assignment": {}}
-        assert ready["eng"][1] == {**doc.rows["saved"], "handoff_envelope": {}, "launch_assignment": saved}
+        assert ready["eng"][1] == {**doc.rows["saved"], "handoff_envelope": None, "launch_assignment": saved}
         return original(cfg, ready)
 
     monkeypatch.setattr(rt, "quota_requirements", requirements)

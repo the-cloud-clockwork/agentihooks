@@ -195,6 +195,27 @@ def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: Re
     assert preempt.reserved_lanes(store, SLUG, 3) == frozenset({"eng"})
 
 
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_takes_two_requests_however_many_tasks_wait(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for task_id, lane, at in (("a", "eng", 5), ("b", "ci", 5), ("c", "plan", 5 - preempt.ANSWER_MS)):
+        store.redis.sadd(store.key(SLUG, preempt.WAITING), task_id)
+        store.redis.set(store.key(SLUG, preempt.EPISODE, task_id), at)
+        store.redis.set(store.key(SLUG, preempt.LANE, task_id), lane)
+    store.redis.sadd(store.key(SLUG, preempt.WAITING), "gone")
+    asked: list[str] = []
+    execute = store.redis.execute_command
+
+    def counted(*args: Any, **options: Any) -> Any:
+        asked.append(args[0])
+        return execute(*args, **options)
+
+    monkeypatch.setattr(store.redis, "execute_command", counted)
+    assert preempt.reserved_lanes(store, SLUG, 5) == frozenset({"eng", "ci"})
+    assert asked == ["SMEMBERS", "MGET"]
+
+
 @pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
 def test_each_ask_for_one_waiting_task_passes_the_seen_claim(store: RedisStore) -> None:
     """A holder reads a new ask after its lane refills and both the answer window and victim cooldown pass."""
@@ -696,7 +717,7 @@ def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> No
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
-def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
+def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
     document = doc({"verb": "freeze", "target": "tasks/t2"})
     ready = full("t3")
     assert preempt.step(SLUG, store, ROWS, document, ready, 1) == []

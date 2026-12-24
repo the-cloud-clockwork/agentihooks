@@ -150,12 +150,12 @@ def execute(
     sleep: Callable[[float], None] = time.sleep,
     wait_s: float = WAIT_S,
 ) -> dict:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     record = chosen.record
     try:
         _fence(bindings, chosen.slug, record)
-    except RedisError as exc:
+    except StoreError as exc:
         raise NotFenced(str(exc)) from exc
     publishing = bindings.store.key(chosen.slug, PUBLISHING)
     if not _settle(lambda: bindings.redis.hget(publishing, record.seat) != record.execution_id, clock, sleep, wait_s):
@@ -205,13 +205,13 @@ def _finish(report: dict, as_json: bool) -> int:
 
 
 def run(selector: str, swarm: str | None, dry_run: bool, sessions: "list[Session]", as_json: bool) -> int:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         bindings, chosen = _choose(selector, swarm, sessions)
     except Refused as refused:
         return _refuse(refused)
-    except RedisError as exc:
+    except StoreError as exc:
         return _failed(exc, f"{selector} {NOT_FENCED}")
     report = {
         "action": f"stand-down{'-dry-run' if dry_run else ''}",
@@ -233,6 +233,6 @@ def run(selector: str, swarm: str | None, dry_run: bool, sessions: "list[Session
         return _refuse(refused)
     except NotFenced as exc:
         return _failed(exc, f"{name} {NOT_FENCED}")
-    except (OSError, TimeoutError, RuntimeError, RedisError, protocol.ProtocolError) as exc:
+    except (OSError, TimeoutError, RuntimeError, StoreError, protocol.ProtocolError) as exc:
         return _failed(exc, f"{name} stays fenced from new inbox turns; {RETRY}")
     return _finish({**report, "result": "stood-down", **result}, as_json)

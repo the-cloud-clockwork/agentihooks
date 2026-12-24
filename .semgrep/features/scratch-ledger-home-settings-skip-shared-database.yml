@@ -1,0 +1,23 @@
+rules:
+  - id: feature-scratch-ledger-home-settings-skip-shared-database
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A home settings file must not give the shared database's address to a process that chose its own ledger folder,
+      or its scratch ledgers land in the live ledger. Block the address behind _own_ledger_folder() before the first
+      file is read.
+    paths:
+      include:
+        - /hooks/config.py
+        - '*.test.py'
+    patterns:
+      - pattern-inside: |
+          def _load_user_env(...):
+              ...
+      - pattern: _parse_env_file(...)
+      - pattern-not-inside: |
+          if _own_ledger_folder():
+              ...
+              $BLOCKED.add("AGENTIHOOKS_SWARM_DATABASE_URL")
+              ...
+          ...

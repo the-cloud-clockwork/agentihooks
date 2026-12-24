@@ -95,6 +95,7 @@ STATS_FILES = {
 }
 LOCKFILE = ".github/test-requirements.lock"
 EXCLUDES = ".github/test-excludes.txt"
+CONSTRAINTS = ".github/test-constraints.txt"
 
 
 def repository(root: Path, files: dict[str, str]) -> Path:
@@ -281,17 +282,34 @@ def test_an_edit_to_code_no_trampolined_function_holds_changes_every_key(tmp_pat
         ("pyproject.toml", 'name = "fixture"', 'name = "renamed"', False),
         ("scripts/ci_mutation/tool.py", "TOOL = 1", "TOOL = 2", True),
         ("scripts/other.py", "OTHER = 1", "OTHER = 2", False),
+        (LOCKFILE, "pytest==8.4.2", "pytest==8.4.3", True),
     ],
 )
-def test_only_the_mutmut_pin_and_runner_tree_enter_the_key(
+def test_only_the_mutmut_pin_runner_tree_and_lock_enter_the_key(
     tmp_path: Path, name: str, old: str, new: str, changed: bool
 ) -> None:
-    root = repository(tmp_path, MUTANT_FILES)
+    root = repository(tmp_path, {**MUTANT_FILES, LOCKFILE: "pytest==8.4.2\n"})
     before = keys(root)
     edit(root, name, old, new)
     after = keys(root)
     assert after.keys() == before.keys()
     assert [after[function] != before[function] for function in before] == [changed] * len(before)
+
+
+@pytest.mark.feature("tracked-test-lock-cache-keys")
+@pytest.mark.parametrize("covering", [{}, {"scripts.sample.x_first": {"tests/test_a.py::test_first": "one"}}])
+def test_a_test_requirements_lock_change_rekeys_every_mutant_unit(
+    tmp_path: Path, covering: dict[str, dict[str, str]]
+) -> None:
+    root = repository(tmp_path, {**MUTANT_FILES, LOCKFILE: "pytest==8.4.2\n"})
+    before = keys(root, covering)
+    edit(root, LOCKFILE, "pytest==8.4.2", "pytest==8.4.3")
+    edited = keys(root, covering)
+    (root / LOCKFILE).unlink()
+    removed = keys(root, covering)
+    assert before.keys() == edited.keys() == removed.keys()
+    assert all(len({before[name], edited[name], removed[name]}) == 3 for name in before)
+    assert all(key.startswith("mutant-v2-") for key in before.values())
 
 
 @pytest.mark.feature("tracked-test-lock-cache-keys")
@@ -301,6 +319,29 @@ def test_a_test_requirements_lock_change_rekeys_every_stats_unit(tmp_path: Path)
     files = ["tests/test_a.py", "tests/test_b.py"]
     before = expand_mutation.stats_units(root, files)
     edit(root, lock, "pytest==8.4.2", "pytest==8.4.3")
+    after = expand_mutation.stats_units(root, files)
+    assert [unit.members for unit in after] == [unit.members for unit in before]
+    assert {unit.key for unit in after}.isdisjoint(unit.key for unit in before)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [EXCLUDES, CONSTRAINTS])
+def test_a_test_excludes_or_constraints_change_rekeys_every_mutant_unit(tmp_path: Path, path: str) -> None:
+    root = repository(tmp_path, {**MUTANT_FILES, path: "old\n"})
+    before = keys(root)
+    edit(root, path, "old", "new")
+    after = keys(root)
+    assert before.keys() == after.keys()
+    assert all(before[name] != after[name] for name in before)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [EXCLUDES, CONSTRAINTS])
+def test_a_test_excludes_or_constraints_change_rekeys_every_stats_unit(tmp_path: Path, path: str) -> None:
+    root = repository(tmp_path, {**STATS_FILES, path: "old\n"})
+    files = ["tests/test_a.py", "tests/test_b.py"]
+    before = expand_mutation.stats_units(root, files)
+    edit(root, path, "old", "new")
     after = expand_mutation.stats_units(root, files)
     assert [unit.members for unit in after] == [unit.members for unit in before]
     assert {unit.key for unit in after}.isdisjoint(unit.key for unit in before)

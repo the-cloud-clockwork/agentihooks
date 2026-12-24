@@ -59,6 +59,17 @@ def test_every_listed_proof_choice_has_a_job() -> None:
     assert [option for option in options if not any(f"inputs.proof == '{option}'" in held for held in conditions)] == []
 
 
+@pytest.mark.feature("codex-planner-outbox")
+def test_the_planner_sandbox_proof_runs_hosted_with_the_pinned_codex_and_refuses_a_skip() -> None:
+    job = _workflow()["jobs"]["planner-sandbox"]
+    assert (job["if"], job["runs-on"]) == ("inputs.proof == 'planner-sandbox'", "ubuntu-latest")
+    install, proof = (step["run"] for step in job["steps"][-2:])
+    assert 'load_lock(Path("docker/swarm-node/versions.lock"), "amd64")' in install
+    assert 'for name in ("codex", "bwrap")' in install
+    assert "tests/swarm/test_codex_planner_sandbox.py" in proof
+    assert "if grep -q SKIPPED" in proof
+
+
 def _lab_plants() -> dict[str, Any]:
     job: dict[str, Any] = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["lab-plants"]
     return job
@@ -67,7 +78,7 @@ def _lab_plants() -> dict[str, Any]:
 @pytest.mark.feature("lab-plants-proof-job")
 def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
     job = _lab_plants()
-    assert job["if"] == "inputs.proof == 'lab-plants'"
+    assert job["if"] == "inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'"
     assert job["strategy"] == {"fail-fast": False, "matrix": {"plant": ["lint", "gate-script"]}}
     grade = job["steps"][-1]
     assert grade["env"] == {

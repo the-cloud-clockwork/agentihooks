@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.inbox import outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
-from scripts.inbox.cli import check_answer, identity
+from scripts.inbox.cli import check_answer, identity, refuse_replaced
 from scripts.inbox.seen import CLAIM_BATCH, claim, leave_out
 from scripts.inbox.store import NOTIFY, InboxError, InboxStore, connect
 
@@ -94,6 +94,7 @@ def event(item):
 
 def answer(store: InboxStore, me: str, item_id: str, text: str) -> str:
     def reply(live: InboxStore, entry: dict[str, Any]) -> dict[str, Any]:
+        refuse_replaced(live, me)
         check_answer(live, item_id, live.get(item_id).sender, text, me)
         sent = live.reply(item_id, me, text, answer_id=entry["item"])
         return {"id": sent.id, "to": sent.address}

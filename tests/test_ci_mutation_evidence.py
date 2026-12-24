@@ -1,5 +1,7 @@
 import shutil
+from fnmatch import fnmatch
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -164,6 +166,37 @@ def test_successful_statistics_and_shard_evidence_keep_their_existing_upload_set
         for step in workflow["jobs"]["mutation-shard"]["steps"]
         if step.get("name") == "Upload complete mutation evidence"
     )
-    assert (
-        shard["with"]["path"] == "${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}"
+    assert shard["with"]["path"] == ".mutation-gate/report.json"
+
+
+def _shard_uploads() -> tuple[dict[str, dict[str, Any]], str]:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    uploads = {
+        step["with"]["name"].replace("${{ matrix.shard }}", "0"): step
+        for step in jobs["mutation-shard"]["steps"]
+        if step.get("uses", "").endswith("/retry-upload")
+    }
+    download = next(
+        step for step in jobs["mutation"]["steps"] if step.get("name") == "Download every mutation shard report"
     )
+    return uploads, download["with"]["pattern"]
+
+
+@pytest.mark.feature("mutation-shard-failure-report-only")
+def test_a_failed_shard_uploads_only_the_report_the_joining_job_reads() -> None:
+    uploads, pattern = _shard_uploads()
+    joined = [step for name, step in uploads.items() if fnmatch(name, pattern)]
+    assert [step["with"]["path"] for step in joined] == [".mutation-gate/report.json"]
+    assert joined[0]["if"].startswith("always()")
+
+
+@pytest.mark.feature("mutation-shard-failure-report-only")
+def test_a_failed_shard_keeps_its_logs_outside_the_join() -> None:
+    uploads, pattern = _shard_uploads()
+    logs = uploads["mutation-log-0"]
+    assert not fnmatch("mutation-log-0", pattern)
+    assert logs["if"] == "failure() || cancelled()"
+    assert logs["with"]["path"] == ".mutation-gate/*/run.log"
+    assert logs["with"]["after-cancel"] is True
+    assert logs["with"]["include-hidden-files"] is True
+    assert logs["with"]["if-no-files-found"] == "ignore"

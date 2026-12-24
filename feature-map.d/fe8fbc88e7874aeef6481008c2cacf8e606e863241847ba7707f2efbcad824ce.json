@@ -1,0 +1,18 @@
+{
+  "id": "test-install-inputs-cache-keys",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2814",
+  "behaviour": "A cached lab verdict, venv or mutation stat is reused only while the test excludes and test constraints files are unchanged. A change to either file gives a new key to every lab static, test, stats and mutant unit, collects a test file's mutation stats again, keeps whole files in planned mutation test selection and runs the mutation gate's self plant. A change to the excludes also gives a head its own lab venv, and the worker image marks its baked venv with the same digest.",
+  "seam": "scripts.ci_lab.worker_image keyed with scripts.ci_lab.digests static_key and test_key, scripts.ci_lab.expand_tests fingerprints, scripts.ci_lab.expand_mutation stats_units and mutant_units, scripts.ci_mutation.stats_cache collect_cached_stats, scripts.ci_mutation.plan record_drift, scripts.ci_lab.executors lockfile_digest with docker/ci-lab/Dockerfile and the ci-lab-image job, the self-plant step of the lint-actions job in .github/workflows/test.yml",
+  "tests": [
+    "tests/ci_lab/test_worker_image.py::test_a_heads_test_excludes_or_constraints_change_rekeys_its_static_and_test_units",
+    "tests/ci_lab/test_expand_tests.py::test_a_test_excludes_or_constraints_change_rekeys_every_test",
+    "tests/ci_lab/test_expand_mutation.py::test_a_test_excludes_or_constraints_change_rekeys_every_mutant_unit",
+    "tests/ci_lab/test_expand_mutation.py::test_a_test_excludes_or_constraints_change_rekeys_every_stats_unit",
+    "tests/test_ci_mutation_stats_cache.py::test_a_test_excludes_or_constraints_change_recollects_stats",
+    "tests/test_ci_mutation_planned_selection.py::test_record_drift_treats_a_test_excludes_or_constraints_change_as_global",
+    "tests/ci_lab/test_executors.py::test_a_test_excludes_change_gives_the_head_another_venv",
+    "tests/test_ci_lab_image.py::test_the_baked_marker_and_the_smoke_digest_are_the_digest_a_unit_selects_its_venv_by",
+    "tests/test_ci_self_plant_detector.py::test_a_test_excludes_or_constraints_change_plants"
+  ]
+}

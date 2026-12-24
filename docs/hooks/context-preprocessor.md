@@ -36,7 +36,7 @@ This property means we can compress injected content by 30-55% while preserving 
 
 `CONTEXT_COMPRESSION_SCOPE` has two values:
 
-- `all` — compression is applied to every `inject_context()` / `inject_banner()` call (session-start banners, secrets warnings, tool memory, circuit breaker messages, context threshold warnings) and bash output filter `additionalContext` results.
+- `all` — compression is applied to every `inject_context()` / `inject_banner()` call (session-start banners, secrets warnings, circuit breaker messages, context threshold warnings) and bash output filter `additionalContext` results.
 - `refresh` (default) — historically the value that let the removed context-refresh path compress its own rules/CLAUDE.md payload. **With that path removed 2026-07-20, `refresh` no longer triggers compression anywhere** — it is effectively `off`. Set `CONTEXT_COMPRESSION_SCOPE=all` to get any compression on the injections that remain.
 
 > The default is left at `refresh` for config back-compat; flipping the fleet default to `all` is a separate decision. Until then, opt in explicitly per profile.
@@ -233,7 +233,7 @@ CONTEXT_REFRESH_ABBREV_FILE=/home/user/.agentihooks/custom-abbrevs.json
 
 Set `CONTEXT_COMPRESSION_SCOPE=all` to compress **everything** that flows through the hook system:
 
-- All `inject_context()` / `inject_banner()` calls (session start banners, secrets warnings, tool memory, circuit breaker messages, context threshold warnings)
+- All `inject_context()` / `inject_banner()` calls (session start banners, secrets warnings, circuit breaker messages, context threshold warnings)
 - Bash output filter `additionalContext` results (kubectl describe, docker logs, git diffs)
 
 The other value, `refresh` (the default), historically scoped compression to the context-refresh rules/CLAUDE.md payload. **That path was removed 2026-07-20, so `refresh` now compresses nothing — it is effectively `off`.** The only two call sites that gate compression (`hooks/common.py`, `hooks/hook_manager.py`) check `scope == "all"`. To get any compression, set `all`.

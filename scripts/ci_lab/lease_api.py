@@ -162,6 +162,16 @@ def _complete(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> R
     return 200, {"completed": True}
 
 
+def _crash(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
+    data = _body(raw)
+    reason = _text(data, "reason")
+    if not reason:
+        raise BadRequest
+    if not leases.crash(_text(data, "job"), _text(data, "token"), reason):
+        return _refused()
+    return 200, {"recorded": True}
+
+
 def _upload_url(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
     fields = {name: values[0] for name, values in parse_qs(query).items()}
     job = fields.get("job")
@@ -192,6 +202,7 @@ ROUTES: dict[tuple[str, str], Callable[[Leases, UploadSigner, str, bytes], Reply
     ("POST", "/lease"): _lease,
     ("POST", "/heartbeat"): _heartbeat,
     ("POST", "/complete"): _complete,
+    ("POST", "/crash"): _crash,
     ("GET", "/upload-url"): _upload_url,
 }
 BUNDLE_ROUTE = ("POST", "/bundle")

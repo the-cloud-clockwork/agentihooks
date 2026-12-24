@@ -5,7 +5,7 @@ on:
     - dev
 concurrency:
   group: count-record-${{ github.ref }}
-  queue: max
+  queue: single
   cancel-in-progress: false
 
 permissions:

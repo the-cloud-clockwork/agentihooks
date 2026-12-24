@@ -1,4 +1,5 @@
 name: Tests
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}
 
 on:
   pull_request:
@@ -1363,9 +1364,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # The next group's base is this head, and its dev record lands only after that group has started.
-      - name: Record the head count for the next queue group
-        if: github.event_name == 'merge_group'
+      # The next group's base is this head, and count-record.yml records only the newest waiting push.
+      - name: Record the head count for later bases
+        if: &landing-head github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
         continue-on-error: true
         run: |
           cmp -s "$RUNNER_TEMP/base/tests/count_floor.py" tests/count_floor.py || exit 0
@@ -1374,8 +1375,8 @@ jobs:
           cd "$RUNNER_TEMP/base"
           python -m tests.count_floor --record "$RUNNER_TEMP/count-record/record.json" --head "$RUNNER_TEMP/head" --collected "$RUNNER_TEMP/collected.json"
 
-      - name: Upload the head count for the next queue group
-        if: github.event_name == 'merge_group'
+      - name: Upload the head count for later bases
+        if: *landing-head
         uses: ./.github/actions/retry-upload
         with:
           name: count-record-${{ matrix.python-version }}
@@ -3669,7 +3670,8 @@ jobs:
           changed=false
           base="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
           for path in scripts/ci_mutation tests/mutation_self_plant hooks/context/conditions.py scripts/ci_cpu_quota.py \
-            pyproject.toml pytest.ini setup.cfg tox.ini .github/test-requirements.lock .coveragerc; do
+            pyproject.toml pytest.ini setup.cfg tox.ini .github/test-requirements.lock .github/test-excludes.txt \
+            .github/test-constraints.txt .coveragerc; do
             if ! git diff --quiet "$base" HEAD -- "$path"; then
               echo "Changed: $path"
               changed=true
@@ -4572,6 +4574,7 @@ jobs:
       stats_parts: ${{ steps.plan.outputs.stats_parts }}
       bases: ${{ steps.plan.outputs.bases }}
       browser: ${{ steps.plan.outputs.browser }}
+      docker: ${{ steps.plan.outputs.docker }}
       forwarded: ${{ steps.plan.outputs.changed == '0' && 'true' || 'false' }}
       selection: ${{ steps.contract.outputs.selection || 'false' }}
       durations: ${{ steps.durations.outputs.cache-matched-key }}
@@ -4794,8 +4797,18 @@ jobs:
           done
           exit "$failed"
 
+      - name: Keep only the test stats the parts wrote
+        id: fresh-stats
+        if: steps.collect.outputs.collected == 'true'
+        shell: bash
+        timeout-minutes: 1
+        run: |
+          mkdir -p .mutation-stats-cache .mutation-stats-fresh
+          find .mutation-stats-cache -maxdepth 1 -type f -newer .mutation-stats/collected-0 -exec cp -p {} .mutation-stats-fresh/ \;
+          if [[ -n "$(find .mutation-stats-fresh -type f -print -quit)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+
       - name: Save the merged test stats
-        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]'
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]' && steps.fresh-stats.outputs.found == 'true'
         uses: actions/cache/save@v4
         with:
           path: .mutation-stats-cache
@@ -4823,10 +4836,6 @@ jobs:
           path: .mutation-stats-evidence/
           include-hidden-files: true
           retention-days: 7
-
-      - name: Keep only the test stats the parts wrote
-        if: steps.collect.outputs.collected == 'true'
-        run: mkdir -p .mutation-stats-cache .mutation-stats-fresh && find .mutation-stats-cache -maxdepth 1 -type f -newer .mutation-stats/collected-0 -exec cp -p {} .mutation-stats-fresh/ \;
 
       - name: Upload the parts' test stats cache
         if: steps.collect.outputs.collected == 'true'
@@ -4932,10 +4941,11 @@ jobs:
   mutation-stats:
     needs: [mutation-plan, admission]
     if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.collected != 'true' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') || 'ubuntu-latest' }}
     timeout-minutes: 26
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         part: ${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}
     env:
@@ -5844,8 +5854,19 @@ jobs:
         with:
           after-cancel: true
           name: mutation-report-${{ matrix.shard }}
-          path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
+          path: .mutation-gate/report.json
           include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the logs of a failed mutation shard
+        if: failure() || cancelled()
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-log-${{ matrix.shard }}
+          path: .mutation-gate/*/run.log
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Collect the tests that killed mutants

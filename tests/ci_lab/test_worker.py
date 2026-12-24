@@ -398,6 +398,57 @@ def test_a_crash_logs_the_traceback_naming_the_missing_path(
     assert trace.endswith(f"FileNotFoundError: [Errno 2] No such file or directory: {str(missing)!r}\n")
 
 
+@pytest.mark.feature("lab-worker-upload-refusal-code")
+def test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_body(
+    lab: Counted, jobs: queue.Queue, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refusal = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>AccessDenied</Code>'
+        b"<Message>Request has expired</Message><Key>lab/uploads/h1:test:a/report.json</Key>"
+        b"<BucketName>lab-bucket</BucketName><StringToSign>AWS4-HMAC-SHA256 lab-scope</StringToSign>"
+        b"<SignatureProvided>f00dfeed</SignatureProvided></Error>"
+    )
+
+    def refuse(request: BaseHTTPRequestHandler) -> None:
+        request.rfile.read(int(request.headers["Content-Length"]))
+        request.send_response(403)
+        request.send_header("Content-Length", str(len(refusal)))
+        request.end_headers()
+        request.wfile.write(refusal)
+
+    bucket = ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        type("RefusingHandler", (BaseHTTPRequestHandler,), {"do_PUT": refuse, "log_message": lambda *_: None}),
+    )
+    _serving(bucket)
+    port = bucket.server_address[1]
+
+    class Presigned:
+        def upload_url(self, job: str, name: str) -> str:
+            return f"http://127.0.0.1:{port}/{job}/{name}?X-Amz-Credential=lab-access-key&X-Amz-Signature=f00dfeed"
+
+    api = lease_api.serve("127.0.0.1", 0, lab, Presigned())
+    _serving(api)
+    jobs.enqueue([UNIT_A], "h1", {})
+    refused = pod(
+        f"http://127.0.0.1:{api.server_address[1]}", {"test": lambda lease, root: finished(tmp_path, lease)}, tmp_path
+    )
+
+    refused.run_once()
+
+    assert refused.drain() == []
+    api.shutdown()
+    api.server_close()
+    bucket.shutdown()
+    bucket.server_close()
+    logged = capsys.readouterr().err
+    line = "ci-lab worker: unit h1:test:a crashed: <HTTPError 403: 'Forbidden, storage code AccessDenied, request has expired'>\n"
+    assert line in logged
+    assert found(jobs, "h1:test:a").state == "leased"
+    for leak in (f":{port}", "lab-access-key", "f00dfeed", "lab/uploads", "lab-bucket", "lab-scope", "<Error>"):
+        assert leak not in logged
+
+
 @pytest.mark.feature("lab-worker-pod-loop")
 def test_a_refused_heartbeat_ends_the_units_heartbeats_and_its_delivery(
     scheduler: str,

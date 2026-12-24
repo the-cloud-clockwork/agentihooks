@@ -1,0 +1,11 @@
+{
+  "id": "ledger-focus-marks",
+  "origin": "inventory",
+  "behaviour": "The ledger page puts the snowflake and the held class on every plan, phase, slice and task row a focus holds back and on no other, and no row carries a freeze button.",
+  "seam": "Row marks of the ledger page, scripts/swarm_ledger/static/js/render.js holdClass and holdMark",
+  "tests": [
+    "tests/swarm_ledger/test_freeze_page.py::test_no_plan_phase_slice_or_task_row_carries_a_freeze_button",
+    "tests/swarm_ledger/test_freeze_page.py::test_a_held_row_keeps_its_controls_and_comments_open",
+    "tests/swarm_ledger/test_freeze_page.py::test_a_focus_puts_the_snowflake_on_items_outside_it_only"
+  ]
+}

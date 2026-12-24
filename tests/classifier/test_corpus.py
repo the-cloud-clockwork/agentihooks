@@ -32,7 +32,6 @@ KNOWN_MISSES = {
         "rig-grade-swarm-doctor-fx-30373668-cause",
         "rig-grade-swarm-doctor-t9",
     ],
-    "phase-slice": ["rig-grade-swarm-p21-12", "rig-grade-swarm-p21-6"],
     "priority-resolve": [
         "okay-we-re-going-to-mossy-rabin-2026-10-05-auto-followups-add_item-85b8a48e1d",
         "okay-we-re-going-to-mossy-rabin-2026-10-05-auto-followups-add_item-a5a642ab31",
@@ -41,7 +40,6 @@ KNOWN_MISSES = {
         "rig-grade-swarm-doctor-priority-365247e55c",
     ],
     "task-difficulty": ["rig-grade-swarm-vprf5"],
-    "task-grouping": ["rig-grade-swarm-asc1,asc8", "rig-grade-swarm-tc105,tc111"],
     "trace-plan": ["rig-grade-swarm-doctor-fx-a66a8ac4-code"],
 }
 ON = {"AGENTIHOOKS_METRICS_URL": "http://ch:8123", "AGENTIHOOKS_METRICS_USER": "writer", "AGENTIHOOKS_SWARM": "sw"}

@@ -31,10 +31,19 @@ def test_the_served_view_carries_each_phase_status_and_label():
     view = server.page_view({"phases": PHASES, "tasks": [], "_meta": {}}, *server.NO_DOCTOR)
     assert view["phase_status"] == {
         "a": {"state": "done", "label": "Done"},
-        "b": {"state": "to_plan", "label": "Needs a plan"},
+        "b": {"state": "building", "label": "Building"},
         "c": {"state": "waiting", "label": "Waits for phase Bravo"},
         "d": {"state": "out_of_scope", "label": "Out of scope"},
     }
+
+
+@pytest.mark.feature("swarm-phase-release-task")
+@pytest.mark.parametrize("review", ["pending", "sent_back"])
+def test_a_phase_stored_with_a_plan_review_is_served_as_building(review: str) -> None:
+    stored = phase("p", "Planned", planning="auto", review={"state": review})
+    plan = {"id": "plan-p", "title": "Plan", "phase": "p", "kind": "plan", "lane": "plan", "state": "done"}
+    view = server.page_view({"phases": [stored], "tasks": [plan], "_meta": {}}, *server.NO_DOCTOR)
+    assert view["phase_status"] == {"p": {"state": "building", "label": "Building"}}
 
 
 def test_a_waiting_label_names_every_unfinished_dependency_by_title_or_id():
@@ -45,7 +54,7 @@ def test_a_waiting_label_names_every_unfinished_dependency_by_title_or_id():
 
 def test_a_ledger_without_a_tasks_list_still_serves_each_phase_status():
     view = server.page_view({"phases": PHASES, "_meta": {}}, *server.NO_DOCTOR)
-    assert view["phase_status"]["b"] == {"state": "to_plan", "label": "Needs a plan"}
+    assert view["phase_status"]["b"] == {"state": "building", "label": "Building"}
 
 
 def test_a_waiting_label_without_a_phases_list_names_the_dependency_id():
@@ -56,9 +65,7 @@ def test_the_page_renders_the_served_phase_status_and_keeps_no_lifecycle_of_its_
     state, render = ((MODULES / name).read_text(encoding="utf-8") for name in ("state.js", "render.js"))
     assert "phaseLifecycle" not in state + render
     assert "PHASE_LABELS" not in (MODULES / "config.js").read_text(encoding="utf-8") + render
-    review = (MODULES / "phase_review.js").read_text(encoding="utf-8")
-    assert "phaseLifecycle" not in review
-    assert "phase_status" in review and "phaseStatus(item).label" in render
+    assert "phase_status" in render and "phaseStatus(item).label" in render
 
 
 def apply_ops(doc, ops):
@@ -66,7 +73,6 @@ def apply_ops(doc, ops):
     body = "\n".join(line.removeprefix("export ") for line in source.splitlines() if not line.startswith("import "))
     probe = (
         "const LS_KEY = 'k', checks = {}, doc = null, ops = [];\n"
-        "function setFreeze() {}\nfunction clearFreeze() {}\n"
         + body
         + f"\nconst d = withDefaults({json.dumps(doc)});\n"
         + f"for (const op of {json.dumps(ops)}) applyOp(d, op);\n"
@@ -76,7 +82,7 @@ def apply_ops(doc, ops):
 
 
 DOC = {
-    "phases": [phase("p1", "Plan", planning="auto", review={"state": "pending"})],
+    "phases": [phase("p1", "Plan")],
     "tasks": [{"id": "t1", "title": "T", "rank": "normal", "comments": []}],
     "priorities": [{"id": "pr1", "item": "tasks/t1", "text": "approve"}],
     "alerts": [{"id": "a1", "text": "too big", "state": "open"}],
@@ -84,7 +90,6 @@ DOC = {
 }
 OPS = [
     {"op": "verdict", "id": "c1", "item": "tasks/t1", "verdict": "approved"},
-    {"op": "phase_review", "id": "r1", "item": "phases/p1", "state": "approved"},
     {"op": "task_rank", "id": "k1", "item": "tasks/t1", "rank": "next"},
     {"op": "alert_claim", "id": "l1", "target": "a1"},
     {"op": "artifact_delete", "id": "d1", "target": "x1"},
@@ -95,13 +100,11 @@ OPS = [
 def test_an_action_the_server_decides_is_marked_pending_instead_of_replayed():
     d = apply_ops(DOC, OPS)
     assert d["priorities"] == DOC["priorities"]
-    assert d["phases"][0]["review"] == {"state": "pending"}
     assert d["tasks"][0]["rank"] == "normal"
     assert d["alerts"][0]["state"] == "open"
     assert [a["id"] for a in d["artifacts"]] == ["x1"] and d["artifact_trash"] == []
     assert {key: op["op"] for key, op in d["pending"].items()} == {
         "tasks/t1": "task_rank",
-        "phases/p1": "phase_review",
         "alerts/a1": "alert_claim",
         "artifacts/x1": "artifact_delete",
         "priorities/all": "priority_clear",
@@ -164,6 +167,7 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_only_the_folds_the_design_record_allows_render(tab):
     show(tab, shell_html(), ledger=folding_doc())
     tab.click("#tasks-box > summary")

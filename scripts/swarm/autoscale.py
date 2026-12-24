@@ -59,7 +59,7 @@ def reserved_of(demand: Mapping[str, int] | None) -> frozenset[str]:
 
 
 def max_agents_of(demand: Mapping[str, int] | None) -> int:
-    """The most agents the swarm a demand carries runs; a plain count carries the default."""
+    """The most agents the swarm a demand carries runs, zero for no cap; a plain count carries the default."""
     return demand.max_agents if isinstance(demand, Demand) else MAX_AGENTS
 
 
@@ -122,7 +122,8 @@ def calculate(
     review: Review | None = None,
 ) -> Decision:
     seats = sum(free_seats.values())
-    target = min(max_agents_of(demand), sum(live.values()) + (seats if host_room is None else min(seats, host_room)))
+    room = sum(live.values()) + (seats if host_room is None else min(seats, host_room))
+    target = min(max_agents_of(demand) or room, room)
     current = sum(previous["ceilings"].values()) if previous is not None else sum(live.values())
     pending: PendingRaise = {"target": None, "ticks": 0}
     total = target

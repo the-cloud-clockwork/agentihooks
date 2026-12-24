@@ -429,8 +429,8 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     recorded = next(step for step in recorder["steps"] if step.get("name") == "Upload the suite count record")
     count = _workflow()["jobs"]["collect"]["steps"]
     names = [step.get("name") for step in count]
-    record = count[names.index("Record the head count for the next queue group")]
-    upload = count[names.index("Upload the head count for the next queue group")]
+    record = count[names.index("Record the head count for later bases")]
+    upload = count[names.index("Upload the head count for later bases")]
     assert names.index("Upload the early collection") < names.index(record["name"]) < names.index(upload["name"])
     for step in (record, upload):
         assert _evaluate("${{ " + step["if"] + " }}", event_name="merge_group") is True
@@ -443,18 +443,40 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     assert upload["uses"] == recorded["uses"] == "./.github/actions/retry-upload"
 
 
-def test_every_dev_head_records_its_count_outside_the_promotion_queue():
+@pytest.mark.feature("dev-count-record-line-never-fills")
+def test_the_dev_count_workflow_is_set_to_hold_one_waiting_run_outside_the_promotion_queue() -> None:
     from scripts.ci_branch_lanes import problems
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text())
     assert workflow[True] == {"push": {"branches": ["dev"]}}
     assert problems(workflow) == []
-    assert workflow["concurrency"]["queue"] == "max"
-    assert workflow["concurrency"].get("cancel-in-progress", False) is False
+    assert workflow["concurrency"] == {
+        "group": "count-record-${{ github.ref }}",
+        "queue": "single",
+        "cancel-in-progress": False,
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"count-record"}
     assert "needs" not in workflow["jobs"]["count-record"]
     assert "count-record" not in _workflow()["jobs"]
+
+
+@pytest.mark.feature("dev-count-record-line-never-fills")
+@pytest.mark.parametrize(
+    ("event_name", "ref", "records"),
+    [
+        ("workflow_dispatch", "refs/heads/dev", True),
+        ("workflow_dispatch", "refs/heads/task", False),
+        ("merge_group", "refs/heads/gh-readonly-queue/dev/pr-1", True),
+        ("pull_request", "refs/pull/1/merge", False),
+    ],
+)
+def test_the_gate_run_on_dev_records_the_count_of_the_head_it_grades(event_name: str, ref: str, records: bool) -> None:
+    from tests.test_ci_hosted_lanes import _evaluate
+
+    for name in ("Record the head count for later bases", "Upload the head count for later bases"):
+        condition = "${{ " + _step("collect", name)["if"] + " }}"
+        assert _evaluate(condition, event_name=event_name, ref=ref) is records
 
 
 @pytest.mark.parametrize("answer", ["fail", "none", "branch", "badzip", "match"])

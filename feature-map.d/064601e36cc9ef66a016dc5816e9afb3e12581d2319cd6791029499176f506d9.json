@@ -1,0 +1,13 @@
+{
+  "id": "expert-launch-wait-reason",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-seat-room-first",
+  "behaviour": "While a running expert lineage has no expert, the expert seats step keeps beside it why its launch waits, with the time of the last pass that said so: a refusal for room, no session slot, a full host, a placement refusal, or a swarm that is paused, stopping or stopped. The text is redacted and cut like the reason of a failed launch. A launch that succeeds or fails drops it, and it is read only for a running lineage. Expert status names it in its line while no expert is on the seat and carries it in JSON as launch_wait, so the reason is there when the pass failed on another step and dropped the lines the step returned.",
+  "seam": "swarm.expert_seat.run over a fake runtime and store; expert_lineage.launch_waited and launch_waits; the swarm command expert status through cli.main",
+  "tests": [
+    "tests/swarm/test_expert_lineage.py::test_the_reason_a_launch_waits_is_kept_for_a_running_lineage_until_a_launch_fails_or_succeeds",
+    "tests/swarm/test_expert_seat.py::test_the_reason_a_launch_waits_is_kept_until_an_expert_launches",
+    "tests/swarm/test_expert_seat.py::test_a_lineage_with_an_empty_seat_waits_on_the_state_of_a_swarm_that_launches_nothing",
+    "tests/swarm/test_expert_commands.py::test_status_names_what_a_lineage_waits_for_while_its_seat_is_empty_and_carries_it_as_json"
+  ]
+}

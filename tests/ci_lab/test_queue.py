@@ -288,7 +288,7 @@ def test_reap_requeues_while_attempts_remain_then_marks_lost(jobs: queue.Queue) 
     again = found(jobs, "h1:test:a")
     assert (again.state, again.attempts, again.worker) == ("pending", 1, "")
     assert jobs.token("h1:test:a") == ""
-    assert jobs.pending() == ["h1:test:b", "h1:test:a"]
+    assert jobs.pending() == ["h1:test:a", "h1:test:b"]
     assert jobs.members("h1", "pending") == {"h1:test:a", "h1:test:b"}
     assert jobs.members("h1", "leased") == set()
 
@@ -399,7 +399,7 @@ def test_a_reaped_or_retried_job_keeps_its_rank(jobs: queue.Queue) -> None:
 
     assert jobs.reap(found(jobs, "pull:test:a"), 100, 1) == "pending"
 
-    assert jobs.pending() == ["pull:test:b", "pull:test:a", "merge:test:q"]
+    assert jobs.pending() == ["pull:test:a", "pull:test:b", "merge:test:q"]
     assert take(jobs, "pull:test:b")
     record = found(jobs, "pull:test:b")
     assert jobs.finish(record, "tok", "crash")
@@ -408,6 +408,38 @@ def test_a_reaped_or_retried_job_keeps_its_rank(jobs: queue.Queue) -> None:
 
     assert jobs.pending() == ["pull:test:a", "pull:test:b", "merge:test:q"]
     assert (found(jobs, "pull:test:a").rank, found(jobs, "pull:test:b").rank) == (1, 1)
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_reaped_jobs_lease_next_in_their_class_in_reap_order_and_a_retried_one_last(jobs: queue.Queue) -> None:
+    jobs.enqueue([unit("x")], "fix", {}, rank=0)
+    jobs.enqueue([unit(key) for key in "abcde"], "pull", {}, rank=1)
+    jobs.enqueue([unit("q")], "merge", {}, rank=2)
+    for key in "cad":
+        assert take(jobs, f"pull:test:{key}")
+    assert jobs.finish(found(jobs, "pull:test:d"), "tok", "crash")
+
+    for key in "ca":
+        assert jobs.reap(found(jobs, f"pull:test:{key}"), 100, 1) == "pending"
+    assert jobs.retry(found(jobs, "pull:test:d")) is True
+
+    order = ["fix:test:x", *(f"pull:test:{key}" for key in "cabed"), "merge:test:q"]
+    assert jobs.pending() == order
+    assert list(jobs.ordered(page=1)) == order
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_a_reaped_mutation_job_leads_the_mutation_jobs_and_stays_behind_the_rest_of_its_class(
+    jobs: queue.Queue,
+) -> None:
+    jobs.enqueue([unit("m", kind="mutant"), unit("n", kind="mutant")], "pull", {}, rank=1)
+    jobs.enqueue([unit("a")], "pull", {}, rank=1)
+    jobs.enqueue([unit("q")], "merge", {}, rank=2)
+    assert take(jobs, "pull:mutant:n")
+
+    assert jobs.reap(found(jobs, "pull:mutant:n"), 100, 1) == "pending"
+
+    assert jobs.pending() == ["pull:test:a", "pull:mutant:n", "pull:mutant:m", "merge:test:q"]
 
 
 @pytest.mark.feature("lab-lease-class-order")
@@ -504,7 +536,7 @@ def test_a_reaped_or_retried_unit_of_a_demoted_head_goes_back_behind_live_units_
     assert jobs.retry(found(jobs, "merged:test:b")) is True
     jobs.enqueue([unit("k")], "later", {}, rank=2)
 
-    assert jobs.pending() == ["live:test:l", "later:test:k", "merged:test:c", "merged:test:a", "merged:test:b"]
+    assert jobs.pending() == ["live:test:l", "later:test:k", "merged:test:a", "merged:test:c", "merged:test:b"]
 
 
 @pytest.mark.feature("lab-lease-live-groups-first")

@@ -7,7 +7,7 @@ import pytest
 from scripts.gates import log as gate_log
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, dispatcher, grouping, metrics, priority_sweep
+from scripts.swarm import capacity, dispatcher, metrics, priority_sweep
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 
@@ -72,9 +72,9 @@ def rank_pass(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, An
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 
@@ -152,7 +152,7 @@ def test_leverage_order_breaks_ties_by_the_bottleneck_lane_then_the_focus():
         task("w", phase="", depends_on=["x", "y", "z"]),
         task("v", phase="", depends_on=["x", "y", "z"]),
     ]
-    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}, {"id": "f2", "verb": "freeze", "target": "tasks/x"}]
+    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}]
     found = doc(tasks, phases=[], freezes=focus)
     assert dispatcher.ordered(found, "ci", dispatcher.leverage(found)) == ["y", "z", "x", "w", "v"]
     assert dispatcher.ordered(found, "engineering", dispatcher.leverage(found)) == ["z", "x", "y", "w", "v"]
@@ -308,18 +308,21 @@ def test_focus_weight_below_the_cap_still_leads_with_the_focused_task():
     assert order["open-hot"] < order["open-plain"]
 
 
-def focus_split(holders=1):
+def focus_split(holders: int = 1) -> dict[str, Any]:
     tasks = [task(f"c{i}", phase="", state="claimed", kind="hot") for i in range(holders)]
     tasks += [task("a", phase=""), task("h", phase="", kind="hot")]
     tasks += [task("a2", phase="", depends_on=["a"]), task("h2", phase="", depends_on=["h"])]
-    return doc(tasks, phases=[], freezes=[{"verb": "focus", "target": "kind:hot"}])
+    return doc(tasks, phases=[], freezes=[{"verb": "focus", "target": "kind:hot", "by": "operator"}])
 
 
 def focused_plan() -> dict[str, Any]:
     """Two open plan tasks, each unblocking one engineer task, with the second plan task focused ahead of the first."""
     tasks = [task("p1", phase="", lane="plan"), task("p2", phase="", lane="plan")]
     tasks += [task("q1", phase="", depends_on=["p1"]), task("q2", phase="", depends_on=["p2"])]
-    focus = [{"verb": "focus", "target": "tasks/p2"}, {"verb": "focus", "target": "tasks/p1"}]
+    focus = [
+        {"verb": "focus", "target": "tasks/p2", "by": "operator"},
+        {"verb": "focus", "target": "tasks/p1", "by": "operator"},
+    ]
     return doc(tasks, phases=[], freezes=focus)
 
 
@@ -327,7 +330,7 @@ def held_plan() -> dict[str, Any]:
     """The focused plan work with a claimed focused plan task that fills a plan lane share of one."""
     found = focused_plan()
     found["tasks"].append(task("p0", phase="", lane="plan", state="claimed"))
-    found["freezes"].append({"verb": "focus", "target": "tasks/p0"})
+    found["freezes"].append({"verb": "focus", "target": "tasks/p0", "by": "operator"})
     return found
 
 
@@ -574,7 +577,9 @@ def test_the_rank_pass_holds_tasks_the_applied_check_refuses(store, home, shippe
     assert [a for a in actions if "head of" in a] == [] and ledger.comments == []
 
 
-def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comment_per_change(store, home, shipped):
+def test_the_queue_head_follows_claims_operator_ranks_and_waits_with_one_comment_per_change(
+    store: RedisStore, home: Any, shipped: list[Any]
+) -> None:
     store.update(SLUG, autonomy="full", max_eng=2)
     tasks = [*deep_and_wide(), task("w1", phase="", depends_on=["l1"])]
     found = doc(tasks, phases=[])
@@ -597,7 +602,7 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
         ledger.comments[0][1]
         == f"The dispatcher moved this task out of the head of the eng claim queue: {OUTRANKED_BY_TWO}."
     )
-    found["freezes"] = [{"verb": "freeze", "target": "tasks/s"}]
+    tasks[1]["depends_on"] = ["h1"]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW + 180_000)
     unready = "it is no longer a claimable task in focus"
@@ -929,7 +934,7 @@ def held_fix_chain(freezes=()):
     return doc(tasks, phases=phases, freezes=list(freezes), _meta={"stamps": stamps})
 
 
-FOCUS = [{"verb": "focus", "target": "phases/p1"}]
+FOCUS = [{"verb": "focus", "target": "phases/p1", "by": "operator"}]
 
 
 def test_the_critical_chain_counts_only_work_no_focus_holds_unless_the_fix_phase_exempts_it():
@@ -1028,14 +1033,13 @@ def _claim_order_fixture() -> dict[str, Any]:
         task("ranked1", phase="", rank="high", depends_on=["a"]),
         task("focus1", phase="p1", depends_on=["a"]),
         task("followup1", phase="", follow_up=True, depends_on=["a"]),
-        task("frozen1", phase="", depends_on=["a"]),
         task("plain1", phase="", depends_on=["a"]),
         task("plain2", phase="", depends_on=["a"]),
     ]
     found = doc(
         tasks,
         phases=[{"id": "p1", "depends_on": []}],
-        freezes=[{"verb": "focus", "target": "phases/p1"}, {"verb": "freeze", "target": "tasks/frozen1"}],
+        freezes=[{"verb": "focus", "target": "phases/p1", "by": "operator"}],
         _meta={"stamps": {"tasks/ranked1/rank": {"by": "operator"}}},
     )
     return found
@@ -1202,31 +1206,6 @@ def test_below_delegate_an_own_rank_is_never_lowered(store, home, shipped):
     assert [a.split(":")[0] for a in actions] == [f"proposed rank high for task {t} to the master" for t in "pbq"]
 
 
-def test_grouping_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
-    calls = []
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: calls.append(a) or ["grouped tasks b under a"])
-    config = store.config(SLUG)
-    found = doc([task("a")])
-    assert dispatcher.group(SLUG, config, store, "L", found, NOW) == ["grouped tasks b under a"]
-    assert calls == [(SLUG, config, store, "L", found)]
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["gate"], row["tool"], row["reason"], row["task"]) == (
-        "dispatcher",
-        "grouping",
-        "grouped tasks b under a",
-        "",
-    )
-    assert [(r["rule"], r["action"]) for r in shipped[0][1]] == [("grouping", "grouped tasks b under a")]
-
-
-def test_a_refused_grouping_is_returned_but_not_logged_as_an_action(store, home, shipped, monkeypatch):
-    skipped = "skipped grouping under task a: the ledger refused its write"
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: [skipped, "grouped tasks d under c"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [skipped, "grouped tasks d under c"]
-    assert [r["reason"] for r in gate_log.recent(SLUG, None, home)] == ["grouped tasks d under c"]
-    assert [r["action"] for r in shipped[0][1]] == ["grouped tasks d under c"]
-
-
 def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
     calls = []
     monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: calls.append(a) or ["cleared one"])
@@ -1237,10 +1216,10 @@ def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shi
 
 
 def test_a_failed_metrics_write_is_reported_as_an_action(store, home, monkeypatch):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped"])
+    monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: ["cleared one"])
     monkeypatch.setattr(metrics, "record", lambda table, rows, now_ms: ["metrics outbox failed: boom"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [
-        "grouped",
+    assert dispatcher.priorities(store, SLUG, doc([]), "L", "V", NOW) == [
+        "cleared one",
         "metrics outbox failed: boom",
     ]
 
@@ -1253,7 +1232,7 @@ def test_the_tick_runs_the_dispatcher_steps(monkeypatch: pytest.MonkeyPatch) -> 
     from scripts.tick.steps import place, report, tasks
 
     source = inspect.getsource(tick.tick) + inspect.getsource(tasks) + inspect.getsource(place)
-    assert "grouping.group_pass" not in source and "dispatcher.group" in source
+    assert "dispatcher.group" not in source
     placing = [step.name for step in engine.group_steps(place.PLACEMENT)]
     assert "rank pass" in placing
     steps = inspect.getsource(report)
@@ -1305,17 +1284,6 @@ def test_the_dispatch_row_carries_the_task_path_or_empty_strings():
     )
 
 
-@pytest.mark.parametrize(
-    ("autonomy", "mode"), [("delegate", "apply"), ("full", "apply"), ("assist", "propose"), ("manual", "propose")]
-)
-def test_grouping_rows_name_the_mode_its_autonomy_gives(store, home, shipped, monkeypatch, autonomy, mode):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped tasks b under a"])
-    dispatcher.group(SLUG, store.update(SLUG, autonomy=autonomy), store, "L", doc([]), NOW)
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["kind"], row["at"]) == (mode, NOW)
-    assert [(r["mode"], r["ts_ms"]) for r in shipped[0][1]] == [(mode, NOW)]
-
-
 def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, home, shipped, monkeypatch):
     monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: ["cleared one", "cleared two"])
     dispatcher.priorities(store, SLUG, doc([]), "L", "V", NOW)
@@ -1327,15 +1295,13 @@ def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, ho
 
 
 def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
-    monkeypatch.setattr(dispatcher, "group", lambda *a: seen.append(("group", a[-1])) or [])
 
     def rank_gather(*args, **named):
         seen.append(("rank", args[4]))
@@ -1344,7 +1310,7 @@ def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
     monkeypatch.setattr(dispatcher, "rank_gather", rank_gather)
     with pytest.raises(SwarmError, match="gathered"):
         tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
-    assert seen == [("group", 4_321), ("rank", 4_321)]
+    assert seen == [("rank", 4_321)]
 
 
 @pytest.mark.parametrize("author", [MASTER_NAME, "swarm", "operator", dispatcher.AUTHOR])

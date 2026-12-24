@@ -5,7 +5,8 @@ Scripts live in ``<bundle>/.claude/conditions`` and
 The filename is the whole configuration: a cached index keyed on directory
 mtimes answers "which scripts fire for this call" without listing a directory.
 A runtime store condition ends seven days after it is written (scripts.ttl);
-package, bundle and profile conditions are code in git and never end.
+a package, bundle or profile condition ends by its row in condition-ends.json, the package's own table keyed by
+each file's short name (package_row_keys), a bundle or profile table by the full file name.
 Reference: docs/hooks/conditions.md.
 """
 
@@ -34,7 +35,7 @@ _RUNNERS = {".sh": ["bash"], ".bash": ["bash"], ".py": [sys.executable]}
 FILTER_SUFFIX = ".filter.yaml"
 JUDGE, LEDGER_WRITE, INBOX_SEND = "judge", "ledger_write", "inbox_send"
 SYNTHETIC_TOOLS = (JUDGE, LEDGER_WRITE, INBOX_SEND)
-_INDEX_VERSION = 4
+_INDEX_VERSION = 5
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
@@ -121,6 +122,76 @@ def runtime_ends(directory: Path) -> dict[str, int]:
             continue
         ends[name] = records.get(name, ttl.ends({"at": int(path.stat().st_mtime * 1000)}))
     return ends
+
+
+ENDS_FILE = "condition-ends.json"
+NOT_SHIPPED = ("runtime", "directory")
+PACKAGE_ENDS_FILE = profile_chain.BUILT_IN_PROFILES / "package" / ENDS_FILE
+
+
+def ends_table(directory: Path) -> Path | None:
+    """The table of ends above a shipped condition folder, searched no higher than the repository that holds it."""
+    for parent in directory.parents:
+        if (parent / ENDS_FILE).is_file():
+            return parent / ENDS_FILE
+        if (parent / ".git").exists():
+            return None
+    return None
+
+
+def short_name(filename: str) -> str:
+    """A condition's name after its tools, with its extension: the package table's row key for *filename*."""
+    meta = parse_filename(filename)
+    return meta["name"] + meta["ext"]
+
+
+def package_row_keys(filenames: list[str]) -> dict[str, str]:
+    """Each package condition file's row key in its table of ends: its short name, the file's own full name instead
+    where two files share one."""
+    short: dict[str, str] = {}
+    for filename in filenames:
+        try:
+            short[filename] = short_name(filename)
+        except ValueError:
+            short[filename] = filename
+    counts: dict[str, int] = {}
+    for key in short.values():
+        counts[key] = counts.get(key, 0) + 1
+    return {filename: filename if counts[key] > 1 else key for filename, key in short.items()}
+
+
+def shipped_ends(directory: Path) -> dict[str, int]:
+    """Each package, bundle or profile condition file's end in epoch milliseconds, from its row in the table of ends,
+    else seven days after the file was last written. A table that cannot be read ends nothing, so a broken file never
+    switches a guard off. The package's own table, shipped in git and scanned for an internal name, is keyed by
+    ``package_row_keys``; a bundle or profile table keeps the full file name as its row's key."""
+    from scripts import ttl
+
+    table = ends_table(directory)
+    try:
+        rows: object = json.loads(table.read_text())["conditions"] if table else {}
+        if not isinstance(rows, dict):
+            return {}
+        held = cast(dict[str, dict[str, Any]], rows)
+        filenames = [path.name for path in directory.iterdir() if not is_ignored(path.name) and path.is_file()]
+        keys = (
+            package_row_keys(filenames) if table == PACKAGE_ENDS_FILE else dict(zip(filenames, filenames, strict=True))
+        )
+        return {
+            filename: ttl.standing_end(
+                held.get(keys[filename]) or {"at": int((directory / filename).stat().st_mtime * 1000)}
+            )
+            for filename in filenames
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _layer_ends(source: str, directory: Path) -> dict[str, int]:
+    """The ends of a layer's files; a repository's own conditions carry none."""
+    if source == "runtime":
+        return runtime_ends(directory)
+    return {} if source in NOT_SHIPPED else shipped_ends(directory)
 
 
 def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
@@ -271,7 +342,7 @@ def scan_layers(layers: list[tuple[str, Path]]) -> tuple[list[dict], list[dict]]
             names = sorted(os.listdir(directory))
         except OSError:
             continue
-        ends = runtime_ends(directory) if source == "runtime" else {}
+        ends = _layer_ends(source, directory)
         for filename in names:
             path = directory / filename
             if is_ignored(filename) or not path.is_file() or ends.get(filename, now_ms + 1) <= now_ms:
@@ -281,7 +352,8 @@ def scan_layers(layers: list[tuple[str, Path]]) -> tuple[list[dict], list[dict]]
             except ValueError as e:
                 invalid.append({"path": str(path), "source": source, "error": str(e)})
                 continue
-            by_key[meta["key"]] = {**meta, "file": filename, "path": str(path), "source": source, "rank": rank}
+            entry = {**meta, "file": filename, "path": str(path), "source": source, "rank": rank}
+            by_key[meta["key"]] = {**entry, "ends": ends.get(filename)}
     entries = sorted(by_key.values(), key=lambda e: (e["rank"], e["file"]))
     for order, entry in enumerate(entries):
         entry["order"] = order
@@ -314,7 +386,7 @@ def _fresh(sig: list[int], now_ns: int) -> bool:
 
 
 def _unexpired(expires: object) -> bool:
-    """Whether a cached index whose earliest runtime condition ends at `expires` still holds."""
+    """Whether a cached index whose earliest live condition ends at `expires` still holds."""
     return not isinstance(expires, int | float) or expires > time.time() * 1000
 
 
@@ -353,7 +425,9 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
     entries, _invalid = scan_layers(_trusted_layers(layers, state)[0])
     index = build_index(entries)
     manifests = [root / profile_chain.BUNDLE_MANIFEST for _, root in profile_chain.bundle_roots(state)]
-    dirs = [(str(d), _sig(d)) for d in [*(d for _, d in layers), *manifests]]
+    shipped = [d for source, d in layers if source not in NOT_SHIPPED]
+    tables = dict.fromkeys(table for d in shipped if (table := ends_table(d)))
+    dirs = [(str(d), _sig(d)) for d in [*(d for _, d in layers), *manifests, *tables]]
     now_ns = time.time_ns()
     if parsed and not _fresh(state_sig, now_ns) and not any(_fresh(sig, now_ns) for _, sig in dirs):
         record = {
@@ -362,7 +436,7 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
             "probed": [[str(p), p.is_dir()] for p in probed],
             "dirs": dirs,
             "index": index,
-            "expires": min(runtime_ends(runtime_dir()).values(), default=None),
+            "expires": min((entry["ends"] for entry in entries if entry["ends"] is not None), default=None),
         }
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -932,8 +1006,24 @@ def _shell_writes_condition(command: str, cwd: str | None) -> bool:
     return (beside or named) and not _read_only_shell(command, cwd)
 
 
+QUICK_MASTER_ONLY = (
+    'BLOCKED: only a master sets conditions; send the master what you need with agentihooks quick send master "<text>".'
+)
+
+
 def _master_only() -> str:
+    if os.environ.get("AGENTIHOOKS_QUICK_SWARM") and not os.environ.get("AGENTIHOOKS_SWARM"):
+        return QUICK_MASTER_ONLY
     return MASTER_ONLY.format(slug=os.environ.get("AGENTIHOOKS_SWARM") or "<slug>")
+
+
+def _quick_master(session_id: str | None = None) -> bool:
+    """Whether this session holds the master seat of a quick swarm, which has no swarm task to show it."""
+    from scripts.quick import member
+    from scripts.quick.layout import MASTER
+
+    found = member.find(os.environ)
+    return bool(found and found.seat.seat == MASTER and (not session_id or found.seat.session_id == session_id))
 
 
 def write_guard(
@@ -949,7 +1039,7 @@ def write_guard(
         changes = _edits_condition(given, cwd or None)
     else:
         changes = bool(_CONDITION_TOOL.search(tool_name))
-    return _master_only() if changes and not is_master(session_id) else None
+    return _master_only() if changes and not (is_master(session_id) or _quick_master(session_id)) else None
 
 
 def require_master() -> None:
@@ -964,7 +1054,9 @@ def require_master() -> None:
     from hooks.mcp._session import env_fallback_allowed
 
     unpin()
-    if not env_fallback_allowed() or not (is_master() or any(map(is_master, live_session_ids(agent_pid())))):
+    if not env_fallback_allowed() or not (
+        is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid())))
+    ):
         raise ConditionError(_master_only())
 
 

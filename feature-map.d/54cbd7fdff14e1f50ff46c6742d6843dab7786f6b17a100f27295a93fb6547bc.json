@@ -1,0 +1,22 @@
+{
+  "id": "standing-instructions-end",
+  "origin": "inventory",
+  "behaviour": "A standing entry ends seven days after it was written or renewed, counted from 24 December 2026 when it is older, and later only with at least three of the operator's words beside it in forced. A canon note past its end reads as retired by its time to live in SeatMemory.learned, so it reaches no brief, listing or prompt, and the tick retires it; renew gives a live or ended canon note a new day, above seven days only with his recorded words. A package, bundle or profile condition ends by its row in condition-ends.json, else seven days after the file was last written; the scan skips an ended one, the cached index lapses when the next live condition ends, a table that cannot be read ends nothing, and every shipped package condition has a row. An ended rule of the bundle's operator rule register loses its words in a rendered home, which renders again when a rule ends, and the culture check skips it; package doctrine and the words of a live rule stay, and a malformed register drops nothing.",
+  "seam": "scripts.ttl standing_end, scripts.inbox.seats.SeatMemory learned, expire and renew, hooks.context.conditions scan_layers and load_index, scripts.instruction_register.operator_rules lapsed and recorded, and scripts.profiles.render.render_claude",
+  "tests": [
+    "tests/seat/test_canon_ends.py::test_an_ended_canon_note_reaches_no_agent_and_a_forced_one_stays",
+    "tests/seat/test_canon_ends.py::test_a_renewed_canon_note_ends_seven_days_after_its_renewal",
+    "tests/seat/test_canon_ends.py::test_a_renewal_above_seven_days_needs_his_recorded_words",
+    "tests/seat/test_canon_ends.py::test_a_restored_canon_note_keeps_the_end_he_forced",
+    "tests/hooks/test_condition_ends.py::test_an_ended_shipped_condition_is_not_run_and_a_forced_one_is",
+    "tests/hooks/test_condition_ends.py::test_an_unreadable_table_leaves_every_shipped_condition_running",
+    "tests/hooks/test_condition_ends.py::test_the_cached_index_lapses_when_the_next_live_condition_ends",
+    "tests/hooks/test_condition_ends.py::test_every_shipped_package_condition_has_a_row_with_its_day_and_his_words_beside_a_longer_end",
+    "tests/hooks/test_condition_ends.py::test_a_package_condition_is_found_by_its_short_name_with_its_last_day",
+    "tests/instruction_register/test_rule_ends.py::test_an_ended_rule_leaves_the_rendered_home_and_a_forced_one_stays",
+    "tests/instruction_register/test_rule_ends.py::test_an_ended_rule_never_takes_package_doctrine_or_the_words_of_a_live_rule",
+    "tests/instruction_register/test_rule_ends.py::test_an_ended_rule_never_cuts_inside_another_word",
+    "tests/instruction_register/test_rule_ends.py::test_the_culture_check_skips_an_ended_rule",
+    "tests/instruction_register/test_rule_ends.py::test_a_malformed_register_drops_nothing"
+  ]
+}

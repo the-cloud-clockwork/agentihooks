@@ -32,12 +32,13 @@ __all__ = [
 ]
 
 LOCKFILE = stats_cache.LOCKFILE
-SCHEMAS: dict[str, int] = {"static": 1, "test": 1, "stats": stats_cache.SCHEMA, "mutant": 1, "grade": 1}
+SCHEMAS: dict[str, int] = {"static": 1, "test": 1, "stats": stats_cache.SCHEMA, "mutant": 2, "grade": 1}
 
 
 @dataclass(frozen=True)
 class Toolchain:
-    """What a unit runs on: interpreter, tool versions, lockfile, pyproject, worker image and environment key."""
+    """What a unit runs on: interpreter, tool versions, lockfile, pyproject, worker image, environment key, and the
+    test excludes and constraints, each left out of the record when the head has none."""
 
     interpreter: str
     tools: Mapping[str, str]
@@ -45,6 +46,8 @@ class Toolchain:
     pyproject: str
     image: str
     environment: Mapping[str, str]
+    excludes: str = ""
+    constraints: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,7 @@ def _key(kind: str, inputs: dict[str, object]) -> str:
 
 
 def _toolchain(toolchain: Toolchain) -> dict[str, object]:
-    return {
+    record: dict[str, object] = {
         "interpreter": toolchain.interpreter,
         "tools": dict(toolchain.tools),
         "lockfile": toolchain.lockfile,
@@ -131,6 +134,8 @@ def _toolchain(toolchain: Toolchain) -> dict[str, object]:
         "image": toolchain.image,
         "environment": dict(toolchain.environment),
     }
+    present = {"excludes": toolchain.excludes, "constraints": toolchain.constraints}
+    return record | {name: blob for name, blob in present.items() if blob}
 
 
 def static_key(inputs: StaticInputs) -> str:

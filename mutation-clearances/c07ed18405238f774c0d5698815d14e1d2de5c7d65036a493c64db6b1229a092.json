@@ -1,6 +1,0 @@
-{
-  "scripts/swarm/delivery_scope.py:scripts.swarm.delivery_scope.x_fold_refusal:99a250a9d7ef82e08228870622493a0fafd8d3d4bbcd0c7fbb565263f6e63f6c": {
-    "reader": "standards-reader",
-    "reason": "fold_target returns only a target whose explicit state is claimed or pr; the changed default state is unreachable."
-  }
-}

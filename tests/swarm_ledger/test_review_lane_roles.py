@@ -9,6 +9,7 @@ pytestmark = pytest.mark.feature("swarm-review-lane-reporting")
 
 
 @pytest.mark.feature("swarm-review-lane-reporting")
+@pytest.mark.browser
 def test_page_lists_the_review_lane_and_counts_only_live_reviewers(tab: Page) -> None:
     agents = [
         {"name": "reviewer@abcdef-0001", "lane": "review", "profile": "reviewer"},
@@ -35,6 +36,7 @@ def test_page_lists_the_review_lane_and_counts_only_live_reviewers(tab: Page) ->
     ],
     ids=["legacy-status", "configured-zero", "live-reviewer", "finished-reviewer"],
 )
+@pytest.mark.browser
 def test_page_keeps_review_roles_compatible_with_published_status(
     tab: Page, config: dict[str, int], agents: list[dict[str, str]], expected: int
 ) -> None:

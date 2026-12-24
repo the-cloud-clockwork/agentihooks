@@ -1,0 +1,15 @@
+{
+  "id": "held-handoff-completes-in-any-state",
+  "origin": "regression",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
+  "behaviour": "A master's held handoff completes in the first tick pass after the operator has been quiet 300 seconds and has his answer, whatever state its record is in, and its successor starts with that handoff. A handoff still held two minutes after it came due is a health finding the front door reads.",
+  "seam": "scripts.tick.steps.agents._reap_agent and _reap_admitted, scripts.swarm.operator_grace.findings through scripts.swarm.status.findings",
+  "semgrep_rule": "feature-held-handoff-completes-in-any-state",
+  "tests": [
+    "tests/swarm/test_master_affinity.py::test_a_starting_master_he_talks_to_hands_off_once_he_is_quiet_and_its_successor_starts",
+    "tests/swarm/test_master_operator_grace.py::test_a_handoff_still_held_two_minutes_after_it_came_due_is_a_health_finding",
+    "tests/swarm/test_master_operator_grace.py::test_a_handoff_held_for_its_unfinished_answer_is_no_finding",
+    "tests/swarm/test_master_operator_grace.py::test_swarm_status_shows_a_handoff_held_past_its_time"
+  ]
+}

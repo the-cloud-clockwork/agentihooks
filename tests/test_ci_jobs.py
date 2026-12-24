@@ -466,7 +466,7 @@ def test_the_wait_the_rerun_budget_and_the_tests_check_read_past_a_hundred_rows(
         return rows[start : start + 100]
 
     monkeypatch.setattr(run_wait, "_api", lambda endpoint, caller: {"jobs": page(endpoint)})
-    assert run_wait._failed_jobs("o/r", "5") == "; failed jobs: unit (3.12, 1) failure"
+    assert run_wait._failed_jobs("o/r", "5", "waits.checks") == "; failed jobs: unit (3.12, 1) failure"
 
     def gh(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(argv, 0, json.dumps({"jobs": page(argv[2])}), "")
@@ -530,7 +530,7 @@ def test_the_promotion_watch_reads_the_failed_tests_of_a_carried_shard(
 
     assert promotion_watch.failing_tests(str(tmp_path), shard, gh) == tests
     causes = [(shard["name"], "red")]
-    grouped = [name for name, _ in promotion_watch.test_causes(causes, {shard["name"]: shard}, str(tmp_path), gh)]
+    grouped = [name for name, _ in promotion_watch.test_causes(causes, {shard["name"]: shard}, {shard["name"]: tests})]
     assert grouped == ([f"unit test {test}" for test in tests] or [shard["name"]])
 
 

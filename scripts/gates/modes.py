@@ -90,12 +90,11 @@ def _cache_path(swarm: str, environ: Mapping[str, str]) -> Path:
 
 def _read_gates(swarm: str, environ: MutableMapping[str, str]) -> dict[str, str] | None:
     """Read the swarm config's gates entry; an unreadable config falls back to the environment."""
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.hook_redis import client
     from scripts.swarm.store import RedisStore, SwarmError
 
     try:
         return RedisStore(client(environ)).config(swarm).gates
-    except (redis.RedisError, SwarmError, ValueError):
+    except (StoreError, SwarmError, ValueError):
         return None

@@ -37,7 +37,6 @@ from scripts.swarm import (
     model_pick,
     naming,
     overlays,
-    preempt,
     priming_trace,
     profile_choice,
     prompt,
@@ -55,7 +54,7 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2 import front_door, masters, slave_seats
 
@@ -73,18 +72,25 @@ TICK_ONLY = ("SWARM_SECRET", "AGENTIHOOKS_LEDGER_AGENT_TOKEN")
 REPO_VARIABLE = "AGENTIHOOKS_SWARM_REPO"
 
 
+def _outbox_folder(environ: Mapping[str, str]) -> Path:
+    from scripts.inbox import outbox
+
+    return Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / outbox.FOLDER
+
+
 def codex_plan_mode(environ: Mapping[str, str], checkout: str) -> list[str]:
     from scripts.hive import daemon
 
     home = Path(environ.get("HOME") or Path.home())
     ledger = Path(environ.get("LEDGER_DIR") or home / "development-ledger").expanduser()
-    exports = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / "ledger-exports"
+    outbox = _outbox_folder(environ)
     worktrees = Path(environ.get("WORKTREE_ROOT") or home / "dev" / "worktrees")
     roots = (
         ledger,
         home / ".agentihooks" / "swarm",
         home / "scratchpad",
-        exports,
+        outbox.with_name("ledger-exports"),
+        outbox,
         daemon.common_gitdir(Path(checkout)).resolve(),
         worktrees,
         Path(tempfile.gettempdir()),
@@ -96,6 +102,12 @@ def codex_plan_mode(environ: Mapping[str, str], checkout: str) -> list[str]:
         "-c",
         'default_permissions="planner"',
     ]
+
+
+def _codex_planner(environ: Mapping[str, str], checkout: str) -> list[str]:
+    """The planner profile, with the outbox folder it grants created first: the planner cannot create it itself."""
+    _outbox_folder(environ).mkdir(parents=True, exist_ok=True)
+    return codex_plan_mode(environ, checkout)
 
 
 def _bin():
@@ -406,6 +418,7 @@ class HerdrRuntime:
             self._quota_accounts = accounts
         self._host_spent = capacity.no_spawns
         self._quota_pace: Callable[[list[capacity.Account]], capacity.Pace] = capacity.no_pace
+        self._quota_reserved: Callable[[str, int], frozenset[str]] = capacity.no_reserved
         self._reserving = threading.Lock()
 
     def launch_room(self, config):
@@ -461,7 +474,6 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
-        store: RedisStore | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         from scripts.tick import quota_compute
 
@@ -475,7 +487,6 @@ class HerdrRuntime:
         warned = self._quota_warned()
         previous = self._quota_previous
         now_ms = int(now * 1000)
-        reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
             self._quota_accounts,
             agents,
@@ -485,7 +496,7 @@ class HerdrRuntime:
             warned,
             self._host_spent,
             now_ms,
-            reserved,
+            self._quota_reserved(config.slug, now_ms),
             functools.partial(self._quota_pace, self._quota_accounts),
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
@@ -535,11 +546,10 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
-        store: RedisStore | None = None,
     ) -> dict:
         from scripts.tick import quota_compute
 
-        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh, store)
+        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh)
         return self.quota_accept(quota_compute.compute(numeric), details)
 
     def host(self) -> host_budget.HostSample | host_budget.Room | None:
@@ -553,6 +563,9 @@ class HerdrRuntime:
 
     def quota_paced(self, reader: Callable[[list[capacity.Account]], capacity.Pace]) -> None:
         self._quota_pace = reader
+
+    def quota_reserved(self, reader: Callable[[str, int], frozenset[str]]) -> None:
+        self._quota_reserved = reader
 
     def quota_requirements(self, config: SwarmConfig, ready: dict) -> dict:
         from scripts.swarm.capacity import _harnesses
@@ -845,17 +858,16 @@ class HerdrRuntime:
             return "subscription"
         return "subscription" if self._master_account_spent() else "interactive"
 
-    def _master_account_spent(self):
-        from redis.exceptions import RedisError
-
+    def _master_account_spent(self) -> bool:
         from scripts.routing import master_account
+        from scripts.storage.errors import StoreError
         from scripts.swarm import quota_handoff
 
         if not hasattr(self, "_quota_accounts"):
             return False
         try:
             declared = master_account.load(os.environ).get("claude")
-        except (OSError, RedisError):
+        except (OSError, StoreError):
             return False
         own = next(
             (row for row in self._quota_accounts if declared and (row.harness, row.name) == ("claude", declared.slug)),
@@ -976,7 +988,7 @@ class HerdrRuntime:
             if lane != "plan"
             else PLAN_MODE
             if agent == "claude"
-            else codex_plan_mode(environ, daemon.local_checkout(config.repo))
+            else _codex_planner(environ, daemon.local_checkout(config.repo))
         )
         front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)

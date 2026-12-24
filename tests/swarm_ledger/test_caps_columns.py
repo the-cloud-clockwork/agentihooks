@@ -39,6 +39,7 @@ def caps_boxes(browser, width):
 
 
 @pytest.mark.parametrize("width", [1300, 390])
+@pytest.mark.browser
 def test_each_cap_keeps_its_name_minus_value_and_plus_on_one_line_inside_the_strip(browser, width):
     boxes = caps_boxes(browser, width)
     assert len(boxes["caps"]) == 7

@@ -1,0 +1,24 @@
+rules:
+  - id: hive-presence-beat-only-in-lane-loop
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hive starts its lane spokes without the presence thread beside them. The lane loop polls every swarm and lane
+      in turn and launches agents inside a poll, so a hold of 45 seconds expires the presence record of a running hive
+      and the hub ends its agents. Start a thread that targets _present next to the one that targets _serve.
+    paths:
+      include:
+        - /scripts/hive/lanes.py
+        - hive-presence-beat-only-in-lane-loop.py
+    patterns:
+      - pattern: threading.Thread(target=_serve, ...)
+      - pattern-inside: |
+          def serve(...):
+              ...
+      - pattern-not-inside: |
+          def serve(...):
+              ...
+              $BEATS = threading.Thread(target=_present, ...)
+              ...
+              $BEATS.start()
+              ...

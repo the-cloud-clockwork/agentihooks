@@ -66,7 +66,9 @@ def _launch(store, monkeypatch, case, *, recorded=True, missing=False, handoff=F
         return subprocess.CompletedProcess(argv, 0 if output else 2, output, "")
 
     monkeypatch.setattr(
-        branch_heads, "reclaimer", lambda config: (partial(envelope.reclaim, run=run), stack.origin_key(config.repo))
+        branch_heads,
+        "reclaimer",
+        lambda config, ahead: (partial(envelope.reclaim, run=run), stack.origin_key(config.repo)),
     )
     monkeypatch.setattr(stack, "origin_key", _origin)
     if handoff:

@@ -38,9 +38,9 @@ def source(tmp_path: Path) -> Path:
 
 
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def fix(**fields: Any) -> dict[str, Any]:
@@ -54,9 +54,17 @@ def published(root: Path) -> int:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hooks.context import enforcement
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import enforcement, profile_chain
+    from scripts.swarm import store as stores
+    from tests.swarm.test_fresh_checks import progress_email_bundle, starvation_store
 
+    state = progress_email_bundle(tmp_path / "bundle")
+    rounds = starvation_store([23] * 5).redis
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",

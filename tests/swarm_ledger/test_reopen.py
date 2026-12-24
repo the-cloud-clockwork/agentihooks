@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from tests.swarm_ledger.ledger_page import browser_home, page_source
 from tests.swarm_ledger.test_close import SLUG, apply, make_ledger
 
@@ -19,6 +21,7 @@ def test_reopen_clears_closed_time_preserves_summary_and_survives_sync():
     assert core.sync(SLUG)[0]["closed_at"] is None
 
 
+@pytest.mark.browser
 def test_page_and_home_reopen_route_to_the_same_swarm_command():
     import ledger_server as server
 

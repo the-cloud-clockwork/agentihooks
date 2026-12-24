@@ -4,7 +4,7 @@ import json
 
 from scripts import agent_choice
 from scripts.inbox.store import InboxStore
-from scripts.swarm.store import MASTER
+from scripts.swarm.store import MASTER, RedisStore
 from scripts.swarm_v2 import masters
 
 ORDER = (
@@ -34,10 +34,11 @@ def live_master(store, slug):
     return next((a for a in store.agents(slug) if masters.is_lead(slug, a) and a.state != "finished"), None)
 
 
-def _withdraw(store, slug):
+def _withdraw(store: RedisStore, slug: str) -> None:
     found = pending(store, slug)
     if found and found["state"] == "ordered":
-        InboxStore(store.redis).close(found["item"], "operator", "cancel", "the master affinity was set back")
+        detail = "the master affinity was set back"
+        InboxStore(store.redis).settle_everywhere(found["item"], "operator", "cancel", detail)
     store.redis.delete(_key(store, slug))
 
 
@@ -67,12 +68,12 @@ def failed(store, slug, reason):
         store.redis.set(_key(store, slug), json.dumps({**found, "state": "failed", "reason": reason}))
 
 
-def handed_off(store, slug):
+def handed_off(store: RedisStore, slug: str) -> None:
     """Close the order once its master left, so the successor never receives a stale handoff order."""
     found, inbox = pending(store, slug), InboxStore(store.redis)
     item = inbox.find(found["item"], "master-affinity") if found else None
     if item:
-        inbox.settle(item.id, item.address, "done", "the master handed off its seat")
+        inbox.settle_everywhere(item.id, item.address, "done", "the master handed off its seat")
 
 
 def placed(store, slug, harness):

@@ -1,12 +1,15 @@
 """The HOME resource monitor: registered swarm seats on each hive, masters included, CPU and memory from each live
 hive's headroom reading, running swarms, and the quota each swarm's front door master runs on."""
 
+import sys
 import time
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from threading import Event, Lock, Thread
 from typing import Any
 
-from redis import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ports
 
 from . import resources
@@ -15,7 +18,13 @@ from .services import Services
 
 SwarmError = ports.swarm().store.SwarmError
 HARNESSES = ("claude", "codex")
+STARTING = ("starting", "launching")
+NOT_UP = "not up"
+GONE = ("finished", "ended", "awaiting-decision", "fenced")
 LOCAL = "swarm-master"
+EVERY_S = 5.0
+FIRST_S = 1.5
+FIRST = "The first reading of the swarm store is still being taken"
 
 
 def capacity(measured: dict) -> tuple[float, float, int, int]:
@@ -42,28 +51,40 @@ def labels(live: list[dict[str, Any]]) -> dict[str, str]:
 def seats(
     store: object, hives: list[dict[str, Any]], live: list[dict[str, Any]]
 ) -> list[tuple[str, str, dict[str, int]]]:
-    """Registered seats of every swarm, masters included and finished ones left out, by the hive each runs on and the
-    harness it records, an empty name for none: one entry per live hive, empty where no seat runs, then one per other
-    hive a seat names, under its registered name or, when the registry does not know it, its id."""
+    """Registered seats of every swarm, masters included and those with no session left out, by the hive each runs on
+    and the harness it runs, or NOT_UP while it still starts or has no harness recorded: one entry per live hive, empty
+    where no seat runs, then one per other hive a seat names, under its registered name or, when the registry does not
+    know it, its id."""
     here, host = ports.swarm().commands.hive_id(), ports.hive().reports.host
     names = {hive["id"]: hive["name"] for hive in hives} | labels(live)
     counted: dict[str, dict[str, int]] = {hive["id"]: {} for hive in live}
     for slug in store.slugs():
         for agent in store.agents(slug):
-            if agent.state == "finished":
+            if agent.state in GONE:
                 continue
             counts = counted.setdefault(agent.hive or host(agent) or here, {})
-            counts[agent.harness] = counts.get(agent.harness, 0) + 1
+            kind = agent.harness if agent.harness and agent.state not in STARTING else NOT_UP
+            counts[kind] = counts.get(kind, 0) + 1
     return [(hive, names.get(hive, hive), counts) for hive, counts in counted.items()]
 
 
+def sessions(counts: dict[str, int]) -> int:
+    """The seats that run, out of counts by harness: every one but those not up yet."""
+    return sum(count for kind, count in counts.items() if kind != NOT_UP)
+
+
 def tally(machines: list[tuple[str, str, dict[str, int]]]) -> tuple[dict, list[dict]]:
-    """Agent totals and one row per machine under its name, swarm-master first. Totals and rows count every harness;
-    the split names claude and codex only."""
-    totals = {harness: sum(counts.get(harness, 0) for _, _, counts in machines) for harness in HARNESSES}
-    agents = {"total": sum(sum(counts.values()) for _, _, counts in machines), "of": len(machines), **totals}
+    """Agent totals and one row per machine under its name, swarm-master first. Totals and rows count the seats that
+    run, whatever their harness, with those still starting beside them; the split names claude and codex only."""
+    summed: Counter[str] = Counter()
+    for _, _, counts in machines:
+        summed.update(counts)
+    split = {harness: summed[harness] for harness in HARNESSES}
+    agents = {"total": sessions(summed), "of": len(machines), "starting": summed[NOT_UP], **split}
     ordered = sorted(machines, key=lambda machine: (machine[1] != LOCAL, machine[1], machine[0]))
-    return agents, [{"name": name, "agents": sum(counts.values())} for _, name, counts in ordered]
+    return agents, [
+        {"name": name, "agents": sessions(counts), "starting": counts.get(NOT_UP, 0)} for _, name, counts in ordered
+    ]
 
 
 def view(store: object, now_ms: int) -> dict:
@@ -87,11 +108,67 @@ def view(store: object, now_ms: int) -> dict:
     }
 
 
-def route(services: Services) -> dict:
-    try:
-        data = view(services.swarm.store(), int(time.time() * 1000))
-    except SwarmError as exc:
-        raise APIError(503, "storage_error", str(exc)) from None
-    except RedisError:
-        raise APIError(503, "storage_error", "The swarm store is unreachable") from None
-    return {"data": data, "revision": resources.revision(data)}
+def refusal(error: Exception) -> APIError:
+    if isinstance(error, SwarmError):
+        return APIError(503, "storage_error", str(error))
+    if isinstance(error, StoreError):
+        return APIError(503, "storage_error", "The swarm store is unreachable")
+    return APIError(500, "storage_error", "Resource could not be read or written")
+
+
+@dataclass
+class Attempt:
+    """One background read, and why it gave no reading once it ended without one."""
+
+    ended: Event = field(default_factory=Event)
+    refused: APIError | None = None
+
+
+class Readings:
+    """The last reading this process took of the swarm store, and the one background read that takes the next."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock, self._lock = clock, Lock()
+        self._held: tuple[float, dict[str, Any]] | None = None
+        self._running: Attempt | None = None
+
+    def answer(self, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        """The stored reading and its age in milliseconds, at once; one older than EVERY_S also starts the next read.
+        A process with no reading yet waits FIRST_S at most, then raises why there is none."""
+        with self._lock:
+            held, attempt = self._held, self._running
+            if attempt is None and (held is None or self._clock() - held[0] >= EVERY_S):
+                attempt = Attempt()
+                Thread(target=self.take, args=(read, attempt), name="monitor-reading", daemon=True).start()
+                self._running = attempt
+        if held is None and attempt is not None:
+            attempt.ended.wait(FIRST_S)
+            held = self._held
+        if held is None:
+            raise (attempt and attempt.refused) or APIError(503, "storage_error", FIRST)
+        started, data = held
+        return data, int((self._clock() - started) * 1000)
+
+    def take(self, read: Callable[[], dict[str, Any]], attempt: Attempt) -> None:
+        """Take one reading and store it under the moment it began; a failed one leaves the stored reading as it is."""
+        started, ended = self._clock(), "stopped"
+        try:
+            self._held = started, read()
+            ended = "took"
+        except Exception as error:
+            attempt.refused = refusal(error)
+            ended = f"failed with {type(error).__name__}: {error} after"
+        finally:
+            with self._lock:
+                self._running = None
+            attempt.ended.set()
+            took = self._clock() - started
+            sys.stderr.write(f"{time.strftime('%H:%M:%S')} monitor reading {ended} {took:.2f}s\n")
+
+
+READINGS = Readings()
+
+
+def route(services: Services) -> dict[str, Any]:
+    data, age_ms = READINGS.answer(lambda: view(services.swarm.store(), int(time.time() * 1000)))
+    return {"data": data, "age_ms": age_ms, "revision": resources.revision(data)}

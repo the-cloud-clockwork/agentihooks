@@ -480,6 +480,11 @@ pane, and only to a checkout of the swarm's repository; a wrong path sends the c
 per request; any other path answers 404, like any unknown path. Every limit in this table is a constant in the
 service; no flag or environment variable changes one.
 
+The body may name the pod in `member`. The endpoint keeps one Redis password per pod on the hive's one Redis user, so
+the refresh of one pod leaves the others logged in. A request without `member` replaces the hive's one unnamed
+password. A pod that neither refreshed nor sent a heartbeat for a day loses its password at the hive's next refresh,
+and a hive keeps four at most. `hive revoke` ends all of them.
+
 | Limit | Value | Effect |
 |---|---|---|
 | Request body | 4096 bytes | A missing, oversize or non JSON body answers 400. |
@@ -555,7 +560,7 @@ second: it answers 503 and the slot is free within twice that timeout.
 
 | Symptom | Reading | Action |
 |---|---|---|
-| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. Each success replaces the previous Redis password, and the command takes a per-host lock so two callers do not retire each other's password. |
+| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. Each success replaces the previous Redis password of that pod, and the command takes a per-host lock so two callers do not retire each other's password. |
 | Every refresh answers 503 | Redis is stalled, unreachable or refusing the service's connection. | From the swarm host, run `agentihooks hive list`. It opens its own Redis connection with a 3-second connect and 10-second read timeout, so an error or a pause there points at Redis and not at the hive endpoint. Fix Redis, then repeat the request. |
 | 403 text `Redis refused the refreshed member (...)` | Redis returned an error other than a timeout, a lost connection or a refused login; see Answers. | Read the detail in the message. |
 
@@ -663,7 +668,7 @@ granting each key Redis refused until all five passed gave the list.
 | `ready` and `park` when it hands off | `swarm:<slug>:ready`, `restart-causes`, `transfers`, the handoff text, seat and envelope `handoff:*`, `handoff-seat:*` and `handoff-envelope:*`, and the seat recaps `seat:<seat>:recaps`. |
 | `agentihooks swarm <slug> status` | Finding verdicts `swarm:<slug>:findings`, check state `checks:*`, merge stall state `merge-stall` and `merge-stall-notice`, and `hive-placement-waits`. |
 | `agentihooks swarm <slug> wait --on ...` | The prerequisite wait record `swarm:<slug>:prerequisite-waits`, which it clears and writes. A wait without `--on` writes only below the member's own hive key. |
-| `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite, `prerequisite-waits`. |
+| `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite or a named open dependency, `prerequisite-waits`. |
 | `agentihooks swarm <slug> learned` | The seat's learned notes `seat:<seat>:learned`. |
 | `agentihooks instructions register` | The register's namespace vectors `instruction-register:<namespace>` and their checkpoints `instruction-register:<namespace>:registrations`. |
 | `agentihooks swarm <slug> expert complete` | The expert lineage record `swarm:<slug>:expert-lineages`, the running set `expert-running`, the kept proof `expert-proofs` and the closing set `expert-closing`. The lineage sequence, the saved missions and the launch count stay refused. |
@@ -699,7 +704,7 @@ agentihooks:hive:<other-id>:*                   another member's keys
 No setting turns the worker keys on. Redis applies them to a member user when the user is written:
 
 - `agentihooks hive add` and `agentihooks hive join` write the user with the current list.
-- `agentihooks hive refresh`, run on the member, writes it again with a new password.
+- `agentihooks hive refresh`, run on the member, writes it again with a new password and those of the hive's other pods.
 - `agentihooks hive serve`, the hive endpoint, rewrites every indexed member's user with the current list at start
   and keeps each password, then saves the ACL file.
 
@@ -2011,7 +2016,9 @@ The hub creates the hive buckets; members are not allowed to create them:
 | `account-slots` | Per harness and account, the executions holding one of its sessions and each hive's cap for it. A spoke reserves a slot here before launching, so hives sharing an account stay under its cap. |
 | `hive-slot-accounts` | Per hive, the harness and account pairs it has reported, so its beat renews every slot it holds. |
 
-A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds.
+A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds. The beats run on a thread and bus
+connection of their own beside the lane spokes, so a spoke held in a launch, a poll or a wait never makes a running
+hive look lost.
 
 ### Offer order
 
@@ -2023,11 +2030,11 @@ A task is offered when all of these hold:
 
 - It names a lane.
 - It is not a workstation task, or it is pinned to no hive or to the root hive.
-- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, its
-  phase, a freeze or a focus elsewhere, or its post merge proof window (see
-  [How a freeze hold is named](swarm.md#how-a-freeze-hold-is-named)).
+- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, a focus
+  the operator ordered elsewhere, the receipt a fix waits for or the restriction on new features (see
+  [Why a task cannot be claimed](swarm.md#why-a-task-cannot-be-claimed)).
 - No running agent and no recorded claimant holds it.
-- The swarm is `running`, and no release wait, apply wait, fleet red hold or lab wait holds the task.
+- The swarm is `running`, and no release wait, apply wait or fleet red hold holds the task.
 
 The offers are sorted by three keys, in this order:
 
@@ -2090,11 +2097,11 @@ agentihooks api --slug <slug> --as <name> task set <task id> rank=urgent
 # Mark a phase as the operator's order (the master, with his recorded words)
 agentihooks api --slug <slug> --as <name> order phases/<phase id> --quote "<his words>"
 
-# Clear a focus or a freeze record
+# Clear a focus
 agentihooks swarm <slug> unfreeze phases/<phase id>
 ```
 
-Who may write each record is in [Freeze and focus](swarm.md#freeze-and-focus) and [Queue rank](swarm.md#queue-rank).
+Who may write each record is in [Focus](swarm.md#focus) and [Queue rank](swarm.md#queue-rank).
 A change reaches the next readiness pass, which reads the ledger again when its revision moved.
 
 #### Offer delivery order
@@ -2181,7 +2188,7 @@ and its detector with it. `legacy-spawn-events-coverage` is now a retired id in 
 | A focused task starts after a task of a later focus record | The later task has a better rank band; the band decides before the focus position. |
 | A task on the critical chain does not start first at `delegate` or `full` autonomy | Offers ignore the chain guard band. Raise the task's rank, or focus it, before its next offer. |
 | A task outside the focus is offered while the focus has open work | It is a Doctor fix phase task, or a focused task waits on it. Read its `phase`, and the `depends_on` and `parked_on` of the focused tasks. |
-| No offer for a task that looks ready | A claim hold, a recorded claimant or a wait holds it, or the swarm is not `running`; [Freeze and focus](swarm.md#freeze-and-focus) and `agentihooks swarm <slug> status` name the holds. |
+| No offer for a task that looks ready | A claim hold, a recorded claimant or a wait holds it, or the swarm is not `running`; [Focus](swarm.md#focus) and `agentihooks swarm <slug> status` name the holds. |
 
 ### What an admission reads
 
@@ -2205,20 +2212,20 @@ offered task right after the claims stopped check:
 | Read | Ledger request | What it returns | Timing mark |
 |---|---|---|---|
 | The task | `GET tasks/<task id>` | The task row, or none when the task is gone | `row` |
-| The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `enhances` and `merged_into` targets. Skipped when it names none. | `rows` |
+| The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `merged_into` target. Skipped when it names none. | `rows` |
 | The running rows | `GET tasks?states=claimed,pr` | Every task claimed or in a pull request, which the claim reads for the task's overlaps | `rows` |
 | Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task reads the whole document instead; see below. | `parts` |
 | The claim gate verdict | `GET focus/tasks/<task id>` | The verdict the ledger judges for the task over its whole stored state | inside `withdrawal` |
 
-From these rows the view builds a readiness snapshot with no phases and no freezes, and judges the offer in two
+From these rows the view builds a readiness snapshot with no phases and no focus records, and judges the offer in two
 steps (`admission_view.withdrawal`):
 
 1. The local checks of `readiness.withdrawal` on the narrow rows: the task is gone; it is claimed, because an
    unfinished agent of the swarm holds it or the swarm store names a claimant; it is not `open`; it is at another
    claim generation or moved to another lane; it is out of scope or merged into another task; a dependency is not
-   done; a claim hold holds it, such as a thin task or one waiting for its post merge proof window; the swarm is not
-   `running`; or a release, apply, fleet red or lab wait holds it.
-2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, freezes, focus
+   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; the swarm is not
+   `running`; or a release, apply or fleet red wait holds it.
+2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, focus
    records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
    hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,
    and the view holds no phases. `claimable` admits the offer. Any other
@@ -2305,15 +2312,15 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
 | `placement` | Whether the asking hive may run the task |
 | `cap` | The lane agent, required harness and profile check |
-| `turn` | The root slot count, then waiting for the hive's admission turn |
-| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, one slot for each running expert lineage with no live expert |
+| `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
+| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, a free account seat, then waiting for the swarm's admission lock and counting its live workers against its max agents |
 | `claim` | Naming the agent and claiming the task in the swarm store |
 | `seat` | Choosing the seat |
-| `execution` | Starting the execution |
+| `execution` | Starting the execution, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | Holding the seat and resolving the continuation, its branch read included |
-| `seeds` | The overlaps, the group and the claim seeds |
-| `primed` | Priming the spawn task |
+| `continuation` | Holding the seat and resolving the continuation, with what is left of its branch read, which starts beside `claim` |
+| `seeds` | The overlaps, the group and the claim seeds, with what is left of reading the copied work folder, which starts beside `ledger` |
+| `primed` | Priming the spawn task, with what is left of reading the seat notes, which starts beside `ledger` |
 | `transfer` | The stack base and attaching the handoff transfer |
 
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
@@ -2346,12 +2353,22 @@ The same fill reads the notes of every seat and the swarm's ended agents, the li
 `continuation`. With the swarm's keys in NATS records each element of a long list is a record of its own, so on
 24 December one claim read 12,097 notes again, 6 to 10 seconds, and up to 2,000 ended agents, 2 to 4 seconds. A process
 now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
+Then it reads only the elements that were added or rewritten since, which the head names: until 24 December one more
+ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
+wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way
+and read again whole once its head changed.
+
+The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
+read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two
+masters on 24 December. It now reads the hive reports in one request and the master seats in a fixed number of them
+(`aggregate.read`, `masters.held`). Nothing of it is kept between two claims, since it counts live sessions and guards the
+master's account.
 
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
-  admissions on a ledger whose revision moves and count its export reads at zero, refuse a frozen, unfocused, phased,
-  waiting or thin task without claiming it, and claim a task once its dependency is done.
+  admissions on a ledger whose revision moves and count its export reads at zero, refuse an unfocused or waiting
+  task without claiming it, and claim a task once its dependency is done.
   `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query
@@ -2384,7 +2401,7 @@ semgrep --test --config .semgrep-incidents/hub-admission-reads-full-export.yml \
 |---|---|---|
 | `late:` lines still show a `snapshot=` mark | The hub runs a release from before #13245 | Roll the hub to the newest release. |
 | `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the whole document | Expected on a large ledger. |
-| An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency, a freeze, a focus elsewhere or an earlier phase; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Freeze and focus](swarm.md#freeze-and-focus). |
+| An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency or a focus elsewhere; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Focus](swarm.md#focus). |
 | A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned` or `branches` on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `State and offset read the done rows of a collection` | It sent `state`, `offset` or `q` on a path that is not a ledger collection | Drop that parameter, and send the selection on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `Request does not match the resource schema` | `pinned` carries a value other than `1`, a list passes its length limit, or the ledger server runs a release before #13245 | Send `pinned=1` and split a long list over several reads; otherwise roll the ledger server, or read through the ledger client from a checkout on the newest release. |
@@ -2413,7 +2430,7 @@ The spoke reads its claim in `spoke-work` after the failure and acts on it. Whil
 | Outcome of the offer | Spoke claim after it | What the spoke asks the hub | The delivery |
 |---|---|---|---|
 | The `admit` ask gets no answer inside the 10,000 millisecond request wait | `asked`, owned by this hive; the launch slot in `spoke-pending` stays reserved | Nothing on this poll. The next poll asks `admit` again and receives the admission the hub kept | Nacked for `ack_wait_ms` |
-| The hub answers held: the hive is at its max agents, or another admission for the hive held its turn past the wait (`another admission for the hive is in progress`) | `ready`; the launch slot is freed | Nothing: the hub wrote no admission | Nacked for `ack_wait_ms`, so another hive may take it |
+| The hub answers held: the hive is at its max agents, or keeps its last room for a waiting expert (`room for 1 more on the hive with 1 kept for expert lineages waiting for an expert`), or another admission for the hive held its turn past the wait (`another admission for the hive is in progress`), or the swarm runs its max agents across every hive (`40 of 40 agents in the swarm`), or another admission for the swarm held its lock past the wait (`another admission for the swarm is in progress`) | `ready`; the launch slot is freed | Nothing: the hub wrote no admission | Nacked for `ack_wait_ms`, so another hive may take it |
 | The hub answers the `admit` ask with an error | `ready`; the launch slot is freed | `reopen` | Nacked for the backoff step |
 | The hive cannot start its Serena router after the hub admitted the offer | `ready`; the launch slot is freed | `reopen` | Nacked for the backoff step |
 | The runtime refuses the launch with `refused`, `ambiguous` or `unsupported` | `ready`; the launch slot is freed | `failed` with the harness and the runtime's detail, then `reopen` | Nacked for the backoff step |
@@ -2564,7 +2581,7 @@ taken gives way to the lowest free seat of the lane. After it occupies the seat,
 
 | Stored for the task | The spawn task carries |
 |---|---|
-| A handoff text: one written by `agentihooks swarm <slug> handoff`, `ready` or `park`, or the recovery handoff `agentihooks hive remove` stores for each agent that did not hand off within its wait | `handoff`, the text, and `handoff_envelope`, the stored envelope resolved on the claimed row so a cleared protected branch is never continued |
+| A handoff text: one written by `agentihooks swarm <slug> handoff`, `ready` or `park`, or the recovery handoff `agentihooks hive drain` stores for each agent that did not hand off in time | `handoff`, the text, and `handoff_envelope`, the stored envelope resolved on the claimed row so a cleared protected branch is never continued |
 | No handoff, but earlier lives or a recorded branch | `reclaim`, the branch the task continues from, or the decision to start fresh, and why; also stored for the admitted agent |
 | Neither, on a first life | Nothing |
 
@@ -2620,7 +2637,8 @@ Every path that returns an admitted task to `open` detaches its transfer before 
 |---|---|---|
 | `reopen` | The spoke gives the offer back after a failed launch while deliveries remain, or dead letters the final delivery | The admission cancels the pending life, detaches the transfer, drops the claim and the agent, and sets the ledger row back to `open` with `claimed_by` empty. The row keeps its id, handoff text and `pending` binding with an empty `successor`, so the next admission attaches the same row. A repeated `reopen` finds no admission, answers `false` and leaves the transfer as it is; when the repeat is the dead letter of the final delivery, the hub may raise the task's claim generation instead. |
 | Launch check free | The hub launch check halts an admitted agent that no hive started | The same steps, after the agent's hive slot is freed. |
-| Refused attach | Another writer changed the transfers hash while the admission attached, so attach raised `The transfer changed; retry the command` | The same steps. The refused write never reached the row, so it keeps an empty `successor`, and the admission keeps nothing for the offer. The hive's admit ask is answered with that error; the task is `open` with no claimant, so the next ask for the offer starts clean. |
+| Refused attach | Other writers changed the transfers hash on each of the five tries of the attach, or another successor took the row between two tries, so attach raised `The transfer changed; retry the command` | The same steps. The refused write never reached the row, so it keeps an empty `successor`, and the admission keeps nothing for the offer. The hive's admit ask is answered with that error; the task is `open` with no claimant, so the next ask for the offer starts clean. |
+| Any other failed step | A step of the admission between the ledger mark and the answer raised, such as the continuation, the seeds, the stack base or the launch check | The same steps, then the admission kept for the offer is deleted. When the ledger cannot take the task back the kept admission stays, so the hive's `reopen` frees the task. The hive's admit ask is answered with the error. Feature `hub-admission-releases-on-error` and the incident rule `admission-step-skips-release` guard it. |
 
 Detach clears `successor` only on a row whose binding is not `live`, so a transfer that already bound to a running
 successor stays with it. A launch failure the hive reports with `failed` leaves the transfer attached; the `reopen`
@@ -2631,6 +2649,14 @@ two seconds, keeps its claim and its attached transfer. The hub logs
 `hub: events admission swarm=<slug> task=<task id> hive=<hive> late: finished after <n> ms, past the 8000 ms answer
 budget, claim kept <step timings>`. A hive still waiting receives the admission; a hive that stopped waiting asks
 again for the same offer on its next poll and receives the same admission, transfer included.
+
+#### Two hives that choose one seat
+
+The admission turn is held per hive, so admissions for two hives can run at once. Each reads the seat occupants once,
+before the listed agents, and names the execution it replaces from that same read. A seat whose agent is `starting`
+counts as taken for two minutes from its start, listed or not. When another admission starts an agent on the chosen
+seat in between, the later start is refused with `replacement does not match the current execution`: the first agent
+stays listed, the later claim is released, and the hive asks again and takes another seat.
 
 #### Checking continuity on a live swarm
 
@@ -2682,7 +2708,7 @@ semgrep --test --config .semgrep-incidents/admission-claim-skips-continuity.yml 
 |---|---|---|
 | An events successor's opening has no `confirm-handoff` line, and the task's transfer keeps an empty `successor` while the successor runs | The hub runs a release from before pull request [#11138](https://github.com/the-cloud-clockwork/agentihooks/pull/11138), whose admission attached no transfer | Roll the hub to the newest release. The running successor goes on without the transfer; the open row attaches to the task's next admission. |
 | An events successor reads `1. Handoff document: none was left for this task.` although its predecessor handed off | The hub runs a release from before pull request [#11139](https://github.com/the-cloud-clockwork/agentihooks/pull/11139), whose admission read no handoff, or no handoff text is stored for the task | Read the handoff key above. Roll the hub when the text is there. |
-| The hive's admit ask is answered `The transfer changed; retry the command` | Another writer changed the swarm's transfers while the admission attached | Nothing to fix: the admission released its claim, agent and ledger row, and the next ask for the offer admits again. |
+| The hive's admit ask is answered `The transfer changed; retry the command` | Other writers changed the swarm's transfers on each of the attach's five tries, or another successor took the row between two of them | Nothing to fix: the admission released its claim, agent and ledger row, and the next ask for the offer admits again. |
 | A transfer names a successor that never launched | The admission is kept, because it finished late or the hive's launch is still running | The hive asks again and launches it. Otherwise `reopen` or the launch check free hands the transfer back; see [Handing the transfer back](#handing-the-transfer-back). |
 
 ### Saved account on a hive launch
@@ -2814,9 +2840,9 @@ these hold:
 - this hub has watched presence for a full 45 seconds with no gap longer than one beat;
 - its swarm's config engine is `events`, and this hub has seen it on `events` for a full 45 seconds.
 
-Only spokes beat presence, and they poll only swarms on the `events` engine, so a swarm switched to `legacy` keeps
-its running executions however long its hives stay silent. After a switch back to `events` its spokes beat again
-before the 45 seconds pass. When the hub cannot read the swarm store, it keeps the swarms it last read and prints
+Only a hive that runs lane spokes beats presence, and only for swarms on the `events` engine, so a swarm switched to
+`legacy` keeps its running executions however long its hives stay silent. After a switch back to `events` its hives
+beat again before the 45 seconds pass. When the hub cannot read the swarm store, it keeps the swarms it last read and prints
 `hub: hive loss kept its last events swarms; the store read failed (<error>)`.
 
 The hub then publishes `execution.exited` with reason `hive-lost` for each of that hive's executions that are still
@@ -3579,7 +3605,7 @@ why and starts again after 30 seconds. Spokes take work from the bus and bind to
 creating them. Outside distributed mode `agentihooks swarm spoke` refuses, because the workstation then runs the
 swarm engine itself, but `agentihooks hive run` still starts the eng, ci, review and plan spokes: under the `events` engine
 the tick launches no workstation task and offers each one pinned to the root hive, so the root hive's lane spokes
-are its only taker, and only a spoke poll beats the hive's presence. `hive run` loads the operator env files before
+are its only taker, and only a hive that runs lane spokes beats presence. `hive run` loads the operator env files before
 the spokes read their bus settings, and a draining hive polls no spoke but keeps beating presence on every `events`
 swarm, so the hub never judges its running agents lost. Only a memory bus refuses the lane spokes, on every hive.
 The bus settings a member hive needs arrive with its
@@ -4090,8 +4116,10 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 The controller stores these fields on the execution record when it collects the acknowledgement, and the agent
 record the tick reads carries them. A field the acknowledgement omits keeps the value the controller already holds.
 
-The hub judges the launch check of every worker it admits, and the tick that of any other agent. The tick's launch
-check reads:
+The hub judges the launch check of every worker it admits, and the tick that of any other agent. When an admission
+ends before it writes the check, the hub takes the session on six minutes after its admission: a session no hive
+started is ended, its hive place is free and its task opens again. A session its hive is still preparing gets six
+minutes more, and one that started or that its hive lists as running is left alone. The tick's launch check reads:
 
 - **Start time**: the later of `launched_at` (or the spawn time when `launched_at` is zero) and `harness_at`, taken
   from the launch timings when present, else the time the profile canary validated. A miss is judged only once the
@@ -4576,7 +4604,7 @@ A kept report still goes through the gone check and the refresh.
 | Reader | While the report runs | Once it has ended |
 |---|---|---|
 | `agentihooks hive list` | Lists the agent under its hive with its grade, misses and `heartbeat=<ms>`, the last heartbeat time in epoch milliseconds, while its execution still runs, and counts it in `workers=` unless it is a master. | Drops the agent from the hive's lines and from `workers=`. |
-| `agentihooks hive drain`: the pod's preStop, the release roll and `hive remove` | Counts the agent as running and waits for it to hand off. When one member of a shared hive drains, it counts only agents whose recorded process namespace is its own. | No longer counts the agent, so the drain stops waiting on it. |
+| `agentihooks hive drain`: the pod's preStop, the release roll and `hive remove` | Counts the agent as running and waits for it to hand off. When one member of a shared hive drains, it counts only its own agents: those whose recorded process namespace is its own or, for an agent that records none, whose report names it as `member`. An agent with neither counts as its own unless the other member lists it or it launched after the drain began. | No longer counts the agent, so the drain stops waiting on it. |
 | The [stall watchdog](swarm.md#stall-watchdog) | Counts a task's hive owner as live while its report runs with a heartbeat no older than 360 seconds, twice the refresh interval. | Stops counting that owner as live, so the task can stall as `owner not live` after `AGENTIHOOKS_STALL_OWNER_MINUTES` (default 10). |
 | `agentihooks swarm <slug> status` | Prints a `hive join` line for the agent. | Adds `exit=<reason>` and `status=ended` to that line. |
 
@@ -4888,8 +4916,10 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
 
 When the pod stops, for an image update, a rollout or a node drain, its preStop runs `agentihooks hive drain --wait
 <workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
-each agent it hosts one inbox order to hand off, so the agent's successor starts on another hive, and waits until no
-agent it hosts is running. An agent counts as running while its join report has not ended; see
+each agent it hosts one inbox order to hand off, so the agent's successor starts on the hive's other pod or on another
+hive, and waits until no agent it hosts is running. An agent still running 180 seconds before the wait ends gets a
+recovery handoff and its unpushed work is pushed; a wait under 360 seconds still gives the agents its first 180
+seconds, or all of it when it is shorter. An agent counts as running while its join report has not ended; see
 [Join reports after a hive restart](#join-reports-after-a-hive-restart). The drain writes its result to the pod log.
 The grace period is `workers.drainSeconds` plus 30 seconds, so a Recreate rollout starts the new pod as soon as the
 old hive's agents hand off, or when the wait runs out. With `workers.rollout.enabled` the drain is bounded by
@@ -5276,7 +5306,7 @@ home folder is not a difference.
 
 `hive.env` lives in the pod's agentihooks home, so it outlives a container restart when the home is on a persistent
 volume. Every `agentihooks hive refresh`, whether run by hand or by the swarm Redis client after a refused login, mints
-a new Redis password, retires the previous one and saves the new Redis URL into `hive.env`. The ledger credential
+a new Redis password, retires the pod's previous one and saves the new Redis URL into `hive.env`. The ledger credential
 in `hive.env` stays the same, so it names the member across refreshes.
 
 At start, before `hive join`, the pod picks its `hive.env` from the mounted credential file (`HIVE_CREDENTIAL_FILE`):
@@ -6060,7 +6090,8 @@ no Lease.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
 PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
-its turn sends each agent one inbox order to hand off, so successors start on the hives that are still serving.
+its turn sends each agent one inbox order to hand off, so successors start on its other pod or on the hives that are
+still serving.
 
 #### Antoncore hives
 

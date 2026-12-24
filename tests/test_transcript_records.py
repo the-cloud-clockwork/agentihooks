@@ -136,20 +136,6 @@ class TestConsumers:
         assert len(markers) == 1
         assert markers[0]["type"] == "lesson"
 
-    def test_tool_memory_scan_claude_errors(self):
-        from hooks.tool_memory import _scan_transcript_for_errors
-
-        entries = _scan_transcript_for_errors(str(CLAUDE), session_id="s")
-        assert len(entries) == 1
-        assert entries[0]["tool"] == "Bash"
-        assert "command not found" in entries[0]["error"]
-
-    def test_tool_memory_scan_codex_no_false_positives(self):
-        from hooks.tool_memory import _scan_transcript_for_errors
-
-        # Codex outputs carry no is_error flag — scan must stay silent, not guess.
-        assert _scan_transcript_for_errors(str(CODEX), session_id="s") == []
-
     def test_auto_save_reads_both(self):
         from hooks.memory.auto_save import _read_transcript
 

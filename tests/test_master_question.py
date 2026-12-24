@@ -421,6 +421,6 @@ def test_a_master_blocked_on_a_prompt_raises_a_finding():
 def test_the_master_role_rule_keeps_approved_decisions_off_the_question_tool():
     rule = " ".join(ROLE_RULE.read_text().split())
     assert (
-        "The question tool is only for a decision you cannot make yourself, never for focus, freeze, rank, scope "
-        "or caps the operator already approved." in rule
+        "The question tool is only for a decision you cannot make yourself, never for focus, rank, scope or caps the "
+        "operator already approved." in rule
     )

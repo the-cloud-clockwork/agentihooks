@@ -181,6 +181,7 @@ def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.browser
 def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: Any, partial: bool) -> None:
     doc = {**DOC, "_meta": {"rev": 3}}
     full = {
@@ -217,6 +218,7 @@ def test_fallback_reads_only_page_parts_and_keeps_unused_previous_values(
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.browser
 def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_remove_them(
     browser: Any, live: Any
 ) -> None:
@@ -257,6 +259,7 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("first", ["swarm", "events"])
 @pytest.mark.parametrize("part", ["agents", "doctor"])
+@pytest.mark.browser
 def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     browser: Any, live: Any, first: str, part: str
 ) -> None:
@@ -326,6 +329,7 @@ def _until(page: Any, ready: Callable[[], object]) -> None:
     ],
     ids=["answered", "failed"],
 )
+@pytest.mark.browser
 def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost(
     browser: Any, live: Any, answer: dict[str, Any], shown: str, reason: str | None
 ) -> None:
@@ -369,6 +373,7 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("gone", [False, True])
+@pytest.mark.browser
 def test_a_stream_that_comes_back_without_a_change_ends_only_the_loss_of_the_connection(
     browser: Any, live: Any, gone: bool
 ) -> None:
@@ -399,6 +404,7 @@ def test_a_stream_that_comes_back_without_a_change_ends_only_the_loss_of_the_con
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.browser
 def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: Any) -> None:
     base, status = live
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
@@ -438,6 +444,7 @@ def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: 
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.browser
 def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
     browser: Any, sources: dict[str, Mock], live: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

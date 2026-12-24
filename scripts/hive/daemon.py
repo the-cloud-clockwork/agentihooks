@@ -21,6 +21,7 @@ from scripts.hive import bundle_refresh, dispatch, master_login_recovery, master
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
+from scripts.swarm import typed_time
 from scripts.swarm.commands import hive_id
 
 if TYPE_CHECKING:
@@ -298,6 +299,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
     from redis.exceptions import RedisError
 
     from scripts.hive import headroom, orders
+    from scripts.hive.daemon_failures import lost
 
     while not stop.is_set():
         try:
@@ -313,7 +315,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
-        except (RedisError, ValueError, KeyError, StateConflict) as exc:
+        except (RedisError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
         try:
@@ -405,13 +407,10 @@ def _persist_deployment() -> None:
 
 
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
-    from redis.exceptions import ConnectionError, TimeoutError
-
-    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
     _persist_deployment()
     writes = WriteFailures()
-    lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
     reconnect = _reconnect_seconds()
@@ -439,6 +438,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 HEARTBEAT_WRITTEN.set(False)
+                writes.step("typed time", lambda: typed_time.resend(redis))
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
@@ -467,8 +467,9 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 writes.publish(redis, local_id)
                 if beaten:
                     failures = 0
-        except lost as exc:
+        except lost() as exc:
             stop.set()
+            reopen(exc)
             _back_off(exc, failures)
             failures += 1
         finally:
@@ -506,8 +507,10 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.retry import Retry
 
     from scripts.hive.redis_context import contextual
+    from scripts.storage import redis_backend
     from scripts.swarm.store import following
 
+    redis_backend.adopt()
     pool = source.connection_pool
     options = {
         **pool.connection_kwargs,
@@ -883,12 +886,16 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
 def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> dict:
     from dataclasses import asdict
 
-    from scripts.swarm import live_binding
+    from scripts.swarm import live_binding, master_start
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()
-    records = [(slug, agent) for slug in slugs for agent in store.agents(slug) if agent.execution_id]
+    listed = {slug: store.agents(slug) for slug in slugs}
+    for slug in slugs:
+        if master_start.complete(store, slug, listed[slug], herdr, local_id):
+            listed[slug] = store.agents(slug)
+    records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
     hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 

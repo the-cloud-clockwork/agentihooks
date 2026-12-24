@@ -19,9 +19,9 @@ Capture = pytest.CaptureFixture[str]
 
 @pytest.fixture
 def locked() -> Locked:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     held = lease.acquire(store, "sw", "host")
     assert held is not None
     return store, held

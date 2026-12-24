@@ -139,7 +139,7 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
 
 
 def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]:
-    """The freeze and focus records whose target covers one task: a node on its chain or a lane or kind selector
+    """The focus records whose target covers one task: a node on its chain or a lane or kind selector
     matching it, in one reply instead of the whole freezes collection."""
     state: dict[str, Any] = services.repository.current(slug).state
     tasks: list[dict[str, Any]] = state.get("tasks") or []
@@ -155,26 +155,16 @@ def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if path not in ("plans", "phases", "slices", "tasks"):
-        return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
+        return resources.open_page(summary.view_rows(path, collection(services, slug, path)), query)
     rows: list[Any] = (
         task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
     )
     marks: dict[str, Any] = services.ledger.section(slug, "marks")
-    frozen = set(marks.get("frozen") or [])
     held = set(marks.get("held") or [])
-    ordered = summary.view_rows(path, rows, frozen)
+    ordered = summary.view_rows(path, rows)
     start: int = query.get("offset", 0)
     stop: int = start + query.get("limit", resources.OPEN_LIMIT)
-    window = [
-        (
-            at,
-            {
-                **row,
-                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
-            },
-        )
-        for at, row in ordered[start:stop]
-    ]
+    window = [(at, {**row, "marks": {"held": f"{path}/{row.get('id')}" in held}}) for at, row in ordered[start:stop]]
     return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
 
 
@@ -265,13 +255,13 @@ def judged_reply(
 
 def fix_phase(services: Services, slug: str) -> str:
     """The doctor fix phase of the ledger's swarm, empty when the swarm store cannot name one."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
     try:
         store: Any = services.swarm.store()
         return swarm.freeze.fix_phase(store.config(slug))
-    except (swarm.store.SwarmError, RedisError, ValueError, OSError):
+    except (swarm.store.SwarmError, StoreError, ValueError, OSError):
         return ""
 
 

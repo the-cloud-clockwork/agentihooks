@@ -403,6 +403,7 @@ def _stat(pid) -> list[str]:
 
 CONTAINER_MARKS = ("/.dockerenv", "/run/.containerenv")
 _LIVE: set[str] = set()
+_RENEWALS: dict[str, Any] = {}
 
 
 def _contained() -> bool:
@@ -472,7 +473,7 @@ def ticking(store: RedisStore, slug: str) -> bool:
 def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int, caller: str = "unnamed") -> str | None:
     """The token of the lock, or None while another holds it or the swarm is restored or half restored. A restore looks
     for the lock once it holds its lease, so whoever takes the lock looks for a restore once it holds that."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = store.key(slug, "tick-lock")
     token = json.dumps({"epoch": held.epoch, "token": uuid.uuid4().hex, **_holder()})
@@ -487,7 +488,7 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         pipe.set(key, token, px=ttl_ms)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "refused", raw)
             return None
         _LIVE.add(token)
@@ -500,7 +501,9 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
 
 def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
     """The controller lease and the tick lock of a new pass, or why none may begin."""
+    from scripts.hub import owned_leases
     from scripts.swarm.commands import hive_id
+    from scripts.swarm.tick import LEASE_MS
 
     if refused := restore_parts.refusal(store, slug):
         return refused
@@ -510,12 +513,15 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
     token = take_tick_lock(store, slug, held, ttl_ms, "pass")
     if token is None:
         return restore_parts.refusal(store, slug) or "another tick is running"
+    _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
     return held, token
 
 
 def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "unnamed") -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
+    if (running := _RENEWALS.pop(token, None)) is not None:
+        running.stop()
     key = store.key(slug, "tick-lock")
     _LIVE.discard(token)
     with store.redis.pipeline() as pipe:
@@ -528,7 +534,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
         pipe.delete(key)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "found another holder", raw)
             return
         _journal_lock(slug, caller, "released", raw)
@@ -537,7 +543,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
 def keep_tick(
     store: RedisStore, slug: str, held: lease.Lease, token: str, ttl_ms: int, caller: str = "unnamed"
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     lease.renew(store, slug, held)
     key = store.key(slug, "tick-lock")
@@ -554,7 +560,7 @@ def keep_tick(
                 pipe.pexpire(key, ttl_ms)
                 pipe.execute()
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 

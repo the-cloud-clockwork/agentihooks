@@ -1,0 +1,26 @@
+{
+  "id": "lab-gate-head-grade",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-lab-remaining-gates",
+  "behaviour": "A gate run on dev gets a CI lab grade of its own head against its own base. The scheduler reads the passed lab-authority check of GitHub Actions, which the receiver records as any completed check, as a gate head and grades it in the pull request tier against the dev revision main names as promoted, under the authoritative names and with no mutation unit. A head dev does not reach, the promoted revision itself, an untrusted sender and a main that names no graded revision get no grade, and a scheduler restart keeps the grade. The gate run names its base in its title. The verdict reader and the agreement report count a lab check on a gate run only when it was graded against that base; another base or none counts as absent. A plant head grades against its merge base with dev in the same lookup, and a plant or gate head whose base cannot be read gets no grade and is named in the pass.",
+  "seam": "scripts.ci_lab.scheduler.BusInbox.heads, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror, scripts.ci_lab_verdict.main, scripts.ci_lab.shadow_report.main and the Tests workflow",
+  "tests": [
+    "tests/ci_lab/test_gate_head.py::test_the_promoted_revision_is_the_whole_line_a_promotion_names_and_nothing_else",
+    "tests/ci_lab/test_gate_head.py::test_the_inbox_reads_the_passed_authority_check_as_a_gate_head_and_still_observes_it",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_head_stays_unacknowledged_when_a_later_fetch_fails",
+    "tests/ci_lab/test_gate_head.py::test_any_other_completed_check_asks_for_no_gate_grade",
+    "tests/ci_lab/test_gate_head.py::test_the_authority_job_runs_on_a_gate_run_of_dev_under_the_name_the_lab_reads",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_head_grades_against_the_promoted_revision_under_the_authoritative_names",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head",
+    "tests/ci_lab/test_gate_head.py::test_a_scheduler_restarted_in_the_quiet_window_builds_the_same_gate_grade",
+    "tests/ci_lab/test_gate_head.py::test_a_restart_keeps_a_gate_grade_whose_head_is_no_open_pull_request",
+    "tests/ci_lab/test_gate_head.py::test_a_head_dev_does_not_reach_and_the_promoted_revision_get_no_gate_grade",
+    "tests/ci_lab/test_gate_head.py::test_a_main_that_names_no_graded_revision_or_is_missing_grades_no_gate_head",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads",
+    "tests/ci_lab/test_gate_head.py::test_each_head_takes_the_base_of_its_own_kind",
+    "tests/ci_lab/test_gate_head.py::test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing",
+    "tests/ci_lab/test_shadow_report.py::test_a_gate_run_counts_a_lab_verdict_only_on_its_own_base",
+    "tests/test_ci_lab_verdict.py::test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout",
+    "tests/test_ci_lab_verdict.py::test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it"
+  ]
+}

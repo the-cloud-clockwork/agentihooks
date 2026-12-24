@@ -29,9 +29,9 @@ def _endpoint(rig, endpoint_ref):
 
 @pytest.fixture
 def rig(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
     agent = store.start_execution(
         SLUG,

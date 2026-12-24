@@ -1,0 +1,11 @@
+{
+  "id": "ledger-page-quota-scaling",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-quota-scaling",
+  "behaviour": "The scaling control of the ledger page offers auto, manual and quota, shows the swarm's stored mode as the one pressed button and sets a mode with one press; under auto and quota the engineer, ci and planner fields show the ceilings in force, read only and with no steppers, and under manual they stay editable.",
+  "seam": "scripts/swarm_ledger/static/js/controls.js renderControls over the scaling buttons of scripts/swarm_ledger/shell.html",
+  "tests": [
+    "tests/swarm_ledger/test_scaling_controls_page.py::test_quota_scaling_shows_quota_pressed_and_the_ceilings_read_only",
+    "tests/swarm_ledger/test_scaling_controls_page.py::test_the_switch_sends_the_scaling_mode"
+  ]
+}

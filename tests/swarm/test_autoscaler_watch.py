@@ -129,9 +129,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Api]:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def passes(store: RedisStore, ledger: Ledger, count: int, doc: dict[str, Any] | None = None) -> list[list[str]]:

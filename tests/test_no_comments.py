@@ -177,6 +177,27 @@ def test_clean_registry_growth_is_green(tmp_path: Path) -> None:
     assert no_comments.grade(base, head, False) == []
 
 
+@pytest.mark.feature("comment-free-list-lets-a-deleted-file-leave")
+@pytest.mark.parametrize(
+    ("kept", "expected"),
+    [
+        ({"other.py": "pass\n"}, []),
+        (
+            {"other.py": "pass\n", "subject.py": "pass\n"},
+            ["tests/COMMENT_FREE_PATHS.json: removed comment free path subject.py"],
+        ),
+    ],
+    ids=["deleted", "still-there"],
+)
+def test_a_path_leaves_the_list_only_with_its_deleted_file(
+    tmp_path: Path, kept: dict[str, str], expected: list[str]
+) -> None:
+    files = {"other.py": "pass\n", "subject.py": "pass\n", "tests/COMMENT_FREE_PATHS.json": '["subject.py"]'}
+    base = _tree(tmp_path / "base", files)
+    head = _tree(tmp_path / "head", {**kept, "tests/COMMENT_FREE_PATHS.json": "[]"})
+    assert no_comments.grade(base, head, False) == expected
+
+
 @pytest.mark.parametrize("value", [{}, ["../subject.py"], ["/subject.py"], [1]])
 def test_invalid_registry_is_red(tmp_path: Path, value: object, capsys: pytest.CaptureFixture[str]) -> None:
     root = _tree(tmp_path / "head", {"subject.py": "pass\n", "tests/COMMENT_FREE_PATHS.json": json.dumps(value)})

@@ -7,6 +7,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 import json
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
 
@@ -24,6 +25,8 @@ def _resolved(redis: Any, slug: str, name: str) -> tuple[str, str]:
     from scripts.swarm import timing
     from scripts.swarm.naming import NameRegistry
 
+    if found := agent_reads.resolution(redis, slug, name):
+        return found
     name = timing.timed(NameRegistry(redis).resolve, name)
     return name, timing.timed(scope.readings, redis, slug, name)
 
@@ -35,7 +38,7 @@ def beat(redis, slug, name, state, at):
 
 def heartbeat(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "heartbeat", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
 
 
@@ -46,7 +49,7 @@ def prompted(redis, slug, name, at):
 
 def last_prompt(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "prompt", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "prompt", name, prefix))
     return int(raw) if raw else None
 
 
@@ -124,14 +127,15 @@ def named(entry):
     return bool(entry.get("on") or entry.get("reason", "").strip())
 
 
-def wait(redis, slug, name):
+def wait(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "wait", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "wait", name, prefix))
     return json.loads(raw) if raw else None
 
 
-def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
-    """``wait`` of each of ``names``, with their current names, hosts and waits read in one call each."""
+def _raws(redis: Any, slug: str, kind: str, names: list[str]) -> dict[str, str | None]:
+    """The stored ``kind`` value of each of ``names``, with their current names, hosts and values read in one call
+    each."""
     from scripts.hive import scope
     from scripts.swarm.naming import NameRegistry
 
@@ -139,8 +143,23 @@ def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] |
         return {}
     current = NameRegistry(redis).resolve_many(names)
     prefixes = scope.all_readings(redis, slug, list(dict.fromkeys(current.values())))
-    raws = redis.mget([key(slug, "wait", current[name], prefixes[current[name]]) for name in names])
-    return {name: json.loads(raw) if raw else None for name, raw in zip(names, raws, strict=True)}
+    raws = redis.mget([key(slug, kind, current[name], prefixes[current[name]]) for name in names])
+    return dict(zip(names, raws, strict=True))
+
+
+def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+    """``wait`` of each of ``names``, with their current names, hosts and waits read in one call each."""
+    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "wait", names).items()}
+
+
+def heartbeats(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+    """``heartbeat`` of each of ``names``, read together as ``waits`` reads waits."""
+    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "heartbeat", names).items()}
+
+
+def last_prompts(redis: Any, slug: str, names: list[str]) -> dict[str, int | None]:
+    """``last_prompt`` of each of ``names``, read together as ``waits`` reads waits."""
+    return {name: int(raw) if raw else None for name, raw in _raws(redis, slug, "prompt", names).items()}
 
 
 def waited(redis, slug, name):

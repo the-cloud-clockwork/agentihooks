@@ -24,10 +24,11 @@ TRUSTED = (
 
 LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch", "anton-oss-queue"
 QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
+DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
 def pool(label):
-    route = label if label == QUEUED else f"'{label}'"
+    route = label if label in (QUEUED, DOCKER_ROUTED) else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
@@ -66,29 +67,29 @@ MOVED = {
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
-    ("proofs.yml", "tests-leg"): STANDARD,
+    ("proofs.yml", "tests-leg"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): QUEUED,
     ("semgrep.yml", "scan"): QUEUED,
-    ("dev-push.yml", "docs"): STANDARD,
+    ("dev-short.yml", "docs"): STANDARD,
     ("dev-push.yml", "hive-worker-contracts"): LIGHT,
     ("dev-push.yml", "hive-worker-image"): STANDARD,
-    ("dev-push.yml", "lint"): LIGHT,
-    ("dev-push.yml", "select"): STANDARD,
+    ("dev-short.yml", "lint"): LIGHT,
+    ("dev-short.yml", "select"): STANDARD,
     ("dev-push.yml", "swarm-image"): STANDARD,
-    ("dev-push.yml", "tests"): STANDARD,
-    ("dev-push.yml", "tick-pattern-tree"): LIGHT,
-    ("dev-push.yml", "type-gate-tree"): STANDARD,
+    ("dev-short.yml", "tests"): STANDARD,
+    ("dev-short.yml", "tick-pattern-tree"): LIGHT,
+    ("dev-short.yml", "type-gate-tree"): STANDARD,
     ("dev-push.yml", "worker-image"): STANDARD,
-    ("docs-sanity.yml", "scan"): LIGHT,
     ("startup-stages.yml", "measure"): STANDARD,
     ("swarm-image.yml", "publish"): STANDARD,
     ("swarm-image.yml", "release"): LIGHT,
     ("swarm-node-base.yml", "copy"): STANDARD,
     ("swarm-node-image.yml", "image"): STANDARD,
+    ("swarm-node-image.yml", "release"): LIGHT,
     ("swarm-node-image.yml", "hive"): STANDARD,
     ("swarm-node-smoke.yml", "worker-health"): QUEUED,
     ("swarm-node-smoke.yml", "worker-image"): QUEUED,
@@ -116,7 +117,7 @@ MOVED = {
     ("test.yml", "mutation-probe"): BATCH,
     ("test.yml", "mutation-replan"): LIGHT,
     ("test.yml", "mutation-shard"): BATCH,
-    ("test.yml", "mutation-stats"): BATCH,
+    ("test.yml", "mutation-stats"): DOCKER_ROUTED,
     ("test.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
@@ -177,19 +178,20 @@ CLASSED = {
     ("executor-recipes-proof.yml", "comparison"),
     ("executor-recipes-proof.yml", "composites"),
     ("ci-templates.yml", "actionlint"),
-    ("dev-push.yml", "base"),
+    ("dev-short.yml", "base"),
     ("dev-push.yml", "gate"),
     ("dev-push.yml", "short-set"),
+    ("swarm-dev-images.yml", "batch"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),
     ("test.yml", "promotion-ready"),
     ("publish-pypi.yml", "verify"),
-    ("release.yml", "release"),
     ("github-access-audit.yml", "read-back"),
     ("queue-retry.yml", "retry"),
     ("gate-required.yml", "report"),
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),
@@ -265,12 +267,15 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on, **github):
+def resolve(runs_on, needs=None, **github):
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
     expression = body.group(1).replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
+    expression = re.sub(
+        r"needs\.([\w-]+)\.outputs\.([\w-]+)", lambda m: repr((needs or {}).get(f"{m[1]}.{m[2]}", "")), expression
+    )
     names = {
         "github": Context(github),
         "fromJSON": json.loads,
@@ -405,7 +410,7 @@ def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
     jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
     assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, STANDARD, LIGHT]
+    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, BATCH, LIGHT]
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")

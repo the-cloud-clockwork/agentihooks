@@ -1,9 +1,11 @@
 import ast
 import functools
+import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 import tomllib
 from collections import Counter
 from collections.abc import Iterator
@@ -17,6 +19,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from tests.carried_jobs import carried
+from tests.swarm.hold_discovery import tracked
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ".github/test-requirements.lock"
@@ -500,7 +503,7 @@ def _python_names(tree: ast.Module, root: Path) -> dict[str, str | list[str]]:
 
 
 def _python_lists(path: Path, root: Path) -> Iterator[list[str]]:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(tracked(path, root).read_text())
     names = _python_names(tree, root)
     for node in ast.walk(tree):
         if isinstance(node, (ast.List, ast.Tuple)):
@@ -717,8 +720,9 @@ def _floating_ci_installs(root: Path) -> list[_Floating]:
     return found
 
 
-@functools.cache
-def _repository() -> tuple[_Floating, ...]:
+@pytest.fixture(scope="module")
+def repository_installs() -> tuple[_Floating, ...]:
+    """The repository's floating installs, walked in a fixture so each test using it records the files the walk read."""
     return tuple(_floating_ci_installs(ROOT))
 
 
@@ -737,9 +741,11 @@ def _plant(root: Path, files: dict[str, str]) -> None:
 
 
 @pytest.mark.feature("ci-tool-installs-pinned-walk")
-def test_every_ci_tool_install_pins_an_exact_version_under_a_checked_in_constraint() -> None:
-    reasons = {finding.key: "; ".join(finding.reasons) for finding in _repository()}
-    measured = Counter(finding.key for finding in _repository()) - Counter(list(INTENTIONAL_SMOKES))
+def test_every_ci_tool_install_pins_an_exact_version_under_a_checked_in_constraint(
+    repository_installs: tuple[_Floating, ...],
+) -> None:
+    reasons = {finding.key: "; ".join(finding.reasons) for finding in repository_installs}
+    measured = Counter(finding.key for finding in repository_installs) - Counter(list(INTENTIONAL_SMOKES))
     listed = Counter(FLOATING_INSTALLS)
     problems = [
         f"floating CI tool install, pin it: {key} ({reasons[key]})" for key in sorted((measured - listed).elements())
@@ -1099,11 +1105,35 @@ def test_the_install_walker_passes_pinned_and_non_install_commands(tmp_path: Pat
 
 
 @pytest.mark.feature("ci-tool-installs-pinned-walk")
-def test_each_intentional_install_smoke_is_a_measured_install_with_a_reason() -> None:
-    smokes = [finding for finding in _repository() if finding.key in INTENTIONAL_SMOKES]
+def test_each_intentional_install_smoke_is_a_measured_install_with_a_reason(
+    repository_installs: tuple[_Floating, ...],
+) -> None:
+    smokes = [finding for finding in repository_installs if finding.key in INTENTIONAL_SMOKES]
     assert Counter(finding.key for finding in smokes) == Counter(list(INTENTIONAL_SMOKES))
     assert all(UNCONSTRAINED in finding.reasons for finding in smokes)
     assert all(reason.strip() for reason in INTENTIONAL_SMOKES.values())
+
+
+@pytest.mark.feature("lab-test-key-follows-workflow-reads")
+def test_every_user_of_the_repository_walk_records_the_workflow_files_it_read(tmp_path: Path) -> None:
+    users = [
+        test_every_ci_tool_install_pins_an_exact_version_under_a_checked_in_constraint.__name__,
+        test_each_intentional_install_smoke_is_a_measured_install_with_a_reason.__name__,
+    ]
+    nodes = [f"{Path(__file__).relative_to(ROOT).as_posix()}::{user}" for user in users]
+    inputs = tmp_path / "inputs"
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", *nodes],
+        cwd=ROOT,
+        env={**os.environ, "DEP_INPUTS_DIR": str(inputs), "PYTEST_ADDOPTS": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    rows = [json.loads(line) for report in inputs.glob("*.jsonl") for line in report.read_text().splitlines()]
+    workflows = {path.relative_to(ROOT).as_posix() for path in (ROOT / ".github/workflows").glob("*.yml")}
+    assert {row["test"]: workflows.difference(row["files"]) for row in rows} == dict.fromkeys(nodes, set())
 
 
 PINNED_TOOL_STEPS = {

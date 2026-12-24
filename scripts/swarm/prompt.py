@@ -6,7 +6,7 @@ from typing import Any
 from scripts.doctor import priming
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
-from scripts.swarm import expert_launch, naming, plan_review
+from scripts.swarm import expert_launch, naming
 from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
@@ -194,7 +194,6 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
             if autonomy == FULL
             else []
         ),
-        plan_review.review_line(me, autonomy),
         f'- Authorize scope a task\'s description omits with {led} comment tasks/<id> "In scope: <the piece>": '
         "the plan trace keeps a piece that comment covers.",
         *(
@@ -289,12 +288,12 @@ def operator_work_steps(led: str, leave: str) -> list[str]:
     ]
 
 
-def operator_plan_steps(slug, led, leave):
+def operator_plan_steps(slug: str, led: str, leave: str) -> list[str]:
     return [
         "Plan with the operator here. Ask what you need, edit no code, and revise until he accepts the plan. On his "
         "accept, in this order:",
         "1. Write the plan as markdown, giving each phase its own heading whose text is exactly that phase's title, "
-        "and its phases as JSON, the init-swarm content phases shape with planning manual on each phase, in a folder "
+        "and its phases as JSON, the init-swarm content phases shape, in a folder "
         "from agentihooks scratch new.",
         f"2. Join the ledger crew: {led} join.",
         f"3. Append the phases: {led} plan phases <phases file>. Note the phase ids it prints.",
@@ -304,7 +303,7 @@ def operator_plan_steps(slug, led, leave):
         '--description "<scope and Done when sentence>" --depends-on <ids> --territory <areas>. The ledger takes '
         "tasks only in phases you appended, and each carries the plan link.",
         f'6. Tell the master: agentihooks msg send master@{slug} "<the plan link and the phase and task ids you added; '
-        'the phases wait on plan review before engineers claim them>".',
+        'engineers claim them at once>".',
         f"7. Leave the crew with {led} leave, tell the operator here what you registered, then {leave}",
     ]
 
@@ -684,7 +683,8 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "The Claude Code gate that opens a pull request asks for one reader, named standards-reader or spec-reader. "
         f"Start the review with {me} review.",
         "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
-        "agentihooks-bundle as soon as the prepush check passes: rebase on origin/dev and git push origin HEAD:dev. "
+        f"agentihooks-bundle with {me} land: it rebases on origin/dev, runs the prepush check, does git push origin "
+        "HEAD:dev and starts again when dev moved; a conflict or a red check stops it with the reason. "
         "No review, full suite or coverage grade holds it; the type gate and the tests of what changed run on dev, "
         "and a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
         "repository keeps its own way in.",
@@ -761,11 +761,7 @@ def resumed_steps(steps: list[str], name: str, branch: str) -> list[str]:
 
 def task_steps(task: dict[str, Any], me: str, led: str, name: str, phase: str, autonomy: str) -> list[str]:
     kind = ledger_kinds.kind(task)
-    steps = (
-        enhance_steps(me, led, phase, task["enhances"])
-        if task.get("enhances")
-        else kind_steps(kind, me, led, name, phase, autonomy, task["id"])
-    )
+    steps = kind_steps(kind, me, led, name, phase, autonomy, task["id"])
     if kind not in STACKED_KINDS and task.get("parked_on") and task.get("branch"):
         return resumed_steps(steps, naming.plain(name), task["branch"])
     if kind not in STACKED_KINDS:
@@ -880,34 +876,11 @@ def plan_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         f"4. Add one task per slice with {led} task add <id> <title> --phase {phase} --plan-slice <slice name> "
         '--lane <eng or ci> --kind <kind> --description "<scope and Done when sentence>" '
         "--depends-on <ids> --territory <areas>; include --must, --check and --judge for work beyond code.",
-        "5. Keep each code or ci task to one delivery, at most six territory areas and twelve tasks in the slice.",
+        "5. Keep each code or ci task to one delivery, and at most twelve tasks in the slice.",
         f'6. Propose work outside this phase as a follow up: {led} followup add "<plain words>".',
         f"7. Leave the crew with {led} leave, then close with {me} done --slice <ids>, the comma separated ids "
         f"of the tasks you added in this phase. The ledger refuses invalid slice ids and slice tasks without the "
         f"plan link. {CLOSES}",
-    ]
-
-
-def enhance_steps(me: str, led: str, phase: str, target: str) -> list[str]:
-    """Return the steps of a plan task that turns thin task target into a full plan before an engineer claims it."""
-    return [
-        f"This plan task enhances task {target}, too thin or vague for an engineer to claim: the thin check failed "
-        "it on the rules this task's description lists. steering.md holds its title, phase, territory and "
-        "description.",
-        "Work it end to end, then stop:",
-        "1. Read steering.md: the target task's record and the project and mission intent.",
-        f"2. Read task {target} with {led} get tasks/{target}, then have scouter sub agents read the code it names: "
-        "the code areas and their callers, the tests and feature map entries that cover them, and what might break. "
-        "Edit no code.",
-        f"3. Write one plan section for task {target} in plan.md in your work folder: a slice anchor line "
-        "<!-- slice: <anchor> --> above its heading, the seams the tests observe, the six recon headings What will "
-        "be built, Code areas touched, What might break, Regression tests, Resources needed and Protection plan, the "
-        "delivery sections Summary, Seams, Tests and Proof, and a Done when sentence.",
-        f"4. Publish it into the target's phase: {led} publish-plan <plan file> --phase {phase}.",
-        f"5. Point task {target} at its section and clarify it: {led} task set {target} plan_url=<plan link> "
-        'plan_slice=<anchor> description="<clarified scope, seams and Done when sentence>".',
-        f'6. Propose work outside task {target} as a follow up: {led} followup add "<plain words>".',
-        f"7. Leave the crew with {led} leave, then close with {me} done --slice {target}. {CLOSES}",
     ]
 
 

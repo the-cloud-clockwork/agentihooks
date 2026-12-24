@@ -1,0 +1,28 @@
+rules:
+  - id: seat-mail-moved-from-one-inbox-world
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A step moves the messages of a seat after listing them from one inbox only. The mail of a seat whose agent runs
+      on a hive sits in that hive member's inbox, so the open messages of a retired master, slave or expert on a hive
+      stay there and never reach the master that takes them over, as tests reproduced on 24 December. Loop over
+      InboxStore.worlds(), list the seat in each and move each message with the inbox that listed it.
+    paths:
+      include:
+        - /scripts/
+        - seat-mail-moved-from-one-inbox-world.py
+      exclude:
+        - /scripts/inbox/
+    patterns:
+      - pattern-inside: |
+          for $ITEM in $INBOX.$LIST(...):
+              ...
+      - metavariable-regex:
+          metavariable: $LIST
+          regex: ^(inbox|open_items|open_mail|pending_items|pending_mail)$
+      - pattern-not-inside: |
+          for $INBOX in $WORLDS:
+              ...
+      - pattern-either:
+          - pattern: $INBOX.redirect($ITEM.id, ...)
+          - pattern: $INBOX.move_world($ITEM.id, ...)

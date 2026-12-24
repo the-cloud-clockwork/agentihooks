@@ -1,0 +1,10 @@
+{
+  "id": "unnamed-reader-recorded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2934",
+  "behaviour": "A reader or critic sub agent a swarm worker launches under a name other than standards-reader or spec-reader, the code-reviewer helper included, is recorded in the task's review readers on the ledger once the gate allows the launch, so a landing that was read shows its reader. A refused launch records nothing, a launch that also carries one of the two exact names records only that name, and the one push gate still asks for one of the two exact names.",
+  "seam": "scripts.gates.subagents.SubagentBudget.decide, which records readers through scripts.swarm.review_rounds.record_reader",
+  "tests": [
+    "tests/gates/test_subagents.py::test_a_reader_launched_under_another_name_is_recorded_on_the_ledger_task"
+  ]
+}

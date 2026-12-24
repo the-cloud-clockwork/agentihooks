@@ -261,20 +261,20 @@ def test_the_store_a_folder_writes_to_decides_who_may_create(
     assert (postgres.URL in ledger_creator.swarm_refusal(environ)) is refused
 
 
-def test_swarm_tasks_count_each_waiting_automatic_phase():
+def test_swarm_tasks_count_each_phase_with_no_task_yet():
     doc = {
         "tasks": [{"id": "t1", "phase": "p1"}, {"id": "t2", "phase": "p2"}],
         "phases": [
-            {"id": "p1", "planning": "auto"},
-            {"id": "p2", "planning": "manual"},
-            {"id": "p3", "planning": "auto"},
-            {"id": "p4", "planning": "auto"},
+            {"id": "p1"},
+            {"id": "p2"},
+            {"id": "p3"},
+            {"id": "p4"},
             {"id": "p5"},
         ],
     }
-    assert ledger_creator.swarm_tasks(doc) == 4
+    assert ledger_creator.swarm_tasks(doc) == 5
 
 
 def test_swarm_tasks_read_a_ledger_missing_tasks_or_phases():
-    assert ledger_creator.swarm_tasks({"phases": [{"id": "p1", "planning": "auto"}]}) == 1
+    assert ledger_creator.swarm_tasks({"phases": [{"id": "p1"}]}) == 1
     assert ledger_creator.swarm_tasks({"tasks": [{"id": "t1"}]}) == 1

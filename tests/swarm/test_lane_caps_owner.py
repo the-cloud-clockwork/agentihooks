@@ -54,9 +54,9 @@ def test_the_swarm_config_carries_no_lane_shift_or_lane_split_gate():
 
 @pytest.mark.parametrize("shift", ["-16", "0", "2", "16"])
 def test_a_stored_config_saves_without_the_lane_shift_and_loads_one_left_by_an_older_writer(shift):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=4, max_ci=2))
     key = store.key(SLUG, "config")
     assert "lane_shift" not in store.redis.hgetall(key)
@@ -74,11 +74,10 @@ def test_the_tick_runs_no_lane_split():
 
 @pytest.mark.parametrize("autonomy", AUTONOMY)
 def test_a_lane_bottleneck_held_across_ticks_leaves_the_caps(autonomy):
-    import fakeredis
-
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     caps = {"max_eng": 4, "max_ci": 2, "scaling": MANUAL_SCALING}
     store.create(SwarmConfig(SLUG, "/repo", autonomy=autonomy, **caps))
     for n in range(4):

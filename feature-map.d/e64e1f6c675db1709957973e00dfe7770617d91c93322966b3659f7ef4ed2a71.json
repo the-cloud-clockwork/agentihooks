@@ -2,11 +2,11 @@
   "id": "ledger-watch-database-reconnect",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2829",
-  "behaviour": "A ledger watch waits out a dropped shared ledger database, at its start and mid stream, with a wait doubling from --interval to a cap that starts over after a frame, resumes from its cursor printing each operator event once, keeps retrying server errors, lost connections and proxy pages, and prints STOPPED with its reason and exits non zero when an HTTP 401, or a 403 or 404 carrying the ledger's refused credential or missing ledger code, repeats on a fresh credential.",
+  "behaviour": "A ledger watch waits out a dropped shared ledger database, at its start and mid stream, with a wait doubling from --interval to a cap that starts over after a frame, resumes from its cursor printing each operator event once, keeps retrying server errors, lost connections and proxy pages, and prints STOPPED with its reason and exits non zero when an HTTP 401, or a 403 or 404 carrying the ledger's refused credential or missing ledger code, repeats on a fresh credential, or at once when the shared database no longer holds the ledger.",
   "seam": "scripts.swarm_ledger.watch_ledger.main",
   "tests": [
     "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_a_database_drop_mid_stream_resumes_from_the_cursor_and_prints_each_event_once",
-    "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_a_database_drop_on_the_remote_read_keeps_the_watch_and_its_kept_exports",
+    "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_a_database_drop_on_the_remote_read_keeps_the_watch_and_prints_each_event_once",
     "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_repeated_database_drops_wait_longer_up_to_a_cap_and_start_over_after_a_frame",
     "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_a_refusal_that_repeats_on_a_fresh_credential_stops_the_watch_with_its_reason",
     "tests/swarm_ledger/test_watch_ledger_reconnect.py::test_a_refusal_cleared_by_a_fresh_credential_keeps_the_watch_streaming",

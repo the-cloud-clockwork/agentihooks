@@ -11,7 +11,6 @@ from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.context import worker_mode
 from hooks.targets import capabilities
-from scripts.swarm_ledger.ledger_phases import PLANNING_DEFAULT
 
 STATE_DIR = AGENTIHOOKS_HOME / "ledger-decision"
 PLAN_LANE = "plan"
@@ -20,8 +19,8 @@ PLAN_PLACEHOLDER = "<plan file>"
 INGEST_DIRECTIVE = (
     "LEDGER DECISION: the operator accepted a plan and this session is bound to the ledger {slug}, so the plan "
     "continues that ledger. Ingest it there now, without asking: {prepare}run "
-    "`agentihooks plan ingest {path} --ledger {slug}`. Its phases land planned {planning} unless the plan says "
-    "otherwise. Never start a new swarm for this plan, and do not implement it here."
+    "`agentihooks plan ingest {path} --ledger {slug}`. Never start a new swarm for this plan, and do not "
+    "implement it here."
 )
 WRITE_STEP = "write the accepted plan as markdown to a file, then "
 
@@ -46,7 +45,6 @@ def directive(payload: Mapping[str, Any], environ: Mapping[str, str] | None = No
     return INGEST_DIRECTIVE.format(
         slug=binding["slug"],
         path=path,
-        planning=PLANNING_DEFAULT,
         prepare=WRITE_STEP if path == PLAN_PLACEHOLDER else "",
     )
 

@@ -21,7 +21,7 @@ worker's PriorityClass is a cluster object outside that module;
 |---|---|---|
 | `agentihooks ci lab flakes --out FOLDER [--hours N] [--objects ROOT]` | none | Copies the flake rows the lab stored in the window into `FOLDER/lab-flakes.jsonl` for the flake budget (see [Export the lab flake rows](#export-the-lab-flake-rows)) |
 | `agentihooks ci-lab-scheduler --self-test` | `python -m scripts.ci_lab scheduler --self-test` | Checks the scheduler contract offline and prints it as JSON |
-| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800 and `/metrics` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
+| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause` and `POST /resume` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
 | `agentihooks ci-lab-worker --self-test` | `python -m scripts.ci_lab worker --self-test` | Refuses any GitHub App variable, checks the worker contract offline and prints it as JSON |
 | `agentihooks ci-lab-worker` | `python -m scripts.ci_lab worker` | Runs the worker service: builds the pod from the worker environment, leases units from the scheduler and runs each through the adapter of its kind (see [Worker executors](#worker-executors)) until SIGTERM, then lets running units drain; serves `/metrics` on 9108 from its own registry until the drain ends, and exits at start when it cannot bind 9108 |
 | none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the Redis that `CI_LAB_REDIS_URL` names and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
@@ -46,7 +46,9 @@ Both services run from the installed wheel, which ships `hooks`, `scripts` and `
 
 `docker/ci-lab/smoke.sh` also runs `python -m scripts.ci_lab_smoke` inside the built CI lab image,
 which imports every module the `scripts.ci_lab` package walk finds, then pytest, xdist, redis,
-nats, yaml and boto3. It then starts the worker as the lab chart runs it, as user and group 1001 with
+nats, yaml and boto3. It also runs `semgrep --version` and `helm version` on a static
+unit's `PATH` with a writable temporary `HOME`, so an image without either tool is never published.
+It then starts the worker as the lab chart runs it, as user and group 1001 with
 a read only root filesystem, every capability dropped and no network, on a work root owned by root
 that holds a sealed tree, a locked folder and a file. The smoke fails when the worker does not reach
 its first lease call, leaves a planted entry in the root or does not exit 0 on SIGTERM, each within
@@ -99,6 +101,12 @@ resident set of any one process its sandboxed runs reaped, and the scheduler pub
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
+
+A unit whose worker raises posts why to `POST /crash` with `job`, `token` and `reason`: the exception, any URL query
+left out, and its last frames. The scheduler keeps at most 2000 characters of it for the live lease token only, `403`
+for any other, and the reaped attempt carries it as `crash` in `lease_history`. The pass that reaps the lease prints
+`crash of <job>: <json string>`. An attempt with no `crash` ended with no reason posted: its pod was killed, or the
+scheduler did not answer.
 
 The mounted file loader and validation command discard a legacy `budget` block before checking
 the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
@@ -246,17 +254,17 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_SECRET_*` | no | yes | A secret a static unit's step reads by name: `CI_LAB_SECRET_<NAME>` is `${{ secrets.<NAME> }}`, passed by reference and given only to a step whose env reads it (see [What a gate's steps read](#what-a-gates-steps-read)) |
 | `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read gate run manifest artifacts; the App needs checks write, contents write and actions read |
 | `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store; not read while `CI_LAB_RECORDS` is `true` |
+| `CI_LAB_REDIS_GRACE_S` | yes | no | Seconds of Redis errors on every pass the scheduler rides out, 120 when unset or empty. A pass that a Redis error cuts short prints `pass N skipped on <error>` and the next pass runs on schedule; once every pass has failed for the whole window, the pass prints one line naming the grace window and the scheduler exits with code 1 so its pod restarts. A pass with no Redis error, one that fails only on the verdict index included, starts the window again, and a value of 0 or less ends the scheduler on its first failed pass |
 | `CI_LAB_RECORDS` | yes | no | Only the literal string `true` keeps the queue, leases and grades in the NATS bucket `ci-lab-records` instead of Redis; see [Keep the queue on the bus](#keep-the-queue-on-the-bus) |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
-| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>` |
+| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>`; check runs link stored unit reports on port `9108` of its host |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
 | `CI_LAB_SLOTS` | no | yes | Number of units the worker runs at once |
 | `CI_LAB_GIT_MIRROR` | yes | yes | Path of the shared git mirror the worker cuts worktrees from and the scheduler borrows objects from |
 | `CI_LAB_NODE_NAME` | no | yes | Name of the node the worker runs on; it labels the worker's `ci_lab_node_mirror_age_seconds` sample, and a worker without it exports no mirror age |
 | `CI_LAB_WORK_ROOT` | no | yes | Folder of the worker's private git store, its trees, venvs and unit runs and reports |
-| `CI_LAB_MANIFEST` | no | yes | Legacy manifest path accepted by worker settings; test batches carry their selected dependency records in the lease and do not read this file |
 | `CI_LAB_FLAKES` | no | yes | Path of the flake ledger a test unit appends to when its retry passes |
 | `CI_LAB_MUTATION_CACHE` | no | yes | Folder of the mutation stats cache, keyed by tree content |
 | `CI_LAB_KILLERS` | no | yes | Path of the kill memory that orders a mutant's tests, its remembered killer first |
@@ -268,8 +276,9 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_SERVED_REPOSITORIES` | yes | no | Repository URLs the scheduler serves, separated by commas or white space; unset or empty, it serves the one repository `CI_LAB_REPOSITORY` names. Intake ignores a head of any other repository |
 | `AGENTIHOOKS_LAB_REMOTE`, `AGENTIHOOKS_LAB_REMOTE_TOKEN` | yes | yes | The lab remote URL a mirror fetches a sha GitHub or the node mirror lacks from, and its token, passed by reference; unset, the mirrors fetch from GitHub and the node mirror only. On a workstation or hive the same pair gives workspaces the `lab` remote; see [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) |
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
+| `CI_LAB_IMAGE_FILE` | yes | no | Path of a file that holds the worker image `CI_LAB_IMAGE` otherwise names, such as a mounted config map key. The scheduler reads it at each use, so a new worker image needs no restart: the next expansion keys its units on it, the next lease call compares workers with it, and an open lease wait ends without a grant. A missing, unreadable or empty file keeps the last value read, then `CI_LAB_IMAGE`, and is logged once. Unset, `CI_LAB_IMAGE` applies as is. A `subPath` mount never receives updates, so mount the whole folder |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
-| `UV_CACHE_DIR` | no | yes | Shared uv cache for virtual environments; [head venv builds](#head-venv-builds) never receive it, since their `env -i` passes only the build whitelist and the sandbox's own variables |
+| `UV_CACHE_DIR` | no | yes | The node's read only uv cache. [Head venv builds](#head-venv-builds) run offline on a writable copy of it, and no ordinary unit receives the variable; unset, builds use the network |
 
 A worker started with any `GITHUB_APP_*` variable, or any variable with `REDIS` in its name, in its
 environment refuses to start. It exits 1 and names each variable it found. Only the scheduler holds the App key.
@@ -278,30 +287,39 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 
 | Port | Service | Serves |
 |---|---|---|
-| `8800` | scheduler | The lease API workers call, [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit); the control paths answer 404 here |
-| `8801` | scheduler | The [control routes](#control-routes) a swarm calls, and nothing else |
-| `9108` | scheduler and worker | Prometheus metrics at `/metrics` |
+| `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
+| `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause` and `POST /resume`, and nothing else |
+| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
 ## Control routes
 
 The control port, `8801`, serves three routes a swarm calls with `Authorization: Bearer <token>`, the token being the
-scheduler's `CI_LAB_CONTROL_TOKEN`. Any other token, or a scheduler without one, answers 401 and changes nothing; any
-other path answers 404. The lease port does not serve them, so a network policy can open the control port to hive
-pods while the lease port stays closed. A head is a pull request head commit or its head branch. The state lives in
-the lab Redis.
+scheduler's `CI_LAB_CONTROL_TOKEN`. The lease port does not serve them, so a network policy can open the control
+port to hive pods while the lease port stays closed. A head is a pull request head commit or its head branch. The
+state lives in the lab Redis.
 
-| Route | Body | Effect |
-|---|---|---|
-| `POST /priority` | `{"heads": [...], "class": "hotfix"}` | Marks the heads hotfix for six hours; a marked head is received in the hotfix class, with no quiet window |
-| `POST /pause` | `{"class": "<class>", "except": [...]}` | Holds every waiting head of the class but the excepted ones until resume |
-| `POST /resume` | none | Lifts every pause and answers the classes it held |
+| Route | Body | Effect | Reply |
+|---|---|---|---|
+| `POST /priority` | `{"heads": [...], "class": "hotfix"}` | Marks the heads hotfix for six hours; a marked head is received in the hotfix class, with no quiet window | `{"priority": [...], "class": "hotfix", "expires_ms": <ms>}` |
+| `POST /pause` | `{"class": "<class>", "except": [...]}` | Holds every waiting head of the class but the excepted ones until resume | `{"paused": "<class>", "except": [...]}` |
+| `POST /resume` | none | Lifts every pause and answers the classes it held | `{"resumed": [...]}` |
+
+A control route answers only `POST` on its exact path. Every refusal changes nothing:
+
+| Request | Answer |
+|---|---|
+| A `GET`, or a `POST` to any other path, lease routes included | `404 {"error": "not found"}` |
+| A missing or wrong bearer token, or a scheduler with `CI_LAB_CONTROL_TOKEN` unset | `401 {"error": "control token refused"}` |
+| `/priority` without the class `hotfix` and a `heads` list of strings, or `/pause` without a delivery class (`hotfix`, `pull_request`, `queue`, `promotion` or `backfill`) and an `except` list of strings | `400 {"error": "bad request"}` |
+| A `Content-Length` that is no number or is over 65536 bytes, on any path and before the token check | `400 {"error": "bad request"}` |
 
 `agentihooks swarm <slug> panic on --fix <url>` marks the fix branches and the recorded fixer branches hotfix and
 pauses `pull_request` except them, printing `lab paused pull request grading except <heads>`; `panic off`, and the
 release of an automatic panic, resume the lab only when that swarm's panic paused it. `agentihooks swarm <slug> merge priority <url>` marks
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
-orders to port `8801` on the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with
-the token from `CI_LAB_CONTROL_TOKEN` on its host.
+orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
+`CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
+any port and path it names, so one `lab-url` that names port 8800 serves both. Each order times out after 3 seconds.
 
 ## Metrics
 
@@ -351,8 +369,11 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 A worker unit's report carries `caches` from `scripts.ci_lab.caches.report`: per revision it
 leased, a git hit when the pod store already held the commit and a miss when `Mirror.fetch`
 fetched it; per venv, a uv hit when it reused one and a miss when `venvs.venv_for` built it.
-`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state and stays without
-samples. The counters live in the
+`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state: `shadow.Shadow.record`
+counts each turn of a gate and head into a mismatch on the scheduler's registry.
+`scheduler._shadow_observer` feeds that recorder the completed checks of the scheduler's repository,
+and `scheduler.build` installs the observer only while `AGENTIHOOKS_LAB_APP` names the lab App, so a
+scheduler started without that setting holds no sample of it. The counters live in the
 scheduler process and start from zero when it restarts, so KEDA triggers and alerts read them
 through `rate()` or `increase()`.
 
@@ -370,8 +391,8 @@ alerts and panels that read each one.
 predicted queue wait per scheduling class. `scripts.ci_lab.capacity.document` builds it from a
 `Load` snapshot, and `scripts.ci_lab.metrics.respond` serves it; a `GET /metrics` on the same
 snapshot sets the queue, slot and `ci_lab_queue_wait_seconds` gauges through
-`scripts.ci_lab.metrics.observe_load`. The swarm tick reads the document to decide the
-[lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold).
+`scripts.ci_lab.metrics.observe_load`. The swarm tick reads the document for the Doctor's
+[lab behind](swarm-thresholds.md#lab-behind) verdict.
 
 The scheduler service builds the snapshot with `scripts.ci_lab.scheduler.Scheduler.load` and
 serves it through `scripts.ci_lab.scheduler.listen`. Ports 8800 and 9108 serve `/capacity`
@@ -526,7 +547,7 @@ its own; a queued hotfix does not add to the pull request wait.
 | `ci_lab_queue_wait_seconds{class="<class>"}` | `+Inf` |
 | The swarm's `lab_capacity` ClickHouse row | `-1.0` |
 | The ledger page Lab stat | `no free slot` beside the class |
-| The lab behind claim hold and the `lab_wait` stage finding | 0 minutes, so it never holds a claim |
+| The Doctor's lab behind verdict | 0 minutes, so it never fires |
 
 ### How the swarm reads it
 
@@ -541,7 +562,7 @@ Each tick pass, `scripts.swarm.lab_capacity.capture` reads `<lab-url>/capacity` 
 second timeout. It stores the swarm's lab block in Redis as `url`, `at`, `capacity`, `error` and
 `error_at`, and ships one `lab_capacity` row per class. A failed read keeps the last capacity
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
-claim hold reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
+Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
 at most ten minutes old.
 
 ### Verify
@@ -641,10 +662,10 @@ inhibit_rules:
 
 | Alert | Fires when | Holds for | One alert per | First check |
 |---|---|---|---|---|
-| `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
-| `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
+| `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the Doctor's [lab behind](swarm-thresholds.md#lab-behind) verdict fires. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the Doctor reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
+| `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The worker's `FailedScheduling` notes, and whether a node of the home lab CI pool has room for its requests. A pending worker never preempts another pod, see [Worker scheduling priority](#worker-scheduling-priority) |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
-| `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds `elasticity.floorWorkers` while it is missing |
+| `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
 | `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`, since each swing churns CI nodes through the autoscaler |
 | `CILabUnitsOverdue` | At least one leased unit has run past its estimate | 15 minutes | the scheduler; its value is the overdue units | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
@@ -763,11 +784,11 @@ The dashboard has the uid `ci-lab`, the title `CI Lab`, the tags `ci` and `lab`,
 minute refresh and the last six hours as its default range. Every panel queries the Prometheus
 datasource with the uid `prometheus`. Open it at `<Grafana root URL>/d/ci-lab`, where the root URL
 is the `GRAFANA_ROOT_URL` of the observability stack. A hidden constant variable, `ci_node_cap`,
-holds `7`, the CI pool maximum.
+holds `4`, the CI pool maximum.
 
 | Panel | Type | Shows |
 |---|---|---|
-| Spend estimate per day | stat, EUR | CI nodes now times EUR 0.308 per node hour times 24. A CI node carries both the `workload=ci` taint and the `remote=oci` taint; both keys sit under the cluster's own label domain, written `<label domain>` below because this page does not name it. At the cap of 7 nodes it reads EUR 51.74 |
+| Spend estimate per day | stat, EUR | CI nodes now times EUR 0.308 per node hour times 24. A CI node carries both the `workload=ci` taint and the `remote=oci` taint; both keys sit under the cluster's own label domain, written `<label domain>` below because this page does not name it. At the cap of 4 nodes it reads EUR 29.57. The lab workers' home lab nodes are not counted |
 | Core minutes per merged pull request | stat, minutes | Lab core minutes of every class over the dashboard range, divided by the queue heads graded green in that range. The panel's description gives the reason: GitHub builds one merge group head per queued pull request, so each green queue head counts as one merged pull request |
 | Queue wait by class | time series, seconds | Predicted wait per class, capped at 3600 so a `+Inf` wait plots at one hour, with a red threshold line at 1200, the `CILabQueueWaitHigh` level |
 | Slots busy, total and wanted | time series | `ci_lab_slots_busy`, `ci_lab_slots_total` and `ci_lab_slots_wanted` |
@@ -905,24 +926,24 @@ drops `replicas` from the Deployment while elasticity is on. The `ci-lab` Argo C
 syncs `k8s/charts/ci-lab` from that repository's `dev` branch with automated prune and self heal,
 so a chart change reaches the cluster when it merges into `dev`.
 
-A worker pod takes 5 of a CI node's 16 vCPUs and 8 GiB of its memory, runs only on the CI node
-pool, holds no credential, writes only to its own `emptyDir` folders and reaches only cluster
-DNS, the scheduler and the object store.
+A worker pod requests 250m CPU and 512 MiB of memory and may use up to 5 CPU and 4 GiB. It runs
+only on the home lab CI pool, holds no credential, writes only to its own `emptyDir` folders and
+reaches only cluster DNS, the scheduler and the object store.
 
 ### Placement
 
 | Pod spec field | Value | Effect |
 |---|---|---|
-| `schedulerName` | `runner-binpack` | The `runner-binpack-scheduler` Deployment in `kube-system` schedules the pod instead of the default scheduler. Its one profile scores `NodeResourcesFit` with the `MostAllocated` strategy over CPU and memory, weight 1 each, at plugin weight 10, and disables `NodeResourcesBalancedAllocation` and `PodTopologySpread` scoring, so a worker goes to the fullest CI node it fits and workers fill one node before the next |
-| `priorityClassName` | `ci-lab-worker-preempt` | Priority 250, ahead of every CI runner, and a pending worker may preempt lower priority pods such as runners; see [Worker scheduling priority](#worker-scheduling-priority) |
-| `nodeSelector` | `<domain>/node-pool: oci-ci` and `<domain>/workload: ci` | Only nodes of the OCI CI pool; both labels must match |
-| `tolerations` | `<domain>/remote=oci` and `<domain>/workload=ci`, each with `operator: Equal` and `effect: NoSchedule` | Lets the pod onto the tainted CI pool nodes |
+| `schedulerName` | `runner-binpack` | The `runner-binpack-scheduler` Deployment in `kube-system` schedules the pod instead of the default scheduler. Its one profile scores `NodeResourcesFit` with the `LeastAllocated` strategy over CPU and memory, weight 1 each, at plugin weight 10, scores `InterPodAffinity` at plugin weight 20, and disables `NodeResourcesBalancedAllocation` and `PodTopologySpread` scoring, so workers spread to the emptier CI nodes |
+| `priorityClassName` | `ci-runner-low` | Priority -100, below every CI runner and every pod that names no class, and a pending worker never preempts another pod; see [Worker scheduling priority](#worker-scheduling-priority) |
+| `nodeSelector` | `worker.nodeSelector`: the `<domain>/node-pool` label of the home lab CI pool and `<domain>/workload: ci` | Only nodes of that pool; both labels must match |
+| `tolerations` | `<domain>/remote=oci` and `<domain>/workload=ci`, each with `operator: Equal`, and `<domain>/lab-seat` with `operator: Exists`, all with `effect: NoSchedule` | The `workload` one lets the pod onto the tainted CI pool nodes. The `lab-seat` one lets it onto a node the deployment repository's `scripts/ci_lab_seat_hold.py` closed to new runner pods. The home lab nodes carry no `remote` taint |
 | `affinity.podAntiAffinity` | `preferredDuringSchedulingIgnoredDuringExecution`, weight 100, `topologyKey: kubernetes.io/hostname`, `namespaceSelector: {}`, label key `actions.github.com/scale-set-name` with `operator: Exists` | Prefers a node with no Actions Runner Controller runner pod from any namespace. It is one score among the scheduler's, so a worker still lands beside runners when that node scores higher or no other node fits |
 
 `<domain>` stands for the deployment's label domain. The selector and the tolerations equal the
 [node cache DaemonSet](ci-lab-node-cache.md#placement-and-security)'s, so every node that can take
-a worker also runs a node cache pod. They are template settings, not Helm values; read the exact
-keys from the running Deployment:
+a worker also runs a node cache pod. The selector is a Helm value and the tolerations are template
+settings; read both from the running Deployment:
 
 ```bash
 kubectl -n ci-lab get deploy ci-lab-worker \
@@ -931,49 +952,45 @@ kubectl -n ci-lab get deploy ci-lab-worker \
 
 ### Packing
 
-The pod's one container requests what it is limited to:
+The pod's one container requests a small share of the node and is limited to more:
 
 | Resource | Request | Limit |
 |---|---|---|
-| `cpu` | `"5"` | `"5"` |
-| `memory` | `8Gi` | `8Gi` |
+| `cpu` | `250m` | `"5"` |
+| `memory` | `512Mi` | `4Gi` |
 | `ephemeral-storage` | `20Gi` | `20Gi` |
 
-Equal CPU and memory requests and limits give the pod the `Guaranteed` QoS class. The worker
-runs as many slots as its CPU quota has whole cores, at most `CI_LAB_SLOTS`; both are 5, one slot
-per core, so a worker runs at most five units at once.
+Requests below the limits give the pod the `Burstable` QoS class. The worker runs as many slots as
+its CPU quota has whole cores, at most `CI_LAB_SLOTS`; both are 5, one slot per core, so a worker
+runs at most five units at once.
 
-The CI node shape comes from the `ci` entry of the OCI runner pools in the deployment
-repository's Terraform, `stacks/terraform/modules/oci-arc-runners/variables.tf`: `ocpus = 8`,
-which is 16 vCPUs, and `memory_gbs = 28`, which the packing test counts as 28 GiB.
-`elasticity.workersPerNode` workers plus `elasticity.nodeReserve` fill that node, and one more
-worker would not fit:
+The scheduler places workers by their requests, so the limits of the workers on one node can add
+up to more than the node holds:
 
-| On one CI node | CPU | Memory |
-|---|---|---|
-| Three workers | 15 | 24 GiB |
-| `elasticity.nodeReserve` | 1 | 2 GiB |
-| Total | 16 of 16 | 26 of 28 GiB |
-| Four workers and the reserve | 21, over 16 | 34 GiB, over 28 |
+| Workers | CPU requested | Memory requested | CPU limit | Memory limit |
+|---|---|---|---|---|
+| One | 250m | 512 MiB | 5 | 4 GiB |
+| Eight, the ceiling | 2 | 4 GiB | 40 | 32 GiB |
 
-The reserve holds the node's DaemonSets. Each node cache container requests 50m CPU and 128 MiB.
-Measured on a CI node in pull request 1826, the DaemonSet pods there requested 41m CPU and
-120 MiB; with the node cache's 50m and 128 MiB added, about 91m and 248 MiB. The node's
-allocatable equalled its capacity of 16 CPU and 27.4 GiB.
+`elasticity.nodeReserve`, 1 CPU and `2Gi`, is no part of a manifest. The packing test reads it and
+holds the requests of each node cache container inside it; the shipped ones are 100m CPU and
+192 MiB.
 
 The worker count:
 
 | `elasticity.enabled` | Replicas |
 |---|---|
-| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `workersPerNode × nodeMax` (3 × 7 = 21), and holds `floorWorkers` after `elasticity.fallbackFailures` (3) failed reads of that query |
-| `false` | `worker.replicas` (3), one node of workers |
+| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `elasticity.ceilingWorkers` (8), its `maxReplicaCount`. From the fourth failed read of that query in a row, when the failures exceed `elasticity.fallbackFailures` (3), it holds the current workers, never fewer than `floorWorkers` |
+| `false` | `worker.replicas` (3) |
 
-`elasticity.nodeMax` (7) is the CI pool maximum of the OCI cluster autoscaler, the middle field
-of its `--nodes=0:7:$(OCI_INSTANCE_POOL_ID)` flag in
-`k8s/manifests/cluster-autoscaler-oci/deployment.yaml`, so the worker ceiling is three workers on
-every node the autoscaler may run. Each scale up step adds at most `workersPerNode` workers, one
-node of them, per `elasticity.scaleUpPeriodSeconds`. The other `elasticity` values tune the
-ScaledObject's polling and scale down.
+`elasticity.ceilingWorkers` (8) is the lab's share of the CI pool. The chart refuses to render when
+it is below `floorWorkers` or above `workersPerNode × nodeMax` (3 × 4 = 12). `elasticity.nodeMax`
+(4) equals the CI pool maximum of the OCI cluster autoscaler, the middle field of its
+`--nodes=0:4:$(OCI_INSTANCE_POOL_ID)` flag in
+`k8s/manifests/cluster-autoscaler-oci/deployment.yaml`. That autoscaler manages the cloud pool, not
+the home lab nodes the workers run on, and its Deployment ships with zero replicas. Each scale up
+step adds at most `workersPerNode` workers per `elasticity.scaleUpPeriodSeconds`. The other
+`elasticity` values tune the ScaledObject's polling and scale down.
 
 ### Isolation
 
@@ -998,16 +1015,16 @@ is exactly the worker contract:
 | `CI_LAB_GIT_MIRROR` | `/cache/git/agentihooks.git` |
 | `UV_CACHE_DIR` | `/cache/uv` |
 | `CI_LAB_WORK_ROOT` | `/work` |
-| `CI_LAB_MANIFEST` | `/work/manifest.json` |
 | `CI_LAB_FLAKES` | `/work/flakes.jsonl` |
 | `CI_LAB_MUTATION_CACHE` | `/work/mutation-cache` |
 | `CI_LAB_KILLERS` | `/work/killers` |
 | `CI_LAB_MUTATION_BUDGET` | `worker.mutation.budgetSeconds`, `1800` |
 | `CI_LAB_MUTATION_CAP` | `worker.mutation.cap`, `1` |
 
-`scripts.ci_lab.executors.settings` reads `CI_LAB_GIT_MIRROR` and the last seven without a
+`scripts.ci_lab.executors.settings` reads `CI_LAB_GIT_MIRROR` and the last six without a
 default, and `scripts.ci_lab.worker.build` reads `CI_LAB_SCHEDULER_URL` the same way, so a pod
-missing one fails at start with a `KeyError`. A mutant unit leases one slot, and the cap of 1
+missing one fails at start with a `KeyError`. The chart also still sets `CI_LAB_MANIFEST`, which
+the worker ignores. A mutant unit leases one slot, and the cap of 1
 keeps its mutants inside it.
 [Environment](#environment) gives the meaning of each variable.
 
@@ -1044,7 +1061,7 @@ and `uv`, the worker waits in `ContainerCreating` while the kubelet retries the 
 |---|---|---|
 | `cluster-autoscaler.kubernetes.io/safe-to-evict` | `"false"`, the pod template's only annotation | The cluster autoscaler never removes a node that runs a worker; a CI node goes only after its workers have. A scale down of the Deployment removes idle workers first, see [Worker pod deletion cost](#worker-pod-deletion-cost) |
 | `terminationGracePeriodSeconds` | `worker.terminationGracePeriodSeconds`, `2100` | How long the kubelet waits after SIGTERM before it kills the container. The worker's drain window is fixed in code, `worker.GRACE_SECONDS`, 2100 seconds: a stopping worker stops leasing and drains its running units for up to that long, see [Worker executors](#worker-executors). A Helm value below 2100 kills a worker mid drain. A worker that restarts in place on a `426` lease answer drains within the same window and exits 0 on its own, with no SIGTERM and no grace left unused |
-| `strategy` | `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` | A rollout adds no surge pod, so it asks the autoscaler for no extra node, and takes one worker down at a time; a busy worker holds its step for up to the grace |
+| `strategy` | `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 100%` | A rollout replaces every worker together, so old and new images never hold each other up. Each old worker drains within its grace |
 
 ### Network
 
@@ -1070,35 +1087,37 @@ console port and another LAN service were refused.
 
 | Helm value | Shipped | Effect |
 |---|---|---|
-| `worker.image.repository` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker` | Worker image, pulled with `imagePullPolicy: Always`; the scheduler's `CI_LAB_IMAGE` names the same image |
-| `worker.image.tag` | `dev` | Image tag |
+| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:<digest>` | The one worker image, pinned by digest and pulled with `imagePullPolicy: Always`. The worker Deployment, the scheduler's `CI_LAB_IMAGE` and the node cache and node profiles DaemonSets all read it. The chart reads no `worker.image` value, so what the image updater writes there changes nothing |
+| `worker.nodeSelector` | The home lab CI pool's `node-pool` and `workload` labels | Nodes a worker may run on; keep it equal to `nodeCache.nodeSelector` |
 | `worker.replicas` | `3` | Replicas when `elasticity.enabled` is `false` |
 | `worker.slots` | `5` | `CI_LAB_SLOTS` and the ScaledObject's target per worker |
 | `worker.uid` | `1001` | Pod UID and GID; keep it equal to `nodeCache.uid` |
 | `worker.terminationGracePeriodSeconds` | `2100` | The kubelet's stop grace; keep it at or above the worker's 2100 second drain |
 | `worker.mutation.budgetSeconds` | `1800` | `CI_LAB_MUTATION_BUDGET` |
 | `worker.mutation.cap` | `1` | `CI_LAB_MUTATION_CAP` |
-| `worker.resources` | 5 CPU, `8Gi` and `20Gi` ephemeral, requests equal to limits | Container resources, copied as written |
+| `worker.resources` | Requests of `250m` CPU, `512Mi` and `20Gi` ephemeral; limits of 5 CPU, `4Gi` and `20Gi` ephemeral | Container resources, copied as written |
 | `elasticity.enabled` | `true` | Renders the ScaledObject and drops `replicas` from the Deployment |
-| `elasticity.floorWorkers` | `1` | ScaledObject minimum and fallback replicas |
-| `elasticity.workersPerNode` | `3` | Workers per CI node: a factor of the ScaledObject maximum and its scale up step |
-| `elasticity.nodeMax` | `7` | CI pool node maximum: the other factor of the ScaledObject maximum |
+| `elasticity.floorWorkers` | `1` | ScaledObject minimum, and the fewest workers its fallback holds |
+| `elasticity.ceilingWorkers` | `8` | ScaledObject maximum, the lab's share of the CI pool, from `floorWorkers` to `workersPerNode × nodeMax` (12) |
+| `elasticity.workersPerNode` | `3` | Workers added per scale up step, and a factor of the highest `ceilingWorkers` allowed |
+| `elasticity.nodeMax` | `4` | CI pool node maximum: the other factor of the highest `ceilingWorkers` allowed |
 | `elasticity.pollingInterval` | `15` | Seconds between the ScaledObject's trigger reads |
-| `elasticity.fallbackFailures` | `3` | Failed trigger reads before the ScaledObject holds `floorWorkers` |
+| `elasticity.fallbackFailures` | `3` | Failed trigger reads in a row that start no fallback; the next one, the fourth, makes the ScaledObject hold the current workers |
 | `elasticity.scaleUpPeriodSeconds` | `60` | Period of the scale up step of `workersPerNode` workers, with no stabilisation window |
 | `elasticity.scaleDownWindowSeconds` | `300` | Scale down stabilisation window |
 | `elasticity.scaleDownPodsPerMinute` | `2` | Most workers removed per 60 seconds |
 | `elasticity.prometheusAddress` | `http://kube-prometheus-stack-prometheus.monitoring.svc:9090` | Prometheus the trigger queries |
-| `elasticity.nodeReserve.cpu`, `elasticity.nodeReserve.memory` | `"1"`, `2Gi` | Room left on a CI node for its DaemonSets; only the packing test reads it |
+| `elasticity.nodeReserve.cpu`, `elasticity.nodeReserve.memory` | `"1"`, `2Gi` | Upper bound on the requests of each node cache container; only the packing test reads it |
 | `nodeCache.path` | The deployment's host cache root | Root of the two hostPath mounts |
 | `minio.namespace`, `minio.pods`, `minio.port` | The object store's namespace, `app: minio`, `9000` | The MinIO egress rule |
 
 Change these through a pull request into the deployment repository's `dev`. Its tests hold these
 relations, so a change that breaks one fails there:
 
-- `worker.slots` equals the whole cores of `worker.resources.limits.cpu`, and requests equal limits.
-- `workersPerNode` is 3; `workersPerNode` workers plus the reserve fit the CI node's vCPUs and
-  memory, and one more worker does not fit its vCPUs.
+- `worker.slots` equals the whole cores of `worker.resources.limits.cpu`.
+- `ceilingWorkers` is twice `nodeMax`, and `worker.replicas` equals `workersPerNode`.
+- The requests of each node cache container fit inside `nodeReserve`.
+- `worker.nodeSelector` equals `nodeCache.nodeSelector`.
 - `nodeMax` equals the autoscaler flag's maximum; change both in one pull request.
 - `worker.uid` equals `nodeCache.uid`.
 - `worker.terminationGracePeriodSeconds` is at least 1800 seconds of unit time plus 300 seconds
@@ -1117,12 +1136,12 @@ worker:
   terminationGracePeriodSeconds: 2100
   resources:
     requests:
-      cpu: "5"
-      memory: 8Gi
+      cpu: 250m
+      memory: 512Mi
       ephemeral-storage: 20Gi
     limits:
       cpu: "5"
-      memory: 8Gi
+      memory: 4Gi
       ephemeral-storage: 20Gi
 ```
 
@@ -1145,8 +1164,8 @@ values must match:
 
 | Test | Holds |
 |---|---|
-| `tests/unit/ci_lab/test_packing.py` | Requests equal limits at 5 CPU, `8Gi` and `20Gi`, whole cores and `CI_LAB_SLOTS` equal to them; three workers plus the reserve fit the Terraform `ci` node and a fourth does not, and the node cache requests fit inside the reserve; `nodeMax` equals the autoscaler's CI pool maximum, and with elasticity off the replicas equal `workersPerNode`; the scheduler name is a `runner-binpack` profile, the priority class is defined, the node selector equals the node cache's and the Terraform pool's labels, the tolerations equal the node cache's, and the anti affinity is exactly the one above |
-| `tests/unit/ci_lab/test_scaledobject.py` | Among its ScaledObject checks, `maxReplicaCount` equals `workersPerNode × nodeMax` |
+| `tests/unit/ci_lab/test_packing.py` | The requests and limits in [Packing](#packing), whole cores and `CI_LAB_SLOTS` equal to them; the floor is 1, the ceiling is twice `nodeMax`, and each node cache container's requests fit inside the reserve; `nodeMax` equals the autoscaler's CI pool maximum, and with elasticity off the replicas equal `workersPerNode`; the scheduler name is a `runner-binpack` profile, the priority class is defined, the node selector equals the node cache's and names the home lab CI pool, the tolerations equal the node cache's, and the anti affinity is exactly the one above |
+| `tests/unit/ci_lab/test_scaledobject.py` | Among its ScaledObject checks, `maxReplicaCount` equals `ceilingWorkers`, and a `ceilingWorkers` below `floorWorkers` or above `workersPerNode × nodeMax` refuses to render |
 | `tests/unit/ci_lab/test_worker_isolation.py` | No token, service links, account, pull secret, init container or `envFrom`, only `emptyDir` and hostPath volumes; the environment equals the contract above; the image equals the scheduler's `CI_LAB_IMAGE`; the security contexts above with the node cache's UID and no host namespaces; the writable and read only mounts above; `safe-to-evict` as the only annotation, a grace of at least 1800 plus 300 seconds and the rollout strategy |
 | `tests/unit/ci_lab/test_network.py` | The policy selects the worker pod labels in both directions; exactly three egress rules, DNS, the scheduler on 8800 and MinIO on 9000, with no `ipBlock`; one ingress rule, the monitoring Prometheus on 9108, matching the container's `metrics` port |
 
@@ -1158,10 +1177,9 @@ List the workers and their nodes:
 kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker -o wide
 ```
 
-The binpack score sends each worker to the fullest CI node it fits. The floor,
-`elasticity.floorWorkers`, is one worker. With three workers and one CI node that has room, expect
-all three on the same `NODE`. The chart does not force it: a worker scheduled while that node was
-full goes elsewhere. Read the node's requests:
+The scheduler prefers the emptier CI nodes and those with no runner pod, so several workers usually
+sit on different nodes. The floor, `elasticity.floorWorkers`, is one worker. Read the requests on
+the first worker's node:
 
 ```bash
 node=$(kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker \
@@ -1169,9 +1187,8 @@ node=$(kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker \
 kubectl describe node "$node" | sed -n '/^Allocated resources:/,/^Events:/p'
 ```
 
-Computed from the requests, three workers put the `cpu` requests line at about 15.1 of the
-16 CPU, 94 percent: 15 from the workers and about 91m from the DaemonSets that pull request
-1826 measured. [Worker delivery evidence](#worker-delivery-evidence) lists what has been recorded live.
+Each worker adds 250m CPU and 512 MiB to its node's requests.
+[Worker delivery evidence](#worker-delivery-evidence) lists what has been recorded live.
 
 Check each worker's scheduler, priority and QoS class:
 
@@ -1180,8 +1197,8 @@ kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker \
   -o custom-columns='NAME:.metadata.name,SCHEDULER:.spec.schedulerName,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority,QOS:.status.qosClass'
 ```
 
-Every row reads `runner-binpack`, `ci-lab-worker-preempt`, `250` and `Guaranteed`. Read the policy
-as the cluster holds it:
+Every row reads `runner-binpack`, `ci-runner-low`, `-100` and `Burstable`. Read the policy as the
+cluster holds it:
 
 ```bash
 kubectl -n ci-lab describe networkpolicy ci-lab-worker
@@ -1213,26 +1230,22 @@ or from trees they already hold.
   `AGENTIHOOKS_LAB_REMOTE` nor `CI_LAB_REPOSITORY`, and the policy reaches neither GitHub nor the
   lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
   leaves the unit's lease for the scheduler to reap.
-- A head whose `.github/test-requirements.lock` digest differs from the image's baked venv builds
-  its venv with `uv venv` and `uv pip install` under `env -i`, which drops `UV_CACHE_DIR`, and the
-  build needs a package index this policy does not reach. See [Head venv builds](#head-venv-builds).
-- Nothing writes `/work/manifest.json`, so the test executor raises `FileNotFoundError` when it
-  reads its dependency manifest. The worker delivers nothing for the unit and the scheduler
-  reaps the lease; the [retry policy](#retry-policy) requeues it
-  once and marks it lost on the second expiry.
+- A head whose lock and excludes digest differs from the image's baked venv builds
+  its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
+  needs a package dev's lock lacks fails with a named uv cache miss. See
+  [Head venv builds](#head-venv-builds).
 - Seccomp is `Unconfined` for the whole pod; a `Localhost` profile that adds only the namespace
   calls bubblewrap needs is not written.
 
 ### Worker delivery evidence
 
-Pull request 1826 recorded its tests and its network probe; the live placement and cache results
-its done criteria name are not recorded:
+Pull request 1826 recorded its tests and its network probe; the live cache results its done
+criteria name are not recorded:
 
 | Criterion | Evidence |
 |---|---|
 | The packing, isolation and network seams | Red on run 44496821882 of the deployment repository, 2 failed and 2588 passed, on the tests alone; green on run 44502133418 at the final head, 2599 passed |
 | Egress only to DNS, the scheduler and MinIO | The live probe on a CI node described under [Network](#network) |
-| Three workers on one node, with `kubectl describe node` near 15 of 16 CPU requested | Not recorded; the figure in the verify steps above is computed |
 | A worker git hit from the node mirror | Not recorded |
 | The scheduler exporting `ci_lab_mirror_age_seconds` | `metrics.observe_mirror` sets it at each read of the metrics port; a live sample on a CI node is not recorded |
 
@@ -1241,47 +1254,46 @@ its done criteria name are not recorded:
 | Symptom | Cause | Check |
 |---|---|---|
 | Worker pods stay `Pending` with no scheduling events | The `runner-binpack` scheduler is not running, and the default scheduler ignores pods that name another | `kubectl -n kube-system get deploy runner-binpack-scheduler` and its pod logs |
-| `Pending` with `didn't match Pod's node affinity/selector` or `untolerated taint` | No CI pool node exists or none carries both labels | `kubectl get nodes -L <domain>/node-pool,<domain>/workload`; the autoscaler adds CI nodes up to its pool maximum |
-| `Pending` with `Insufficient cpu` or `Insufficient memory` | Every CI node is full of pods a worker cannot preempt, or the pool is at `nodeMax` | The autoscaler's pool maximum and the `Preempted` events that name the worker, as in [Worker scheduling priority](#worker-scheduling-priority) |
+| `Pending` with `didn't match Pod's node affinity/selector` or `untolerated taint` | No node of the home lab CI pool is up, none carries both labels, or each carries a taint the pod does not tolerate | `kubectl get nodes -L <domain>/node-pool,<domain>/workload` and the nodes' taints |
+| `Pending` with `Insufficient cpu` or `Insufficient memory` | The requests on every node of the pool leave no room. A worker never preempts, so it waits for a pod there to end, as in [Worker scheduling priority](#worker-scheduling-priority) | The `Allocated resources` of each pool node in `kubectl describe node` |
 | `ContainerCreating` with `hostPath type check failed` for `git` or `uv` | The node cache has not prepared the node | `kubectl -n ci-lab get pods -l app.kubernetes.io/component=node-cache -o wide` and its `prepare` log; the kubelet mounts once the folders exist |
 | The worker exits at start with `ci-lab worker refuses` | Its environment holds a `GITHUB_APP_` or `REDIS` variable | Remove the variable from the chart |
 | The worker exits at start with a `KeyError` naming a `CI_LAB_` variable | A required work setting is missing from the pod environment | Compare the pod's `env` with the contract table above |
 | The worker log repeats `ci-lab worker: lease call failed, retrying in <n>s` | The scheduler is not answering on 8800, or answers with a server error: it is rolling, restarting or down. The worker keeps running, retries after a backoff that doubles from 1 up to 10 seconds, and leases again on the first answer | `kubectl -n ci-lab get deploy ci-lab-scheduler` and `kubectl -n ci-lab logs deploy/ci-lab-scheduler --since 10m` |
+| The worker log repeats `ci-lab worker: delivery call failed, retrying in <n>s` | The scheduler or the object store is not answering a finished unit's upload address, upload or completion call. The unit keeps its slot and its heartbeat and is delivered on the first answer, see [Worker uploads](#worker-uploads) | The same two commands, and the object store when the error names its host |
 | The worker exits with an `HTTPError` 4xx raised from `Client.lease` | The scheduler answered the lease call with a client error other than `426`, such as a 404 when `CI_LAB_SCHEDULER_URL` names a wrong path; a retry cannot change that answer, so the process ends with the traceback without draining its running units, which are left to finish or reap | Compare the pod's `CI_LAB_SCHEDULER_URL` with the contract table above |
-| The worker log reads `ci-lab worker: the lab wants another image, restarting` and the container restarts with no crash | `Client.lease` got a `426`: the worker's pod names a floating tag and runs a digest other than `CI_LAB_IMAGE`. It stops leasing, drains within the grace and exits 0, and the kubelet starts the container again on the same pod | Compare the pod's running image digest with `CI_LAB_IMAGE`; expected once per release until the chart rolls that pod |
+| The worker log reads `ci-lab worker: the lab wants another image, restarting` and the container restarts with no crash | `Client.lease` got a `426`: the worker's pod names a floating tag and runs a digest other than `CI_LAB_IMAGE`. It stops leasing, drains within the grace and exits 0, and the kubelet starts the container again on the same pod. The chart pins the worker by digest, so its pods never get this answer | The pod's image reference: it must name `worker.pinnedImage` |
 | A head's units are reaped undelivered and the worker log shows a failed `git fetch` | The node mirror lacks the head and the worker has no other source | The node cache's `fetched-at` stamp and warm log, see [Verify every node](ci-lab-node-cache.md#verify-every-node) |
-| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | The build needs the package index, which the policy refuses | The kept build log the error names, as in [Build failures](#build-failures); see Limitations |
+| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | A build step failed for a reason other than a missing package, which reads `uv cache miss for <tree>` | The kept build log the error names, as in [Build failures](#build-failures) |
 | The worker log reads `ci-lab worker: unit <job> crashed: FileNotFoundError(2, 'No such file or directory')` and the traceback's last line names `<tree>/.github/test-requirements.lock` | The head does not track the test requirements lock, so `executors.lockfile_digest` cannot key the unit's venv. The unit never reports, its lease expires, and the [retry policy](#retry-policy) requeues it once and marks it lost on the second expiry | `git ls-tree <head> .github/test-requirements.lock` prints nothing; see [Which venv a unit gets](#which-venv-a-unit-gets) |
 | The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then roll the workers onto a release that carries the fix |
-| `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` differs from the lock the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
+| `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` or `.github/test-excludes.txt` differs from the one the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
 | A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names, as in [Build failures](#build-failures); no marker is written, so the next unit with that digest builds again |
 | Uploads time out or are refused | The MinIO egress rule does not match the object store's pods | `minio.namespace`, `minio.pods` and `minio.port` against `kubectl get pods -n <namespace> --show-labels` |
+| The worker log reads `ci-lab worker: unit <job> crashed: <HTTPError 403: 'Forbidden, storage code <code>'>` | The object store refused the result upload: `SignatureDoesNotMatch` means the scheduler signed the URL for other headers, see [Worker uploads](#worker-uploads); `AccessDenied` with `request has expired` means the unit outlived the URL's 900 seconds before its upload | The code and the expiry note come from the S3 error body; the URL, its key and the rest of the body never reach the log |
 | A sandboxed unit fails at bubblewrap with `Operation not permitted` | The pod runs under a seccomp profile that refuses namespace calls, or the node kernel restricts user namespaces | The pod's `seccompProfile`, then the namespace probe in the [sandbox verify](#unit-sandbox) steps on the node |
 | A worker pod is evicted for ephemeral storage | `/work`, `/tmp` and the logs passed 20 GiB | `kubectl -n ci-lab get events --field-selector reason=Evicted` |
-| A worker container is `OOMKilled` | Its units passed the 8 GiB limit | `kubectl -n ci-lab describe pod <worker pod>` for the last state |
-| A rollout takes long | Each step waits for one busy worker to drain, up to 2100 seconds | `kubectl -n ci-lab rollout status deploy/ci-lab-worker` |
-| An idle CI node is not scaled down | A worker still runs on it, and `safe-to-evict: "false"` keeps the node | `kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker -o wide` |
+| A worker container is `OOMKilled` | Its units passed the 4 GiB limit | `kubectl -n ci-lab describe pod <worker pod>` for the last state |
+| A rollout takes long | The old workers drain their running units, up to 2100 seconds | `kubectl -n ci-lab rollout status deploy/ci-lab-worker` |
 
 ## Worker scheduling priority
 
-The PriorityClass `ci-lab-worker-preempt` ranks lab worker pods at 250, above every CI runner
-(`arc-runners-oss-checks`, 200) and below `qitp-trading` (1000), and lets a pending worker preempt
-pods of lower priority. When the CI nodes are full, a pending worker does not wait for a node to
-free by itself. The scheduler picks a node where evicting lower priority pods makes room for the
-worker, deletes those pods, and schedules the worker there once they have terminated. On the CI
-pool the pods below a worker are the Actions Runner Controller runners at 200 and pods that name no
-class at 0, such as the node cache pods; in the rollout of 19 November 2026 the scheduler evicted
-only runner pods. When a node frees on its own, the scheduler also tries a pending worker before
-every pending runner. A pod gets this rank only when its spec names the class;
-[Use it from a worker pod](#use-it-from-a-worker-pod) shows how.
+The PriorityClass `ci-runner-low` ranks lab worker pods at -100, below every CI runner
+(`ci-runner-protected`, 50) and below every pod that names no class, at 0. Its `preemptionPolicy`
+is `Never`, so a pending worker never evicts a running pod: it waits until a node of the pool has
+room for its requests. The scheduler tries pending runners before pending workers. A pod of higher
+priority whose own policy allows preemption, such as one that names no class, can evict a running
+worker to get its room; a CI runner cannot, since its class never preempts either.
 
 | PriorityClass | Value | `preemptionPolicy` | Pods that name it |
 |---|---|---|---|
-| `qitp-trading` | 1000 | `PreemptLowerPriority` | Trading workers |
-| `ci-lab-worker-preempt` | 250 | `PreemptLowerPriority` | Lab workers |
-| `arc-runners-oss-checks` | 200 | `Never` | Every runner set of the deployment repository's `arc-runners-oss` chart: the pull request check and image build runners, the light runners, the merge queue runners, which inherit the pull request runner pod and its class, and the batch mutation runners |
-| `arc-runners-oss-batch-priority` | 100 | `Never` | None; it stays defined in `runner-priority-classes.yaml` until no pod names it |
-| none | 0 | `PreemptLowerPriority`, the Kubernetes default | Every pod that names no class, such as the runners in the `arc-runners` namespace and the [node cache](ci-lab-node-cache.md) pods |
+| `swarm-ahead` | 500 | `Never` | Swarm and hive pods |
+| `ci-runner-protected` | 50 | `Never` | Every Actions Runner Controller runner set |
+| none | 0 | `PreemptLowerPriority`, the Kubernetes default | Every pod that names no class |
+| `ci-runner-low` | -100 | `Never` | Lab workers |
+
+`ci-lab-worker-ahead`, 250 with `Never`, stays defined in `ci-lab-priority-classes.yaml`, and no
+pod template names it.
 
 The class is defined as:
 
@@ -1289,52 +1301,35 @@ The class is defined as:
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
-  name: ci-lab-worker-preempt
-value: 250
-preemptionPolicy: PreemptLowerPriority
+  name: ci-runner-low
+value: -100
+preemptionPolicy: Never
 globalDefault: false
-description: ci-lab workers schedule ahead of, and preempt, pull request, merge queue and batch runners in arc-runners-oss-checks (200)
+description: CI runners and the lab worker rank below every default priority pod for eviction and never preempt
 ```
-
-- `value: 250`: above all four `arc-runners-oss` runner sets, the merge queue runners included,
-  and below `qitp-trading`.
-- `preemptionPolicy: PreemptLowerPriority`: a pending worker that fits no node may evict running
-  pods of lower priority to get one. Preemption only evicts pods of lower priority, so a runner can
-  never evict a running worker, and a pending worker never evicts another worker. `qitp-trading`
-  also preempts and can still evict a running worker.
-- `globalDefault: false`: the class applies only to pods that name it. A pod that names no class
-  keeps priority 0.
 
 ### Where it lives and how it reaches the cluster
 
-The class sits alone in `k8s/manifests/cluster/ci-lab-priority-classes.yaml` in the deployment
-repository, apart from the runner classes in `runner-priority-classes.yaml` beside it. The
-`cluster-rbac` Argo CD Application syncs `k8s/manifests/cluster` recursively from that
-repository's `dev` branch with automated prune and self heal, so a change to the class reaches the
-cluster when it merges into `dev`, with no promotion step.
+The class sits beside the runner classes in `k8s/manifests/cluster/runner-priority-classes.yaml` in
+the deployment repository. The `cluster-rbac` Argo CD Application syncs `k8s/manifests/cluster`
+recursively from that repository's `dev` branch with automated prune and self heal, so a change to
+the class reaches the cluster when it merges into `dev`, with no promotion step.
 
-The class reached its current form in three of that repository's pull requests:
+The worker's class changed in these pull requests of that repository:
 
-| Pull request | Date | Class | Value | `preemptionPolicy` | Why |
-|---|---|---|---|---|---|
-| 1740 | 15 November 2026 | `ci-lab-worker` | 150 | `Never` | First class: workers behind every CI runner, ahead of the unused batch class |
-| 1913 | 19 November 2026, 14:18 UTC | `ci-lab-worker-priority` | 250 | `Never` | The worker Deployment had been 0 of 3 available since 10:57 UTC: every worker pod lost `FailedScheduling` on `Insufficient cpu` while pending runner pods at 200 took the freed room |
-| 1917 | 19 November 2026, 15:56 UTC | `ci-lab-worker-preempt` | 250 | `PreemptLowerPriority` | At 250 with `Never` the workers still waited: at 14:33 UTC `ci_lab_workers_ready` read 0 and three worker pods had been Pending for 10 minutes while pending runner pods took every freed slot |
+| Pull request | Date | Class the worker names | Value | `preemptionPolicy` |
+|---|---|---|---|---|
+| 1917 | 19 November 2026 | `ci-lab-worker-preempt` | 250 | `PreemptLowerPriority` |
+| 1981 | 21 November 2026 | `ci-lab-worker-priority` | 150 | `Never` |
+| 2204 | 2 December 2026 | `ci-lab-worker-ahead` | 250 | `Never` |
+| 2570 | 16 December 2026 | `ci-runner-low` | -100 | `Never` |
 
-Pull requests 1913 and 1917 each replaced the class document under a new name and pointed the
-worker template at it in the same pull request. `cluster-rbac` pruned the old class, and
-`kubectl get priorityclass` on 19 November at 16:07 UTC listed `ci-lab-worker-preempt` and no
-older lab class.
-
-Two of the deployment repository's tests guard the class:
+These tests of the deployment repository guard it:
 
 | Test | Holds |
 |---|---|
-| `tests/unit/ci_lab/test_priority.py` | The lab file defines `ci-lab-worker-preempt` and no other class; its value is 250, above the batch class (100) and the checks class (200) read from the runner file and below `qitp-trading` (1000, pinned as a constant); `scheduling.k8s.io/v1`, `PreemptLowerPriority` and `globalDefault: false` |
-| `tests/unit/ci_lab/test_packing.py` | The rendered worker Deployment names `schedulerName: runner-binpack` and `priorityClassName: ci-lab-worker-preempt`, and that name is a class the lab file defines |
-
-A re-rank or a policy change updates both in the same pull request. The runner classes keep their
-own test, `tests/unit/arc_runners_oss/test_priority.py`, which this class leaves untouched.
+| `tests/unit/arc_runners_oss/test_runner_quota.py` | `ci-runner-low` is -100, never preempts and is no global default; every runner set names `ci-runner-protected` and the worker template names `ci-runner-low` |
+| `tests/unit/ci_lab/test_packing.py` | The rendered worker Deployment names `schedulerName: runner-binpack` and `priorityClassName: ci-runner-low`, and that name is a class the runner file defines |
 
 ### Use it from a worker pod
 
@@ -1346,54 +1341,32 @@ spec:
   template:
     spec:
       schedulerName: runner-binpack
-      priorityClassName: ci-lab-worker-preempt
+      priorityClassName: ci-runner-low
 ```
 
 Admission resolves the name to `spec.priority` when the pod is created, so a running pod keeps the
 priority it was created with. Admission refuses a pod that names a class the cluster does not hold.
-The `runner-binpack` scheduler runs the preemption; its `Preempted` events name it as the reporting
-controller. The worker Deployment named `ci-lab-worker` from the deployment
-repository's pull request 1826, `ci-lab-worker-priority` from 1913, and `ci-lab-worker-preempt`
-from 1917.
 
 ### Verify
 
-The class as the cluster holds it:
+The class as the cluster holds it, then the full order, system classes included:
 
 ```bash
-kubectl get priorityclass ci-lab-worker-preempt
-```
-
-```text
-NAME                    VALUE   GLOBAL-DEFAULT   AGE   PREEMPTIONPOLICY
-ci-lab-worker-preempt   250     false            10m   PreemptLowerPriority
-```
-
-The full order, system classes included:
-
-```bash
+kubectl get priorityclass ci-runner-low
 kubectl get priorityclass --sort-by=.value
 ```
 
-The class, priority and uid each worker pod resolved to:
+The class, priority and node each worker pod resolved to:
 
 ```bash
 kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker \
-  -o custom-columns='NAME:.metadata.name,UID:.metadata.uid,NODE:.spec.nodeName,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority'
+  -o custom-columns='NAME:.metadata.name,NODE:.spec.nodeName,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority'
 ```
 
-Every row reads `ci-lab-worker-preempt` and `250`.
+Every row reads `ci-runner-low` and `-100`.
 
-The scheduler records preemption as `events.k8s.io/v1` events with `eventTime` set and
-`lastTimestamp` empty, so read them through that API. Each `Preempted` event names the evicted
-runner pod and, in its note, the uid of the worker that evicted it:
-
-```bash
-kubectl get events.events.k8s.io -A --field-selector reason=Preempted \
-  -o custom-columns='TIME:.eventTime,NAMESPACE:.metadata.namespace,POD:.regarding.name,NOTE:.note'
-```
-
-One worker's own timeline, from its first `FailedScheduling` to `Scheduled`:
+One worker's own timeline, from its first `FailedScheduling` to `Scheduled`. The scheduler sets
+`eventTime` and leaves `lastTimestamp` empty, so read its events through `events.events.k8s.io`:
 
 ```bash
 kubectl get events.events.k8s.io -n ci-lab --field-selector regarding.name=<worker pod> \
@@ -1403,72 +1376,30 @@ kubectl get events.events.k8s.io -n ci-lab --field-selector regarding.name=<work
 The API server drops events after its event TTL, one hour by default, so read them soon after a
 rollout or scale up.
 
-This excerpt is the worker rollout that followed pull request 1917 on 19 November 2026, for worker
-`ci-lab-worker-8678fc4dbf-xh7zp` (uid `3d3ca3ba-1909-44a3-b734-ed8de53f5408`), with the
-`FailedScheduling` notes shortened:
-
-```text
-15:57:12.04  ci-lab           FailedScheduling  ci-lab-worker-8678fc4dbf-xh7zp      0/9 nodes are available: ... 3 Insufficient memory, ... 5 Insufficient cpu.
-15:57:12.16  arc-runners-oss  Preempted         <pull request runner pod 1>         Preempted by pod 3d3ca3ba-1909-44a3-b734-ed8de53f5408 on node <ci node>
-15:57:12.18  arc-runners-oss  Preempted         <merge queue runner pod>            Preempted by pod 3d3ca3ba-1909-44a3-b734-ed8de53f5408 on node <ci node>
-15:57:12.28  arc-runners-oss  Preempted         <pull request runner pod 2>         Preempted by pod 3d3ca3ba-1909-44a3-b734-ed8de53f5408 on node <ci node>
-15:57:14.71  ci-lab           FailedScheduling  ci-lab-worker-8678fc4dbf-xh7zp      0/9 nodes are available: ... preemption: not eligible due to a terminating pod on the nominated node.
-15:57:20.65  ci-lab           Scheduled         ci-lab-worker-8678fc4dbf-xh7zp      Successfully assigned ci-lab/ci-lab-worker-8678fc4dbf-xh7zp to <ci node>
-```
-
-`<ci node>` is one node of the CI pool, the same in every line, and each runner pod is shown as a
-placeholder that names its runner set. The pending worker preempted a merge queue runner and two
-pull request runners, then waited for them to terminate and was scheduled 8.6 seconds after its
-first `FailedScheduling`. The other two workers of that rollout were scheduled 5.5 and 4.5 seconds
-after theirs. The three workers evicted ten runner pods in all: four merge queue runners, three pull
-request runners, one batch runner and two runners from the `arc-runners` namespace. No node cache
-pod was evicted.
-
-### What happens to a preempted runner's job
-
-Kubernetes deletes the runner pod, and GitHub ends the job it was running with conclusion
-`failure`. Of the four preempted merge queue jobs of 19 November, three carry the annotation
-`The operation was canceled.` and one `Process completed with exit code 130.`
-
-- In the merge queue, a preempted `unit` shard is recovered inside the same Tests run by the
-  [lost unit shard rerun](delivery-tiers.md#lost-unit-shard-rerun). In the 19 November rollout
-  the four preempted queue runners held `unit (3.12, 2)`, `(3.12, 4)`, `(3.12, 8)` and `(3.12, 10)`
-  of one merge group run. `unit-lost` classified all four as runner loss, each
-  `unit rerun (3.12, <shard>)` passed on a new runner, and `Gate — Required` passed.
-- On other events nothing reruns the job by itself. `unit-lost` runs only on `merge_group`, and
-  the Lost runner workflow's `scripts.ci_lost_runner` reads only jobs still `in_progress`, so it
-  skips a job that already ended `failure`. Re-run the failed jobs.
-
 ### Re-rank or change the policy
 
 `value` and `preemptionPolicy` are both immutable on an existing PriorityClass, so an edit of
-either in place fails the `cluster-rbac` sync. To move the lab workers or change what they may
-evict, do what pull requests 1913 and 1917 did, in one pull request in the deployment repository:
+either in place fails the `cluster-rbac` sync. To move the lab workers, do it by name in one pull
+request in the deployment repository:
 
-1. Replace the class document in `ci-lab-priority-classes.yaml` with one under a new name that
-   carries the new value or policy.
-2. Point the worker template's `priorityClassName` at the new name.
-3. Update `WORKER`, the value bounds and the policy in `tests/unit/ci_lab/test_priority.py`, and
-   the `priorityClassName` assertion in `tests/unit/ci_lab/test_packing.py`.
+1. Add a class under a new name that carries the new value or policy, or pick one that exists.
+2. Point the worker template's `priorityClassName` at that name.
+3. Update the class assertions in `tests/unit/arc_runners_oss/test_runner_quota.py` and
+   `tests/unit/ci_lab/test_packing.py`.
 
-After the merge into `dev`, `cluster-rbac` creates the new class and prunes the old one, and the
-`ci-lab` Application rolls the worker Deployment onto the new name. A running pod that still names
-the pruned class keeps running until the rollout replaces it. If `ci-lab` syncs before
-`cluster-rbac`, the new ReplicaSet reports `FailedCreate` until the class exists, and retries by
-itself.
+After the merge into `dev`, `cluster-rbac` creates the class and the `ci-lab` Application rolls the
+worker Deployment onto the new name. If `ci-lab` syncs before `cluster-rbac`, the new ReplicaSet
+reports `FailedCreate` until the class exists, and retries by itself.
 
 ### Troubleshooting
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `kubectl get priorityclass ci-lab-worker-preempt` answers `NotFound` | `cluster-rbac` has not synced the commit that adds it, or its sync failed | `kubectl -n argocd get application cluster-rbac -o jsonpath='{.status.sync.status} {.status.sync.revision}{"\n"}'`; the revision must be a `dev` commit whose tree holds the class |
-| The worker ReplicaSet reports `FailedCreate` with `no PriorityClass with name ci-lab-worker-preempt was found` | The pod template names the class before the cluster holds it | Sync `cluster-rbac` first, as above; the ReplicaSet retries pod creation by itself |
-| A pending worker's `FailedScheduling` note ends `preemption: not eligible due to a terminating pod on the nominated node` | The worker has already preempted pods on that node and waits for them to terminate | Nothing to do; the worker's timeline above shows `Scheduled` once the victims are gone |
-| Worker pods stay Pending and no `Preempted` event names their uid | No CI node can make room for a worker by evicting pods below 250: other workers, which a worker never evicts, or pods above 250 hold it. The worker waits for a node to free or for a new CI node | `kubectl get pods -A --field-selector=status.phase=Pending -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority --sort-by=.spec.priority`, then the worker's `FailedScheduling` notes |
-| A check job failed with `The operation was canceled.` or exit code 130 while workers rolled out or scaled up | A worker preempted its runner pod | `kubectl get events.events.k8s.io -A --field-selector reason=Preempted` and match the evicted pod against the job's runner name; outside the merge queue, re-run the failed jobs |
-| `kubectl get events` shows no time for a `Preempted` or `Scheduled` event | The scheduler sets `eventTime` and leaves `lastTimestamp` empty | Read them through `events.events.k8s.io` with `.eventTime`, as the Verify commands above do |
+| `kubectl get priorityclass ci-runner-low` answers `NotFound` | `cluster-rbac` has not synced the commit that adds it, or its sync failed | `kubectl -n argocd get application cluster-rbac -o jsonpath='{.status.sync.status} {.status.sync.revision}{"\n"}'`; the revision must be a `dev` commit whose tree holds the class |
+| The worker ReplicaSet reports `FailedCreate` with `no PriorityClass with name ci-runner-low was found` | The pod template names the class before the cluster holds it | Sync `cluster-rbac` first, as above; the ReplicaSet retries pod creation by itself |
+| Worker pods stay Pending while runner pods start | Runners rank above workers and a worker never preempts, so it waits for room | `kubectl get pods -A --field-selector=status.phase=Pending -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority --sort-by=.spec.priority`, then the worker's `FailedScheduling` notes |
 | A worker pod shows priority 0 | Its pod template names no class | The worker listing above prints an empty class |
-| A running worker pod was evicted | A higher class that preempts, such as `qitp-trading`, took its node | `kubectl get events.events.k8s.io -n ci-lab --field-selector reason=Preempted` |
+| A running worker pod was evicted by the scheduler | A pod of higher priority that may preempt, such as one that names no class, took its room | `kubectl get events.events.k8s.io -n ci-lab --field-selector reason=Preempted` |
 | `cluster-rbac` sync fails after the value or the policy was edited | Both are immutable | Re-rank or change the policy by name, as above |
 
 ## Worker pod deletion cost
@@ -1518,9 +1449,8 @@ A worker running a unit shows `1000`; an idle one shows `<none>`.
 The deployment repository's `ci-lab` chart carries a drill that kills one lab worker in the middle
 of its units, so the lease expiry, the redelivery and the single verdict post can be read on the
 deployed lab. It is off by default under `chaos.enabled`. Lowering the worker floor needs no drill
-objects: a values pull request that lowers `elasticity.floorWorkers` shrinks the worker pool, and
-the CI node count falls once a node holds no worker. An ordinary pod delete or node drain
-redelivers nothing, as [Drain a node without a redelivery](#drain-a-node-without-a-redelivery)
+objects: a values pull request that lowers `elasticity.floorWorkers` shrinks the worker pool. An
+ordinary pod delete or node drain redelivers nothing, as [Drain a node without a redelivery](#drain-a-node-without-a-redelivery)
 describes.
 
 ### Drill objects
@@ -1603,7 +1533,8 @@ Each unit the killed worker held goes through these steps:
    (`worker.HEARTBEAT_SECONDS`), and each heartbeat moves the lease's expiry 120 seconds ahead
    (`scheduler.LEASE_TTL_MS`), so the lease expires between 110 and 120 seconds after the kill.
 2. The first scheduler pass after the expiry, at most 2 seconds later, reaps it in
-   `Scheduler._reap`. `queue.Queue.reap` moves the job back to pending with one more attempt while
+   `Scheduler._reap`; a scheduler whose first pass was less than 120 seconds ago waits until that
+   time is over. `queue.Queue.reap` moves the job back to pending with one more attempt while
    its attempts are below `lab.retry.lost`, one by default (see
    [Configure the counts](#configure-the-counts)). The pass counts the job in
    `ci_lab_units_redelivered_total` and the service prints `reaped <job> pending`. A job that
@@ -1648,7 +1579,7 @@ kubectl -n ci-lab logs deploy/ci-lab-scheduler --since 10m | grep --line-buffere
 ```
 
 The counters, read once before the merge and again after the reap, from the scheduler or from
-Prometheus once the ServiceMonitor's 30 second scrape follows it:
+Prometheus once the ServiceMonitor's scrape, every 3 minutes with a 170 second timeout, follows it:
 
 ```bash
 curl -fsS http://<scheduler>:9108/metrics | grep -E '^ci_lab_units_(redelivered|lost)_total '
@@ -1695,16 +1626,18 @@ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
 `--ignore-daemonsets` leaves the node cache pod, and `--delete-emptydir-data` lets the drain evict
 workers, whose `work` and `temporary` volumes are emptyDir. The chart defines no
 PodDisruptionBudget, so the drain evicts every worker on the node at once and returns when the last
-one has delivered its units. The Deployment starts replacements on another CI node, or on a node
-the autoscaler adds. `kubectl uncordon <node>` makes the node schedulable again.
+one has delivered its units. The Deployment starts replacements on another node of the pool.
+`kubectl uncordon <node>` makes the node schedulable again.
 
 ### Lower the worker floor
 
 The KEDA ScaledObject `ci-lab-worker` sizes the worker Deployment as [Packing](#packing) describes,
 and [Configuration](#configuration) lists every `elasticity` value. `elasticity.floorWorkers`, 1 by
-default, is both its `minReplicaCount` and the `fallback` replicas it holds after
-`elasticity.fallbackFailures` failed trigger reads. The trigger sets `ignoreNullValues` to
-`"false"`, so a missing `ci_lab_slots_wanted` series counts as a failed read.
+default, is both its `minReplicaCount` and its `fallback` replicas. The fourth failed trigger read
+in a row, the first to exceed `elasticity.fallbackFailures` (3), starts the fallback,
+`currentReplicasIfHigher`, which holds the current workers, never fewer than the floor. A good read
+sets the count back to zero. The trigger sets `ignoreNullValues` to `"false"`, so a missing
+`ci_lab_slots_wanted` series counts as a failed read.
 
 A values pull request into the deployment repository's `dev` changes the floor:
 
@@ -1713,7 +1646,7 @@ elasticity:
   floorWorkers: 0
 ```
 
-The node count follows the floor through four steps:
+The worker count follows the floor in two steps:
 
 1. Argo CD syncs the ScaledObject. While the wanted slots ask for fewer workers than the old
    floor, the HorizontalPodAutoscaler KEDA builds from it, `keda-hpa-ci-lab-worker`, waits out the
@@ -1723,30 +1656,23 @@ The node count follows the floor through four steps:
 2. The ReplicaSet picks the workers to remove. It takes any worker not yet scheduled, pending or
    not ready first, then the workers with the lowest deletion cost, so idle workers go before
    busy ones. Each removed worker drains as above.
-3. Workers run only on the `oci-ci` node pool, placed by the `runner-binpack` scheduler. The
-   deployment repository's OCI cluster autoscaler removes a CI node that stays below half its
-   requested capacity for one minute.
-4. Workers carry `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`, so the autoscaler
-   never drains a node out from under a worker. A CI node goes only once KEDA has removed every
-   worker on it.
 
-Read the floor, the autoscaler and the CI nodes:
+The node count does not change: the workers run on the home lab CI pool, which no autoscaler grows
+or shrinks.
+
+Read the floor and the autoscaler KEDA builds:
 
 ```bash
 kubectl -n ci-lab get scaledobject ci-lab-worker -o jsonpath='{.spec.minReplicaCount}{"\n"}'
 kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker
-kubectl -n kube-system get configmap cluster-autoscaler-oci-status -o jsonpath='{.data.status}'
 ```
 
-The `CI nodes against the cap` panel of the [CI Lab dashboard](#ci-lab-dashboard) plots the node
-count. The same count in Prometheus:
+The `CI nodes against the cap` panel of the [CI Lab dashboard](#ci-lab-dashboard) counts only cloud
+CI nodes, so it does not show the nodes the workers run on.
 
-```promql
-count(kube_node_spec_taint{key="<label domain>/workload", value="ci"} and on (node) kube_node_spec_taint{key="<label domain>/remote", value="oci"})
-```
-
-A floor of `0` also makes the fallback `0`, so a Prometheus outage of three polls scales the pool to
-no workers and the lab grades nothing until the series returns.
+A floor of `0` also makes the fallback `0`. From the fourth failed read on, a Prometheus outage still
+holds the workers that run, but a pool already at no workers stays there and the lab grades nothing
+until the series returns.
 
 ### Worker loss limitations
 
@@ -1758,15 +1684,14 @@ no workers and the lab grades nothing until the series returns.
 - Both counters reset when the scheduler restarts, so a restart between the kill and the read
   loses the count. The scheduler log keeps the `reaped` lines.
 - On a tie in deletion cost the ReplicaSet removes workers from the nodes running the most of them
-  first, so a scale down can leave one idle worker on each of several nodes. Those nodes stay until
-  the pool falls far enough to empty one.
+  first, so a scale down can leave one idle worker on each of several nodes.
 
 ### Worker loss delivery evidence
 
 The deployment repository's pull request 1907 delivered the drill and `test_chaos.py`. Pull request
 [#12445](https://github.com/the-cloud-clockwork/agentihooks/pull/12445) added
-`test_redelivery.py`. A live run on the deployed lab, with a counter rise after the drill and a node
-count fall after a floor change, has no recorded evidence on this page.
+`test_redelivery.py`. A live run on the deployed lab, with a counter rise after the drill, has no
+recorded evidence on this page.
 
 ### Worker loss troubleshooting
 
@@ -1776,10 +1701,9 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `Forbidden` and `the chaos account deletes only lab worker pods` | The pod the Job chose lacks a worker selector label, or one differs | `kubectl -n ci-lab get pod <pod> --show-labels` against the three worker labels |
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
-| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes; then the `reaped` lines in the scheduler log |
+| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait until five minutes after the kill or after the scheduler's last start, whichever is later; then the `reaped` lines in the scheduler log |
 | `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
-| The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
 
 ## Lab head intake
 
@@ -1809,6 +1733,20 @@ both of these hold:
 | `check_run` delivery on `/github` | The action is `rerequested` and the check's name starts with `lab` | `ci.lab.head.check_run` | The run's `head_sha`, and the base of its first pull request, empty when it has none | The delivery's sender |
 | Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
 | Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
+
+The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
+[shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
+Actions among them as a gate head: a gate run on `dev` asks for a grade of its own head, and the
+check's sender is the actor the trust list judges. The check names no base, so the scheduler takes
+the dev revision `main` names as promoted.
+
+A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
+promoted revision lists, against the same base the gate run compares with. It builds no mutation
+unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
+revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`.
+The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
+only when its summary names the gate run's base, so the shadow grade of the same push never stands in
+for it.
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
@@ -2273,11 +2211,24 @@ named in one line, `cannot list the open pull requests of <repo>: <error>` or `c
 <head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
 the next reconciliation.
 
+The same reconciliation lists the plant branches of each served repository (`webhooks.PLANT_PREFIX`),
+since a plant has no pull request. A plant head is a candidate when it was pushed within the last day
+and the lab does not know it, by the same rule as above. Its push time and actor come from GitHub's
+activity of the branch, because a plant commit is dated 2000 and a branch names no actor, so the push
+of an actor the lab does not trust is still refused. At most four plant heads are taken in by one
+reconciliation, the newest push first, beside the four pull request heads. A push is read once while
+its head stays listed, at most twenty (`PLANT_READS`) in one reconciliation; the first read that fails
+ends the reads of that reconciliation, prints `cannot read the push of <head> to <ref> of <repo>:
+<error>`, and is tried after the others at the next. The line of a reconciled plant names no pull
+request number, and its lane is the head, as for a delivered plant push. A failed listing prints
+`cannot list the plant branches of <repo>: <error>`.
+
 The lab reconciles a head once. Each head a reconciliation takes in is remembered at
 `agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
 longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
 once the pass has put every reconciled head through the intake, so a pass that stops inside the
-intake remembers none and its heads are taken in again. A head two pull requests carry is taken in
+intake remembers none and its heads are taken in again. A plant head whose dev merge base cannot be
+resolved is not remembered either and is tried again. A head two pull requests carry is taken in
 once, for the more recently updated of them. A head the scheduler then
 refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
 so without that key every reconciliation would take it in and refuse it again, with a new failed
@@ -2527,10 +2478,16 @@ key; the builders are pure and read no file, clock or network.
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
 | stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
-| mutant | `mutant_key` | 1 | the mutants of one changed function |
+| mutant | `mutant_key` | 2 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
 ### Inputs per kind
+
+The `mutant` rows are the inputs of the `mutant_key` builder, which no scheduler path calls. The
+mutant keys the lab stores come from `expand_mutation.mutant_units`, which takes no toolchain: its
+runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha256 of each of
+`.github/test-requirements.lock`, `.github/test-excludes.txt` and
+`.github/test-constraints.txt`. Both put the kind's version in `SCHEMAS` in the prefix.
 
 | Kind | Input | What it is |
 |---|---|---|
@@ -2540,6 +2497,8 @@ key; the builders are pure and read no file, clock or network.
 | `toolchain` | `pyproject` | Blob id of `pyproject.toml`, which holds the tool and pytest configuration |
 | `toolchain` | `image` | Digest of the worker image |
 | `toolchain` | `environment` | The environment key: each variable the unit reads, with its value |
+| `toolchain` | `excludes` | Blob id of `.github/test-excludes.txt`, left out of the record when the head has none |
+| `toolchain` | `constraints` | Blob id of `.github/test-constraints.txt`, left out of the record when the head has none |
 | `static` | `gate` | Gate name, such as `ruff` or `type_gate` |
 | `static` | `head` | Path to blob id of every head file the gate grades |
 | `static` | `base` | Path to blob id of every file the gate compares against, at the merge base of the head and its base |
@@ -2556,7 +2515,7 @@ key; the builders are pure and read no file, clock or network.
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
 | `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
-| `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
+| `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock`, `.github/test-excludes.txt` and `.github/test-constraints.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
 | `mutant` | `module` | Path of the module that holds the function |
@@ -2587,8 +2546,17 @@ key; the builders are pure and read no file, clock or network.
   computing it, so the scheduler keys a stats unit exactly as the worker's stats cache stores it
   for the same head. Every CI install and the baked lab worker venv install from that file, with
   `.github/test-excludes.txt` as their excludes list, which `sources` keys.
-- A change to `.github/test-requirements.lock` or `pyproject.toml` rekeys every unit kind. A grade
-  is keyed by its head, which names both files.
+- A change to `.github/test-requirements.lock` rekeys every unit kind. Static and test keys take
+  the blob id of the file as the `lockfile` of their toolchain, stats and mutant keys take the
+  sha256 of its bytes from `stats_cache.runtime_digest`, null without the file, and a grade is
+  keyed by its head, which names the file.
+- A change to `.github/test-excludes.txt` or `.github/test-constraints.txt` also rekeys every unit
+  kind. Static and test keys take their blob ids in the toolchain, and test fingerprints take them
+  as global files of the manifest. Stats keys take their sha256 in `sources`, and mutant keys in
+  the runner digest.
+- A change to `pyproject.toml` rekeys static, test and stats units and grades. The mutant keys the
+  expander builds take only the mutmut version it pins, so any other change to it leaves them as
+  they are, apart from what it changes in the fingerprints of the tests they name.
 - The lab runs pytest itself, so no workflow file under `.github/` changes a test verdict. The
   pytest invocation, which a workflow used to define, is the test input instead. This replaces the
   manifest's `.github/` prefix invalidation, as the lab's test expansion design specifies; the
@@ -2675,9 +2643,12 @@ key; the builders are pure and read no file, clock or network.
    that has one. A lease poll reads the pending order
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
-6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and
-   keeps its demote mark, so a merged head's job goes back behind every live merge group's. A job
+6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
+   default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
+   sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
+   that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
+   behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
    hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
@@ -2727,7 +2698,12 @@ key; the builders are pure and read no file, clock or network.
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
    token (`GitAuthRefused`) or of the network (`OSError`) holds the grade posts of that repository;
    a refusal GitHub answers (`PostRefused`) holds only that grade's posts, kept in the grade state
-   as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. A grade
+   as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. An answer
+   of 422 (`PostInvalid`) is final for that body: the pass records
+   `refused <check> <status> on <head> until its body changes: <reason>` once, with the reason from
+   GitHub's answer, posts the grade's other checks in the same pass, and sends the refused check run
+   again only once its body changes. The grade keeps its one minute hold between passes that post.
+   The poster keeps the refused body in memory, so a restarted scheduler sends it once more. A grade
    whose units are all final closes only once every one of its check runs is posted. The failed
    check of a head that cannot expand is outside these holds: it is tried once, since its dropped
    head keeps no grade to retry from. `GitHubAppAuth.get_token` names the permissions a refused
@@ -2811,7 +2787,10 @@ end the unit's key. The key and the manifest digest both cover the names, so the
 two for such a unit and refuses one that lacks either. Other kinds keep their members.
 
 Live grades sit in
-`agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
+`agentihooks-ci:grades`, and those of one commit also in the set `agentihooks-ci:head:<head>`, so `Scheduler.grades_of`
+reads only that commit's grades. A grade joins both sets, its origin and its lane in one transaction and leaves both in
+one, and `listen` indexes the live grades stored before the head sets existed before it binds a route. Held heads sit
+in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
@@ -2835,9 +2814,9 @@ life of the scheduler, since dev never rewinds; a no retires the grade in the sa
 head whose group's ref is gone keeps grading until a registered newer development grade replaces it.
 The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
 each later admission of its held units, so its pending units lease after every live group's units,
-in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
-`agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
-repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
+in enqueue order among themselves. A closed grade's document is deleted, the run leaves `agentihooks-ci:grades` and its
+head's set with its revision and demand record, then its origin is deleted. The pending jobs of its head are
+dropped, unless another live grade of any repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
@@ -3068,16 +3047,17 @@ parent. A bare head grade keeps the delivered base as its grader; the base a gra
 delivered base. A head that shares no history with its base fails expansion. The plan groups units by
 label, so each label is one gate with its own check run.
 
-On dev, `python -m scripts.ci_lab.static_gates --root .` lists 31 gate steps:
+On dev, `python -m scripts.ci_lab.static_gates --root .` lists the gate steps of seven gates:
 
-| Gate | Steps from | Gate steps |
-|---|---|---|
-| `lint` | The `lint` job of `test.yml` | 20 |
-| `type-gate` | The `type-gate` job of `test.yml` | 1 |
-| `semgrep/scan` | The `scan` job of `semgrep.yml` | 4 |
-| `semgrep/feature-tests` | The `feature-tests` job of `semgrep.yml` | 2 |
-| `semgrep/charts` | The `charts` job of `semgrep.yml` | 3 |
-| `test-count` | The `test-count` job of `test.yml` | 1 |
+| Gate | Steps from |
+|---|---|
+| `lint` | The `lint` job of `test.yml` |
+| `type-gate` | The `type-gate` job of `test.yml` |
+| `semgrep/scan` | The `scan` job of `semgrep.yml` |
+| `semgrep/gates` | The `gates` job of `semgrep.yml` |
+| `semgrep/feature-tests` | The `feature-tests` job of `semgrep.yml` |
+| `semgrep/charts` | The `charts` job of `semgrep.yml` |
+| `test-count` | The `test-count` job of `test.yml` |
 
 The `type-gate` gate step carries `TYPE_GATE_DIRECT_IMPORTERS: "1"` in its own step env, so this
 gate and the lab unit `discover` builds from it grade only a pull request's changed files and
@@ -3206,9 +3186,9 @@ before its step ran, so its unit was requeued once and then lost.
 
 | Class | Static gates with units |
 |---|---|
-| Pull request, hotfix | `lint`, `type-gate`, `test-count` and `semgrep`. The pull request rules name the job `semgrep` (`scheduler.PULL_REQUIRED`), and its frame takes the units filed under the `semgrep/scan`, `semgrep/feature-tests` and `semgrep/charts` labels, in that mapping's order: each required job grades its own units and those of every label that starts with the job and a slash |
+| Pull request, hotfix | `lint`, `type-gate`, `test-count` and `semgrep`. The pull request rules name the job `semgrep` (`scheduler.PULL_REQUIRED`), and its frame takes the units filed under the `semgrep/scan`, `semgrep/gates`, `semgrep/feature-tests` and `semgrep/charts` labels, in that mapping's order: each required job grades its own units and those of every label that starts with the job and a slash |
 | Merge group | `test-count`, the one static job the queue rules require (`scheduler.QUEUE_REQUIRED`) |
-| Promotion, backfill | All six |
+| Promotion, backfill | All seven |
 
 #### Jobs the lab leaves to Actions
 
@@ -3222,8 +3202,11 @@ with its reason, and `ci_only` lists them with one more kind of job:
 | `writer-lock` | It runs a Postgres container and calls nested reusable workflows, and lab units run with no Docker daemon or network |
 | `<static job>/<job>` | A job of a workflow a static job calls that calls a further workflow. Its reason names that workflow |
 
-`python -m scripts.ci_lab.static_gates --root . --ci-only` prints one JSON line per such job in
-workflow order. On dev it prints:
+`--ci-only` prints one JSON line per such job in workflow order:
+
+```bash
+python -m scripts.ci_lab.static_gates --root . --ci-only
+```
 
 ```json
 {"job": "writer-lock", "reason": "runs a Postgres container and calls nested reusable workflows, and lab units run with no Docker daemon or network"}
@@ -3237,17 +3220,23 @@ The pass that releases a head from its lane catches a `ValueError`, `KeyError`, 
 backfill head raises the `SyntaxError` when a changed Python file under `hooks/` or `scripts/` does
 not parse, as mutation expansion compares that file with its base. It records
 the action `cannot expand <head>: <error>` and drops the head: the head has already left
-`agentihooks-ci:waiting` and is not put back, so it gets no grade. `Scheduler._refuse` then posts
+`agentihooks-ci:waiting` and is not put back, so none of its units is graded. `Scheduler._refuse` then posts
 one completed `lab-shadow/required` check run with conclusion `failure` on the head, whose summary
-reads `cannot expand <head> against <base>: <error>`, so the head still shows a lab status. A head
+reads `cannot expand <head> against <base>: <error>`, so the head still shows a lab status. For a
+failed git command, `<error>` is the command and its exit status followed by git's error output,
+such as `fatal: Authentication failed` or `fatal: unable to access ...: Could not resolve host`,
+collapsed to one line and cut to 600 characters; `git_auth.failure` masks any credential in a URL,
+in the command or its output, as `***@` before that cut. The refusal of a plant head whose dev
+merge base git cannot resolve carries the same text. A head
 with no plan has no authoritative gates, so the check posts under the shadow name. A post of that
 check that the App token, GitHub or the network refuses is recorded as
 `cannot post the failed required check on <head>: <error>` and not retried, since the dropped head
 keeps no grade, and the pass goes on. A head refused a second time in this pass, from another
 waiting entry under a different lane, finds its required check already completed and that is
 recorded instead of posted again, so the pass still goes on. A head pushed to a grade ref gets no
-check run, since GitHub does not hold that head. A manifest fetch that raises `FetchPending` or
-`FetchUnanswered` holds the head again instead, as
+check run, since GitHub does not hold that head; `unexpanded.keep` stores a closed failed grade for it
+instead, which [`GET /grades/<sha>`](#grades-of-a-commit) returns with the error and its type. A
+manifest fetch that raises `FetchPending` or `FetchUnanswered` holds the head again instead, as
 `holding <head>: <error>`, until the tenth `FetchUnanswered` in a row drops the head with this
 check run; [Test units](#test-units) describes both. The scheduler service prints
 each action on its own line:
@@ -3258,6 +3247,7 @@ kubectl logs -n ci-lab deploy/ci-lab-scheduler | grep 'cannot expand'
 
 | Text after `cannot expand <head>:` | Cause |
 |---|---|
+| `<repo> lacks lab inputs at <sha>: <paths>` | The grader revision `<sha>` carries no `.github/workflows/test.yml`, `.github/input-keys.json` or `delivery.yaml`, each missing one named, so the repository is not set up for the lab. A promotion or backfill head needs only the first two |
 | `<job> uses <uses>, which was not given` | A static job calls a workflow that is not a file directly in `.github/workflows` at the grader revision, such as a workflow of another repository (`<owner>/<repo>/.github/workflows/<file>@<ref>`), or the caller passed no reusable workflows |
 | `<gate> names two gate steps` | Two gate steps resolve to the same gate name |
 | `'steps'` or `'jobs'` | The called workflow has no `jobs`, or one of its jobs has neither `steps` nor `uses` |
@@ -3307,19 +3297,57 @@ prints `ci-lab worker: unit <job> crashed: <error>` and its traceback to its sta
 lease expires, so the unit follows the expired lease rule of step 6 of the
 [Scheduler loop](#scheduler-loop).
 
-#### What a failed static unit's check run shows
+#### What a failed unit's check run shows
 
 A gate's check run text shows, ahead of its unit keys, the last 4096 characters of each failed
-static unit's stored log, `lab/static/<digest>/log.txt`, with secret patterns redacted, in a fence
-under the unit key, so a reader of the check run alone sees which diagnostic failed the gate. The
+static or test unit's stored log, `lab/<kind>/<digest>/log.txt`, with secret patterns redacted, in a
+fence under the unit key, so a reader of the check run alone sees why the gate failed. The
 blocks together stay within half of GitHub's 65535 character text limit; past it the blocks that
-fit end with a note that the later ones are left out. A passing unit, a failed unit with no stored
-or an empty log, and the required check show only unit keys.
+fit end with a note that the later ones are left out. The scheduler stops reading once the tails
+read fill that half or it looked at 50 failed units, and the summary counts the units whose log it did not read.
+
+A failed static or test unit with no log to show is named in the summary with the reason: none is
+stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer
+served its commit. A passing unit adds no log, and the required check shows only unit keys.
+
+A unit the lab lost, one that ended `lost` or `crash` once its lost retry was spent, shows a
+log too, after those of the failed units and within the same limits. It says that the lab reached no
+verdict on the unit, names the worker of each attempt and how the attempt ended, with the first line
+of any crash reason cut to 500 characters, and ends with the retries spent. Secret patterns are redacted:
+
+```
+The lab lost this unit and reached no verdict on it: this is not a failed test or check.
+Attempt 1 on worker-a: its worker stopped renewing the lease
+Attempt 2 on worker-b: its worker stopped renewing the lease
+Retries spent: 1
+```
+
+The scheduler writes that log from the unit's record in `lab/grades/<run>/units/<key>.json` and stores
+no `log.txt` for it. A dropped unit, whose job record was gone, shows none.
 
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
 units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
 url grades them again.
-A failed or cancelled check adds no such line, whatever its units lost.
+A failed or cancelled check adds no such line, whatever its units lost. That line names at most 50
+unit keys and counts the rest, so a grade of thousands of units stays under GitHub's 65535 character
+summary limit. The poster cuts any longer summary, adds a note that it did, and keeps the run, grader,
+details and unit key lines after it.
+
+#### How a completed check run names its failed and lost units
+
+The summary of every completed check run with units, the required check included, carries a line
+`Units: F failed, L lost, P passed` and one line per failed or lost unit with its state, kind, whole
+key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
+log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
+dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
+lease history, or that its job record was gone. When the lines pass GitHub's summary limit, the ones
+that fit end with a link to `lab/grades/<run>/checks/<check>.txt`, which holds all of them.
+
+The links name port `9108` on the host of `CI_LAB_URL`, and the path is the object's own path in the
+bucket. That port answers `GET` for these four kinds of object with secret patterns redacted, and 404
+for every other object. With no `CI_LAB_URL` a line shows the object path without a link. A link works
+as long as its object is stored: the deployed bucket expires `lab/test/` after 7 days and keeps the
+records and pages under `lab/grades/`.
 
 #### Limitations
 
@@ -3361,9 +3389,11 @@ python -m scripts.ci_lab.static_gates --root . \
   | python -c 'import json,sys; print(sorted({json.loads(line)["job"] for line in sys.stdin}))'
 ```
 
-On dev it prints
-`['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/scan', 'test-count', 'type-gate']`.
-The `checks` of a promotion grade hold one key per gate with units, so the six static gates
+```text
+['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/gates', 'semgrep/scan', 'test-count', 'type-gate']
+```
+
+The `checks` of a promotion grade hold one key per gate with units, so the seven static gates
 appear there beside `unit`, the mutation gates the head has units for and `required`:
 
 ```bash
@@ -3410,6 +3440,29 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
+The manifest is older than the head, so it can name tests the head no longer holds, and one such name
+ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
+its blob at the manifest's commit. A module that changed runs whole, as one unit whose member is the
+module's path, and a module the head lacks makes no unit. A merge group picks a whole module unit when
+its entries invalidate any test the manifest lists for that module. Parameter ids can change while
+their module does not: `run_tests.run` runs a batch that ended before any test ran again on its whole
+modules. When those lack a name the batch holds, that run counts as the first attempt, not as the
+retry of a flake. A whole module that holds no test passes.
+
+A unit runs with an environment that names no browser path, so Playwright finds no Chromium there: a
+test that needs it would skip and its batch would still pass. It has no Docker daemon and no network
+either. Such a test carries `@pytest.mark.browser`, `@pytest.mark.docker` or `@pytest.mark.network`
+itself, never through its module or class; `expand_tests.LEFT_OUT` lists the three.
+`expand_tests.without_left_out_tests` reads the markers from the head's test sources and leaves those tests out of the
+batches and out of the merge group choice, while the plain tests of the same module stay.
+`PYTEST_INVOCATION` also deselects the markers, for a module that runs whole. A module that holds only
+marked tests makes no unit. The marked tests run in the Tests jobs on GitHub Actions, which install
+Chromium and have Docker and the network.
+
+`tests/browser_marker.py` holds the rule on every test run: a test without its own marker fails when
+it skips for a missing Chromium, or when a fixture it uses is an open browser. A test that opens the
+browser in its own body is caught only where Chromium is missing.
+
 | Head | Unit job |
 |---|---|
 | Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
@@ -3428,8 +3481,13 @@ none stored goes through `manifests.fetch`, which finds the commit's gate run of
 workflow, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
-never fetched again. A commit without such a run or artifact, an expired artifact, an archive
-GitHub answers is gone (410) and a manifest recorded for another commit fetch nothing; a refused
+never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
+unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
+however many heads expand on it. A kept manifest holds each repeated number, file path and escape
+reason once; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
+one packed manifest take. A commit without such a run or artifact, an expired artifact, an archive
+GitHub answers is gone (410) and a manifest recorded for another commit fetch
+nothing; a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
 raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
@@ -3481,9 +3539,10 @@ list, whatever its graded outcome, `note_outside` writes it as a note of that ma
 sorted list, where `<digest>` is `digests.digest` of that note. A grade with no manifest commit writes
 no note. The object store is write once, so the packed `<commit>.json` manifests are never rewritten,
 and the same tests and list write one note per commit. A `StoredManifests` read that finds a stored
-manifest merges each note of that manifest's commit into the `outside` list of each test record the
-note names, sorted and without duplicates; the next expansion keys those tests on the measured tree
-and the batch on the noted files' blob ids. A test module path a note names that the manifest lists
+manifest merges each note of that manifest's commit into a copy of the kept manifest, in the
+`outside` list of each test record the note names, sorted and without duplicates; the next expansion
+keys those tests on the measured tree and the batch on the noted files' blob ids. A test module path
+a note names that the manifest lists
 no record for goes into the manifest's `unlisted` mapping instead, with the same merge, and an unknown
 test node id is skipped. A note written
 while grades keyed on an older commit's manifest never reaches a newer commit's records or keys. A
@@ -3751,8 +3810,10 @@ A mutant unit's key is the sha256 of the JSON, object keys sorted, of a list hol
 2. the function's source text, without the blank lines and comments above it;
 3. `expand_mutation.module_digest`: the syntax tree of the module's code outside its functions and
    methods, so whitespace and comments do not count;
-4. `expand_mutation.runner_digest`: the mutmut pin and the sha256 of every tracked file under
-   `scripts/ci_mutation/`;
+4. the digest of the pair of `expand_mutation.runner_digest`, the mutmut pin and the sha256 of every
+   tracked file under `scripts/ci_mutation/`, and `stats_cache.runtime_digest` of the head's
+   `.github/test-requirements.lock`, `.github/test-excludes.txt` and
+   `.github/test-constraints.txt`: the sha256 of each, or null without the file;
 5. the function's entry of `expand_mutation.covering`: test id to fingerprint;
 6. the unlisted test hashes described above.
 
@@ -3763,11 +3824,9 @@ the part's members, as [Mutant units over the sandbox timeout](#mutant-units-ove
 describes; a function priced within the timeout keeps one unit under the function's key.
 A stats unit's key is `StoredStats.identity` of its test file at the head, over the
 fields the `stats` rows of [Inputs per kind](#inputs-per-kind) list, with the worker's options
-`-q -p no:cacheprovider`. The expander builds both keys itself, without the `digests` builders, so
-they are bare 64 hex digests rather than the `<kind>-v<schema>-<digest>` form the
-[digest specification](#digest-specification) describes. `scripts.ci_lab.objects.unit_path`
-refuses a key of that form with `ValueError: not a <kind> unit key: <key>`, so the
-[verdict store](#verdict-store) cannot hold a stats or mutant verdict yet.
+`-q -p no:cacheprovider`. The expander builds both digests itself, without the `digests` builders,
+and puts the `<kind>-v<schema>-` prefix of the [digest specification](#digest-specification) before
+each, with the kind's version in `digests.SCHEMAS`.
 
 #### How a worker runs them
 
@@ -3784,10 +3843,12 @@ and time follow the size of the change.
 | `stats` | One stats request over the unit's test file, with the copy as root and `CI_LAB_MUTATION_CACHE` | The runner exits 0 |
 | `mutant` | A stats request over the test files the unit's manifest names with the same cache, then a mutant request with the unit's mutant names, the tests those stats records show reaching its function with their seconds, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET` and `CI_LAB_MUTATION_CAP` | The runner exits 0 and every row reads `killed` |
 
-A mutant unit whose lease carries no manifest raises `mutant unit <key> carries no manifest of the
-test files to trace`, and one with a member the copy holds behind no trampoline raises `mutant unit
-<key> names mutants its tree holds behind no trampoline`, both before the runner starts: the
-scheduler and the worker disagree on the change, which must not grade as a surviving mutant.
+A mutant unit whose stored manifest is gone when it is leased completes as `missing_manifest` before
+any tree is made, as a test unit does: its gate fails, the check summary names the unit, no verdict
+is stored and a requeue or a new push grades it again. A mutant unit with a member the copy holds
+behind no trampoline raises `mutant unit <key> names mutants its tree holds behind no trampoline`
+before the runner starts: the scheduler and the worker disagree on the change, which must not grade
+as a surviving mutant.
 
 The stats request of a mutant unit reuses every record in `CI_LAB_MUTATION_CACHE` whose inputs
 still match, such as those the grade's stats units stored, and measures only the other test files.
@@ -3967,6 +4028,12 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
+| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
+
+A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
+per head and class: a second failure replaces its error. It shows beside any earlier grade of the head, is
+left out while a held request of its class is about to grade the head again, and is removed once a later
+push of the head expands. The relay ignores it and keeps the pushed branch pending.
 
 ### Skipped checks for authoritative gates
 
@@ -4044,6 +4111,11 @@ a pull request into `dev` runs as follows:
 
 A name that is no job of the base's workflows fails the authority step with
 `lab.authoritative names unknown gates: <names>`.
+
+A listed job, in `lab.authoritative` or `lab.queue.authoritative`, that holds a static gate reading a context
+name the lab cannot supply fails the authority step too, and `python -m scripts.ci_wiring` in the lint job, with
+`<list> names <job>, but the lab cannot grade <gate> (<missing names>).` naming every such gate. The scheduler
+builds no unit for such a gate, so the listed job would lose that part of its grade.
 
 #### The check run the lab posts
 
@@ -4135,6 +4207,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
 | The authority step fails with `lab.authoritative names unknown gates: <names>` | A listed name is no job id of the base's workflows | Correct the name in `delivery.yaml` by pull request |
+| The authority step fails with `<list> names <job>, but the lab cannot grade <gate> (<missing names>).` | A static gate of the listed job reads a context name outside `static_gates.LEASE_FIELDS` | Take the job off the list, or make the gate read a name the lab supplies |
 | The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Run `agentihooks ci lab rerequest` on the check run url, as the message says |
 
 ## Worker executors
@@ -4146,14 +4219,15 @@ scheduler enqueues a grade's misses with its plan's grader revision and with the
 grade's head and base, which is the grade's base whenever that base is an ancestor of the head
 and the head itself when the base descends from it.
 `POST /lease` answers `426` with no grant, and records no offer, for a worker whose pod runs a
-digest other than `CI_LAB_IMAGE` under a floating tag; a pod pinned by digest is never stale, so a
+digest other than the wanted one, `CI_LAB_IMAGE` or the content of the file `CI_LAB_IMAGE_FILE` names,
+under a floating tag; a pod pinned by digest is never stale, so a
 release that leaves the chart's tag pinned changes nothing live. Every other request is answered
 as before.
 
 | Kind | Trees | Executor inputs |
 |---|---|---|
 | `static` | head, base and grader, read only, shared by the pod's units; a gate whose step passes `--baseline-commit` runs in a private writable tree of the head | the gate the unit names from the grader tree's workflow, input registry and reusable workflows (see [The worker reads the same workflows](#the-worker-reads-the-same-workflows)), the venv of the head's `.github/test-requirements.lock` digest and the lease fields and secrets its steps read (see [What a gate's steps read](#what-a-gates-steps-read)) |
-| `test` | head, read only | the batch and its selected manifest records, read from the object store into its lease, the venv of the head's lockfile digest, `CI_LAB_FLAKES` and one pytest worker per slot |
+| `test` | the head's open tree, a second worktree that keeps git's file modes, bound read only by the unit's sandbox and shared by the head's test units; the venv builds from the sealed head | the batch and its selected manifest records, read from the object store into its lease, the venv of the head's lockfile digest, `CI_LAB_FLAKES` and one pytest worker per slot |
 | `stats` | a private copy of the head with the functions the head changes against the lease's base behind their trampolines, the base present in the pod's store, and the grader bound read only |  the tree as root, `CI_LAB_MUTATION_CACHE` and the venv of the copy's `.github/test-requirements.lock` digest |
 | `mutant` | the same private trampolined copy and read only grader | the same venv, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET`, `CI_LAB_MUTATION_CAP` and the tests that the stats records of the test files its manifest names show reaching the mutant's function, with their seconds |
 
@@ -4458,6 +4532,19 @@ The scheduler builds its `S3Objects` with `scheduler.storage`, whose client sign
 the host alone, region `us-east-1` and path style, so a worker's PUT may carry any `Content-Type`.
 A SigV2 URL, which botocore signs when no signature version is set, also signs the `Content-Type`:
 the form type urllib adds to every worker PUT then makes MinIO answer 403 `SignatureDoesNotMatch`.
+A refused PUT crashes the unit with that status, and the worker's crash line names the storage error code
+from the response body, plus `request has expired` for an expired URL, never the URL or any other body field.
+
+An upload URL, upload or completion call that gets no answer (refused, reset, closed or timed out), or a server
+error, is tried again. The worker prints `ci-lab worker: delivery call failed, retrying in <n>s`, waits 1 second,
+doubling up to 10, and keeps the lease's heartbeat going until the delivery ends. It starts no new try that could
+still run 300 seconds after the delivery began (`worker.DELIVERY_SECONDS`, less the client's 60 second timeout), so
+the delivery fits the termination grace; the unit then crashes with the last error and its lease reaps. A refused lease token or the end of the termination grace stops the delivery with no crash.
+
+A scheduler that starts reaps no lease for one lease life, 120 seconds (`leases.ReapHold` over
+`scheduler.LEASE_TTL_MS`), counted from its first pass. A lease that expired while no scheduler ran is still its
+worker's: a heartbeat the new scheduler answers in that time renews it, and the unit is neither requeued nor lost. A
+lease no worker renews is reaped by the first pass after that time.
 
 Workers ask the scheduler's lease API on port `8800`:
 
@@ -4581,8 +4668,8 @@ The chart's refresh interval defaults to 60 seconds. The `ci-lab-node-cache` Dae
 4. Warms `uv` from the dev branch's `.github/test-requirements.lock`, applying
    `.github/test-excludes.txt` when present.
 
-The uv marker `uv/warmed-lock` records the lockfile blob. An unchanged blob skips another
-install; a repository without that dev lockfile logs a skip. This cache contains packages for
+The uv marker `uv/warmed-lock` records the blobs of the lockfile, the excludes file and
+`.github/test-constraints.txt`. Three unchanged blobs skip another install; a repository without that dev lockfile logs a skip. This cache contains packages for
 venv creation, not the verdict index.
 
 Inspect the cache pods and their refresh output:
@@ -5190,8 +5277,8 @@ retry path.
 
 `queue.Queue.retry` moves only a job whose state is `done`: it adds one to `attempts`, clears the
 job's worker and outcome and adds it back to the pending set under the same job id with a new
-sequence number in the class it was enqueued under, as `queue.Queue.reap` does for an expired
-lease, and removes the expiry its finish set, so a job running again never expires mid run; a job in
+sequence number at the back of the class it was enqueued under, while `queue.Queue.reap` puts an
+expired lease's job at the front, and removes the expiry its finish set, so a job running again never expires mid run; a job in
 any other state is left as it is and the call returns `False`. A job
 reaping marked `lost` never reaches it, since reaping marks a job `lost` only once its `attempts`
 reached `lab.retry.lost`, where `decide` is `final`.
@@ -5210,7 +5297,7 @@ verdict, and both attempts count when both uploaded a report.
 | A failed test, gate or mutant is never rerun | `failed` defaults to `0`: a graded failure is final | Read `lab.retry.failed` in `delivery.yaml`; the flake rule reruns a failed test batch once on its own |
 | A lost unit ends without a verdict after one rerun | `lost` defaults to `1`, so the second loss is final | Read `lab.retry.lost`; search the worker's standard error for `crashed` |
 | A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; grade them again with `agentihooks ci lab rerequest` on the check run url; search the worker's standard error for `crashed` |
-| An expired lease stays leased and is never rerun | No scheduler pass ran since it expired | Check the scheduler service is running; each pass reaps expired leases |
+| An expired lease stays leased and is never rerun | No scheduler pass ran since it expired, or the scheduler restarts more often than every 120 seconds, and each start holds reaping that long | Check the scheduler service is running and its pod's restart count; each pass after the first 120 seconds reaps expired leases |
 | An outcome that should retry is final | The outcome text is not exactly `lost` or `crash`, so it counts as a failure | Compare the outcome the worker sent with the strings `lost` and `crash` |
 | `DeliveryError` naming `lab.retry` | A count is negative, not an integer, a boolean, or the block holds another key or is not a mapping | Match the message to the error table in [Configure the counts](#configure-the-counts) |
 | `TypeError` from `retry.policy` | The block was not validated and holds an unknown key | Read the block with `delivery.lab(root)` first |
@@ -5567,6 +5654,7 @@ not these rows. See [CI lab shadow acceptance report](lab-shadow.md).
 | `XDG_RUNTIME_DIR` | `<run folder>/runtime` |
 | `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE` | `UTC`, `C.UTF-8`, `true`, `1` |
 | `CI_LAB_PORT_FIRST`, `CI_LAB_PORT_LAST` | The first and last port of the unit's range |
+| `CI_LAB_BASE` | Test batches only: the base commit the lease names, which the executor holds in the pod's store. Unset for a lease with no base. It is not part of the test unit's key |
 
 The private folders are environment variables only. The host filesystem stays shared through the
 root bind, and only the read only trees are protected.
@@ -5618,7 +5706,7 @@ verdict.
 | Runner | Runs from | Read only trees | Network |
 |---|---|---|---|
 | `run_static.run(gate, head_tree, base_tree, grader_tree, settings)` | The head tree | The grader tree and the base tree | Never |
-| `run_tests.run(batch, tree, venv, slots, lab)` | The tree the batch runs from | None | `lab.net` |
+| `run_tests.run(batch, tree, venv, slots, lab)` | The tree the batch runs from | That tree | `lab.net` |
 | `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT` | The grader tree; its pytest sessions run in the request's `tree` | The grader tree | Never |
 
 `run_static.run` prepares the step the way the workflow runs it:
@@ -5647,8 +5735,10 @@ It can still write into the head tree, its step summary and its private folders.
 
 Limitations:
 
-- Test units hold no read only trees: `run_tests` builds its `Sandbox` without `readonly` and
-  receives no grader or base tree.
+- A test unit's sandbox binds only the tree its batch runs from. The open trees of other heads keep
+  their write bits, so only the unit's own source is protected by the bind.
+- A tested head holds two worktrees, sealed and open, of about 93 MiB each. The worker keeps up to 16
+  trees, so eight tested heads stay cut, before it evicts idle ones.
 - `RUNNER_TEMP` is writable, so a step can delete or replace its own `grader` or `base` symlink.
   That changes only what its own run reads; the trees stay unchanged.
 - The worker service runs both runners through `scripts.ci_lab.executors` (see
@@ -5659,32 +5749,43 @@ Limitations:
 `venvs.venv_for(lockfile_digest, tree, root, build)` returns `(venv, built)`: the venv the unit
 runs on and whether this call built it. It returns the baked image venv with `built` false when
 its marker holds the digest. The executors pass the sha256 of the head's tracked
-`.github/test-requirements.lock` (`venvs.LOCKFILE`), the file the image hashes into that marker;
+`.github/test-requirements.lock` (`venvs.LOCKFILE`) followed by its `.github/test-excludes.txt`
+(`venvs.EXCLUDES`), the two files the install reads and the image hashes into that marker;
 `uv.lock` is not tracked and is never read. Otherwise it builds `root/<digest>` once (`root` is
 `Pod.venvs`, `/work/venvs` on the worker Deployment), under a lock per digest, by running uv
-in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist and time limit), and only the call
-that ran the build returns `built` true. The executors pass `Pod.build`, the pod's ports,
-whitelist and unit time limit, and count `built` in the unit report as a uv cache miss and a
+in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist, time limit and node uv cache), and
+only the call that ran the build returns `built` true. The executors pass `Pod.build`, the pod's
+ports, whitelist, unit time limit and node uv cache, and count `built` in the unit report as a uv cache miss and a
 reused venv as a hit (see [Metrics](#metrics)).
 
 | Part | Value |
 |---|---|
 | Commands | the worker's `uv` with `venv --clear --python <worker python> root/<digest>`, then `pip install --python root/<digest>/bin/python --constraint <tree>/.github/test-requirements.lock --excludes <tree>/.github/test-excludes.txt -r <tree>/pyproject.toml --extra dev --extra all` |
-| Runs from | the head tree, with network, under `env -i` and no bubblewrap |
-| Environment | `build.whitelist`, `PATH` (the whitelist's, else `/bin:/usr/bin`) and the sandbox's private folders |
+| Runs from | the head tree, under `env -i`; with a node uv cache inside bubblewrap without network, otherwise with network and no bubblewrap |
+| Environment | `build.whitelist`, `PATH` (the whitelist's, else `/bin:/usr/bin`) and the sandbox's private folders; with a node uv cache also `UV_CACHE_DIR=<copy>`, `UV_OFFLINE=1`, `UV_PYTHON_DOWNLOADS=never` and `UV_LINK_MODE=copy` |
 | Run folder | one per command under `root/builds`, removed after the command ends with code 0 |
 
 uv and every build hook it starts get no other worker variable in their environment. A build
 that runs past the unit time limit or ends with a
 nonzero code raises `CannotRun` naming its kept log and writes no marker, so the next call
 builds again. A worker without `uv` on its `PATH` raises
-`uv is not installed, so a venv cannot be built`. The build is isolated by environment only. It
-runs with network and no read only trees, so the sandbox starts it under `env -i` without
-bubblewrap and it shares the worker's network, mount and PID namespaces. uv and its build hooks
-run as the worker's user, can read and write the host filesystem, `/proc`, the pod's trees and
-other venvs included, and reach every address the pod's network allows. When each uv command
+`uv is not installed, so a venv cannot be built`. A build with a node uv cache runs inside
+bubblewrap with no network, so it needs `bwrap` and reaches no address; a build without one runs
+under `env -i` only and shares the worker's network. Either way uv and its build hooks run as the
+worker's user and can read and write the host filesystem, `/proc`, the pod's trees and other venvs
+included. When each uv command
 ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
 background child a hook leaves in that group does not outlive the command.
+
+#### Offline builds from the node uv cache
+
+`uv_cache.cache_for(source, root)` copies the node cache to
+`root/uv-cache/<sha256 of its warmed-lock marker>`: links and execute bits are kept, every file is
+writable by the worker, and entries uv has not finished (`.tmp*`) are left out. The first build
+after a warming makes the copy and later builds reuse it. Once the marker changes, the next build
+makes a new copy and removes each older one no running build holds. A copy during which the marker
+changed or a file could not be read is made once more, then fails. Copies count against the pod's
+20 GiB `ephemeral-storage` limit, and the copy time is outside `Build.timeout`.
 
 #### Worker build settings
 
@@ -5696,10 +5797,11 @@ values its units run with:
 | `whitelist` | `{"LANG": "C.UTF-8"}` | `executors.WHITELIST`, also every unit's whitelist |
 | `ports` | ranges of 10 ports between 20000 and 29999 | `PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)`, the one allocator the pod's units take their ranges from; each uv command holds one range while it runs |
 | `timeout` | 1800 seconds for each of the two uv commands | `executors.UNIT_TIMEOUT_S`, which reads `worker.UNIT_TIMEOUT_SECONDS` |
+| `node_cache` | `/cache/uv` | the worker's `UV_CACHE_DIR`; unset or empty, builds use the network |
 
 The two commands of one build can therefore run for up to 3600 seconds before the unit's own run
 starts. `executors.settings` reads the work paths from the [worker environment](#environment)
-but passes these three settings as constants, so no pod variable or chart value changes them;
+but passes the first three settings as constants, so no pod variable or chart value changes them;
 changing one means changing `scripts.ci_lab.executors` and rolling a new worker image.
 
 The build's environment is built in this order, each later entry replacing an earlier one of the
@@ -5707,14 +5809,15 @@ same name:
 
 1. `PATH=/bin:/usr/bin` (`os.defpath`).
 2. Every `Build.whitelist` entry, so a whitelisted `PATH` replaces the fallback.
-3. The sandbox's private variables from the [Unit sandbox](#unit-sandbox) table: `HOME`,
+3. The four uv variables above, when the build has a node uv cache.
+4. The sandbox's private variables from the [Unit sandbox](#unit-sandbox) table: `HOME`,
    `TMPDIR`, the XDG folders, `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE`,
    `CI_LAB_PORT_FIRST` and `CI_LAB_PORT_LAST`.
 
 The worker's whitelist names only `LANG`, which the private `LANG` sets to the same value, so on a
-worker pod uv and its build hooks see exactly the private variables and `PATH=/bin:/usr/bin`.
-With `HOME` and `XDG_CACHE_HOME` inside the run folder, uv's default cache is private to each
-command and starts empty. The worker finds `uv` with `shutil.which` on its own `PATH` before the
+worker pod uv and its build hooks see exactly the private variables, the uv variables and
+`PATH=/bin:/usr/bin`. Without a node uv cache, `HOME` and `XDG_CACHE_HOME` inside the run folder make
+uv's default cache private to each command and empty at its start. The worker finds `uv` with `shutil.which` on its own `PATH` before the
 environment is cleared, and creates the venv on its own interpreter (`--python` with
 `sys.executable`); a `PATH` in `Build.whitelist` changes only where build hooks look for other
 executables.
@@ -5726,7 +5829,8 @@ from the shared head tree, and `mutation`, for both `stats` and `mutant` units, 
 trampolined copy of the head. Each calls
 `venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)`, where
 `executors.lockfile_digest(tree)` is the sha256 of the bytes of
-`<tree>/.github/test-requirements.lock`:
+`<tree>/.github/test-requirements.lock` followed by those of `<tree>/.github/test-excludes.txt`,
+or of the lock alone when the tree has no excludes list:
 
 | Case | Venv the unit runs on | uv cache lookup in the unit's report |
 |---|---|---|
@@ -5741,29 +5845,53 @@ folders of builds in progress or kept after a failure under `/work/venvs/builds`
 same pod that need the same digest wait on that lock, and only the first one builds. `/work` is an
 `emptyDir`: built venvs count against the pod's 20 GiB `ephemeral-storage` limit, nothing removes
 the venv of a digest no head uses any more, and a new pod starts with none of them. The
-[uv cache](ci-lab-node-cache.md) under `/cache/uv` is read only to the worker, and the build's
-`env -i` drops `UV_CACHE_DIR`, so a build does not read it.
+[uv cache](ci-lab-node-cache.md) under `/cache/uv` is read only to the worker, so a build reads the
+worker's copy of it under `/work/venvs/uv-cache`.
 
 The image writes the marker when it bakes the venv. `docker/ci-lab/Dockerfile` installs the
 project with `--constraint .github/test-requirements.lock --excludes .github/test-excludes.txt`
 into `/opt/agentihooks-venv`, then runs
-`sha256sum .github/test-requirements.lock | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
-The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the sha256 of the
-lock it built from, and the smoke fails when the baked marker holds any other digest. A push to
+`cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
+The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the same digest of
+the two files it built from, and the smoke fails when the baked marker holds any other digest. A push to
 `dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
-workflow and publishes the `dev` tag, which the chart's `worker.image.tag` names with
-`imagePullPolicy: Always`, so worker pods created after it carry a venv baked from the new lock.
-A head whose lock matches the commit the image was built from therefore runs on the baked venv,
-and any other lock costs one build per pod.
+workflow and publishes a new image. The chart runs the digest in `worker.pinnedImage`, so worker pods
+carry a venv baked from the new lock once a pull request there moves that pin.
+A head whose lock and excludes match the commit the image was built from therefore runs on the
+baked venv, and any other pair costs one build per pod.
+
+A change to `.github/test-constraints.txt` gives a head's units new keys but no new venv, because no lab
+install reads that file: it shapes the lock when `.github/scripts/lock-test-deps.sh` writes it.
+A change to `.github/test-excludes.txt` gives new keys and a new venv.
 
 A change to `.github/test-requirements.lock` gives the head's units a new venv: the worker
 computes a new digest and builds that venv on each pod that leases one of them. It also rekeys
-the head's static, test and stats units. The scheduler keys the `toolchain.lockfile` input of
-static and test units on the git blob id of the same file in `MirrorExpander.expand`, and the
-`runtime` of stats units on the sha256 of its bytes through `stats_cache.runtime_digest`, so no
-verdict stored under the old lock answers them. Mutant unit keys, built in `expand_mutation`,
-take neither input. A head without the lock is still expanded, with an empty `lockfile` input and
-a null stats `runtime`, and its units then crash on the worker as the last row above shows.
+the head's static, test, stats and mutant units. The scheduler keys the `toolchain.lockfile` input
+of static and test units on the git blob id of the same file in `MirrorExpander.expand`, and the
+`runtime` of stats units on the sha256 of its bytes through `stats_cache.runtime_digest`. Mutant
+unit keys, built in `expand_mutation`, take that same sha256, so no verdict stored under the old
+lock answers any of them. A head without the lock is still expanded, with an empty `lockfile` input
+and a null stats and mutant `runtime`, and its units then crash on the worker as the last row above
+shows.
+
+Each test unit attempt runs on its own writable view of that venv. `run_tests._attempt` calls
+`venvs.view(venv, folder)`, which builds `<attempt folder>/venv`, and removes it once the
+attempt's sandbox run ends, so a retry builds a fresh one. The view holds real folders only on
+the way to `bin` and each `lib/python*/site-packages` (`venvs.VIEWED`). Every other entry, and
+every entry inside those folders, is a link that keeps the venv entry's own link text. The
+attempt runs the view's `bin/python` with the view's `bin` first on `PATH`, then `/usr/local/bin`,
+where the worker image installs `nats-server`, then `/bin:/usr/bin`, so Python reads the
+view's `pyvenv.cfg` link and takes the view as `sys.prefix`. A new file a test writes directly into
+`sysconfig.get_path("purelib")` or `bin`, such as the `.pth` file `tests/dep_inputs.py` writes
+before it starts a child pytest, lands in the view: the shared venv, read only for the baked venv,
+never sees it, and the retry does not either. A prefix with no `pyvenv.cfg`, such as a system
+Python, still resolves its real prefix through the interpreter link and runs as before. Static
+and mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
+one inside a linked package folder, follows the link into the shared venv, and console scripts in the view's `bin`
+are links whose shebang names the shared venv's python. The view costs one link per entry and
+copies no data: the worker image's bubblewrap, from the Ubuntu 24.04 packages, predates the
+overlay options of bubblewrap 0.11.0, and a full copy of a venv costs gigabytes per attempt
+against the pod's 20 GiB `ephemeral-storage` limit.
 
 #### Verify the venv keying
 
@@ -5771,7 +5899,7 @@ From a checkout, print the digest a head's units select their venv by:
 
 ```bash
 head=origin/dev
-git show "$head:.github/test-requirements.lock" | sha256sum | cut -d ' ' -f 1
+{ git show "$head:.github/test-requirements.lock"; git show "$head:.github/test-excludes.txt"; } | sha256sum | cut -d ' ' -f 1
 ```
 
 Read the digest the running worker image baked, and the venvs that pod built:
@@ -5835,8 +5963,9 @@ worker image has it. Requirements:
   path would resolve inside it. `venv_for` creates `root` when it is missing.
 - The head tree holds `.github/test-requirements.lock`, `.github/test-excludes.txt` and a
   `pyproject.toml` with the `dev` and `all` extras.
-- `uv` is on the caller's own `PATH`, and the package index the lock resolves from is reachable;
-  the worker pod's [network policy](#network) reaches none.
+- `uv` is on the caller's own `PATH`, and the package index the lock resolves from is reachable. To
+  build offline instead, as the worker does, pass a warmed uv cache as `Build.node_cache` on a host
+  with `bwrap`.
 
 A digest that matches the baked marker returns `(PosixPath('/opt/agentihooks-venv'), False)` and
 builds nothing. A second caller with the same digest waits on `root/<digest>.lock` while the first
@@ -5853,7 +5982,10 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 |---|---|---|---|
 | `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | No run folder, log or venv; `venv_for` has already created `root` and `root/<digest>.lock` | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
-| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, for example because the worker pod's [network policy](#network) reaches no package index, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| `uv cache miss: the node uv cache <source> holds no warmed-lock marker, so node warming never finished` | The node cache is missing or its first warming has not succeeded | No copy and no venv | Builds once the [node cache](ci-lab-node-cache.md) is warm |
+| `uv cache miss for <tree>: <packages>; its log is <log>` | The offline install needs packages the node cache does not hold | That command's run folder and log, and an unmarked venv | Raises the same until dev's lock carries the packages and the node warms again |
+| `the node uv cache <source> could not be copied: <reason>` | Two copies in a row failed or were torn by a warming | No copy and no venv | Copies again |
 | Either uv message with `code None` | The command ran past `Build.timeout` and the sandbox killed its process group | The run folder with the output written so far | Builds again |
 
 On the worker, a kept log stays at `/work/venvs/builds/<run folder>/log.txt` until the container
@@ -5873,7 +6005,9 @@ They assert it equals the whitelist, the `PATH` fallback and the sandbox's priva
 a host variable absent, for a whitelist with and without `PATH`. They also assert that a failed
 build keeps its log, writes no marker and builds again on the next call, that a failed
 `uv pip install` keeps only its own log, and that a command past its time limit raises with code
-`None` and writes no marker.
+`None` and writes no marker. The `lab-venv-offline-cache` feature tests cover the copy and the
+offline steps, and `tests/ci_lab/test_sandbox.py` runs real uv inside real bubblewrap against a warm
+cache and one that lacks a package.
 
 ### Use it
 
@@ -5964,19 +6098,21 @@ These tests prove the read only trees:
 
 | Test | Proves |
 |---|---|
+| `test_run_tests.py::test_a_batch_runs_with_its_source_tree_bound_read_only` | The exact bubblewrap arguments of a test batch, with and without network |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write` | Under real bubblewrap, a fixture copied from an open tree is editable, while a new file, a rewrite and `chmod` in the source fail with `EROFS` |
 | `test_run_static.py::test_the_step_runs_with_the_grader_and_base_trees_bound_read_only` | The exact bubblewrap arguments of a gate step: the root bind, the grader bind, the base bind, `--unshare-net`, `--die-with-parent` |
 | `test_run_static.py::test_a_step_cannot_write_into_the_grader_or_base_tree` | Under real bubblewrap, a step's writes through `$RUNNER_TEMP/grader` and `$RUNNER_TEMP/base` are refused, both trees stay empty and its write into `$GITHUB_WORKSPACE` lands |
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree` | With and without network, `chmod`, a rewrite and a new file under each tree fail with `EROFS` |
 
 In `feature-map.json`, `lab-static-read-only-trees` maps the bubblewrap arguments test of
 `test_run_static.py`. `lab-sandbox-read-only-trees` maps the `test_sandbox.py` tests that check
-the `--ro-bind` arguments and the `CannotRun` refusal without `bwrap`. The two write refusal tests
+the `--ro-bind` arguments and the `CannotRun` refusal without `bwrap`. The three write refusal tests
 above carry no feature entry; the job that runs them unskipped is mapped as
 `lab-sandbox-bwrap-pull-request-tier`, below.
 
 ### Pull request job under real bubblewrap
 
-The four tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
+The six tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
 on self hosted runners where bubblewrap cannot isolate. Each one first probes
 `bwrap --dev-bind / / --unshare-net true` and skips when `bwrap` is missing or the probe fails.
 The `lab-sandbox` job of the `Writer lock` workflow (`.github/workflows/writer-lock.yml`) runs
@@ -5988,6 +6124,8 @@ them on a GitHub hosted runner, where a skip turns the job red:
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[False]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[True]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_run_static.py::test_a_step_cannot_write_into_the_grader_or_base_tree` | `bubblewrap cannot create namespaces on this runner` |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write[False]` | `bubblewrap cannot create namespaces on this runner` |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write[True]` | `bubblewrap cannot create namespaces on this runner` |
 
 The job runs every test of the three files, so the argument and refusal tests that need no real
 bubblewrap run there too.
@@ -6100,6 +6238,10 @@ any other content:
 The head changes the frozen gate file .github/workflows/writer-lock.yml to content tests/registry/FROZEN_GATES.json on the base does not accept; announce its blob there by its own pull request first.
 ```
 
+Only blobs listed after the base's own blob are accepted; when the base's blob is not listed, every
+listed blob is. To roll the file back, announce the earlier bytes again with
+`python -m scripts.ci_frozen announce`, which lists them last, then land them.
+
 #### Change the job
 
 Adding an input path or a test file, or changing a step, takes two pull requests:
@@ -6176,11 +6318,12 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the four real bubblewrap tests. This job is the only place they run
+- The unit shards still skip the six real bubblewrap tests. This job is the only place they run
   in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
-  `scripts.ci_mutation.runner`, which `Sandbox` runs units through, or `scripts.ci_lab.static_gates`.
+  `scripts.ci_mutation.runner`, which `Sandbox` runs units through, `scripts.ci_lab.static_gates`, or
+  `scripts.ci_lab.worktrees`, which cuts the open tree the test unit case runs from.
 - The job never runs in the merge queue, so a merge group is not retested under real bubblewrap.
 
 #### Delivery evidence
@@ -6217,10 +6360,10 @@ job:
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `CannotRun: bwrap is not installed, so a unit with read only trees cannot run` | The worker has no `bwrap` on `PATH`. Every static gate run needs it | `command -v bwrap` on the worker; install the `bubblewrap` package in the worker image |
+| `CannotRun: bwrap is not installed, so a unit with read only trees cannot run` | The worker has no `bwrap` on `PATH`. Every static gate and test unit run needs it | `command -v bwrap` on the worker; install the `bubblewrap` package in the worker image |
 | The unit log reads `bwrap: No permissions to create a new namespace` and the gate is red | The host blocks unprivileged user namespaces, as Ubuntu's AppArmor restriction does | `sysctl -n kernel.apparmor_restrict_unprivileged_userns` prints `1`; `bwrap --dev-bind / / --unshare-net true` fails |
 | A gate step that passes in Actions fails in the lab with `Read-only file system` | The step writes under `$RUNNER_TEMP/grader`, `$RUNNER_TEMP/base` or a path inside either tree, such as a tool cache | Find the path in the unit's `log.txt`; write outputs to `$RUNNER_TEMP`, the head tree or the private `HOME` instead |
-| A test unit wrote into the grader tree | Test units get no read only trees | See [Which units get read only trees](#which-units-get-read-only-trees) |
+| A test that passes in Actions fails in the lab with `Read-only file system` | The test writes into the checkout, which its sandbox binds read only | Copy the file to `tmp_path` and write there; the copy keeps git's file modes |
 | `CannotRun: no free port range` | Every range of the allocator is in use | The allocator holds `(last - first + 1) // width` ranges; run fewer units at once or widen the span |
 | The `lab-sandbox` job fails with `A lab sandbox test skipped, so bubblewrap did not isolate it on this runner.` | A real bubblewrap test skipped because the runner could not create namespaces | The skip reason in the job's `-rs` summary, such as `bubblewrap cannot create namespaces on this runner` |
 | `lab-sandbox` fails in `Let bubblewrap create user and network namespaces` on the probe, after the sysctl ran | The runner cannot create user or network namespaces even with the AppArmor restriction lifted | The `bwrap` error in the step log; `runs-on` must be `ubuntu-latest` and the job's class `hosted` |
@@ -6259,6 +6402,10 @@ commit identity and dates. It preserves the checkout, HEAD and normal index. `--
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
 `origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
 
+Each edit names a file of the base and an old text found there exactly once. A path missing in the
+base and an empty old text are refused. The one exception is a single edit with an empty old text that
+adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+
 Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
 The twin is pushed and must pass before the plant is pushed. A rerun on the same base
 reuses those commits; another base gets a separate branch. No plant pull request is opened.
@@ -6275,18 +6422,20 @@ gate must carry its expected diagnostic in the trusted check output text: Ruff `
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
 
 Dispatch both plants with
-`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. Each plant runs in its own
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when
+dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
 job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 
 Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row
 with green and red GitHub check links, which remain usable outside the cluster.
 
-Both plants were graded on the deployed lab on 23 December 2026 by
-[Proofs run 51458060817](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51458060817), cut from dev
-commit `ec35d38bfe965d13ef29e878bddf12d3b9663abd`:
+Both plants were graded on the deployed lab on 24 December 2026, each from the dev commit its row names:
 
-| Plant | Gate | Named reason | Green twin | Red plant |
-|---|---|---|---|---|
-| `lint` | lint | `I001`: import block is unsorted | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159014844653) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159029642944) |
-| `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159017014844) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159031464513) |
+| Plant | Gate | Named reason | Dev commit | Proofs run | Green twin | Red plant |
+|---|---|---|---|---|---|---|
+| `lint` | lint | `I001`: import block is unsorted | `59e0ff766ea497001c27ccc0f7a0a47fb3d64af2` | [51523478891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523478891) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159220000309) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159225673708) |
+| `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
+
+Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
+seconds the workflow allows each grade: `gate-script` in the first run, `lint` in the second.

@@ -16,7 +16,7 @@ def main() -> int:
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
         print("this host has the records switched off, so its swarm still uses Redis")
         return 0
-    redis: Any = import_module("redis")
+    redis: Any = import_module("scripts.storage.redis_backend").redis
     client = StoreClient(redis.Redis.from_url(NOWHERE), open_records)
     if not client.answers():
         print("the swarm's keys are in Redis, so the swarm still needs one")

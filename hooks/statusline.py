@@ -204,7 +204,8 @@ def main() -> None:
             try:
                 from hooks.context.quota_usage import record_rate_limits
 
-                record_rate_limits(session_id, rate_limits)
+                api_ms = (payload.get("cost") or payload).get("total_api_duration_ms")
+                record_rate_limits(session_id, rate_limits, api_ms=api_ms)
             except Exception:
                 pass
 

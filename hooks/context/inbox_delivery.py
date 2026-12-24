@@ -1,5 +1,5 @@
 import os
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 
 from hooks.context import worker_mode
 from hooks.targets import is_codex_memory_thread
@@ -8,11 +8,12 @@ from scripts.inbox.seen import claim
 from scripts.inbox.store import InboxError, InboxStore, now_ms
 from scripts.inbox.store import connect as open_inbox
 from scripts.inbox.wake import window_ms
+from scripts.swarm import seat_fence
 
 CLOSE_HINT = "done|handoff <address>|blocked <what>|cancel [why]"
 
 
-def pending_context(session_id, environ=None, cwd=""):
+def pending_context(session_id: str, environ: Mapping[str, str] | None = None, cwd: str = "") -> str:
     if worker_mode.active(environ) or (cwd and is_codex_memory_thread(cwd)):
         return ""
     started = now_ms()
@@ -20,6 +21,8 @@ def pending_context(session_id, environ=None, cwd=""):
     if receiver is None:
         return ""
     me, store = receiver
+    if replaced := seat_fence.refusal(store.redis, me):
+        return replaced
     store.confirm_shown(me, started)
     messages = [_render(item) for item in claim(store, me)]
     if reminder := _settlement_context(store, me, started, os.environ if environ is None else environ):

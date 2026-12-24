@@ -130,11 +130,10 @@ class TestReclaimAfterARetirement(WtBase):
         self.assertEqual(self._head(self._cut(rendered)), dev.stdout.strip())
 
     def _first_life(self):
-        import fakeredis
-
+        from tests.store_double import StoreDouble
         from tests.swarm.test_tick import FakeRuntime, tasks
 
-        store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        store = RedisStore(StoreDouble())
         store.create(SwarmConfig("sw", str(self.primary), 1, 1))
         ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
         self._seat(store, ledger, runtime, 1_000)
@@ -177,7 +176,7 @@ class TestReclaimAfterARetirement(WtBase):
 
 class TestHandoffOnAPushedBranch(WtBase):
     def test_the_successor_worktree_head_equals_the_predecessor_head(self):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
         made = self.run_wt("new", "engineer-a1b2c3-0001")
         self.assertEqual(made.returncode, 0, made.stderr)
@@ -189,7 +188,7 @@ class TestHandoffOnAPushedBranch(WtBase):
         subprocess.run([*git, "push", "-qu", "origin", "HEAD"], check=True, env=self.gitenv)
         head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-        store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        store = RedisStore(StoreDouble())
         store.create(SwarmConfig("sw", str(self.primary), 1, 1))
         agent = AgentRecord(PREDECESSOR, "eng", "t1", seat="eng-1@sw")
         handed = envelope(store, "sw", agent, "recycle", [{"id": "t1", "phase": "p1"}], 0)

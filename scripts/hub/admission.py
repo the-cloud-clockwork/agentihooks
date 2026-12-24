@@ -6,8 +6,11 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -18,10 +21,11 @@ from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots
 from scripts.hive import admission as hive_admission
-from scripts.hub import admission_seats, branch_heads, lease
+from scripts.hub import admission_seats, branch_heads, lease, release
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
+from scripts.swarm.master_start import DEADLINE_MS
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
@@ -31,6 +35,10 @@ ADMITTED_MS = 24 * 60 * 60 * 1000
 ANSWER_MS = account_slots.REQUEST_TIMEOUT_MS - 2_000
 TURN_MS, TURN_TRIES, TURN_WAIT_S = 30_000, 40, 0.05  # pragma: no mutate
 BUSY = "another admission for the hive is in progress"
+SWARM_TURN = "admitting"
+SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
+SWARM_BUSY = "another admission for the swarm is in progress"
+SWARM_LAPSED = "the swarm's admission lock lapsed before the agent was recorded, claim undone"
 ACCOUNT_HOLD = "no permitted harness has a free account seat"
 NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
@@ -54,10 +62,10 @@ CLAIM_FIELDS = (
     "awaiting",
     "depends_on",
     "parked_on",
-    "enhancement",
 )
 NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
+READS_ASIDE = 16  # pragma: no mutate
 
 
 def release_key(text: str) -> Version | None:
@@ -105,6 +113,50 @@ def claiming_key(offer: str) -> str:
     return f"{offer}:claiming"
 
 
+class SwarmTurn:
+    """The swarm's admission lock, shared by every hub pod: taken to count the swarm's live workers and held until the
+    admitted agent is recorded as starting, which the next count then sees."""
+
+    def __init__(self, store: RedisStore, slug: str) -> None:
+        self._store, self._slug = store, slug
+        self._lock: Any = None
+
+    def __enter__(self) -> "SwarmTurn":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.leave()
+
+    def full(self) -> str:
+        """Why the swarm takes no agent now: its live workers across every hive reach its max agents, or another
+        admission keeps the lock past the wait. Empty, with the lock held, below the cap; a cap of zero takes no
+        lock."""
+        from scripts.hive import lanes
+
+        if not self._store.config(self._slug).max_agents:
+            return ""
+        key = self._store.key(self._slug, SWARM_TURN)
+        lock = cast(Any, self._store).redis.lock(key, timeout=SWARM_TURN_S, blocking_timeout=SWARM_WAIT_S)
+        if not lock.acquire():
+            return SWARM_BUSY
+        self._lock = lock
+        live, cap = lanes.swarm_room(self._store, self._slug, "")
+        return f"{live} of {cap} agents in the swarm" if cap and live >= cap else ""
+
+    def leave(self) -> bool:
+        """Lets the lock go once. False when it had lapsed, since another admission may have counted the swarm without
+        this one's agent; the lock then stays with whoever took it."""
+        from redis.exceptions import LockNotOwnedError
+
+        lock, self._lock = self._lock, None
+        try:
+            if lock is not None:
+                lock.release()
+        except LockNotOwnedError:
+            return False
+        return True
+
+
 class Admission:
     def __init__(
         self,
@@ -116,6 +168,13 @@ class Admission:
         self._store, self.ledger, self.clock = store, ledger or LedgerClient(service=True), clock
         self.source = source or readiness.Source(store, self.ledger)
         self.view = admission_view.Narrow(lambda: self.store, self.ledger, self.source)
+        self.seats: Callable[[], Any] | None = None
+        self._readers = ThreadPoolExecutor(READS_ASIDE, "admission-read")
+
+    def _aside[T](self, read: Callable[[], T]) -> Future[T]:
+        """Starts a read beside the admission; its error is raised where the answer is taken, and an admission that
+        ends before that leaves the read to finish alone."""
+        return self._readers.submit(copy_context().run, read)
 
     @property
     def store(self) -> RedisStore:
@@ -164,6 +223,7 @@ class Admission:
         timer.mark("held")
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
         view = self.view.task(slug, task_id, timer.mark)
+        kept_slots = self._aside(lambda: self._reserved(slug, view.rows[task_id], request["hive"]))
         if withdrawn := admission_view.withdrawal(
             SimpleNamespace(key=task_id, version=generation, data={"lane": lane}), view
         ):
@@ -184,8 +244,8 @@ class Admission:
         if self._unclaimable(slug, request, view.rows):
             return None
         timer.mark("cap")
-        reserved = self._reserved(slug, view.rows[task_id], request["hive"])
-        with self._turn(request["hive"], offer) as busy:
+        reserved = kept_slots.result()
+        with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
                 return kept
@@ -193,13 +253,15 @@ class Admission:
                 full := busy
                 or self._full(request["hive"], reserved)
                 or self._account_hold(slug, lane, view.rows[task_id])
+                or swarm.full()
             ):
                 refused(slug, request, full)
                 held: dict[str, str] = {hive_admission.HELD: full}
                 return held
             timer.mark("full")
+            heads = self._aside(partial(self._heads, slug, view.rows[task_id]))
             with self._claiming(offer, request["hive"]):
-                admitted = self._claim(slug, request, view.rows, view.doc, timer)
+                admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
         if admitted is None:
             refused(slug, request, "another holder took the claim")
             return None
@@ -333,7 +395,7 @@ class Admission:
         if record is None:
             return ""
         harnesses = offer_quota.permitted(self.store.config(slug), request["lane"], task)
-        if admission_seats.available(request["hive"], record.get("slots"), harnesses, self.clock()):
+        if admission_seats.available(request["hive"], record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
         return "no free account seat on the asking hive"
 
@@ -432,21 +494,20 @@ class Admission:
 
     def _full(self, hive: str, reserved: int) -> str:
         """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
-        takes and, on a hive that takes experts, one for each running expert lineage of every swarm with no live
-        expert, against its registry max agents; empty below the cap or when none is set. The tick places an expert
-        successor, never this admission, so the slot kept for it holds lane offers until the expert seats step seats
-        it."""
+        takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
+        when none is set and no room is kept."""
         from scripts.hive import placement, registry
         from scripts.swarm import expert_launch, expert_lineage
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         cap = record.get("max_agents")
-        if cap is None:
-            return ""
         slugs = cast(list[str], self.store.slugs())  # pragma: no mutate
         hosts = {hive, ""} if hive == readiness.ROOT else {hive}
-        experts = placement.hosts(expert_launch.LANE, record)
-        live = waiting = 0
+        experts = bool(record) and placement.hosts(expert_launch.LANE, record)
+        if cap is None and not experts:
+            return ""
+        live = 0
+        waiting: list[tuple[str, str]] = []
         for slug in slugs:
             agents = self.store.execution_registry.agents(slug)
             live += sum(
@@ -454,16 +515,61 @@ class Admission:
                 for agent in agents
                 if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
-            waiting += expert_lineage.waiting(self.store, slug, agents) if experts else 0
+            if experts:
+                waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
-        kept += f" with {waiting} kept for expert lineages waiting for an expert" if waiting else ""
-        return f"{live} of {cap} agents on the hive{kept}" if live + reserved + waiting >= cap else ""
+        if cap is not None and live + reserved >= cap:
+            return f"{live} of {cap} agents on the hive{kept}"
+        free = None if cap is None else cap - live - reserved
+        return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
+
+    def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        """Why the hive keeps its next room for the running expert lineages, of any swarm, that have no live expert:
+        the slots free under its cap, or the room an expert launch reads on it, do not exceed them. The tick places
+        an expert, never this admission, so that room is held from lane offers until the expert seats step takes it
+        or the hold of the lineage runs out. Empty with no such lineage or with room for one more beside them."""
+        from scripts.swarm import expert_lineage
+
+        room = self._expert_room(hive) if waiting else None
+        rooms = [count for count in (free, room) if count is not None]
+        if not waiting or not rooms or min(rooms) > len(waiting):
+            return ""
+        now = self.clock()
+        held = sum(expert_lineage.room_held(self.store, slug, lineage, hive, now) for slug, lineage in waiting)
+        if not held or min(rooms) > held:
+            return ""
+        shown = capped if free is not None and free <= held else f"room for {room} more on the hive"
+        return f"{shown} with {held} kept for expert lineages waiting for an expert"
+
+    def _expert_room(self, hive: str) -> int | None:
+        """The room an expert launch reads on the hive; None without a fresh headroom reading."""
+        from scripts.hive import headroom, placement
+        from scripts.hive.launch import loaded_hives
+        from scripts.swarm import expert_launch
+        from scripts.swarm import lease as swarm_lease
+
+        if headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store)) is None:
+            return None
+        found = next((each for each in loaded_hives(self.store) if each["id"] == hive), None)
+        if found is None:
+            return None
+        room: int = found[placement.FIRST_ROOM if placement.first(expert_launch.LANE, found) else "room"]
+        return room
 
     def _claim(
-        self, slug: str, request: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], timer: _StepTimer
+        self,
+        slug: str,
+        request: dict[str, Any],
+        rows: dict[str, Any],
+        doc: dict[str, Any],
+        timer: _StepTimer,
+        swarm: SwarmTurn,
+        heads: Future[dict[str, str]],
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
+        from scripts.swarm_ledger import ledger_workspace
+        from scripts.tick.steps import place
 
         task_id, lane, now = request["task"], request["lane"], self.clock()
         row = rows[task_id]
@@ -471,60 +577,73 @@ class Admission:
         if not self.store.claim(slug, task_id, name, tick.LEASE_MS):
             return None
         timer.mark("claim")
-        taken = {agent.seat for agent in self.store.agents(slug)}
+        occupants = cast(dict[str, AgentRecord], self.store.execution_occupants(slug))
+        starting = {
+            held
+            for held, agent in occupants.items()
+            if agent.state == "starting" and now - agent.started_at < DEADLINE_MS
+        }
+        taken = starting | {agent.seat for agent in self.store.agents(slug)}
         saved = cast(Any, self.store).redis.hget(self.store.key(slug, "launch-assignments"), task_id)
         preferred = cast(str, json.loads(saved)["seat"] if saved else self.store.handoff_seat(slug, task_id))
         seat = tick._free_seat(slug, lane, taken, preferred)
         record = AgentRecord(name, lane, task_id, seat=seat, state="starting", started_at=now, hive=request["hive"])
-        previous = self.store.execution_occupants(slug).get(seat)
+        previous = occupants.get(seat)
         timer.mark("seat")
         try:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
+            if not swarm.leave():
+                raise SwarmError(SWARM_LAPSED)
         except Exception:
             self._unclaim(slug, task_id, name)
             raise
         timer.mark("execution")
+        memory = self._aside(partial(place.seat_memory, self.store, slug, seat))
+        seeds = self._aside(partial(self._seeds, slug, row, doc, name))
         live = self._mark(slug, request, row, name)
         timer.mark("ledger")
         if live is None:
             return None
-        self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
-        self.store.seats.occupy(seat, name, now)
-        claimed: dict[str, Any] = {**row, **live}
-        claimed.update(self._continuation(slug, claimed, rows))
-        timer.mark("continuation")
-        claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
-        members: list[str] = claimed.get("group_members") or []
-        claimed["group"] = [
-            {key: rows[member][key] for key in ("id", "title", "description")} for member in members if member in rows
-        ]
-        claimed[orders.SEEDS] = self._seeds(slug, claimed, doc, name)
-        timer.mark("seeds")
-        primed = tick.primed(self.store, slug, seat, claimed)
-        task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
-        timer.mark("primed")
-        task["stack_base"] = self._stack_base(slug, task, rows)
-        identity = {
-            "execution_id": agent.execution_id,
-            "admitted_execution_id": agent.execution_id,
-            "execution_generation": agent.generation,
-            profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
-        }
-        avoid = self.store.failed_harness(slug, task_id)
         try:
+            self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
+            self.store.seats.occupy(seat, name, now)
+            claimed: dict[str, Any] = {**row, **live}
+            claimed.update(self._continuation(slug, claimed, rows, heads.result))
+            timer.mark("continuation")
+            claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
+            members: list[str] = claimed.get("group_members") or []
+            claimed["group"] = [
+                {key: rows[member][key] for key in ("id", "title", "description")}
+                for member in members
+                if member in rows
+            ]
+            claimed[orders.SEEDS] = {**seeds.result(), "steering.md": ledger_workspace.steering(claimed, doc)}
+            timer.mark("seeds")
+            primed = tick.primed(self.store, slug, seat, claimed, memory.result())
+            task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
+            timer.mark("primed")
+            task["stack_base"] = self._stack_base(slug, task, rows)
+            identity = {
+                "execution_id": agent.execution_id,
+                "admitted_execution_id": agent.execution_id,
+                "execution_generation": agent.generation,
+                profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
+            }
+            avoid = self.store.failed_harness(slug, task_id)
             task["transfer"] = transfers.attach(self.store, slug, record)
+            timer.mark("transfer")
+            admitted = {
+                "hive": request["hive"],
+                "name": name,
+                "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
+            }
+            self.store.redis.set(self._key(slug, request), json.dumps(admitted), px=ADMITTED_MS)
+            launch_check.begin(self.store, slug, agent, now, owner=launch_check.HUB)
+            preempt.attempted(self.store, slug, task_id, now)
         except Exception:
             self._release(slug, task_id, name)
+            cast(Any, self.store).redis.delete(self._key(slug, request))
             raise
-        timer.mark("transfer")
-        admitted = {
-            "hive": request["hive"],
-            "name": name,
-            "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
-        }
-        self.store.redis.set(self._key(slug, request), json.dumps(admitted), px=ADMITTED_MS)
-        launch_check.begin(self.store, slug, agent, now, owner=launch_check.HUB)
-        preempt.attempted(self.store, slug, task_id, now)
         return admitted
 
     def _stack_base(self, slug: str, task: dict, rows: dict) -> list[dict]:
@@ -536,9 +655,23 @@ class Admission:
             return tick._stack_base(task, rows, config.repo_origin, stack.repo_key)
         return tick._stack_base(task, rows, config.repo)
 
-    def _continuation(self, slug: str, task: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
+    def _heads(self, slug: str, row: dict[str, Any]) -> dict[str, str]:
+        """The remote heads of every branch a claim of the row may continue from, a protected branch left out as the
+        claim clears it; empty when there is none or the swarm stores no repository origin."""
+        from scripts.swarm import continuation
+
+        config = self.store.config(slug)
+        if not config.repo_origin:
+            return {}
+        recorded: str = "" if row.get("branch") in continuation.PROTECTED else row.get("branch") or ""
+        lives: list[str] = [] if recorded else self.store.earlier_lives(slug, row["id"])
+        return branch_heads.heads(config.repo_origin, envelope.candidates(lives, recorded))
+
+    def _continuation(
+        self, slug: str, task: dict[str, Any], rows: dict[str, Any], heads: Callable[[], Mapping[str, str]] = dict
+    ) -> dict[str, Any]:
         """The handoff or the recorded branch a reclaimed task continues from, resolved on the claimed row so a cleared
-        protected branch is never continued; empty for a first life with no branch."""
+        protected branch is never continued, with the heads read ahead; empty for a first life with no branch."""
         from scripts.swarm import continuation
 
         task_id: str = task["id"]
@@ -547,7 +680,7 @@ class Admission:
         if not (handoff or lives or task.get("branch")):
             return {}
         config = self.store.config(slug)
-        reclaim, origin = branch_heads.reclaimer(config)
+        reclaim, origin = branch_heads.reclaimer(config, heads)
         repo = config.repo_origin or config.repo
         rows = {**self.view.branched(slug, envelope.candidates(lives, task.get("branch") or "")), **rows}
         if handoff:
@@ -607,8 +740,7 @@ class Admission:
         return live
 
     def _unclaim(self, slug: str, task_id: str, name: str) -> None:
-        self.store.release(slug, task_id, name)
-        self.store.drop_agent(slug, name)
+        release.unclaim(self.store, slug, task_id, name, self.clock())
 
     def reopen(self, slug: str, request: dict[str, Any]) -> bool:
         """Reopens the task the asking hive's admission claimed and forgets that admission, answering True only then;
@@ -625,11 +757,11 @@ class Admission:
         admitted: dict[str, Any] = json.loads(held)
         if admitted["hive"] != request["hive"]:
             return False
-        self._release(slug, request["task"], admitted["name"])
+        opened = self._release(slug, request["task"], admitted["name"])
         redis.delete(key)
         if refused := request.get("refused") or self._unnamed(request["hive"]):
             self._hold(slug, request, refused)
-        return True
+        return opened
 
     def _unnamed(self, hive: str) -> str:
         """The refusal a hive reporting a final release below NAMED_REFUSALS gives back unnamed, since its spoke reopens
@@ -664,26 +796,16 @@ class Admission:
                 file=sys.stderr,
             )
 
-    def _release(self, slug: str, task_id: str, name: str) -> None:
-        """Returns a claimed task to open: its pending life, its transfer, its claim and agent, then its ledger row."""
-        self.store.cancel_pending_life(slug, task_id)
-        transfers.detach(self.store, slug, SimpleNamespace(name=name, task=task_id))
-        self._unclaim(slug, task_id, name)
-        self.ledger.update_task(
-            slug,
-            task_id,
-            {"state": "open", "claimed_by": ""},
-            if_state=("claimed", "pr"),
-            if_match={"claimed_by": name},
-        )
+    def _release(self, slug: str, task_id: str, name: str) -> bool:
+        return release.release(self.store, self.ledger, slug, task_id, name, self.clock())
 
-    def free(self, slug: str, agent: AgentRecord) -> None:
+    def free(self, slug: str, agent: AgentRecord) -> bool:
         """Returns the claimed task of an admitted agent whose hive never started it to open, releasing its hive slot,
-        claim and seat."""
-        from scripts.hive.launch import release
+        claim and seat; False when the store refused to retire the agent, whose task then stays closed."""
+        from scripts.hive.launch import release as release_slot
 
-        release(self.store, slug, agent)
-        self._release(slug, agent.task, agent.name)
+        release_slot(self.store, slug, agent)
+        return self._release(slug, agent.task, agent.name)
 
     def unsent(self, slug: str, request: dict[str, Any], reason: str) -> dict[str, str]:
         """The held answer for an admission whose answer cannot reach the asking hive; that hive's own admission of the

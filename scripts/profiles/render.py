@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
+from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
     browser,
@@ -224,6 +226,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "enabled_plugins": _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {}),
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
+        **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
     }
 
 
@@ -441,6 +444,7 @@ def _persona(
     sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
     later = {"shared bundle": shared, "user bundle": user}
     rules: list[tuple[str, str, str]] | doctrine.Plan
+    lapsed = operator_rules.lapsed(bundle)
     disclosure = doctrine.declared(dirs)
     if disclosure is None:
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
@@ -455,11 +459,13 @@ def _persona(
             manifestos.paths(bundle, dirs, user, shared),
             skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
             list(_features("commands", _is_doc, bundle, dirs).values()),
+            [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
         )
         rules = doctrine.plan(disclosure, layers, preview_home or root / target)
         if preview_home is None:
-            doctrine.write(root / target, rules)
-    text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
+            live = [replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs]
+            doctrine.write(root / target, replace(rules, docs=live))
+    text = lapsed.drop(quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later)))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
     if len(text) > CEILING:

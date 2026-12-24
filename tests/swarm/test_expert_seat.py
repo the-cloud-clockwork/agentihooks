@@ -366,6 +366,47 @@ def test_a_full_host_holds_the_launch(store: RedisStore) -> None:
     assert experts(store) == []
 
 
+class Elsewhere(FakeRuntime):
+    """A runtime whose placement refuses every launch."""
+
+    def placement_refusal(self, lane: str, task: dict[str, str]) -> str:
+        return "no live hive takes expert"
+
+
+@pytest.mark.feature("expert-launch-wait-reason")
+@pytest.mark.parametrize(
+    "runtime, reason",
+    [
+        (FakeRuntime(crash=tick_module.SpawnError(ROOM, "unavailable")), ROOM),
+        (FakeRuntime(full=True), "no session slot for the expert of lineage expert-1, waiting"),
+        (Elsewhere(), "no live hive takes expert"),
+    ],
+)
+def test_the_reason_a_launch_waits_is_kept_until_an_expert_launches(
+    store: RedisStore, runtime: FakeRuntime, reason: str
+) -> None:
+    started(store)
+    go(store, runtime)
+    assert expert_lineage.launch_waits(store, "sw") == {"expert-1": {"at": NOW, "reason": reason}}
+    assert failure(store) == {}
+    launched(store, FakeRuntime(), NOW + MINUTE)
+    assert expert_lineage.launch_waits(store, "sw") == {}
+
+
+@pytest.mark.feature("expert-launch-wait-reason")
+@pytest.mark.parametrize("state", ["paused", "stopping", "stopped"])
+def test_a_lineage_with_an_empty_seat_waits_on_the_state_of_a_swarm_that_launches_nothing(
+    store: RedisStore, state: str
+) -> None:
+    started(store)
+    second = started(store, at=2_000)
+    launched_first = AgentRecord("expert@a1b2c3-0001", "expert", "expert-1", state="working")
+    store.put_agent("sw", launched_first)
+    store.update("sw", state=state)
+    assert go(store, FakeRuntime()) == []
+    assert expert_lineage.launch_waits(store, "sw") == {second.id: {"at": NOW, "reason": f"the swarm is {state}"}}
+
+
 @pytest.mark.feature("expert-seat-step")
 @pytest.mark.parametrize("state", ["paused", "stopping", "stopped"])
 def test_nothing_launches_while_the_swarm_is_paused_stopping_or_stopped(store: RedisStore, state: str) -> None:

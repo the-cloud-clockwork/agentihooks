@@ -13,9 +13,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def client():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -140,10 +140,10 @@ def test_adopt_keeps_a_code_registered_before_the_move(client, on_redis):
 
 @pytest.mark.parametrize("error", ["redis", OSError, StateConflict])
 def test_swarm_slug_keeps_the_ref_when_the_store_fails(client, on_redis, monkeypatch, caplog, error):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     names = naming.NameRegistry(client, mint=lambda: "abcdef")
-    raised = RedisError if error == "redis" else error
+    raised = StoreError if error == "redis" else error
 
     def down(*_):
         raise raised("down")

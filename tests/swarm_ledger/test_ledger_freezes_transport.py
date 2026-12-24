@@ -26,33 +26,32 @@ def swarm(authority_live, monkeypatch):
     return store
 
 
-def freezes():
+def freezes() -> list[tuple[str, str, str]]:
     return [(row["verb"], row["target"], row["by"]) for row in core.sync(SLUG)[0]["freezes"]]
 
 
-def test_the_live_dispatcher_credential_freezes_focuses_and_unfreezes_at_full_autonomy(swarm):
+def test_the_live_dispatcher_credential_focuses_and_unfreezes_at_full_autonomy(swarm: RedisStore) -> None:
     swarm.update(SLUG, autonomy="full")
     assert ledger_freezes.autonomy(SLUG) == "full"
     with pinned(DISPATCHER):
-        frozen = operation("freeze_set", by=DISPATCHER, verb="freeze", target="lane:ci")
-        focused = operation("freeze_set", by=DISPATCHER, verb="focus", target="kind:code")
-        assert ledger.request(SLUG, [frozen, focused])["rejected"] == []
-        assert freezes() == [("freeze", "lane:ci", DISPATCHER), ("focus", "kind:code", DISPATCHER)]
+        first = operation("freeze_set", by=DISPATCHER, verb="focus", target="lane:ci")
+        second = operation("freeze_set", by=DISPATCHER, verb="focus", target="kind:code")
+        assert ledger.request(SLUG, [first, second])["rejected"] == []
+        assert freezes() == [("focus", "lane:ci", DISPATCHER), ("focus", "kind:code", DISPATCHER)]
         cleared = operation("freeze_clear", by=DISPATCHER, target="lane:ci")
         assert ledger.request(SLUG, [cleared])["rejected"] == []
     assert freezes() == [("focus", "kind:code", DISPATCHER)]
 
 
-def refused_verbs(name):
-    assert core.sync(SLUG, ops=[operation("freeze_set", verb="freeze", target="lane:eng")])[1] == []
+def refused_verbs(name: str) -> None:
+    assert core.sync(SLUG, ops=[operation("freeze_set", verb="focus", target="lane:eng")])[1] == []
     with pinned(name):
         ops = [
-            operation("freeze_set", by=name, verb="freeze", target="lane:ci"),
             operation("freeze_set", by=name, verb="focus", target="kind:code"),
             operation("freeze_clear", by=name, target="lane:eng"),
         ]
         assert ledger.request(SLUG, ops)["rejected"] == [op["id"] for op in ops]
-    assert freezes() == [("freeze", "lane:eng", "operator")]
+    assert freezes() == [("focus", "lane:eng", "operator")]
 
 
 @pytest.mark.parametrize("autonomy", ["manual", "assist", "delegate"])

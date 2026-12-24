@@ -1,6 +1,7 @@
 """Owner fenced master writes: any live master seat answers, decides, sets, comments on or relays onto an item; a
 master without a live seat is refused unless it owns the item. A write by a seat other than the owner keeps the owner
-and is recorded under the cross write record with its writer.
+and is recorded under the cross write record with its writer. A master that another one replaced while it was silent
+writes nothing at all.
 
 The fence runs inside the ledger's locked write, so the owner check and the write never interleave with another
 master's. A question or follow up keeps its owning seat until someone other than a master changes it; a task
@@ -10,19 +11,20 @@ follows its phase owner.
 import functools
 import json
 import os
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from scripts.inbox.store import InboxStore
 
 from scripts.gates import log
 from scripts.gates.base import Who
+from scripts.swarm import seat_fence
+from scripts.swarm.seat_fence import OFF, SWITCH
 from scripts.swarm.store import MASTER
 from scripts.swarm_v2 import masters
 
 NAME = "master-fence"
-SWITCH = "AGENTIHOOKS_MASTER_FENCE"
-OFF = "off"
 DECISIONS = "master_decisions"
 CROSS = "master_cross_writes"
 CROSS_KEPT = 20
@@ -210,17 +212,20 @@ class Fence:
         self.decided = []
         self._redis = None
 
-    def apply(self, doc, op, ctx, apply):
+    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply: Callable[..., Any]) -> Any:
         from scripts.swarm.naming import lane_of
 
         item = decision(op)
-        if not item or "by" not in op or os.environ.get(SWITCH) == OFF:
+        if "by" not in op or os.environ.get(SWITCH) == OFF or not (item or lane_of(str(op["by"])) == MASTER):
             return self._inner(doc, op, ctx, apply)
         by = ctx.author(op["by"])
         if lane_of(by) != MASTER:
             return self._inner(doc, op, ctx, apply)
         try:
-            seats = self._seats(doc)
+            if refused := self._replaced(by):
+                ctx.refused.append(refused)
+                return False
+            seats = self._seats(doc) if item else None
         except Exception as exc:  # a crashed fence lets the write through, counted in the gate log
             reason = f"{type(exc).__name__}: {exc}"
             log.append(self.slug, log.Row.of(NAME, "fail-open", Who(name=by), "ledger", reason), self.home)
@@ -242,6 +247,15 @@ class Fence:
         if done and _fields(ctx.stamps, item) != before:
             self._decided(op, item, (owner, writer, by), seats.count, ctx)
         return done
+
+    def _replaced(self, by: str) -> str:
+        """Why a master another one replaced while it was silent may write nothing, counted; empty for any other."""
+        if self._redis is None:
+            self._redis = self.connect()
+        refused = seat_fence.refusal(self._redis, by, self.slug)
+        if refused:
+            self._redis.hincrby(masters.MasterSeats(self._redis).key(self.slug), REFUSALS)
+        return refused
 
     def _decided(self, op, item, authors, count, ctx) -> None:
         owner, writer, by = authors
@@ -265,8 +279,10 @@ class Fence:
     def _inner(self, doc, op, ctx, apply):
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
 
-    def publish(self, rejected) -> None:
-        """Post each admitted decision the ledger kept, after its write committed."""
+    def publish(self, rejected: Collection[str]) -> None:
+        """Post each admitted decision the ledger kept, after its write committed, and pass it to the inner gate."""
+        if self.inner:
+            self.inner.publish(rejected)
         from scripts.swarm_v2.masters_channel import MastersChannel
 
         for op_id, seat, by, text, at in self.decided:

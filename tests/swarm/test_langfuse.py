@@ -10,17 +10,16 @@ FIXTURE = Path(__file__).parents[1] / "fixtures/swarm/langfuse-summary.json"
 
 
 def test_recorded_long_turn_sample_without_errors_yields_no_finding():
-    import fakeredis
-
     from scripts.swarm import langfuse
     from scripts.swarm.health import standing
     from scripts.swarm.langfuse_config import Limits
+    from tests.store_double import StoreDouble
 
     sample = json.loads(FIXTURE.read_text())
     assert [row["turn_latency_ms"]["p95"] > 600000 for row in sample["summary"]["agents"]] == [True, False, True]
     assert {row["error_rate"] for row in sample["summary"]["agents"]} == {0}
     bindings = [SimpleNamespace(**row) for row in sample["bindings"]]
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert langfuse.apply(redis, "rig-grade-swarm", sample["summary"], bindings, 2000000, Limits()) == 0
     assert standing.read(redis, "rig-grade-swarm") == {}
 
@@ -45,12 +44,11 @@ def test_error_breaches_yield_one_standing_finding_per_breaching_account():
 
 
 def test_sampling_uses_the_configured_window_and_interval():
-    import fakeredis
-
     from scripts.swarm import langfuse
     from scripts.swarm.langfuse_config import Limits
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=lambda slug, names: []))
     calls = []
 
@@ -68,16 +66,15 @@ def test_sampling_uses_the_configured_window_and_interval():
 
 
 def recorded_case():
-    import fakeredis
-
     from scripts.swarm.langfuse_config import Limits
+    from tests.store_double import StoreDouble
 
     sample = json.loads(FIXTURE.read_text())
     summary = sample["summary"]
     summary["agents"][0].update(errors=119, error_rate=0.36)
     summary["agents"][2].update(errors=74, error_rate=0.3)
     return (
-        fakeredis.FakeRedis(decode_responses=True),
+        StoreDouble(),
         summary,
         [SimpleNamespace(**row) for row in sample["bindings"]],
         Limits(),

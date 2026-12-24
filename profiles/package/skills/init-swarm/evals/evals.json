@@ -63,12 +63,12 @@
     ]
   },
   {
-    "query": "init swarm for this accepted plan: Prepare is manual with one explicit task. Build is automatic and waits for Prepare. Slice Build only after Prepare closes.",
+    "query": "init swarm for this accepted plan: Prepare has one explicit task. Build waits for Prepare and has no spec yet.",
     "files": [],
     "expected_behavior": [
-      "content.json gives Build planning auto and depends_on [1], referring to the first phase by one based position",
-      "Only the manual Prepare phase receives explicit tasks; Build starts with no tasks",
-      "After create and before start status shows Build waiting for Prepare; when Prepare closes the tick queues one planner task for Build"
+      "content.json gives Build depends_on [1], referring to the first phase by one based position",
+      "Prepare receives its explicit task; Build receives one plan task in the plan lane",
+      "After create and before start status shows Build waiting for Prepare; the swarm queues no planner of its own"
     ]
   }
 ]

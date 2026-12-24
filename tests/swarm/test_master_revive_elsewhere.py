@@ -36,11 +36,10 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
-
     from scripts.swarm import seat_crons
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord("sw-slave-1", SLAVE, SLAVE, seat=f"slave@{SLUG}", state="working"))
     store.seats.occupy(f"slave@{SLUG}", "sw-slave-1", at=1)
@@ -179,6 +178,25 @@ def test_a_request_for_a_seat_kept_for_the_operator_spends_no_respawn(swarm: Red
     idle.prompted(swarm.redis, SLUG, "sw-master-9", START_MS)
     actions = leader_pass(swarm, Runtime("sw-slave-1", "sw-master-9"), START_MS + 1)
     assert slave_seats.REVIVE_EMPTY.format(master=FRONT) in actions
+    assert respawns == [] and night_watch.read(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+def test_a_retiring_seat_is_not_handed_over_and_a_request_that_waited_is_not_served(
+    swarm: RedisStore, respawns: list[str]
+) -> None:
+    from scripts.swarm_v2 import master_scale, masters
+
+    client: Any = swarm.redis
+    seats, retiring = masters.MasterSeats(client), f"master-2@{SLUG}"
+    seats.set_count(SLUG, 2)
+    led_elsewhere(swarm)
+    ask(swarm, caller="operator", seat="master-2")
+    client.hset(seats.key(SLUG), master_scale.RETIRING, json.dumps({retiring: [START_MS, "ask"]}))
+    answer = f"master seat {retiring} is retiring as the swarm shrinks, so it is not revived"
+    assert answer in leader_pass(swarm, Runtime("sw-slave-1"), START_MS + 1)
+    assert ask(swarm, caller="operator", seat="master-2") == [answer]
+    assert revive_requests.take(swarm, SLUG, START_MS + 2) == []
     assert respawns == [] and night_watch.read(swarm, SLUG) == {}
 
 

@@ -48,7 +48,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | seat crons | masters | tick | 2 | 60 | drained resume | coordination, inbox | seat-crons-swarm-document |
 | automated cleanup | observe | tick | 2 | 60 | ledger state | none | none |
 | execution reconcile | observe | tick | 2 | 60 | none | none | none |
-| exits sweep | observe | tick | 10 | 60 | none | none | none |
+| exits sweep | observe | tick | 10 | 60 | none | none | exits-sweep-batch-home |
 | lab capacity | observe | slow | 3 | 60 | none | metrics | lab-capacity-reader |
 | launch checks | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | ledger state | observe | tick | 3 | 60 | none | none | none |
@@ -75,11 +75,9 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | release alert | reopen passes | slow | 2 | 60 | drained resume | none | none |
 | config load | start | tick | 2 | 60 | command runner, reboot pass | none | none |
 | stopped branch | start | tick | 2 | 60 | config load | none | none |
-| dispatcher group | task passes | tick | 2 | 60 | drained resume | none | none |
 | grouping release | task passes | tick | 2 | 60 | ledger state | none | none |
 | run window | task passes | tick | 2 | 60 | drained resume | none | none |
 | size pass | task passes | tick | 2 | 60 | ledger state | none | none |
-| verification notices | task passes | tick | 2 | 60 | ledger state | none | none |
 | orphans | tasks | tick | 2 | 60 | drained resume, reap | none | swarm-tick-events-orphans |
 | command runner | wrapper commands | tick | 2 | 60 | none | none | none |
 | deliver pending scope | wrapper events | slow | 2 | 60 | tick view | inbox, ledger | deliver-pending-scope-on-settle |
@@ -114,13 +112,13 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |
 | focus unclaimed | wrapper phases | tick | 2 | 60 | none | coordination | swarm-focus-unclaimed-finding |
 | freeze expiry | wrapper phases | slow | 2 | 600 | none | ledger | swarm-freeze-expiry |
+| generated task cleanup | wrapper phases | tick | 2 | 120 | none | ledger | tick-generated-task-cleanup |
 | hold expiry | wrapper phases | slow | 2 | 600 | none | host | swarm-fix-hold-metric-expiry |
 | instruction expiry | wrapper phases | slow | 2 | 600 | none | coordination, host | instruction-expiry |
 | order waiting | wrapper phases | slow | 2 | 600 | none | coordination | swarm-order-waiting-finding |
 | planning after phase | wrapper phases | tick | 12 | 60 | planning and phase pass | none | none |
 | planning and phase pass | wrapper phases | tick | 12 | 60 | none | none | none |
 | review pass | wrapper phases | tick | 2 | 60 | none | coordination, ledger, source_control | swarm-review-trigger |
-| thin task pass | wrapper phases | tick | 2 | 120 | none | inbox, ledger | tick-thin-task-pass |
 | urgent hold | wrapper phases | tick | 2 | 60 | none | none | none |
 | workflow runner | wrapper phases | slow | 2 | 60 | drained resume, ledger state, planning and phase pass | host | swarm-workflow-runner |
 | hive ledger | wrapper probes | slow | 2 | 120 | none | none | none |

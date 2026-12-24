@@ -1,5 +1,6 @@
 import ast
 import json
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -62,6 +63,48 @@ def test_a_head_that_cannot_expand_posts_a_failed_required_check_naming_its_reas
     assert run.grades() == []
 
 
+@pytest.mark.feature("lab-expansion-names-the-git-error")
+def test_a_failing_remote_listing_names_the_git_error_in_the_action_and_the_failed_check(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = lab({})
+    missing = tmp_path / "missing"
+
+    def unlisted(request: GradeRequest) -> scheduler.Plan:
+        subprocess.run(["git", "ls-remote", str(missing)], capture_output=True, text=True, check=True)
+        raise AssertionError(request.head)
+
+    monkeypatch.setattr(run.lab.expander, "expand", unlisted)
+    run.push(HEAD_A)
+    action = run.tick(1000)[-1]
+    assert action.startswith(f"cannot expand {HEAD_A}: Command ")
+    assert "returned non-zero exit status 128.: fatal: " in action
+    assert f"'{missing}' does not appear to be a git repository" in action
+    assert "\n" not in action
+    summary = run.lab.poster.posts[0][4].summary
+    assert summary == f"cannot expand {HEAD_A} against {BASE}: {action.removeprefix(f'cannot expand {HEAD_A}: ')}"
+
+
+@pytest.mark.feature("lab-expansion-names-the-git-error")
+def test_a_failing_git_command_masks_a_url_token_and_cuts_long_error_output(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({})
+    remote = "https://x-access-token:ghs_secret@github.com/owner/repo"
+
+    def refused(request: GradeRequest) -> scheduler.Plan:
+        stderr = f"fatal: unable to access '{remote}/': The requested URL returned error: 403\n" + "x" * 5000
+        raise subprocess.CalledProcessError(128, ["git", "ls-remote", remote, request.head], stderr=stderr.encode())
+
+    monkeypatch.setattr(run.lab.expander, "expand", refused)
+    run.push(HEAD_A)
+    action = run.tick(1000)[-1]
+    assert "ghs_secret" not in action
+    assert "https://***@github.com/owner/repo/': The requested URL returned error: 403 xxx" in action
+    assert len(action) < 1200
+    assert "ghs_secret" not in run.lab.poster.posts[0][4].summary
+
+
 @pytest.mark.feature("lab-scheduler-unexpanded-head")
 def test_a_grade_ref_head_that_cannot_expand_posts_no_check_run(lab: Callable[..., Run]) -> None:
     run = lab({})
@@ -69,7 +112,6 @@ def test_a_grade_ref_head_that_cannot_expand_posts_no_check_run(lab: Callable[..
     assert run.tick(1000)[-1].startswith(f"cannot expand {HEAD_A}: ")
     assert run.lab.poster.posts == []
     assert run.lab.repos == []
-    assert run.grades() == []
 
 
 @pytest.mark.feature("lab-unparsable-head-dropped")

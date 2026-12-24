@@ -8,16 +8,23 @@ end or replace a live master asks this module first; a dead one is replaced at o
 
 from collections.abc import Container, Iterable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import idle
+from scripts.swarm import idle, typed_time
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+
+if TYPE_CHECKING:
+    from scripts.swarm.health.findings import Finding
 
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
+LATE_MS = 120_000
+KIND = "held handoff"
+HANDED_OFF = "handed off its seat"
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
+STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
     "handoff-held",
@@ -27,19 +34,38 @@ HELD = (
 
 
 def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
-    """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running."""
-    from scripts.swarm.health import findings
+    """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running.
+    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds."""
+    from scripts.storage.errors import StoreError
 
-    last = idle.last_prompt(redis, slug, name)
-    if last is None:
-        return False
-    if now_ms - last < GRACE_MS:
+    try:
+        return now_ms < freed_at(redis, slug, name)
+    except StoreError:
         return True
-    answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
-    if beat is None or beat["state"] == idle.IDLE or (answered is not None and answered >= last):
-        return False
-    quiet: int = findings.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
-    return now_ms - beat["at"] < quiet * findings.MINUTE_MS
+
+
+def freed_at(redis: Any, slug: str, name: str) -> int:
+    """When his last message stops holding ``name``; 0 when he never typed to it."""
+    times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
+    last = max((at for at in times if at is not None), default=None)
+    if last is None:
+        return 0
+    return released_at(last, idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name))
+
+
+def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) -> int:
+    """The rule for the master of a ledger swarm and of a quick one: a message typed at ``last`` holds it for 300
+    seconds, and not less than until its answer ended or its session hung."""
+    from scripts.swarm.health import findings as health
+
+    if answered is not None and answered >= last:
+        ended = answered
+    elif beat is None or (beat["state"] == idle.IDLE and beat["at"] >= last):
+        ended = last
+    else:
+        quiet: int = health.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
+        ended = (last if beat["state"] == idle.IDLE else beat["at"]) + quiet * health.MINUTE_MS
+    return max(last + GRACE_MS, ended)
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
@@ -66,7 +92,7 @@ def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> di
 def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Container[str], now_ms: int) -> None:
     """Refuse a command that would end one of ``agents`` while the operator talks to it."""
     if names := staying(store, slug, agents, live, now_ms):
-        raise SwarmError(f"{names[0]} stays in its seat: {TALKING}; try again later")
+        raise SwarmError(STAYS.format(name=names[0]))
 
 
 def _key(store: RedisStore, slug: str, name: str) -> str:
@@ -97,10 +123,35 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: in
     return _finish(store, slug, agent)
 
 
+def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
+    """Each held handoff the tick should have completed two minutes ago or more."""
+    from scripts.swarm.health.findings import MINUTE_MS, Finding
+
+    found: list[Finding] = []
+    for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
+        marked = store.redis.get(_key(store, slug, agent.name)) if agent.lane == MASTER else None
+        if marked is None or agent.state == "finished":
+            continue
+        late = now_ms - max(int(marked), freed_at(store.redis, slug, agent.name))
+        if late < LATE_MS:
+            continue
+        found.append(
+            Finding(
+                KIND,
+                agent.name,
+                f"{agent.name} still holds its seat {late // MINUTE_MS} minutes after its held handoff came due",
+                (f"record state {agent.state}", f"seat {agent.seat}"),
+                "two minutes past due",
+                late // MINUTE_MS,
+            )
+        )
+    return found
+
+
 def _finish(store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:
     done = replace(agent, state="finished")
     store.put_agent(slug, done)  # pyright: ignore[reportUnknownMemberType]
     if agent.lane == MASTER:
         store.redis.delete(_key(store, slug, agent.name))
-    exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")  # pyright: ignore[reportUnknownMemberType]
+    exits.settle(InboxStore(store.redis), agent.name, agent.seat, HANDED_OFF)  # pyright: ignore[reportUnknownMemberType]
     return done

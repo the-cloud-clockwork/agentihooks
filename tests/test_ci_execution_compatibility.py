@@ -22,6 +22,7 @@ KNOWN_GAPS = {
     "a job composite cannot hold the deadline of actions/cache/save@v4",
     "test.yml/unit-selected: step Wait for the early collection: "
     "a job composite cannot hold the deadline of .github/actions/await-download",
+    "test.yml/mutation-plan: output docker is not one the executor returns",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
 QUEUED = "${{ trusted && (queued && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}"
@@ -104,6 +105,29 @@ def test_a_direct_job_is_listed_with_everything_a_carrier_must_hold() -> None:
         outputs=("count", "shards"),
         actions=(".github/actions/setup-uv", "actions/checkout@v4"),
     )
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+@pytest.mark.parametrize(
+    ("runs_on", "pool", "problems"),
+    [
+        (
+            "${{ needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch' }}",
+            "batch",
+            (),
+        ),
+        (
+            "${{ needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-light' }}",
+            None,
+            ("its runner is not one class pool",),
+        ),
+    ],
+)
+def test_the_docker_pool_pair_resolves_and_an_unrelated_pair_does_not(
+    runs_on: str, pool: str | None, problems: tuple[str, ...]
+) -> None:
+    found = grade(JOB | {"runs-on": runs_on})
+    assert (found.pool, found.problems) == (pool, problems)
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")

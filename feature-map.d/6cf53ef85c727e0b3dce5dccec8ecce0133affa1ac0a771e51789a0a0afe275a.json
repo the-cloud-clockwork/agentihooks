@@ -1,0 +1,18 @@
+{
+  "id": "lab-scheduler-git-fetch-bound",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2720",
+  "behaviour": "A CI lab scheduler git fetch that gets no answer ends after sixty seconds. The pass holds the head and counts it as an unanswered fetch under the existing cap of ten, keeps a grade whose required-frame regrade timed out, names a plant head whose merge base timed out, and goes on to the next head. Worker fetches stay unbounded by default.",
+  "seam": "scripts.ci_lab.worktrees.Mirror.fetch over a git remote helper that never answers, scripts.ci_lab.scheduler.MirrorExpander fetch sites and scripts.ci_lab.scheduler.Scheduler.tick release, regrade and plant intake",
+  "tests": [
+    "tests/ci_lab/test_worktrees.py::test_worker_mirror_fetch_keeps_the_unbounded_default",
+    "tests/ci_lab/test_scheduler_fetch_timeout.py::test_mirror_fetch_times_out_against_a_hanging_remote",
+    "tests/ci_lab/test_scheduler_fetch_timeout.py::test_each_expander_fetch_is_bounded",
+    "tests/ci_lab/test_scheduler_fetch_timeout.py::test_tick_holds_a_hanging_fetch_and_continues_with_the_next_head",
+    "tests/ci_lab/test_scheduler_fetch_timeout.py::test_a_required_frame_regrade_whose_fetch_hangs_is_held_and_keeps_its_grade",
+    "tests/ci_lab/test_scheduler_fetch_timeout.py::test_plant_names_a_timed_out_merge_base_and_continues_intake"
+  ],
+  "rules": [
+    "lab-scheduler-mirror-without-fetch-timeout"
+  ]
+}

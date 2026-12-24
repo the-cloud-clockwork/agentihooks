@@ -213,21 +213,8 @@ class TestFrozenSplit:
             task("d", "claimed", "S"),
             task("e", "open", "S"),
         )
-        d["freezes"] = [{"verb": verb, "target": target} for verb, target in freezes]
+        d["freezes"] = [{"verb": verb, "target": target, "by": "operator"} for verb, target in freezes]
         return d
-
-    def test_a_frozen_task_and_its_dependents_leave_time_left_and_are_counted_apart(self):
-        result = ledger_stats.calculate(self.ledger(("freeze", "tasks/a")), [], NOW, {"slots": 1, "ci_minutes": 5})
-        assert (result["minutes"], result["remaining"], result["work"], result["chain"]) == (30, 2, 30, 15)
-        assert (result["frozen"], result["frozen_work"]) == (3, 90)
-
-    def test_a_held_chain_no_longer_sets_time_left(self):
-        inputs = {"slots": 10, "ci_minutes": 5}
-        free = ledger_stats.calculate(self.ledger(), [], NOW, inputs)
-        assert (free["minutes"], free["frozen"], free["frozen_work"]) == (90, 0, 0)
-        held = ledger_stats.calculate(self.ledger(("freeze", "tasks/b")), [], NOW, inputs)
-        assert (held["minutes"], held["chain"], held["remaining"]) == (15, 15, 3)
-        assert (held["frozen"], held["frozen_work"]) == (2, 75)
 
     def test_a_focus_holds_open_work_outside_it_urgent_included_but_not_in_flight_tasks(self):
         d = self.ledger(("focus", "tasks/e"))
@@ -240,11 +227,6 @@ class TestFrozenSplit:
         assert (result["remaining"], result["work"], result["chain"]) == (4, 105, 90)
         assert (result["frozen"], result["frozen_work"]) == (1, 15)
 
-    def test_focused_work_waiting_on_a_frozen_dependency_releases_the_focus(self):
-        d = self.ledger(("focus", "tasks/c"), ("freeze", "tasks/a"))
-        result = ledger_stats.calculate(d, [], NOW, {"slots": 1, "ci_minutes": 5})
-        assert (result["remaining"], result["work"], result["frozen"], result["frozen_work"]) == (2, 30, 3, 90)
-
     @pytest.mark.timeout(10)
     def test_a_dependency_cycle_under_focused_work_is_counted_once(self):
         d = doc(
@@ -253,7 +235,7 @@ class TestFrozenSplit:
             task("c", "open", "S", depends_on=["a"]),
             task("e", "open", "S"),
         )
-        d["freezes"] = [{"verb": "focus", "target": "tasks/c"}]
+        d["freezes"] = [{"verb": "focus", "target": "tasks/c", "by": "operator"}]
         result = ledger_stats.calculate(d, [], NOW, {"slots": 1, "ci_minutes": 5})
         assert (result["remaining"], result["work"], result["frozen"], result["frozen_work"]) == (3, 45, 1, 15)
 
@@ -267,7 +249,7 @@ class TestFrozenSplit:
             task("z", "claimed", "S", depends_on=["w"]),
             *others,
         )
-        d["freezes"] = [{"verb": "focus", "target": "tasks/y"}]
+        d["freezes"] = [{"verb": "focus", "target": "tasks/y", "by": "operator"}]
         result = ledger_stats.calculate(d, [], NOW, {"slots": 2, "ci_minutes": 5})
         assert (result["minutes"], result["remaining"], result["work"], result["chain"]) == (45, 3, 60, 45)
         assert (result["frozen"], result["frozen_work"]) == (41, 615)
@@ -276,10 +258,6 @@ class TestFrozenSplit:
             "for 3 remaining tasks at S 10m, M 25m, L 40m and 5m of CI, "
             "with 41 frozen tasks holding 615m of work left out, stale"
         )
-
-    def test_a_phase_freeze_holds_every_open_task_under_it(self):
-        result = ledger_stats.calculate(self.ledger(("freeze", "phases/p1")), [], NOW, {"slots": 1, "ci_minutes": 5})
-        assert (result["minutes"], result["remaining"], result["frozen"], result["frozen_work"]) == (15, 1, 4, 105)
 
     def test_the_tick_fix_phase_stays_claimable_under_a_focus(self):
         inputs = {"slots": 1, "ci_minutes": 5, "fix_phase": "p1"}
@@ -300,30 +278,6 @@ class TestFrozenSplit:
         d = doc(task("g", "open", "S", group_members=["m"]), task("m", "open", "S", merged_into="g"))
         result = ledger_stats.calculate(d, [], NOW, {"slots": 1, "ci_minutes": 5})
         assert (result["remaining"], result["work"], result["frozen"]) == (1, 15, 0)
-
-    def test_frozen_work_rounds_to_one_decimal(self):
-        result = ledger_stats.calculate(self.ledger(("freeze", "tasks/e")), [], NOW, {"slots": 1, "ci_minutes": 5.37})
-        assert result["frozen_work"] == 15.4
-
-    def test_only_frozen_work_left_reads_zero_with_the_frozen_remainder_named(self):
-        d = doc(task("a", "open", "S"), time_left=30)
-        d["freezes"] = [{"verb": "freeze", "target": "tasks/a"}]
-        result = ledger_stats.calculate(d, [], NOW)
-        assert (result["minutes"], result["remaining"], result["gap"]) == (0, 0, "")
-        assert (result["frozen"], result["frozen_work"]) == (1, 10)
-        assert ledger_stats.time_left_line(d, [], NOW, result) == (
-            "the page shows 0h 30m, computed 0h 0m with no task remaining, "
-            "with 1 frozen task holding 10m of work left out, stale"
-        )
-
-    def test_the_line_names_the_frozen_remainder_beside_the_live_estimate(self):
-        d = self.ledger(("freeze", "tasks/a"))
-        result = ledger_stats.calculate(d, [], NOW, {"slots": 1, "ci_minutes": 5})
-        assert ledger_stats.time_left_line(d, [], NOW, result) == (
-            "the page shows not set, computed 0h 30m as the larger of a 15m chain and 30m of work over 1 slots, "
-            "for 2 remaining tasks at S 10m, M 25m, L 40m and 5m of CI, "
-            "with 3 frozen tasks holding 90m of work left out, stale"
-        )
 
 
 class TestOutageHour:

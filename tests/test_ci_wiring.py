@@ -446,6 +446,23 @@ def test_every_declared_queue_flag_is_green(tmp_path: Path, capsys: pytest.Captu
     assert capsys.readouterr().out == "1 workflows, 3 jobs, 0 wiring problems\n"
 
 
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+@pytest.mark.parametrize("key", ["lab.authoritative", "lab.queue.authoritative"])
+@pytest.mark.parametrize("read", ["github.head_ref", "github.sha"])
+def test_a_listed_job_with_a_gate_the_lab_cannot_grade_is_red(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, read: str
+) -> None:
+    step = {"name": "Pin check", "run": "python -m scripts.pins", "env": {"REF": f"${{{{ {read} }}}}"}}
+    config = {"lab_gates": {"lab/lint": _lab_gate()}}
+    queued = key == "lab.queue.authoritative"
+    lab = {"authoritative": [] if queued else ["lint"], "queue": {"authoritative": ["lint"] if queued else []}}
+    refused = read == "github.head_ref"
+    assert _main_with_lab(tmp_path, _gate_workflow(lint={"steps": [step]}), config, lab) == int(refused)
+    assert capsys.readouterr().out == f"1 workflows, 3 jobs, {int(refused)} wiring problems\n" + refused * (
+        f"::error::{key} names lint, but the lab cannot grade lint/pin-check (github.head_ref).\n"
+    )
+
+
 @pytest.mark.parametrize("field", ["reason", "owner", "replaces"])
 def test_a_lab_gate_missing_a_field_is_red(field: str) -> None:
     config = {"lab_gates": {"lab/lint": _lab_gate(**{field: ""})}}

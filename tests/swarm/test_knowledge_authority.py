@@ -158,9 +158,9 @@ def test_the_store_refuses_a_slave_that_has_finished(
 
 @pytest.mark.feature("culture-write-authority")
 def test_a_culture_built_with_no_store_has_no_swarm_to_ask_and_checks_nothing() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    culture = SwarmCulture(fakeredis.FakeRedis(decode_responses=True))
+    culture = SwarmCulture(StoreDouble())
 
     culture.set("sw", CULTURE)
     culture.add("sw", "keep it short", by=ENGINEER)
@@ -364,6 +364,7 @@ def test_only_the_master_checks_name_the_lanes_that_count_as_a_master() -> None:
         "cmd_demote",
         "cmd_learned",
         "cmd_promote",
+        "cmd_renew",
         "cmd_restore_decision",
         "cmd_retire",
     }

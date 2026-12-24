@@ -7,7 +7,7 @@ import time
 import uuid
 
 from scripts.swarm import snapshot
-from scripts.swarm.store import connect
+from scripts.swarm.store import RedisStore, connect
 
 LOCK_MS = 30 * 60_000
 
@@ -56,8 +56,8 @@ def run(store, slug, now_ms, environ, run=subprocess.run):
         _release(store, key, token)
 
 
-def _release(store, key, token):
-    from redis.exceptions import WatchError
+def _release(store: RedisStore, key: str, token: str) -> None:
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -67,7 +67,7 @@ def _release(store, key, token):
             pipe.multi()
             pipe.delete(key)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 

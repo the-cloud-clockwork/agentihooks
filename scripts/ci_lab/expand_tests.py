@@ -7,17 +7,21 @@ manifest's invalidation by workflow files. A broad test, whose closure escaped t
 outside the manifest, is keyed on every file under the measured trees and the test trees instead of its own units.
 """
 
+import ast
 import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
+from functools import lru_cache
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation import scope
 
+LEFT_OUT = ("browser", "docker", "network")
 PYTEST_INVOCATION = (
     "pytest",
     "--dist",
@@ -27,7 +31,10 @@ PYTEST_INVOCATION = (
     "tests.pass_record",
     "-p",
     "tests.flake_ledger",
+    "-m",
+    " and ".join(f"not {name}" for name in LEFT_OUT),
 )
+MARKS = tuple(f"mark.{name}" for name in LEFT_OUT)
 BROAD_TREES = (*dep_manifest.MEASURED, "tests/")
 KIND = "test"
 BATCH_SECONDS = 60.0
@@ -60,6 +67,11 @@ def _text(content: bytes) -> str:
 def is_test_module(path: str) -> bool:
     """Return whether a path is a pytest test module under the test tree."""
     return path.startswith("tests/") and path.endswith(".py") and PurePosixPath(path).name.startswith("test_")
+
+
+def module_of(test: str) -> str:
+    """Return the path of the test module a manifest test or a whole module member names."""
+    return dep_manifest.node(test).partition("::")[0]
 
 
 def _shared(path: str) -> bool:
@@ -155,6 +167,57 @@ def fingerprints(
     return keys
 
 
+class Marks(NamedTuple):
+    """The tests of a module that carry a LEFT_OUT marker, as `test` or `Class::test`, and whether others do not."""
+
+    left_out: frozenset[str]
+    others: bool
+
+
+@lru_cache(maxsize=1024)
+def _marks(content: bytes) -> Marks:
+    """Return the marks of a test module's source, a test anywhere outside a function body included."""
+    left_out: set[str] = set()
+    others: set[str] = set()
+
+    def visit(parent: ast.AST, prefix: str) -> None:
+        for node in ast.iter_child_nodes(parent):
+            if isinstance(node, ast.ClassDef):
+                visit(node, f"{prefix}{node.name}::")
+            elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(node, prefix)
+            elif node.name.startswith("test"):
+                found = (mark.func if isinstance(mark, ast.Call) else mark for mark in node.decorator_list)
+                marked = any(ast.unparse(mark).endswith(MARKS) for mark in found)
+                (left_out if marked else others).add(prefix + node.name)
+
+    visit(ast.parse(content), "")
+    return Marks(frozenset(left_out), bool(others))
+
+
+def _module_marks(tree: Mapping[str, bytes], path: str) -> Marks:
+    """Return the marks of a tree's test module. A module that is missing, or does not parse, has no marked test."""
+    content = tree.get(path, b"")
+    if any(mark.encode() in content for mark in MARKS):
+        with suppress(SyntaxError):
+            return _marks(content)
+    return Marks(frozenset(), True)
+
+
+def without_left_out_tests(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
+    """Return the manifest without the tests that carry a LEFT_OUT marker in the tree: a unit finds no Chromium, no
+    Docker daemon and no network."""
+    marked = {
+        path: _module_marks(tree, path).left_out for path in {test.partition("::")[0] for test in manifest["tests"]}
+    }
+    kept: dict[str, Any] = {}
+    for test, record in manifest["tests"].items():
+        path, _, name = dep_manifest.node(test).partition("::")
+        if name.partition("[")[0] not in marked[path]:
+            kept[test] = record
+    return {**manifest, "tests": kept}
+
+
 def unlisted_modules(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> list[str]:
     """List the test modules of the tree that hold no manifest test."""
     listed = {test.partition("::")[0] for test in manifest["tests"]}
@@ -175,15 +238,19 @@ def unlisted_test_hashes(manifest: Mapping[str, Any], tree: Mapping[str, bytes])
     return {path: hashlib.sha256(tree[path]).hexdigest() for path in reached}
 
 
-def unlisted_units(
+def _whole_units(
     manifest: Mapping[str, Any], tree: Mapping[str, bytes], paths: Iterable[str], toolchain: Toolchain
 ) -> tuple[Unit, ...]:
-    """Return one test unit per test module among the paths that the tree holds and that holds no manifest test, its
-    member the module's path, keyed as a broad test over the tree and the files the manifest's `UNLISTED` notes say
-    the module opened outside it, with the pytest invocation and the toolchain."""
+    """Return one test unit per test module among the paths that holds a test without a LEFT_OUT marker, its member the
+    module's path, keyed as a broad test over the tree, the files the manifest's `UNLISTED` notes say the module opened
+    outside it and the files its manifest tests opened, with the pytest invocation and the toolchain."""
     noted: Mapping[str, Sequence[str]] = manifest.get(UNLISTED, {})
-    files = sorted(set(paths).intersection(unlisted_modules(manifest, tree)))
-    keys = fingerprints({"units": [], "tests": {path: {"files": list(noted.get(path, ()))} for path in files}}, tree)
+    opened = {path: {*noted.get(path, ())} for path in paths if _module_marks(tree, path).others}
+    for test, record in manifest["tests"].items():
+        path = module_of(test)
+        if path in opened:
+            opened[path].update(record["files"], record.get("outside", ()))
+    keys = fingerprints({"units": [], "tests": {path: {"files": sorted(opened[path])} for path in opened}}, tree)
     payload = json.dumps({"tests": {}})
     return tuple(
         Unit(
@@ -193,8 +260,17 @@ def unlisted_units(
             payload,
             hashlib.sha256(payload.encode()).hexdigest(),
         )
-        for path in files
+        for path in sorted(opened)
     )
+
+
+def unlisted_units(
+    manifest: Mapping[str, Any], tree: Mapping[str, bytes], paths: Iterable[str], toolchain: Toolchain
+) -> tuple[Unit, ...]:
+    """Return one whole module unit per test module among the paths that the tree holds and that holds no manifest
+    test. A module whose every test carries a LEFT_OUT marker makes none."""
+    modules = set(paths).intersection(unlisted_modules(manifest, tree))
+    return _whole_units(manifest, tree, modules, toolchain)
 
 
 def _parts(tests: list[str], seconds: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
@@ -236,9 +312,20 @@ def units(
     blobs: Mapping[str, str],
     durations: Mapping[str, float],
     toolchain: Toolchain,
+    former: Mapping[str, str] | None = None,
 ) -> tuple[Unit, ...]:
-    """Return one test unit per batch of the manifest's tests, keyed by its tests' fingerprints over the tree, the
-    blob ids of the files they opened outside the manifest, the pytest invocation and the toolchain."""
+    """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
+    fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
+    the toolchain. Given the blob ids of the manifest's own commit as former, a listed module whose blob changed since
+    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit."""
+    whole: tuple[Unit, ...] = ()
+    if former is not None:
+        listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
+        changed = {path for path in listed if blobs.get(path) != former.get(path)}
+        whole = _whole_units(manifest, tree, changed, toolchain)
+        tests = {test: record for test, record in manifest["tests"].items() if module_of(test) in listed - changed}
+        manifest = {**manifest, "tests": tests}
+    manifest = without_left_out_tests(manifest, tree)
     keys = fingerprints(manifest, tree)
     found: list[Unit] = []
     for batch in batches(manifest, durations, BATCH_SECONDS):
@@ -247,4 +334,4 @@ def units(
         inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)
         payload = json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
         found.append(Unit(KIND, test_key(inputs), batch, payload, hashlib.sha256(payload.encode()).hexdigest()))
-    return tuple(found)
+    return (*found, *whole)

@@ -105,9 +105,9 @@ def test_zero_run_pull_requests_are_kept_and_capped_heads_make_the_week_incomple
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_recovery_needs_a_complete_week_above_three_hundred() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert delivery_week.recovered(redis) is False
     for landed, complete, expected in ((299, True, False), (300, True, False), (301, True, True), (900, False, False)):
         delivery_week.save(redis, {"week": "2026-12-07", "merged": 0, "landings": landed, "complete": complete})
@@ -121,9 +121,9 @@ def test_recovery_needs_a_complete_week_above_three_hundred() -> None:
 def test_a_week_of_direct_pushes_lifts_the_feature_hold(
     monkeypatch: pytest.MonkeyPatch, landed: int, lifted: bool
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     pushes = [*(landing(n) for n in range(landed)), *(landing(1000 + n, note=False) for n in range(50))]
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([], [], tuple(pushes)))
     delivery_week.finalize(redis, ".", datetime(2026, 12, 16, 12, tzinfo=UTC))
@@ -138,9 +138,9 @@ def test_a_week_of_direct_pushes_lifts_the_feature_hold(
 def test_a_landing_is_one_push_with_a_new_note_and_the_last_three_weeks_are_shown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     pushes = (
         landing(1, at="2026-12-14T00:00:00Z"),
         landing(2, at="2026-12-13T23:59:59Z"),
@@ -174,9 +174,9 @@ def test_a_landing_is_one_push_with_a_new_note_and_the_last_three_weeks_are_show
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_a_complete_report_without_landings_is_computed_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     delivery_week.save(redis, {"week": "2026-12-07", "merged": 10, "complete": True})
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([], [], (landing(1),)))
@@ -212,9 +212,9 @@ def test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete(monk
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_an_older_week_never_moves_the_latest_pointer_back() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     delivery_week.save(redis, {"week": "2026-12-07", "merged": 400, "complete": True})
     delivery_week.save(redis, {"week": "2026-11-30", "merged": 10, "complete": True})
     assert (delivery_week.read(redis) or {}).get("week") == "2026-12-07"
@@ -243,9 +243,9 @@ def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]], landings: t
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([pull(1)], [run(1, "s1")]))
     report = delivery_week.finalize(redis, ".", now)
@@ -256,9 +256,9 @@ def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: py
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_a_failed_read_keeps_an_incomplete_week_that_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
     def broken(*_: Any, **__: Any) -> Any:
@@ -325,9 +325,9 @@ def test_a_week_that_has_not_ended_is_never_complete(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_start_spawns_the_computation_once_per_window_when_due() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     spawned: list[int] = []
     assert delivery_week.start(redis, now, lambda: spawned.append(1)) is True
@@ -438,9 +438,9 @@ def test_collect_passes_its_own_repo_dir_and_runner_into_the_landing_count(
 
 
 def test_known_skips_an_earlier_report_that_never_settled() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     delivery_week.save(
         redis, {"week": "2026-11-30", "complete": False, "landings": None, "landing_weeks": {"2026-11-30": 5}}
     )
@@ -451,9 +451,9 @@ def test_known_skips_an_earlier_report_that_never_settled() -> None:
 
 
 def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     captured: dict[str, Any] = {}
 
     def fake_collect(repo_dir: str, week: datetime, run: Any, now: datetime, known: dict[str, int]) -> dict[str, Any]:
@@ -508,9 +508,9 @@ def test_collect_marks_the_week_ended_using_utc_now(monkeypatch: pytest.MonkeyPa
 
 
 def test_finalize_holds_an_exclusive_lock_that_expires(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     redis.set(delivery_week.LOCK, "held")
     assert delivery_week.finalize(redis, ".", now) is None

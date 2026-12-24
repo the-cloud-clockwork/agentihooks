@@ -76,6 +76,26 @@ def test_deliver_accepts_the_rerouted_slave_address() -> None:
     assert action == f"sent the master loop duties to {SLAVE_FRONT}"
 
 
+@pytest.mark.feature("master-loop-confirms-pooled-item")
+@pytest.mark.parametrize(
+    ("address", "named", "accepted"),
+    [
+        (SECOND, ref(SLUG, None), True),
+        (f"slave-2@{SLUG}", ref(SLUG, None), True),
+        (f"eng-3@{SLUG}", ref(SLUG, None), True),
+        (SECOND, "elsewhere", False),
+        ("master-2@other", ref(SLUG, None), False),
+        (f"master-2@x{SLUG}", ref(SLUG, None), False),
+        ("master@323133-1471", ref(SLUG, None), False),
+        (WORKER, ref(SLUG, None), False),
+    ],
+)
+def test_deliver_accepts_its_own_item_at_any_seat_of_the_swarm_only(address: str, named: str, accepted: bool) -> None:
+    answered = SimpleNamespace(id=item_id(SLUG, None), ref=named, address=address)
+    inbox = FakeInbox(answers={"send": answered})
+    assert deliver(inbox, Deadline.after(5), SLUG, None, "duties")[0] is accepted
+
+
 def _cron_inbox(swarm: RedisStore, master: str = FRONT, slave: str = SLAVE_FRONT, state: str = "working") -> InboxStore:
     swarm.put_agent(SLUG, AgentRecord("master@abcdef-0001", "master", "master", seat=master, state="working"))
     swarm.seats.occupy(master, "master@abcdef-0001", at=1)

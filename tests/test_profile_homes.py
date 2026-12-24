@@ -46,6 +46,19 @@ def test_live_homes_resolves_each_path(tmp_path):
     assert homes.live_homes(tmp_path / "proc") == [target]
 
 
+@pytest.mark.feature("claude-ai-slot-links-home")
+def test_the_home_a_slot_folder_links_to_counts_as_live(tmp_path: Path) -> None:
+    slot, render, plain = (tmp_path / name for name in ("slot", "render", "plain"))
+    for home in (slot, render, plain):
+        home.mkdir()
+    (slot / homes.binding.FILE).write_text(json.dumps({"home": str(slot), "source": str(render)}))
+    (plain / homes.binding.FILE).write_text(json.dumps({"home": str(plain)}))
+    _write(tmp_path / "proc" / "21" / "environ", f"CLAUDE_CONFIG_DIR={slot}\0")
+    _write(tmp_path / "proc" / "22" / "environ", f"CLAUDE_CONFIG_DIR={plain}\0")
+
+    assert sorted(homes.live_homes(tmp_path / "proc")) == sorted([slot, render, plain])
+
+
 def test_current_follows_the_pointer_then_a_real_legacy_folder(root):
     assert homes.current(root, "eng") is None
     legacy = root / "eng"

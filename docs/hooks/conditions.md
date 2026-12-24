@@ -68,6 +68,34 @@ The directory layer is the repository's own `.agentihooks/` folder, next to its
 A repository cloned from anyone else keeps its conditions on disk but they never
 run; `agentihooks conditions list` shows the layer as skipped with the owner.
 
+## When a condition ends
+
+Every condition ends seven days after it was written or renewed. A runtime condition records its end when it is
+made. A package, bundle or profile condition ends by its row in `condition-ends.json`, at the root of the package
+(`profiles/package/`) or of the bundle:
+
+```json
+{
+  "conditions": {
+    "pre-bash-guard.sh": {"at": "2026-12-24"},
+    "pre-bash-kept.sh": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "his own words that keep it"}
+  }
+}
+```
+
+- `at` is the day the condition was written or renewed. Commit a new `at` to keep it for seven more days.
+- `ends_at` above seven days holds only beside `forced`, at least three of the operator's words. An earlier
+  `ends_at` always holds.
+- An `at` before 24 December 2026 counts as that day.
+- A file with no row ends seven days after it was last written. A table that cannot be read ends nothing, so a
+  broken file never switches a guard off.
+- The package's own table keys each row by the file's name after its tools (`pre-bash-guard.sh` rows as
+  `guard.sh`), the full file name instead where two files share one; a bundle or profile table keys every row by
+  the full file name.
+
+The scan skips an ended condition and the cached index lapses when the next live one ends. Conditions of the
+`directory` layer carry no end.
+
 ## Creating conditions from a session
 
 Tell a master what you want, in your own words:

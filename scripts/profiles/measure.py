@@ -143,7 +143,13 @@ def _breakdown(name: str, agent: str) -> list[str]:
     return lines
 
 
-LABELS = {"start": "start floors", "role": "role", "path": "path rules", "index": "index"}
+LABELS = {
+    "start": "start floors",
+    "role": "role",
+    "path": "path rules",
+    "index": "index",
+    "trigger": "trigger index",
+}
 
 
 def _load_row(label: str, size: int, lines: int) -> str:
@@ -209,8 +215,9 @@ def static(home: Path) -> list[str]:
     if (home / doctrine.DIR / doctrine.INDEX).is_file():
         found = doctrine.record(home)
         load = cast(dict[str, list[int]], found["load"])
-        lines += [_load_row(f"  {LABELS[part]}", load[part][0], load[part][1]) for part in doctrine.CLASSES]
-        used = [sum(load[part][column] for part in doctrine.CLASSES) for column in (0, 1)]
+        parts = [*doctrine.CLASSES, *([doctrine.TRIGGER] if doctrine.TRIGGER in load else [])]
+        lines += [_load_row(f"  {LABELS[part]}", load[part][0], load[part][1]) for part in parts]
+        used = [sum(load[part][column] for part in parts) for column in (0, 1)]
         lines.append(_load_row("  other", size - used[0], count - used[1]))
         demand = [row for row in cast(list[dict[str, str]], found["docs"]) if row["place"] == "demand"]
         documents = len(demand)

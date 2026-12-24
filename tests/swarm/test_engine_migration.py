@@ -24,9 +24,9 @@ class LegacyStore(RedisStore):
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return LegacyStore(fakeredis.FakeRedis(decode_responses=True))
+    return LegacyStore(StoreDouble())
 
 
 @pytest.fixture

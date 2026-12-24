@@ -18,7 +18,7 @@ RUN --mount=type=bind,source=.,target=/mnt/agentihooks \
     /home/runner/.local/bin/uv pip install --no-cache --python /opt/agentihooks-venv/bin/python \
       --find-links /opt/wheelhouse --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt \
       "agentihooks[dev,all] @ file://$(ls /tmp/agentihooks-wheel/agentihooks-*.whl)"; \
-    sha256sum .github/test-requirements.lock | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256; \
+    cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256; \
     rm -rf /tmp/agentihooks /tmp/agentihooks-wheel
 
 ENV PATH=/opt/agentihooks-venv/bin:$PATH

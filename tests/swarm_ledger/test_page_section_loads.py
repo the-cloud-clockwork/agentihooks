@@ -142,6 +142,7 @@ def readable_siblings(page: Any, failed: str = "") -> None:
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_successful_reads_keep_every_ledger_section_available(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, _ = section_page
     page.goto(PAGE_URL)
@@ -151,6 +152,7 @@ def test_successful_reads_keep_every_ledger_section_available(section_page: tupl
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm(
     section_page: tuple[Any, dict[str, Any]],
 ) -> None:
@@ -167,6 +169,7 @@ def test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm(
 
 
 @pytest.mark.feature("ledger-page-no-history-requests")
+@pytest.mark.browser
 def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, state = section_page
     page.goto(PAGE_URL)
@@ -182,6 +185,7 @@ def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[An
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("resource", READS)
+@pytest.mark.browser
 def test_one_failed_read_leaves_every_other_section_shown(
     section_page: tuple[Any, dict[str, Any]], resource: str
 ) -> None:
@@ -200,6 +204,7 @@ def test_one_failed_read_leaves_every_other_section_shown(
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_all_reads_start_and_siblings_render_while_meta_is_pending(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, state = section_page
     page.add_init_script("""(() => {
@@ -215,6 +220,7 @@ def test_all_reads_start_and_siblings_render_while_meta_is_pending(section_page:
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_a_failed_section_retries_without_reading_successful_siblings(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, state = section_page
     state["failed"].add("sections/notes")
@@ -234,6 +240,7 @@ def test_a_failed_section_retries_without_reading_successful_siblings(section_pa
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("resource", [name for name in SWARM_READS if name != "swarm/findings"])
+@pytest.mark.browser
 def test_one_failed_swarm_part_leaves_the_other_strips_shown(
     section_page: tuple[Any, dict[str, Any]], resource: str
 ) -> None:
@@ -253,6 +260,7 @@ def test_one_failed_swarm_part_leaves_the_other_strips_shown(
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, state = section_page
     state["failed"].add("sections/notes")
@@ -284,6 +292,7 @@ def ledger_change(page: Any, change: dict[str, Any]) -> None:
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows(
     section_page: tuple[Any, dict[str, Any]],
 ) -> None:
@@ -336,6 +345,7 @@ HELD_READS = """(() => {
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_the_page_holds_its_section_reads_to_the_read_cap(section_page: tuple[Any, dict[str, Any]]) -> None:
     page, state = section_page
     state["failed"].add("sections/notes")
@@ -359,6 +369,7 @@ def test_the_page_holds_its_section_reads_to_the_read_cap(section_page: tuple[An
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
 def test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line(
     section_page: tuple[Any, dict[str, Any]],
 ) -> None:
@@ -374,6 +385,7 @@ def test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line(
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("pending", ["meta", "notes"])
+@pytest.mark.browser
 def test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it(
     section_page: tuple[Any, dict[str, Any]], pending: str
 ) -> None:
@@ -414,11 +426,12 @@ def test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it(
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("name", ["slices", "freezes"])
+@pytest.mark.browser
 def test_metadata_recovery_finishes_the_complete_open_sections(
     section_page: tuple[Any, dict[str, Any]], name: str
 ) -> None:
     page, state = section_page
-    state["view"][name] = [{"id": f"{name}-{at}", "verb": "freeze", "target": f"tasks/t{at}"} for at in range(120)]
+    state["view"][name] = [{"id": f"{name}-{at}", "verb": "focus", "target": f"tasks/t{at}"} for at in range(120)]
     state["failed"].add("sections/meta")
     page.goto(PAGE_URL)
     page.wait_for_selector('[data-read-error="meta"]', state="attached", timeout=15000)
@@ -436,6 +449,7 @@ def test_metadata_recovery_finishes_the_complete_open_sections(
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("pending", [False, True])
+@pytest.mark.browser
 def test_metadata_observation_does_not_acknowledge_unread_section_changes(
     section_page: tuple[Any, dict[str, Any]], pending: bool
 ) -> None:

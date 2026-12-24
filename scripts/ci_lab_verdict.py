@@ -7,10 +7,13 @@ lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authori
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
 gate fails like any other and the step prints an error that names the check and the command that grades it again.
+On a gate run the grader is checked out at the revision the gate compares with, and a check graded against another base,
+or naming none, counts as absent.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -38,17 +41,26 @@ LOST = (
 POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
+AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
 
 Fetch = Callable[[str], list[dict[str, Any]]]
 
 
+def grades_another_commit(environ: Mapping[str, str]) -> bool:
+    """Return whether the gate run names a head other than its own commit, which carries the lab's checks."""
+    if "GITHUB_EVENT_PATH" not in environ:
+        return False
+    inputs = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text()).get("inputs") or {}
+    return inputs.get("head", "") not in ("", environ["GITHUB_SHA"])
+
+
 def authority(grader_root: Path, event: str, environ: Mapping[str, str]) -> dict[str, str]:
     """Return the authoritative output: the base's gates as a JSON object on pull requests, merge groups and
-    dispatched gate runs, nothing elsewhere."""
+    dispatched gate runs, nothing elsewhere. A gate run that grades another commit than its own has none."""
     readers = {PULL_REQUEST: cutover, GATE: cutover, MERGE_GROUP: queue_cutover}
     if event not in readers:
         return {}
-    gates = readers[event](grader_root, environ)
+    gates = [] if event == GATE and grades_another_commit(environ) else readers[event](grader_root, environ)
     return {"authoritative": json.dumps({gate: True for gate in gates}, sort_keys=True)}
 
 
@@ -75,6 +87,26 @@ def lost(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[
     newest = {check: _newest(runs, app) for check, runs in listings.items()}
     ended = (COMPLETED, NEUTRAL)
     return [check for check, run in newest.items() if run is not None and (run["status"], run["conclusion"]) == ended]
+
+
+def graded_base(run: Mapping[str, Any]) -> str:
+    """Return the base revision a lab check's summary says it was graded against, empty when it names none."""
+    output: Mapping[str, Any] = run.get("output") or {}
+    found = AGAINST.search(str(output.get("summary")))
+    return found[1] if found else ""
+
+
+def gate_base(grader_root: Path, environ: Mapping[str, str]) -> str:
+    """Return the revision of the grader checkout on a gate run, the base the gate compares with, empty on any other."""
+    if environ.get("GITHUB_EVENT_NAME") != GATE:
+        return ""
+    command = ["git", "-C", str(grader_root), "rev-parse", "HEAD"]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def against(fetch: Fetch, base: str) -> Fetch:
+    """Return a fetch that lists only the check runs graded against the base, or every run without a base."""
+    return lambda check: [run for run in fetch(check) if not base or graded_base(run) == base]
 
 
 def remembering(fetch: Fetch, seen: dict[str, list[dict[str, Any]]]) -> Fetch:
@@ -167,7 +199,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
-        outputs = lab_outputs(Path(grader), authoritative, remembering(fetcher(repo, sha), seen), app, WAIT_S)
+        fetch = against(fetcher(repo, sha), gate_base(Path(grader), environ))
+        outputs = lab_outputs(Path(grader), authoritative, remembering(fetch, seen), app, WAIT_S)
         notes = [LOST.format(check=check) for check in lost(seen, app)]
     else:
         raise ValueError(f"unknown step {step!r}; expected authority or verdict")

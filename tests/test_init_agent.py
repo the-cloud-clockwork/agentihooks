@@ -1593,12 +1593,19 @@ def test_when_trust_cannot_be_set_the_caller_is_told(monkeypatch, tmp_path, caps
     assert config.read_text() == config_text
 
 
+@pytest.mark.feature("claude-ai-slot-links-home")
 @pytest.mark.parametrize(
     ("caller_home", "pane_home"),
-    [("profile", None), (None, "herdr")],
-    ids=["caller-profile-home", "pane-foreign-home"],
+    [
+        ("profile", None),
+        (None, "herdr"),
+        ("ah/claude-ai/quick_master/claude", None),
+        ("ah/master-login-2/claude", None),
+    ],
+    ids=["caller-profile-home", "pane-foreign-home", "caller-slot-folder", "caller-master-login-folder"],
 )
 def test_the_launched_claude_reads_the_config_holding_the_recorded_trust(monkeypatch, tmp_path, caller_home, pane_home):
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "ah")
     project = tmp_path / "fresh"
     project.mkdir()
     seen = tmp_path / "seen"
@@ -1624,7 +1631,7 @@ def test_the_launched_claude_reads_the_config_holding_the_recorded_trust(monkeyp
     monkeypatch.setattr(init_agent.subprocess, "Popen", popen)
     caller = {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "runtime"), "SHELL": "/bin/true"}
     if caller_home:
-        (tmp_path / caller_home).mkdir()
+        (tmp_path / caller_home).mkdir(parents=True)
         caller["CLAUDE_CONFIG_DIR"] = str(tmp_path / caller_home)
 
     rc = init_agent.main(
@@ -1633,6 +1640,7 @@ def test_the_launched_claude_reads_the_config_holding_the_recorded_trust(monkeyp
     )
 
     assert rc == 0
+    assert seen.read_text() == (str(tmp_path / "profile") if caller_home == "profile" else "")
     launched = {"HOME": str(tmp_path), **({"CLAUDE_CONFIG_DIR": seen.read_text()} if seen.read_text() else {})}
     config = json.loads(claude_json(launched).read_text())
     assert config["projects"][str(project)]["hasTrustDialogAccepted"] is True

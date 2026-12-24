@@ -13,7 +13,8 @@ from scripts.events.memory import open_bus
 from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.master_start import DEADLINE_MS
+from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
@@ -629,6 +630,52 @@ def test_another_hive_never_receives_an_unlisted_starting_admission(rig: SimpleN
     assert rig.store.claimant(SLUG, "t1") == first["name"]
     assert rig.admitter.admit(SLUG, ask()) == first
     assert len(rig.ledger.writes) == 1
+
+
+def second_engineer_task(rig: SimpleNamespace) -> dict[str, Any]:
+    """An open task t3 on the engineer lane beside t1, and the ask of another hive for it."""
+    row = task("t3")
+    rig.found["tasks"].append(row)
+    rig.rows["t3"] = row
+    return ask(hive="hive-b", task="t3")
+
+
+@pytest.mark.feature("hub-admission-seat-choice-race")
+def test_an_admission_never_replaces_the_agent_another_hive_started_during_its_seat_choice(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import tick as tick_module
+
+    rig.store.update(SLUG, max_agents=0)
+    other, free_seat = second_engineer_task(rig), tick_module._free_seat
+    started: list[Any] = []
+
+    def racing(slug: str, lane: str, taken: set[str], preferred: str) -> str:
+        if not started:
+            started.append(None)
+            started[0] = rig.admitter.admit(SLUG, ask())
+        return free_seat(slug, lane, taken, preferred)
+
+    monkeypatch.setattr(tick_module, "_free_seat", racing)
+    with pytest.raises(SwarmError, match="replacement does not match the current execution"):
+        rig.admitter.admit(SLUG, other)
+
+    [listed] = rig.store.agents(SLUG)
+    assert (listed.name, listed.task, listed.seat) == (started[0]["name"], "t1", "eng-1@sw")
+    assert rig.store.claimant(SLUG, "t3") is None
+    assert rig.admitter.admit(SLUG, other)["task"]["seat"] == "eng-2@sw"
+
+
+@pytest.mark.feature("hub-admission-seat-choice-race")
+@pytest.mark.parametrize("age, seat", [(DEADLINE_MS - 1, "eng-2@sw"), (DEADLINE_MS, "eng-1@sw")])
+def test_a_seat_whose_starting_agent_is_not_listed_yet_is_taken_until_the_launch_deadline(
+    rig: SimpleNamespace, age: int, seat: str
+) -> None:
+    first = rig.admitter.admit(SLUG, ask())
+    rig.store.redis.hdel(rig.store.key(SLUG, "agents"), first["name"])
+    rig.admitter.clock = lambda: 7_000 + age
+
+    assert rig.admitter.admit(SLUG, second_engineer_task(rig))["task"]["seat"] == seat
 
 
 @pytest.mark.parametrize(

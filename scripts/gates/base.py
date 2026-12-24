@@ -1,6 +1,7 @@
 """The interface every gate implements, and the call, identity and decision it works on."""
 
 import os
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -79,3 +80,17 @@ class Gate(Protocol):
     def matches(self, call: Call) -> bool: ...
 
     def decide(self, call: Call, who: Who, state: object) -> Decision: ...
+
+
+class LedgerGate(Protocol):
+    """A gate on the ledger server's op path: it decides on a write, then sees which writes the ledger refused."""
+
+    def apply(
+        self,
+        doc: dict[str, Any],
+        op: dict[str, Any],
+        ctx: Any,
+        apply: Callable[[dict[str, Any], dict[str, Any], Any], bool],
+    ) -> bool: ...
+
+    def publish(self, rejected: Collection[str]) -> None: ...

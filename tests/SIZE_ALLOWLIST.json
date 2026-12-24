@@ -36,21 +36,21 @@
   "PLR0912": 15
  },
  "hooks/hook_manager.py::on_post_tool_use": {
-  "C901": 55,
-  "PLR0912": 55
+  "C901": 51,
+  "PLR0912": 51
  },
  "hooks/hook_manager.py::on_pre_tool_use": {
-  "C901": 74,
-  "PLR0912": 79,
-  "function-lines": 467
+  "C901": 72,
+  "PLR0912": 77,
+  "function-lines": 453
  },
  "hooks/hook_manager.py::on_session_end": {
   "C901": 18,
   "PLR0912": 17
  },
  "hooks/hook_manager.py::on_session_start": {
-  "C901": 28,
-  "PLR0912": 27
+  "C901": 19,
+  "PLR0912": 18
  },
  "hooks/hook_manager.py::on_stop": {
   "C901": 23,
@@ -114,10 +114,6 @@
   "C901": 18,
   "PLR0912": 17
  },
- "hooks/tool_memory.py::_is_error": {
-  "C901": 16,
-  "PLR0912": 15
- },
  "scripts/ci_mutation/runner.py::run_gate": {
   "PLR0912": 14
  },
@@ -142,7 +138,7 @@
   "PLR0912": 27
  },
  "scripts/install.py": {
-  "file-lines": 6534
+  "file-lines": 6533
  },
  "scripts/install.py::_clean_state_dir": {
   "C901": 14,

@@ -23,8 +23,7 @@ operational instructions arrive before optional recalled context. The default is
 Claude Code limits each hook `additionalContext` field and plain stdout to
 10,000 characters. Above that limit it saves the text to a file and shows the
 model only a 2,000-character preview. There is no Claude setting to raise this
-limit. Previously, a large tool memory banner could occupy the preview and
-hide the enforcements that followed it.
+limit. One large banner ahead of the enforcements would hide them.
 
 AgentiHooks collects typed context blocks before emitting them. `SessionStart`
 and `UserPromptSubmit` flush their collected context as plain stdout;
@@ -47,10 +46,9 @@ kind, even when everything fits:
 | 5 | Refocus | Swarm task and phase context |
 | 6 | Notice | Other hook notices |
 | 7 | Brain | Brain feed and other broadcasts |
-| 8 | Tool memory | Relevant past tool errors |
 | Last | Unknown | Blocks with an unrecognized kind |
 
-This order gives enforcements priority over conditions, refocus and memory;
+This order gives enforcements priority over conditions, refocus and the brain feed;
 it does not guarantee that every enforcement is inside the first 2,000
 characters. Inbox messages and alerts precede them.
 
@@ -62,11 +60,11 @@ and drops fragments too small to be useful. A single long line can be cut
 within the line. The notice names the affected categories, for example:
 
 ```text
-[context budget: left out tool memory; shortened brain feed and broadcasts to stay under 9000 characters]
+[context budget: left out brain feed and broadcasts; shortened notices to stay under 9000 characters]
 ```
 
 The notice describes this event's output. It does not delete the source
-memory, broadcast, condition or enforcement, and it does not promise a later
+broadcast, condition or enforcement, and it does not promise a later
 retry of omitted content.
 
 Inbox blocks are always retained whole because rendering them marks the
@@ -74,13 +72,6 @@ messages delivered. **An oversized inbox can therefore exceed the configured
 budget.** Enforcements and alerts have priority, but do not have this exemption;
 sufficiently large higher priority content can shorten or displace them too.
 Keep instructions and inbox messages concise instead of relying on the preview.
-
-### Tool memory
-
-Tool memory uses plain text without the box drawing frame. By default it
-selects at most five entries, each limited to 160 characters, and enters the
-budget last. The stored history still defaults to 100 entries. Reducing the
-injected count does not reduce the stored history.
 
 ## Configuration
 
@@ -90,14 +81,11 @@ AgentiHooks environment configuration when a smaller output is needed:
 
 ```dotenv
 HOOK_INJECTION_MAX_CHARS=8000
-AGENTICORE_TOOL_MEMORY_SHOW=3
 ```
 
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `HOOK_INJECTION_MAX_CHARS` | `9000` | Shared Claude event budget in UTF-16 code units. Positive values enable priority sorting and fitting. Zero or a negative value disables both. |
-| `AGENTICORE_TOOL_MEMORY_SHOW` | `5` | Maximum selected tool memory entries before event fitting. Each entry has a fixed 160-character limit. |
-| `AGENTICORE_TOOL_MEMORY_MAX` | `100` | Maximum stored tool memory entries; separate from the injection budget. |
 
 Use a positive budget below 10,000. Increasing it above the host limit or
 setting it to zero restores the risk of file spilling and a truncated preview.
@@ -108,7 +96,7 @@ Configuration is loaded by the hook process. These examples also apply values
 to a single invocation without changing the stored settings:
 
 ```bash
-HOOK_INJECTION_MAX_CHARS=8000 AGENTICORE_TOOL_MEMORY_SHOW=3 \
+HOOK_INJECTION_MAX_CHARS=8000 \
   python3 -m hooks < session-start.json > session-start-context.txt
 ```
 
@@ -151,7 +139,7 @@ size may be one unit above the fitted text.
 
 | Symptom | Check and action |
 |---------|------------------|
-| A context budget notice names missing memory or broadcasts | Lower priority text exceeded the remaining room. Read the source through its normal tool when needed; reduce repeated or oversized content. |
+| A context budget notice names missing brain feed or broadcasts | Lower priority text exceeded the remaining room. Read the source through its normal tool when needed; reduce repeated or oversized content. |
 | An enforcement is shortened or missing | Inspect the notice and the inbox, alerts and enforcement volume ahead of it. Shorten the source instructions; priority cannot make unbounded doctrine fit. |
 | Claude shows a saved file and only a preview | Measure the final text, confirm a positive budget below 10,000 and inspect oversized inbox messages. A separate hook command's stdout is outside AgentiHooks' producer buffer. |
 | Compression is off but a notice still appears | Fitting is independent of compression. The default budget remains active. |

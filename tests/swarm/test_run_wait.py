@@ -1,6 +1,7 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,6 +29,7 @@ def actions(monkeypatch):
 
     def api(args, **kwargs):
         state["asked"].append(args)
+        assert len(state["asked"]) < 20, "the wait never moves past its finished runs"
         assert 0 < kwargs.pop("timeout") <= 20
         assert kwargs == {"capture_output": True, "cwd": Path.cwd()}
         if args == ["gh", "api", JOBS]:
@@ -136,6 +138,37 @@ def test_utf8_json_is_parsed_without_process_locale_decoding(monkeypatch):
     body = json.dumps({"display_title": "café"}, ensure_ascii=False).encode()
     monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: subprocess.CompletedProcess(args, 0, body, b""))
     assert run_wait._api(ENDPOINT, "waits.checks") == {"display_title": "café"}
+
+
+@pytest.mark.feature("swarm-run-wait")
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (subprocess.CalledProcessError(3, "gh"), "exited 3"),
+        (OSError("no gh"), "no gh"),
+        (subprocess.SubprocessError("no answer"), "no answer"),
+    ],
+    ids=["no stderr", "no command", "no answer"],
+)
+def test_a_failed_github_read_names_its_endpoint_and_cause(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, said: str
+) -> None:
+    def download(endpoint: str, deadline: object) -> bytes:
+        raise failure
+
+    monkeypatch.setattr(run_wait.stack, "login_source_control", lambda: SimpleNamespace(download=download))
+    with pytest.raises(run_wait.Unreachable) as unreachable:
+        run_wait._api(ENDPOINT, "waits.checks")
+    assert str(unreachable.value) == f"gh api {ENDPOINT}: {said}"
+
+
+@pytest.mark.feature("swarm-run-wait")
+def test_an_answer_that_is_not_json_names_its_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = SimpleNamespace(download=lambda endpoint, deadline: b"<html>")
+    monkeypatch.setattr(run_wait.stack, "login_source_control", lambda: source)
+    with pytest.raises(run_wait.Unreachable) as unreachable:
+        run_wait._api(ENDPOINT, "waits.checks")
+    assert str(unreachable.value) == f"gh api {ENDPOINT}: Expecting value: line 1 column 1 (char 0)"
 
 
 def job(name, conclusion):
@@ -552,6 +585,7 @@ def several(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def read(repo: str, number: str, caller: str) -> dict[str, Any]:
         state["asked"].append(number)
+        assert len(state["asked"]) < 20, "the wait never moves past its finished runs"
         done = number in state["green"]
         ended = {"status": "completed", "conclusion": "success"} if done else {"status": "in_progress"}
         return {**ended, "check_suite_id": int(number) + 1}
@@ -593,6 +627,47 @@ def test_a_run_that_cannot_be_read_never_carries_the_suite_of_the_run_before_it(
     assert run_wait.runs_resolution(held) == ""
     assert held["target"] == SECOND
     assert "suite" not in held
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_a_wait_moves_past_a_finished_run_that_names_no_suite(actions: dict[str, Any]) -> None:
+    actions["run"] = {"status": "completed", "conclusion": "success"}
+    held: dict[str, Any] = {"kind": "checks", "target": RUN, "next": [SECOND]}
+    assert run_wait.targets(held) == [RUN, SECOND]
+    assert run_wait.runs_resolution(held) == f"checks on {RUN}, now green; checks on {SECOND}, now green"
+    assert run_wait.targets({"kind": "checks", "target": RUN}) == [RUN]
+
+
+@pytest.fixture
+def callers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each GitHub read of a red run with 101 failed jobs on two pages, by endpoint and caller."""
+    asked: list[tuple[str, str]] = []
+
+    def api(endpoint: str, caller: str) -> dict[str, Any]:
+        asked.append((endpoint, caller))
+        pages = {JOBS: range(100), f"{JOBS}&page=2": range(100, 101)}
+        if endpoint in pages:
+            return {"jobs": [job(f"unit {number}", "failure") for number in pages[endpoint]]}
+        return {"status": "completed", "conclusion": "failure"}
+
+    monkeypatch.setattr(run_wait, "_api", api)
+    return asked
+
+
+@pytest.mark.feature("swarm-run-wait")
+def test_a_red_run_names_the_failed_jobs_of_every_page_read_as_the_waits_caller(
+    callers: list[tuple[str, str]],
+) -> None:
+    failed = ", ".join(f"unit {number} failure" for number in range(101))
+    outcome = f"checks on {RUN}, now red; the run concluded failure; failed jobs: {failed}"
+    assert run_wait.runs_resolution({"kind": "checks", "target": RUN}) == outcome
+    assert callers == [(endpoint, "waits.checks") for endpoint in (ENDPOINT, JOBS, f"{JOBS}&page=2")]
+
+
+@pytest.mark.feature("run-wait-suite-from-declaration")
+def test_a_declaration_reads_its_runs_under_its_own_caller_name(callers: list[tuple[str, str]]) -> None:
+    run_wait.learn_suite({"kind": "checks", "target": RUN})
+    assert callers == [(endpoint, "wait.declared") for endpoint in (ENDPOINT, JOBS, f"{JOBS}&page=2")]
 
 
 @pytest.mark.feature("run-wait-several-runs")

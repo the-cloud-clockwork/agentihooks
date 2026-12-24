@@ -288,10 +288,13 @@ of the render stamp, so a fetch that adds one re-renders the home.
 `-c permissions.planner={extends=":read-only", network={enabled=true}, filesystem={…}}`
 and `-c default_permissions="planner"`. The filesystem grants write the ledger
 folder, `~/.agentihooks/swarm`, `~/scratchpad`, the ledger exports folder, the
-launch checkout's git common dir, the worktree root (`WORKTREE_ROOT`, default
+message outbox folder (`inbox-outbox` of the AgentiHooks home, created before the
+launch), the launch checkout's git common dir, the worktree root (`WORKTREE_ROOT`, default
 `~/dev/worktrees`) and the launch temp folder only. The checkout working tree stays
 read only while `agentihooks ledger` (which locks a file in the ledger folder),
-Redis calls, `wt.sh new` and temp files succeed. The managed agentibrain server
+Redis calls, `wt.sh new`, temp files and messages queued during a store outage
+succeed; `gh workflow run proofs.yml --ref <branch> -f proof=planner-sandbox` proves
+the outbox under the real sandbox. The managed agentibrain server
 carries `default_tools_approval_mode = "approve"`, so its tools answer under
 approval `never`. This overrides the role's `sandbox_mode = "danger-full-access"`
 for that launch only; every other role keeps it.

@@ -28,6 +28,10 @@ class Interval:
         if self._error is not None:
             raise self._error
 
+    def signal_stop(self) -> None:
+        """Ask the interval to stop before its next callback; never joins its thread and never raises."""
+        self._stop.set()
+
     def close(self) -> None:
         self._stop.set()
         self._worker.join(timeout=STOP_SECONDS)

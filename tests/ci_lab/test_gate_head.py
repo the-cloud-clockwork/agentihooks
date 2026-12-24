@@ -1,0 +1,312 @@
+import json
+import subprocess
+from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from scripts.ci_lab import checks, head_bases, scheduler, webhooks
+from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.units import Priority
+from scripts.ci_lab.webhooks import HeadEvent
+from scripts.dep_manifest import _git
+from scripts.github_app import GitAuthRefused
+from tests.ci_lab.test_promotion_gate import APP, Engine, Origin
+from tests.ci_lab.test_promotion_gate import engine as engine
+from tests.ci_lab.test_scheduler import DELIVERY, HEAD_A, Consumer, Delivery, _commit
+from tests.ci_lab.test_scheduler import origin as origin
+from tests.ci_lab.test_scheduler_intake import Pages
+
+REPO = "https://github.com/acme/widgets"
+LISTED = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": ["lint"]}})
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def recorded(**changes: Any) -> Delivery:
+    """Return the bus delivery the receiver records for a completed check of the gate run."""
+    run = {
+        "name": "lab-authority",
+        "head_sha": HEAD_A,
+        "conclusion": "success",
+        "app": {"slug": "github-actions"},
+        "output": {"summary": None},
+        **changes,
+    }
+    payload = {
+        "action": "completed",
+        "repository": {"html_url": REPO},
+        "sender": {"login": APP},
+        "check_run": run,
+    }
+    [event] = webhooks.head_events("check_run", payload)
+    return Delivery(webhooks.envelope(event))
+
+
+def gate(repo: Path, head: str, actor: str = APP) -> scheduler.Head:
+    return scheduler.Head(HeadEvent(webhooks.GATE, f"file://{repo}", head, "", actor, "completed"), f"gate/{head}")
+
+
+def promote(repo: Path, message: str) -> None:
+    """Point main at a commit with the message, as a promotion leaves it."""
+    main = _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "dev^{tree}", "-m", message)
+    _git(repo, "update-ref", "refs/heads/main", main.strip())
+
+
+def released(repo: Path) -> tuple[str, str]:
+    """Return the promoted revision main names and a dev head two pushes after it."""
+    promoted = _commit(repo, {"delivery.yaml": LISTED})
+    promote(repo, f"Promote green dev to main (#1)\n\nGraded dev revision: {promoted}\n\nTests: link")
+    _commit(repo, {"src/a.py": "a = 3\n"})
+    return promoted, _commit(repo, {"src/a.py": "a = 4\n"})
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_inbox_reads_the_passed_authority_check_as_a_gate_head_and_still_observes_it() -> None:
+    delivery = recorded()
+    seen: list[Mapping[str, Any]] = []
+    heads = scheduler.BusInbox(Consumer([delivery]), observe=seen.append).heads()
+    assert heads == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), f"gate/{HEAD_A}")]
+    assert seen == [delivery.event.data]
+    assert delivery.acked
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_gate_head_stays_unacknowledged_when_a_later_fetch_fails() -> None:
+    delivery = recorded()
+    with pytest.raises(RuntimeError, match="later fetch failed"):
+        scheduler.BusInbox(Pages([delivery], fail_after=1), batch=1).heads()
+    assert not delivery.acked
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    "changes",
+    [{"name": "lab-verdict"}, {"conclusion": "cancelled"}, {"app": {"slug": "another-app"}}],
+    ids=["another-job", "not-passed", "another-app"],
+)
+def test_any_other_completed_check_asks_for_no_gate_grade(changes: dict[str, Any]) -> None:
+    delivery = recorded(**changes)
+    assert scheduler.BusInbox(Consumer([delivery])).heads() == []
+    assert delivery.acked
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_authority_job_runs_on_a_gate_run_of_dev_under_the_name_the_lab_reads() -> None:
+    job = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][webhooks.GATE_JOB]
+    assert "name" not in job
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'" in job["if"]
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_gate_head_grades_against_the_promoted_revision_under_the_authoritative_names(
+    engine: Engine, origin: Origin
+) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    lab.tick(1000)
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    assert (grade.head, grade.base, grade.grader) == (head, promoted, promoted)
+    assert (grade.tier, grade.gates["mutation"]) == (Priority.PULL_REQUEST, [])
+    names = {checks.name(name, shadow) for _, name, _, _, _, shadow in engine.poster.posts}
+    assert {"lab/lint", "lab-shadow/required"} <= names
+    summaries = {output.summary for _, name, _, _, output, _ in engine.poster.posts if name == "lint"}
+    assert summaries == {f"1 units of lint on {head} against {promoted}"}
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(("event", "number"), [("pull_request", 7), ("notice", 0)])
+def test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head(
+    engine: Engine, origin: Origin, event: str, number: int
+) -> None:
+    repo, base, _ = origin
+    _, head = released(repo)
+    engine.quiet_ms = 500
+    lab, inbox = engine.start()
+    other = HeadEvent(event, f"file://{repo}", head, base, APP, "pushed", pull_number=number)
+    inbox.pending += [scheduler.Head(other, head), gate(repo, head), scheduler.Head(other, head)]
+    assert f"received {head} on gate/{head}" in lab.tick(1000)
+    held = [json.loads(raw)["request"] for raw in engine.client.hvals(scheduler.WAITING)]
+    assert sorted(request["gate"] for request in held) == [False, True]
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_scheduler_restarted_in_the_quiet_window_builds_the_same_gate_grade(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    engine.quiet_ms = 500
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    lab.tick(1000)
+    assert engine.runs() == []
+    again, _ = engine.start()
+    again.tick(2000)
+    [run] = engine.runs()
+    grade = again.grade(run)
+    assert grade is not None
+    assert (grade.base, grade.gates["mutation"]) == (promoted, [])
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_restart_keeps_a_gate_grade_whose_head_is_no_open_pull_request(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    lab.tick(1000)
+    [run] = engine.runs()
+    again, _ = engine.start()
+
+    def nothing_wanted(repo: str) -> frozenset[str]:
+        return frozenset()
+
+    again.ports = replace(again.ports, wanted=nothing_wanted)
+    again.tick(2000)
+    assert run in engine.client.smembers(scheduler.LIVE)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_head_dev_does_not_reach_and_the_promoted_revision_get_no_gate_grade(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    stray = _commit(repo, {"src/a.py": "a = 5\n"})
+    _git(repo, "checkout", "-q", "dev")
+    lab, inbox = engine.start()
+    inbox.pending += [gate(repo, stray), gate(repo, promoted), gate(repo, head, "stranger")]
+    actions = lab.tick(1000)
+    refused = "cannot resolve the promoted base of gate head {0}: {0} is no dev head after the promoted revision {1}"
+    assert {refused.format(sha, promoted) for sha in (stray, promoted)} <= set(actions)
+    assert f"untrusted stranger head {head}" in actions
+    assert engine.runs() == []
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_main_that_names_no_graded_revision_or_is_missing_grades_no_gate_head(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    promote(repo, "Some other commit")
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    refused = f"cannot resolve the promoted base of gate head {head}: "
+    assert f"{refused}main names no graded dev revision" in lab.tick(1000)
+    _git(repo, "update-ref", "-d", "refs/heads/main")
+    inbox.pending.append(gate(repo, head))
+    assert [line for line in lab.tick(2000) if line.startswith(f"{refused}Command ")]
+    assert engine.runs() == []
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_promoted_revision_is_the_whole_line_a_promotion_names_and_nothing_else() -> None:
+    assert head_bases.promoted(f"Promote green dev\n\nGraded dev revision: {HEAD_A}\nMore") == HEAD_A
+    with pytest.raises(ValueError, match="^main names no graded dev revision$"):
+        head_bases.promoted(f"Graded dev revision: {HEAD_A[:39]}")
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    "error",
+    [GitAuthRefused("no token"), subprocess.TimeoutExpired("git fetch", 60)],
+    ids=["refused-token", "git-timeout"],
+)
+def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    repo, base, _ = origin
+    _, head = released(repo)
+
+    def refuse(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+        raise error
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", refuse)
+    lab, inbox = engine.start()
+    pull = HeadEvent("pull_request", f"file://{repo}", head, base, APP, "pushed", pull_number=7)
+    inbox.pending += [gate(repo, head), scheduler.Head(pull, "lane")]
+    actions = lab.tick(1000)
+    assert f"cannot resolve the promoted base of gate head {head}: {error}" in actions
+    assert f"received {head} on lane" in actions
+
+
+NAMED, MERGE_BASE, GATE_BASE = "b" * 40, "c" * 40, "d" * 40
+GIT = ["git", "show", "main"]
+REQUEST = GradeRequest(REPO, HEAD_A, NAMED, Priority.PULL_REQUEST, APP, False)
+
+
+class Bases:
+    """Answers each lookup with its own revision, or raises the given error, and records what was asked."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.asked: list[tuple[str, str, str]] = []
+
+    def _answer(self, kind: str, repo: str, head: str, base: str) -> str:
+        self.asked.append((kind, repo, head))
+        if self.error:
+            raise self.error
+        return base
+
+    def merge_base(self, repo: str, head: str) -> str:
+        return self._answer("merge", repo, head, MERGE_BASE)
+
+    def gate_base(self, repo: str, head: str) -> str:
+        return self._answer("gate", repo, head, GATE_BASE)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("asking", "base", "asked"),
+    [
+        (replace(REQUEST, plant=True), MERGE_BASE, [("merge", REPO, HEAD_A)]),
+        (replace(REQUEST, gate=True), GATE_BASE, [("gate", REPO, HEAD_A)]),
+        (REQUEST, NAMED, []),
+    ],
+    ids=["plant", "gate", "named-by-its-event"],
+)
+def test_each_head_takes_the_base_of_its_own_kind(
+    asking: GradeRequest, base: str, asked: list[tuple[str, str, str]]
+) -> None:
+    bases = Bases()
+    actions: list[str] = []
+    assert head_bases.resolved(asking, bases, actions) == replace(asking, base=base)
+    assert (bases.asked, actions) == (asked, [])
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("kind", "error", "action"),
+    [
+        (
+            "plant",
+            subprocess.CalledProcessError(128, GIT, stderr=b"fatal: bad object"),
+            f"cannot resolve the dev merge base of plant head {HEAD_A}: "
+            f"Command '{GIT}' returned non-zero exit status 128.: fatal: bad object",
+        ),
+        (
+            "plant",
+            subprocess.TimeoutExpired(GIT, 60),
+            f"cannot resolve the dev merge base of plant head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
+        ),
+        (
+            "gate",
+            subprocess.TimeoutExpired(GIT, 60),
+            f"cannot resolve the promoted base of gate head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
+        ),
+        (
+            "gate",
+            ValueError("main names no graded dev revision"),
+            f"cannot resolve the promoted base of gate head {HEAD_A}: main names no graded dev revision",
+        ),
+    ],
+    ids=["plant-git-failed", "plant-timed-out", "gate-timed-out", "gate-unnamed"],
+)
+def test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing(kind: str, error: Exception, action: str) -> None:
+    actions = ["earlier"]
+    asking = replace(REQUEST, plant=kind == "plant", gate=kind == "gate")
+    assert head_bases.resolved(asking, Bases(error), actions) is None
+    assert actions == ["earlier", action]

@@ -166,6 +166,7 @@ class Shadow:
         self.registry = registry
         self.sources = sources
         self.now_ms = now_ms
+        self.unmapped: set[str] = set()
 
     def observe(self, payload: Mapping[str, Any]) -> Row | None:
         """Fold one check run delivery into its gate and head; return the row once both verdicts are known.
@@ -178,7 +179,9 @@ class Shadow:
             return None
         gate = gate_of(name.removeprefix(LAB_NAME), self.sources.static)
         if gate == UNMAPPED:
-            self.client.sadd(UNMAPPED_KEY, name)
+            if name not in self.unmapped:
+                self.client.sadd(UNMAPPED_KEY, name)
+                self.unmapped.add(name)
             return None
         outcome = VERDICTS.get(str(run["conclusion"]))
         if outcome is None:

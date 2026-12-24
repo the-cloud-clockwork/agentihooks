@@ -43,6 +43,13 @@ def codex_creds(environ: Mapping[str, str]) -> str:
     return environ.get(CODEX_PATH_ENV) or CODEX_CREDS
 
 
+def header_token(token: str) -> str:
+    """The token when an HTTP header can carry it; the HTTP client would repeat a refused one in its error."""
+    if token.isascii() and token.isprintable():
+        return token
+    raise OpenBaoError(0, f"{TOKEN_ENV} holds a character an HTTP header cannot carry")
+
+
 def _message(exc: urllib.error.HTTPError) -> str:
     try:
         errors = json.loads(exc.read()).get("errors") or []
@@ -62,7 +69,7 @@ def _call(
     data = None if body is None else json.dumps(body).encode()
     opener = bao.opener or urllib.request.urlopen
     try:
-        headers = {"X-Vault-Token": bao.token, "Content-Type": "application/json"}
+        headers = {"X-Vault-Token": header_token(bao.token), "Content-Type": "application/json"}
         url = f"{bao.url.rstrip('/')}/v1/{mount}/{area}/{path}"
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         with opener(request, timeout=TIMEOUT_S) as response:

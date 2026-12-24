@@ -2,14 +2,16 @@ import json
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from scripts.hive import auth
 from scripts.inbox.store import InboxStore
-from scripts.swarm import cli, metrics_outbox, prompt
+from scripts.swarm import cli, metrics_outbox, prompt, seat_crons
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import master_scale, masters
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import master_scale, masters, slave_seats
 from scripts.swarm_v2.masters_channel import MastersChannel
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
@@ -709,6 +711,117 @@ def test_a_regrowth_leaves_an_ask_that_moved_elsewhere(swarm):
     staffed(store, 20)
     run(store, runtime, NOW + 2 * MINUTE + HOLD)
     assert (inbox.get(ask.id).address, inbox.get(ask.id).state) == (LEAD, "pending")
+
+
+@pytest.mark.feature("master-scale-withdraws-asks-of-every-inbox")
+def test_a_regrowth_withdraws_an_ask_held_in_the_hive_inbox_of_the_seat_master(swarm: Any) -> None:
+    store, runtime = swarm
+    second, *_ = grown(swarm)
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    on_hive = replace(second, hive="m1", execution_id="", generation=0)
+    store.start_execution(SLUG, on_hive, second.execution_id)
+    store.seats.occupy(SECOND, second.name, 1)
+    staffed(store, 5)
+    run(store, runtime, NOW + MINUTE)
+    run(store, runtime, NOW + MINUTE + HOLD)
+    hive = InboxStore(store.redis, world="m1")
+    [ask] = hive.pending_items(SECOND)
+    staffed(store, 20)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    assert (hive.get(ask.id).state, hive.get(ask.id).reason) == (
+        "cancelled",
+        f"the swarm grew again, so seat {SECOND} stays",
+    )
+    assert store.redis.hget(masters.MasterSeats(store.redis).key(SLUG), master_scale.RETIRING) is None
+
+
+@pytest.mark.feature("master-scale-withdraws-asks-of-every-inbox")
+def test_a_regrowth_passes_over_an_ask_whose_record_is_gone_and_still_raises_the_count(swarm: Any) -> None:
+    store, runtime = swarm
+    inbox = InboxStore(store.redis)
+    asked(swarm)
+    [gone], [kept] = inbox.pending_items(SECOND), inbox.pending_items(THIRD)
+    store.redis.delete(inbox.key("item", gone.id))
+    staffed(store, 25)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    assert inbox.get(kept.id).state == "cancelled"
+    assert store.redis.hget(masters.MasterSeats(store.redis).key(SLUG), master_scale.RETIRING) is None
+    assert count(store) == 5
+    assert masters.seats(SLUG, 5)[4] in [agent.seat for agent in extras(store)]
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+def test_a_shrink_whose_master_handed_off_tells_no_slave_that_its_seat_is_down(
+    swarm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, runtime = swarm
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+    monkeypatch.setattr(seat_crons, "on_slave_retired", lambda *args: None)
+    *_, fourth = asked(swarm)
+    staffed(store, 1)
+    for index, master in enumerate((LEAD, SECOND, THIRD, FOURTH), 1):
+        slave = slave_seats.slave_seat_address(SLUG, master)
+        store.put_agent(SLUG, AgentRecord(f"{SLUG}-slave-{index}", SLAVE, slave.partition("@")[0], seat=slave))
+        store.seats.occupy(slave, f"{SLUG}-slave-{index}", 1)
+        runtime.live.add(f"{SLUG}-slave-{index}")
+    hand_off(store, runtime, fourth)
+    at = NOW + 2 * MINUTE + HOLD
+
+    slave_seats.run(SLUG, store.config(SLUG), store, runtime, DOC, at, FakeLedger([]))
+
+    assert slave_seats.down_records(store, SLUG) == {}
+    assert InboxStore(store.redis).inbox(slave_seats.slave_seat_address(SLUG, FOURTH)) == []
+    assert f"retired master seat {FOURTH} after 60 seconds" in run(store, runtime, at)
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+@pytest.mark.parametrize("state", ["running", "stopping"])
+def test_the_open_retire_asks_are_withdrawn_once_scaling_is_off_or_the_swarm_ends(swarm: Any, state: str) -> None:
+    store, runtime = swarm
+    inbox = InboxStore(store.redis)
+    asks = [item for agent in asked(swarm) for item in inbox.pending_items(agent.seat)]
+    if state == "running":
+        master_scale.set_rule(store.redis, SLUG, "")
+    store.update(SLUG, state=state)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    assert len(asks) == 3 and {inbox.get(item.id).state for item in asks} == {"cancelled"}
+    assert store.redis.hget(masters.MasterSeats(store.redis).key(SLUG), master_scale.RETIRING) is None
+
+
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+@pytest.mark.parametrize("hive", ["m1", ""])
+def test_a_retiring_master_hands_its_open_message_to_the_lead_once_from_the_inbox_that_holds_it(
+    swarm: Any, hive: str
+) -> None:
+    store, runtime = swarm
+    second, *_ = grown(swarm)
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    store.start_execution(SLUG, replace(second, hive=hive, execution_id="", generation=0), second.execution_id)
+    store.seats.occupy(SECOND, second.name, 1)
+    waiting = InboxStore(store.redis).send(f"{SLUG}-eng-1", SECOND, "a question")
+    held = InboxStore(store.redis, world=hive)
+    assert [item.id for item in held.pending_items(SECOND)] == [waiting.id]
+    staffed(store, 5)
+    run(store, runtime, NOW + MINUTE)
+    run(store, runtime, NOW + MINUTE + HOLD)
+    [ask] = [item for item in held.pending_items(SECOND) if item.id != waiting.id]
+    for agent in extras(store):
+        hand_off(store, runtime, agent)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    at_lead = [item for world in InboxStore(store.redis).worlds() for item in world.inbox(LEAD)]
+    assert [(item.text, item.state) for item in at_lead if item.id == waiting.id] == [("a question", "pending")]
+    assert [item.id for item in held.inbox(SECOND)] == [ask.id]
+    assert (held.get(ask.id).state, held.get(ask.id).reason) == ("cancelled", f"master seat {SECOND} retired")
 
 
 def test_a_retired_seat_names_why_it_moved_and_withdrew_items_and_skips_closed_ones(swarm):

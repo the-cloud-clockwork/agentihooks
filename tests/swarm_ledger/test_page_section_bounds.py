@@ -149,9 +149,9 @@ def test_open_task_first_pages_at_one_generation_order_the_tasks_once(
     orders: list[int] = []
     page_order = summary.page_order
 
-    def counted(rows: list[tuple[int, dict[str, Any]]], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    def counted(rows: list[tuple[int, dict[str, Any]]]) -> list[tuple[int, dict[str, Any]]]:
         orders.append(len(rows))
-        return page_order(rows, frozen)
+        return page_order(rows)
 
     monkeypatch.setattr(summary, "page_order", counted)
     for _ in range(3):
@@ -172,14 +172,14 @@ def test_the_task_order_holds_one_order_per_stored_rows_up_to_its_bound(monkeypa
     built: list[int] = []
     ordered = summary.ordered_view
 
-    def counted(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    def counted(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
         built.append(id(rows))
-        return ordered(name, rows, frozen)
+        return ordered(name, rows)
 
     monkeypatch.setattr(summary, "ordered_view", counted)
     for _ in range(2):
         for rows in stores:
-            assert summary.view_rows("tasks", rows, set())[0][1]["id"] == rows[0]["id"]
+            assert summary.view_rows("tasks", rows)[0][1]["id"] == rows[0]["id"]
     assert built == [id(rows) for rows in stores]
 
 
@@ -188,22 +188,21 @@ def test_the_task_order_drops_closed_tasks_beyond_the_kept_window(monkeypatch: p
     monkeypatch.setattr(summary, "ORDERS", {})
     ended = ledger_closed.KEPT + 2
     rows = [{"id": f"c-{n}", "state": "done"} for n in range(ended)] + [{"id": "open-1", "state": "open"}]
-    kept = summary.view_rows("tasks", rows, set())
+    kept = summary.view_rows("tasks", rows)
     assert [row["id"] for _, row in kept] == [f"c-{n}" for n in range(2, ended)] + ["open-1"]
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 def test_a_task_order_rebuilt_for_a_reused_rows_id_is_evicted_last(monkeypatch: pytest.MonkeyPatch) -> None:
     rows: list[Any] = [{"id": "open-1", "state": "open"}]
-    key = (id(rows), frozenset[str]())
     stale: list[Any] = []
-    held: dict[tuple[int, frozenset[str]], tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {key: (stale, [])}
-    held.update({(-n, frozenset[str]()): ([], []) for n in range(1, summary.ORDERS_KEPT)})
+    held: dict[int, tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {id(rows): (stale, [])}
+    held.update({-n: ([], []) for n in range(1, summary.ORDERS_KEPT)})
     monkeypatch.setattr(summary, "ORDERS", held)
-    summary.view_rows("tasks", rows, set())
-    summary.view_rows("tasks", [{"id": "open-2", "state": "open"}], set())
-    assert summary.ORDERS[key][0] is rows
-    assert (-1, frozenset[str]()) not in summary.ORDERS
+    summary.view_rows("tasks", rows)
+    summary.view_rows("tasks", [{"id": "open-2", "state": "open"}])
+    assert summary.ORDERS[id(rows)][0] is rows
+    assert -1 not in summary.ORDERS
 
 
 SEED_JS = Path(ledger_server.__file__).with_name("static") / "js" / "seed.js"

@@ -11,7 +11,7 @@ def test_a_json_object_with_a_title_becomes_one_phase_per_entry():
             "title": "From JSON",
             "phases": [
                 {"title": "Alpha", "description": "First."},
-                {"title": "Beta", "description": "Second.", "depends_on": [1], "planning": "manual", "id": "beta-id"},
+                {"title": "Beta", "description": "Second.", "depends_on": [1], "id": "beta-id"},
             ],
         }
     )
@@ -23,8 +23,8 @@ def test_a_json_object_with_a_title_becomes_one_phase_per_entry():
     assert result.content == {
         "title": "From JSON",
         "phases": [
-            {"title": "Alpha", "description": "First.", "planning": "auto"},
-            {"title": "Beta", "description": "Second.", "planning": "manual", "depends_on": [1], "id": "beta-id"},
+            {"title": "Alpha", "description": "First."},
+            {"title": "Beta", "description": "Second.", "depends_on": [1], "id": "beta-id"},
         ],
     }
     assert result.slices == {"Alpha": [], "Beta": []}
@@ -42,9 +42,9 @@ def test_a_bare_json_list_takes_its_title_from_the_file_stem_and_renders_exact_m
     assert result.title == "my-plan"
     assert result.content == {
         "title": "my-plan",
-        "phases": [{"title": "Only phase", "description": "Just one.", "planning": "auto"}],
+        "phases": [{"title": "Only phase", "description": "Just one."}],
     }
-    assert result.markdown == "# my-plan\n\n## Only phase\n\n<!-- phase: planning=auto -->\n\nJust one.\n"
+    assert result.markdown == "# my-plan\n\n## Only phase\n\n<!-- phase: -->\n\nJust one.\n"
 
 
 def test_bytes_input_is_decoded_as_utf8_and_an_absent_description_defaults_to_empty():
@@ -67,7 +67,6 @@ def test_json_markdown_renders_the_full_marker_line_when_every_field_is_set():
                     "title": "Beta",
                     "description": "Second.",
                     "depends_on": ["alpha-id"],
-                    "planning": "manual",
                     "id": "beta-id",
                     "not_duplicate": "it ships a different seam",
                 },
@@ -77,14 +76,11 @@ def test_json_markdown_renders_the_full_marker_line_when_every_field_is_set():
 
     result = normalize(data, "plan.json")
 
-    beta_marker = (
-        '<!-- phase: id=beta-id depends=alpha-id planning=manual not_duplicate="it ships a different seam" -->'
-    )
+    beta_marker = '<!-- phase: id=beta-id depends=alpha-id not_duplicate="it ships a different seam" -->'
     assert beta_marker in result.markdown
     assert result.content["phases"][1] == {
         "title": "Beta",
         "description": "Second.",
-        "planning": "manual",
         "depends_on": ["alpha-id"],
         "id": "beta-id",
         "not_duplicate": "it ships a different seam",
@@ -160,13 +156,14 @@ def test_a_json_phase_with_a_non_string_description_is_refused():
     assert caught.value.errors == ["phase 1: description must be a string"]
 
 
-def test_a_json_phase_with_a_bad_planning_value_is_refused():
-    data = json.dumps({"phases": [{"title": "A", "planning": "later"}]})
+@pytest.mark.feature("phase-planning-field-dropped")
+@pytest.mark.parametrize("planning", ["auto", "manual", "later"])
+def test_the_planning_an_older_plan_names_is_read_and_dropped(planning: str) -> None:
+    content = json.dumps({"phases": [{"title": "A", "planning": planning}]})
+    marked = f"# Plan\n\n## A\n<!-- phase: id=a planning={planning} -->\nProse.\n"
 
-    with pytest.raises(PlanError) as caught:
-        normalize(data, "bad.json")
-
-    assert caught.value.errors == ["phase 1: planning must be manual or auto"]
+    assert normalize(content, "older.json").content["phases"] == [{"title": "A", "description": ""}]
+    assert normalize(marked, "older.md").content["phases"] == [{"title": "A", "id": "a", "description": "Prose."}]
 
 
 def test_a_json_phase_with_a_non_list_depends_on_is_refused():
@@ -264,7 +261,6 @@ def test_marked_markdown_gives_one_phase_per_marker_with_slices_in_order_and_a_p
     titles = {phase["title"]: phase for phase in result.content["phases"]}
     assert titles["First phase"]["id"] == "pin"
     assert titles["First phase"]["depends_on"] == ["wrk"]
-    assert titles["First phase"]["planning"] == "auto"
     assert "not_duplicate" not in titles["First phase"]
     assert "Intro prose before the example." in titles["First phase"]["description"]
     assert "the example. More prose" in titles["First phase"]["description"]
@@ -273,7 +269,6 @@ def test_marked_markdown_gives_one_phase_per_marker_with_slices_in_order_and_a_p
     assert "Body of the first slice" not in titles["First phase"]["description"]
     assert "pin1 - First slice" not in titles["First phase"]["description"]
     assert titles["Second phase"]["id"] == "wrk"
-    assert titles["Second phase"]["planning"] == "manual"
     assert "depends_on" not in titles["Second phase"]
     assert "prose only" in titles["Second phase"]["description"]
 
@@ -303,19 +298,6 @@ Prose.
         normalize(text, "blank-nd.md")
 
     assert caught.value.errors == ["phase 'Phase one': not_duplicate must say in plain words why the phase differs"]
-
-
-def test_a_marker_without_a_planning_key_defaults_to_auto():
-    text = """# Plan
-
-## Phase one
-<!-- phase: id=a -->
-Prose.
-"""
-
-    result = normalize(text, "default-planning.md")
-
-    assert result.content["phases"][0]["planning"] == "auto"
 
 
 def test_a_marker_with_multiple_dependencies_splits_on_comma():
@@ -384,9 +366,7 @@ Prose first.
     result = normalize(text, "neighbors.md")
 
     assert result.kind == "marked"
-    assert result.content["phases"] == [
-        {"title": "Spaced phase", "planning": "manual", "id": "spaced", "description": "Spaced prose."}
-    ]
+    assert result.content["phases"] == [{"title": "Spaced phase", "id": "spaced", "description": "Spaced prose."}]
 
 
 def test_has_marker_uses_the_markers_own_line_not_the_heading_after_it():
@@ -495,7 +475,6 @@ def test_raw_plan_mode_markdown_with_no_markers_becomes_one_unsliced_phase():
             {
                 "title": "Operational note",
                 "description": "Something happened that needs fixing.",
-                "planning": "auto",
             }
         ],
     }
@@ -564,20 +543,6 @@ Prose.
         normalize(text, "unknown-key.md")
 
     assert caught.value.errors == ["phase 'Phase one': unknown key bogus in phase marker"]
-
-
-def test_a_marker_with_a_bad_planning_value_is_refused():
-    text = """# Plan
-
-## Phase one
-<!-- phase: id=a planning=sometimes -->
-Prose.
-"""
-
-    with pytest.raises(PlanError) as caught:
-        normalize(text, "bad-planning.md")
-
-    assert caught.value.errors == ["phase 'Phase one': planning must be manual or auto"]
 
 
 def test_an_unknown_dependency_is_refused():
@@ -672,7 +637,7 @@ def test_a_marker_on_the_last_line_of_the_file_marks_its_phase():
     result = normalize("# Plan\n\n## Only phase\n<!-- phase: planning=manual -->", "last-line.md")
 
     assert result.kind == "marked"
-    assert result.content["phases"] == [{"title": "Only phase", "planning": "manual", "description": ""}]
+    assert result.content["phases"] == [{"title": "Only phase", "description": ""}]
 
 
 def test_a_marked_phase_without_slice_markers_holds_prose_only():
@@ -701,7 +666,7 @@ def test_json_markdown_normalizes_back_to_the_same_marked_phases():
     plan = {
         "title": "Round trip",
         "phases": [
-            {"id": "a", "title": "First", "description": "One.", "planning": "manual"},
+            {"id": "a", "title": "First", "description": "One."},
             {"id": "b", "title": "Second", "description": "Two.", "depends_on": ["a"]},
         ],
     }
@@ -767,7 +732,7 @@ def test_json_position_dependencies_survive_the_canonical_markdown():
     rendered = normalize(json.dumps(plan), "positions.json")
     again = normalize(rendered.markdown, "positions.md")
 
-    assert "<!-- phase: depends=1 planning=auto -->" in rendered.markdown
+    assert "<!-- phase: depends=1 -->" in rendered.markdown
     assert again.content == rendered.content
 
 
@@ -853,7 +818,7 @@ def test_a_superscript_digit_dependency_stays_an_id_and_is_refused_as_unknown():
 def test_a_marker_without_inner_spaces_still_marks_its_phase():
     result = normalize("# Plan\n\n## Only phase\n<!--phase:planning=manual-->\nProse.\n", "tight.md")
 
-    assert result.content["phases"] == [{"title": "Only phase", "planning": "manual", "description": "Prose."}]
+    assert result.content["phases"] == [{"title": "Only phase", "description": "Prose."}]
 
 
 def test_a_plain_comment_or_phase_word_after_a_heading_is_not_a_marker():

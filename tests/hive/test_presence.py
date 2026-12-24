@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import presence
@@ -29,6 +30,43 @@ def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus):
     assert second == store.get("hive-a").revision
     assert json.loads(store.get("hive-a").value) == {"heartbeat_ms": 5678, "expires_ms": 50678}
     assert store.get("hive-b") is None
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+@pytest.mark.parametrize("known", [False, True])
+def test_a_beat_that_meets_another_beat_of_the_hive_counts_as_written(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, known: bool
+) -> None:
+    store = bus.state(presence.BUCKET)
+    if known:
+        presence.beat(bus, "hive-a", 1_000)
+    name = "update" if known else "create"
+    write = getattr(store, name)
+
+    def raced(*args: object) -> int:
+        monkeypatch.setattr(store, name, write)
+        presence.beat(bus, "hive-a", 2_000)
+        return write(*args)
+
+    monkeypatch.setattr(store, name, raced)
+
+    revision = presence.beat(bus, "hive-a", 1_999)
+
+    entry = store.get("hive-a")
+    assert entry is not None
+    assert revision == entry.revision
+    assert json.loads(entry.value)["heartbeat_ms"] == 2_000
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_refused_beat_with_no_record_behind_it_is_raised(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(*args: object) -> int:
+        raise StateConflict("refused")
+
+    monkeypatch.setattr(bus.state(presence.BUCKET), "create", refused)
+
+    with pytest.raises(StateConflict):
+        presence.beat(bus, "hive-a", 1_000)
 
 
 @pytest.mark.parametrize("at_ms, expected", [(9, False), (10, True), (11, True)])

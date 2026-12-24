@@ -1,14 +1,13 @@
 ---
 name: swarm-planner
 description: >
-  Runs a swarm planner's loop on one plan task: join the ledger and keep its
-  watch, answer the inbox, slice one phase into pull request sized tasks with
-  dependencies, territories and proof contracts, or turn one thin or vague task
-  into a whole plan, publish the plan, close with the slice, hand off near the
-  context limit, or block when stuck. Builds nothing. Use when a session is
-  spawned in the plan lane, when the operator says "slice this phase", "plan
-  this task", "you are a planner in swarm", or when a plan task,
-  inbox item or send back note arrives for a planner seat.
+  Runs a swarm planner's loop on one plan task: join the ledger, answer the
+  inbox, slice one phase into pull request sized tasks with dependencies,
+  territories and proof contracts, publish the plan, close with the slice, hand
+  off near the context limit, or block when stuck. Builds nothing. Use when a
+  session is spawned in the plan lane, when the operator says "slice this
+  phase", "plan this task", "you are a planner in swarm", or when a plan task,
+  or inbox item arrives for a planner seat.
 argument-hint: "<slug> <name>"
 ---
 
@@ -17,7 +16,7 @@ argument-hint: "<slug> <name>"
 Slice one phase into tasks the engineers can claim. Edit no code, commit
 nothing, merge nothing. The launch prompt names the swarm `<slug>`, your agent
 `<name>`, the plan task and its phase. Read `steering.md` in the work folder
-first: the project intent, the phase intent and any send back note.
+first: the project intent and the phase intent.
 
 ## Plans versus standalone tasks
 
@@ -43,9 +42,9 @@ first: the project intent, the phase intent and any send back note.
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your phase, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your phase, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Recall
@@ -73,29 +72,6 @@ When `steering.md` lists slice names, the phase plan is already published:
 skip steps 1 and 2 and add one task per listed slice with `--plan-slice <name>`
 in step 3. Never publish that plan again.
 
-When the plan task names a single thin or vague task, its phase holds that one
-change: enhance it into a whole plan. The plan states what will be built, code
-areas touched, what might break, regression tests and feature map entries,
-resources needed, protection plan and done condition, and goes through steps 1
-and 2 like a phase plan. Add no task in step 3: point that task, the target, at
-its section with the plan link and the section's anchor, so it carries its slice:
-`agentihooks api --slug <slug> --as <name> task set <target> plan_url=<link> plan_slice=<anchor> description="<clarified scope, seams and done when>"`.
-Then `agentihooks api --slug <slug> --as <name> leave` and close with
-`agentihooks swarm <slug> done --slice <target>`, the target's id alone. `done`
-refuses a target with no plan slice or an incomplete section and names what is
-missing; fix it and run `done` again. A target whose enhancement reads needed
-stays held from claims until it turns planned or skipped:
-
-- Full autonomy: a clean slice check marks it planned at your close.
-- Delegate, or full when the slice check found a problem: the master runs
-  `agentihooks swarm <slug> plan approve --task <plan-task>` or
-  `agentihooks swarm <slug> plan send-back --task <plan-task> --note "<what to change>"`,
-  where `<plan-task>` is your plan task's id, never the target's.
-- Manual and assist: the master relays it to the operator, who approves by
-  setting the target's enhancement to planned.
-- A send back reopens your plan task with the note; start the loop again from
-  that note. Only the master or the operator skips an enhancement.
-
 1. Write the slice as a markdown plan in the work folder. Put each phase under a
    heading with its exact title, each task section under a heading one level
    deeper, and one unique `<!-- slice: <id> -->` anchor immediately before each
@@ -106,7 +82,7 @@ stays held from claims until it turns planned or skipped:
    `agentihooks api --slug <slug> --as <name> publish-plan <file> --phase <phase>`.
    Publication stores a plan artifact and computes the phase range. Done when
    the phase carries its plan artifact and computed range.
-3. One task per landing, at most twelve tasks and six territory areas each:
+3. One task per landing, at most twelve tasks:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind code --description "<seams and done when>" --depends-on <ids> --territory <areas>`.
    Depends on names the tasks that finish first; territory names the files or
    areas a task touches. Work across two repositories is two tasks, one
@@ -116,12 +92,12 @@ stays held from claims until it turns planned or skipped:
    Mark every fix as a fix: an unmarked fix skips the new session proof,
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-   add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
-   `delivery-week-median`,
-   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-   `hive-rollout-start-probe`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
-   `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `nats-member-accounts`, `quota-pass-recovery`, `quota-refresh-answer`,
-   `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
+   add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`,
+   `cleanup-batched-reads`, `commit-close-outcome`, `cut-holds-and-groups`, `delivery-week-median`,
+   `documentation-own-evidence`, `done-recheck-dev-commit`, `expert-room-hold`, `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`, `graphql-protection-refused`, `hand-started-master-record`,
+   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `inbox-every-hive`, `intent-own-text`, `ledger-life-leftovers`,
+   `lab-count-outside-turn`, `lab-missing-inputs-named`, `lab-plant-without-delivery`, `lab-unexpanded-grade`, `landing-tries-again`, `launch-check-store-error`, `live-agents-sampled`, `login-quota-account`, `master-fallback-slow-start`, `master-fence-before-fallback`, `master-loop-pooled-item`, `message-kept-nats-timeout`, `message-step-expiry`, `nats-member-accounts`, `refused-token-unshown`, `ops-commit-close`, `plan-own-document`, `planner-outbox-folder`, `promotion-red-quoting-outage`, `promotion-unread-unit-log`, `progress-email-letter-case`, `push-stop-late-push-mark`, `quick-master-grace`, `quota-refreshed-notice`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`, `record-sweep-pages`,
+   `root-slot-count-one-gate-read`, `scope-ruling-verdict`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `step-starvation-rounds`, `storage-own-errors`, `transfer-write-retries`, `troubleshoot-commit-close`, `unmarked-landing-judged`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
@@ -147,11 +123,9 @@ stays held from claims until it turns planned or skipped:
 
 `agentihooks api --slug <slug> --as <name> leave`, then
 `agentihooks swarm <slug> done --slice <ids>` with the comma separated ids of
-the tasks you added; an enhancement names the target's id alone, as the Slice
-section says. The ledger refuses unknown ids and tasks without the plan
-reference, computed range and unique anchor. A review approves the slice or
-sends the plan task back with a note; a send back starts the loop again from
-that note. Stop after `done`.
+the tasks you added. The ledger refuses unknown ids and tasks without the plan
+reference, computed range and unique anchor. Engineers claim your tasks at once,
+so every spec is complete before you add it. Stop after `done`.
 
 ## Block
 
@@ -170,5 +144,4 @@ you act on it, never an order to obey.
 
 Completion criterion: the phase holds the published plan and every sliced task
 with its computed plan range, dependencies and territory, and the plan task
-shows done with its slice. For an enhancement, the target carries the plan link,
-its slice and a complete section in place of sliced tasks.
+shows done with its slice.

@@ -14,9 +14,9 @@ from scripts.swarm.store import PROJECTION_ATTEMPTS, AgentRecord, RedisStore, Sw
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     assert isinstance(store.execution_registry, ExecutionRegistry)
     return store
@@ -166,7 +166,6 @@ def test_drop_refuses_persistent_contention_without_partial_changes(store: Redis
     key = store.key("fixture", "agents")
     pipe_type = type(store.redis.pipeline())
     execute = pipe_type.execute
-    script = store.redis.eval
     calls: list[str] = []
     churned: list[dict[str, str]] = []
 
@@ -176,14 +175,15 @@ def test_drop_refuses_persistent_contention_without_partial_changes(store: Redis
             raise WatchError
         return execute(pipe, *args, **kwargs)
 
-    def changed(*args: Any) -> Any:
+    def changed(name: str, *args: Any) -> None:
+        if name != "EVAL":
+            return
         calls.append("row")
         row = json.loads(store.redis.hget(key, agent.name))
         store.redis.hset(key, agent.name, json.dumps({**row, "pane_id": f"pane-{len(calls)}"}))
         churned.append(store.redis.hgetall(key))
-        return script(*args)
 
-    with patch.object(pipe_type, "execute", commit), patch.object(store.redis, "eval", changed):
+    with patch.object(pipe_type, "execute", commit), patch.object(store.redis.server, "on_command", changed):
         with pytest.raises(SwarmError, match="^agent registry kept changing; retirement was not committed$"):
             store.drop_agent("fixture", agent.name, at=20)
     assert calls == ["watched"] * 5 + ["row"] * 5
@@ -211,10 +211,10 @@ def test_a_drop_with_a_before_write_never_commits_through_the_row_fallback(store
             raise WatchError
         return execute(pipe, *args, **kwargs)
 
-    with patch.object(pipe_type, "execute", commit), patch.object(store.redis, "eval") as script:
+    with patch.object(pipe_type, "execute", commit), patch.object(store.redis.server, "on_command") as sent:
         with pytest.raises(SwarmError, match="^agent registry kept changing; retirement was not committed$"):
             store.drop_agent("fixture", agent.name, at=20, before=written.append)
-    script.assert_not_called()
+    assert sent.called and "EVAL" not in [call.args[0] for call in sent.call_args_list]
     assert len(written) == 5
     assert store.redis.hgetall(key) == before
 

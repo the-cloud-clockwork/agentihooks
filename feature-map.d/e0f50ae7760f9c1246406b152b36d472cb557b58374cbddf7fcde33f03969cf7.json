@@ -1,0 +1,21 @@
+{
+  "id": "restore-retry-older-checkpoint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2003",
+  "behaviour": "When the worker that replaces a lost attempt refuses its accepted checkpoint, it ends with exit code 65 and the controller launches one replacement from the next older complete checkpoint of the lost attempt, with the continuity that was accepted. Each restore attempt is recorded with its checkpoint and result. After three refused checkpoints, with recovery paused, or with no older checkpoint left, the seat waits for a decision, and resume takes the newest checkpoint no worker of the current image refused. A fault of the worker itself, such as its harness version or a missing store, keeps exit code 64 and is never retried.",
+  "seam": "scripts.swarm_v2.worker.start.main, scripts.swarm_v2.checkpoints.restore.Restorer.restore, and scripts.swarm_v2.kubernetes.failures classify, Recovery.reconcile, decide, material and remaining, with Replacements",
+  "tests": [
+    "tests/test_swarm_v2_restore_retry.py::test_a_refused_restore_is_retried_from_the_next_older_checkpoint_until_it_verifies",
+    "tests/test_swarm_v2_restore_retry.py::test_the_retry_stops_after_three_refused_checkpoints_and_resume_takes_the_next",
+    "tests/test_swarm_v2_restore_retry.py::test_the_seat_waits_when_no_older_checkpoint_is_left",
+    "tests/test_swarm_v2_restore_retry.py::test_a_refused_context_restore_is_retried_as_context",
+    "tests/test_swarm_v2_restore_retry.py::test_a_paused_recovery_waits_and_resume_restores_natively_from_the_older_checkpoint",
+    "tests/test_swarm_v2_restore_retry.py::test_a_replacement_lost_for_another_reason_waits_and_resume_reuses_its_checkpoint",
+    "tests/test_swarm_v2_restore_retry.py::test_a_checkpoint_refused_under_another_worker_image_is_offered_again",
+    "tests/test_swarm_v2_restore_retry.py::test_a_replacement_with_checkpoints_of_its_own_recovers_from_them",
+    "tests/test_swarm_v2_restore_retry.py::test_a_checkpoint_that_does_not_verify_is_refused_as_that_checkpoint",
+    "tests/test_swarm_v2_restore_retry.py::test_a_replacement_that_ran_unconfirmed_waits_and_keeps_the_session_of_the_lost_attempt",
+    "tests/test_swarm_v2_restore_retry.py::test_a_worker_that_cannot_resume_natively_refuses_without_blaming_the_checkpoint",
+    "tests/test_swarm_v2_worker_start.py::test_only_a_refused_checkpoint_ends_the_start_with_the_restore_exit_code"
+  ]
+}

@@ -1,6 +1,7 @@
 import io
 import json
 import threading
+from collections.abc import Collection
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -21,12 +22,21 @@ def handler(path: str, cls: Any = None, **headers: str) -> Any:
     return h
 
 
+class StubBudget:
+    def __init__(self, slug: str) -> None:
+        self.slug = slug
+        self.published: list[list[str]] = []
+
+    def publish(self, rejected: Collection[str]) -> None:
+        self.published.append(list(rejected))
+
+
 @pytest.fixture
 def quiet(monkeypatch):
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {HOST})
     for name in ("relay_to_inbox", "doctor_phrase", "deliver_alerts"):
         monkeypatch.setattr(api_service, name, lambda *args: None)
-    monkeypatch.setattr(api_service.talk, "Budget", lambda slug: f"budget {slug}")
+    monkeypatch.setattr(api_service.talk, "Budget", StubBudget)
 
 
 def test_a_page_save_answers_applied_rejected_and_bounded_warnings(
@@ -44,7 +54,8 @@ def test_a_page_save_answers_applied_rejected_and_bounded_warnings(
     h.reply_state("demo", ops=[{"id": "a"}, {"id": "b"}], refusals={"c": "refused c"})
     gate = calls[0][3]
     assert calls == [("demo", None, [{"id": "a"}, {"id": "b"}], gate)]
-    assert (type(gate).__name__, gate.slug, gate.inner.inner.inner) == ("Fence", "demo", "budget demo")
+    budget = gate.inner.inner.inner
+    assert (type(gate).__name__, gate.slug, budget.slug, budget.published) == ("Fence", "demo", "demo", [["b"]])
     assert h.sent == [
         (
             200,

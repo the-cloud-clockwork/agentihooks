@@ -1,0 +1,15 @@
+{
+  "id": "lab-missing-inputs-named-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-input-refusal",
+  "behaviour": "A head whose grader revision lacks the test workflow, the input key registry or delivery.yaml is refused before any of them is read, with an error naming the repository, the revision and each missing path. The release pass logs it as cannot expand and posts it on the failed required check, with no git exit status. A promotion or backfill head without delivery.yaml still expands, since its expansion reads none.",
+  "seam": "MirrorExpander.expand over a real Git repository and the scheduler's release pass",
+  "tests": [
+    "tests/ci_lab/test_lab_inputs.py::test_a_base_without_lab_inputs_is_refused_naming_each_missing_path_even_when_the_head_carries_them",
+    "tests/ci_lab/test_lab_inputs.py::test_a_promotion_head_without_lab_inputs_is_refused_at_the_head",
+    "tests/ci_lab/test_lab_inputs.py::test_a_promotion_or_backfill_head_without_a_delivery_declaration_still_expands",
+    "tests/ci_lab/test_lab_inputs.py::test_a_test_merge_is_refused_at_its_first_parent_when_only_the_delivered_base_carries_the_inputs",
+    "tests/ci_lab/test_lab_inputs.py::test_the_release_pass_logs_the_refusal_and_posts_it_on_the_failed_required_check",
+    "tests/swarm/test_fresh_checks.py::test_the_missing_lab_inputs_check_fails_once_the_expander_reads_an_input_unchecked"
+  ]
+}

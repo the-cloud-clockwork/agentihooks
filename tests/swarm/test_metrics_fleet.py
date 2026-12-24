@@ -14,9 +14,9 @@ NOW = 1_800_000_000_000
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, ".", 0, 0))
     return found
 

@@ -8,7 +8,7 @@ from hooks import config
 from hooks.classifier import decision_log, definitions
 from hooks.context import profile_chain
 from hooks.filters import runner as filter_runner
-from scripts.swarm import difficulty, model_pick, priority_sweep, profile_choice, slice_screen, trace_plan
+from scripts.swarm import difficulty, model_pick, priority_sweep, profile_choice, trace_plan
 from scripts.swarm_ledger import ledger_duplicates
 
 from .test_ledger_definitions import _duplicates
@@ -31,13 +31,6 @@ def _filter(environ):
         return filter_runner.confirm({"file": "f.filter.yaml", "path": "f"}, spec, {"tool_input": {}}, findings)
     except definitions.DefinitionError:
         return "refused"
-
-
-def _phase_slice(environ):
-    phase = {"id": "p1", "title": "Build", "description": "Intent."}
-    plan = {"id": "plan-p1", "phase": "p1", "kind": "plan", "lane": "plan", "proof": {"slice": "t1"}}
-    task = {"id": "t1", "phase": "p1", "title": "One", "description": "Work."}
-    return slice_screen.screen(phase, {"overview": "Ship.", "phases": [phase], "tasks": [plan, task]}, 0.7).reason
 
 
 def _trace_plan(environ):
@@ -68,7 +61,6 @@ def _priority_resolve(environ):
 CALLERS = [
     ("ledger-duplicate", "same", _ledger_duplicate, [ledger_duplicates.UNCHECKED]),
     ("filter", "confirm", _filter, "refused"),
-    ("phase-slice", "off_intent", _phase_slice, "the classifier did not answer"),
     ("trace-plan", "off_intent", _trace_plan, trace_plan.UNCHECKED),
     ("task-difficulty", "confidence", _task_difficulty, difficulty.sized(difficulty.FALLBACK, "default", 0.0)),
     ("profile-pick", "confidence", _profile_pick, "refused"),
@@ -80,7 +72,7 @@ CALLERS = [
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "home")
-    for module in (slice_screen, trace_plan, difficulty, profile_choice, model_pick):
+    for module in (trace_plan, difficulty, profile_choice, model_pick):
         monkeypatch.setattr(module, "decide", _never)
     monkeypatch.setattr("hooks.classifier.decide", _never)
     monkeypatch.setattr(profile_choice, "state", lambda slug, task: {"task": task["id"]})

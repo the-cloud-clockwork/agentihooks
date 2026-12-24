@@ -4,8 +4,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import claim_hold, hold_expiry
-from scripts.swarm.store import RedisStore
+from scripts.swarm import hold_expiry
 
 FEATURE = "swarm-fix-hold-metric-expiry"
 HOUR = 3600_000
@@ -20,9 +19,9 @@ def measuring(before: float | None, after: float | None) -> Any:
 
 
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
@@ -31,7 +30,6 @@ def test_every_registered_hold_names_a_known_metric_and_direction() -> None:
         assert spec.name == name
         assert spec.metric in hold_expiry.METRICS
         assert spec.direction in (hold_expiry.DOWN, hold_expiry.UP)
-    assert claim_hold.LAB_HOLD in hold_expiry.HOLDS
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
@@ -126,22 +124,6 @@ def test_a_retirement_that_does_not_read_back_is_reported() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
-def test_an_unmeasured_lab_hold_is_retired_and_no_longer_holds_claims(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import lab_capacity
-
-    store = RedisStore(redis())
-    reading = {"at": 10**13, "capacity": {"classes": {"pull_request": {"predicted_wait_s": 360000}}}}
-    monkeypatch.setattr(lab_capacity, "status", lambda store, slug: reading)
-    monkeypatch.setattr(claim_hold, "time", lambda: 10**10)
-    task = {"id": "t1", "lane": "eng"}
-    lab = {claim_hold.LAB_HOLD: hold_expiry.HOLDS[claim_hold.LAB_HOLD]}
-    assert claim_hold.lab_reason(store, "s", "")(task)
-    hold_expiry.evaluate(store.redis, 0, measuring(0.0, 0.0), lab)
-    hold_expiry.evaluate(store.redis, 48 * HOUR, measuring(0.0, 0.0), lab)
-    assert claim_hold.lab_reason(store, "s", "")(task) == ""
-
-
-@pytest.mark.feature("swarm-fix-hold-metric-expiry")
 def test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry() -> None:
     store = redis()
     store.set(
@@ -167,21 +149,8 @@ def test_retiring_one_hold_leaves_the_others_alone() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
-def test_a_retired_lab_hold_no_longer_holds_claims(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import lab_capacity
-
-    store = RedisStore(redis())
-    reading = {"at": 10**13, "capacity": {"classes": {"pull_request": {"predicted_wait_s": 360000}}}}
-    monkeypatch.setattr(lab_capacity, "status", lambda store, slug: reading)
-    monkeypatch.setattr(claim_hold, "time", lambda: 10**10)
-    task = {"id": "t1", "lane": "eng"}
-    assert claim_hold.lab_reason(store, "s", "")(task)
-    store.redis.set(f"{hold_expiry.KEY}:{claim_hold.LAB_HOLD}", '{"status": "retired", "activated_ms": 0}')
-    assert claim_hold.lab_reason(store, "s", "")(task) == ""
-
-
-@pytest.mark.feature("swarm-fix-hold-metric-expiry")
-def test_the_start_spawns_the_judgement_only_when_a_hold_is_due() -> None:
+def test_the_start_spawns_the_judgement_only_when_a_hold_is_due(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hold_expiry, "HOLDS", PROBE)
     store = redis()
     spawned: list[int] = []
     assert hold_expiry.start(store, 0, lambda: spawned.append(1)) is True

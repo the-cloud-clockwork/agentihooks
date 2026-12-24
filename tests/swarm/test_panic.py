@@ -32,6 +32,7 @@ HELD_S = 5.0
 CODE = "a1b2c3"
 MINE = f"engineer-{CODE}-0001"
 NO_LAB = "lab not told: the swarm has no lab url"
+FINISHED = "gh: Cannot cancel a workflow run that is completed. (HTTP 409)\n"
 
 
 def _owns_all(branch: str) -> bool:
@@ -92,6 +93,24 @@ class Broken(FakeSourceControl):
 
     def cancel_run(self, run_id: int, *, deadline: Deadline) -> None:
         pytest.fail("a failed listing reached the cancel")
+
+
+class Refusing(FakeSourceControl):
+    def __init__(self, rows: list[RepositoryRun], refused: int, answer: str | None) -> None:
+        super().__init__({"latest_runs": tuple(rows)})
+        self.refused, self.answer = refused, answer
+
+    def cancel_run(self, run_id: int, *, deadline: Deadline) -> None:
+        super().cancel_run(run_id, deadline=deadline)
+        if run_id == self.refused:
+            raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=self.answer)
+
+
+def _refusing(rows: dict[str, list[RepositoryRun]], refused: int, answer: str | None = FINISHED) -> Runs:
+    """Answer each repository's rows and refuse the cancel of run ``refused`` with gh's error output ``answer``."""
+    runs = Runs(rows)
+    runs.made.update({repository: Refusing(found, refused, answer) for repository, found in rows.items()})
+    return runs
 
 
 class Unread(FakeSourceControl):
@@ -446,6 +465,68 @@ def test_every_active_status_is_cancelled():
     for status in ("queued", "in_progress", "waiting", "pending", "requested"):
         runs = Runs({"o/a": [_row(1, "x", status=status)]})
         assert panic.cancel_runs([], ["o/a"], runs, _owns_all) == ["o/a run 1 on x"]
+
+
+@pytest.mark.feature("panic-cancel-counts-finished-run")
+def test_cancel_runs_goes_on_past_a_run_that_already_finished() -> None:
+    runs = _refusing({"o/a": [_row(1, "x"), _row(2, "y"), _row(3, "z")], "o/b": [_row(4, "x")]}, 2)
+    assert panic.cancel_runs([], ["o/a", "o/b"], runs, _owns_all) == [
+        "o/a run 1 on x",
+        "o/a run 2 on y, already finished",
+        "o/a run 3 on z",
+        "o/b run 4 on x",
+    ]
+    assert runs.cancelled() == ["o/a:1", "o/a:2", "o/a:3", "o/b:4"]
+
+
+@pytest.mark.feature("panic-cancel-counts-finished-run")
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "gh: Resource not accessible by integration (HTTP 403)\n",
+        "gh: Cannot cancel a workflow run that has not been queued yet. (HTTP 409)\n",
+        None,
+    ],
+)
+def test_cancel_runs_raises_any_other_refused_cancel(answer: str | None) -> None:
+    runs = _refusing({"o/a": [_row(1, "x"), _row(2, "y")]}, 1, answer)
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        panic.cancel_runs([], ["o/a"], runs, _owns_all)
+    assert caught.value.stderr == answer
+    assert runs.cancelled() == ["o/a:1"]
+
+
+@pytest.mark.feature("panic-cancel-counts-finished-run")
+def test_panic_on_with_a_second_fix_reports_a_run_the_first_one_cancelled(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = f"{BRANCH_FIX}-2"
+    panic.engage(store, SLUG, "pressed", False, [BRANCH_FIX], 0)
+    runs = _refusing({repo: [_row(n, MINE)] for n, repo in enumerate(panic.REPOS)}, 0)
+    _press(store, monkeypatch, runs, "panic", "on", "--fix", second)
+    first, *rest = panic.REPOS
+    assert json.loads(capsys.readouterr().out) == {
+        "panic": "on",
+        "fixes": [BRANCH_FIX, second],
+        "cancelled": [
+            f"{first} run 0 on {MINE}, already finished",
+            *(f"{repo} run {n} on {MINE}" for n, repo in enumerate(rest, 1)),
+        ],
+        "lab": NO_LAB,
+    }
+
+
+@pytest.mark.feature("panic-cancel-counts-finished-run")
+def test_the_panic_sweep_reports_an_already_finished_run(
+    store: RedisStore, counted: list[tuple[str, float, dict[str, str]]]
+) -> None:
+    panic.engage(store, SLUG, "pressed", False, [], 0)
+    runs = _refusing({repo: [_row(n, MINE)] for n, repo in enumerate(panic.REPOS)}, 0)
+    first, *rest = panic.REPOS
+    assert _tick(store, True, 1_000, runs) == [
+        f"panic cancelled {first} run 0 on {MINE}, already finished",
+        *(f"panic cancelled {repo} run {n} on {MINE}" for n, repo in enumerate(rest, 1)),
+    ]
 
 
 def test_cancel_runs_spares_release_tag_runs() -> None:
@@ -2592,10 +2673,10 @@ def test_freezes_matches_command_prefixes():
 
 
 def test_panic_found_fails_open_on_a_redis_error(store, monkeypatch):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     def broken(found: RedisStore, slug: str) -> None:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(panic, "state", broken)
     assert blocker_window._panic_found(store, SLUG, 0) == {}

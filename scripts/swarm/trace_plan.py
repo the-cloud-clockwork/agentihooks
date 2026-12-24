@@ -21,7 +21,7 @@ from typing import Any
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
-from scripts.swarm.slice_screen import ONE_PR, levels
+from scripts.swarm import naming
 from scripts.swarm_ledger import ledger_comments
 
 PLAN = "plan.md"
@@ -32,6 +32,7 @@ SCOPE_MARK = "in scope:"
 MAX_AUTHORIZATIONS = 5
 MAX_PIECES = 100
 RETURNS = 1
+ONE_PR = 1
 PASS, FAIL, UNCHECKED = "pass", "fail", "unchecked"
 NO_ANSWER = "the classifier did not answer"
 FAIL_KINDS = {"enforce": "deny", "observe": "observe"}
@@ -126,18 +127,20 @@ def intent(doc, task_id):
     }
 
 
-def authorizations(task):
-    found = [
-        {"id": c["id"], "by": c["by"], "text": c["text"]}
-        for c in task.get("comments", [])
-        if not c.get("deleted") and _authorizes(c)
-    ]
+def rulings(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the latest scope rulings among the comments of ``task``, in stored order."""
+    found = [c for c in task.get("comments", []) if not c.get("deleted") and _authorizes(c)]
     return found[-MAX_AUTHORIZATIONS:]
 
 
-def _authorizes(comment) -> bool:
-    marked = comment["text"].lstrip().lower().startswith(SCOPE_MARK)
-    return "relayed_by" in comment or (marked and (comment["by"] == "operator" or comment["by"].startswith("master@")))
+def authorizations(task: dict[str, Any]) -> list[dict[str, str]]:
+    return [{"id": c["id"], "by": c["by"], "text": c["text"]} for c in rulings(task)]
+
+
+def _authorizes(comment: dict[str, Any]) -> bool:
+    marked, by = comment["text"].lstrip().lower().startswith(SCOPE_MARK), comment["by"]
+    ruler = by == "operator" or by.startswith("master@") or naming.master_lane(by)
+    return "relayed_by" in comment or (marked and ruler)
 
 
 def _ids(state):
@@ -510,6 +513,10 @@ def report(task_id, record, block):
         "reasons": record["reasons"],
         "next": step,
     }
+
+
+def levels(definition: definitions.Definition) -> list[str]:
+    return next(spec.question.levels for spec in definition.questions if spec.name == "size")
 
 
 def __getattr__(name):

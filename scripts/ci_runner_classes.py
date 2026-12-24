@@ -18,7 +18,6 @@ PINNED_HOSTED = frozenset(
         "publish-pypi.yml/publish",
         "publish-pypi.yml/verify",
         f"{EXECUTOR_FILE}/admission",
-        "release.yml/release",
         "runner-trust.yml/actors",
     }
 )

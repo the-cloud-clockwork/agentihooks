@@ -15,7 +15,7 @@ DROP_REFUSED = ", the store refused its drop, retrying next pass"
 
 
 def skip_refused(function: Callable[..., Any], *args: Any) -> Any:
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent
 
     try:
         return tick.timing.call(function, *args)
@@ -23,20 +23,19 @@ def skip_refused(function: Callable[..., Any], *args: Any) -> Any:
         name = f"{function.__module__}.{function.__qualname__}"
         print(f"{name} skipped, the ledger refused its write: {exc}", file=sys.stderr)
         return [f"skipped {name}: the ledger refused its write"]
-    except RedisTimeoutError as exc:
+    except StoreSilent as exc:
         name = f"{function.__module__}.{function.__qualname__}"
         print(f"{name} skipped, its Redis read timed out: {exc}", file=sys.stderr)
         return [f"skipped {name}: its Redis read timed out"]
 
 
 def skip_dropped(function: Callable[..., Any], *args: Any) -> Any:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreGone, StoreSilent
 
     for _ in range(2):
         try:
             return tick.timing.call(function, *args) or []
-        except (RedisConnectionError, RedisTimeoutError) as exc:
+        except (StoreGone, StoreSilent) as exc:
             dropped = exc
     name = f"{function.__module__}.{function.__qualname__}"
     print(f"{name} skipped, its Redis connection dropped or timed out twice: {dropped}", file=sys.stderr)  # pyright: ignore[reportPossiblyUnboundVariable]

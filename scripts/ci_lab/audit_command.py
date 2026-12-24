@@ -18,6 +18,7 @@ from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.units import Priority, Unit
+from scripts.ci_lab.worker_image import WorkerImage
 from scripts.github_app import GitHubAppAuth
 from scripts.swarm.ledger_client import LedgerClient
 
@@ -55,7 +56,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
             permissions={"contents": "read"},
         )
 
-    toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(scheduler.IMAGE, ""), {})
+    toolchain = Toolchain(sys.version.split()[0], {}, "", "", WorkerImage(environ)(), {})
     expander = scheduler.MirrorExpander(
         Path(environ[contract.GIT_MIRROR]),
         Path(environ[scheduler.MIRROR_STORE]),

@@ -128,6 +128,25 @@ def test_a_claimed_task_closed_without_its_outcome_is_still_ceremony():
     assert [f["evidence"] for f in run(ledger)] == [["26 ledger transitions", "0 outcomes"]]
 
 
+@pytest.mark.feature("commit-close-counts-as-outcome")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_claimed_task_closed_from_its_landed_commit_raises_no_ceremony_finding(kind: str) -> None:
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    events = [ev("comment edited", "phases/p1") for _ in range(25)] + [ev("task done", "tasks/t1")]
+    ledger = {
+        "tasks": [task("t1", kind=kind, pr_url="", proof={"evidence": commit})],
+        "_meta": {"events": events},
+    }
+    assert run(ledger) == []
+
+
+@pytest.mark.feature("commit-close-counts-as-outcome")
+def test_a_commit_link_never_stands_in_for_the_proof_another_kind_needs() -> None:
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    unproven = task("t1", kind="troubleshoot", pr_url="", proof={"evidence": commit})
+    assert not health.has_outcome(unproven)
+
+
 def test_an_open_pull_request_without_green_checks_is_still_ceremony():
     events = [ev("comment edited", "phases/p1") for _ in range(25)]
     ledger = {"tasks": [task("t1", state="pr")], "_meta": {"events": events}}

@@ -1,0 +1,16 @@
+{
+  "id": "swarm-related-work-unheld",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "A task related to work in flight, by document item, seam, plan slice or files, is held nowhere: the ledger files it and takes its split, readiness, the dispatcher and the ledger's claim write let an agent claim it, and the merge queue queues a pull request beside its open sibling.",
+  "seam": "scripts.swarm_ledger.ledger_tasks and ledger_splits apply, scripts.swarm.readiness.ready, scripts.swarm.dispatcher._claimable and scripts.swarm.merge_queue.size_admission",
+  "tests": [
+    "tests/swarm/test_delivery_batching.py::test_claim_admission_lets_a_related_delivery_claim",
+    "tests/swarm/test_delivery_batching.py::test_an_open_task_beside_a_claimed_related_task_is_claimable",
+    "tests/swarm/test_delivery_batching.py::test_atomic_claim_accepts_a_task_with_or_without_a_known_sibling",
+    "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_preserves_dynamic_generation_reads",
+    "tests/swarm/test_delivery_batching.py::test_a_related_open_delivery_never_holds_the_queue",
+    "tests/swarm_ledger/test_task_fold_scope.py::test_a_task_related_to_one_in_flight_is_filed",
+    "tests/swarm_ledger/test_task_fold_scope.py::test_a_task_related_to_one_in_flight_is_split"
+  ]
+}

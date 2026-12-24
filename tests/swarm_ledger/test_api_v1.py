@@ -1,3 +1,4 @@
+import argparse
 import json
 import uuid
 from pathlib import Path
@@ -2552,7 +2553,7 @@ def test_cli_collection_consumers_read_all_pages(
     assert send_operation.call_args.kwargs["task"] == "t105"
     plan = tmp_path / "phases.json"
     plan.write_text(json.dumps({"phases": [{"title": "Next phase", "description": "Next"}]}))
-    ledger.cmd_plan(SimpleNamespace(slug=SLUG, path=str(plan), name="api-reader"))
+    ledger.cmd_plan(argparse.Namespace(slug=SLUG, path=str(plan), name="api-reader"))
     assert json.loads(capsys.readouterr().out)["appended"] == ["p106"]
     assert send_operation.call_args.kwargs["phases"][0]["phase"] == "p106"
 

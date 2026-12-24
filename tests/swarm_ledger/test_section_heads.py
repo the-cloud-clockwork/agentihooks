@@ -116,6 +116,7 @@ def settle(tab):
 
 
 @pytest.mark.parametrize("tab", [0, 250], indirect=True)
+@pytest.mark.browser
 def test_every_header_shows_its_counts_folded_and_open(tab):
     tab.wait_for_function(
         "(keys) => keys.every(key => document.getElementById(key + '-count')?.textContent.trim())",
@@ -128,6 +129,7 @@ def test_every_header_shows_its_counts_folded_and_open(tab):
     assert counts(tab) == EXPECTED
 
 
+@pytest.mark.browser
 def test_an_empty_ledger_shows_no_counts(browser):
     context, page = open_page(browser, {"title": "empty", "overview": "o"})
     try:
@@ -136,6 +138,7 @@ def test_an_empty_ledger_shows_no_counts(browser):
         context.close()
 
 
+@pytest.mark.browser
 def test_counts_follow_an_item_change(tab):
     tab.locator("#item-phases-p0 input[type=checkbox]").evaluate("(el) => el.click()")
     settle(tab)
@@ -147,6 +150,7 @@ def test_counts_follow_an_item_change(tab):
     assert counts(tab)["followups"] == "· 1 open"
 
 
+@pytest.mark.browser
 def test_sections_toggle_sits_under_the_overview_and_flips_every_section(tab):
     assert tab.evaluate(
         "() => document.querySelector('#ledger .sec-tools').contains(document.getElementById('sections-all'))"
@@ -162,6 +166,7 @@ def test_sections_toggle_sits_under_the_overview_and_flips_every_section(tab):
     assert tab.evaluate("() => document.getElementById('overview-box').querySelector('summary') === null")
 
 
+@pytest.mark.browser
 def test_sections_toggle_leaves_comments_and_outline_alone(tab):
     probe = """() => Object.fromEntries([...document.querySelectorAll("details[data-key], #outline details.fold")]
              .map((d) => [d.dataset.key || d.id, d.open]))"""
@@ -199,6 +204,7 @@ def test_sections_toggle_leaves_comments_and_outline_alone(tab):
     assert all(v is False for k, v in after.items() if k not in before)
 
 
+@pytest.mark.browser
 def test_sections_state_survives_a_reload(tab):
     changed = tab.locator(".col > section[data-outline]:not(#sec-overview) > details.fold:not([open])").evaluate_all(
         "boxes => boxes.map(box => '#' + box.id).join(',')"
@@ -216,6 +222,7 @@ def test_sections_state_survives_a_reload(tab):
     assert folded["open"].count(True) == len(SECTIONS) - 1
 
 
+@pytest.mark.browser
 def test_sections_toggle_works_when_storage_is_unavailable(browser):
     context, page = open_page(browser, DOC, BLOCKED_STORAGE)
     errors = []

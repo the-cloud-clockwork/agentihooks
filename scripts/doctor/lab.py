@@ -1,15 +1,18 @@
-"""Lab health for the Doctor: an unreachable lab, mismatches on an authoritative gate, a predicted pull request
-grading wait above the claim hold limit and a verdict cache hit ratio under its floor."""
+"""Lab health for the Doctor: an unreachable lab, mismatches on an authoritative gate, gates that cannot be read, a
+predicted pull request grading wait above its limit and a verdict cache hit ratio under its floor."""
 
+import json
 import re
+import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
-from scripts.ci_lab import delivery, shadow, shadow_report
-from scripts.swarm import claim_hold, lab_capacity, release_wait
+from scripts.ci_lab import delivery, shadow, shadow_report, static_exclusions, static_gates
+from scripts.swarm import lab_capacity, release_wait
 from scripts.swarm.health.findings import CI_BEHIND_MINUTES, MINUTE_MS, Finding, ci_behind_minutes
 
 HIT_FLOOR_ENV = "AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR"
@@ -20,6 +23,16 @@ UNREACHABLE = "lab unreachable"
 BEHIND = "lab behind"
 HIT_RATIO = "lab cache hit ratio"
 MISMATCH = "lab gate mismatch"
+UNREADABLE = "lab gates unreadable"
+BASE = "dev"
+BASE_TREE = """query($owner: String!, $name: String!, $workflows: String!, $delivery: String!, $exclusions: String!) {
+  repository(owner: $owner, name: $name) {
+    workflows: object(expression: $workflows) { ... on Tree { entries { name object { ...file } } } }
+    delivery: object(expression: $delivery) { ...file }
+    exclusions: object(expression: $exclusions) { ...file }
+  }
+}
+fragment file on Blob { text isTruncated }"""
 
 
 @dataclass(frozen=True)
@@ -52,14 +65,14 @@ def _unreachable(slug: str, block: dict[str, Any], now_ms: int) -> Finding:
 
 def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[Finding]:
     """The fresh reading's pull request grading wait as a finding when it runs past the limit."""
-    minutes = claim_hold.lab_minutes(block, now_ms)
+    minutes = lab_capacity.behind(block, now_ms)
     if minutes <= limit:
         return []
     return [
         Finding(
             BEHIND,
             slug,
-            claim_hold.LAB_BEHIND.format(minutes=minutes),
+            lab_capacity.BEHIND.format(minutes=minutes),
             (f"pull request grading predicted wait {minutes} minutes", f"capacity read at {block['at']}"),
             f"a predicted pull request grading wait above {limit} minutes",
             minutes,
@@ -69,7 +82,7 @@ def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[F
 
 def _hit_ratios(block: dict[str, Any], now_ms: int, floor: float) -> list[Finding]:
     """One finding per class of a fresh reading whose verdict cache answers under the floor."""
-    if now_ms - block["at"] > claim_hold.LAB_FRESH_MS:
+    if now_ms - block["at"] > lab_capacity.FRESH_MS:
         return []
     found: list[Finding] = []
     for name, entry in sorted(block["capacity"]["classes"].items()):
@@ -145,18 +158,79 @@ def read(store: Any, slug: str, now_ms: int, environ: Mapping[str, str]) -> list
     return findings(slug, lab_capacity.status(store, slug), now_ms, Limits.from_env(environ))
 
 
+def _whole(path: str, blob: Mapping[str, Any]) -> str:
+    if blob["isTruncated"] or blob["text"] is None:
+        raise ValueError(f"GitHub returned {path} incomplete")
+    return blob["text"]
+
+
+def base_files(repository: str) -> dict[str, str]:
+    """The text by path of what the lab gates are judged from at the head of dev: delivery.yaml, every workflow and
+    the static gate exclusions where the branch has them. One GitHub call whatever the number of workflows."""
+    owner, name = repository.split("/")
+    variables = {
+        "query": BASE_TREE,
+        "owner": owner,
+        "name": name,
+        "workflows": f"{BASE}:{delivery.WORKFLOWS}",
+        "delivery": f"{BASE}:{delivery.DELIVERY}",
+        "exclusions": f"{BASE}:{static_exclusions.PATH}",
+    }
+    fields = [part for key, value in variables.items() for part in ("-f", f"{key}={value}")]
+    answer = shadow_report.gh_api(["graphql", *fields], timeout=shadow_report.TIMEOUT_S, text=True)
+    tree = json.loads(answer.stdout)["data"]["repository"]
+    if not tree:
+        raise ValueError("GitHub returned no repository")
+    entries = (tree["workflows"] or {"entries": ()})["entries"]
+    blobs = {f"{delivery.WORKFLOWS}/{entry['name']}": entry["object"] for entry in entries}
+    blobs |= {delivery.DELIVERY: tree["delivery"], static_exclusions.PATH: tree["exclusions"]}
+    for path in (delivery.DELIVERY, static_gates.WORKFLOW.as_posix()):
+        if not blobs.get(path):
+            raise ValueError(f"{BASE} holds no {path}")
+    return {path: _whole(path, blob) for path, blob in blobs.items() if blob}
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"GitHub did not answer in {error.timeout:.0f} seconds"
+    if isinstance(error, subprocess.CalledProcessError):
+        return " ".join(str(error.stderr).split())
+    return str(error)
+
+
+def _unreadable(slug: str, repository: str, reason: str) -> Finding:
+    return Finding(
+        UNREADABLE,
+        slug,
+        f"the lab gates of {repository or slug} cannot be read: {reason}",
+        (f"repository {repository or 'unnamed'} at {BASE}", f"error: {reason}"),
+        f"the last read of {delivery.DELIVERY} and the workflows at {BASE} failed",
+    )
+
+
 def read_gates(
     store: Any, slug: str, environ: Mapping[str, str], fetch: shadow_report.Fetch = shadow_report.api
 ) -> list[Finding]:
-    """The mismatch findings over the authoritative gates of the swarm checkout's delivery.yaml, with lab verdicts
-    from the App the environment names; no GitHub call while no gate is authoritative."""
-    config = store.config(slug)
-    root = Path(config.repo)
-    gates = delivery.authoritative(root)
-    if not gates:
-        return []
-    app = environ.get(shadow_report.LAB_APP)
-    if not app:
-        raise ValueError(f"{shadow_report.LAB_APP} names no lab App, so authoritative gate mismatches are unknown")
-    sources = shadow.Sources(shadow.static_jobs(root), app)
-    return gate_findings(mismatches(fetch, release_wait.repository(config), gates, sources, HEADS), HEADS)
+    """The mismatch findings over the authoritative gates of delivery.yaml at the head of the repository's dev
+    branch, with lab verdicts from the App the environment names, or one finding when that branch cannot be read. No
+    head is read while no gate is authoritative, and no repository checkout is needed."""
+    repository = release_wait.repository(store.config(slug))
+    if not repository:
+        return [_unreadable(slug, "", "the swarm names no GitHub repository")]
+    try:
+        files = base_files(repository)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return [_unreadable(slug, repository, _reason(error))]
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        gates = delivery.authoritative(root)
+        if not gates:
+            return []
+        app = environ.get(shadow_report.LAB_APP)
+        if not app:
+            raise ValueError(f"{shadow_report.LAB_APP} names no lab App, so authoritative gate mismatches are unknown")
+        sources = shadow.Sources(shadow.static_jobs(root), app)
+    return gate_findings(mismatches(fetch, repository, gates, sources, HEADS), HEADS)

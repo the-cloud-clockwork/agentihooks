@@ -537,6 +537,11 @@ A kept step (`kept=True`), such as `status publish`, waits at most its own
 budget for the steps it needs and runs even when one of them was dropped,
 unless the pass ended before it started.
 
+`orphans` is kept too. It is the only step that frees a claimed task whose
+agent has no store record, so a `reap` cut at the end of the critical lane no
+longer leaves such tasks claimed. It may run beside that reap, which is why
+every reopen names the claimant and claim generation the pass read.
+
 While it waits, the dependent holds no pass worker; see the last paragraphs of
 [Pass executors](#pass-executors). Each handed off step is tracked on the
 active `scripts.tick.pool.Pass`:
@@ -1208,7 +1213,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 6 | `drained resume` | After the masters | sleeping, drained resume |
 | 7 | `tasks` | After `drained resume` | orphans |
 | 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, release alert, [fleet red notice](fleet-red-notice.md) (slow lane), autoscaler alert (slow lane) |
-| 9 | **`task passes`** | After `reopen passes` | run window, verification notices, size pass, grouping release, dispatcher group |
+| 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release |
 | 10 | `place` | First line inside the placing lock | |
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
@@ -1225,7 +1230,7 @@ The group order and the context each site hands its steps are covered in
 
 Each step makes the same call with the same arguments, through `skip_refused`,
 as the hand written line it replaced. The call looks the module up on the tick
-module (`tick.claim_hold`, `tick.bottleneck_remedy`), so a test
+module (`tick.bottleneck_remedy`), so a test
 that patches one of those names on `scripts.swarm.tick` reaches the step. Where the old line carried a condition,
 the step checks it and returns no actions when it does not hold.
 
@@ -1234,10 +1239,8 @@ the step checks it and returns no actions when it does not hold.
 | Step | Call |
 | --- | --- |
 | run window | `run_window.step` |
-| verification notices | `claim_hold.verification_notices` |
 | size pass | `tasks.size_writes` returns a `sizes` task write per task `difficulty.sizes` sizes, applied by `tasks.task_writer` only while the task is still unsized |
-| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds stopped, applied by `tasks.group_writer` only while the lead still holds the members it read |
-| dispatcher group | `dispatcher.group` |
+| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds without an agent, applied by `tasks.group_writer` only while the lead still holds the members it read |
 
 ### Placement (`scripts.tick.steps.place`)
 
@@ -1388,7 +1391,7 @@ lives in `scripts.tick.steps.tasks`.
 
 Each step reads the pass state and leaves it as read. `difficulty.sizes(doc)`
 yields each unsized open task's fields (at most `PER_TICK`, five, per pass);
-`grouping.releases(slug, store, doc)` returns each stopped lead with the reason
+`grouping.releases(slug, store, doc)` returns each lead no agent delivers with the reason
 and its members; `fleet_red.holds` returns new holds, lifted marks and listing
 saves; `dispatcher.rank_decision` returns one `Ranking`;
 `phases.phase_changes(doc)` returns `PhaseChange` items projected from the pass
@@ -1506,7 +1509,8 @@ The server answers each case this way:
 | Any key other than `op`, `id`, `by`, `item` and `if_match` | Rejected before apply: `task_ungroup takes only an id, by, an item tasks/<lead id> and an if_match` |
 
 The API schema lists `if_match` among the `task_ungroup` fields, so the HTTP
-ledger API accepts the same body. `task_group` takes no guard.
+ledger API accepts the same body. The ledger refuses `task_group`: nothing groups
+tasks any more, and the release step ends the groups still stored.
 
 The guard is covered by `tests/swarm_ledger/test_task_group.py` (release on a
 match, refusal after a concurrent regroup, malformed guards),
@@ -1638,6 +1642,18 @@ exception leaves the pass at the same place the hand written call raised it.
 actions, as before; only what it lets through reaches the box. The agent steps
 in `close` are not wrapped, so they always run, and an error there is recorded
 by the engine and does not leave the pass.
+
+The steps `master loop`, `focus id push` and `deliver pending scope` keep what
+they have not sent. They are registered through `host.resumed` inside
+`host.held`: a `TimeoutError` raised once the step deadline has expired is not
+stored. The step logs `left <step> unfinished`, the pass stays successful and
+the next pass sends the rest. Any other exception, a `TimeoutError` with time
+left included, is stored and fails the pass. A timeout inside the send of the
+master loop logs `could not send the master loop duties` instead; the pass
+stays successful there too and the window stays open for the next one. That
+pass sends the same item id again and closes the window when the stored item
+sits at any seat of the swarm, since the master pool may have given it to
+another master or its slave.
 
 ## Adding a step
 

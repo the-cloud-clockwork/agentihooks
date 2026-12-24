@@ -1,7 +1,7 @@
 {
   "id": "master-loop-seat-inbox",
   "origin": "inventory",
-  "behaviour": "The tick step master loop sends the master seat one durable inbox item every twenty minutes listing focus records whose tasks are all claimed, in a pull request or done, open urgent tasks, focused open pull request blockers, green unqueued focused or urgent pull requests and pull request tasks whose owner is gone, with an item id fixed per swarm and window so a retry never writes it twice. With no tools port the step returns no actions and reads no other port.",
+  "behaviour": "The tick step master loop sends the master seat one durable inbox item every twenty minutes listing focus records whose tasks are all claimed, in a pull request or done, open urgent tasks, focused open pull request blockers, green unqueued focused or urgent pull requests and pull request tasks whose owner is gone, with an item id fixed per swarm and window so a retry never writes it twice. A step deadline expiring before or after the send leaves the window open for the next pass, logs one line and keeps the pass successful, while any other error still fails the pass. With no tools port the step returns no actions and reads no other port.",
   "seam": "scripts.swarm.master_loop.digest and the tick step master loop registered in group wrapper events",
   "tests": [
     "tests/tick/steps/test_master_loop.py::test_master_loop",
@@ -33,6 +33,8 @@
     "tests/tick/steps/test_master_loop.py::test_the_store_inbox_keeps_the_information_only_mark_on_an_identified_item",
     "tests/tick/steps/test_master_loop.py::test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_without_snapshots",
     "tests/swarm/test_master_loop.py::test_an_inbox_answer_that_is_no_item_keeps_the_window_open",
-    "tests/tick/steps/test_master_loop.py::test_a_pass_without_tools_returns_no_actions"
+    "tests/tick/steps/test_master_loop.py::test_a_pass_without_tools_returns_no_actions",
+    "tests/tick/steps/test_master_loop.py::test_a_deadline_expiring_before_or_after_the_send_leaves_the_pass_successful_and_the_window_open",
+    "tests/tick/steps/test_master_loop.py::test_an_error_of_the_master_loop_with_time_left_still_fails_the_pass"
   ]
 }

@@ -18,9 +18,9 @@ def fresh_verdict() -> None:
 
 
 def verdict(landed: int | None, complete: bool = True) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = fakeredis.FakeRedis(decode_responses=True)
+    store = StoreDouble()
     if landed is not None:
         delivery_week.save(store, {"week": "2026-12-07", "landings": landed, "complete": complete})
     return lambda: delivery_week.recovered(store)

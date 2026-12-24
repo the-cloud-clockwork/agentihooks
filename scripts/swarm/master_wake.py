@@ -76,11 +76,11 @@ def _receiver(slug: str, agents: list[AgentRecord], master: AgentRecord, live: s
 
 
 def _backstop(inbox: InboxStore, name: str, seat: str, work: bool, now_ms: int) -> bool:
-    mail = inbox.open_items(name) + inbox.open_items(seat)
+    mail = [item for world in inbox.worlds() for address in (name, seat) for item in world.open_items(address)]
     earlier = [item for item in mail if item.ref.startswith(f"{BACKSTOP_REF}:")]
     if any(item.state == "pending" for item in earlier) or not (work or len(mail) > len(earlier)):
         return False
     for item in earlier:
-        inbox.settle(item.id, item.address, "done", "a newer backstop replaced it")
+        inbox.settle_everywhere(item.id, item.address, "done", "a newer backstop replaced it")
     inbox.send(wake.BY, seat, PROMPT, ref=f"{BACKSTOP_REF}:{name}:{now_ms}")
     return True

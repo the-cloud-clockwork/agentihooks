@@ -25,6 +25,7 @@ from scripts.swarm import (
     capabilities,
     drain_watch,
     failed_panes,
+    hash_pages,
     idle,
     lab_capacity,
     launch_check,
@@ -32,6 +33,7 @@ from scripts.swarm import (
     lifecycle,
     live_binding,
     master_critical,
+    operator_grace,
     outage,
     overlays,
     plan_cap_floor,
@@ -105,11 +107,11 @@ def at_once(*reads: Callable[[], Any]) -> list[Any]:
 
 def section_lines(name: str, read: Callable[[], list[str]]) -> list[str]:
     """A status section's lines, or one line naming the section when the Redis role may not read its keys."""
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     try:
         return read()
-    except NoPermissionError as exc:
+    except NotPermitted as exc:
         return [f"{name} unreadable: {exc}"]
 
 
@@ -204,6 +206,7 @@ def gather_findings(
         + quiet_hives.findings(store.redis, now_ms(), hives)
         + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
+        + operator_grace.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
     return Gathered(health_compute.compact(snapshot), agents)
@@ -320,21 +323,32 @@ def _ruling(found):
     return {"state": found.ruling, "reason": found.ruling_reason, "by": found.ruled_by, "at": found.ruled_at}
 
 
-def observation(store, slug, agent):
-    found = observe.stored(store, slug, agent.execution_id) if agent.execution_id else None
-    if found:
-        return {
-            "state": found.state.value,
-            "terminal": found.terminal.value,
-            "failure": found.failure.value,
-            "confidence": found.confidence.value,
-            "needs_operator": found.needs_operator,
-            "observed_at": found.observed_at,
-            "confirmed_at": found.confirmed_at,
-            "sources": found.sources,
-            **({"ruling": _ruling(found)} if found.ruling else {}),
-        }
-    beat = idle.heartbeat(store.redis, slug, agent.name)
+def observations(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+    """What the page shows of each agent's state, by its name: its stored observation, else its heartbeat."""
+    seen = observe.stored_each(store, slug, [agent.execution_id for agent in agents if agent.execution_id])
+    unseen = [agent.name for agent in agents if agent.execution_id not in seen]
+    beats = idle.heartbeats(store.redis, slug, unseen)
+    return {
+        agent.name: _observed(seen[agent.execution_id]) if agent.execution_id in seen else _beating(beats[agent.name])
+        for agent in agents
+    }
+
+
+def _observed(found: observe.Classification) -> dict[str, Any]:
+    return {
+        "state": found.state.value,
+        "terminal": found.terminal.value,
+        "failure": found.failure.value,
+        "confidence": found.confidence.value,
+        "needs_operator": found.needs_operator,
+        "observed_at": found.observed_at,
+        "confirmed_at": found.confirmed_at,
+        "sources": found.sources,
+        **({"ruling": _ruling(found)} if found.ruling else {}),
+    }
+
+
+def _beating(beat: dict[str, Any] | None) -> dict[str, Any]:
     if not beat:
         return {"state": UNCLASSIFIED, "observed_at": None, "sources": {}}
     at = beat["at"] / 1000
@@ -376,6 +390,30 @@ def agent_hive(agent: AgentRecord) -> str:
     return agent.hive or reports.host(agent) or (hive_id() if agent.runtime_backend == "local" else "")
 
 
+def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+    """What the page shows of each agent from the store, by its name, in as many requests for many agents as for one."""
+    from scripts.hive import join_report
+
+    names = [agent.name for agent in agents]
+    state_since = hash_pages.picked(store.redis, store.key(slug, "state-since"), names)
+    observed = observations(store, slug, agents)
+    joined = join_report.read_each(store.redis, agents)
+    inbox = InboxStore(store.redis)
+    reached = inbox.reached(names)
+    mail = [world.pending_mail_of(reached) for world in inbox.worlds()]
+    return {
+        name: {
+            "state_since": int(state_since.get(name) or 0),
+            "observation": observed[name],
+            "hive_join": joined[name],
+            "inbox": [
+                {"text": item.text, "sender": item.sender, "state": item.state} for held in mail for item in held[name]
+            ],
+        }
+        for name in names
+    }
+
+
 def status_report(
     store: RedisStore,
     slug: str,
@@ -386,7 +424,6 @@ def status_report(
     handed: int | None = None,
 ) -> dict[str, Any]:
     """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
-    from scripts.hive import join_report
     from scripts.swarm import capacity, tick_activity
 
     config = store.config(slug)
@@ -397,7 +434,7 @@ def status_report(
     held = front_door.held_seats(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
-    worlds = InboxStore(store.redis).worlds()
+    read = agent_reads(store, slug, visible)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
     return {
         "config": {
@@ -410,17 +447,13 @@ def status_report(
                 "hive": agent_hive(a),
                 "status": agent_status(a),
                 "promoted": a.name == promotion.get("promoted"),
-                "state_since": int(store.redis.hget(store.key(slug, "state-since"), a.name) or 0),
-                "observation": observation(store, slug, a),
+                "state_since": read[a.name]["state_since"],
+                "observation": read[a.name]["observation"],
                 "capabilities": transport(a),
                 "route": front_door.master_route(slug, a, held),
-                "hive_join": join_report.read(store.redis, a),
+                "hive_join": read[a.name]["hive_join"],
                 "gates": active.get(a.name, []),
-                "inbox": [
-                    {"text": item.text, "sender": item.sender, "state": item.state}
-                    for world in worlds
-                    for item in world.pending_mail(a.name)
-                ],
+                "inbox": read[a.name]["inbox"],
             }
             for a in visible
         ],

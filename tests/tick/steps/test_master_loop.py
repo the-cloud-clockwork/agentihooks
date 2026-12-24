@@ -87,8 +87,8 @@ def run(
     return found
 
 
-def items(store: RedisStore, slug: str = SLUG) -> list[Item]:
-    return InboxStore(store.redis).inbox(f"master@{slug}")
+def items(store: RedisStore, slug: str = SLUG, seat: str = "master") -> list[Item]:
+    return InboxStore(store.redis).inbox(f"{seat}@{slug}")
 
 
 def marked(store: RedisStore, slug: str = SLUG) -> str | None:
@@ -224,6 +224,92 @@ def test_a_lost_answer_is_retried_into_exactly_one_item_and_a_kept_mark(
     run(store, START + 4 * MINUTE, monkeypatch)
     assert [item.id for item in items(store)] == [master_loop.item_id(SLUG, None)]
     assert marked(store) == str(START + 2 * MINUTE)
+
+
+@pytest.mark.feature("master-loop-confirms-pooled-item")
+@pytest.mark.parametrize(
+    ("seats", "holder"),
+    [
+        (("master",), "master"),
+        (("master", "master-2"), "master-2"),
+        (("master", "master-2", "slave-2"), "slave-2"),
+    ],
+)
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_retry_confirms_the_item_the_pool_gave_another_master_once_and_the_next_window_still_sends(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, seats: tuple[str, ...], holder: str, closed: bool
+) -> None:
+    for number, seat in enumerate(seats, 1):
+        lane = seat.partition("-")[0]
+        name = f"{SLUG}-{lane}-{number}"
+        store.put_agent(SLUG, AgentRecord(name, lane, lane, seat=f"{seat}@{SLUG}", state="working"))
+        store.seats.occupy(f"{seat}@{SLUG}", name, at=1)
+    inbox = InboxStore(store.redis)
+    inbox.send("swarm", f"master@{SLUG}", "an earlier item, so the pool turns to the second master")
+    first = master_loop.item_id(SLUG, None)
+    send = InboxStore.send
+
+    def lost(self: InboxStore, *args: Any, **fields: Any) -> Any:
+        send(self, *args, **fields)
+        raise TimeoutError("tool deadline expired")
+
+    def duties() -> list[str]:
+        held = [item for seat in seats for item in items(store, SLUG, seat)]
+        return sorted(item.ref for item in held if item.ref.startswith(f"{SLUG}:master-loop:"))
+
+    monkeypatch.setattr(InboxStore, "send", lost)
+    run(store, START, monkeypatch)
+    monkeypatch.setattr(InboxStore, "send", send)
+    assert (inbox.get(first).address, marked(store)) == (f"{holder}@{SLUG}", None)
+    if closed:
+        inbox.close(first, f"{holder}@{SLUG}", "done", "duties handled")
+    confirmed = START + 2 * MINUTE
+    run(store, confirmed, monkeypatch)
+    run(store, confirmed + 2 * MINUTE, monkeypatch)
+    assert (duties(), marked(store)) == ([master_loop.ref(SLUG, None)], str(confirmed))
+    run(store, confirmed + WINDOW, monkeypatch)
+    assert duties() == sorted([master_loop.ref(SLUG, None), master_loop.ref(SLUG, str(confirmed))])
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize(("begun", "sent"), [(10.0, 0), (0.0, 1)])
+def test_a_deadline_expiring_before_or_after_the_send_leaves_the_pass_successful_and_the_window_open(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], begun: float, sent: int
+) -> None:
+    clock = [begun]
+    box: dict[str, Any] = {"live": {"engineer@one"}}
+    send = InboxStore.send
+
+    def slow(self: InboxStore, *args: Any, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, *args, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    lines = run(store, START, monkeypatch, box=box, extra={"deadline": Deadline(5.0, lambda: clock[0])})
+    assert box == {"live": {"engineer@one"}}
+    assert lines == ["left master loop unfinished: its deadline expired; the next pass resumes it"]
+    assert capsys.readouterr().err == f"{lines[0]}\n"
+    assert (len(items(store)), marked(store)) == (sent, None)
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, START + 2 * MINUTE, monkeypatch)
+    run(store, START + 4 * MINUTE, monkeypatch)
+    assert [item.id for item in items(store)] == [master_loop.item_id(SLUG, None)]
+    assert marked(store) == str(START + 2 * MINUTE)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize("error", [RuntimeError("down"), TimeoutError("no answer")])
+def test_an_error_of_the_master_loop_with_time_left_still_fails_the_pass(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    box: dict[str, Any] = {"live": {"engineer@one"}}
+
+    def failing(self: StoreCoordination, *args: Any, **fields: Any) -> bool:
+        raise error
+
+    monkeypatch.setattr(StoreCoordination, "mark", failing)
+    assert run(store, START, monkeypatch, box=box) == []
+    assert box["raised"] is error
 
 
 @pytest.mark.feature("master-loop-seat-inbox")

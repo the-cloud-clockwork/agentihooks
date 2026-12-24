@@ -251,6 +251,15 @@ class AgentRecord:
     transport: str = ""
     remote_control: dict = field(default_factory=dict)
     desired_route_kind: str = ""
+    member: str = ""
+
+    def row(self) -> dict[str, Any]:
+        """The record as it is stored or sent. An empty ``member`` is left out, because a reader on a release that
+        predates the field refuses a row that carries it."""
+        row = asdict(self)
+        if not self.member:
+            del row["member"]
+        return row
 
 
 class RedisStore:
@@ -457,7 +466,7 @@ class RedisStore:
         return int(self.redis.get(f"{self.key(slug, 'claim', task)}:generation") or 0)
 
     def release_ready(self, slug: str, task: str, agent: str, generation: int, expected_ready: str | None) -> bool:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key, ready = self.key(slug, "claim", task), self.key(slug, "ready")
         with self.redis.pipeline() as pipe:
@@ -475,12 +484,11 @@ class RedisStore:
                 pipe.hdel(ready, task)
                 pipe.execute()
                 return True
-            except WatchError:
+            except Changed:
                 return False
 
     def ensure_claim(self, slug: str, agent: AgentRecord, lease_ms: int) -> bool:
-        from redis.exceptions import WatchError
-
+        from scripts.storage.errors import Changed
         from scripts.swarm import fencing
 
         key = self.key(slug, "claim", agent.task)
@@ -499,7 +507,7 @@ class RedisStore:
                 if holder is None:
                     pipe.incr(f"{key}:generation")
                 return bool(pipe.execute()[0])
-            except WatchError:
+            except Changed:
                 return False
 
     def refresh(self, slug: str, task: str, agent: str, lease_ms: int) -> bool:
@@ -519,7 +527,7 @@ class RedisStore:
         )
 
     def _if_holder(self, key: str, agent: str, action: str, task: str) -> Any:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         with self.redis.pipeline() as pipe:
             try:
@@ -529,7 +537,7 @@ class RedisStore:
                 pipe.multi()
                 action(pipe, key)
                 return bool(pipe.execute()[0])
-            except WatchError:
+            except Changed:
                 return False
 
     def authority_held(self, slug: str, task: str) -> bool:
@@ -550,6 +558,13 @@ class RedisStore:
     def handoff_envelope(self, slug, task):
         raw = self.redis.get(self.key(slug, "handoff-envelope", task))
         return json.loads(raw) if raw else None
+
+    def handoff_envelopes(self, slug: str, tasks: list[str]) -> dict[str, dict[str, Any] | None]:
+        """The handoff envelope of each of tasks, None where it has none, all read in one request."""
+        if not tasks:
+            return {}
+        values = self.redis.mget([self.key(slug, "handoff-envelope", task) for task in tasks])
+        return {task: json.loads(raw) if raw else None for task, raw in zip(tasks, values, strict=True)}
 
     def handoff(self, slug, task):
         return self.redis.get(self.key(slug, "handoff", task)) or ""
@@ -662,14 +677,14 @@ class RedisStore:
         return self._projection(slug, write, LEGACY_PROJECTION_CONTENTION)
 
     def _projection(self, slug: str, write: Callable, contention: str) -> Any:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(PROJECTION_ATTEMPTS):
             with self.redis.pipeline() as pipe:
                 try:
                     pipe.watch(self.key(slug, "agents"))
                     return write(pipe)
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError(contention)
 
@@ -677,7 +692,7 @@ class RedisStore:
         from scripts.swarm.execution import PROJECTION_OMITTED
         from scripts.tick.steps.claims import agent_status
 
-        row = {field: value for field, value in asdict(agent).items() if field not in PROJECTION_OMITTED}
+        row = {field: value for field, value in agent.row().items() if field not in PROJECTION_OMITTED}
         pipe.hset(self.key(slug, "agents"), agent.name, json.dumps(row))
         pipe.hset(self.key(slug, "hosts"), agent.name, agent.hive)
         if agent.desired_route_kind:
@@ -719,8 +734,7 @@ class RedisStore:
         A watched transaction runs first; when other registry writes keep aborting it, a compare and delete on the
         agent's own row commits instead, so only changes to this agent's row refuse the retirement. A drop carrying a
         `before` write never takes that fallback. A refused retirement leaves the agent's executions ended."""
-        from redis.exceptions import WatchError
-
+        from scripts.storage.errors import Changed
         from scripts.swarm import fencing
 
         ended = int(time.time() * 1000) if at is None else at
@@ -746,7 +760,7 @@ class RedisStore:
                     pipe.execute()
                     self._retired(slug, name, lives[0], ended)
                     return True
-                except WatchError:
+                except Changed:
                     continue
         for _ in range(0 if before is not None else PROJECTION_ATTEMPTS):
             previous = self.redis.hget(self.key(slug, "agents"), name)
@@ -762,13 +776,12 @@ class RedisStore:
 
     def _retired(self, slug: str, name: str, executions: set[str], ended: int) -> None:
         """The retirement is committed: a transport row whose delete fails here is left to the tick's sweep."""
-        from redis.exceptions import RedisError
-
         from scripts.codex_session.binding import BindingStore
         from scripts.inbox.receipts import InboxContention
+        from scripts.storage.errors import StoreError
 
         self.names.retire(name, ended)
-        with contextlib.suppress(RedisError, InboxContention):
+        with contextlib.suppress(StoreError, InboxContention):
             BindingStore(self).forget_exited(slug, executions)
 
     def _end_named(
@@ -825,7 +838,7 @@ class RedisStore:
         return spawn_counts.read(self, slug)
 
     def refund_held_claim(self, slug: str, task: str, agent: str, generation: int) -> bool:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key, lives = self.key(slug, "claim", task), self.key(slug, "started-lives")
         pending = self.key(slug, "pending-lives")
@@ -853,7 +866,7 @@ class RedisStore:
                         pipe.hincrby(lives, task, -1)
                     pipe.execute()
                     return True
-                except WatchError:
+                except Changed:
                     continue
         return False
 
@@ -1226,19 +1239,19 @@ def redis_url(environ):
     return environ.get("AGENTIHOOKS_SWARM_REDIS_URL") or DEFAULT_URL
 
 
-def redis_client(environ=None):
+def redis_client(environ: Any = None) -> Any:
     import os
 
-    import redis
-
     import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
+    from scripts.storage.errors import LoginRefused
+    from scripts.storage.redis_backend import redis
 
     environ = os.environ if environ is None else environ
     _adopt_saved_member(environ)
     url = redis_url(environ)
     try:
         return _pinged(redis, url)
-    except redis.AuthenticationError:
+    except LoginRefused:
         if url != environ.get("AGENTIHOOKS_HIVE_REDIS_URL"):
             raise
     return _hive_recovered(redis, environ, url)
@@ -1259,8 +1272,9 @@ def _adopt_saved_member(environ):
         environ.update(saved)
 
 
-def _hive_recovered(redis, environ, refused):
+def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
     from scripts.hive import auth, cli
+    from scripts.storage.errors import LoginRefused
 
     # One refresh per host: a second would retire the password the first just saved.
     with cli.refresh_lock(environ):
@@ -1268,7 +1282,7 @@ def _hive_recovered(redis, environ, refused):
         if saved not in (None, refused):
             try:
                 client = _pinged(redis, saved)
-            except redis.AuthenticationError:
+            except LoginRefused:
                 pass
             else:
                 environ.update(cli.saved_member(environ))
@@ -1311,24 +1325,24 @@ def shared_client() -> Any:
         from hooks._redis import get_redis
 
         return get_redis()
-    import redis
+    from scripts.storage.errors import StoreError
 
     try:
         return redis_client()
-    except redis.RedisError:
+    except StoreError:
         return None
 
 
-def connect(environ=None):
-    import redis
+def connect(environ: Any = None) -> RedisStore:
+    from scripts.storage.errors import StoreError
 
     try:
         return RedisStore(redis_client(environ))
-    except redis.RedisError as exc:
+    except StoreError as exc:
         raise Unreachable(f"Redis is unreachable ({exc}); the swarm refuses to run without it") from exc
 
 
 def store_errors() -> tuple[type[BaseException], ...]:
-    import redis
+    from scripts.storage.errors import StoreError
 
-    return (redis.RedisError,)
+    return (StoreError,)

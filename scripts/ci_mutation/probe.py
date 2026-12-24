@@ -16,6 +16,7 @@ from scripts.ci_mutation.mutant_shards import function_name, holds
 from scripts.ci_mutation.stats import SharedStats
 
 SHARD_PLAN = "shard-plan.json"
+GRADED = frozenset({"killed", "survived", "no tests"})
 
 
 def plan_fingerprint(plan: dict[str, Any]) -> str:
@@ -46,7 +47,7 @@ def probe_results(plan: dict) -> tuple[dict[str, str], float]:
     if (
         probe["plan"] != plan_fingerprint(plan)
         or set(probe["results"]) != expected
-        or set(probe["results"].values()) - {"killed", "survived"}
+        or set(probe["results"].values()) - GRADED
         or not math.isfinite(seconds)
         or seconds < 0
     ):
@@ -91,7 +92,7 @@ def worker_failure(work: Path, reason: str) -> RuntimeError:
 
 def refusals(owned: set[str], rows: dict[str, str], seconds: float, budget: float) -> str:
     """Name every reason an early shard's grading is refused, or return an empty string when it is complete."""
-    statuses = Counter(status for status in rows.values() if status not in {"killed", "survived"})
+    statuses = Counter(status for status in rows.values() if status not in GRADED)
     parts = [", ".join(f"{count} {status}" for status, count in sorted(statuses.items()))] if statuses else []
     if owned - set(rows):
         parts.append(f"{len(owned - set(rows))} without a result")
@@ -166,7 +167,7 @@ def run_probe(root: Path, selected: dict, stats: SharedStats, shard: tuple[int, 
     refused = refusals(owned, rows, seconds, budget)
     if refused:
         for name, status in sorted(rows.items()):
-            if status not in {"killed", "survived"}:
+            if status not in GRADED:
                 print(f"::error::{name} {status}")
         raise ValueError(f"early mutation did not grade its assigned mutants: {refused}")
     return {"plan": plan_fingerprint(plan), "index": shard[0], "total": shard[1], "seconds": seconds, "results": rows}

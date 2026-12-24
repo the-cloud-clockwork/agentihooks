@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -26,7 +27,7 @@ def agent(store, **fields):
     return row
 
 
-def decision(five=90, week=90, **fields):
+def decision(five: float | None = 90, week: float | None = 90, **fields: Any) -> dict[str, Any]:
     return {
         "accounts": [
             {
@@ -86,17 +87,53 @@ def test_just_above_handoff_threshold_still_only_hurries(store, five, week):
     assert [item.text for item in messages(store, row)] == [HURRY]
 
 
-def test_hurry_is_once_per_life_even_after_reset_or_window_switch(store):
+def test_hurry_is_once_per_life_even_after_a_window_switch(store):
     row = agent(store)
     quota_notice.apply("sw", store, decision(15, 90))
     inbox = InboxStore(store.redis)
     inbox.close(messages(store, row)[0].id, row.name, "done", "pushed")
-    for reading in (decision(15, 90), decision(), decision(90, 15)):
+    for reading in (decision(15, 90), decision(90, 15)):
         assert quota_notice.apply("sw", store, reading) == []
     assert len(messages(store, row)) == 1
     next_life = agent(store, started_at=200)
     assert quota_notice.apply("sw", store, decision(15, 90)) == [f"sent {next_life.name} the quota hurry"]
     assert len(messages(store, row)) == 2
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+@pytest.mark.parametrize("five,week,kind", [(15, 90, "hurry"), (5, 90, "handoff")])
+def test_a_known_healthy_reading_clears_the_mark_so_the_same_life_is_told_again(store, five, week, kind):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    assert quota_notice.apply("sw", store, decision(five, week)) == [f"sent {row.name} the quota {kind}"]
+    assert store.redis.hget(key, life) == kind
+    assert quota_notice.apply("sw", store, decision(90, 90)) == []
+    assert store.redis.hget(key, life) is None
+    assert quota_notice.apply("sw", store, decision(five, week)) == [f"sent {row.name} the quota {kind}"]
+    assert len(messages(store, row)) == 2
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_unknown_reading_in_between_clears_no_mark(store):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    quota_notice.apply("sw", store, decision(15, 90))
+    assert quota_notice.apply("sw", store, decision(0, 0, state="UNKNOWN")) == []
+    assert store.redis.hget(key, life) == "hurry"
+    assert quota_notice.apply("sw", store, decision(15, 90)) == []
+    assert len(messages(store, row)) == 1
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_a_reading_with_no_window_values_clears_no_mark(store):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    quota_notice.apply("sw", store, decision(15, 90))
+    assert quota_notice.apply("sw", store, decision(None, None)) == []
+    assert store.redis.hget(key, life) == "hurry"
 
 
 def test_hurry_can_escalate_once_to_handoff_and_never_hurry_after_it(store):

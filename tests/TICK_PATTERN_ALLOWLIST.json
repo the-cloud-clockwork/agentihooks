@@ -180,7 +180,6 @@
   "step execution reconcile: no reads",
   "step execution reconcile: no writes",
   "step exits sweep: no effects",
-  "step exits sweep: no feature",
   "step exits sweep: no lane",
   "step exits sweep: no needs",
   "step exits sweep: no reads",
@@ -330,10 +329,6 @@
   "step dev red reopen: no feature",
   "step dev red reopen: no lane",
   "step dev red reopen: no writes",
-  "step dispatcher group: no effects",
-  "step dispatcher group: no feature",
-  "step dispatcher group: no lane",
-  "step dispatcher group: no writes",
   "step drained resume: no effects",
   "step drained resume: no feature",
   "step drained resume: no lane",
@@ -364,10 +359,6 @@
   "step size pass: no lane",
   "step sleeping: no effects",
   "step sleeping: no feature",
-  "step sleeping: no lane",
-  "step verification notices: no effects",
-  "step verification notices: no feature",
-  "step verification notices: no lane",
-  "step verification notices: no writes"
+  "step sleeping: no lane"
  ]
 }

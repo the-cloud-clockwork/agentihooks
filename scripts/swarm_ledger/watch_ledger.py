@@ -47,8 +47,15 @@ from scripts.swarm_ledger.events import Expired, patch  # noqa: E402
 from scripts.swarm_ledger.events import stream as events_stream  # noqa: E402
 
 STREAM_TIMEOUT_S = 3 * events_stream.HEARTBEAT_S
-IN_PROCESS = "in-process"
-EXPORTS: dict[Any, Any] = {}
+READS = (
+    "_meta.rev",
+    "_meta.events",
+    "_meta.events_trimmed",
+    "_meta.members",
+    "_meta.seed_error",
+    "_meta.warnings",
+    "chat_instructions",
+)
 BACKOFF_CAP_S = 30.0
 REFUSALS = {401: None, 403: "forbidden", 404: "ledger_missing"}
 PROC = Path("/proc")
@@ -67,8 +74,8 @@ def credentials(slug: str) -> dict[str, str]:
 def stream(
     slug: str, cursor: str | None = None, headers: dict[str, str] | None = None
 ) -> Generator[tuple[str, Any, str | None]]:
-    """Yield (event, data, cursor) from the ledger: one snapshot read in process on a remote host, such as a hive
-    worker, else the ledger server's event stream; Expired when the cursor is gone."""
+    """Yield (event, data, cursor) from the ledger: one read in process on a remote host, such as a hive worker, else
+    the ledger server's event stream; Expired when the cursor is gone."""
     if remote(slug):
         yield from polled(slug)
         return
@@ -92,11 +99,10 @@ def request(slug, cursor, headers):
 
 
 def polled(slug: str) -> Iterator[tuple[str, dict[str, Any], None]]:
-    """Yield the ledger once as a snapshot read in process over the shared database, as every other non browser read
-    is; EXPORTS holds the last export, so each later read takes only the changes since it."""
-    from scripts.tick.adapters import database_ledger
+    """Yield once the ledger's stored generation, read in process over the shared database."""
+    from scripts.swarm_ledger import storage
 
-    yield "snapshot", {"ledger": database_ledger.client(IN_PROCESS, STREAM_TIMEOUT_S).export(slug, EXPORTS)}, None
+    yield "generation", {"generation": storage.default().generation(slug)}, None
 
 
 def remote(slug: str) -> bool:
@@ -111,19 +117,38 @@ def say(text):
 class Watch:
     """What one watcher has printed so far, so a reconnect or reset never prints an event twice."""
 
-    def __init__(self, args, source, marks):
+    def __init__(self, args: Any, source: str, marks: Any) -> None:
         self.args, self.source, self.marks = args, source, marks
         self.state, self.since = None, args.since_rev
+        self.generation: int | None = None
         self.seed_error, self.warned = None, []
 
     def live(self, meta: dict[str, Any]) -> frozenset[str] | None:
         """The live swarm agents, read only when a new operator write sits on a task this named watcher may own."""
+        return ports.swarm().operator_mail.live_names(self.args.slug) if self.targets(meta) else None
+
+    def targets(self, meta: dict[str, Any]) -> list[str]:
+        """The tasks new operator writes sit on that this named watcher may own."""
         if self.args.all or not self.args.name:
-            return None
-        fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > (self.since or 0) and e.get("by") == "operator")
-        if not any(str(e.get("target")).startswith("tasks/") for e in fresh):
-            return None
-        return ports.swarm().operator_mail.live_names(self.args.slug)
+            return []
+        since = meta["rev"] if self.since is None else self.since
+        fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > since and e.get("by") == "operator")
+        return sorted({target for e in fresh if (target := str(e.get("target"))).startswith("tasks/")})
+
+    def read(self, name: str, data: dict[str, Any]) -> None:
+        """Show a snapshot, or once the stored generation moved since the last showing, the parts this watcher prints
+        from with the rows of the tasks new operator writes sit on."""
+        from scripts.swarm_ledger import storage
+
+        if name == "snapshot":
+            self.show(data["ledger"])
+        elif data["generation"] != self.generation:
+            repository = storage.default()
+            state = repository.read(self.args.slug, *READS)
+            targets = self.targets(state["_meta"])
+            tasks = repository.read(self.args.slug, *targets).get("tasks", []) if targets else []
+            self.show({**state, "tasks": tasks})
+            self.generation = data["generation"]
 
     def show(self, state: dict[str, Any]) -> None:
         if self.state is None:
@@ -159,13 +184,13 @@ class Watch:
         self.warned = meta.get("warnings") or []
 
     def take(self, name: str, data: dict[str, Any]) -> None:
-        if name == "snapshot":
-            self.show(data["ledger"])
+        if name in ("snapshot", "generation"):
+            self.read(name, data)
         elif name == "ledger" and "from" not in data:
             self.show(patch.apply(self.state, data["patch"]))
         elif name in ("open", "ledger") and self.behind(data.get("rev")):
-            for _, read, _ in polled(self.args.slug):
-                self.show(read["ledger"])
+            for found, stored, _ in polled(self.args.slug):
+                self.read(found, stored)
 
     def behind(self, rev: int | None) -> bool:
         return self.state is None or rev is None or rev > self.state["_meta"]["rev"]
@@ -331,6 +356,9 @@ def main() -> None:
         except Expired:
             cursor = None
             continue
+        except storage.Missing:
+            say(f"STOPPED ledger watch: no ledger {args.slug}")
+            sys.exit(1)
         except (KeyError, TypeError):
             cursor = None
         except sqlite3.DatabaseError as exc:

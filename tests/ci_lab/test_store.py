@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -279,6 +280,39 @@ def test_local_objects_write_once_and_leave_no_staging_file(tmp_path: Path) -> N
     assert local.read("lab/a/report.json") == b"first"
     assert sorted(path.name for path in (tmp_path / "lab" / "a").iterdir()) == ["report.json"]
     assert local.keys("lab/") == ["lab/a/report.json"]
+
+
+@pytest.mark.feature("lab-object-store-write-once-skips-fsync")
+def test_local_objects_write_once_fsyncs_the_staging_write_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store opened the usual way, with no durable argument, spends the fsync pair on every write: the fast path
+    a test may ask for is never the default."""
+    calls: list[int] = []
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
+    local = objects.LocalObjects(tmp_path)
+
+    assert local.write_once("lab/a/report.json", b"first") is True
+
+    assert calls != []
+
+
+@pytest.mark.feature("lab-object-store-write-once-skips-fsync")
+def test_local_objects_opened_not_durable_skips_the_staging_fsync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hard link that publishes an object is the only step that must be atomic; a store opened with
+    durable=False skips the fsync pair a durable replace spends on the staging write, so a store of many small
+    objects, a lab check's units among them, does not pay that cost once per object."""
+    calls: list[int] = []
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
+    local = objects.LocalObjects(tmp_path, durable=False)
+
+    assert local.write_once("lab/a/report.json", b"first") is True
+    assert local.write_once("lab/a/report.json", b"second") is False
+
+    assert calls == []
+    assert local.read("lab/a/report.json") == b"first"
 
 
 def test_s3_objects_live_under_the_bucket_prefix() -> None:

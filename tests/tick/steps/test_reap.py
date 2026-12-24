@@ -27,6 +27,7 @@ def test_reap(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime.answers["live_names"] = set()
     agent = AgentRecord("starting-master", "master", "", state="starting")
     monkeypatch.setattr(reconciler, "legacy_agents", lambda store, slug: [agent])
+    monkeypatch.setattr(agents.operator_grace, "due", lambda *_arguments: agent)
     state = {"slug": "sw", "store": object(), "rows": {}, "now_ms": 7}
     step = next(step for step in agents.STEPS if step.name == "reap")
     deadline = Deadline.after(10)
@@ -85,6 +86,7 @@ def test_reap_refuses_a_guarded_ownership_write_without_watching_the_agent(monke
     monkeypatch.setattr(tick, "_current_owner", lambda *args: True)
     watched: list[bool] = []
     monkeypatch.setattr(tick, "_watch_agent", lambda *args: watched.append(True) or [])
+    monkeypatch.setattr(agents.agent_reads, "load", lambda store, slug: None)
     store = SimpleNamespace(ensure_claim=lambda *args: True, agents=lambda slug: [agent])
     state = {"slug": "sw", "store": store, "rows": {"task": row}, "now_ms": 7}
     step = next(step for step in agents.STEPS if step.name == "reap")

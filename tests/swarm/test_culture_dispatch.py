@@ -10,9 +10,9 @@ from scripts.swarm.cli_parser import build_parser
 
 @pytest.fixture
 def store() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    client = FakeRedis(decode_responses=True)
+    client = StoreDouble()
 
     def config(slug: str) -> None:
         assert slug == "probe"

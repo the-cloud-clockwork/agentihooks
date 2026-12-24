@@ -168,7 +168,7 @@ def run_page(body):
         "const h = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.filter(Boolean) });"
         "const scopeDot = () => ({ tag: 'scope', attrs: {}, kids: [] }); const queued = [];"
         "const queue = (op) => queued.push(op); const newId = (noun) => `${noun[0]}-1`;"
-        "const doc = { freezes: [], pending: {} }; const frozen = () => false; const freezeButton = () => null;"
+        "const doc = { pending: {} };"
     )
     names = ("verdictButton", "itemActions", "itemOf", "pendingKey", "pendingOf", "applyOp")
     script = stubs + "\n".join(function_source(n) for n in names) + "\n" + body

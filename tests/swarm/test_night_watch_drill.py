@@ -53,9 +53,9 @@ class Runtime:
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for slug, scratch in ((SCRATCH, True), ("live-swarm", False)):
         store.create(
             SwarmConfig(slug, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING, scratch=scratch)

@@ -12,6 +12,7 @@ from tests.swarm_ledger.test_remote_control_process import remote_server
 __all__ = ["browser", "remote_server"]
 
 
+@pytest.mark.browser
 def test_page_shows_no_note_text_for_pending_or_acknowledged_control_states(
     remote_server, monkeypatch, tmp_path, browser
 ):
@@ -39,6 +40,7 @@ def test_page_shows_no_note_text_for_pending_or_acknowledged_control_states(
 
 
 @pytest.mark.parametrize("refusal", ["", "the controller lease is stale"])
+@pytest.mark.browser
 def test_page_full_autonomy_shows_current_config_or_its_refusal(remote_server, monkeypatch, browser, refusal):
     saved, request, url = remote_server
     saved.update("sw", state="paused", autonomy="delegate")

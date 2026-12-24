@@ -1,0 +1,15 @@
+{
+  "id": "hub-lease-lock-bookkeeping",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-lease-lock-bookkeeping",
+  "behaviour": "A stalled bus acquire of one reactor lease holds back only the guard and the renewal of that lease: a main lane singleton still handles its event within the renewal interval, and the keeper still renews the other held leases. A guard waits for a renewal of its own lease that is in flight and reports no lost lease. A hub that stops during a renewal leaves the lease released, and one that stops during a detached loop's first acquire does not wait for it and that reactor's poll never runs.",
+  "seam": "scripts.hub.runner.HubRunner.run_once, HubRunner.renew and HubRunner.stop",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_stalled_lease_acquire_never_holds_another_loops_guard",
+    "tests/hub/test_runner.py::test_a_stalled_guard_never_holds_the_renewal_of_another_lease",
+    "tests/hub/test_runner.py::test_a_guard_waits_for_a_renewal_of_its_own_lease_and_loses_nothing",
+    "tests/hub/test_runner.py::test_stop_during_a_renewal_leaves_the_lease_released",
+    "tests/hub/test_runner.py::test_stop_never_waits_for_a_stalled_detached_acquire_and_its_poll_never_runs"
+  ],
+  "semgrep_rule": "feature-hub-lease-lock-bookkeeping"
+}

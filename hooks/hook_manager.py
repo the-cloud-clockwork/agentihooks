@@ -36,7 +36,7 @@ from hooks.observability import otel, presence
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
-from hooks.context import file_read_cache, master_checkpoints, seat_notes, tool_end
+from hooks.context import file_read_cache, master_checkpoints, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -315,7 +315,6 @@ def on_session_start(payload: dict) -> None:
     operator_mode.reset(payload)
     master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
-    seat_notes.forget(session_id)
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick
@@ -415,39 +414,6 @@ def on_session_start(payload: dict) -> None:
     except Exception as e:
         log("injection trace session start failed", {"error": str(e)})
 
-    from hooks.config import MCP_HYGIENE_ENABLED
-
-    if MCP_HYGIENE_ENABLED:
-        from hooks.common import inject_context
-        from hooks.targets import current_target as _hygiene_target
-
-        _hygiene = (
-            "TOKEN CONTROL ACTIVE: Multiple MCP servers loaded. "
-            "Disable unused servers via /mcp to reduce per-turn token overhead."
-        )
-        if _hygiene_target() == "claude":
-            _hygiene += (
-                " Model guidance: use Sonnet 4.6 for implementation; reserve Opus 4.6 for plan mode (Shift+Tab)."
-            )
-        inject_context(_hygiene)
-
-    try:
-        from hooks.config import (
-            DEFAULT_EFFORT,
-            EFFORT_POLICY_ENABLED,
-            THINKING_BUDGET_TOKENS,
-        )
-
-        if EFFORT_POLICY_ENABLED:
-            from hooks.common import inject_context as _inject
-            from hooks.context.thinking_policy import get_thinking_guidance
-
-            guidance = get_thinking_guidance(DEFAULT_EFFORT, THINKING_BUDGET_TOKENS)
-            if guidance:
-                _inject(guidance)
-    except Exception as e:
-        log("thinking_policy injection failed", {"error": str(e)})
-
     try:
         from hooks.config import AGENTIHOOKS_FORCE_DEV_BRANCH
 
@@ -511,29 +477,6 @@ def on_session_start(payload: dict) -> None:
     except Exception:
         pass
 
-    try:
-        import importlib.util
-
-        from hooks.config import MCP_SCHEMA_AVG_TOKENS, MCP_TOOL_WARN_THRESHOLD
-
-        _spec = importlib.util.spec_from_file_location(
-            "mcp_reporter",
-            str(Path(__file__).resolve().parent.parent / "scripts" / "mcp_reporter.py"),
-        )
-        if _spec and _spec.loader:
-            _mod = importlib.util.module_from_spec(_spec)
-            _spec.loader.exec_module(_mod)
-
-            servers = _mod.load_all_mcp_configs()
-            if servers:
-                warning = _mod.generate_warning(servers, MCP_TOOL_WARN_THRESHOLD, MCP_SCHEMA_AVG_TOKENS)
-                if warning:
-                    from hooks.common import inject_context as _inject2
-
-                    _inject2(warning)
-    except Exception as e:
-        log("mcp_reporter warning failed", {"error": str(e)})
-
 
 def on_session_end(payload: dict) -> None:
     """Handle SessionEnd event."""
@@ -544,7 +487,6 @@ def on_session_end(payload: dict) -> None:
     from hooks.lifecycle.guard import session_event
 
     forget(payload)
-    seat_notes.forget(session_id)
 
     session_event()
 
@@ -718,6 +660,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.context import keep_going
 
     run = budget.run
+    _keep_typed_time(payload)
+    _quick_grace("typed", payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -729,12 +673,12 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
-    run("seat_notes", seat_notes.inject, session_id)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""))
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
+    run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
@@ -1093,6 +1037,39 @@ def _stop_block_for(payload: dict) -> str | None:
     return conditions.stop_block(payload) or master_question.stop(payload) or None
 
 
+def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str, str]]:
+    """The message that the session's quota was refreshed, for the main conversation alone: it holds the warnings."""
+    from hooks.config import QUOTA_POLICY_ENABLED
+    from hooks.context import quota_refresh
+
+    if agent_id or sys.platform == "win32" or not QUOTA_POLICY_ENABLED:
+        return []
+    try:
+        refreshed = quota_refresh.notice(session_id)
+    except OSError as e:
+        log("quota refresh notice failed", {"session_id": session_id, "error": str(e)})
+        return []
+    return [("alert", refreshed)] if refreshed else []
+
+
+def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str, str]]:
+    """What a tool call tells its session: a refreshed quota, the inbox and the refocus lines."""
+    agent_id = payload.get("agent_id", "")
+    return [
+        *_quota_refresh_blocks(session_id, agent_id),
+        *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
+        *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
+        *(("refocus", b) for b in _wait_nudge_blocks(payload)),
+    ]
+
+
+def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
+    from hooks.common import inject_context
+
+    for kind, refreshed in _quota_refresh_blocks(session_id, agent_id):
+        inject_context(refreshed, also_log=False, skip_compression=True, kind=kind)
+
+
 def _inject_after_tool(payload: dict) -> None:
     if sys.platform == "win32":
         return
@@ -1102,6 +1079,7 @@ def _inject_after_tool(payload: dict) -> None:
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
     if not payload.get("agent_id"):
         _inject_inbox(session_id, cwd)
+    _inject_quota_refresh(session_id, payload.get("agent_id", ""))
     _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
@@ -1113,6 +1091,8 @@ def _inject_after_tool(payload: dict) -> None:
 def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None = None) -> None:
     if sys.platform == "win32":
         return
+    if payload is not None:
+        _quick_grace("answered" if state == "idle" else "worked", payload)
     try:
         from hooks.context.swarm_heartbeat import beat, follow_limit, heard, report
         from scripts.swarm.safety_nudge import record
@@ -1126,7 +1106,32 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
         if payload is not None:
             follow_limit(payload.get("session_id", ""))
     except Exception as e:
-        log("swarm heartbeat failed", {"error": str(e)})
+        session = {
+            "agent": os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
+            "session_id": (payload or {}).get("session_id", ""),
+        }
+        log("swarm heartbeat failed", {**session, "error": str(e)})
+
+
+def _keep_typed_time(payload: dict[str, Any]) -> None:
+    """Keep the time the operator typed on this machine before any step that can fail, stall or be cut."""
+    if sys.platform == "win32":
+        return
+    from hooks.context.swarm_heartbeat import keep_typed
+
+    keep_typed(payload.get("prompt", ""))
+
+
+def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
+    """Keep when the operator typed to a quick master, when it last worked and when its turn ended."""
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.context.quick_swarm import grace
+
+        grace(moment, payload)
+    except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
+        log("quick master time not kept", {"moment": moment, "error": str(e)})
 
 
 def _swarm_outcome(payload: dict) -> None:
@@ -1728,14 +1733,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     if tool_name == "Bash":
         try:
-            from hooks.context.dep_banner import check_dep_install
-
-            check_dep_install(payload)
-        except Exception as e:
-            log("dep_banner check failed", {"error": str(e)})
-
-    if tool_name == "Bash":
-        try:
             from hooks.context.prod_lockdown import check_prod_lockdown
 
             check_prod_lockdown(payload)
@@ -1800,10 +1797,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             raise
         except Exception as e:
             log("claude_md_sanity check failed", {"error": str(e)})
-
-    from hooks.tool_memory import inject_memory
-
-    inject_memory(tool_name=tool_name, session_id=session_id)
 
     from hooks.config import RETRY_BREAKER_ENABLED
 
@@ -1898,9 +1891,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             log("broadcast pretool failed", {"error": str(e)})
 
     if _can_inject_pretool:
-        _pretool_blocks.extend(("inbox", b) for b in _seat_inbox_blocks(payload, session_id))
-        _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
-        _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
+        _pretool_blocks.extend(_session_blocks(payload, session_id))
 
     from hooks.context import enforcement as _enforcement
 
@@ -2244,11 +2235,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("file_read_cache mark failed", {"error": str(e)})
 
-    _trace_mark("tool_memory_record_error", tool_name, _trace_session_id)
-    from hooks.tool_memory import record_error
-
-    record_error(payload)
-
     is_error = payload.get("is_error", False)
     exit_code = payload.get("tool_input", {}).get("exitCode")
     if is_error or (exit_code and str(exit_code) != "0"):
@@ -2285,21 +2271,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 record_tool_usage(payload["session_id"], tool_name, output_size)
     except Exception as e:
         log("context_audit record failed", {"error": str(e)})
-
-    if tool_name == "Agent":
-        _trace_mark("thinking_policy", tool_name, _trace_session_id)
-    try:
-        from hooks.config import DEFAULT_EFFORT, EFFORT_POLICY_ENABLED
-
-        if EFFORT_POLICY_ENABLED and tool_name == "Agent":
-            from hooks.common import inject_context as _inject_effort
-            from hooks.context.thinking_policy import check_subagent_effort
-
-            warning = check_subagent_effort(payload.get("tool_input", {}), DEFAULT_EFFORT)
-            if warning:
-                _inject_effort(warning)
-    except Exception as e:
-        log("thinking_policy check failed", {"error": str(e)})
 
     _trace_mark("post_tool_use_done", tool_name, _trace_session_id)
 
@@ -2420,10 +2391,6 @@ def on_stop(payload: dict) -> None:
         clear_branch_signal(session_id)
     except Exception as e:
         log("prod_lockdown.clear_bypass failed", {"error": str(e)})
-
-    from hooks.tool_memory import scan_transcript
-
-    scan_transcript(payload)
 
     if session_id and transcript_path:
         try:

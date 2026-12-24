@@ -93,7 +93,7 @@ def test_a_swapped_stored_manifest_is_refused_and_the_next_unit_still_runs(
     assert first.unit.manifest == swapped
     assert first.unit.manifest_digest == expected
     pod = support.pod_of(tmp_path / "worker", support.FakeWorktrees({}))
-    suite = executors.Suite(pod.root / "manifest.json", pod.root / "flakes.jsonl")
+    suite = executors.Suite(pod.root / "flakes.jsonl")
     venv = support.Recorder((tmp_path / "venv", False))
     ran = support.Recorder(run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log", tmp_path / "coverage"))
     monkeypatch.setattr(executors.venvs, "venv_for", venv)
@@ -130,7 +130,7 @@ def test_manifest_refusal_precedes_all_test_execution_resources(tmp_path: Path, 
     )
     lease = worker.Lease("job", "token", HEAD_A, unit, 1, 1500, BASE, BASE)
     pod = support.pod_of(tmp_path, support.FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "absent", tmp_path / "flakes")
+    suite = executors.Suite(tmp_path / "flakes")
     reason = {
         "digest": "missing manifest digest",
         "mismatch": "manifest digest mismatch",
@@ -174,7 +174,7 @@ def test_old_records_without_identity_are_parsed_then_refused_after_claiming(
     assert decoded.unit.manifest_digest == ""
     assert lease.unit.manifest_digest == ""
     pod = support.pod_of(tmp_path, support.FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "absent", tmp_path / "flakes")
+    suite = executors.Suite(tmp_path / "flakes")
     with pytest.raises(ValueError, match="missing manifest digest"):
         executors.tests(pod, suite, lease, pod.runs)
     assert cast(support.FakeWorktrees, pod.trees.worktrees).calls == []

@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -180,6 +181,82 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
     )
     assert closed == [f"retired {agent.name}"]
     assert store.agents("sw") == []
+
+
+def _starting_master(monkeypatch: pytest.MonkeyPatch, path: str, held: bool = True) -> tuple[Any, Callable[[int], str]]:
+    """A live master whose record stayed starting, the operator's message at 0, and one reap of it on ``path`` that
+    answers the state it was ended in, else the state it kept."""
+    import fakeredis
+
+    from scripts.swarm import idle, operator_grace
+    from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    store: Any = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
+    master = AgentRecord(
+        "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="starting"
+    )
+    store.put_agent("sw", master)
+    runtime = FakeRuntime()
+    runtime.live.add(master.name)
+    idle.prompted(store.redis, "sw", master.name, 0)
+    idle.beat(store.redis, "sw", master.name, idle.WORKING, 200_000)
+    if held:
+        operator_grace.hand_off(store, "sw", master, 200_000)
+    ended: list[str] = []
+
+    def end(*arguments: Any) -> list[str]:
+        ended.append(next(a for a in arguments if isinstance(a, AgentRecord)).state)
+        return []
+
+    monkeypatch.setattr(agent_steps, "_stop_ended", end)
+    monkeypatch.setattr(agent_steps.tick, "_retire_ended", end)
+    judge: Any = agent_steps._reap_agent if path == "legacy" else agent_steps._reap_admitted
+
+    def reap(now_ms: int) -> str:
+        listed = store.agents("sw")[0]
+        judge(agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), now_ms), listed)
+        return ended[-1] if ended else store.agents("sw")[0].state
+
+    return SimpleNamespace(store=store, name=master.name, ended=ended), reap
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_held_handoff_of_a_starting_master_completes_once_he_is_quiet_and_answered(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from scripts.swarm import idle
+
+    rig, reap = _starting_master(monkeypatch, path)
+    idle.answered(rig.store.redis, "sw", rig.name, 250_000)
+    assert reap(299_000) == "starting"
+    assert reap(301_000) == "finished"
+    assert rig.store.agents("sw")[0].state == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_held_handoff_of_a_starting_master_waits_for_its_unfinished_answer(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from scripts.swarm import idle
+
+    rig, reap = _starting_master(monkeypatch, path)
+    assert reap(301_000) == "starting"
+    idle.answered(rig.store.redis, "sw", rig.name, 310_000)
+    assert reap(311_000) == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_starting_master_with_no_held_handoff_is_left_to_its_start_watch(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    rig, reap = _starting_master(monkeypatch, path, held=False)
+    assert reap(900_000) == "starting"
+    assert rig.ended == []
 
 
 @pytest.mark.feature("registry-update-skips-ended-execution")

@@ -12,6 +12,7 @@ import pytest
 import hooks.hook_manager as hm
 from hooks.context import conditions, master_coding
 from hooks.mcp import _session
+from scripts.quick import member, registry
 from tests import test_condition_tools as base
 from tests.swarm_ledger import legacy_page
 
@@ -296,3 +297,19 @@ def test_a_network_server_refuses_because_it_cannot_tell_who_calls(
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     made = tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0")
     assert json.loads(made)["error"] == conditions.MASTER_ONLY.format(slug="demo")
+
+
+@pytest.mark.parametrize(("seat", "refused"), [("master", False), ("eng-1", True)])
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_quick_swarm_master_sets_conditions_and_its_members_do_not(
+    seat: str, refused: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *REFUSED["no profile"])
+    monkeypatch.setenv("AGENTIHOOKS_QUICK_SWARM", "quick-demo")
+    held = registry.Seat(1, seat, "p1", "claude", f"quick-demo-{seat}", SID)
+    found = member.Member(tmp_path, registry.Swarm("quick-demo", str(tmp_path), (held,)), held)
+    monkeypatch.setattr(member, "find", lambda environ: found)
+    write = {"file_path": f"{tmp_path}/.claude/conditions/pre-bash-x.sh", "content": "exit 2"}
+    said = conditions.write_guard("Write", write, SID, str(tmp_path))
+    assert said == (conditions.QUICK_MASTER_ONLY if refused else None)
+    assert conditions.write_guard("Write", write, "another-session", str(tmp_path)) == conditions.QUICK_MASTER_ONLY

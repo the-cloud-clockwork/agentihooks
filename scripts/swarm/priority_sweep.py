@@ -4,9 +4,9 @@ The sweep clears an agent's priority whose item is done, out of scope, merged or
 chat line on an item that carries a priority asks the classifier whether that write resolves what the priority
 asks. A yes clears it, closes a follow-up, records an operator comment on a question as its answer and notes the
 reason on the item; a no or a silent classifier leaves it. A priority that waits on an operator decision, a question,
-a merge approval, a follow-up flagged for him or an escalated plan, and one a master or dispatcher seat handed to him by raising
-it under its own name, counts only the operator's writes, a verified master relay among them; an agent's write on it is
-never judged.
+a merge approval or a follow-up flagged for him, and one a master or dispatcher seat handed to him by raising it under
+its own name, counts only the operator's writes, a verified master relay among them; an agent's write on it is never
+judged.
 """
 
 import re
@@ -144,15 +144,13 @@ def handed(row):
     return found is not None and found.kind == DISPATCHER
 
 
-def _operator_decides(path, item):
+def _operator_decides(path: str, item: dict[str, Any]) -> bool:
     name = _split(path)[0]
     if name == "questions":
         return True
     if name == "tasks":
         return item.get("awaiting") == "approval"
-    if name == "followups":
-        return bool(item.get("needs_operator"))
-    return bool((item.get("review") or {}).get("escalated"))
+    return name == "followups" and bool(item.get("needs_operator"))
 
 
 def _text(doc, event):

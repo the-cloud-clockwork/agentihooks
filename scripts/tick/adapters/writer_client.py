@@ -9,7 +9,7 @@ import socket
 import sys
 import urllib.error
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from email.message import Message
 from functools import partial
@@ -22,6 +22,8 @@ from scripts.swarm_ledger.api import client as api_client
 from scripts.swarm_ledger.api.client import ResourceClient
 
 NAME = "ledger-writer.sock"
+NAMES = "names"
+NAME_TIMEOUT = 1.0
 RAISED = b"raised"
 ACTING: ContextVar[str | None] = ContextVar("ledger_acting", default=None)
 writer_header: Any = cast(Any, api_client).writer_header
@@ -146,6 +148,18 @@ def routed(timeout: float, slug: str, path: str, payload: dict[str, Any] | None 
         except (OSError, EOFError, ValueError) as exc:
             raise TimeoutError(f"the ledger writer took {path} on {slug} and sent no answer") from exc
     return decoded(slug, path, Message(), status, body)
+
+
+def resolved(name: str, timeout: float = NAME_TIMEOUT) -> str:
+    """The name the swarm holds ``name`` under now, asked of this host's warm writer, which keeps its connection to the
+    names store open; looked up from this process inside a tick pass or when the writer gives no name in time."""
+    if timing.PASS.get() is None:
+        with suppress(Exception):
+            status, body = ask(connected(timeout), "", NAMES, {"name": name})
+            if status == 200:
+                return str(json.loads(body)["name"])
+    swarm: Any = ports.swarm()
+    return str(swarm.naming.resolve_name(name))
 
 
 def client(base: str, timeout: float) -> ResourceClient:

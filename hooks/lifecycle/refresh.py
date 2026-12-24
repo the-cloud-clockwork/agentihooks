@@ -61,7 +61,11 @@ def due(payload: dict, environ: dict, home: Path, pid: int) -> bool:
     session = _load_sessions().get(payload.get("session_id", ""), {})
     if session.get("name", "").startswith("master@"):
         return False
-    return latest_affecting_change(home) > process_started_at(pid)
+    if latest_affecting_change(home) <= process_started_at(pid):
+        return False
+    from scripts.quick import grace, member
+
+    return not grace.holds(member.find(environ))
 
 
 @dataclass(frozen=True)

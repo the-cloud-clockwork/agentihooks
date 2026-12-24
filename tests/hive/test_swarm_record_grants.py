@@ -90,15 +90,16 @@ def test_a_state_admin_writes_every_record_and_the_gate() -> None:
 def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> None:
     logins = "swarm-login-records"
     reads = {f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")}
-    direct = f"$JS.API.DIRECT.GET.KV_{logins}"
+    direct = [f"$JS.API.DIRECT.GET.KV_{bucket}" for bucket in (record_names.BUCKET, logins)]
     for master in (False, True):
         hive = nats_grant.member_claims("user", ("rig",), member="m1", master=master)
         assert logins not in json.dumps(hive)
+        assert "DIRECT.GET" not in json.dumps(hive)
     admin = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)
-    for claims, with_direct in ((admin, False), (nats_grant.hive_join_claims("user"), True)):
+    for claims in (admin, nats_grant.hive_join_claims("user")):
         allow = claims["pub"]["allow"]
         assert {*reads, f"$JS.FC.KV_{logins}.>"} <= set(allow)
-        assert (direct in allow) is with_direct
+        assert [subject for subject in allow if ".DIRECT." in subject] == direct
         assert not [subject for subject in allow if subject.startswith("$JS.API.CONSUMER.INFO.KV_swarm-")]
         assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
 
@@ -332,9 +333,9 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
 
 
 @pytest.mark.feature("swarm-record-grants")
-@pytest.mark.parametrize("login", ["hive", "state admin"])
-def test_a_hive_uses_the_record_client_without_the_direct_get(
-    signer: nats_grant.Signer, login: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("login", "direct"), [("hive", False), ("state admin", True)])
+def test_a_hive_uses_the_record_client_and_only_a_state_admin_the_direct_get(
+    signer: nats_grant.Signer, login: str, direct: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.events import nats
     from scripts.events.config import BusConfig
@@ -365,10 +366,14 @@ def test_a_hive_uses_the_record_client_without_the_direct_get(
             pipe.set(OWN[0], "a")
             pipe.set(OWN[2], "b")
             pipe.execute()
+        client.get(OWN[0])
+        asked.clear()
         assert client.mget(OWN[0], OWN[2], f"{ROOT}:names:taken") == ["a", "b", "one"]
+        heads = [subject for subject in asked if ".DIRECT.GET." in subject or ".STREAM.MSG.GET." in subject]
+        assert (len(heads) == 1) is direct
         assert client.hgetall(f"{ROOT}:swarm:rig:seats") == large
         assert sorted(client.keys(f"{ROOT}:hive:m1*")) == sorted([OWN[0], OWN[2]])
-        assert not [subject for subject in asked if subject.startswith("$JS.API.DIRECT.")]
+        assert any(subject.startswith("$JS.API.DIRECT.") for subject in asked) is direct
     finally:
         used.close()
         hub.close()

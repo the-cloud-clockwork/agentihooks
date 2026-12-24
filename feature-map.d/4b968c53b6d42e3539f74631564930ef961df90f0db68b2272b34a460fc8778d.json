@@ -1,0 +1,11 @@
+{
+  "id": "lab-plant-grade-skipped-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plant-grade-skipped-checks",
+  "behaviour": "A plant proof counts a skipped or neutral lab check of another gate as not failed, still refuses a failed, cancelled, timed out or action required one, and still needs the named gate to pass on the twin and fail on the plant.",
+  "seam": "scripts.ci_lab.plant_grade.prove and scripts.ci_lab.plant_grade.main over git and the check runs of a grade",
+  "tests": [
+    "tests/ci_lab/test_plant_grade.py::test_an_extra_lab_check_fails_the_grade_only_when_its_conclusion_is_a_failure",
+    "tests/ci_lab/test_plant_grade.py::test_a_twin_whose_named_gate_is_skipped_is_refused"
+  ]
+}

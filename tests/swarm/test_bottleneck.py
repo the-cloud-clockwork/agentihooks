@@ -408,9 +408,9 @@ def test_ties_resolve_in_delivery_order():
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, ".", 0, 0))
     return found
 

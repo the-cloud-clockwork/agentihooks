@@ -1,4 +1,4 @@
-"""The dispatcher's tick step: the claim queue by critical path and work unblocked, grouping and the priority sweep.
+"""The dispatcher's tick step: the claim queue by critical path and work unblocked, and the priority sweep.
 
 Each tick it orders every claimable task in focus, leaves included, by the longest open dependency chain behind it, then
 the open work it unblocks, the bottleneck lane, focus order, operator order time and ledger position. A follow up no
@@ -10,7 +10,7 @@ At delegate and full the tick claims from this queue, resumed work first within 
 overlapping, and the dispatcher writes no rank: it comments on a task only when the task enters the head of its lane's
 queue, as many tasks as the lane has seats among those that unblock work or carry an operator rank, or leaves it while
 still open; a lane with no seats keeps its head until seats return. When a task on the critical chain of the work no
-freeze or focus holds merges, its claimable successor heads the queue ahead of every band and takes the next free seat
+focus holds merges, its claimable successor heads the queue ahead of every band and takes the next free seat
 in its lane, and the dispatcher reports the seconds from that merge to the claim on the task. Below delegate it proposes
 each raise to the master. Every action is a gate log row, a dispatch metrics row naming its rule and a comment on the
 task.
@@ -33,7 +33,6 @@ from scripts.swarm import (
     capacity,
     claim_order,
     freeze,
-    grouping,
     metrics_outbox,
     orders,
     plan_cap_floor,
@@ -52,10 +51,9 @@ APPLIES = ("delegate", "full")
 TOP = 3
 HEAD = "dispatch-head"
 LANES = {"engineering": "eng", "ci": "ci"}
-LEVERAGE, QUEUE, GROUPING, PRIORITIES = "leverage-rank", "queue-head", "grouping", "priority-sweep"
+LEVERAGE, QUEUE, PRIORITIES = "leverage-rank", "queue-head", "priority-sweep"
 CHAIN = "chain-guard"
 GUARD = -1
-SKIPPED = "skipped "
 WINDOW = (None, "high", "urgent")
 UNCOMMENTED = "; the ledger did not take its comment"
 TABLE = metrics_outbox.Table("dispatch_actions", (("rule", "String"), ("mode", "String"), ("action", "String")))
@@ -268,8 +266,6 @@ def rank_payload(found: Gathered) -> Gathered:
         "slice",
         "kind",
         "lane",
-        "enhances",
-        "enhancement",
         "pr_url",
         "awaiting",
         "contract",
@@ -280,11 +276,11 @@ def rank_payload(found: Gathered) -> Gathered:
         "applied_at",
         "after_release",
     )
-    doc = {key: found.doc[key] for key in ("watched_focus", "frozen_ids") if key in found.doc}
+    doc = {key: found.doc[key] for key in ("watched_focus",) if key in found.doc}
     for key, fields in (
         ("tasks", task_fields),
         ("plans", ("id", "depends_on")),
-        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "planning", "review", "ordered", "title")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title")),
         ("slices", ("id", "phase", "depends_on")),
         ("freezes", ("target", "verb", "by", "quote")),
     ):
@@ -537,13 +533,6 @@ def _propose(slug, ledger, mail, task, work):
         return None
     said = f"proposed rank high for task {task['id']} to the master: it unblocks {work}"
     return Action(LEVERAGE, "propose", said + _comment(slug, ledger, task, PROPOSED.format(work=work)), task)
-
-
-def group(slug, config, store, ledger, doc, now_ms):
-    mode = "apply" if config.autonomy in grouping.APPLIES else "propose"
-    found = grouping.group_pass(slug, config, store, ledger, doc)
-    landed = [Action(GROUPING, mode, text, {}) for text in found if not text.startswith(SKIPPED)]
-    return found + log(slug, landed, now_ms)
 
 
 def priorities(store, slug, doc, ledger, view, now_ms):

@@ -209,14 +209,18 @@ on.
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
   the agent name as an account slug (`s-251025` becomes `s_251025`, and
-  `pid_<pid>` with no agent name), built from its rendered profile and carrying
-  the slot's account. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
+  `pid_<pid>` with no agent name). That folder holds only the slot's account and
+  login files and a real `plans` folder; every other entry is a link to its rendered profile, or to
+  `~/.claude` without one, so a change there shows in the slot at once. A launch
+  from inside a slot or master login folder links to `~/.claude`, never to that
+  folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
   home, so the grant is never copied: every session on that login reads and
   writes one credential store, and a rotated refresh token never leaves a stale
   second copy behind. Whether native Claude serializes two refreshes that start
   at the same moment from different config homes is not yet proven live.
-  The rendered profile's `projects` and `sessions` folders are linked into
-  that home, so conversations are written into the profile's folders.
+  Conversations are written into the linked folders. A slot folder copied by an
+  older version is set aside beside the new one as `copy-<time>`, after its
+  session files moved to the linked folders.
 - **Refusal.** With no usable login the launch prints each login's reason and
   exits 3. Outside [front door masters](#front-door-masters) it never falls
   back to a quota token or bare Claude.

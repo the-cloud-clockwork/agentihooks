@@ -10,7 +10,7 @@ A green gate run of the Tests workflow on `dev` promotes the tree it graded into
 
 ## Short set and gate start
 
-A push to `dev` no longer dispatches the Tests workflow. It runs `.github/workflows/dev-push.yml` instead: `base`, `lint`, `tick-pattern-tree`, `type-gate-tree`, `docs` and `select` find the last green short run and pick the tests the push's changed files reach, then `tests` runs only that matrix. `short-set` (`Short set`) needs all of them, requires each to succeed, or `tests` to be skipped only when every changed file is documentation. A change that reaches every test, such as `tests/conftest.py`, runs the tests its files name plus the fixed set `SHORT_TESTS` of `scripts/ci_select.py` and leaves the rest of the suite to the gate, with a notice; a change no test names runs the fixed set alone. A green `short-set` then publishes the swarm, worker and hive worker dev images, and `scripts.ci_gate_dispatch publish` refuses to publish once a newer push's short set has already turned green, so an older push never moves an image tag back.
+A push to `dev` no longer dispatches the Tests workflow. It runs `.github/workflows/dev-push.yml` instead, whose `short` job calls `.github/workflows/dev-short.yml`: `base`, `lint`, `tick-pattern-tree`, `type-gate-tree`, `docs` and `select` find the last green short run and pick the tests the push's changed files reach, then `tests` runs only that matrix, with two retries of a failing test like the unit jobs of the gate. One `short` job runs at a time on `dev` and only the newest push waits for it. A push that a newer one overtakes while it waits ends `cancelled`, with no `Short set` check of its own, and the newer run tests its commits too, because `base` reads back to the last green short run. `short-set` (`Short set`) needs that job, requires each check to succeed, or `tests` to be skipped only when every changed file is documentation. A change that reaches every test, such as `tests/conftest.py`, runs the tests its files name plus the fixed set `SHORT_TESTS` of `scripts/ci_select.py` and leaves the rest of the suite to the gate, with a notice; a change no test names runs the fixed set alone. A green `short-set` then publishes the swarm, worker and hive worker dev images, and `scripts.ci_gate_dispatch publish` refuses to publish once a newer push's short set has already turned green, so an older push never moves an image tag back.
 
 The `gate` job (`Start the gate`), needing only `short-set`, dispatches the Tests workflow with `workflow_dispatch` on `dev`: `gate_plant=true` and `base` set to the `Graded dev revision` commit named in `main`'s newest commit message, read by `scripts.ci_gate_dispatch start`. `test.yml`'s `admission` job refuses a `workflow_dispatch` on `dev` whose `base` is not a full 40 character commit or equals the run's own head. That gate run holds the full suite: writer-lock, brain-smoke, ledger-load and helm-kind besides, and everything the short set ran, plus `lint`, `lint-actions`, Semgrep, test count, mutation and, when the lab is on, the lab verdict. `type-gate-tree`, `tick-scale`, `feature-suite`, `writer-lock`, `brain-smoke`, `ledger-load` and `helm-kind` each skip through an input key when they already passed for the same declared inputs.
 
@@ -39,7 +39,7 @@ Every gate run joins the single `promotion-dev` concurrency group, with `cancel-
 
 ## What a promotion does
 
-The job runs on `ubuntu-latest` in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, the same group the manual `release.yml` uses, so two version computations never overlap.
+The job runs on `ubuntu-latest` in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, so two version computations never overlap.
 
 1. **Mint an App token.** `actions/create-github-app-token` uses the `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets, scoped to this repository with metadata, actions, checks and statuses read and contents, pull requests and workflows write. The token cannot post a commit status or a check run.
 2. **Compare trees.** When `main` already carries the graded tree, no pull request is made and the job goes straight to release. When the `main` commit message names an earlier graded revision (`Graded dev revision: <sha>`), the graded revision must descend from it on `dev`. A revision that is that revision, an ancestor of it or diverged from it ends superseded: the step sets the `superseded` output to the revision `main` names, writes a `Promotion superseded` summary, and merges, tags and releases nothing, so a rerun of an old run never rolls `main` back. The check needs that line on the current `main` commit, which every promotion made by this job writes; a `main` commit without it skips the check.
@@ -199,17 +199,6 @@ killed all 24 mutants. After merge, [helm-kind / kind in dev push 39098125691](h
 succeeded. That job proves the missing git recovery; it does not establish that
 every check in that push passed or that a release was promoted.
 
-## Manual releases
-
-`release.yml` remains for manual and dry run releases:
-
-```bash
-gh workflow run release.yml --ref dev -f bump=patch          # patch, minor or major
-gh workflow run release.yml --ref dev -f bump=minor -f dry_run=true
-```
-
-A real run must start from `dev`; a dry run tags and builds only inside the CI checkout. It uses the same `scripts/ci_release.sh` stages and the same `release-version` lock as promotion.
-
 ## Checking a promotion
 
 ```bash
@@ -229,7 +218,7 @@ Immediately after a green gate run promotes, `main` carries the graded `dev` tre
 | Setting | Where | Purpose |
 |---|---|---|
 | `TCC_CI_CLIENT_ID`, `TCC_CI_APP_PRIVATE_KEY` | repository secrets, passed by `test.yml` | Mint the App token that creates and deletes the snapshot branch, opens and merges the promotion pull request, pushes the tag and creates the release |
-| `release` environment | `.github/environments/release.json` | Deployment only from `dev`; the promotion job and `release.yml` both use it |
+| `release` environment | `.github/environments/release.json` | Deployment only from `dev`; the promotion job uses it |
 | `version-tags.json` ruleset | `.github/rulesets/` | A `v*` tag cannot be moved, force pushed or deleted |
 | `main-prod-lockdown` ruleset | `.github/rulesets/` | `main` needs a pull request, linear history and `Gate — Required` from the `tcc-main-ci` App on the snapshot; the squash merge and the grade status satisfy them |
 | `promote` budget | `scripts/ci_budget` | Ten minute reporting budget; the job timeout is 40 minutes |

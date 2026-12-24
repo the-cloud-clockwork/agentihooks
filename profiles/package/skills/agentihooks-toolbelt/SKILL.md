@@ -268,7 +268,7 @@ on a Redis failure. Stable item ids prevent duplicate sends after a lost respons
 `AGENTIHOOKS_INBOX_OUTBOX_MAX_BYTES` defaults to 1048576; the warning threshold,
 `AGENTIHOOKS_INBOX_OUTBOX_WARN_BYTES`, to 786432. A full outbox refuses the new
 operation and drops nothing queued: restore Redis, then retry the refused send.
-Corrupt or refused replay records stay in `inbox-outbox.skipped.jsonl`; inspect
+Corrupt or refused replay records stay in `inbox-outbox/inbox-outbox.skipped.jsonl`; inspect
 their reported reasons. Local disk survival and available space bound durability.
 Ledger writes not accepted by Redis or the outbox retain their oldest unrelayed
 revision for replay on the next write or the ledger watch; replay reaches only
@@ -414,7 +414,6 @@ fleet. Never acknowledge merely to suppress reinjection.
 
 ## Other injected context
 
-- Tool memory: change the next attempt when prior evidence matches the failure.
 - Rule refresh: after changing installed Claude rules, run
   `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
   load current rules at startup.

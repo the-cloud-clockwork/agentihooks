@@ -1,4 +1,4 @@
-"""The lab scheduler's reconciliation of open pull request heads no head event reached it with.
+"""The lab scheduler's reconciliation of open pull request and plant branch heads no head event reached it with.
 
 `due` and `recent` and `fresh` are the pure bounds of a reconciliation: its cadence, which listed pull requests are
 candidates by how recently they were updated, and which candidate's commit is recent enough to take in. A
@@ -11,22 +11,30 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
-from scripts.ci_lab.intake import reconcile
-from scripts.ci_lab.webhooks import HeadEvent
+from scripts.ci_lab.git_auth import GITHUB
+from scripts.ci_lab.intake import RECONCILE, reconcile, slug
+from scripts.ci_lab.webhooks import PLANT, HeadEvent
 
 CADENCE_MS = 120_000
 RECENT_MS = 3_600_000
 FRESH_MS = 86_400_000
 PER_PASS = 4
+PLANT_READS = 20
+
+Tip = tuple[str, str, str]
 
 
 class Reader(Protocol):
-    """The pull request reader a reconciliation needs: every open pull request of a repository and the committer
-    date of one of its commits."""
+    """The reader a reconciliation needs: every open pull request of a repository, the committer date of one of its
+    commits, the head of each plant branch by ref, and the time and actor of the push that left a head on a ref."""
 
     def __call__(self, repo: str) -> list[Mapping[str, Any]]: ...
 
     def committed(self, repo: str, sha: str) -> datetime: ...
+
+    def plants(self, repo: str) -> dict[str, str]: ...
+
+    def pushed(self, repo: str, ref: str, sha: str) -> tuple[datetime, str]: ...
 
 
 def due(last_ms: int | None, now_ms: int) -> bool:
@@ -61,21 +69,87 @@ def _listed(reader: Reader, served: frozenset[str]) -> tuple[list[Mapping[str, A
     return pulls, lines
 
 
+def line(event: HeadEvent) -> str:
+    """Return the line a scheduler prints for a reconciled head, naming its pull request when it has one."""
+    pull = f"#{event.pull_number}" if event.pull_number else ""
+    return f"reconciled {event.head} of {event.repo}{pull}: no head event reached the lab"
+
+
+@dataclass
+class PlantPushes:
+    """The pushes read of the plant branch heads still listed, by repository, ref and head, each with its time and its
+    actor, and the heads whose push could not be read, which are read after the others."""
+
+    pushes: dict[Tip, tuple[int, str]] = field(default_factory=dict[Tip, tuple[int, str]])
+    failed: set[Tip] = field(default_factory=set[Tip])
+
+    def run(
+        self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]
+    ) -> tuple[list[HeadEvent], list[str]]:
+        """Return the events of up to `PER_PASS` plant heads pushed within `FRESH_MS` that `known(repo, head)` does not
+        hold, newest push first, and one line for each read that failed. The push dates a plant, whose commit carries a
+        fixed date, and names its actor."""
+        tips, lines = self._listed(reader, served)
+        lines += self._read(reader, tips)
+        pushed = [(*self.pushes[tip], tip) for tip in tips if tip in self.pushes]
+        taken: dict[tuple[str, str], HeadEvent] = {}
+        for pushed_ms, actor, (repo, _, head) in sorted(pushed, reverse=True):
+            if len(taken) == PER_PASS or not fresh(pushed_ms, now_ms):
+                break
+            url = f"{GITHUB}{repo}"
+            if (url, head) not in taken and not known(url, head):
+                taken[url, head] = HeadEvent(PLANT, url, head, "", actor, RECONCILE)
+        return list(taken.values()), lines
+
+    def _listed(self, reader: Reader, served: frozenset[str]) -> tuple[list[Tip], list[str]]:
+        """Return the plant branch heads of the served repositories and one line for each listing that failed; the
+        pushes of a head a listing no longer holds are forgotten."""
+        tips: list[Tip] = []
+        lines: list[str] = []
+        for repo in sorted(served):
+            try:
+                listed = [(repo, ref, head) for ref, head in reader.plants(repo).items()]
+            except OSError as error:
+                lines.append(f"cannot list the plant branches of {repo}: {error}")
+                continue
+            tips += listed
+            for tip in [tip for tip in self.pushes if tip[0] == repo and tip not in listed]:
+                del self.pushes[tip]
+        self.failed.intersection_update(tips)
+        return tips, lines
+
+    def _read(self, reader: Reader, tips: list[Tip]) -> list[str]:
+        """Read the pushes of up to `PLANT_READS` heads not read yet and return the line of the first that fails, which
+        ends the reads of the pass, since each can wait a whole request timeout."""
+        unread = sorted((tip for tip in tips if tip not in self.pushes), key=self.failed.__contains__)
+        for tip in unread[:PLANT_READS]:
+            repo, ref, head = tip
+            try:
+                at, actor = reader.pushed(repo, ref, head)
+            except OSError as error:
+                self.failed.add(tip)
+                return [f"cannot read the push of {head} to {ref} of {repo}: {error}"]
+            self.pushes[tip] = (int(at.timestamp() * 1000), actor)
+            self.failed.discard(tip)
+        return []
+
+
 @dataclass
 class Reconciliation:
-    """The time of a lab scheduler's last reconciliation and the commit times of the heads it is weighing, by
-    repository and head."""
+    """The time of a lab scheduler's last reconciliation, the commit times of the heads it is weighing, by repository
+    and head, and the pushes of the plant branch heads."""
 
     last_ms: int | None = None
     commits: dict[tuple[str, str], int] = field(default_factory=dict)
+    plants: PlantPushes = field(default_factory=PlantPushes)
 
     def run(
         self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]
     ) -> tuple[list[HeadEvent], list[str]]:
         """Return the head events one scheduler pass takes in and the lines it prints, when a reconciliation is
         due: the heads of the recent pull requests that `known(repo, head)` does not hold, each once however many
-        pull requests carry it, whose commit is fresh, up to `PER_PASS` of them. A commit time is kept while its
-        head stays unknown and listed."""
+        pull requests carry it, whose commit is fresh, up to `PER_PASS` of them, then the plant branch heads that
+        `PlantPushes` takes in. A commit time is kept while its head stays unknown and listed."""
         if not due(self.last_ms, now_ms):
             return [], []
         self.last_ms = now_ms
@@ -95,7 +169,11 @@ class Reconciliation:
                 taken.append(event)
             if len(taken) == PER_PASS:
                 break
-        return taken, lines
+        pulled = {(slug(event.repo), event.head) for event in taken}
+        plants, named = self.plants.run(
+            reader, now_ms, served, lambda repo, head: (slug(repo), head) in pulled or known(repo, head)
+        )
+        return [*taken, *plants], [*lines, *named]
 
     def _committed_ms(self, reader: Reader, head: tuple[str, str]) -> int:
         if head not in self.commits:

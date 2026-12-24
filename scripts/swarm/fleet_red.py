@@ -136,11 +136,11 @@ def _save(store: Listings, write: Write) -> None:
 
     A Redis timeout drops the write as a conflict, so the next pass lists and saves it again.
     """
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent
 
     try:
         saved = store.redis.set(write.key, str(write.value), ex=TTL, nx=True)
-    except RedisTimeoutError as exc:
+    except StoreSilent as exc:
         raise RevisionConflict(f"Redis timed out saving the listing under {write.key}") from exc
     if not saved:
         raise RevisionConflict(f"another pass saved the listing under {write.key} since the step read none")

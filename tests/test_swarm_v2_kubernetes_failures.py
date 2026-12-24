@@ -42,7 +42,14 @@ def _container(**state) -> dict:
 
 
 def test_reason_names_and_pull_states_are_fixed():
-    assert failures.REASONS == ("oom_killed", "evicted", "node_lost", "image_pull", "application_exit")
+    assert failures.REASONS == (
+        "oom_killed",
+        "evicted",
+        "node_lost",
+        "image_pull",
+        "application_exit",
+        "restore_refused",
+    )
     assert failures.PULL_WAITING == frozenset(("ErrImagePull", "ImagePullBackOff", "InvalidImageName"))
     assert failures.RELEASES == ("grant", "account")
     assert failures.PULL_GRACE_MS == 120_000

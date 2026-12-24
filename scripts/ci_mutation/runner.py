@@ -330,7 +330,6 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
             *git_files,
             *(f"{name}/" for name in sorted({Path(path).parts[0] for path in extra_files})),
         ],
-        "pytest_add_cli_args_test_selection": tests,
         "pytest_add_cli_args": pytest_args,
     }
     (work / "pyproject.toml").write_text(tomlkit.dumps(project))

@@ -131,9 +131,7 @@ def test_tests_runs_its_batch_on_the_graded_commit_when_the_lease_names_one(
 
     merged = folder(tmp_path, "merged", {".github/test-requirements.lock": "lock-m"})
     manifest = {"tests": {"tests/a.py::t": {"files": ["scripts/a.py"]}}}
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": json.dumps(manifest)}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     verdict = run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log.txt", tmp_path / "cov")
 
     def ran(*_args: object) -> run_tests.Verdict:
@@ -165,7 +163,7 @@ def test_tests_runs_its_batch_on_the_graded_commit_when_the_lease_names_one(
 
     assert ("lease", MERGE) in trees.calls
     assert ("lease", "h1") not in trees.calls
-    assert trees.mirror.fetched == [MERGE]
+    assert trees.mirror.fetched == [MERGE, "b1"]
 
 
 @pytest.mark.feature("lab-grades-the-pull-request-merge")

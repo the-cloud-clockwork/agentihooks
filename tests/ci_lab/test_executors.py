@@ -32,7 +32,7 @@ from scripts.ci_lab import (
     venvs,
     worker,
 )
-from scripts.ci_lab.outcomes import FAILED, PASSED
+from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import CannotRun, Outcome, PortAllocator, PortRange
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.units import Unit
@@ -123,19 +123,21 @@ class FakeWorktrees:
         mirror: Any = None,
     ) -> None:
         self.trees = trees
+        self.opened: dict[str, Path] = {}
         self.broken = broken
         self.fetched = fetched
         self.calls: list[tuple[object, ...]] = []
-        self.mirror = mirror
+        self.mirror = SimpleNamespace(fetch=lambda sha: False) if mirror is None else mirror
 
-    def lease(self, head: str) -> tuple[Path, bool]:
+    def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         if head == self.broken:
             raise RuntimeError(head)
-        self.calls.append(("lease", head))
-        return self.trees[head], head in self.fetched
+        self.calls.append(("lease", head) if sealed else ("lease", head, "open"))
+        tree = self.trees[head]
+        return tree if sealed else self.opened.get(head, tree), head in self.fetched
 
-    def release(self, head: str) -> None:
-        self.calls.append(("release", head))
+    def release(self, head: str, sealed: bool = True) -> None:
+        self.calls.append(("release", head) if sealed else ("release", head, "open"))
 
     def own(self, head: str, base: str) -> tuple[Path, bool]:
         self.calls.append(("own", head, base))
@@ -305,7 +307,7 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
 
     finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
 
-    venv = pod.venvs / hashlib.sha256(b"lock-h").hexdigest()
+    venv = pod.venvs / hashlib.sha256(b"lock-hexcluded\n").hexdigest()
     install = ["--constraint", str(head / LOCK), "--excludes", str(head / EXCLUDES), "-r", str(head / "pyproject.toml")]
     assert not (head / "uv.lock").exists()
     assert [json.loads(line) for line in record.read_text().splitlines()] == [
@@ -315,6 +317,13 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
     settings = run_static.Settings(pod.runs, venv, pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert finished.outcome == PASSED
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+def test_a_test_excludes_change_gives_the_head_another_venv(tmp_path: Path) -> None:
+    trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
+    trees += [folder(tmp_path, name, {LOCK: "lock\n", EXCLUDES: f"{name}\n"}) for name in ("old", "new")]
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
 
 
 @pytest.mark.feature("lab-worker-executors")
@@ -573,9 +582,7 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
 ) -> None:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
     manifest = {"tests": {"tests/a.py::t": {"files": ["scripts/a.py"]}}}
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": json.dumps(manifest)}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     verdict = run_tests.Verdict(
         PASSED, True, ("x.txt",), {"tests/a.py::t": 0.5}, 2, tmp_path / "log.txt", tmp_path / "cov"
     )
@@ -609,7 +616,8 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
     assert venv.calls == [
         (hashlib.sha256(b"lock-h").hexdigest(), tree, pod.root / "venvs", venvs.Build(pod.ports, WHITELIST, 30.0))
     ]
-    lab = run_tests.Lab(pod.runs, pod.ports, WHITELIST, manifest, tmp_path / "flakes.jsonl", 30.0, False)
+    whitelist = {**WHITELIST, "CI_LAB_BASE": "b1"}
+    lab = run_tests.Lab(pod.runs, pod.ports, whitelist, manifest, tmp_path / "flakes.jsonl", 30.0, False)
     assert ran.calls == [(("tests/a.py::t",), tree, tmp_path / "venv", 3, lab)]
     assert finished == Finished(PASSED, finished.report, tmp_path / "log.txt")
     assert report(finished, pod) == {
@@ -621,14 +629,60 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
         "caches": CACHED,
         "flakes": [],
     }
-    assert trees.calls == [("lease", "h1"), ("release", "h1")]
+    assert trees.calls == [("lease", "h1"), ("lease", "h1", "open"), ("release", "h1", "open"), ("release", "h1")]
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+def test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_sealed_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder
+) -> None:
+    sealed, opened = (folder(tmp_path, name, {LOCK: "lock-h"}) for name in ("head", "head-open"))
+    ran = Recorder(run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log.txt", tmp_path / "cov"))
+    monkeypatch.setattr(executors.run_tests, "run", ran)
+    trees = FakeWorktrees({"h1": sealed})
+    trees.opened["h1"] = opened
+    pod = pod_of(tmp_path, trees)
+    unit = Unit("test", "k", ("tests/a.py::t",), "{}", hashlib.sha256(b"{}").hexdigest())
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
+
+    executors.tests(pod, suite, Lease("job", "tok", "h1", unit, 1, 1500, "b1", "g1"), pod.runs)
+
+    assert [call[1] for call in venv.calls] == [sealed]
+    assert [call[1] for call in ran.calls] == [opened]
+
+
+@pytest.mark.feature("lab-worker-executors")
+@pytest.mark.parametrize(
+    ("base", "fetched", "whitelist"),
+    [("b1", ["b1"], {**WHITELIST, "CI_LAB_BASE": "b1"}), ("", [], WHITELIST)],
+)
+def test_tests_holds_the_lease_base_in_the_store_and_names_it_to_the_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    venv: Recorder,
+    base: str,
+    fetched: list[str],
+    whitelist: dict[str, str],
+) -> None:
+    ran = Recorder(run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log.txt", tmp_path / "cov"))
+    monkeypatch.setattr(executors.run_tests, "run", ran)
+    asked: list[str] = []
+    trees = FakeWorktrees(
+        {"h1": folder(tmp_path, "head", {LOCK: "lock-h"})}, mirror=SimpleNamespace(fetch=asked.append)
+    )
+    pod = pod_of(tmp_path, trees)
+    unit = Unit("test", "k", ("tests/a.py::t",), "{}", hashlib.sha256(b"{}").hexdigest())
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
+
+    executors.tests(pod, suite, Lease("job", "tok", "h1", unit, 1, 1500, base, "g1"), pod.runs)
+
+    assert asked == fetched
+    assert [cast("run_tests.Lab", call[-1]).whitelist for call in ran.calls] == [whitelist]
 
 
 def report_of_tests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: run_tests.Verdict) -> dict[str, Any]:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": "{}"}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     monkeypatch.setattr(executors.run_tests, "run", Recorder(verdict))
     pod = pod_of(tmp_path, FakeWorktrees({"h1": tree}))
     unit = Unit("test", "unit-key", ("tests/a.py::t", "tests/a.py::u"), "{}", hashlib.sha256(b"{}").hexdigest())
@@ -1005,42 +1059,43 @@ def test_the_grader_trees_runner_answers_a_stats_unit_whatever_the_head_runner_a
 
 @pytest.mark.feature("lab-mutation-units-work-on-the-change")
 @pytest.mark.usefixtures("venv", "trampolines")
-@pytest.mark.parametrize(
-    ("members", "manifest", "refusal"),
-    [
-        (
-            ("scripts.alpha.x_first__mutmut_1",),
-            "",
-            "^mutant unit m1 carries no manifest of the test files to trace$",
-        ),
-        (
-            ("scripts.alpha.x_third__mutmut_1", "scripts.alpha.x_first__mutmut_2", "scripts.alpha.x_second__mutmut_1"),
-            "[]",
-            "^mutant unit m1 names mutants its tree holds behind no trampoline: "
-            r"\['scripts.alpha.x_second__mutmut_1', 'scripts.alpha.x_third__mutmut_1'\]$",
-        ),
-    ],
-)
-def test_mutation_refuses_a_mutant_unit_with_no_manifest_or_a_member_its_tree_holds_behind_no_trampoline(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    mutation_tree: Path,
-    members: tuple[str, ...],
-    manifest: str,
-    refusal: str,
+def test_mutation_refuses_a_mutant_unit_with_a_member_its_tree_holds_behind_no_trampoline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path
 ) -> None:
     box = Box([], tmp_path)
     monkeypatch.setattr(executors, "Sandbox", box)
     trees = FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"})
+    members = ("scripts.alpha.x_third__mutmut_1", "scripts.alpha.x_first__mutmut_2", "scripts.alpha.x_second__mutmut_1")
+    refusal = (
+        "^mutant unit m1 names mutants its tree holds behind no trampoline: "
+        r"\['scripts.alpha.x_second__mutmut_1', 'scripts.alpha.x_third__mutmut_1'\]$"
+    )
 
     pod = pod_of(tmp_path, trees)
     with pytest.raises(ValueError, match=refusal):
-        executors.mutation(
-            pod, mutation_settings(tmp_path), lease("mutant", "m1", members, manifest=manifest), pod.runs
-        )
+        executors.mutation(pod, mutation_settings(tmp_path), lease("mutant", "m1", members, manifest="[]"), pod.runs)
 
     assert box.runs == []
     assert trees.calls == [("lease", "g1"), ("own", "h1", "b1"), ("drop", mutation_tree), ("release", "g1")]
+
+
+@pytest.mark.feature("lab-missing-manifest-fails")
+@pytest.mark.usefixtures("venv", "trampolines")
+def test_a_mutant_lease_without_its_stored_manifest_ends_missing_manifest_before_any_tree_or_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path
+) -> None:
+    box = Box([], tmp_path)
+    monkeypatch.setattr(executors, "Sandbox", box)
+    trees = FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"})
+    pod = pod_of(tmp_path, trees)
+
+    finished = executors.mutation(pod, mutation_settings(tmp_path), lease("mutant", "m1", MUTANTS), pod.runs)
+
+    assert finished.outcome == MISSING_MANIFEST
+    assert report(finished, pod) == {"missing_manifest": "m1", "seconds": 0.0}
+    assert finished.log.read_text() == "m1: missing manifest\n"
+    assert box.runs == []
+    assert trees.calls == []
 
 
 @pytest.mark.feature("lab-mutation-units-work-on-the-change")
@@ -1127,10 +1182,10 @@ class OwnedCopies:
         self.name = name
         self.owned: list[Path] = []
 
-    def lease(self, head: str) -> tuple[Path, bool]:
+    def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         return self.grader, False
 
-    def release(self, head: str) -> None:
+    def release(self, head: str, sealed: bool = True) -> None:
         return None
 
     def own(self, head: str, base: str) -> tuple[Path, bool]:
@@ -1409,7 +1464,7 @@ def test_function_of_names_the_function_a_mutant_mutates() -> None:
 @pytest.mark.feature("lab-worker-executors")
 def test_executors_name_the_adapter_of_every_unit_kind(tmp_path: Path) -> None:
     pod = pod_of(tmp_path, FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     graded = mutation_settings(tmp_path)
 
     found = executors.executors(pod, suite, graded)
@@ -1432,7 +1487,6 @@ def environ_of(tmp_path: Path) -> dict[str, str]:
         contract.SCHEDULER_URL: "http://scheduler:8800",
         contract.GIT_MIRROR: str(tmp_path / "node"),
         contract.WORK_ROOT: str(tmp_path / "work"),
-        contract.MANIFEST: str(tmp_path / "manifest.json"),
         contract.FLAKES: str(tmp_path / "flakes.jsonl"),
         contract.MUTATION_CACHE: str(tmp_path / "cache"),
         contract.KILLERS: str(tmp_path / "killers.json"),
@@ -1447,17 +1501,37 @@ def test_settings_read_the_worker_contract_environment(tmp_path: Path) -> None:
 
     work = tmp_path / "work"
     assert pod.trees.worktrees.mirror == Mirror(tmp_path / "node", work / "store", str(tmp_path / "node"), None, "")
-    assert (pod.trees.worktrees.root, pod.trees.worktrees.capacity) == (work / "trees", 8)
+    assert (pod.trees.worktrees.root, pod.trees.worktrees.capacity) == (work / "trees", 16)
     assert (pod.root, pod.whitelist, pod.timeout, pod.clock) == (work, {"LANG": "C.UTF-8"}, 1800.0, time.monotonic)
     assert (work / "runs").is_dir() and (work / "venvs").is_dir()
     assert executors.settings(environ_of(tmp_path))[0].root == work
-    assert suite == executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    assert suite == executors.Suite(tmp_path / "flakes.jsonl")
     assert graded == executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 90.5, 3)
     ranges: list[PortRange] = []
     with pytest.raises(CannotRun):
         while True:
             ranges.append(pod.ports.take())
     assert (len(ranges), ranges[0], ranges[-1]) == (1000, PortRange(20000, 20009), PortRange(29990, 29999))
+
+
+@pytest.mark.feature("lab-venv-offline-cache")
+def test_the_node_cache_reaches_only_the_venv_build(tmp_path: Path) -> None:
+    source = tmp_path / "node-cache"
+    pod, _, _ = executors.settings({**environ_of(tmp_path), "UV_CACHE_DIR": str(source)})
+    assert pod.build == venvs.Build(pod.ports, pod.whitelist, pod.timeout, source)
+    assert "UV_CACHE_DIR" not in pod.whitelist
+    assert executors.settings(environ_of(tmp_path))[0].build.node_cache is None
+
+
+@pytest.mark.feature("lab-worker-executors")
+def test_settings_start_without_the_retired_manifest_variable(tmp_path: Path) -> None:
+    environ = environ_of(tmp_path)
+    assert "CI_LAB_MANIFEST" not in environ
+
+    _, bare, _ = executors.settings(environ)
+    _, charted, _ = executors.settings({**environ, "CI_LAB_MANIFEST": str(tmp_path / "manifest.json")})
+
+    assert bare == charted == executors.Suite(tmp_path / "flakes.jsonl")
 
 
 @pytest.mark.feature("lab-static-step-env")
@@ -1573,7 +1647,7 @@ def test_main_runs_the_worker_over_the_adapters_until_sigterm_stops_it(
     )
     found = {kind: parts(adapter) for kind, adapter in cast("dict[str, object]", adapters).items()}
     static_pod = cast("executors.Pod", found["static"][1][0])
-    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     graded = executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 90.5, 3)
     assert static_pod.root == tmp_path / "work"
     assert found["test"] == (executors.tests, (static_pod, suite))
@@ -1774,9 +1848,7 @@ def test_tests_cuts_its_attempt_and_report_folders_inside_the_root_the_worker_ha
 ) -> None:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
     manifest = {"tests": {"tests/a.py::t": {"files": ["scripts/a.py"]}}}
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": json.dumps(manifest)}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     verdict = run_tests.Verdict(PASSED, False, (), {"tests/a.py::t": 0.5}, 1, tmp_path / "log.txt", tmp_path / "cov")
     ran = Recorder(verdict)
     monkeypatch.setattr(executors.run_tests, "run", ran)
@@ -1794,7 +1866,8 @@ def test_tests_cuts_its_attempt_and_report_folders_inside_the_root_the_worker_ha
         root,
     )
 
-    lab = run_tests.Lab(root, pod.ports, WHITELIST, manifest, tmp_path / "flakes.jsonl", 30.0, False)
+    whitelist = {**WHITELIST, "CI_LAB_BASE": "b1"}
+    lab = run_tests.Lab(root, pod.ports, whitelist, manifest, tmp_path / "flakes.jsonl", 30.0, False)
     assert ran.calls == [(("tests/a.py::t",), tree, tmp_path / "venv", 1, lab)]
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == root

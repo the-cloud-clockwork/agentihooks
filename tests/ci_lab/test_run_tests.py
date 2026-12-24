@@ -1,15 +1,18 @@
+import argparse
 import dataclasses
 import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import coverage
 import pytest
 
-from scripts.ci_lab import open_capture, retry, run_tests, sandbox
+from scripts.ci_lab import open_capture, retry, run_tests, sandbox, worktrees
 from tests.ci_lab import fail_once
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +62,39 @@ def test_unlisted():
 """
 
 
+COPIES = """import errno
+import shutil
+from pathlib import Path
+
+import pytest
+
+
+def test_copies(tmp_path):
+    copy = tmp_path / "data"
+    shutil.copytree("data", copy)
+    (copy / "deep/listed.txt").write_text("edited")
+    (copy / "deep/new.txt").write_text("new")
+    source = Path("data/deep/listed.txt")
+    attempts = (
+        lambda: Path("data/planted.txt").write_text("planted"),
+        lambda: source.write_text("rewritten"),
+        lambda: source.chmod(0o600),
+    )
+    for attempt in attempts:
+        with pytest.raises(OSError) as refused:
+            attempt()
+        assert refused.value.errno == errno.EROFS
+"""
+STAND_IN = """#!/bin/sh
+printf '%s\\n' "$@" > '{record}'
+for word do
+    shift
+    [ "$word" = "--" ] && break
+done
+exec "$@"
+"""
+
+
 def _tree(folder: Path, files: dict[str, str]) -> Path:
     for path in SUPPORT:
         target = folder / path
@@ -76,6 +112,32 @@ def _manifest(records: dict[str, list[str]]) -> dict[str, object]:
     return {"units": [], "tests": tests}
 
 
+def _bwrap_isolates() -> bool:
+    path = shutil.which("bwrap")
+    if path is None:
+        return False
+    probe = subprocess.run([path, "--dev-bind", "/", "/", "--unshare-net", "true"], capture_output=True, check=False)
+    return probe.returncode == 0
+
+
+def _stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    record = folder / "bwrap.args"
+    bwrap = folder / "bin" / "bwrap"
+    bwrap.parent.mkdir(parents=True)
+    bwrap.write_text(STAND_IN.format(record=record))
+    bwrap.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bwrap.parent}{os.pathsep}{os.environ['PATH']}")
+    return record
+
+
+@pytest.fixture(autouse=True)
+def bubblewrap(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> bool:
+    isolates = _bwrap_isolates()
+    if not isolates:
+        _stand_in(tmp_path_factory.mktemp("bubblewrap"), monkeypatch)
+    return isolates
+
+
 def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str]) -> run_tests.Lab:
     root = tmp_path / "lab"
     root.mkdir()
@@ -88,6 +150,57 @@ def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str])
         timeout=120,
         net=True,
     )
+
+
+def _venv(tmp_path: Path) -> tuple[Path, Path]:
+    venv = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    query = "import sysconfig; print(sysconfig.get_path('purelib'))"
+    found = subprocess.run([str(venv / "bin" / "python"), "-c", query], capture_output=True, text=True, check=True)
+    purelib = Path(found.stdout.strip())
+    outer = sysconfig.get_path("purelib")
+    (purelib / "ci_lab_outer.pth").write_text(f"import site; site.addsitedir({outer!r})\n")
+    return venv, purelib
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+@pytest.mark.parametrize(("net", "network"), [(False, ["--unshare-net"]), (True, [])])
+def test_a_batch_runs_with_its_source_tree_bound_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, net: bool, network: list[str]
+) -> None:
+    record = _stand_in(tmp_path / "stand-in", monkeypatch)
+    test = "tests/test_green.py::test_one_is_one"
+    tree = _tree(tmp_path / "tree", {"tests/test_green.py": "def test_one_is_one():\n    assert 1 == 1\n"})
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), net=net)
+
+    assert run_tests.run((test,), tree, VENV, 1, lab).outcome == "passed"
+
+    args = record.read_text().splitlines()
+    binds = ["--dev-bind", "/", "/", "--ro-bind", str(tree), str(tree)]
+    assert args[: args.index("--")] == [*binds, *network, "--die-with-parent"]
+
+
+@pytest.mark.parametrize("net", [False, True])
+def test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write(
+    tmp_path: Path, net: bool, bubblewrap: bool
+) -> None:
+    if not bubblewrap:
+        pytest.skip("bubblewrap cannot create namespaces on this runner")
+    test = "tests/test_copies.py::test_copies"
+    origin = _tree(tmp_path / "origin", {"tests/test_copies.py": COPIES, "data/deep/listed.txt": "listed"})
+    git = ["git", "-C", str(origin), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "tree"]):
+        subprocess.run([*git, *args], check=True)
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    mirror = worktrees.Mirror(node=tmp_path / "node", store=tmp_path / "store", remote=f"file://{origin}")
+    tree, _ = worktrees.Worktrees(mirror, tmp_path / "trees", 1).lease(head, sealed=False)
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), net=net)
+
+    verdict = run_tests.run((test,), tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert (tree / "data/deep/listed.txt").read_text() == "listed"
+    assert not (tree / "data/planted.txt").exists()
 
 
 @pytest.mark.feature("lab-report-flake-rows")
@@ -209,6 +322,26 @@ def test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_arg
     assert not lab.flakes.exists()
 
 
+@pytest.mark.feature("lab-test-argument-file")
+def test_the_selection_file_reads_back_as_the_batch_nodes_when_a_node_is_outside_ascii(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected = ("tests/test_caf\u00e9.py::test_\u00e9", "tests/test_\udcff.py::test_undecodable_file_name")
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
+    parser.add_argument("nodes", nargs="*")
+    read: list[list[str]] = []
+
+    def launch(_box: sandbox.Sandbox, argv: list[str], _timeout: float, _net: bool = False) -> sandbox.Outcome:
+        read.append(parser.parse_args(argv[-1:]).nodes)
+        return sandbox.Outcome(code=0, log=tmp_path / "log.txt")
+
+    monkeypatch.setattr(sandbox.Sandbox, "run", launch)
+
+    run_tests.run(selected, tmp_path, VENV, 1, _lab(tmp_path, _manifest(dict.fromkeys(selected, [])), {}))
+
+    assert read == [list(selected)]
+
+
 def test_a_batch_whose_first_collection_fails_is_flaky_with_a_row_per_batch_test(tmp_path: Path) -> None:
     test = "tests/test_broken.py::test_collected"
     tree = _tree(tmp_path / "tree", {"tests/test_broken.py": BROKEN})
@@ -249,7 +382,7 @@ def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_f
         "CI_LAB_TREE": str(tree),
         "CI_LAB_OPENED": str(folder / "opened"),
     }
-    assert default["PATH"] == f"{venv / 'bin'}:{os.defpath}"
+    assert default["PATH"] == f"{venv / 'bin'}:/usr/local/bin:{os.defpath}"
 
 
 def test_a_flake_with_no_failed_test_writes_one_row_per_batch_test(tmp_path: Path) -> None:
@@ -344,8 +477,8 @@ def test_fail_once_keys_its_lab_marker_by_head_tree_and_node_in_the_runs_folder(
     runs, node = tmp_path / "runs", "tests/test_plant.py::test_plant"
 
     def attempt(folder: str, head: str, test: str) -> None:
-        (runs / folder / "tmp").mkdir(parents=True)
-        monkeypatch.setenv("TMPDIR", str(runs / folder / "tmp"))
+        (runs / folder / "opened").mkdir(parents=True)
+        monkeypatch.setenv(open_capture.OPENED, str(runs / folder / "opened"))
         monkeypatch.setenv(open_capture.TREE, str(tmp_path / "trees" / head))
         fail_once.fail_once(test, tmp_path / "fallback")
 
@@ -372,3 +505,101 @@ def test_fail_once_falls_back_to_the_pytest_temp_root_outside_the_lab(
     fail_once.fail_once(node, tmp_path)
 
     assert len(list(tmp_path.glob("fail-once-*"))) == 1
+
+
+IMPORTS = """from ci_lab_fixture_only import VALUE
+
+
+def test_imports_a_venv_package():
+    assert VALUE == "fixture venv"
+"""
+WRITES = """import sysconfig
+from pathlib import Path
+
+
+def test_writes_purelib():
+    (Path(sysconfig.get_path("purelib")) / "ci-lab-written.txt").write_text("written")
+"""
+ISOLATED = """import os
+import sysconfig
+from pathlib import Path
+
+
+def test_isolated():
+    written = Path(sysconfig.get_path("purelib")) / "ci-lab-attempt.txt"
+    assert not written.exists(), "an earlier attempt's purelib write is visible"
+    written.write_text("written")
+    mark = Path(os.environ["FLAKE_MARK"])
+    if not mark.exists():
+        mark.write_text("seen")
+        assert False, "first attempt fails"
+"""
+CHILD = """import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_child():
+    folder = Path(os.environ["TMPDIR"]) / "child"
+    folder.mkdir()
+    (folder / "test_sample.py").write_text("def test_sample():\\n    assert True\\n")
+    env = {{**os.environ, "PYTHONPATH": {root!r}, "DEP_INPUTS_DIR": str(folder / "deps"), "PYTEST_ADDOPTS": ""}}
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", "test_sample.py"]
+    child = subprocess.run(argv, cwd=folder, env=env, capture_output=True, text=True)
+    assert child.returncode == 0, child.stdout + child.stderr
+"""
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_batch_runs_on_the_packages_of_the_venv_it_is_given(tmp_path: Path) -> None:
+    test = "tests/test_imports.py::test_imports_a_venv_package"
+    venv, purelib = _venv(tmp_path)
+    (purelib / "ci_lab_fixture_only.py").write_text('VALUE = "fixture venv"\n')
+    tree = _tree(tmp_path / "tree", {"tests/test_imports.py": IMPORTS})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_purelib_write_passes_and_leaves_the_shared_venv_unchanged(tmp_path: Path) -> None:
+    test = "tests/test_writes.py::test_writes_purelib"
+    venv, purelib = _venv(tmp_path)
+    before = sorted(path.name for path in purelib.iterdir())
+    tree = _tree(tmp_path / "tree", {"tests/test_writes.py": WRITES})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert sorted(path.name for path in purelib.iterdir()) == before
+    assert not (verdict.coverage.parent / "venv").exists()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_retry_does_not_see_the_purelib_write_of_the_first_attempt(tmp_path: Path) -> None:
+    test = "tests/test_isolated.py::test_isolated"
+    venv, purelib = _venv(tmp_path)
+    tree = _tree(tmp_path / "tree", {"tests/test_isolated.py": ISOLATED})
+    lab = _lab(tmp_path, _manifest({test: []}), {"FLAKE_MARK": str(tmp_path / "mark")})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", True, 2), verdict.log.read_text()
+    assert not (purelib / "ci-lab-attempt.txt").exists()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_child_pytest_with_the_dep_inputs_plugin_starts_on_a_read_only_venv(tmp_path: Path) -> None:
+    test = "tests/test_child.py::test_child"
+    venv, purelib = _venv(tmp_path)
+    purelib.chmod(0o555)
+    tree = _tree(tmp_path / "tree", {"tests/test_child.py": CHILD.format(root=str(ROOT))})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()

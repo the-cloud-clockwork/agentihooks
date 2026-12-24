@@ -253,8 +253,7 @@ agentihooks api --slug <slug> --as <name> task add <id> "Reap stale waits" --lan
 
 - Edit `profiles/package/skills/tick-step/SKILL.md` or
   `profiles/package/rules/tick-pattern.md` on a branch and push it straight to `dev`.
-  Both paths, and `profiles/package/skills/tick-step/*`, are `TICK_INPUTS`, so
-  the change runs the tick equivalence workflow.
+  Dispatch the `Tick equivalence` workflow on the branch to grade it against `dev`.
 - Running sessions pick up a rule change after `agentihooks refresh-rules`;
   new sessions load it at startup.
 - `tests/test_skill_frontmatter.py` holds both files:

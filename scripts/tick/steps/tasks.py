@@ -349,10 +349,6 @@ def _run_window(tick: Any, get: Get) -> Any:
     )
 
 
-def _verification_notices(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(tick.claim_hold.verification_notices, get("slug"), get("store"), get("doc"), get("now_ms"))
-
-
 def _size_pass(tick: Any, get: Get) -> Any:
     return tick.skip_refused(size_writes, tick, get("doc"))
 
@@ -510,12 +506,6 @@ def _release_group(slug: str, ledger: Any, read: Callable[[str], dict[str, Any] 
         raise RevisionConflict(f"the ledger refused the release of the group under task {write.key}") from exc
 
 
-def _dispatcher_group(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(
-        tick.dispatcher.group, get("slug"), get("config"), get("store"), get("ledger"), get("doc"), get("now_ms")
-    )
-
-
 def _settle(tick: Any, get: Get) -> Any:
     return tick.skip_refused(
         tick._settle, get("slug"), get("config"), get("store"), get("ledger"), get("rows"), get("doc")
@@ -567,12 +557,10 @@ STEPS = (
         lane=SLOW,
     ),
     CallStep("run window", TASK_PASSES, held(_run_window), RESUMED, CONFIG_DOC),
-    CallStep("verification notices", TASK_PASSES, held(_verification_notices), LISTED, DOC),
     WriteStep("size pass", TASK_PASSES, held(_size_pass), writes=frozenset({SIZES}), needs=LISTED, reads=DOC),
     WriteStep(
         "grouping release", TASK_PASSES, held(_grouping_release), writes=frozenset({GROUPS}), needs=LISTED, reads=DOC
     ),
-    CallStep("dispatcher group", TASK_PASSES, held(_dispatcher_group), RESUMED, CONFIG_DOC),
     CallStep(
         "settle",
         CLOSE,

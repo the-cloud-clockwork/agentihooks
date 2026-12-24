@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SLUG = "pageevents-2026-01-01"
 
 
+@pytest.mark.browser
 def test_the_page_applies_every_patch_the_server_builds_to_the_same_value(browser):
     page = browser.new_page()
     source = (MODULES / "patch.js").read_text(encoding="utf-8").replace("export function", "function")
@@ -77,6 +78,7 @@ def stub_page(browser, answers):
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(browser: Any) -> None:
     doc = {**DOC, "_meta": {"rev": 3}}
     context, page, seen = stub_page(browser, [(doc, SWARM, "first"), 410, (doc, SWARM, "second")])
@@ -99,6 +101,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     ]
 
 
+@pytest.mark.browser
 def test_a_failed_stream_marks_the_page_offline_and_the_next_snapshot_recovers_it(browser):
     doc = {**DOC, "_meta": {"rev": 3}}
     context, page, _ = stub_page(browser, [503, (doc, SWARM, "back")])
@@ -137,6 +140,7 @@ def note(n):
 
 @pytest.mark.feature("ledger-orders-panel")
 @pytest.mark.parametrize("_iteration", range(30))
+@pytest.mark.browser
 def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
     browser: Any, live: Any, _iteration: int
 ) -> None:
@@ -243,6 +247,7 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
     assert server.HUB.watched() == []
 
 
+@pytest.mark.browser
 def test_a_page_recovers_a_burst_in_one_stream_and_matches_a_fresh_reload(browser, live, monkeypatch):
     base, _ = live
     context = browser.new_context(viewport={"width": 1920, "height": 1080})

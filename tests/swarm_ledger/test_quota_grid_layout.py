@@ -82,6 +82,7 @@ def quota_page(browser: Any) -> Iterator[Callable[[dict[str, int] | None, int], 
 @pytest.mark.feature("swarm-quota-grid-layout")
 @pytest.mark.parametrize("state", STATES)
 @pytest.mark.parametrize("width", [1024, 1366])
+@pytest.mark.browser
 def test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover(
     quota_page: Callable[[dict[str, int] | None, int], Any], width: int, state: str
 ) -> None:
@@ -100,6 +101,7 @@ def test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover
 
 
 @pytest.mark.feature("swarm-quota-grid-layout")
+@pytest.mark.browser
 def test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record_tablet_width_ends(
     routing_page: Callable[..., Any],
 ) -> None:
@@ -123,6 +125,7 @@ TIP_WRITES = """(() => {
 
 
 @pytest.mark.feature("swarm-quota-grid-layout")
+@pytest.mark.browser
 def test_the_shell_gives_every_quota_header_its_hover_text_and_the_renderer_never_writes_it(
     routing_page: Callable[..., Any],
 ) -> None:
