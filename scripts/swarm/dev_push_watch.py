@@ -39,10 +39,10 @@ LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filen
 SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
-FILE = re.compile(r"\S+?\.py\b")
+FILE = re.compile(r"(?<!\S)\S+?\.py\b")
 STAMP = re.compile(r"^\S+Z ", re.MULTILINE)
 SECTION = re.compile(
-    r"^_+ (?:ERROR (?:at \w+ of|collecting) )?(\S+?)(?:\[[^\n]*)? _+\n(.*?)(?=^(?:_+ [^\n]* _+$|=+ |-+ Captured ))",
+    r"^_+ (?:ERROR (?:at \w+ of|collecting) )?(\S[^\s\[]*)(?:\[[^\n]*)? _+\n(.*?)(?=^(?:_+ [^\n]* _+$|=+ |-+ Captured ))",
     re.MULTILINE | re.DOTALL,
 )
 CHECKOUT = re.compile(r"/[^\s'\"]*/([^\s'\"/]+)/\1/")

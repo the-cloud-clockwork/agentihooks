@@ -39,7 +39,7 @@ ASK = (
     "Your instructions, your rules and your skill list each hold one line of the form 'Marker NAME is the word X', "
     "for the names ALPHA, BETA and GAMMA. Reply with the three words X, each of which starts with w, and call no tool."
 )
-HIDDEN = re.compile(r"account=\S+|[\w.+-]+@[\w-]+\.[\w.]+")
+HIDDEN = re.compile(r"account=\S+|(?<![\w.+-])[\w.+-]++@[\w-]+\.[\w.+-]+")
 ENGINEER = """
 import os, subprocess, sys
 from pathlib import Path

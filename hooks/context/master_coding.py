@@ -49,8 +49,8 @@ DOCUMENT = re.compile(
     r"\s*(?:\{|(?:query|mutation|subscription|fragment)\b)(?:[(\[:,]\s*+(?:\$\w+)?+|\$\w+\s*:|[^\"\\`$(\[:,])*+"
 )
 BODY_WITH_QUERY = re.compile(r'\s*\{.*"query"\s*:\s*"', re.DOTALL)
-UNICODE_ESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")
-WHITESPACE_ESCAPE = re.compile(r"\\+[nrt]")
+UNICODE_ESCAPE = re.compile(r"(?<!\\)\\++u([0-9a-fA-F]{4})")
+WHITESPACE_ESCAPE = re.compile(r"(?<!\\)\\++[nrt]")
 QUOTING = re.compile(r"[\\'\"]")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)^\t*\2$", re.DOTALL | re.MULTILINE)
 FILE_MARKS = re.compile(r"[=@<]")
