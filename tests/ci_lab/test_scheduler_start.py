@@ -7,13 +7,22 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import relay, scheduler, shadow_report, worktrees
+from scripts.ci_lab import lab_records, relay, scheduler, shadow_report, worktrees
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.worktrees import Mirror
 from scripts.dep_manifest import _git
-from tests.ci_lab.test_scheduler import ACTORS, APP_SETTINGS, Consumer, FakeKube, fake_redis
+from tests.ci_lab.test_scheduler import (
+    ACTORS,
+    APP_SETTINGS,
+    Consumer,
+    Expander,
+    FakeKube,
+    Inbox,
+    Poster,
+    fake_redis,
+)
 from tests.ci_lab.test_scheduler import origin as origin
 
 Start = Callable[[dict[int, Exception]], tuple[scheduler.Scheduler, int]]
@@ -161,3 +170,90 @@ def test_the_first_fetch_into_an_empty_mirror_gets_five_minutes_and_a_later_one_
     assert bounds == [300.0]
     assert built.ports.expander.merge_base(f"file://{repo}", head) == base
     assert bounds == [300.0, 60.0]
+
+
+@pytest.fixture
+def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, int], tuple[list[str], list[float]]]:
+    """Run the scheduler's service with a store that leaves the first refusals of one step unanswered, and return the
+    steps it ran, in order, with the seconds it slept between them."""
+    import boto3  # pyright: ignore[reportMissingTypeStubs]
+    from redis.exceptions import TimeoutError as StoreTimeout
+
+    from scripts.events import config, factory
+
+    client, ran, slept = fake_redis(), list[str](), list[float]()
+    clock = SimpleNamespace(sleep=slept.append, monotonic=lambda: sum(slept))
+    bus = SimpleNamespace(lab_heads=SimpleNamespace(consumer=lambda durable, subject: Consumer([])))
+    ports = scheduler.Ports(Inbox(), Expander({}), lambda repo: Poster(), lambda: frozenset(), FakeKube())
+    built = scheduler.Scheduler(client, LocalObjects(tmp_path / "objects"), ports, scheduler.Settings(frozenset()))
+    runtime = tmp_path / "runtime.yaml"
+    budget = {"coreMinutesPerDay": 600, "shed": {"backfill": 0.5}}
+    backfill = {"auditShare": 0.1, "moduleSweeps": False}
+    runtime.write_text(yaml.safe_dump({"classes": list(CLASSES), "budget": budget, "backfill": backfill}))
+    environ = {
+        scheduler.contract.RUNTIME_CONFIG: str(runtime),
+        scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
+        scheduler.MINIO_ENDPOINT: "endpoint",
+        scheduler.MINIO_ACCESS_KEY: "access",
+        scheduler.MINIO_SECRET_KEY: "secret",
+        scheduler.MINIO_BUCKET: "bucket",
+        "CI_LAB_REDIS_GRACE_S": "12",
+    } | APP_SETTINGS
+
+    def run(step: str, refusals: int) -> tuple[list[str], list[float]]:
+        def answer(name: str, value: Any) -> Any:
+            ran.append(name)
+            if name == step and ran.count(name) <= refusals:
+                raise StoreTimeout("nats did not answer: nats: timeout")
+            return value
+
+        monkeypatch.setattr(lab_records, "time", clock, raising=False)
+        monkeypatch.setattr(lab_records, "opened", lambda found: answer("opened", client))
+        monkeypatch.setattr(scheduler.Scheduler, "index_heads", lambda self: answer("indexed", None))
+        monkeypatch.setattr(scheduler.service, "serve", lambda *found: answer("bound", SimpleNamespace()))
+        monkeypatch.setattr(scheduler.lease_api, "serve_control", lambda *found: SimpleNamespace())
+        monkeypatch.setattr(scheduler.metrics, "serve", lambda *found: SimpleNamespace())
+        monkeypatch.setattr(scheduler.metrics.Latest, "start", lambda self: None)
+        monkeypatch.setattr(scheduler, "Thread", lambda target, daemon: SimpleNamespace(start=lambda: None))
+        monkeypatch.setattr(scheduler, "build", lambda *found: built)
+        monkeypatch.setattr(scheduler, "serve", lambda *found, **options: ran.append("served") or 7)
+        monkeypatch.setattr(relay, "build", lambda *found: "relay")
+        monkeypatch.setattr(boto3, "client", lambda name, **options: "s3 client")
+        named = classmethod(lambda cls, found: config.BusConfig("nats", "nats://lab"))
+        monkeypatch.setattr(config.BusConfig, "from_environ", named)
+        monkeypatch.setattr(factory, "open_bus", lambda found: bus)
+        assert scheduler.main([], environ) == 7
+        return ran, slept
+
+    return run
+
+
+@pytest.mark.feature("lab-scheduler-start-store-retry")
+@pytest.mark.parametrize(
+    ("step", "ran"),
+    [
+        ("opened", ["opened", "opened", "opened", "indexed", "bound", "served"]),
+        ("indexed", ["opened", "indexed", "indexed", "indexed", "bound", "served"]),
+    ],
+)
+def test_the_start_waits_out_a_store_that_does_not_answer(
+    store_start: Callable[[str, int], tuple[list[str], list[float]]],
+    capsys: pytest.CaptureFixture[str],
+    step: str,
+    ran: list[str],
+) -> None:
+    assert store_start(step, 2) == (ran, [2.0, 2.0])
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert all("again in 2s" in line and "nats did not answer: nats: timeout" in line for line in lines)
+
+
+@pytest.mark.feature("lab-scheduler-start-store-retry")
+def test_the_start_ends_once_store_errors_outlast_the_grace_window(
+    store_start: Callable[[str, int], tuple[list[str], list[float]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from redis.exceptions import TimeoutError as StoreTimeout
+
+    with pytest.raises(StoreTimeout, match="nats did not answer"):
+        store_start("indexed", 100)
+    assert len(capsys.readouterr().out.splitlines()) == 6

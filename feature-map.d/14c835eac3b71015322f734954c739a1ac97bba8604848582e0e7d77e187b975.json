@@ -1,0 +1,11 @@
+{
+  "id": "lab-scheduler-start-store-retry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-first-start",
+  "behaviour": "A CI lab scheduler whose store does not answer while it opens the store or indexes the live grades at its start prints the error, waits two seconds and runs that step again, with its ports closed until then. Once the errors have lasted the Redis grace window, the error ends the start.",
+  "seam": "scripts.ci_lab.scheduler.main over scripts.ci_lab.lab_records.reached",
+  "tests": [
+    "tests/ci_lab/test_scheduler_start.py::test_the_start_waits_out_a_store_that_does_not_answer",
+    "tests/ci_lab/test_scheduler_start.py::test_the_start_ends_once_store_errors_outlast_the_grace_window"
+  ]
+}
