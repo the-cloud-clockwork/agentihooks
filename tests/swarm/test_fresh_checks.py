@@ -643,3 +643,23 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
     for authorizes in (master_alone, lambda comment: True):
         with patch.object(trace_plan, "_authorizes", authorizes):
             assert not check()
+
+
+@pytest.mark.feature("swarm-inbox-reads-every-world")
+def test_the_inbox_check_fails_once_a_read_or_a_close_stays_in_one_world() -> None:
+    from scripts.inbox.store import InboxStore, Item
+
+    def own_world(inbox: InboxStore) -> list[InboxStore]:
+        return [inbox]
+
+    def own_read(inbox: InboxStore, item_id: str) -> Item:
+        return inbox.get(item_id)
+
+    def own_close(inbox: InboxStore, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        inbox.settle(item_id, closer, kind, detail)
+
+    check = fresh_proof.CHECKS["inbox-every-hive"]
+    assert check()
+    for name, broken in (("worlds", own_world), ("receiving", own_read), ("settle_everywhere", own_close)):
+        with patch.object(InboxStore, name, broken):
+            assert not check()
