@@ -881,9 +881,10 @@ def test_the_hub_marks_itself_serving_only_after_its_slots_and_exits_responders_
     monkeypatch.delenv("LEDGER_URL", raising=False)
     monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: seen.append(("slots", mark.exists())))
     monkeypatch.setattr(runner.exits, "serve", lambda bus: seen.append(("exits", mark.exists())))
+    monkeypatch.setattr(runner.master_grants, "serve", lambda bus: seen.append(("grants", mark.exists())))
     monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
     assert runner.main(["run", "--once"]) == 0
-    assert seen == [("slots", False), ("exits", False)]
+    assert seen == [("slots", False), ("exits", False), ("grants", False)]
     assert mark.is_file()
 
 
@@ -1446,6 +1447,7 @@ def test_one_hub_process_hands_one_ledger_copy_to_admission_readiness_and_preemp
     monkeypatch.setattr(runner, "open_bus", lambda config: opened)
     monkeypatch.setattr(runner.buckets, "provision", lambda bus: None)
     monkeypatch.setattr(runner.exits, "serve", lambda bus: None)
+    monkeypatch.setattr(runner.master_grants, "serve", lambda bus: None)
     monkeypatch.setattr(runner.slots, "serve", serve)
     monkeypatch.setattr(registry, "configured", configure)
     monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {})
@@ -1515,6 +1517,7 @@ def _copied_hub(monkeypatch: pytest.MonkeyPatch, redis: Any, ledger: ReadLedger)
     monkeypatch.setattr(runner, "Interval", HeldInterval)
     monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: before.extend(ledger.reads))
     monkeypatch.setattr(runner.exits, "serve", lambda bus: None)
+    monkeypatch.setattr(runner.master_grants, "serve", lambda bus: None)
     monkeypatch.setattr(runner.HubRunner, "run_once", stop_after(iter([{"page": ["handled"]}])))
     with pytest.raises(Stop):
         runner.main(["run"])
