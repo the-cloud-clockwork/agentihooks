@@ -19,6 +19,7 @@
     "tests/events/test_state_copy.py::test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_writes_nothing",
     "tests/events/test_state_copy.py::test_verify_names_the_subject_it_may_not_read_instead_of_failing_with_a_traceback",
     "tests/events/test_state_copy.py::test_a_swarm_whose_names_live_only_in_the_legacy_keys_keeps_every_row_alias_and_counter_on_the_bus",
+    "tests/events/test_nats_listing.py::test_the_state_copy_lists_every_key_that_is_written_again_and_no_deleted_one",
     "tests/events/test_state_copy_hives.py::test_verify_leaves_out_only_what_a_heartbeat_moves_in_a_hive_record_and_names_it",
     "tests/events/test_state_copy_hives.py::test_verify_leaves_out_only_the_renewed_expiry_of_a_service_login",
     "tests/events/test_state_copy_hives.py::test_launch_slots_count_the_sessions_of_the_hives_the_switched_store_lists",

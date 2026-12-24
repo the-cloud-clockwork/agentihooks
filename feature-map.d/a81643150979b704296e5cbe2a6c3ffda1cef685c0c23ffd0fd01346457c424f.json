@@ -13,6 +13,7 @@
     "tests/events/test_legacy_inbox.py::test_an_entry_whose_owner_cannot_be_told_refuses_every_swarm",
     "tests/events/test_legacy_inbox.py::test_a_failed_read_of_the_shared_bucket_refuses_and_the_next_call_reads_again",
     "tests/events/test_legacy_inbox.py::test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes",
+    "tests/events/test_nats_listing.py::test_every_owner_of_the_old_inbox_is_named_while_its_messages_are_written_again",
     "tests/swarm/test_fresh_checks.py::test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused"
   ]
 }

@@ -56,6 +56,8 @@ class _Client:
         self.reply = {"name": "reader", **reply}
         self.newest = newest
         self.infos: list[str] = []
+        self.names: list[str] = []
+        self.filters: list[str] = []
         self.sub = _Sub(messages)
         self.max_payload = max_payload
         self.requests: list[tuple[str, dict[str, Any], float]] = []
@@ -76,7 +78,11 @@ class _Client:
     async def request(self, subject: str, payload: bytes, timeout: float) -> SimpleNamespace:
         if ".STREAM.INFO." in subject:
             self.infos.append(subject)
-            held = {"state": {"last_seq": self.newest}, "cluster": {"leader": "lead"}}
+            state: dict[str, Any] = {"last_seq": self.newest}
+            if payload:
+                self.filters.append(json.loads(payload)["subjects_filter"])
+                state["subjects"] = dict.fromkeys(self.names, 1)
+            held = {"state": state, "cluster": {"leader": "lead"}, "total": len(self.names)}
             return SimpleNamespace(data=json.dumps(held).encode())
         self.requests.append((subject, json.loads(payload), timeout))
         return SimpleNamespace(data=json.dumps(self.reply).encode())
@@ -388,6 +394,28 @@ def test_keys_missing_after_a_write_during_the_read_are_asked_of_the_leader(
 def test_a_listing_asks_the_leader_for_no_wildcard(wildcard: str) -> None:
     client = _Client(_served_by("lead", 1), [_msg("s.a", None, None, 10)], newest=9)
     assert _asked_of_leader(client, [wildcard]) == ({"s.a": nats_batch.Last(b"", {}, 10)}, [])
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(("headers_only", "data"), [(False, b"held"), (True, b"")])
+@pytest.mark.parametrize("wildcard", ["s.>", "s.*"])
+def test_a_listing_reads_the_names_it_lacks_from_the_leader_after_a_write_during_it(
+    wildcard: str, headers_only: bool, data: bytes
+) -> None:
+    client = _Client(_served_by("lead", 1), [_msg("s.a", None, None, 10)], newest=9)
+    client.names = ["s.a", "s.c", "s.d"]
+    found, asked = _asked_of_leader(client, [wildcard], headers_only=headers_only)
+    assert found == {"s.a": nats_batch.Last(b"", {}, 10), "s.c": nats_batch.Last(data, {"h": "v"}, 12)}
+    assert (client.filters, asked) == ([wildcard], ["s.c", "s.d"])
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(("written", "filters"), [(9, []), (10, ["s.>"])], ids=["no write", "a write"])
+def test_a_listing_that_lacks_nothing_reads_nothing_again(written: int, filters: list[str]) -> None:
+    client = _Client(_served_by("lead", 1), [_msg("s.a", None, None, written)], newest=9)
+    client.names = ["s.a"] if written == 10 else ["s.a", "s.c"]
+    assert _asked_of_leader(client, ["s.>"]) == ({"s.a": nats_batch.Last(b"", {}, written)}, [])
+    assert client.filters == filters
 
 
 @pytest.mark.feature("bus-state-batch")
