@@ -255,6 +255,26 @@ def test_a_reader_launch_is_recorded_on_the_ledger_task_beside_its_local_counter
     assert (budget.spent("t1", "standards-reader"), budget.spent("t1", "spec-reader")) == (1, 1)
 
 
+@pytest.mark.feature("unnamed-reader-recorded")
+@pytest.mark.parametrize(
+    ("arguments", "recorded"),
+    [
+        ({"subagent_type": "code-reviewer", "description": "Critic reading of the landed diff"}, ["code-reviewer"]),
+        ({"subagent_type": "standards-reader-2", "name": "standards-reader-2"}, ["standards-reader-2"]),
+        ({"subagent_type": "code-reviewer", "name": "standards-reader"}, ["standards-reader"]),
+    ],
+)
+def test_a_reader_launched_under_another_name_is_recorded_on_the_ledger_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arguments: dict[str, str], recorded: list[str]
+) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    refused = SubagentBudget(launches=0).decide(Call("Agent", {"subagent_type": "code-reviewer"}), ME, state(tmp_path))
+    assert (refused.allowed, ledger.writes) == (False, [])
+    assert SubagentBudget().decide(Call("Agent", arguments), ME, state(tmp_path)).allowed
+    assert ledger.rows.get("t1", {}).get("review_readers") == recorded
+
+
 @pytest.mark.feature("codex-reader-launch-recorded")
 def test_a_codex_reader_launch_records_its_reader_on_the_ledger_task(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
