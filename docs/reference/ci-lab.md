@@ -4720,8 +4720,8 @@ The chart's refresh interval defaults to 60 seconds. The `ci-lab-node-cache` Dae
 4. Warms `uv` from the dev branch's `.github/test-requirements.lock`, applying
    `.github/test-excludes.txt` when present.
 
-The uv marker `uv/warmed-lock` records the lockfile blob. An unchanged blob skips another
-install; a repository without that dev lockfile logs a skip. This cache contains packages for
+The uv marker `uv/warmed-lock` records the blobs of the lockfile, the excludes file and
+`.github/test-constraints.txt`. Three unchanged blobs skip another install; a repository without that dev lockfile logs a skip. This cache contains packages for
 venv creation, not the verdict index.
 
 Inspect the cache pods and their refresh output:
