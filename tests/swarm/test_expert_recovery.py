@@ -136,6 +136,29 @@ def test_mail_that_already_left_the_seat_of_an_ended_lineage_is_not_moved_again(
     assert inbox.get(waiting.id) == moved
 
 
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+def test_mail_held_on_a_hive_for_an_ended_lineage_goes_back_to_the_master_once(store: RedisStore, runtime: Any) -> None:
+    from scripts.hive import auth
+
+    started(store)
+    expert = seated(store, runtime)
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    store.start_execution("sw", replace(expert, hive="m1", execution_id="", generation=0), expert.execution_id)
+    waiting = InboxStore(store.redis).send(ENGINEER, expert.seat, "Read the new evidence")
+    assert [row.id for row in InboxStore(store.redis, world="m1").pending_items(expert.seat)] == [waiting.id]
+
+    expert_seat.returned(store, "sw", expert.seat, "expert-1", "stopped")
+
+    held = [
+        (world.world, row.id, row.address, row.state)
+        for world in InboxStore(store.redis).worlds()
+        for address in ("master@sw", expert.seat)
+        for row in world.inbox(address)
+    ]
+    assert held == [("", waiting.id, "master@sw", "pending")]
+
+
 @pytest.mark.feature("expert-seat-recovery")
 def test_an_expert_that_keeps_ending_gets_no_task_folder_handoff_and_its_successor_a_recovery_handoff(
     store: RedisStore, ledger: Any, runtime: Any
