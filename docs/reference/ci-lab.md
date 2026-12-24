@@ -3350,14 +3350,18 @@ prints `ci-lab worker: unit <job> crashed: <error>` and its traceback to its sta
 lease expires, so the unit follows the expired lease rule of step 6 of the
 [Scheduler loop](#scheduler-loop).
 
-#### What a failed static unit's check run shows
+#### What a failed unit's check run shows
 
 A gate's check run text shows, ahead of its unit keys, the last 4096 characters of each failed
-static unit's stored log, `lab/static/<digest>/log.txt`, with secret patterns redacted, in a fence
-under the unit key, so a reader of the check run alone sees which diagnostic failed the gate. The
+static or test unit's stored log, `lab/<kind>/<digest>/log.txt`, with secret patterns redacted, in a
+fence under the unit key, so a reader of the check run alone sees why the gate failed. The
 blocks together stay within half of GitHub's 65535 character text limit; past it the blocks that
-fit end with a note that the later ones are left out. A passing unit, a failed unit with no stored
-or an empty log, and the required check show only unit keys.
+fit end with a note that the later ones are left out. The scheduler stops reading once the tails
+read fill that half or it looked at 50 failed units, and the summary counts the units left out.
+
+A failed static or test unit with no log to show is named in the summary with the reason: none is
+stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer
+served its commit. A passing unit adds no log, and the required check shows only unit keys.
 
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
 units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run

@@ -40,7 +40,6 @@ from uuid import uuid4
 import jsonschema
 import yaml
 
-from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
     caches,
@@ -48,6 +47,7 @@ from scripts.ci_lab import (
     control,
     evidence,
     expand_tests,
+    failure_logs,
     git_auth,
     grade_expiry,
     head_index,
@@ -2051,7 +2051,8 @@ class Scheduler:
         """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
         concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
         revision, the head's commit page, the line a fallback grade's required check adds, on a gate's
-        check run the stored log of each failed static unit and, once completed, the report of its units."""
+        check run the stored log of each failed static or test unit or why it shows none and, once completed, the
+        report of its units."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
@@ -2062,21 +2063,11 @@ class Scheduler:
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
-        logs = () if check == REQUIRED else self._logs(slots)
+        logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, slots)
+        summary += unread
         page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
         return Output(title, summary, units, state.run, state.grader, page, logs, report)
-
-    def _logs(self, slots: Sequence[Slot]) -> tuple[tuple[Unit, str], ...]:
-        """Return each failed static slot's unit with its stored log, secret patterns redacted; a unit whose log is
-        empty or not stored adds none."""
-        logs: list[tuple[Unit, str]] = []
-        for slot in [slot for slot in slots if slot.kind == STATIC and slot.outcome == FAILED]:
-            path = unit_path(slot.kind, slot.key, "log")
-            if path in self.objects.keys(str(PurePosixPath(path).parent) + "/") and (log := self.objects.read(path)):
-                text = redact(log.decode(errors="replace"), mode="strict")
-                logs.append((Unit(slot.kind, slot.key, tuple(slot.members)), text))
-        return tuple(logs)
 
 
 def _unobserved(check: Mapping[str, Any]) -> None:
