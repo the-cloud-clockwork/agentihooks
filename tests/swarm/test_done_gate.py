@@ -69,7 +69,14 @@ def test_a_landed_commit_proves_only_the_task_its_message_names(message: str, pr
 
 
 @pytest.mark.feature("direct-landing-closes-its-task")
-@pytest.mark.parametrize("task", [{"id": "t1", "split": ["one", "two"]}, {"id": "t1", "kind": "ops"}])
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"id": "t1", "split": ["one", "two"]},
+        {"id": "t1", "kind": "ops", "split": ["one", "two"]},
+        {"id": "t1", "kind": "tune"},
+    ],
+)
 def test_a_split_task_and_a_task_of_another_kind_never_close_on_a_commit(task: dict[str, object]) -> None:
     assert done_gate.off_dev(task, LANDED, lambda url: pytest.fail("read GitHub")).startswith("--commit closes only ")
 
