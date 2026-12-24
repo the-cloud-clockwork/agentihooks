@@ -11,6 +11,7 @@ from scripts.swarm import (
     dev_red,
     dispatcher,
     fleet_red,
+    launch_lines,
     master_stall,
     phases,
     prerequisite_wait,
@@ -19,6 +20,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.ledger_client import LedgerOffline, LedgerRefused
+from scripts.swarm.store import DISPATCH, MASTER, SLAVE
 from scripts.tick import cpu_worker, registry, steps, view
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -455,6 +457,8 @@ def appliers(state: dict[str, Any]) -> dict[Domain, Callable[[Write], list[str] 
         found[FLEET_RED_LIFTED] = lifted_writer(store)
         found[fleet_red.LISTINGS] = fleet_red.saver(store)
         found[RANK] = rank_writer(store)
+        for lane in (SLAVE, MASTER, DISPATCH):
+            found[launch_lines.domain(lane)] = partial(launch_lines.remove, store)
         if (now_ms := state.get("now_ms")) is not None:
             found[STALL] = stall_writer(slug, store, ledger, now_ms)
         if (inbox := state.get("inbox")) is not None and (box := state.get("box")) is not None:

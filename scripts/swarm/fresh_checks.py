@@ -2842,12 +2842,16 @@ def warm_writer_loads_first() -> bool:
 
 
 def seat_launch_lines_kept() -> bool:
-    """Whether a step that fails after it read the result line of a seat launch leaves that line, so the next one
-    reports it, and the one after that reports nothing."""
-    from scripts.swarm import seat_launch
+    """Whether the result line of a seat launch stays stored when the step that read it fails and until the pass takes
+    the return of the step that reports it, and is reported no more after that."""
+    from contextlib import suppress
+
+    from scripts.swarm import launch_lines
+    from scripts.tick.step import Write
 
     told = ["probe launch failed"]
     rows = [json.dumps(told)]
+    removals: list[Write] = []
 
     def key(*parts: str) -> str:
         return ":".join(parts)
@@ -2862,11 +2866,17 @@ def seat_launch_lines_kept() -> bool:
         raise TimeoutError
 
     store = SimpleNamespace(key=key, redis=SimpleNamespace(lrange=lrange, ltrim=ltrim))
+    token = launch_lines.REMOVALS.set(removals)
     try:
-        seat_launch.reporting(store, "probe", "slave", failing)
-    except TimeoutError:
-        return [seat_launch.reporting(store, "probe", "slave", list) for _ in range(2)] == [told, []]
-    return False
+        with suppress(TimeoutError):
+            launch_lines.reporting(store, "probe", "slave", failing)
+        reported = launch_lines.reporting(store, "probe", "slave", list)
+        kept = len(rows)
+        for removal in removals:
+            launch_lines.remove(store, removal)
+        return (reported, kept, launch_lines.reporting(store, "probe", "slave", list)) == (told, 1, [])
+    finally:
+        launch_lines.REMOVALS.reset(token)
 
 
 HUNG_REFRESH_JOB = """

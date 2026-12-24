@@ -12,6 +12,7 @@ from typing import Any
 
 from scripts.swarm import (
     dispatch_seat,
+    launch_lines,
     lifetime,
     master_alarm,
     master_lock,
@@ -23,14 +24,14 @@ from scripts.swarm import (
     tick_master,
 )
 from scripts.swarm.ledger_client import LedgerOffline
-from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.contracts import Coordination
 from scripts.tick.ports.tools import Tools
-from scripts.tick.step import Domain, Lane
+from scripts.tick.step import Domain, Lane, Write
 from scripts.tick.steps import CallStep, Left, budgets, hold, pass_domains, tasks
 
 __all__ = [
@@ -81,16 +82,15 @@ def _held(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
 
 
 def _launching(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
-    """Wrap ``call`` to give the launch lines it reports the deadline of its step, past which its return is dropped."""
+    """Wrap ``call`` to return the removal of the launch lines it reports as a write beside its actions."""
 
     def run(tick: Any, get: Get) -> Any:
-        from scripts.swarm import seat_launch
-
-        token = seat_launch.STEP_DEADLINE.set(get("deadline"))
+        removals: list[Write] = []
+        token = launch_lines.REMOVALS.set(removals)
         try:
-            return call(tick, get)
+            return [*(call(tick, get) or []), *removals]
         finally:
-            seat_launch.STEP_DEADLINE.reset(token)
+            launch_lines.REMOVALS.reset(token)
 
     return run
 
@@ -339,12 +339,13 @@ STEPS = (
         placing=True,
         feature="tick-master-launch-detached",
     ),
-    CallStep(
+    tasks.WriteStep(
         "master scale",
         SEATS,
         _held(_launching(_master_scale)),
-        RESUMED,
-        pass_domains("config", "doc"),
+        writes=frozenset({launch_lines.domain(MASTER)}),
+        needs=RESUMED,
+        reads=pass_domains("config", "doc"),
         kept=True,
         placing=True,
         feature="master-fill-launch-detached",
@@ -359,12 +360,13 @@ STEPS = (
         placing=True,
         feature="kept-placing-steps-first-on-the-placement-worker",
     ),
-    CallStep(
+    tasks.WriteStep(
         "dispatch seat",
         DISPATCH,
         _held(_launching(_dispatch_seat)),
-        RESUMED | {"sleeping", "quota notice"},
-        pass_domains("config", "doc", "sleeping"),
+        writes=frozenset({launch_lines.domain(dispatch_seat.LANE)}),
+        needs=RESUMED | {"sleeping", "quota notice"},
+        reads=pass_domains("config", "doc", "sleeping"),
         kept=True,
         placing=True,
         feature="dispatch-seat-launch-detached",
@@ -399,13 +401,20 @@ def _slave_seats(tick: Any, get: Get) -> Any:
     )
 
 
-SLAVE_SEATS = CallStep(
+SLAVE_SEATS = tasks.WriteStep(
     "slave-seats",
     SEATS,
     _launching(_slave_seats),
     needs=RESUMED,
     reads=pass_domains("config", "doc") | {Domain("slave-respawn"), Domain("master-revive")},
-    writes=frozenset({Domain("slave-respawn"), Domain("master-down"), Domain("master-revive")}),
+    writes=frozenset(
+        {
+            Domain("slave-respawn"),
+            Domain("master-down"),
+            Domain("master-revive"),
+            launch_lines.domain(SLAVE),
+        }
+    ),
     lane=Lane("tick"),
     effects=frozenset({"coordination", "inbox", "ledger", "runtime", "processes", "source_control"}),
     feature="slave-seat-launch-detached",

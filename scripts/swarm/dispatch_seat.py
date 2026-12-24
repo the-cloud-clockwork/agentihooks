@@ -23,6 +23,7 @@ from scripts.swarm import (
     elapsed,
     hash_pages,
     launch_check,
+    launch_lines,
     lifetime,
     priority_sweep,
     seat_spawn,
@@ -184,7 +185,7 @@ def run(
             return []
         return _settle(slug, config, store, runtime, doc, found, now_ms)
 
-    return seat_launch.reporting(store, slug, LANE, settle)
+    return launch_lines.reporting(store, slug, LANE, settle)
 
 
 def _settle(
