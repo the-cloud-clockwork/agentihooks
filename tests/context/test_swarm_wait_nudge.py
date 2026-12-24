@@ -461,6 +461,8 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
         "ls 123",
         "for r in 123 456; do gh run view $r --log-failed; done",
         "for r in 123 456; do echo $r; done; gh run view 789 --json status",
+        "for r in 12; do gh run view $r3 --json status; done",
+        "for 'r(' in 123; do gh run view 789 --json status; done",
     ],
 )
 def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:

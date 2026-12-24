@@ -121,14 +121,16 @@ def _check_loop(command: str) -> bool:
 
 def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
     """The words each ``for`` loop of the commands gives its variable."""
-    return {tokens[1]: tokens[3:] for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]}
+    loops = [tokens for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]]
+    return {name: words for _, name, _, *words in loops if name.isidentifier()}
 
 
 def _spelled(arg: str, lists: dict[str, list[str]]) -> list[str]:
     """``arg`` once per word of the loop whose variable it names, or alone when it names none."""
-    for name in sorted(lists, key=len, reverse=True):
-        if f"${name}" in arg or f"${{{name}}}" in arg:
-            return [arg.replace(f"${{{name}}}", word).replace(f"${name}", word) for word in lists[name]]
+    for name, words in lists.items():
+        pieces = re.split(rf"\$(?:\{{{name}\}}|{name}(?!\w))", arg)
+        if len(pieces) > 1:
+            return [word.join(pieces) for word in words]
     return [arg]
 
 
