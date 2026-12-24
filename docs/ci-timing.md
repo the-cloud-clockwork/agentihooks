@@ -2609,6 +2609,11 @@ The first run on the current tests,
 selects 25 test files, runs 164 tests in part three of ten and takes 166 seconds
 for the whole job, 93 of them in the proof itself.
 
+The before leg of a matched pair runs the merge base version of
+`tests/test_ci_gate_workflow.py`, so a change to that file can give the legs
+different tests. Compare a pair only when both legs hold the same `selection` in
+`inputs.json` and the same test names in `group-0/part-3.json`.
+
 ### Historical pull request baseline
 
 All runs below use attempt one and ten successful matrix parts on the batch
