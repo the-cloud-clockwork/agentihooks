@@ -215,8 +215,8 @@ def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> 
     return _change(store, slug, found["id"], change)
 
 
-def fresh(store, slug: str, transfer: str, at: int) -> dict:
-    def change(row):
+def fresh(store: RedisStore, slug: str, transfer: str, at: int) -> dict[str, Any]:
+    def change(row: dict[str, Any]) -> None:
         row.update(successor="", decision={"choice": "fresh", "at": at})
         row["binding"] = {"state": "pending"}
 

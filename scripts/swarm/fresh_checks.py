@@ -341,7 +341,7 @@ def transfer_write_retries() -> bool:
     row = {"id": "probe", "seat": "", "task": "", "successor": "", "at": 1, "binding": {"state": "pending"}}
 
     def written(conflicts: int) -> bool:
-        store = MagicMock()
+        store = cast(Any, MagicMock())
         store.redis.hget.return_value = json.dumps(row)
         pipe = store.redis.pipeline.return_value.__enter__.return_value
         pipe.execute.side_effect = [Changed()] * conflicts + [None]
