@@ -1,6 +1,7 @@
 {
   "id": "scratch-ledger-home-settings-skip-shared-database",
   "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-scratch-ledger-shared-store",
   "behaviour": "A process that sets LEDGER_DIR itself to a folder other than the shared ledger folder does not get the shared database's address back from the home settings files, so the ledger command and a script that creates a ledger directly write only to that folder. The address stays for a process given it in its own environment, as services and swarm sessions are, for the shared folder, for a folder the home settings files name, and when AGENTIHOOKS_SCRATCH_SHARED_DATABASE is 1.",
   "seam": "hooks.config._load_user_env, through agentihooks ledger new and scripts.swarm_ledger.storage.default",
   "tests": [
