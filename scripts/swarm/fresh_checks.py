@@ -1142,21 +1142,27 @@ def scope_ruling_verdict() -> bool:
 
 def expert_room_hold() -> bool:
     """Whether a hive with measured room for one agent, far below its cap, keeps that room from ordinary agents while
-    an expert waits, only until the hold runs out, and keeps none with room for one more or with no expert waiting."""
+    an expert waits, until the hold runs out and again once the hive was open as long as it may be, and keeps none
+    with room for one more or with no expert waiting."""
     from scripts.hive import registry
     from scripts.hub.admission import Admission
     from scripts.swarm import expert_lineage
 
-    held: dict[str, int] = {}
+    held: dict[str, tuple[int, int]] = {}
     now = [1]
 
+    def get(key: str) -> int | None:
+        value, ends = held.get(key, (0, 0))
+        return value if now[0] < ends else None
+
     def keep(key: str, value: int, nx: bool, px: int) -> None:
-        held.setdefault(key, value)
+        if get(key) is None:
+            held[key] = (value, value + px)
 
     def key(slug: str, *parts: str) -> str:
         return ":".join((slug, *parts))
 
-    redis = SimpleNamespace(set=keep, get=held.get, hget=Mock(return_value=None))
+    redis = SimpleNamespace(set=keep, get=get, hget=Mock(return_value=None))
     agents = SimpleNamespace(agents=Mock(return_value=[]))
     store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
     unread = cast(Any, SimpleNamespace())
@@ -1174,4 +1180,6 @@ def expert_room_hold() -> bool:
     kept = "room for 1 more on the hive with 1 kept" in refusal(1, waiting)
     spare = refusal(2, waiting) or refusal(1, [])
     now[0] += expert_lineage.HOLD_MS
-    return kept and not spare and not refusal(1, waiting)
+    ended = not refusal(1, waiting)
+    now[0] += expert_lineage.OPEN_MS
+    return kept and not spare and ended and bool(refusal(1, waiting))
