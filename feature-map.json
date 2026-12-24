@@ -15182,7 +15182,8 @@
         "tests/hub/test_launch_checks.py::test_a_redelivered_offer_after_a_free_never_answers_the_dropped_admission",
         "tests/hub/test_launch_checks.py::test_a_raising_stop_keeps_the_check_and_sends_again_one_deadline_later",
         "tests/hub/test_launch_checks.py::test_a_sent_stop_holds_the_check_until_the_exit_drops_the_agent",
-        "tests/hub/test_launch_checks.py::test_the_hub_registry_polls_launch_checks_on_the_real_stop"
+        "tests/hub/test_launch_checks.py::test_the_hub_registry_polls_launch_checks_on_the_real_stop",
+        "tests/swarm/test_fresh_checks.py::test_the_unstarted_session_check_fails_once_such_a_session_is_skipped_or_a_listed_one_is_freed"
       ]
     },
     {

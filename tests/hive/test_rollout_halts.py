@@ -87,6 +87,18 @@ def test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease(
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
 
+@pytest.mark.feature("hive-rollout-halt-by-name")
+@pytest.mark.parametrize(("name", "listed"), [("fleet-blue", True), ("fleet", True), ("fleetblue", False)])
+def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore, name: str, listed: bool
+) -> None:
+    registry.update(store.redis, "06db8fa06259f56a", [f"name={name}", f"master-swarms={SLUG}"])
+    _kubectl(monkeypatch, _lease_json("hives/fleet", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert bool(rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE})) is listed
+
+
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))

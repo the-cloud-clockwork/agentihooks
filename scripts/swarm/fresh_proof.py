@@ -399,6 +399,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "storage-own-errors": fresh_checks.storage_own_errors,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
+    "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "worker-question-route": fresh_checks.worker_question_route,
 }
 

@@ -86,7 +86,7 @@ def test_claim_gate_holds_an_unfocused_task_only_while_the_focus_has_open_work(t
     assert not freeze.claim_gate(row, finished, hierarchy.project(finished)[0], "")
 
 
-def test_claim_gate_still_holds_a_watched_task():
+def test_claim_gate_still_holds_a_watched_task() -> None:
     row = task()
     frozen_doc = doc(record("plans/a"), tasks=[row])
     assert not freeze.claim_gate(row, frozen_doc, hierarchy.project(frozen_doc)[0], "")
@@ -116,7 +116,7 @@ def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     assert freeze.admitted(admits, hierarchy.project(admits)[0]) == {"t2", "plan-p1"}
 
 
-def test_a_cycle_in_the_parent_links_ends_the_walk():
+def test_a_cycle_in_the_parent_links_ends_the_walk() -> None:
     row = task()
     graph = {
         "tasks/t1": ("task", "phases/p1", 0),
@@ -182,7 +182,7 @@ def test_only_a_doctor_swarm_has_a_fix_phase():
     )
 
 
-def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_holding_it():
+def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_holding_it() -> None:
     elsewhere = task("t2", phase="p2")
     one = doc(record("plans/b", "focus"), tasks=[task(), elsewhere])
     assert freeze.notice(one, one["tasks"], "") == (
@@ -203,7 +203,7 @@ def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_ho
     )
 
 
-def test_the_drain_notice_names_a_lane_focus_holding_work():
+def test_the_drain_notice_names_a_lane_focus_holding_work() -> None:
     row, ci = task(), task("t2", lane="ci")
     assert freeze.notice(doc(record("lane:ci", "focus"), tasks=[row, ci]), [row], "") == (
         "The swarm has no task it may start: 1 open task is held by the focus on the ci lane"

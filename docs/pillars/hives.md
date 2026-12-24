@@ -2362,8 +2362,8 @@ master's account.
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
-  admissions on a ledger whose revision moves and count its export reads at zero, refuse a frozen, unfocused, phased,
-  or waiting task without claiming it, and claim a task once its dependency is done.
+  admissions on a ledger whose revision moves and count its export reads at zero, refuse an unfocused or waiting
+  task without claiming it, and claim a task once its dependency is done.
   `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query

@@ -2,7 +2,9 @@ import json
 
 import pytest
 
+from scripts.swarm.store import AgentRecord
 from tests import sv2_ldg02_cases
+from tests.sv2_ldg05_cases import World
 
 pytestmark = pytest.mark.unit
 
@@ -10,9 +12,7 @@ SLUG = "fixture"
 
 
 @pytest.fixture
-def world(monkeypatch):
-    from tests.sv2_ldg05_cases import World
-
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return World(monkeypatch)
 
 
@@ -288,6 +288,37 @@ def test_completion_is_separate_from_acceptance_and_validated_per_kind(world, wo
     assert complete(world, agent, token, {"command_id": "cmd-missing"}, {"status": "failed"}) == detail(
         404, "not_found", "no such command for this execution"
     )
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload", "status"),
+    [
+        ("drain", {}, "failed"),
+        ("cancel", {}, "not_run"),
+        ("answer", {"text": "yes"}, "not_run"),
+        ("stop", {}, "not_run"),
+    ],
+)
+def test_an_accepted_command_completes_as_a_failed_drain_or_as_not_run(
+    world: World, worker: tuple[AgentRecord, str], kind: str, payload: dict[str, str], status: str
+) -> None:
+    agent, token = worker
+    command = world.issue(agent, kind, "command-1", payload)
+    accepted = ack(world, agent, token, command)[1]
+    world.later(5)
+    done = {**accepted, "state": "completed", "completed_at_ms": 1005, "outcome": {"status": status}}
+    assert complete(world, agent, token, command, {"status": status}) == (200, done)
+    assert world.queue.outcome(agent.execution_id, command["command_id"]) == done
+
+
+def test_a_drain_never_completes_as_not_run(world: World, worker: tuple[AgentRecord, str]) -> None:
+    agent, token = worker
+    drain = world.issue(agent, "drain", "drain-1")
+    ack(world, agent, token, drain)
+    assert complete(world, agent, token, drain, {"status": "not_run"}) == detail(
+        400, "invalid_request", "the outcome does not fit the command kind"
+    )
+    assert world.state(agent, drain) == "accepted"
 
 
 def test_store_loss_and_write_contention_are_dependency_failures(world, worker, monkeypatch):

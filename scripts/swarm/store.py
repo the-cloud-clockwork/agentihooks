@@ -251,6 +251,15 @@ class AgentRecord:
     transport: str = ""
     remote_control: dict = field(default_factory=dict)
     desired_route_kind: str = ""
+    member: str = ""
+
+    def row(self) -> dict[str, Any]:
+        """The record as it is stored or sent. An empty ``member`` is left out, because a reader on a release that
+        predates the field refuses a row that carries it."""
+        row = asdict(self)
+        if not self.member:
+            del row["member"]
+        return row
 
 
 class RedisStore:
@@ -683,7 +692,7 @@ class RedisStore:
         from scripts.swarm.execution import PROJECTION_OMITTED
         from scripts.tick.steps.claims import agent_status
 
-        row = {field: value for field, value in asdict(agent).items() if field not in PROJECTION_OMITTED}
+        row = {field: value for field, value in agent.row().items() if field not in PROJECTION_OMITTED}
         pipe.hset(self.key(slug, "agents"), agent.name, json.dumps(row))
         pipe.hset(self.key(slug, "hosts"), agent.name, agent.hive)
         if agent.desired_route_kind:

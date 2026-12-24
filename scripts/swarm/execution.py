@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import uuid4
 
@@ -12,8 +12,8 @@ from scripts.swarm import fencing, timing
 
 IMMUTABLE = ("execution_id", "generation", "name", "lane", "task", "seat", "started_at", "runtime_backend", "transport")
 EXECUTION_FIELDS = ("execution_id", "generation", "runtime_backend", "runtime_target")
-LAUNCH_DETAILS = ("hive", "transport", "remote_control")
-PROJECTION_OMITTED = (*EXECUTION_FIELDS, "hive", "transport", "remote_control", "desired_route_kind")
+LAUNCH_DETAILS = ("hive", "member", "transport", "remote_control")
+PROJECTION_OMITTED = (*EXECUTION_FIELDS, *LAUNCH_DETAILS, "desired_route_kind")
 LAUNCH_BINDING = (
     "runtime_target",
     "pane_id",
@@ -315,7 +315,7 @@ class ExecutionRegistry:
             )
             if current.execution_id in doc["executions"]:
                 self.conflict(slug, "execution identity already exists")
-            doc["executions"][current.execution_id] = asdict(current)
+            doc["executions"][current.execution_id] = current.row()
             if epoch is not None:
                 doc["intents"][current.execution_id] = {
                     "execution_id": current.execution_id,
@@ -365,7 +365,7 @@ class ExecutionRegistry:
             self.conflict(slug, "runtime target identity is immutable after binding")
         self.check_uid(slug, written, doc)
         if written != current:
-            doc["executions"][written.execution_id] = asdict(written)
+            doc["executions"][written.execution_id] = written.row()
         return written
 
     def revive(self, slug: str, agent: AgentRecord) -> None:
@@ -409,7 +409,7 @@ class ExecutionRegistry:
             current = _record(raw)
             heads = {head.execution_id for head in occupants_of(doc).values()}
             updated = replace(current, pane_id=pane_id)
-            doc["executions"][execution_id] = asdict(updated)
+            doc["executions"][execution_id] = updated.row()
             return (updated, current) if execution_id in heads and current.name in listed else None
 
         shown = self._fenced(slug, change, history=True)
@@ -433,7 +433,7 @@ class ExecutionRegistry:
                 updated = replace(current, **decision)
                 if only_from and current.state != only_from and updated != current:
                     return None
-                doc["executions"][execution_id] = asdict(updated)
+                doc["executions"][execution_id] = updated.row()
                 return updated, current
 
             shown = self._fenced(slug, change)
@@ -458,7 +458,7 @@ class ExecutionRegistry:
 
     def end_orphan(self, slug: str, agent: AgentRecord, now_ms: int) -> bool:
         listed = self.store.listed(slug)
-        ended = asdict(replace(agent, state="ended"))
+        ended = replace(agent, state="ended").row()
 
         def end(doc: dict[str, Any]) -> Any:
             current = occupants_of(doc).get(agent.seat)
@@ -469,7 +469,7 @@ class ExecutionRegistry:
 
         def undo(doc: dict[str, Any]) -> Any:
             if doc["executions"].get(agent.execution_id) == ended:
-                doc["executions"][agent.execution_id] = asdict(agent)
+                doc["executions"][agent.execution_id] = agent.row()
 
         if not self._fenced(slug, end):
             return False

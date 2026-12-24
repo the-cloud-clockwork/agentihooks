@@ -1,5 +1,7 @@
 import hashlib
 import json
+import time
+from collections.abc import Callable
 
 import pytest
 
@@ -115,18 +117,25 @@ def test_released_recipient_takes_legacy_claim_again(store, dispatcher):
     assert [shown.id for shown in claim(store, "bob")] == [item.id]
 
 
-@pytest.fixture
-def clock(monkeypatch):
-    import time
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Hold the wall clock still from before the owner is taken; only the returned call moves it."""
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
 
-    real = time.time
-    offset = [0.0]
-    monkeypatch.setattr(time, "time", lambda: real() + offset[0])
-
-    def advance(seconds):
-        offset[0] += seconds
+    def advance(seconds: float) -> None:
+        now[0] += seconds
 
     return advance
+
+
+@pytest.mark.feature("inbox-owner-lifetime-read-on-a-still-clock")
+def test_the_clock_moves_only_when_a_test_moves_it(clock: Callable[[float], None]) -> None:
+    started = time.time()
+    time.sleep(0.01)
+    assert time.time() == started
+    clock(10)
+    assert time.time() == started + 10
 
 
 def test_the_owner_expiry_defaults_to_thirty_seconds():

@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 
 def how_we_work_open() -> bool:
@@ -344,7 +344,7 @@ def transfer_write_retries() -> bool:
         store = cast(Any, MagicMock())
         store.redis.hget.return_value = json.dumps(row)
         pipe = store.redis.pipeline.return_value.__enter__.return_value
-        pipe.execute.side_effect = [Changed()] * conflicts + [None]
+        pipe.configure_mock(**{"execute.side_effect": [Changed()] * conflicts + [None]})
         try:
             cast(Any, transfers).fresh(store, "probe", "probe", 1)
         except SwarmError:
@@ -410,16 +410,14 @@ def status_batched_reads() -> bool:
             return [[]] * (len(pipe.method_calls) - 1)
 
         pipe.__enter__.return_value = pipe
-        pipe.execute.side_effect = answers
+        pipe.configure_mock(**{"execute.side_effect": answers})
         return pipe
 
     def requests(count: int) -> int:
-        client: Any = MagicMock()
-        names: Any = Mock(watch_key="probe")
-        client.pipeline.side_effect = pipeline
-        client.hmget.side_effect = unset_fields
-        client.mget.side_effect = unset
-        names.get_many.side_effect = unnamed
+        client: Any = MagicMock(
+            **{"pipeline.side_effect": pipeline, "hmget.side_effect": unset_fields, "mget.side_effect": unset}
+        )
+        names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed))
         store = cast(Any, SimpleNamespace(redis=client, key=joined))
         agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
         with (
@@ -460,13 +458,12 @@ def cleanup_batched_reads() -> bool:
                 return [["probe", "swarm", "", "delivered", "", ""]] * (len(pipe.method_calls) - 1)
 
             pipe.__enter__.return_value = pipe
-            pipe.execute.side_effect = answers
+            pipe.configure_mock(**{"execute.side_effect": answers})
             pipes.append(pipe)
             return pipe
 
-        client.pipeline.side_effect = pipeline
-        client.mget.side_effect = stored
-        names.get_many.side_effect = unnamed
+        client.configure_mock(**{"pipeline.side_effect": pipeline, "mget.side_effect": stored})
+        names.get_many = Mock(side_effect=unnamed)
         agents = [
             AgentRecord(
                 f"probe-{n}",
@@ -516,3 +513,40 @@ def storage_own_errors() -> bool:
     return raises(lambda: gone.get("probe"), errors.StoreGone, client.ConnectionError) and raises(
         lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, client.DataError
     )
+
+
+def unstarted_session_freed() -> bool:
+    """Whether a session admitted with no launch check is freed once its launch window passed, and an earlier, a started
+    or a listed one is kept."""
+    from scripts.hive import execution_stop, reports
+    from scripts.hub.launch_checks import HUNG_MS, LaunchChecks
+    from scripts.swarm import launch_check
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def unknown(*_: object) -> str:
+        return execution_stop.UNKNOWN
+
+    agent = AgentRecord(
+        "probe", "eng", "probe", state="starting", started_at=1, execution_id="probe", generation=1, hive="probe"
+    )
+
+    def freed(now: int, start: object = None, listed: tuple[str, ...] = ()) -> bool:
+        bus: Any = MagicMock()
+        bus.for_swarm.return_value.state.return_value.get.return_value = None
+        store: Any = Mock(key=joined)
+        store.agents.return_value = [agent]
+        store.redis.hget.return_value = json.dumps([agent.execution_id, agent.generation])
+        admission = Mock()
+        with (
+            patch.object(launch_check, "pending", return_value={}),
+            patch.object(execution_stop, "started", return_value=start),
+            patch.object(reports.Reports, "read", return_value={"names": list(listed)}),
+        ):
+            LaunchChecks(bus, store, admission, stop=unknown).check("probe", now)
+        return admission.free.call_args_list == [call("probe", agent)]
+
+    due = agent.started_at + HUNG_MS
+    return freed(due) and not (freed(due - 1) or freed(due, start=object()) or freed(due, listed=(agent.name,)))

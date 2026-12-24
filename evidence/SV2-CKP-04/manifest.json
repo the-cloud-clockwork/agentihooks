@@ -1,6 +1,6 @@
 {
-  "tested_commit": "6f4edd0d58ae7a3c55fb9e035f8e257afa39ab5a",
-  "proofs_run": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51373347331",
+  "tested_commit": "62553a4e353cdb07786fde23811147ab94b95f02",
+  "proofs_run": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51537830124",
   "evidence_class": "mocked: a local durable directory backend behind a granted artifact store, fixture launch registrations and a backend wrapper that loses acknowledgements; no object store, worker Pod or harness was used",
   "inputs": {
     "tests/fixtures/swarm_v2/checkpoints/context-only.json": "0bef305b2565a336c5021606d2bf4b1a6f4b35f9cade44aee8c6720da27e5fda",

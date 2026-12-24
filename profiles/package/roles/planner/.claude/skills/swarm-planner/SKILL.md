@@ -97,7 +97,7 @@ in step 3. Never publish that plan again.
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
    `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
    `lab-count-outside-turn`, `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `message-step-expiry`, `nats-member-accounts`, `planner-outbox-folder`, `quota-pass-recovery`, `quota-refresh-answer`,
-   `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `storage-own-errors`, `transfer-write-retries`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
+   `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `storage-own-errors`, `transfer-write-retries`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:

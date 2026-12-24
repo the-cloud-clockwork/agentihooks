@@ -6456,4 +6456,5 @@ Both plants were graded on the deployed lab on 24 December 2026, each from the d
 | `lint` | lint | `I001`: import block is unsorted | `59e0ff766ea497001c27ccc0f7a0a47fb3d64af2` | [51523478891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523478891) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159220000309) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159225673708) |
 | `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
 
-Each run is red overall because its other plant ran out of the 1500 second wait.
+Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
+seconds the workflow allows each grade: `gate-script` in the first run, `lint` in the second.

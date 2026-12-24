@@ -1,8 +1,8 @@
 {
   "id": "swarm-build-ready",
   "origin": "inventory",
-  "behaviour": "A task that carries all it needs to be built (a description of at least 40 words, a stated proof, a territory and, for code and ci work, a named seam) goes straight to build: unless a planner wrote it (it carries a plan slice, slice link, plan lines or plan link), it is claimable while its phase is to plan, planning or in review; the slice check never grades it against the area limit or the other slice rules but still reports it in the plan lane; it still waits for an earlier phase, a planner written task still waits for the slice review, and a task missing any of those still goes to the planner.",
-  "seam": "scripts.swarm.thin_task.build_ready, scripts.swarm.phase_state.admits read by scripts.swarm.claim_hold.phased, and scripts.swarm.slice_check.check and task_problems",
+  "behaviour": "A task that carries all it needs to be built (a description of at least 40 words, a stated proof, a territory and, for code and ci work, a named seam) goes straight to build: unless a planner wrote it (it carries a plan slice, slice link, plan lines or plan link), phase_state.admits passes it while its phase is to plan, planning or in review, a reading no claim asks any more; the slice check never grades it against the area limit or the other slice rules but still reports it in the plan lane; it still waits for an earlier phase, a planner written task still waits for the slice review, and a task missing any of those still goes to the planner.",
+  "seam": "scripts.swarm.thin_task.build_ready, scripts.swarm.phase_state.admits, and scripts.swarm.slice_check.check and task_problems",
   "tests": [
     "tests/swarm/test_build_ready.py::test_a_build_ready_task_in_a_phase_being_planned_is_admitted",
     "tests/swarm/test_build_ready.py::test_a_build_ready_task_still_waits_for_an_earlier_phase",
