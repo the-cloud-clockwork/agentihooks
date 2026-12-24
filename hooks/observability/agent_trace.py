@@ -894,14 +894,12 @@ def _send_pending(session_id: str, state: dict, exporter: SpanExporter) -> None:
         state["pending"] = state["pending"][len(batch) :]
         state["accepted_at"] = datetime.now(timezone.utc).isoformat()
         _accept_source(state)
-        if not state["pending"]:
-            _page_accepted(session_id, state)
         _save_progress(session_id, state)
         _collector_outcomes(session_id, new, "accepted", _truncated_fields(new))
         updated = [spec for spec in batch if spec not in new]
         if updated:
             _collector_outcomes(session_id, updated, "updated", _truncated_fields(updated))
-    if not specs and state["accepted"]:
+    if not state["pending"] and state["accepted"]:
         _page_accepted(session_id, state)
         _save_progress(session_id, state)
 
