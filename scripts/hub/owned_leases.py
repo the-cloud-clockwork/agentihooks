@@ -13,18 +13,33 @@ RENEW_INTERVAL_S = 2 * 60.0
 
 
 def renew(store: Any, slug: str, legacy: Sequence[AgentRecord], lease_ms: int) -> None:
-    """Renew the claim lease of every agent of the swarm outside ``legacy``.
+    """Renew the claim lease of every agent of the swarm outside ``legacy`` whose claim has under half a lease left.
 
-    Its hive published its execution start, so the reap pass leaves it to the hub and only this renewal keeps its claim
-    past the first lease. A finished agent is left out so its claim lapses and its task can be claimed again. A claim
-    naming another agent, or one already lapsed, is left alone; the memory bus backend owns no agent.
+    Its hive published its execution start, so the reap pass leaves it to the hub and only this renewal and the pass's
+    own ``Renewal`` keep its claim past the first lease. A finished agent is left out so its claim lapses and its task
+    can be claimed again. A claim naming another agent, or one already lapsed, is left alone; the memory bus backend
+    owns no agent.
     """
     if BusConfig.from_environ().backend == "memory":
         return
     judged = {agent.name for agent in legacy}
-    for agent in agent_reads.listed(store, slug):
-        if agent.name not in judged and agent.state != "finished":
-            store.refresh(slug, agent.task, agent.name, lease_ms)
+    listed = agent_reads.listed(store, slug)
+    owned = [agent for agent in listed if agent.name not in judged and agent.state != "finished"]
+    for agent in _due(store, slug, owned, lease_ms):
+        store.refresh(slug, agent.task, agent.name, lease_ms)
+
+
+def _due(store: Any, slug: str, owned: list[AgentRecord], lease_ms: int) -> list[AgentRecord]:
+    """Those of ``owned`` whose claim names them and has under half of ``lease_ms`` left, read in one round trip."""
+    if not owned:
+        return []
+    with store.redis.pipeline(transaction=False) as pipe:
+        for agent in owned:
+            pipe.get(store.key(slug, "claim", agent.task))
+            pipe.pttl(store.key(slug, "claim", agent.task))
+        found = pipe.execute()
+    claims = zip(owned, found[::2], found[1::2], strict=True)
+    return [agent for agent, holder, left_ms in claims if holder == agent.name and left_ms < lease_ms // 2]
 
 
 @dataclass

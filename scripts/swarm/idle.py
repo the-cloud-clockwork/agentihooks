@@ -49,7 +49,7 @@ def prompted(redis, slug, name, at):
 
 def last_prompt(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "prompt", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "prompt", name, prefix))
     return int(raw) if raw else None
 
 

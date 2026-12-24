@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from scripts.hive import registry
 from scripts.hive.auth import HiveError
+from scripts.swarm import agent_reads
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -63,7 +64,7 @@ class Reports:
         self.redis = redis
 
     def read(self, hive: str) -> dict[str, Any] | None:
-        raw = self.redis.get(key(hive))
+        raw = agent_reads.get(self.redis, key(hive))
         return json.loads(raw) if raw else None
 
     def live(self) -> dict[str, dict]:
@@ -113,7 +114,7 @@ class Reports:
     def vanished(self, agent: "AgentRecord", now_ms: int) -> bool:
         """True past startup when the beating hive that admitted ``agent`` no longer lists it, while it lists others
         or its pod started after the launch, or when that hive left the hive index without a live heartbeat."""
-        raw = self.redis.get(key(agent.hive)) if agent.hive else None
+        raw = agent_reads.get(self.redis, key(agent.hive)) if agent.hive else None
         launched = agent.launched_at or agent.started_at
         if not agent.hive or not launched or now_ms - launched < STARTUP_MS:
             return False

@@ -385,10 +385,8 @@ def planner_outbox_folder() -> bool:
     return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]
 
 
-def status_batched_reads() -> bool:
-    """Whether the status report reads the stored values of eight agents in as many requests as those of one."""
-    from scripts.hive import scope
-    from scripts.swarm import name_state, status
+def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
+    """A store that holds no value, the shared name records and ``count`` agents; both mocks record each request."""
     from scripts.swarm.store import AgentRecord
 
     def joined(*parts: str) -> str:
@@ -403,7 +401,7 @@ def status_batched_reads() -> bool:
     def unnamed(keys: list[str]) -> list[None]:
         return [None] * len(keys)
 
-    def pipeline(**options: Any) -> Any:
+    def pipeline(*args: Any, **options: Any) -> Any:
         pipe: Any = MagicMock()
 
         def answers() -> list[list[str]]:
@@ -413,19 +411,58 @@ def status_batched_reads() -> bool:
         pipe.configure_mock(**{"execute.side_effect": answers})
         return pipe
 
+    client: Any = MagicMock(
+        **{"pipeline.side_effect": pipeline, "hmget.side_effect": unset_fields, "mget.side_effect": unset}
+    )
+    names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed))
+    agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
+    return SimpleNamespace(redis=client, key=joined, agents=Mock(return_value=agents)), names, agents
+
+
+def status_batched_reads() -> bool:
+    """Whether the status report reads the stored values of eight agents in as many requests as those of one."""
+    from scripts.hive import scope
+    from scripts.swarm import name_state, status
+
     def requests(count: int) -> int:
-        client: Any = MagicMock(
-            **{"pipeline.side_effect": pipeline, "hmget.side_effect": unset_fields, "mget.side_effect": unset}
-        )
-        names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed))
-        store = cast(Any, SimpleNamespace(redis=client, key=joined))
-        agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
+        store, names, agents = _counting_store(count)
         with (
             patch.object(scope, "member", return_value="probe"),
             patch.object(name_state, "shared_store", return_value=names),
         ):
             status.agent_reads(store, "probe", agents)
-        return len(client.mock_calls) + len(names.mock_calls)
+        return len(store.redis.mock_calls) + len(names.mock_calls)
+
+    return requests(8) == requests(1)
+
+
+def reap_batched_reads() -> bool:
+    """Whether a reap pass lists eight agents, reads their recorded starts, claim leases and session values, and
+    answers the single reads of each, in as many requests as for one."""
+    from scripts.hive import scope
+    from scripts.hub import owned_leases, reconciler
+    from scripts.swarm import agent_reads, idle, name_state
+
+    def requests(count: int) -> int:
+        store, names, agents = _counting_store(count)
+        real = SimpleNamespace(from_environ=lambda: SimpleNamespace(backend="nats"))
+        starts = Mock(get_many=Mock(side_effect=names.get_many.side_effect), get=Mock(return_value=None))
+        bus: Any = MagicMock(**{"for_swarm.return_value.state.return_value": starts})
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(reconciler, "BusConfig", real),
+            patch.object(owned_leases, "BusConfig", real),
+            patch.object(reconciler, "open_bus", return_value=bus),
+            agent_reads.one_pass(store, "probe"),
+        ):
+            reconciler.legacy_agents(store, "probe")
+            owned_leases.renew(store, "probe", [], 1)
+            agent_reads.load(store, "probe")
+            for agent in agents:
+                for read in (idle.heartbeat, idle.wait, idle.last_prompt):
+                    read(store.redis, "probe", agent.name)
+        return sum(len(mock.mock_calls) for mock in (store.agents, store.redis, names, bus))
 
     return requests(8) == requests(1)
 

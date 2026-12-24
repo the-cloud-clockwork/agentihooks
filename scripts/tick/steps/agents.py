@@ -5,6 +5,7 @@
 import json
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
@@ -46,14 +47,16 @@ def _reap(
 
     judging = tick._Reaping(slug, store, ledger, runtime, rows, live, now_ms)
     left = _LEFT.setdefault(slug, set())
-    finished = _still_running(store, slug, live)
-    seated = [agent for agent in finished if agent.lane in (tick.MASTER, SLAVE)]
-    others = [agent for agent in finished if agent.lane not in (tick.MASTER, SLAVE)]
-    started = tick.timing.timed(hub_started, slug, finished)
-    actions = retried + _judge_all(judging, seated, started, deadline)
-    actions += _judge_all(judging, others, started, deadline)
-    judged = {agent.name for agent in finished} - left
     with agent_reads.one_pass(store, slug):
+        finished = _still_running(store, slug, live)
+        seated = [agent for agent in finished if agent.lane in (tick.MASTER, SLAVE)]
+        others = [agent for agent in finished if agent.lane not in (tick.MASTER, SLAVE)]
+        started = tick.timing.timed(hub_started, slug, finished)
+        actions = retried + _judge_all(judging, seated, started, deadline)
+        actions += _judge_all(judging, others, started, deadline)
+        judged = {agent.name for agent in finished} - left
+        if finished:
+            agent_reads.relist()
         legacy = list(tick.timing.timed(legacy_agents, store, slug))
         tick.timing.timed(owned_leases.renew, store, slug, legacy, tick.LEASE_MS)
         admitted = list(tick.timing.timed(admitted_agents, store, slug, legacy))
@@ -70,7 +73,8 @@ def _still_running(store: Any, slug: str, live: Any) -> list[AgentRecord]:
     """The agents whose record is finished while their session still runs."""
     if not live:
         return []
-    return [agent for agent in store.agents(slug) if agent.state == "finished" and agent.name in live]
+    listed = agent_reads.listed(store, slug)
+    return [agent for agent in listed if agent.state == "finished" and agent.name in live]
 
 
 def _judge_all(
@@ -329,17 +333,21 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or _grace_held(judging, agent)
     ):
         return []
-    agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
-    if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-        if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
-            store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
-            return []
-        return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    with agent_reads.live():
+        agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
+    if tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
+        with agent_reads.live():
+            if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
+                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
+                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+                    return []
+                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
     ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
         return []
     if ended:
-        return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
+        with agent_reads.live():
+            return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.runtime_backend != "local" or tick.reports.host(agent) or tick._elsewhere(agent):
         return tick.timing.timed(tick._watch_remote, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.name in live and agent.lane == tick.MASTER:
@@ -348,21 +356,34 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if agent.name in live:
         tick.timing.timed(tick._restore_owner, slug, store, ledger, rows, agent)
         if tick._ended(agent, rows):
-            return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
+            with agent_reads.live():
+                return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
         return tick.timing.timed(tick._watch_agent, slug, store, ledger, runtime, rows, agent, now_ms)
-    if tick.resume.recovery_pending(store, slug, agent):
-        store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+    return _missing(judging, agent)
+
+
+def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
+    """Keep the lease of a local agent with no live process while its recovery is pending, or count it lost past the
+    startup grace once its recovery, read again, is still not pending."""
+    slug, store, now_ms = judging.slug, judging.store, judging.now_ms
+    grace = now_ms - max(agent.started_at, agent.launched_at) <= tick.STARTUP_GRACE_MS
+    pending = tick.resume.recovery_pending(store, slug, agent)
+    if grace and not pending:
         return []
-    if now_ms - max(agent.started_at, agent.launched_at) > tick.STARTUP_GRACE_MS:
-        return tick.timing.timed(tick._lost, slug, store, ledger, runtime, rows, agent, now_ms)
-    return []
+    with agent_reads.live():
+        if pending or tick.resume.recovery_pending(store, slug, agent):
+            store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+            return []
+        return tick.timing.timed(tick._lost, slug, store, judging.ledger, judging.runtime, judging.rows, agent, now_ms)
 
 
 def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:
     """True for a live master that handed off while the operator still talks to it: it keeps its pane until he is
     done."""
-    live = agent.name in judging.live
-    return agent.state == "finished" and operator_grace.keeps(judging.store, judging.slug, agent, live, judging.now_ms)
+    if agent.state != "finished":
+        return False
+    with agent_reads.live():
+        return operator_grace.keeps(judging.store, judging.slug, agent, agent.name in judging.live, judging.now_ms)
 
 
 def _claim_unwritten(judging: _Reaping, agent: AgentRecord) -> bool:
@@ -388,9 +409,10 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or _grace_held(judging, agent)
     ):
         return []
-    agent = operator_grace.due(store, slug, agent, agent.name in judging.live, judging.now_ms)
-    if tick._ended(agent, judging.rows):
-        return tick.timing.timed(_stop_ended, judging, agent)
+    with agent_reads.live():
+        agent = operator_grace.due(store, slug, agent, agent.name in judging.live, judging.now_ms)
+        if tick._ended(agent, judging.rows):
+            return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
         return []
     return tick.timing.timed(
@@ -466,8 +488,11 @@ def _refusal_due(slug: Any, store: Any, rows: Any, agent: Any, observed: Any, no
     if not observed.content_refusal:
         return False
     row = rows.get(agent.task)
-    if not row or row.get("claimed_by") != agent.name or tick._operator_at_pane(slug, store, agent, observed, now_ms):
+    if not row or row.get("claimed_by") != agent.name:
         return False
+    with agent_reads.live():
+        if tick._operator_at_pane(slug, store, agent, observed, now_ms):
+            return False
     return tick.content_refusal.repeated(store, slug, agent, observed)
 
 
@@ -497,7 +522,8 @@ def _free_revoked(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
 
 def _watch_agent(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
     if tick.timing.timed(tick.revoked_seats.on_revoked, agent):
-        return tick.timing.timed(tick._free_revoked, slug, store, ledger, runtime, rows, agent, now_ms)
+        with agent_reads.live():
+            return tick.timing.timed(tick._free_revoked, slug, store, ledger, runtime, rows, agent, now_ms)
     return tick._watch_idle(slug, store, ledger, runtime, rows, agent, now_ms)
 
 
@@ -514,7 +540,8 @@ def _watch_idle(
 
     observed = tick.timing.timed(tick._observe, runtime, agent)
     if tick.timing.timed(tick._refusal_due, slug, store, rows, agent, observed, now_ms):
-        return tick.timing.timed(tick._free_refused, slug, store, ledger, runtime, rows, agent, now_ms)
+        with agent_reads.live():
+            return tick.timing.timed(tick._free_refused, slug, store, ledger, runtime, rows, agent, now_ms)
     tick.timing.timed(
         store.redis.set, store.key(slug, "pane-state", agent.name), observed.state, ex=tick.idle_state.BEAT_TTL_S
     )
@@ -541,10 +568,10 @@ def _watch_idle(
             tick.timing.timed(tick.master_questions.drop, store, slug, agent.name)
     agent = tick.replace(agent, input_prompt="", input_ticks=0)
     held = tick.timing.timed(tick.outage.held, store, slug, agent.name)
-    exhausted = tick.timing.timed(tick.resume.recovery_exhausted, store, slug, agent)
-    pending = tick.timing.timed(tick.resume.recovery_pending, store, slug, agent)
+    exhausted, pending = _recovery(slug, store, agent, observed)
     if tick.timing.timed(tick._stuck_on_provider, slug, store, agent, observed, exhausted, now_ms):
-        return tick.timing.timed(tick._free_stuck, slug, store, ledger, runtime, rows, agent, now_ms)
+        with agent_reads.live():
+            return tick.timing.timed(tick._free_stuck, slug, store, ledger, runtime, rows, agent, now_ms)
     claimant = rows.get(agent.task, {}).get("claimed_by") == agent.name
     nudged: list[str] = tick._stale_nudge(slug, store, agent, observed, pending, now_ms) if claimant else []
     if agent.lane == tick.MASTER or (held and not exhausted):
@@ -581,11 +608,7 @@ def _watch_idle(
     )
     if tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms):
         return nudged
-    if (
-        idle.idle_ticks >= tick.IDLE_KILL_TICKS
-        and tick.timing.timed(_idle_live_or_cleared, slug, store, idle, observed, now_ms)
-        and tick._retire_or_stop(slug, runtime, idle, "idle", store)
-    ):
+    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and _retired_idle(slug, store, runtime, idle, observed, now_ms):
         why = (
             f"; outage recovery could not proceed: {tick.timing.timed(tick.resume.recovery_blocker, store, slug, agent)}"
             if pending
@@ -597,21 +620,37 @@ def _watch_idle(
     return nudged
 
 
-def _idle_live_or_cleared(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
-    """True when ``agent`` is still idle on its heartbeat and wait read live from the store; otherwise its idle count
-    is saved cleared and False returned, so a beat or wait that landed after the pass read its snapshot keeps the
-    agent, as a read at judgment would have."""
+def _recovery(slug: str, store: Any, agent: AgentRecord, observed: Any) -> tuple[bool, bool]:
+    """Whether outage recovery of ``agent`` is spent and whether it is pending, read again under a provider error."""
+    with agent_reads.live() if observed.provider_error else nullcontext():
+        exhausted = tick.timing.timed(tick.resume.recovery_exhausted, store, slug, agent)
+        return exhausted, tick.timing.timed(tick.resume.recovery_pending, store, slug, agent)
+
+
+def _retired_idle(slug: str, store: Any, runtime: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """Whether ``agent``, idle past the kill count, still reads idle on values read again and was retired."""
     with agent_reads.live():
-        state = tick.idle_state.verdict(
-            observed.state,
-            tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, agent.name),
-            _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, agent.name), now_ms),
-            now_ms,
-        )
+        if not tick.timing.timed(_idle_live_or_cleared, slug, store, agent, observed, now_ms):
+            return False
+        return tick._retire_or_stop(slug, runtime, agent, "idle", store)
+
+
+def _idle_live_or_cleared(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """True when ``agent`` is still idle, unprompted and past its recovery hold on values read again from the store,
+    so one that landed after the pass read its snapshot keeps the agent; a beat or wait also clears its idle count."""
+    state = tick.idle_state.verdict(
+        observed.state,
+        tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, agent.name),
+        _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, agent.name), now_ms),
+        now_ms,
+    )
     if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
         tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
         return False
-    return True
+    return not (
+        tick.timing.timed(tick._operator_at_pane, slug, store, agent, observed, now_ms)
+        or tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms)
+    )
 
 
 def _holding_wait(store: Any, slug: str, found: Any, now_ms: int) -> Any:
@@ -645,20 +684,19 @@ def _stale_nudge(slug: str, store: Any, agent: AgentRecord, observed: Any, pendi
 
 
 def _stuck_on_provider(slug: Any, store: Any, agent: Any, observed: Any, exhausted: Any, now_ms: Any) -> bool:
-    if (
-        agent.lane == tick.MASTER
-        or not observed.provider_error
-        or tick._operator_at_pane(slug, store, agent, observed, now_ms)
-    ):
+    if agent.lane == tick.MASTER or not observed.provider_error:
         return False
-    if exhausted:
-        return True
-    state = tick.idle_state.verdict(
-        observed.state,
-        tick.idle_state.heartbeat(store.redis, slug, agent.name),
-        _holding_wait(store, slug, tick.idle_state.wait(store.redis, slug, agent.name), now_ms),
-        now_ms,
-    )
+    with agent_reads.live():
+        if tick._operator_at_pane(slug, store, agent, observed, now_ms):
+            return False
+        if exhausted:
+            return True
+        state = tick.idle_state.verdict(
+            observed.state,
+            tick.idle_state.heartbeat(store.redis, slug, agent.name),
+            _holding_wait(store, slug, tick.idle_state.wait(store.redis, slug, agent.name), now_ms),
+            now_ms,
+        )
     return state == tick.idle_state.IDLE and tick.outage.held_past_limit(store, slug, agent.name, now_ms)
 
 
