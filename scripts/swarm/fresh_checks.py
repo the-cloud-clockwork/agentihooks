@@ -648,3 +648,41 @@ def quick_master_grace() -> bool:
             return handed, cli.main(["stop"], environ)
 
     return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
+
+
+def live_agents_sampled() -> bool:
+    """Whether a metrics pass writes the registry's agents per lane, harness and account, and one zero for none."""
+    from scripts.swarm import metrics_swarm
+    from scripts.swarm.host_budget import HostSample
+    from scripts.swarm.store import AgentRecord
+
+    def written(*agents: AgentRecord) -> list[tuple[str, str, str, int]]:
+        store, box, logs = MagicMock(), MagicMock(), metrics_swarm.LogBatch("", 0, [])
+        store.redis.lrange.return_value = []
+        store.redis.get.return_value = ""
+        store.launches.return_value = []
+        store.agents.return_value = [*agents]
+        store.config.return_value.lanes = {}
+        with (
+            patch.object(metrics_swarm.host_budget, "read_host", return_value=HostSample(1.0, 1, 1, 1)),
+            patch.object(metrics_swarm.transfers, "since", return_value=[]),
+            patch.object(metrics_swarm.gate_log, "since", return_value=[]),
+            patch.object(metrics_swarm.capacity, "read", return_value={}),
+            patch.object(metrics_swarm, "_held_lanes", return_value={}),
+            patch.object(metrics_swarm, "hive_wait", return_value=""),
+            patch.object(metrics_swarm, "placement_counts", return_value={}),
+            patch.object(metrics_swarm, "read_review_events", return_value=logs),
+            patch.object(metrics_swarm, "read_classifier_calls", return_value=logs),
+        ):
+            metrics_swarm.record_pass(box, "probe", 1, store, {"tasks": []}, [], {})
+        return [
+            (row["lane"], row["harness"], row["account"], row["live"])
+            for table, rows in (sent.args for sent in box.append.call_args_list)
+            if table.name == "agent_samples"
+            for row in rows
+        ]
+
+    one = AgentRecord("one", "eng", "", harness="claude", account="a")
+    two = AgentRecord("two", "ci", "", harness="codex", account="b")
+    counted = [("eng", "claude", "a", 2), ("ci", "codex", "b", 1)]
+    return written(one, two, one) == counted and written() == [("", "", "", 0)]
