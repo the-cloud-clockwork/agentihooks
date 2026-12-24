@@ -323,7 +323,7 @@ def acquire(
             if lease is not None and lease["spec"].get("holderIdentity") == owner:
                 if window is None or has_room(window, now):
                     return
-                outcome = abandon_outcome(api, namespace, name, owner)
+                outcome = abandon_outcome(api, namespace, name, owner, hive)
                 raise WindowClosed(
                     f"the hive sync window {window.schedule} {window.time_zone} of {window.seconds}s has no room left "
                     f"for a {window.budget}s rollout; {outcome}"
@@ -371,9 +371,7 @@ def acquire(
 
 
 @retry_conflicts
-def abandon(
-    api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str = "", deployment: str = ""
-) -> None:
+def abandon(api: Kubernetes, namespace: str, name: str, owner: str, hive: Hive = NO_HIVE) -> None:
     """Free the rollout lease after a sync failed before any release attempt; a failed release check keeps the
     lease held instead, so the master's recovery command is the only way to free it. A hive that acquire found started
     and that no longer serves keeps the lease too, marked 1, so a later sync of that hive that passes frees it."""
@@ -385,8 +383,8 @@ def abandon(
     annotations: Json = metadata.get("annotations") or {}
     if annotations.get(RELEASE_FAILED_ANNOTATION):
         return
-    started_before = hive_records(lease, time.time()).get(owner, {}).get("workers")
-    if started_before and not all_serving(api, hive_namespace, deployment):
+    pods_at_acquire = hive_records(lease, time.time()).get(owner, {}).get("workers")
+    if pods_at_acquire and not all_serving(api, hive.namespace, hive.workers):
         annotations[RELEASE_FAILED_ANNOTATION] = "1"
     else:
         lease["spec"]["holderIdentity"] = ""
@@ -394,9 +392,9 @@ def abandon(
     api.request("PUT", path, lease)
 
 
-def abandon_outcome(api: Kubernetes, namespace: str, name: str, owner: str) -> str:
+def abandon_outcome(api: Kubernetes, namespace: str, name: str, owner: str, hive: Hive) -> str:
     """Abandon the rollout lease, then read it back and tell whether owner still holds it and in which state."""
-    abandon(api, namespace, name, owner)
+    abandon(api, namespace, name, owner, hive)
     try:
         lease = api.request("GET", lease_path(namespace, name))
     except (RuntimeError, OSError):
@@ -880,7 +878,8 @@ def main() -> None:
         try:
             unpause_restamped(api, args.hive_namespace, args.deployment)
         finally:
-            abandon(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
+            hive = Hive(args.hive_namespace, workers=args.deployment)
+            abandon(api, args.namespace, args.name, args.owner, hive)
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:

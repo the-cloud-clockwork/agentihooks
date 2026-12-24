@@ -542,21 +542,20 @@ def test_the_dev_hive_image_is_kept_per_commit_under_a_development_version_above
     assert "--tag ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:dev-$GITHUB_SHA " in publish["run"]
     assert '--build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}"' in PROOF.read_text()
     build = next(step for step in steps if "kind-proof.sh" in step.get("run", ""))
-    refs = "".join(f"abc\\trefs/tags/{tag}\\n" for tag in ("v2.17.1581", "v2.17.1580", "v2.17.99"))
-    git = tmp_path / "git"
-    git.write_text(f"#!/bin/sh\nprintf '{refs}'\n")
-    git.chmod(0o755)
     script = build["run"].replace("bash deploy/worker/kind-proof.sh", 'printf %s "$AGENTIHOOKS_VERSION"')
-    done = subprocess.run(
-        ["bash", "-e", "-c", script],
-        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_RUN_NUMBER": "77"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    built = Version(done.stdout)
+
+    def named(*tags: str) -> subprocess.CompletedProcess[str]:
+        refs = "".join(f"abc\\trefs/tags/{tag}\\n" for tag in tags)
+        git = tmp_path / "git"
+        git.write_text(f"#!/bin/sh\nprintf '{refs}'\n")
+        git.chmod(0o755)
+        env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_RUN_NUMBER": "77"}
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
+
+    built = Version(named("v2.17.99", "v2.17.1581", "v2.17.1580", "v2.18.0-rc1").stdout)
     assert built.is_devrelease
     assert Version("2.17.1581") < built < Version("2.17.1582")
+    assert named().returncode != 0
 
 
 @pytest.mark.parametrize(("installed", "downloads"), [(True, 0), (False, 2)])

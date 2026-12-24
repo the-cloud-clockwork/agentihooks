@@ -2009,7 +2009,8 @@ def lost_hive_keeps_lease() -> bool:
                 "status": {"observedGeneration": 1, **counts},
             }
 
-        rollout.abandon(cast(Any, SimpleNamespace(request=request)), "default", "lease", "hive", "hive", "worker")
+        cluster = cast(Any, SimpleNamespace(request=request))
+        rollout.abandon(cluster, "default", "lease", "hive", rollout.Hive("hive", workers="worker"))
         return str(lease["spec"]["holderIdentity"])
 
     return holder(False) == "hive" and holder(True) == ""

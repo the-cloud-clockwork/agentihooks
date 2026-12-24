@@ -1159,7 +1159,7 @@ def test_the_size_cap_check_fails_once_the_reported_count_judges_or_no_count_ref
 def test_the_lost_hive_check_fails_once_a_failed_sync_frees_the_lease_of_a_hive_that_is_down() -> None:
     from scripts.hive import rollout
 
-    def frees(api: Any, namespace: str, name: str, owner: str, *_: str) -> None:
+    def frees(api: Any, namespace: str, name: str, owner: str, *_: object) -> None:
         lease = api.request("GET", rollout.lease_path(namespace, name))
         lease["spec"]["holderIdentity"] = ""
         api.request("PUT", rollout.lease_path(namespace, name), lease)
