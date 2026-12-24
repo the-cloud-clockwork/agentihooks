@@ -2374,8 +2374,7 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
         raise SwarmError(f"ledger {args.slug} has no task {agent.task}")
     from scripts.swarm import publish
 
-    refused = "" if args.dev_red else _block_refusal(store, args.slug, row)
-    if refused:
+    if not args.dev_red and (refused := _block_refusal(store, args.slug, row)):
         raise SwarmError(refused)
     pushed, held = publish.block_branches(_local_repo(store, args.slug), row, agent, args.slug)
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
