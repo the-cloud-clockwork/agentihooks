@@ -242,4 +242,4 @@ pull request's changelog fragment, `changelog.d/engineer-323133-4900.md`.
 | `per record fencing keys need the Redis state backend` | `AGENTIHOOKS_STATE_BACKEND` is `bus` | Bus deployments keep the document layout; no migration applies |
 | The migration prints `0` | The swarm is already migrated | Nothing to do; check `layout` as above |
 | A process shows fencing state that stopped changing after the move | It runs code from before pull request 9249 and reads the document | Restart it on the current release |
-| A `StoreRefused` other than `FENCE_STALE` or `FENCE_CONFLICT` | Redis refused the script, for example a script cache or permission error | The adapter re-raises it unchanged; read the message and the Redis user's permissions |
+| A `ResponseError` other than `FENCE_STALE` or `FENCE_CONFLICT` | Redis refused the script, for example a script cache or permission error | The adapter re-raises it unchanged; read the message and the Redis user's permissions |
