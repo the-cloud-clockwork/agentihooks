@@ -126,8 +126,35 @@ def test_an_edit_on_an_absent_path_needs_an_empty_before(repository: Path) -> No
             }
         )
     )
-    with pytest.raises(ValueError, match="^lint: absent.py must match its edit exactly once$"):
+    with pytest.raises(ValueError, match="^lint: absent.py is missing in the base$"):
         plant_proofs.prepare(repository, "lint", "HEAD")
+
+
+@pytest.mark.feature("lab-static-plant-proofs")
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["sample.py"],
+        ["empty.py"],
+        ["absent.py"],
+        ["tests/test_absent.py"],
+        ["tests/ci_lab/absent.py"],
+        ["tests/ci_lab/plants/test_absent.py"],
+        ["tests/ci_lab/test_absent.py.json"],
+        ["tests/ci_lab/test_absent.py", "tests/ci_lab/test_absent.py"],
+    ],
+)
+def test_an_empty_old_text_only_adds_a_new_lab_test_module(repository: Path, paths: list[str]) -> None:
+    (repository / "sample.py").write_text("before\n")
+    (repository / "empty.py").write_text("")
+    git(repository, "add", "sample.py", "empty.py")
+    git(repository, "commit", "-qm", "Seed existing files")
+    fixture = repository / "tests/ci_lab/plants/lint.json"
+    edits = [{"path": path, "before": "", "after": ""} for path in paths]
+    fixture.write_text(json.dumps({"gate": "lint", "reason": "exact edit", "edits": edits}))
+    with pytest.raises(ValueError) as refused:
+        plant_proofs.prepare(repository, "lint", "HEAD")
+    assert str(refused.value) == f"lint: {paths[0]} has an edit with an empty old text"
 
 
 @pytest.mark.feature("lab-static-plant-proofs")
