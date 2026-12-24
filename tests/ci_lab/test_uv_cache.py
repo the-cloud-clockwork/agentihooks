@@ -116,3 +116,21 @@ def test_a_node_cache_that_never_finished_warming_fails_by_name(tmp_path: Path, 
     )
     with pytest.raises(CannotRun, match=message):
         uv_cache.cache_for(source, tmp_path / "worker")
+
+
+@pytest.mark.feature("lab-head-packages-loaded")
+def test_a_finished_head_cache_is_lent_and_the_nodes_own_copy_stays_and_never_holds_it(tmp_path: Path) -> None:
+    source, root = _node(tmp_path / "node", "first\n"), tmp_path / "worker"
+    loaded = source / "heads" / "abc"
+    loaded.mkdir(parents=True)
+    (loaded / "raised").write_text("raised")
+    with uv_cache.lent_for(source, "abc", root) as unfinished:
+        assert not (unfinished / "raised").exists()
+        assert not (unfinished / "heads").exists()
+    (loaded / "warmed-lock").write_text("abc 1\n")
+    with uv_cache.lent_for(source, "abc", root) as copy:
+        assert (copy / "raised").read_text() == "raised"
+        assert unfinished.is_dir()
+    with uv_cache.lent_for(source, "other", root) as own:
+        assert own == unfinished
+        assert copy.is_dir()

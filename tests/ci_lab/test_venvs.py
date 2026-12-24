@@ -492,3 +492,17 @@ def test_a_linked_site_packages_folder_leaves_lib_a_link_in_the_view(tmp_path: P
     view = venvs.view(venv, attempt)
 
     assert _links(view) == {"lib": str(venv / "lib")}
+
+
+@pytest.mark.feature("lab-head-packages-loaded")
+def test_a_build_whose_lock_the_node_loaded_runs_offline_from_that_cache(uv: Uv, tmp_path: Path) -> None:
+    tree, build, baked = _tree(tmp_path), _cached_build(tmp_path), _baked(tmp_path, None)
+    loaded = tmp_path / "node" / "heads" / DIGEST
+    loaded.mkdir(parents=True)
+    (loaded / "raised").write_text("raised")
+    (loaded / "warmed-lock").write_text(f"{DIGEST} 1\n")
+    venvs.venv_for(DIGEST, tree, tmp_path / "venvs", build, baked)
+    [cache] = {call["env"]["UV_CACHE_DIR"] for call in uv.seen()}
+    assert (Path(cache) / "raised").read_text() == "raised"
+    assert {call["env"]["UV_OFFLINE"] for call in uv.seen()} == {"1"}
+    assert len(uv.isolations()) == len(uv.seen())
