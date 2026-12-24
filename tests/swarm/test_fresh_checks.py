@@ -792,6 +792,17 @@ def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_
             assert not check()
 
 
+@pytest.mark.feature("plan-shared-slice-own-document")
+def test_the_slice_record_check_fails_once_every_link_or_only_no_link_gets_the_phase_plan_record() -> None:
+    from scripts.swarm_ledger import ledger_plans
+
+    check = fresh_proof.CHECKS["plan-own-slice-record"]
+    assert check()
+    for own in (lambda doc, plan, link: False, lambda doc, plan, link: bool(link)):
+        with patch.object(ledger_plans, "_links_own_plan", own):
+            assert not check()
+
+
 @pytest.mark.feature("documentation-evidence-from-own-source")
 def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source() -> None:
     from hooks.context import documentation_evidence

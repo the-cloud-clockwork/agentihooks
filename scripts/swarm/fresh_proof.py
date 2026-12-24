@@ -414,6 +414,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "plan-own-document": fresh_checks.plan_own_document,
+    "plan-own-slice-record": fresh_checks.plan_own_slice_record,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,

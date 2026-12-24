@@ -1,6 +1,7 @@
 """Plans and slices: the ledger resources a phase and a task name as their parents."""
 
 import re
+from typing import Any
 
 from scripts.swarm_ledger.op_context import OpContext
 
@@ -175,14 +176,26 @@ def with_plan_slice(doc: dict, fields: dict) -> dict:
     return {**fields, "plan_slice": row["anchor"]}
 
 
-def with_slice(doc: dict, fields: dict) -> dict:
-    phase = next((p for p in doc.get("phases", []) if p.get("id") == fields.get("phase")), {})
+def with_slice(doc: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    phases: list[dict[str, Any]] = doc.get("phases") or []
+    slices: list[dict[str, Any]] = doc.get("slices") or []
+    phase = next((p for p in phases if p.get("id") == fields.get("phase")), {})
     if "slice" in fields or not fields.get("plan_slice") or not phase.get("plan"):
         return fields
+    if _links_own_plan(doc, str(phase["plan"]), str(fields.get("plan_url") or "")):
+        return fields
     named = slice_id(phase["plan"].split("/")[1], fields["plan_slice"])
-    if not any(row.get("id") == named for row in doc.get("slices", [])):
+    if not any(row.get("id") == named for row in slices):
         return fields
     return {**fields, "slice": f"slices/{named}"}
+
+
+def _links_own_plan(doc: dict[str, Any], phase_plan: str, link: str) -> bool:
+    """Whether a link names a published plan and none of the plans it names, as two publishes can share an issue, is
+    the phase's."""
+    plans: list[dict[str, Any]] = doc.get("plans") or []
+    named = {f"plans/{row['id']}" for row in plans if link and link in (row.get("url"), row.get("artifact"))}
+    return bool(named) and phase_plan not in named
 
 
 def plan_id(file_id: str) -> str:

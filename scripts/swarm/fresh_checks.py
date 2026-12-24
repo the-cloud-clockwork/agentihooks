@@ -1410,6 +1410,20 @@ def plan_own_document() -> bool:
     return shared == [["second"], ["first"], []]
 
 
+def plan_own_slice_record() -> bool:
+    """Whether a task gets the slice record of its phase's plan by a link of that plan and not by its own plan's."""
+    from scripts.swarm_ledger import ledger_plans
+
+    doc: dict[str, Any] = {
+        "plans": [{"id": name, "url": f"probe:{name}"} for name in ("phase", "own")],
+        "phases": [{"id": "p", "plan": "plans/phase"}],
+        "slices": [{"id": "phase.first"}],
+    }
+    links = ("", "probe:phase", "probe:own")
+    tasks = [ledger_plans.with_slice(doc, {"phase": "p", "plan_slice": "first", "plan_url": link}) for link in links]
+    return [task.get("slice") for task in tasks] == ["slices/phase.first", "slices/phase.first", None]
+
+
 def documentation_own_evidence() -> bool:
     """Whether a documentation task takes the commits its own source closed with, else that source's pull request."""
     from hooks.context import documentation_evidence

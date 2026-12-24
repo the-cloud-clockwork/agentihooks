@@ -484,6 +484,28 @@ def test_with_slice_reads_a_document_without_phases_or_slices(doc):
     assert ledger_plans.with_slice(doc, fields) is fields
 
 
+@pytest.mark.feature("plan-shared-slice-own-document")
+@pytest.mark.parametrize(
+    ("link", "held"),
+    [
+        ("http://plan/issue", True),
+        ("http://plan/stored", True),
+        ("http://plan/unknown", True),
+        ("http://own/issue", False),
+        ("http://own/stored", False),
+    ],
+)
+def test_with_slice_names_the_phase_plan_slice_unless_the_link_is_another_published_plan(link: str, held: bool) -> None:
+    plans = [
+        {"id": "older", "url": "http://plan/issue", "artifact": "http://older/stored"},
+        {"id": "plan-a", "url": "http://plan/issue", "artifact": "http://plan/stored"},
+        {"id": "own", "url": "http://own/issue", "artifact": "http://own/stored"},
+    ]
+    fields = {"phase": "p1", "plan_slice": "first", "plan_url": link}
+    named = {**fields, "slice": "slices/plan-a.first"}
+    assert ledger_plans.with_slice({**PLANNED, "plans": plans}, fields) == (named if held else fields)
+
+
 def test_plan_and_slice_ids_come_from_the_file_and_the_anchor():
     assert ledger_plans.plan_id("0123456789abcdef.md") == "plan-0123456789ab"
     assert ledger_plans.slice_id("plan-a", "first") == "plan-a.first"
