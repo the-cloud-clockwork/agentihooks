@@ -872,6 +872,20 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
+def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> None:
+    """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it. The
+    answer is kept for the write, so the ledger never waits for the service while it is locked."""
+    proof = ports.swarm().fresh_proof
+    closing = {
+        op["item"].split("/")[1]: op["fields"]
+        for op in ops
+        if op["op"] == "task_update" and op["fields"].get("state") == "done"
+    }
+    named = {{**task, **closing[task["id"]]}.get(proof.FIELD) for task in doc.get("tasks", []) if task["id"] in closing}
+    if named - {None, "", *proof.CHECKS}:
+        proof.served()
+
+
 def _apply_update(
     task: dict[str, Any], after: dict[str, Any], changed: dict[str, Any], op: dict[str, Any], ctx: OpContext
 ) -> None:

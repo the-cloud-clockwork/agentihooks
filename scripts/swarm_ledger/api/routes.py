@@ -343,6 +343,8 @@ def global_read(services: Services, name: str) -> dict:
         from scripts.swarm_ledger import page_tips
 
         return {"data": page_tips.values()}
+    if name == "fresh-checks":
+        return {"data": sorted(ports.swarm().fresh_proof.CHECKS)}
     from . import monitor
 
     return monitor.route(services)
@@ -364,7 +366,7 @@ def global_resource(handler: object, services: Services, parts: list) -> dict:
         from . import hives
 
         return hives.route(handler, services, parts, body)
-    if parts in (["tips"], ["monitor"]) and handler.command == "GET":
+    if parts in (["tips"], ["monitor"], ["fresh-checks"]) and handler.command == "GET":
         return global_read(services, parts[0])
     if parts == ["layout"]:
         return admin.layout(handler, services, None if handler.command == "GET" else body(handler, services))

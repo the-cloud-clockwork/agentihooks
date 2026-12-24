@@ -7,11 +7,15 @@ and records what it observed. No command, agent, master or operator writes a rec
 """
 
 import copy
+import http.client
 import json
 import math
+import os
 import re
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,6 +39,12 @@ REMOTE_RE = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$")
 REFLOG_RE = re.compile(r"\{(\d+)\}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
+UNANSWERED = (
+    "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
+    "try again in a minute"
+)
+SERVED_S, SERVED_TTL_S = 3, 30
+SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
 Runner = Callable[..., Any]
 
 
@@ -380,6 +390,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
+    "fix-check-asks-service": fresh_checks.fix_check_asks_service,
     "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
@@ -568,13 +579,45 @@ def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
     return unmarked(task) or require(redis, slug, task)
 
 
+def _listed(url: str) -> frozenset[str] | None:
+    from scripts.swarm_ledger import ledger_link
+
+    try:
+        with ledger_link.urlopen(urllib.request.Request(f"{url}/api/v1/fresh-checks"), SERVED_S) as response:
+            return frozenset(json.loads(response.read())["data"])
+    except urllib.error.HTTPError as exc:
+        return frozenset() if exc.code == 404 else None
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, SystemExit):
+        return None
+
+
+def served() -> frozenset[str] | None:
+    """The check names the hosted ledger service lists, whose package may be newer than this host's: none without a
+    service or from one too old to list them, None when it did not answer. An answer is kept for SERVED_TTL_S."""
+    from scripts.swarm_ledger import hosted_probe
+
+    url = hosted_probe.address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    if not url:
+        return frozenset()
+    kept = SERVED.get(url)
+    if kept is None or time.monotonic() - kept[0] >= SERVED_TTL_S:
+        names = _listed(url)
+        kept = SERVED[url] = (time.monotonic(), names)
+    return kept[1]
+
+
 def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed."""
     if not marked(task):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:
-        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {', '.join(sorted(CHECKS))}"
+        names = served() if check else frozenset[str]()
+        if names is None:
+            return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
+        if check not in names:
+            known = ", ".join(sorted(CHECKS))
+            return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
     if passed(redis, slug, task):
         return ""
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}

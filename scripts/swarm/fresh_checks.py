@@ -2056,6 +2056,31 @@ def fix_check_names_command() -> bool:
     )
 
 
+def fix_check_asks_service() -> bool:
+    """Whether a fix naming a check only the hosted ledger service lists is registered as pending, and one naming a
+    check neither lists is refused and registers nothing."""
+    import os
+
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger import hosted_probe, ledger_link
+
+    answer = MagicMock()
+    answer.__enter__.return_value.read.return_value = json.dumps({"data": ["probe-served"]})
+    kept = Mock(hget=Mock(return_value=None))
+    hosted = patch.dict(os.environ, {hosted_probe.HOSTED_ENV: "https://probe.invalid"})
+    with hosted, patch.object(ledger_link, "urlopen", return_value=answer), patch.dict(fresh_proof.SERVED, clear=True):
+        waits, refused = (
+            fresh_proof.require(kept, "probe", {"id": "t1", "change": "fix", fresh_proof.FIELD: name})
+            for name in ("probe-served", "probe-unknown")
+        )
+    registered = [json.loads(sent.args[2])["check"] for sent in kept.hset.call_args_list]
+    return (
+        "waits for a session" in waits
+        and "registered fresh session check" in refused
+        and registered == ["probe-served"]
+    )
+
+
 def login_folder_current() -> bool:
     """Whether every entry this session's claude ai login folder serves is the one of its source, and the folder is
     its own; a session outside such a folder passes."""

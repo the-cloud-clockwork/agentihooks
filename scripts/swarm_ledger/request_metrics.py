@@ -98,6 +98,7 @@ FIXED_ROUTES = frozenset(
         "/api/bin",
         "/api/v1/metrics",
         "/api/v1/monitor",
+        "/api/v1/fresh-checks",
         "/api/v1/ledgers",
         "/api/v1/bin",
         "/api/v1/bin/actions",

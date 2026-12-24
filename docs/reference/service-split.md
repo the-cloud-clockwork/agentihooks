@@ -144,6 +144,7 @@ on the same host; the ledger server answers only the read, stream and `OPTIONS` 
 | `POST proof-ledgers/*` | `proofs.route` | Command | App server |
 | `GET`/`POST migrations/{slug}` | `storage_migration.hosted.route` | Import and capture | API, operator principal only |
 | `GET`/`PUT layout`, `GET tips` | `admin.layout`, `page_tips.values` | Page settings | API (layout is per viewer data); tips move into frontend static files |
+| `GET fresh-checks` | `routes.global_read` | Names of the fresh session checks this package registers, read by a host whose own package lacks one; no credential | App server |
 | `POST bin/actions`, legacy `POST /api/bin` | `admin.bin_action` | Write and swarm stop | App server (it also stops a running swarm) |
 | `POST ledgers/{slug}/agent-token` | `routes.agent_token` | Credential exchange | Auth service |
 | `OPTIONS *` | `do_OPTIONS` | CORS | Each service |
