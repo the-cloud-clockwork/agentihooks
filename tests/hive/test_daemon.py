@@ -88,13 +88,16 @@ def test_a_host_that_joined_no_hub_is_named_at_its_first_beat_and_keeps_the_name
 
 def test_beat_exports_the_registered_capabilities_before_launching(redis, monkeypatch):
     from hooks.context import profile_chain
+    from scripts.hive import run_consumer
 
     seen = []
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(
-        daemon.dispatch, "poll", lambda consumer: seen.append(daemon.os.environ[profile_chain.HIVE_CAPABILITIES])
+        run_consumer.RunConsumer,
+        "poll",
+        lambda self: seen.append(daemon.os.environ[profile_chain.HIVE_CAPABILITIES]),
     )
     monkeypatch.setenv(profile_chain.HIVE_CAPABILITIES, "headed")
     registry.update(redis, "machine", ["name=hive-ab23"])
@@ -1405,15 +1408,12 @@ def test_an_overlong_beat_does_not_sleep_again(monkeypatch):
     sleep.assert_called_once_with(0, timeout=0)
 
 
-def test_run_resumes_registration_after_a_dropped_and_restored_redis(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_run_resumes_registration_after_a_dropped_and_restored_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.store_double import StoreDouble, StoreServer
 
     server = StoreServer()
     clients, sleeps, queued, now = [], [], [], [1000.0]
-    stream = f"{registry.key('machine')}:orders"
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: consumer.poll())
+    stream = f"{registry.key('machine')}:commands"
 
     def connect():
         assert len(clients) < 3
@@ -1445,8 +1445,8 @@ def test_run_resumes_registration_after_a_dropped_and_restored_redis(
     assert sleeps == [1, 2]
     assert len(clients) == 3
     assert registry.show(clients[-1], "machine")["heartbeat_at"] == 2000000
+    assert len(queued) == 1
     assert clients[-1].xlen(stream) == 0
-    assert f"hive machine dropped launch order {queued[0]}: invalid_order\n" in capsys.readouterr().err
 
 
 def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
@@ -2300,8 +2300,6 @@ def test_beat_publishes_what_this_hive_sees_of_its_own_executions(redis, monkeyp
     herdr.observe.return_value = PaneObservation("idle", typed="half")
     herdr.reported.return_value = True
     consumer = Mock(runtime=Mock(herdr=herdr))
-    launched = Mock()
-    monkeypatch.setattr(daemon.dispatch, "poll", launched)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: consumer)
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
@@ -2338,7 +2336,6 @@ def test_beat_publishes_what_this_hive_sees_of_its_own_executions(redis, monkeyp
         },
     }
     assert redis.ttl(reports.key("machine")) == 45
-    launched.assert_called_once_with(consumer)
     consumer.poll_commands.assert_called_once_with()
 
 
@@ -2348,7 +2345,6 @@ def test_a_hive_with_no_executions_reports_names_without_asking_herdr_more(redis
 
     herdr = Mock()
     herdr.live_names.return_value = set()
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: Mock(runtime=Mock(herdr=herdr)))
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
@@ -2531,7 +2527,6 @@ def test_each_beat_closes_dead_tabs_against_the_reported_live_names(redis, monke
 
     herdr = Mock()
     herdr.live_names.return_value = {"engineer@323133-2505"}
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: Mock(runtime=Mock(herdr=herdr)))
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
