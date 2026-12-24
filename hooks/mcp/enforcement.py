@@ -18,7 +18,7 @@ def _scope_cwd(cwd: str) -> str:
 
 
 def register(mcp):
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def enforcement_set(
         message: str = "",
         cadence: int = 5,
@@ -105,7 +105,7 @@ def register(mcp):
             log("MCP enforcement_set failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def enforcement_list(local: bool = False, cwd: str = "") -> str:
         """List active enforcements with their tag and their ignored compatibility cadence.
 
@@ -125,7 +125,7 @@ def register(mcp):
             log("MCP enforcement_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
         """Clear enforcement messages.
 

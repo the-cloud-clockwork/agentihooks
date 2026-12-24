@@ -30,9 +30,8 @@ class Blocked:
 sys.meta_path.insert(0, Blocked())
 import hooks
 
-servers = ("hooks.serena_router.", "hooks.mcp._plain_results")
 for module in pkgutil.walk_packages(hooks.__path__, "hooks."):
-    if not module.name.endswith("__main__") and not module.name.startswith(servers):
+    if not module.name.endswith("__main__") and not module.name.startswith("hooks.serena_router."):
         importlib.import_module(module.name)
 import hooks.serena_router.binding
 """

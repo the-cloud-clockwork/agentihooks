@@ -109,4 +109,4 @@ def agent_run(profile: str, input: str, wait: bool = True) -> str:
 def register(mcp: Any) -> None:
     """Register agent_list, agent_show and agent_run."""
     for tool in (agent_list, agent_show, agent_run):
-        mcp.tool()(tool)
+        mcp.tool(output_schema=None)(tool)

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 GATEWAY_HOST = "llm.homeofanton.com"
 
 
-async def _decline(message: str, response_type: object, params: object, context: object) -> Any:
+async def _decline(*_question: object) -> Any:
     from fastmcp.client.elicitation import ElicitResult
 
     return ElicitResult(action="decline")

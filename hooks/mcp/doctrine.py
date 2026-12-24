@@ -53,5 +53,5 @@ def doctrine_read(id: str, home: str = "") -> str:
 
 
 def register(mcp: Any) -> None:
-    mcp.tool()(doctrine_index)
-    mcp.tool()(doctrine_read)
+    mcp.tool(output_schema=None)(doctrine_index)
+    mcp.tool(output_schema=None)(doctrine_read)

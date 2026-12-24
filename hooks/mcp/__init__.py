@@ -62,10 +62,11 @@ def resolve_transport() -> Literal["sse", "streamable-http"]:
 
 
 def build_server(categories: Sequence[str] | None = None, name: str = "agentihooks") -> FastMCP[Any]:
-    """An MCP server with the named categories, by default those of MCP_CATEGORIES, and the tools ALLOWED_TOOLS keeps."""
-    from fastmcp import FastMCP
+    """An MCP server with the named categories, by default those of MCP_CATEGORIES, and the tools ALLOWED_TOOLS keeps.
 
-    from hooks.mcp._plain_results import PlainResults
+    Every tool answers one JSON text and is registered with no output schema: older Claude Code refuses one.
+    """
+    from fastmcp import FastMCP
 
     mcp: FastMCP[Any] = FastMCP(name)
     requested = _resolve_categories() if categories is None else categories
@@ -75,7 +76,6 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             log("MCP build_server unknown category", {"category": category})
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
-    mcp.add_transform(PlainResults())
     _apply_allowed_tools_filter(mcp)
     if unknown:
         print(

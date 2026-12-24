@@ -24,7 +24,7 @@ def _validate_channel(channel: str) -> str | None:
 
 
 def register(mcp):
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def channel_publish(channel: str, message: str, severity: str = "info", ttl_seconds: int = 3600) -> str:
         """Publish a message to a named broadcast channel.
 
@@ -60,7 +60,7 @@ def register(mcp):
             log("MCP channel_publish failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def channel_list() -> str:
         """List all channels with active (non-expired) messages.
 
@@ -92,7 +92,7 @@ def register(mcp):
             log("MCP channel_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def channel_acknowledge(message_id: str, session_id: str = "") -> str:
         """Acknowledge a broadcast message — stops it from re-injecting for this session.
 
@@ -129,7 +129,7 @@ def register(mcp):
             log("MCP channel_acknowledge failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def channel_clear(channel: str = "", message_id: str = "") -> str:
         """Clear broadcast messages.
 
@@ -156,7 +156,7 @@ def register(mcp):
             log("MCP channel_clear failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def brain_refresh() -> str:
         """Force the brain adapter to re-read its source and republish to the brain channel.
 
@@ -172,7 +172,7 @@ def register(mcp):
             log("MCP brain_refresh failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def brain_status() -> str:
         """Return current brain adapter state: source type, path, entry count, channel.
 

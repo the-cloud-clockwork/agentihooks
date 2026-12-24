@@ -182,4 +182,4 @@ TOOLS = (
 
 def register(mcp):
     for tool in TOOLS:
-        mcp.tool()(tool)
+        mcp.tool(output_schema=None)(tool)

@@ -93,14 +93,14 @@ def _alias(mcp, name: str, target: str) -> None:
         return respond(name, lambda: json.loads(request))
 
     alias.__doc__ = f"Compatibility alias for {target}; takes the {target} request as a JSON object and expires."
-    mcp.tool(name=name)(alias)
+    mcp.tool(name=name, output_schema=None)(alias)
 
 
 def register(mcp):
     if not os.getenv(CATALOG_ENV):
         return
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def session_list(projects: str = "", limit: int = 20, cursor: str = "") -> str:
         """List retained sessions inside your grant with harness, projects, tasks, source timestamps and sources.
 
@@ -111,7 +111,7 @@ def register(mcp):
         """
         return respond("session_list", lambda: {**_projects(projects), "limit": limit, **_cursor(cursor)})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def session_search(query: str, projects: str = "", limit: int = 10, context: int = 1) -> str:
         """Search session evidence inside your grant. Each hit carries a citation for session_records.
 
@@ -125,7 +125,7 @@ def register(mcp):
             "session_search", lambda: {"query": query, **_projects(projects), "limit": limit, "context": context}
         )
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def session_get(session_uid: str) -> str:
         """Return one session's harness, projects, tasks, source timestamps and sources.
 
@@ -134,7 +134,7 @@ def register(mcp):
         """
         return respond("session_get", lambda: {"session_uid": session_uid})
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     def session_records(citation: str, before: int = 0, after: int = 0, limit: int = 50, cursor: str = "") -> str:
         """Expand a search hit's citation to the exact records and archived source text it was built from.
 

@@ -79,4 +79,4 @@ def plan_ingest(ledger: str, path: str = "", text: str = "", dry_run: bool = Fal
 
 def register(mcp: Any) -> None:
     """Register the plan_ingest tool."""
-    mcp.tool()(plan_ingest)
+    mcp.tool(output_schema=None)(plan_ingest)

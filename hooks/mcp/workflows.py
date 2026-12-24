@@ -158,4 +158,4 @@ TOOLS = (workflow_list, workflow_run, workflow_status, workflow_schedule, workfl
 def register(mcp: Any) -> None:
     """Register every workflows tool."""
     for tool in TOOLS:
-        mcp.tool()(tool)
+        mcp.tool(output_schema=None)(tool)
