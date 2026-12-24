@@ -61,6 +61,32 @@ def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
     ]
 
 
+@pytest.mark.feature("hive-rollout-halt-by-name")
+def test_a_lease_held_by_a_hive_whose_id_is_hex_is_listed_under_its_name(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    registry.update(store.redis, "06db8fa06259f56a", ["name=swarm-hive-003", f"master-swarms={SLUG}"])
+    registry.update(store.redis, "0e6c139894bc3d24", ["name=swarm-hive-005", f"master-swarms={OTHER_SLUG}"])
+    _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == [
+        {"namespace": "default", "name": "agentihooks-hive-rollout", "holder": "hives/swarm-hive-003"}
+    ]
+    assert rollout_halts.halted(store, OTHER_SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
+@pytest.mark.feature("hive-rollout-halt-by-name")
+def test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    registry.update(store.redis, "06db8fa06259f56a", ["name=hives", f"master-swarms={SLUG}"])
+    _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
@@ -160,8 +186,8 @@ def test_a_full_scan_skips_every_malformed_or_mismatched_pair_without_stopping_t
     responses = {
         "unreadable": ("", 1),
         "free": (_lease_json("", renewed=0.0), 0),
-        "other": (_lease_json("swarm-hive-009/x", renewed=0.0), 0),
-        "sub/good-name": (_lease_json("goodhive/sub/replica", renewed=0.0), 0),
+        "other": (_lease_json("other-ns/swarm-hive-009", renewed=0.0), 0),
+        "sub/good-name": (_lease_json("good-ns/goodhive", renewed=0.0), 0),
     }
     calls: list[list[str]] = []
 
@@ -174,7 +200,7 @@ def test_a_full_scan_skips_every_malformed_or_mismatched_pair_without_stopping_t
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     environ = {rollout_halts.ENV: "x/,ns/unreadable,ns/free,other-ns/other,good-ns/sub/good-name"}
     found = rollout_halts.halted(store, SLUG, environ)
-    assert found == [{"namespace": "good-ns", "name": "sub/good-name", "holder": "goodhive/sub/replica"}]
+    assert found == [{"namespace": "good-ns", "name": "sub/good-name", "holder": "good-ns/goodhive"}]
 
 
 def _state_json(holder: str, renewed: float, annotations: dict[str, str] | None = None) -> str:

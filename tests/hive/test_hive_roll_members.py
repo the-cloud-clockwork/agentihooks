@@ -1,12 +1,15 @@
 """A worker hive roll: the replacement pod joins the same hive and takes agents while the old pod drains its own."""
 
+import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from scripts.hive import lanes, placement, registry, remove
+from scripts.hive import handoff_order, join_report, lanes, placement, registry, remove, reports
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm_v2.runtime import process
 from tests.hive.test_controller_launch import setup  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -150,6 +153,7 @@ def _agent(name: str, namespace: str, task: str = "t1") -> AgentRecord:
 def test_the_old_pod_drain_orders_only_its_own_agents_to_hand_off(client, monkeypatch):
     registry.join(client, HIVE, OLD, NOW - 5_000)
     registry.join(client, HIVE, NEW, NOW - 1_000)
+    client.set(reports.key(HIVE), json.dumps({"names": ["launching@1", "new@1"], "started_at": NOW - 60_000}))
     agents = [_agent("old@1", "boot/old"), _agent("new@1", "boot/new"), _agent("launching@1", "")]
     store = cast(
         RedisStore,
@@ -170,6 +174,105 @@ def test_the_old_pod_drain_orders_only_its_own_agents_to_hand_off(client, monkey
     )
     assert ordered == [["old@1"]]
     assert _shown(client).get("draining") != "yes"
+
+
+POD_STARTED = NOW - 86_400_000
+
+
+def _hub_admitted(client: Any, name: str, member: str) -> AgentRecord:
+    report = {"agent": name, "execution_id": f"exec-{name}", "generation": 1, "status": "running", "member": member}
+    client.hset(join_report.key(HIVE), f"exec-{name}", json.dumps(report))
+    return AgentRecord(name, "eng", "t1", hive=HIVE, state="working", execution_id=f"exec-{name}", generation=1)
+
+
+def _ordered_by_the_old_pod(client: Any, monkeypatch: pytest.MonkeyPatch, agents: list[AgentRecord]) -> list[str]:
+    registry.join(client, HIVE, OLD, NOW - 5_000)
+    registry.join(client, HIVE, NEW, NOW - 1_000)
+    store = cast(
+        RedisStore,
+        SimpleNamespace(
+            redis=client,
+            slugs=lambda: ["fixture"],
+            agents=lambda slug: agents,
+            handoff_envelope=lambda slug, task: None,
+        ),
+    )
+    ordered: list[list[str]] = []
+    recovered: list[list[str]] = []
+    monkeypatch.setattr(remove, "_order", lambda inbox, sent, remaining, text, hive: ordered.append(_names(remaining)))
+    monkeypatch.setattr(
+        remove,
+        "_recover",
+        lambda store, hive, wait, remaining, host: recovered.append(_names(remaining)) or "recovered",
+    )
+    monkeypatch.setattr(process, "started_ms", lambda: POD_STARTED)
+    host = remove.Host(wall=lambda: NOW / 1000, clock=lambda: 0.0, sleep=lambda s: None, namespace=lambda: "boot/old")
+
+    remove.settle(store, HIVE, 0, host, OLD)
+
+    assert recovered == ordered
+    return ordered[0] if ordered else []
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_leaving_member_with_a_live_sibling_orders_its_own_hub_admitted_agent_and_not_the_siblings(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = [_hub_admitted(client, "old@1", OLD), _hub_admitted(client, "new@1", NEW)]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == ["old@1"]
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_an_agent_that_records_a_namespace_is_picked_by_it_before_its_report(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = [
+        replace(_hub_admitted(client, "old@1", NEW), runtime_target={"process_namespace": "boot/old"}),
+        replace(_hub_admitted(client, "new@1", OLD), runtime_target={"process_namespace": "boot/new"}),
+    ]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == ["old@1"]
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+@pytest.mark.parametrize(
+    ("report", "launched_at", "expected"),
+    [
+        (None, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": NOW - 60_000}, 0, []),
+        ({"names": ["another@1"], "started_at": NOW - 60_000}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED + 5_000}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED + 5_001}, 0, []),
+        (None, NOW - 1, ["unmarked@1"]),
+        (None, NOW, []),
+    ],
+)
+def test_an_agent_with_neither_mark_is_the_leaving_pods_unless_a_sibling_lists_it_or_it_launched_after_the_drain(
+    client: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    report: dict[str, Any] | None,
+    launched_at: int,
+    expected: list[str],
+) -> None:
+    if report is not None:
+        client.set(reports.key(HIVE), json.dumps(report))
+    agents = [replace(_agent("unmarked@1", ""), launched_at=launched_at)]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == expected
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_the_roll_order_names_the_other_pod_and_an_order_sent_with_the_old_text_is_still_an_order() -> None:
+    sent = handoff_order.ROLL.format(hive=HIVE, slug="fixture")
+    old = sent.replace("on this hive's other pod or on another hive.", "on another hive.")
+
+    assert sent.endswith("The runtime starts your successor on this hive's other pod or on another hive.")
+    assert old != sent
+    for text in (sent, old):
+        assert handoff_order.is_order(cast(Any, SimpleNamespace(sender=handoff_order.SENDER, text=text)))
+        assert not handoff_order.is_order(cast(Any, SimpleNamespace(sender=handoff_order.SENDER, text=f"{text} More.")))
 
 
 @pytest.mark.feature("hive-roll-member-drain")
