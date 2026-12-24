@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest, the venv imports
-# and a trampoline of one file from the image's own working directory, then a start of the worker as the lab chart runs it,
-# on a full work root that belongs to another user, up to its first lease call.
+# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest,
+# the venv imports and a trampoline of one file from the image's own working directory, then a start of the worker as the
+# lab chart runs it, on a full work root that belongs to another user, up to its first lease call.
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE LOCK_DIGEST}"

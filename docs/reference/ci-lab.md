@@ -46,8 +46,9 @@ Both services run from the installed wheel, which ships `hooks`, `scripts` and `
 
 `docker/ci-lab/smoke.sh` also runs `python -m scripts.ci_lab_smoke` inside the built CI lab image,
 which imports every module the `scripts.ci_lab` package walk finds, then pytest, xdist, redis,
-nats, yaml and boto3. It also runs `semgrep --version` and `helm version` on a static unit's `PATH` with a
-writable temporary `HOME`, so a base image without either tool is never published. It then starts the worker as the lab chart runs it, as user and group 1001 with
+nats, yaml and boto3. It also runs `semgrep --version` and `helm version` on a static
+unit's `PATH` with a writable temporary `HOME`, so an image without either tool is never published.
+It then starts the worker as the lab chart runs it, as user and group 1001 with
 a read only root filesystem, every capability dropped and no network, on a work root owned by root
 that holds a sealed tree, a locked folder and a file. The smoke fails when the worker does not reach
 its first lease call, leaves a planted entry in the root or does not exit 0 on SIGTERM, each within

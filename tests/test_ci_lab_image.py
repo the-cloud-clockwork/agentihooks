@@ -32,6 +32,7 @@ START_RUN = (
     "-e CI_LAB_FLAKES=/work/flakes.jsonl -e CI_LAB_MUTATION_CACHE=/work/mutation-cache -e CI_LAB_KILLERS=/work/killers "
     "-e CI_LAB_MUTATION_BUDGET=1800 -e CI_LAB_MUTATION_CAP=1 --entrypoint bash worker:candidate -s"
 )
+UNIT_PATH = "PATH=/opt/agentihooks-venv/bin:/usr/local/bin:/bin:/usr/bin"
 LEASE_LINE = 'echo "ci-lab worker: lease call failed, retrying in 1s: URLError()" >&2\n'
 EMPTIES = (
     'chmod -R u+rwx "$CI_LAB_WORK_ROOT"\n'
@@ -163,12 +164,15 @@ def _tool_checks(tmp_path: Path, installed: tuple[str, ...]) -> tuple[subprocess
     script = checks.split('if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)"')[0]
     tools = tmp_path / "tools"
     tools.mkdir()
+    for name in ("bash", "touch"):
+        (tools / name).symlink_to(f"/usr/bin/{name}")
     log = tmp_path / "tools.log"
     for name in installed:
         tool = tools / name
-        tool.write_text(f'#!/usr/bin/env bash\ntouch "$HOME/written"\necho "{name} $* $HOME" >> "{log}"\n')
+        tool.write_text(f'#!/usr/bin/env bash\nset -e\ntouch "$HOME/written"\necho "{name} $* $HOME" >> "{log}"\n')
         tool.chmod(0o755)
-    script = script.replace("/opt/agentihooks-venv/bin", str(tmp_path / "venv")).replace("/usr/local/bin", str(tools))
+    assert script.count(UNIT_PATH) == 1
+    script = script.replace(UNIT_PATH, f"PATH={tools}")
     env = {**os.environ, "HOME": "/proc", "TMPDIR": str(tmp_path)}
     result = subprocess.run(
         ["bash", "-s"], input=f"set -euo pipefail\n{script}", env=env, capture_output=True, text=True, check=False
