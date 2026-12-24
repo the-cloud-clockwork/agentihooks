@@ -374,7 +374,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Events bus
 
-- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_replicas`, `nats_scope`, `nats_state`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
+- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_replicas`, `nats_scope`, `nats_state`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
 
 ### Hub service
 
@@ -404,7 +404,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
 
 ### Hive create and remove
 
