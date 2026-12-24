@@ -11,15 +11,13 @@ from typing import Any
 
 from nats.errors import Error as BusError
 from nats.js.errors import APIError, NotFoundError
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError
-from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.bus import StateConflict
 from scripts.events.record_names import CHECKS, HEADS, LAB_BUCKET, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import WRITTEN, Records, Step, Write, parts_of
+from scripts.storage.errors import NotPermitted, StoreGone, StoreSilent
 
 UNNAMED_MS = 15 * 60_000
 PLACE = f"{CHECKS}.sweep"
@@ -27,7 +25,7 @@ PARTS_AT_ONCE = 250
 MOST = 5_000
 LONGEST_S = 20.0
 EVERY_S = 600.0
-EVERY_KEY = (RedisConnectionError, RedisTimeout, NoPermissionError, BusError, OSError, RuntimeError)
+EVERY_KEY = (StoreGone, StoreSilent, NotPermitted, BusError, OSError, RuntimeError)
 
 Head = Mapping[str, Any] | None
 
@@ -104,7 +102,7 @@ class Sweeper:
                 return self._sweep(may_go_on) if self._open() else None
             except NotFoundError:
                 return None
-            except RedisConnectionError as error:
+            except StoreGone as error:
                 if isinstance(error.__cause__, NotFoundError):
                     return None
                 raise

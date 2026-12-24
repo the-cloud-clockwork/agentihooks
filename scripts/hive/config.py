@@ -225,15 +225,14 @@ def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
 
 
 def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.probe import ROOT as BASE_HIVE
 
     if local_id == BASE_HIVE:
         return frozenset()
     try:
         found = cast("dict[str, object] | None", read(redis, BASE_HIVE))
-    except (RedisError, ValueError):
+    except (StoreError, ValueError):
         return frozenset()
     settings = found.get("settings") if isinstance(found, dict) else None
     if not isinstance(settings, list):

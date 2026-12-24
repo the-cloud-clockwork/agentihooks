@@ -993,16 +993,15 @@ def test_herdr_stats_publish_on_the_scheduler_cadence_from_the_interface_hive_on
 
 
 def test_herdr_stats_keep_their_cadence_through_a_failed_publish(redis, monkeypatch, capsys):
-    from redis.exceptions import RedisError
-
     from scripts.hive import herdr_stats
+    from scripts.storage.errors import StoreError
 
     redis.hset(registry.key("machine"), mapping={"name": "machine", "ui": "yes", "heartbeat_at": "1"})
-    monkeypatch.setattr(herdr_stats, "publish", Mock(side_effect=RedisError("down")))
+    monkeypatch.setattr(herdr_stats, "publish", Mock(side_effect=StoreError("down")))
     stop, waits = ticks(monkeypatch, 2)
     PUBLISH_HERDR_STATS(redis, "waiter", "machine", stop)
     assert len(waits) == 3
-    assert capsys.readouterr().err.count("hive herdr stats publish failed (RedisError: down)") == 2
+    assert capsys.readouterr().err.count("hive herdr stats publish failed (StoreError: down)") == 2
 
 
 @pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "StateConflict"])

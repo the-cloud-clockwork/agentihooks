@@ -48,7 +48,7 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
 ) -> None:
     """The member's next beat after a purge refreshes through the hub, rewrites the settings it held rather than
     defaults, and reconnects so the daemon talks Redis on the refreshed credential."""
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     refreshed: list[str] = []
 
@@ -63,7 +63,7 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
     assert refreshed == []
     purge.forget(redis, "machine")
     assert "machine" not in hive_state.index(redis)
-    with pytest.raises(ConnectionError, match="rejoined the hive index"):
+    with pytest.raises(StoreGone, match="rejoined the hive index"):
         daemon.beat(redis, "machine")
     assert refreshed == ["machine"]
     assert "machine" in hive_state.index(redis)

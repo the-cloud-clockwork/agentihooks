@@ -56,7 +56,7 @@ rules:
                   ...
       - metavariable-regex:
           metavariable: $CAUGHT
-          regex: .*\bRedisError\b.*
+          regex: .*\bStoreError\b.*
       - pattern-not: |
           try:
               ...

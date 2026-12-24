@@ -858,14 +858,14 @@ def test_a_held_record_lock_keeps_the_pass_from_writing(
     alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from redis.exceptions import LockError
+    from scripts.storage.errors import LockFailed
 
     at = critical(store, Forced())
     monkeypatch.setattr(master_critical, "WAIT_S", 0.05)
     held = store.redis.lock(store.key("sw", master_critical.LOCK), timeout=5, blocking_timeout=0)
     assert held.acquire()
 
-    with pytest.raises(LockError):
+    with pytest.raises(LockFailed):
         watch(store, at + master_critical.RETRY_MS, Forced())
 
     held.release()
@@ -1156,7 +1156,7 @@ def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_t
     held.release()
     printed = json.loads(capsys.readouterr().out)
     assert (sorted(printed), printed["swarm"], printed["forced_at"]) == (["error", "forced_at", "swarm"], "sw", at)
-    assert printed["error"].startswith("LockError: ")
+    assert printed["error"].startswith("LockFailed: ")
     assert master_critical.read(store, "sw")["attempts"] == [{"at": at, "outcome": "", "reason": ""}]
 
 

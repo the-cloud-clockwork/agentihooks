@@ -5,7 +5,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
+
+if TYPE_CHECKING:
+    from scripts.inbox.store import Item
 
 T = TypeVar("T")
 OUTCOMES = ("success", "captcha", "failure")
@@ -120,11 +123,10 @@ def _browser_reply(store, request, recipient: str, sender: str) -> str | None:
     return outcome if outcome in OUTCOMES else "failure"
 
 
-def _request(store, environ, target, output):
-    from redis.exceptions import RedisError
-
+def _request(store: Any, environ: Mapping[str, str], target: Path, output: Path) -> "Item | None":
     from scripts.inbox.store import new_item_id
     from scripts.master_login_native import authorization_url
+    from scripts.storage.errors import StoreError
 
     link = authorization_url(output.read_text())
     if link is None:
@@ -142,7 +144,7 @@ def _request(store, environ, target, output):
     item = new_item_id()
     try:
         request = store.send(sender, recipient, text, task=environ.get("AGENTIHOOKS_SWARM_TASK", ""), item_id=item)
-    except RedisError:
+    except StoreError:
         _close(store, sender, item, "cancel")
         raise
     notification(target, "browser", "requested", "inbox")
@@ -178,12 +180,12 @@ def _wait_for_browser(
             _finish_request(store, sender, request.id)
 
 
-def _finish_request(store, sender, item):
-    from redis.exceptions import RedisError
+def _finish_request(store: Any, sender: str, item: str) -> None:
+    from scripts.storage.errors import StoreError
 
     try:
         pending = store.get(item).state not in ("done", "cancelled", "blocked")
-    except RedisError:
+    except StoreError:
         pending = True
     if pending:
         _close(store, sender, item, "cancel")
@@ -204,10 +206,9 @@ def _stop_login(process) -> None:
 
 
 def authorize(environ: Mapping[str, str], target: Path, timeout: float = BUDGET.browser) -> str:
-    from redis.exceptions import RedisError
-
     from scripts import master_login_native as native
     from scripts.inbox import store as inbox
+    from scripts.storage.errors import StoreError
 
     outcome = "failure"
     if not environ.get("AGENTIHOOKS_SWARM"):
@@ -219,7 +220,7 @@ def authorize(environ: Mapping[str, str], target: Path, timeout: float = BUDGET.
             outcome = _wait_for_browser(
                 attempt.process, store, environ, target, attempt.output, timeout, attempt.complete
             )
-    except (OSError, inbox.InboxError, RedisError):
+    except (OSError, inbox.InboxError, StoreError):
         outcome = "failure"
     notification(target, "browser", outcome, "inbox")
     return outcome

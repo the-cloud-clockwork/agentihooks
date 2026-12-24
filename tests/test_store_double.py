@@ -457,7 +457,7 @@ double.set("a", "1")
 print(loaded, "redis" in sys.modules, double.get("a"), isinstance(double, StoreDouble), isinstance("a", StoreDouble))
 """
     found = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
-    assert found.stdout.split() == ["False", "True", "1", "True", "False"], found.stderr
+    assert found.stdout.split() == ["False", "False", "1", "True", "False"], found.stderr
 
 
 @pytest.mark.feature("store-test-double")

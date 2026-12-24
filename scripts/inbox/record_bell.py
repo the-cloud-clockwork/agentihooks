@@ -6,12 +6,10 @@ import queue
 from collections.abc import Iterator
 from typing import Any
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
-
 from scripts.events.record_names import BELL
 from scripts.inbox.record_store import as_redis
 from scripts.inbox.records import key_of, parts_of
+from scripts.storage.errors import StoreError, StoreGone
 
 
 def publish(bus: Any, channel: str, message: str | bytes) -> None:
@@ -65,7 +63,7 @@ class Bell:
             found = self._heard.get(block=timeout != 0, timeout=timeout or None)
         except queue.Empty:
             if self._held and self._cuts() != self._since:
-                raise RedisConnectionError("nats dropped the connection; subscribe again") from None
+                raise StoreGone("nats dropped the connection; subscribe again") from None
             return None
         return None if ignore_subscribe_messages and found["type"] == "subscribe" else found
 
@@ -84,5 +82,5 @@ class Bell:
             self._bus._loop.run(leave())
 
     def close(self) -> None:
-        with contextlib.suppress(RedisError):
+        with contextlib.suppress(StoreError):
             self.unsubscribe()

@@ -155,12 +155,12 @@ def live_hives(store: RedisStore, reservations: Callable[[Any, str], int] = admi
 def pending_reader(refused: dict[str, str]) -> Callable[[Any, str], int]:
     """A pending admission count reader that reads zero for each hive whose count the Redis role refuses and records
     that hive's refusal in ``refused``, so one refused count never fails a reader of every hive."""
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     def count(redis: Any, machine: str) -> int:
         try:
             return admission.pending(redis, machine)
-        except NoPermissionError as exc:
+        except NotPermitted as exc:
             refused[machine] = str(exc)
             return 0
 
@@ -864,7 +864,7 @@ class HiveLaunch:
         return self.wait(order)
 
     def publish(self, request: SpawnRequest, selected: Selection, task: dict, order: LaunchOrder, ttl: int) -> str:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         stream = self.orders.stream(selected.hive)
         with self.store.redis.pipeline() as pipe:
@@ -879,7 +879,7 @@ class HiveLaunch:
                         Orders(pipe).send(selected.hive, order)
                         pipe.execute()
                     return refused
-                except WatchError:
+                except Changed:
                     continue
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:

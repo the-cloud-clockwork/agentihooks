@@ -135,17 +135,18 @@ def _tool() -> "types.Tool":
     )
 
 
-async def _recheck(store, me, pubsub):
+async def _recheck(store: InboxStore, me: str, pubsub: Any) -> None:
     import anyio
-    from redis.exceptions import RedisError
+
+    from scripts.storage.errors import StoreError
 
     finished, error = anyio.Event(), None
 
-    async def wait():
+    async def wait() -> None:
         nonlocal error
         try:
             await anyio.to_thread.run_sync(lambda: pubsub.get_message(timeout=RECHECK_S))
-        except RedisError as exc:
+        except StoreError as exc:
             error = exc
         finally:
             finished.set()
@@ -158,7 +159,7 @@ async def _recheck(store, me, pubsub):
             if not finished.is_set():
                 try:
                     store.redis.publish(NOTIFY, me)
-                except RedisError:
+                except StoreError:
                     pass
     if error is not None:
         raise error

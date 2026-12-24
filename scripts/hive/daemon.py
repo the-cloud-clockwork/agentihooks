@@ -77,9 +77,6 @@ def beat(redis: "Redis", local_id: str) -> None:
     if executions:
         report["sessions"]["_executions"] = executions
     key = registry.key(local_id)
-    # The member Redis user cannot write the hive index or launch slots; join, revoke and the controller maintain
-    # them. A member misdetected as the controller gets ACL's NoPermissionError on that write; it is never fatal,
-    # since the hub already indexes the member at join, refresh and revoke.
     member = local_id == os.environ.get("AGENTIHOOKS_HIVE_ID")
     if not member:
         _index_hive(redis, local_id)
@@ -204,31 +201,30 @@ def fill_operator_env() -> None:
 
 
 def _index_hive(redis: "Redis", local_id: str) -> None:
-    from redis.exceptions import NoPermissionError
-
+    """Index the hive as the controller. A member taken for one may not write the index or the launch slots, and that is
+    never fatal, since the hub indexes a member at join, refresh and revoke."""
     from scripts.events.bus import StateRefused
     from scripts.hive import hive_state
+    from scripts.storage.errors import NotPermitted
 
     try:
         hive_state.indexed(redis, local_id, True)
-    except (NoPermissionError, StateRefused):
+    except (NotPermitted, StateRefused):
         pass
 
 
 def _name_hive(redis: "Redis", local_id: str) -> None:
     """Names a hive without a name; a member taken for the controller may not read who holds one and keeps its id."""
-    from redis.exceptions import NoPermissionError
-
     from scripts.events.bus import StateRefused
+    from scripts.storage.errors import NotPermitted
 
-    with contextlib.suppress(NoPermissionError, StateRefused):
+    with contextlib.suppress(NotPermitted, StateRefused):
         registry.name_once(redis, local_id)
 
 
 def _rejoin(redis: "Redis", local_id: str) -> None:
-    from redis.exceptions import ConnectionError
-
     from scripts.hive import auth, cli, hive_state
+    from scripts.storage.errors import StoreGone
 
     try:
         if local_id in hive_state.index(redis):
@@ -240,17 +236,16 @@ def _rejoin(redis: "Redis", local_id: str) -> None:
     except (auth.HiveError, OSError, LookupError, ValueError, TypeError) as exc:
         print(f"hive {local_id} is missing from the hive index and its refresh failed ({exc})", file=sys.stderr)
         return
-    raise ConnectionError(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
+    raise StoreGone(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
 
 
 def _refresh_launch_slots(redis: "Redis", executions: dict) -> None:
-    from redis.exceptions import NoPermissionError
-
     from scripts.routing.reservation import LaunchSlots
+    from scripts.storage.errors import NotPermitted
 
     try:
         LaunchSlots(redis).refresh([execution for ids in executions.values() for execution in ids])
-    except NoPermissionError:
+    except NotPermitted:
         pass
 
 
@@ -325,15 +320,14 @@ def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
 
 
 def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.hive import headroom, orders
     from scripts.hive.daemon_failures import lost
+    from scripts.storage.errors import StoreError
 
     while not stop.is_set():
         try:
             scheduled_wait(HEADROOM_SECONDS, timeout=HEADROOM_SECONDS + WAKE_SLACK_S)
-        except (RedisError, OSError, StateConflict) as exc:
+        except (StoreError, OSError, StateConflict) as exc:
             _headroom_wait_failed(exc, stop)
             continue
         if stop.is_set():
@@ -344,7 +338,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
-        except (RedisError, ValueError, KeyError, StateConflict, *lost()) as exc:
+        except (StoreError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
         try:
@@ -380,14 +374,13 @@ def _headroom_wait_failed(exc: Exception, stop: threading.Event) -> None:
 
 def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
     """Only the hive that hosts the operator's interface runs the master herdr client, so only it publishes."""
-    from redis.exceptions import RedisError
-
     from scripts.hive import herdr_stats
+    from scripts.storage.errors import StoreError
 
     while not stop.is_set():
         try:
             scheduled_wait(herdr_stats.EVERY_S, timeout=herdr_stats.EVERY_S + WAKE_SLACK_S)
-        except (RedisError, OSError, StateConflict) as exc:
+        except (StoreError, OSError, StateConflict) as exc:
             print(f"hive herdr stats wait failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             stop.wait(herdr_stats.EVERY_S)
             continue
@@ -396,7 +389,7 @@ def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: th
         try:
             if (registry.show(redis, local_id) or {}).get("ui") == "yes":
                 herdr_stats.publish(redis, local_id, int(time.time() * 1000))
-        except (RedisError, ValueError, KeyError, StateConflict) as exc:
+        except (StoreError, ValueError, KeyError, StateConflict) as exc:
             print(f"hive herdr stats publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
@@ -414,13 +407,13 @@ def _reconnect_seconds() -> int:
 
 
 def _check_deadline(deadline: float, now: float, redis: "Redis", waiter: "Redis", stop: threading.Event) -> None:
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     if now >= deadline:
         stop.set()
         redis.close()
         waiter.close()
-        raise TimeoutError("hive heartbeat deadline expired")
+        raise StoreSilent("hive heartbeat deadline expired")
 
 
 def _persist_deployment() -> None:

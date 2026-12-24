@@ -2,8 +2,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import NoReturn
 
-from redis.exceptions import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2.auth_context import GrantRefused, LaunchAuthority
 from scripts.swarm_v2.broadcasts import NAME, FleetBroadcasts
@@ -47,7 +46,7 @@ class BroadcastsAPI:
         except SwarmError as error:
             refused = GrantRefused(*FLEET_REFUSALS.get(str(error), UNAVAILABLE))
             return STATUS[refused.error_class], refused.detail()
-        except RedisError:
+        except StoreError:
             return 503, GrantRefused("dependency_unavailable", "the broadcast store is unavailable").detail()
         return 404, GrantRefused("invalid_request", "no such broadcast endpoint").detail()
 

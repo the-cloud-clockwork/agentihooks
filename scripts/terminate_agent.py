@@ -301,8 +301,7 @@ def _close_pane(pane: str, socket: str) -> str:
 
 
 def _mark_exit(pid: int) -> tuple[str, str]:
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm import deliberate_exit, store
 
     swarm, agent = agent_environ(pid, ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"))
@@ -310,7 +309,7 @@ def _mark_exit(pid: int) -> tuple[str, str]:
         return "", ""
     try:
         deliberate_exit.record(store.connect(), swarm, agent, int(time.time() * 1000))
-    except (store.SwarmError, redis.RedisError) as exc:
+    except (store.SwarmError, StoreError) as exc:
         print(f"swarm_exit=not-recorded ({exc})")
         return "", ""
     print("swarm_exit=recorded")
@@ -318,15 +317,14 @@ def _mark_exit(pid: int) -> tuple[str, str]:
 
 
 def _withdraw_exit(swarm: str, agent: str) -> None:
-    import redis
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm import deliberate_exit, store
 
     if not swarm or not agent:
         return
     try:
         deliberate_exit.take(store.connect(), swarm, agent)
-    except (store.SwarmError, redis.RedisError) as exc:
+    except (store.SwarmError, StoreError) as exc:
         print(f"swarm_exit=not-withdrawn ({exc})")
 
 

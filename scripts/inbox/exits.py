@@ -331,12 +331,11 @@ class _WorldPass:
         self.skipped: list[str] = []
 
     def run[T](self, world: "InboxStore", function: "Callable[[InboxStore], T]") -> T | None:
-        from redis.exceptions import ConnectionError as RedisConnectionError
-        from redis.exceptions import TimeoutError as RedisTimeoutError
+        from scripts.storage.errors import StoreGone, StoreSilent
 
         try:
             return function(world)
-        except (RedisConnectionError, RedisTimeoutError) as exc:
+        except (StoreGone, StoreSilent) as exc:
             self.up.remove(world)
             where = f"hive {world.world}" if world.world else "the controller"
             self.skipped.append(f"skipped the inbox of {where} this pass: its Redis timed out or dropped: {exc}")

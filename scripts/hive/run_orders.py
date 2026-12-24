@@ -47,7 +47,7 @@ class RunOrders:
 
     def send(self, hive: str, order: RunOrder) -> str | None:
         """Adds the order to the hive's stream once; a repeat or an order for another hive adds nothing."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         if order.hive != hive:
             return None
@@ -62,7 +62,7 @@ class RunOrders:
                 pipe.expire(receipt, RECEIPT_SECONDS)
                 pipe.xadd(self.stream(hive), {"order": order.encode()})
                 return pipe.execute()[-1]
-            except WatchError:
+            except Changed:
                 return None
 
     def ack(self, order: RunOrder) -> Ack | None:

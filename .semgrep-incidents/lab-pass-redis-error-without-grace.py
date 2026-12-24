@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from redis import RedisError
+from scripts.storage.errors import StoreError
 
 from scripts.ci_lab import verdict_bus
 from scripts.swarm import redis_grace
@@ -17,7 +17,7 @@ def skips_forever(scheduler: Any, passes: int, clock: Clock, sleep: Sleep) -> in
         try:
             for action in scheduler.tick(int(clock() * 1000)):
                 print(action, flush=True)
-        except RedisError as error:
+        except StoreError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         done += 1
         sleep(1.0)
@@ -33,7 +33,7 @@ def resets_but_never_asks(scheduler: Any, passes: int, clock: Clock, sleep: Slee
             for action in scheduler.tick(int(clock() * 1000)):
                 print(action, flush=True)
             outage.ended()
-        except RedisError:
+        except StoreError:
             print(f"pass {done + 1} skipped", flush=True)
         done += 1
         sleep(1.0)
@@ -49,7 +49,7 @@ def exits_past_the_window(scheduler: Any, passes: int, clock: Clock, sleep: Slee
             for action in scheduler.tick(int(clock() * 1000)):
                 print(action, flush=True)
             outage.ended()
-        except RedisError as error:
+        except StoreError as error:
             if not outage.tolerated():
                 print(f"pass {done + 1} ends the scheduler past the {grace_s:g}s grace window", flush=True)
                 return 1
@@ -67,7 +67,7 @@ def keeps_the_answer(scheduler: Any, passes: int, clock: Clock, sleep: Sleep, gr
         try:
             scheduler.tick(int(clock() * 1000))
             outage.ended()
-        except RedisError:
+        except StoreError:
             lapsed = not outage.tolerated()
             if lapsed:
                 return 1
@@ -82,7 +82,7 @@ def skips_forever_beside_another_handler(scheduler: Any, passes: int, clock: Clo
         # ruleid: lab-pass-redis-error-without-grace
         try:
             scheduler.tick(int(clock() * 1000))
-        except RedisError as error:
+        except StoreError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:
             print(f"pass {done + 1} skipped: {error}", flush=True)
@@ -99,7 +99,7 @@ def exits_beside_another_handler(scheduler: Any, passes: int, clock: Clock, slee
         try:
             scheduler.tick(int(clock() * 1000))
             outage.ended()
-        except RedisError as error:
+        except StoreError as error:
             if not outage.tolerated():
                 print(f"pass {done + 1} exits 1: {error!r}", flush=True)
                 return 1
@@ -119,7 +119,7 @@ def skips_forever_after_another_handler(scheduler: Any, passes: int, clock: Cloc
             scheduler.tick(int(clock() * 1000))
         except verdict_bus.VerdictsUnreachable as error:
             print(f"pass {done + 1} skipped: {error}", flush=True)
-        except RedisError as error:
+        except StoreError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         done += 1
         sleep(1.0)
@@ -132,7 +132,7 @@ def skips_forever_on_either_error(scheduler: Any, passes: int, clock: Clock, sle
         # ruleid: lab-pass-redis-error-without-grace
         try:
             scheduler.tick(int(clock() * 1000))
-        except (RedisError, verdict_bus.VerdictsUnreachable) as error:
+        except (StoreError, verdict_bus.VerdictsUnreachable) as error:
             print(f"pass {done + 1} skipped: {error}", flush=True)
         done += 1
         sleep(1.0)
@@ -149,7 +149,7 @@ def exits_after_another_handler(scheduler: Any, passes: int, clock: Clock, sleep
             outage.ended()
         except verdict_bus.VerdictsUnreachable:
             outage.ended()
-        except RedisError as error:
+        except StoreError as error:
             if not outage.tolerated():
                 print(f"pass {done + 1} exits 1: {error!r}", flush=True)
                 return 1

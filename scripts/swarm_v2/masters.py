@@ -250,7 +250,7 @@ class MasterSeats:
 
     def _transact(self, slug: str, write: Callable[[Any, str], None], lost: str) -> None:
         """Run write under a watch on the seats key, retrying when another writer changed it first."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key = self.key(slug)
         for _ in range(SAVE_ATTEMPTS):
@@ -260,13 +260,13 @@ class MasterSeats:
                     write(pipe, key)
                     pipe.execute()
                     return
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; {lost}")
 
     def retire(self, slug: str, address: str, at: int) -> None:
         """Every phase the seat owns moves to the front door in the same write; at outlives a later refill."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         front, key = seat_address(slug, MASTER), self.key(slug)
         for _ in range(SAVE_ATTEMPTS):
@@ -290,7 +290,7 @@ class MasterSeats:
                     )
                     pipe.execute()
                     return
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; seat {address} was not retired")
 
@@ -326,7 +326,7 @@ class MasterSeats:
         return hive_targets(self.redis.hget(self.key(slug), HIVES), seats(slug, self.count(slug)))
 
     def owners(self, slug: str, doc: dict) -> dict[str, str]:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         phases = [p["id"] for p in doc.get("phases", []) if p.get("id")]
         key = self.key(slug)
@@ -349,6 +349,6 @@ class MasterSeats:
                         pipe.execute()
                         tell(self.redis, slug, moves(saved, owners), current)
                     return {**owners, **hives}
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; phase owners were not saved")

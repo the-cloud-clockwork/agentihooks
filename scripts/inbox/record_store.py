@@ -13,16 +13,13 @@ from functools import partial
 from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError, ResponseError, WatchError
-from redis.exceptions import TimeoutError as RedisTimeout
-
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, Items, Parts, Table, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
+from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
 
 TRIES = 64
 JOINED_TRIES = 2
@@ -38,18 +35,18 @@ Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
 @contextmanager
 def as_redis() -> Generator[None, None, None]:
-    """A bus failure raised as the Redis error the callers already handle."""
+    """A bus failure raised as the storage error the callers already handle."""
     from nats.errors import Error as BusError
     from nats.errors import TimeoutError as BusTimeout
 
     try:
         yield
     except StateRefused as error:
-        raise NoPermissionError(str(error)) from error
+        raise NotPermitted(str(error)) from error
     except BusTimeout as error:
-        raise RedisTimeout(f"nats did not answer: {error}") from error
+        raise StoreSilent(f"nats did not answer: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
-        raise RedisConnectionError(f"nats is unreachable: {error}") from error
+        raise StoreGone(f"nats is unreachable: {error}") from error
 
 
 class BucketRecords(RecordReader, Protocol):
@@ -270,7 +267,7 @@ class RecordStore:
         try:
             self.records.commit(step)
         except TooLarge as error:
-            raise ResponseError(str(error)) from error
+            raise StoreRefused(str(error)) from error
         except StateConflict:
             return False
         return True
@@ -343,7 +340,7 @@ class RecordStore:
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
-        changed since watched raises WatchError. In a joined step they are read once, from that step."""
+        changed since watched raises Changed. In a joined step they are read once, from that step."""
         if (held := self._joined()) is not None:
             return self._within(held, calls)
         together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
@@ -367,7 +364,7 @@ class RecordStore:
                     return answers
             self._still(watched)
             _pause(attempt)
-        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+        raise StoreGone(f"the records kept changing over {TRIES} tries")
 
     def _torn(self, step: Step) -> bool:
         """Whether a record step read changed since, so what it saw may never have been true at one moment."""
@@ -402,20 +399,20 @@ class RecordStore:
                 self.records.commit(step)
                 return answers
             except TooLarge as error:
-                raise ResponseError(str(error)) from error
+                raise StoreRefused(str(error)) from error
             except StateConflict:
                 self._still(watched)
             _pause(attempt)
-        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+        raise StoreGone(f"the records kept changing over {TRIES} tries")
 
     def _still(self, watched: Step | None) -> None:
-        """Raise WatchError when a watched key is what changed."""
+        """Raise Changed when a watched key is what changed."""
         if watched is None:
             return
         try:
             self.records.verify(watched, list(watched.read))
         except StateConflict:
-            raise WatchError("Watched variable changed.") from None
+            raise Changed("Watched variable changed.") from None
 
     def scan(self, pattern: str = "*", kind: str | None = None) -> list[str]:
         """The keys that match a Redis glob pattern, of one type when kind names it."""

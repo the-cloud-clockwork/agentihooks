@@ -15,11 +15,11 @@ class Refused(Exception):
 
 
 def _call[T](action: Callable[[], T]) -> T:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         return action()
-    except RedisError as exc:
+    except StoreError as exc:
         raise Refused(str(exc)) from exc
 
 
@@ -96,11 +96,11 @@ def left(client: Any, user: str) -> bool:
 
 def save(client: Any) -> bool:
     """Whether a Redis answered; one without an ACL file has nothing to save."""
-    from redis.exceptions import ResponseError
+    from scripts.storage.errors import StoreRefused
 
     try:
         return _call(client.acl_save) is not None
     except Refused as exc:
-        if not isinstance(exc.__cause__, ResponseError) or NO_ACL_FILE not in str(exc):
+        if not isinstance(exc.__cause__, StoreRefused) or NO_ACL_FILE not in str(exc):
             raise
         return True

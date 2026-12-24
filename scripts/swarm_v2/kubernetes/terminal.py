@@ -105,7 +105,7 @@ class TerminalObjects:
         self.api, self.exposure, self.keys, self.identity = api, exposure, keys, identity
 
     def open(self, registration: Registration, pod: dict) -> str:
-        from redis.exceptions import RedisError
+        from scripts.storage.errors import StoreError
 
         made = self.identity()
         try:
@@ -121,7 +121,7 @@ class TerminalObjects:
             return "terminal_exists"
         except ApiRefused:
             return "terminal_refused"
-        except (OSError, RedisError):
+        except (OSError, StoreError):
             return "terminal_unavailable"
         return ""
 

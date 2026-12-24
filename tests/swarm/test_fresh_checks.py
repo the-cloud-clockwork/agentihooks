@@ -256,7 +256,7 @@ def progress_email_bundle(
     root: Path,
     spelled: str = "link.lower()",
     reads: int = 2,
-    timed_out: str = "'TimeoutError' in text",
+    timed_out: str = "'did not answer' in text",
     collector: str = COLLECTOR,
 ) -> dict[str, Any]:
     """Write a bundle whose progress email collector compares links as spelled and reads a swarm list that timed_out at
@@ -312,9 +312,9 @@ def test_the_progress_email_check_fails_once_letter_case_counts_or_another_repos
 @pytest.mark.parametrize(
     ("reads", "timed_out", "expected"),
     [
-        (2, "'TimeoutError' in text", True),
-        (1, "'TimeoutError' in text", False),
-        (3, "'TimeoutError' in text", False),
+        (2, "'did not answer' in text", True),
+        (1, "'did not answer' in text", False),
+        (3, "'did not answer' in text", False),
         (2, "True", False),
         (2, "False", False),
     ],

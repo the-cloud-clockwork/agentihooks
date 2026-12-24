@@ -1319,9 +1319,7 @@ def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
         try:
             cli.refresh_env(environ)
         except auth.HiveError as exc:
-            raise redis.AuthenticationError(
-                f"the hive Redis credential was refused and the hive refused a refresh ({exc})"
-            ) from exc
+            raise LoginRefused(f"the hive Redis credential was refused and the hive refused a refresh ({exc})") from exc
     return _pinged(redis, environ["AGENTIHOOKS_HIVE_REDIS_URL"])
 
 

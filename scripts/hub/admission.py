@@ -181,13 +181,13 @@ class SwarmTurn:
     def leave(self) -> bool:
         """Lets the lock go once. False when it had lapsed, since another admission may have counted the swarm without
         this one's agent; the lock then stays with whoever took it."""
-        from redis.exceptions import LockNotOwnedError
+        from scripts.storage.errors import LockLost
 
         lock, self._lock = self._lock, None
         try:
             if lock is not None:
                 lock.release()
-        except LockNotOwnedError:
+        except LockLost:
             return False
         return True
 

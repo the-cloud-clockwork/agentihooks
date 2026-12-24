@@ -152,10 +152,10 @@ class RedisRecords:
 
     def _commit(self, commands: "Commands", slug: str, batch: FencedBatch, touched: str) -> int:
         """What FENCED_BATCH does, on records: every check first, refused in the script's own words."""
-        from redis.exceptions import ResponseError
+        from scripts.storage.errors import StoreRefused
 
         if batch.lease is not None and (moved := _moved(commands.hget(self.key(slug, META), "lease"), batch.lease)):
-            raise ResponseError(f"{STALE} {moved}")
+            raise StoreRefused(f"{STALE} {moved}")
         checked: dict[str, list[str]] = {}
         for write in batch.writes:
             if write.expected != BLIND:
@@ -167,7 +167,7 @@ class RedisRecords:
         }
         for write in batch.writes:
             if write.expected != BLIND and held[write.section, write.key] != write.expected:
-                raise ResponseError(f"{CONFLICT} {write.key}")
+                raise StoreRefused(f"{CONFLICT} {write.key}")
         revision: int = commands.incr(self.revision_key(slug))
         for write in batch.writes:
             if write.kind == "put":
@@ -218,7 +218,7 @@ class RedisRecords:
     def fenced_batch(self, slug: str, batch: FencedBatch, beside: Callable[[Any], object] | None = None) -> int:
         """Checks the lease fence and every expected revision, then writes every record or none of them. beside stages
         more on the same transaction first."""
-        from redis.exceptions import ResponseError
+        from scripts.storage.errors import StoreRefused
 
         try:
             if beside is None:
@@ -227,7 +227,7 @@ class RedisRecords:
                 beside(pipe)
                 self.queue_batch(pipe, slug, batch)
                 return int(pipe.execute()[-1])
-        except ResponseError as exc:
+        except StoreRefused as exc:
             text = str(exc)
             if STALE in text:
                 raise StaleLease(text) from exc

@@ -1,4 +1,3 @@
-import builtins
 import sys
 import threading
 import time
@@ -6,17 +5,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from redis.exceptions import ConnectionError, ResponseError, TimeoutError
-
 from scripts.events import state
 from scripts.events.bus import StateConflict
 from scripts.hive import hive_state, registry
+from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 from scripts.swarm import name_state
 
 
 def lost() -> tuple[type[Exception], ...]:
     """The errors of a Redis or a message server that is unavailable, timed out or lost the connection."""
-    silent = (ConnectionError, TimeoutError, builtins.ConnectionError, builtins.TimeoutError)
+    silent = (StoreGone, StoreSilent, ConnectionError, TimeoutError)
     try:
         from nats import errors
         from nats.js.errors import NoStreamResponseError, ServiceUnavailableError
@@ -68,7 +66,7 @@ class WriteFailures:
         self.transport = None
         try:
             action()
-        except (ResponseError, StateConflict, *lost()) as exc:
+        except (StoreRefused, StateConflict, *lost()) as exc:
             self.settle(name, exc)
             if isinstance(exc, lost()):
                 self.transport = exc
@@ -98,7 +96,7 @@ class WriteFailures:
             return
         try:
             registry.beat(redis, local_id, {"daemon_write_failures": list(self.active.values())})
-        except (ResponseError, StateConflict) as exc:
+        except (StoreRefused, StateConflict) as exc:
             print(f"hive failure report failed ({_detail(exc)}); retrying next beat", file=sys.stderr)
         else:
             self.dirty = False

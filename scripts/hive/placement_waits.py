@@ -33,7 +33,7 @@ def read(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
 
 
 def observe(store: RedisStore, slug: str, lane: str, task: str, reason: str, now: int, workstation: str = "") -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = store.key(slug, WAITS)
     with store.redis.pipeline() as pipe:
@@ -58,7 +58,7 @@ def observe(store: RedisStore, slug: str, lane: str, task: str, reason: str, now
                     pipe.hdel(key, task)
                 pipe.execute()
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 

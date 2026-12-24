@@ -86,7 +86,7 @@ def _stage(inbox: InboxStore, pipe: Any, item_id: str, address: str, sooner: Soo
 def _write(inbox: InboxStore, ids: list[str], now: int, wanted: str, sooner: Sooner | None) -> int:
     """Give the ids in the wanted case their life or end, or take it off, in one transaction; 0 when one of them
     changed."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with inbox.redis.pipeline() as pipe:
         try:
@@ -96,7 +96,7 @@ def _write(inbox: InboxStore, ids: list[str], now: int, wanted: str, sooner: Soo
             for item_id, address in found.items():
                 _stage(inbox, pipe, item_id, address, sooner, wanted == ENDS)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return 0
     return len(found)
 

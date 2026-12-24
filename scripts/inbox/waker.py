@@ -3,6 +3,8 @@ inbox item lands, instead of waiting for the next tick. Runs as the agentihooks-
 
 import os
 import time
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from scripts.inbox import wake
 from scripts.inbox.store import NOTIFY, InboxStore
@@ -21,8 +23,8 @@ def wake_all(store, inbox, herdr, now_ms, window, quiet=wake.DEFAULT_QUIET_S * 1
     return actions
 
 
-def run(store, herdr, now_ms, environ=None):
-    from redis.exceptions import RedisError
+def run(store: Any, herdr: Any, now_ms: Callable[[], int], environ: Mapping[str, str] | None = None) -> None:
+    from scripts.storage.errors import StoreError
 
     env = os.environ if environ is None else environ
     inbox = InboxStore(store.redis)
@@ -40,7 +42,7 @@ def run(store, herdr, now_ms, environ=None):
                     for action in wake_all(store, inbox, herdr, now_ms(), wake.window_ms(env), wake.quiet_ms(env)):
                         print(action)
                 delay = 1.0
-            except RedisError:
+            except StoreError:
                 if pubsub is not None:
                     pubsub.close()
                     pubsub = None

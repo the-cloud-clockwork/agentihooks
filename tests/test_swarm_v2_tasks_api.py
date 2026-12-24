@@ -438,9 +438,9 @@ def test_transport_errors_answer_with_their_class(world, worker):
         404,
         detail("invalid_request", "no such task endpoint"),
     )
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    with patch.object(world.tasks, "current", side_effect=RedisError("down")):
+    with patch.object(world.tasks, "current", side_effect=StoreError("down")):
         assert world.progress(token, "progress-1", "Building") == (
             503,
             detail("dependency_unavailable", "the task store is unavailable"),

@@ -61,9 +61,10 @@ def private_url(environ: Mapping[str, str], lookup: Lookup | None = None) -> str
 
 
 def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: Callable | None = None) -> RedisStore:
-    from redis import Redis, RedisError
+    from redis import Redis
 
     from scripts.storage import redis_backend
+    from scripts.storage.errors import StoreError
 
     redis_backend.adopt()
     refused = None
@@ -76,7 +77,7 @@ def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: C
     try:
         client = following((factory or Redis.from_url)(url, **OPTIONS))
         client.ping()
-    except RedisError as error:
+    except StoreError as error:
         if refused is not None:
             raise refused from None
         host = urlsplit(url).hostname

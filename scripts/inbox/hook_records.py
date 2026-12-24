@@ -14,15 +14,12 @@ from functools import lru_cache
 from threading import Thread
 from typing import TYPE_CHECKING, Any
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError, RedisError
-from redis.exceptions import TimeoutError as RedisTimeout
-
 from scripts.events.tls_first import opened, recently
 from scripts.events.tls_first import remember as _remember
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Record, Step
+from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
 
 if TYPE_CHECKING:
     from scripts.events.config import BusConfig
@@ -54,9 +51,9 @@ class Brief:
     def get(self, key: str) -> Record:
         try:
             return self.records.get(key)
-        except (RedisTimeout, NoPermissionError) as error:
+        except (StoreSilent, NotPermitted) as error:
             if key == GATE:
-                _remember(self._url if isinstance(error, RedisTimeout) else self._login)
+                _remember(self._url if isinstance(error, StoreSilent) else self._login)
             raise
 
     @property
@@ -124,16 +121,16 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
         config = _settings()
     except Exception as error:
         _remember(login)
-        raise RedisConnectionError(f"this session's NATS login cannot be read: {type(error).__name__}") from error
+        raise StoreGone(f"this session's NATS login cannot be read: {type(error).__name__}") from error
     try:
         with as_redis():
             return Brief(_connected(config), url, login)
-    except (RedisError, ValueError) as error:
+    except (StoreError, ValueError) as error:
         cause = error.__cause__
         _remember(url if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else login)
-        if isinstance(error, RedisError):
+        if isinstance(error, StoreError):
             raise
-        raise RedisConnectionError(f"this session's NATS login is malformed: {type(error).__name__}") from error
+        raise StoreGone(f"this session's NATS login is malformed: {type(error).__name__}") from error
 
 
 def open_briefly() -> Brief:
@@ -142,13 +139,13 @@ def open_briefly() -> Brief:
 
     environ = store_environ()
     if environ.get(BACKEND_ENV) != "nats":
-        raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
     if _recently(url):
-        raise RedisConnectionError(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
+        raise StoreGone(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
     if _recently(login):
-        raise RedisConnectionError(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
+        raise StoreGone(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
     return _opened(url, login, os.getpid())
 
 

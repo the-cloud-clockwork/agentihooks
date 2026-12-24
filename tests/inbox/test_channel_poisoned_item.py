@@ -131,12 +131,12 @@ def _states(inbox: InboxStore, items: list[Item]) -> list[str]:
 def test_a_redis_error_mid_batch_pushes_the_checked_item_and_returns_the_rest_to_pending(
     channel_backend: tuple[Any, InboxStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     _, inbox = channel_backend
     first, broken, last = _three(inbox)
     checked = seen._shown_elsewhere  # pyright: ignore[reportPrivateUsage]
-    monkeypatch.setattr(seen, "_shown_elsewhere", _failing_check(broken, RedisError("connection lost")))
+    monkeypatch.setattr(seen, "_shown_elsewhere", _failing_check(broken, StoreError("connection lost")))
     session = Session()
     _pass(inbox, session)
     assert session.shown == [first.id]
@@ -151,7 +151,7 @@ def test_a_redis_error_mid_batch_pushes_the_checked_item_and_returns_the_rest_to
 def test_a_redis_error_delivering_the_second_item_still_returns_the_first_for_showing(
     channel_backend: tuple[Any, InboxStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     _, inbox = channel_backend
     first, broken, last = _three(inbox)
@@ -159,7 +159,7 @@ def test_a_redis_error_delivering_the_second_item_still_returns_the_first_for_sh
 
     def flaky_deliver(item_id: str, receiver: str) -> Item | None:
         if item_id == broken.id:
-            raise RedisError("connection lost")
+            raise StoreError("connection lost")
         return deliver(item_id, receiver)
 
     monkeypatch.setattr(inbox, "deliver", flaky_deliver)
@@ -190,10 +190,10 @@ def _close_fails(
 def test_a_redis_error_closing_an_item_shown_elsewhere_returns_it_to_pending_and_shows_the_first(
     channel_backend: tuple[Any, InboxStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     _, inbox = channel_backend
-    _, states, requeued = _close_fails(inbox, monkeypatch, RedisError("connection lost"))
+    _, states, requeued = _close_fails(inbox, monkeypatch, StoreError("connection lost"))
     assert states == ["delivered", "pending", "pending"]
     assert requeued == ("pending", "bob", seen.CLAIM_FAILED)
 
@@ -214,9 +214,8 @@ def test_a_store_error_closing_an_item_shown_elsewhere_returns_it_to_pending_and
 def test_a_redis_error_returning_an_unsettled_item_returns_it_to_pending_and_shows_the_first(
     channel_backend: tuple[Any, InboxStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.inbox.store import InboxError
+    from scripts.storage.errors import StoreError
 
     _, inbox = channel_backend
     first, broken, last = _three(inbox)
@@ -224,7 +223,7 @@ def test_a_redis_error_returning_an_unsettled_item_returns_it_to_pending_and_sho
 
     def flaky_requeue(item_id: str, by: str, reason: str, before: int | None = None) -> Item | None:
         if reason == seen.UNSETTLED:
-            raise RedisError("connection lost")
+            raise StoreError("connection lost")
         return requeue(item_id, by, reason, before)
 
     monkeypatch.setattr(seen, "_shown_elsewhere", _failing_check(broken, InboxError("owner changed meanwhile")))
@@ -235,14 +234,14 @@ def test_a_redis_error_returning_an_unsettled_item_returns_it_to_pending_and_sho
 
 
 def _return_fails(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, error: Exception) -> list[str]:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     first, broken, last = _three(inbox)
 
     def failing_requeue(item_id: str, by: str, reason: str, before: int | None = None) -> NoReturn:
         raise error
 
-    monkeypatch.setattr(seen, "_shown_elsewhere", _failing_check(broken, RedisError("connection lost")))
+    monkeypatch.setattr(seen, "_shown_elsewhere", _failing_check(broken, StoreError("connection lost")))
     monkeypatch.setattr(inbox, "requeue", failing_requeue)
     assert [item.id for item in seen.claim(inbox, "bob")] == [first.id]
     return _states(inbox, [first, broken, last])
@@ -252,10 +251,10 @@ def _return_fails(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, error: Exc
 def test_an_in_flight_item_whose_return_hits_redis_too_stays_delivered_and_the_first_is_still_shown(
     channel_backend: tuple[Any, InboxStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     _, inbox = channel_backend
-    assert _return_fails(inbox, monkeypatch, RedisError("still down")) == ["delivered", "delivered", "pending"]
+    assert _return_fails(inbox, monkeypatch, StoreError("still down")) == ["delivered", "delivered", "pending"]
 
 
 @pytest.mark.feature("inbox-claim-redis-error-requeue")

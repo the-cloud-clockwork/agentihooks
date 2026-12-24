@@ -1,4 +1,5 @@
 import ast
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from redis import exceptions as client_errors
 
+from scripts.inbox.record_client import StoreClient
 from scripts.storage import errors
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -43,33 +45,37 @@ def _lost_lock(client: Any) -> None:
 
 
 CASES = [
-    (_refused, errors.StoreRefused, client_errors.ResponseError),
-    (_bad_value, errors.BadValue, client_errors.DataError),
-    (_changed, errors.Changed, client_errors.WatchError),
-    (_lost_lock, errors.LockLost, client_errors.LockNotOwnedError),
+    (_refused, errors.StoreRefused),
+    (_bad_value, errors.BadValue),
+    (_changed, errors.Changed),
+    (_lost_lock, errors.LockLost),
 ]
 
 
-@pytest.mark.parametrize(("fail", "ours", "theirs"), CASES)
+def _is_the_clients_only_on_redis(client: Any, error: BaseException) -> bool:
+    return isinstance(error, client_errors.RedisError) is not isinstance(client, StoreClient)
+
+
+@pytest.mark.parametrize(("fail", "ours"), CASES)
 @pytest.mark.feature("storage-own-errors")
-def test_a_failed_call_raises_our_class_and_still_the_redis_one_on_either_store(
-    store: Store, fail: Callable[[Any], None], ours: type[Exception], theirs: type[Exception]
+def test_a_failed_call_raises_our_class_on_either_store_and_a_redis_one_only_on_redis(
+    store: Store, fail: Callable[[Any], None], ours: type[Exception]
 ) -> None:
     client, _ = store
-    for caught in (ours, errors.StoreError, theirs, client_errors.RedisError):
-        client.delete("text", "lock")
-        with pytest.raises(caught):
-            fail(client)
+    client.delete("text", "lock")
+    with pytest.raises(ours) as raised:
+        fail(client)
+    assert _is_the_clients_only_on_redis(client, raised.value)
 
 
 @pytest.mark.feature("storage-own-errors")
-def test_a_store_that_is_gone_raises_our_class_and_still_the_redis_one_on_either_store(store: Store) -> None:
+def test_a_store_that_is_gone_raises_our_class_on_either_store_and_a_redis_one_only_on_redis(store: Store) -> None:
     client, cut = store
     client.set("text", "1")
     cut()
-    for caught in (errors.StoreGone, client_errors.ConnectionError):
-        with pytest.raises(caught):
-            client.get("text")
+    with pytest.raises(errors.StoreGone) as raised:
+        client.get("text")
+    assert _is_the_clients_only_on_redis(client, raised.value)
 
 
 @pytest.mark.feature("storage-own-errors")
@@ -108,13 +114,38 @@ def test_our_classes_load_no_redis_client() -> None:
 
 
 @pytest.mark.feature("storage-own-errors")
-def test_the_nats_records_raise_ours_in_a_process_that_made_no_redis_client() -> None:
+def test_the_nats_records_raise_ours_in_a_process_that_loads_no_redis_client() -> None:
     code = (
-        "from scripts.inbox import record_layout\n"
-        "from scripts.storage.errors import StoreError\n"
-        "print(issubclass(record_layout.redis.ResponseError, StoreError))"
+        "import sys\n"
+        "from scripts.inbox import record_client, record_commands\n"
+        "from scripts.storage.errors import BadValue\n"
+        "try:\n"
+        "    record_commands.zadd(None, 'key', {})\n"
+        "except BadValue:\n"
+        "    print('redis' in sys.modules)"
     )
-    assert _run(code).strip() == "True"
+    assert _run(code).strip() == "False"
+
+
+@pytest.mark.feature("storage-own-errors")
+def test_no_module_outside_the_redis_backend_names_a_redis_error() -> None:
+    names = "|".join(name for name, found in vars(client_errors).items() if isinstance(found, type))
+    named = re.compile(
+        rf"redis\.exceptions|\bredis\.(?:{names})\b"
+        rf"|from redis[\w.]* import (?:\([^)]*|[^\n]*)\b(?:{names}|exceptions)\b"
+    )
+    assert named.search("from redis import (\n    Redis,\n    RedisError,\n)") and not named.search("import redis")
+    backend = ROOT / f"{BACKEND.replace('.', '/')}.py"
+    modules = [
+        found for top in ("scripts", "hooks") for kind in ("py", "sh") for found in (ROOT / top).rglob(f"*.{kind}")
+    ]
+    assert backend in modules
+    left = {
+        str(path.relative_to(ROOT)): found.group()
+        for path in modules
+        if path != backend and (found := named.search(path.read_text(encoding="utf-8")))
+    }
+    assert left == {}
 
 
 def _loads_the_backend(tree: ast.AST) -> bool:

@@ -115,7 +115,7 @@ class FleetRegistry:
         seat = self._seat(session, name, token)
         record = replace(session, name=name, seat=seat, state=LIVE, heartbeat_ms=self.clock())
         key = record.key()
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             with self.store.redis.pipeline() as pipe:
@@ -135,14 +135,14 @@ class FleetRegistry:
                         pipe.hset(self.seats, seat, json.dumps(owner))
                     pipe.execute()
                     return record
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 
     def _update(
         self, change: Callable[[Session], Session | None], keys: Collection[str] | None = None
     ) -> list[Session]:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             with self.store.redis.pipeline() as pipe:
@@ -161,7 +161,7 @@ class FleetRegistry:
                         pipe.hset(self.sessions, mapping={key: encode(record) for key, record in changed.items()})
                         pipe.execute()
                     return list(changed.values())
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 

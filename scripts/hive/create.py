@@ -189,7 +189,7 @@ def _reserve(tools: Tools, name: str, token: str) -> bool:
 
 def _release(tools: Tools, state: Mapping[str, Any] | None = None) -> None:
     """Delete this run's name reservation, leaving one another run holds."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     held: Mapping[str, Any] = tools.state if state is None else state
     if not held.get("reservation"):
@@ -203,7 +203,7 @@ def _release(tools: Tools, state: Mapping[str, Any] | None = None) -> None:
                 pipe.multi()
                 pipe.delete(key)
                 pipe.execute()
-        except WatchError:
+        except Changed:
             pass
 
 
