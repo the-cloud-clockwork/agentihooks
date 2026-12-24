@@ -782,6 +782,10 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     if not os.environ.get("CI"):
         print("Local mutation worker cap: 2 (mutation and stats)")
     changes = json.loads(selection.read_text())
+    config = runner.Config.get()
+    config.pytest_add_cli_args_test_selection = config.pytest_add_cli_args_test_selection or sorted(
+        {test for change in changes.values() for test in change["tests"]}
+    )
     tests_by_prefix = {get_mutant_name(Path(path), ""): set(change["tests"]) for path, change in changes.items()}
     related = set()
     early, _ = read_probe_results(Path(SHARD_PLAN))

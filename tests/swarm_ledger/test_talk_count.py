@@ -2,6 +2,7 @@
 
 import json
 import threading
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -241,7 +242,7 @@ def test_publishing_the_write_gate_counts_the_talk_it_admitted(redis: Any, monke
     from scripts.swarm_ledger import api_service
 
     started(redis)
-    monkeypatch.setattr(talk.Budget.__init__, "__defaults__", (lambda: redis, None))
+    monkeypatch.setattr(talk, "Budget", partial(talk.Budget, connect=lambda: redis))
     gate = api_service.write_gate(SLUG)
     _, rejected = core.sync(SLUG, ops=[COMMENT], gate=gate)
     assert (rejected, talked(redis)) == ([], 0)
