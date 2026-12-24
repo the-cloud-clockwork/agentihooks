@@ -214,7 +214,8 @@ def refresh(
                 found = fresh
                 retried = True
                 continue
-            deadline.live()
+            if deadline.expired:
+                raise cpu_worker.Expired("quota application deadline ended")
             timing.keep()
             prepared = fresh["prepared"]
             prepared["decision"] = runtime.quota_accept(read_at(reply.value, fresh["numeric"]), fresh["details"])
