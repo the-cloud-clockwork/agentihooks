@@ -34,7 +34,7 @@ class Requirement:
 
 
 def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
-    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind)) for unit in units}
+    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind, unit.members)) for unit in units}
 
 
 DEFAULT = Requirement()
@@ -274,19 +274,20 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
     """Return the job a record holds, or None when the record is gone."""
     if not record:
         return None
+    members = tuple(json.loads(record["members"]))
     return Job(
         id=job,
         head=record["head"],
         unit=Unit(
             kind=record["kind"],
             key=record["key"],
-            members=tuple(json.loads(record["members"])),
+            members=members,
             manifest_digest=record.get("manifest_digest", ""),
         ),
         requirement=Requirement(
             slots=int(record["slots"]),
             capabilities=frozenset(json.loads(record["capabilities"])),
-            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"])),
+            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"], members)),
         ),
         state=record["state"],
         attempts=int(record["attempts"]),
@@ -360,7 +361,7 @@ class Queue:
                 "members": json.dumps(unit.members),
                 "manifest_digest": unit.manifest_digest,
                 "slots": need.slots,
-                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind)),
+                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind, unit.members)),
                 "capabilities": json.dumps(sorted(need.capabilities)),
                 "state": "pending",
                 "attempts": 0,

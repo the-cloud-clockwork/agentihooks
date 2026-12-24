@@ -88,8 +88,14 @@ the list above; `auditShare` ranges from 0 to 1 and `moduleSweeps` is a boolean.
 queue priority, available worker slots and the worker's free memory. Per class runtime measurements remain in
 `ci_lab_core_seconds_total`; see [Scheduler loop](#scheduler-loop).
 
-Memory admission: each unit carries a charge, `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the
-largest entry). A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
+Memory admission: each unit carries a charge, `requirements.JOB_MEMORY` by the workflow job a static unit's first
+member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint` unit
+is charged 1 GiB; the `type-gate`, `semgrep` and `test-count` units keep the 3 GiB of their kind. On 24 December 2026
+the reports of one day held no lint process above 536 MiB, and the size check, the one lint gate that starts a process
+pool, reached 681 MiB over its whole process tree on 32 processors, so the lint charge leaves a margin of 343 MiB, half
+the measured figure. A worker with a 4 GiB limit lends at most 3.5 GiB and so runs up to three lint units at a time.
+
+A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
 (cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
 `memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
@@ -97,7 +103,8 @@ plus the new charge fit `memory_bytes`. An unlimited or unreadable cgroup is a z
 worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
-`ci_lab_unit_peak_memory_bytes`, the measurement each kind's charge is set from. A job's `lease_history` keeps every
+`ci_lab_unit_peak_memory_bytes`; a gate that runs processes side by side needs the sum over its process tree, which
+neither shows. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
@@ -423,15 +430,15 @@ waits until 15 seconds have passed since the failed one started.
 | `pending` | Each pending queue job, in the most urgent class of the live grades holding it, estimated at `UNIT_ESTIMATE_S` (60 seconds) per slot it takes; a `stats` or `mutant` job whose most urgent such class is hotfix or pull request counts in backfill (`scheduler._load_class`), so pull request mutation units raise neither the pull request wait the claim hold reads nor `ci_lab_slots_wanted` |
 | `running` | Each leased queue job, counted in the same class |
 | `slots_busy` | The slots every leased job takes, whether or not a live grade holds it |
-| `slots_total` | `slots_busy` plus the free slots each worker offered on its latest lease poll, when that poll is at most `READY_MS` (60 seconds, twice the longest lease wait) old |
+| `slots_total` | `slots_busy` plus the free slots each worker offered on its latest lease poll, no more than its free memory holds units of the least charge (`requirements.slots_for`), when that poll is at most `READY_MS` (60 seconds, twice the longest lease wait) old |
 | `cache_hits`, `cache_misses` | The live grades' units the verdict store answered, and those it sent to the queue, per class |
 | `frees_in` | One `UNIT_ESTIMATE_S` entry per busy slot |
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
 | `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
 
-A worker's lease poll records its free slots when the poll starts and what its grants leave when
-it returns (`Queue.offer`); each load forgets the offers older than the ready window with
+A worker's lease poll records the free slots its free memory can fill when the poll starts and what
+its grants leave when it returns (`Queue.offer`); each load forgets the offers older than the ready window with
 `Queue.prune`, one script that reads and deletes, so an offer a worker renews meanwhile stays.
 A queue job no live grade holds counts toward the busy slots only. The load reads only the slots
 and lease start of each pending and leased job, with `Queue.slots`: HMGET in one pipeline that

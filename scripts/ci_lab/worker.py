@@ -150,7 +150,7 @@ def _lease(grant: Mapping[str, Any]) -> Lease:
         grant["base"],
         grant["grader"],
         grant.get("graded_commit", ""),
-        max(grant.get("memory_bytes", 0), requirements.memory_for(unit.kind)),
+        max(grant.get("memory_bytes", 0), requirements.memory_for(unit.kind, unit.members)),
     )
 
 
@@ -287,7 +287,8 @@ class Worker:
         backing off, since the lab wants another image; any other error answer raises."""
         free = self.free()
         memory = self.memory_bytes - sum(
-            max(lease.memory_bytes, requirements.memory_for(lease.unit.kind)) for lease in self.running.values()
+            max(lease.memory_bytes, requirements.memory_for(lease.unit.kind, lease.unit.members))
+            for lease in self.running.values()
         )
         if self.memory_bytes <= 0 and not self.told_zero_budget:
             self.told_zero_budget = True

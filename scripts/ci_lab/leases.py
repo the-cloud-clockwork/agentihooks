@@ -35,7 +35,7 @@ SOLO = frozenset({("static", "type-gate")})
 def solo(unit: Unit) -> bool:
     """Whether a worker runs one such unit at a time: a unit of a kind and job whose step fills gigabytes of memory,
     the job being what the unit's first member names before its first slash."""
-    return bool(unit.members) and (unit.kind, unit.members[0].partition("/")[0]) in SOLO
+    return (unit.kind, requirements.job_of(unit.members)) in SOLO
 
 
 @dataclass(frozen=True)
@@ -85,13 +85,15 @@ class Leases:
         memory_bytes: int = requirements.UNBOUNDED,
     ) -> list[Grant]:
         """Grant fitting pending jobs, polling until some are granted, the wait ends or the wanted image changes, so a
-        worker found fresh before the change takes no unit keyed after it; the worker's offer is its free
-        slots while it waits and what its grants leave once it returns, and a poll that grants marks its pod busy. A
-        worker that holds a solo unit is granted no other one, so its memory never holds two; the test reads the unit
-        when the lease is taken, whenever the job was enqueued."""
-        self.queue.offer(worker, free_slots, self.clock())
+        worker found fresh before the change takes no unit keyed after it; the worker's offer is the free
+        slots its free memory can fill while it waits and what its grants leave once it returns, and a poll that grants
+        marks its pod busy. A worker that holds a solo unit is granted no other one, so its memory never holds two; the
+        test reads the unit when the lease is taken, whenever the job was enqueued."""
+        self.queue.offer(worker, requirements.slots_for(free_slots, free_memory_bytes), self.clock())
         grants = self._poll(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
-        self.queue.offer(worker, free_slots - sum(grant.slots for grant in grants), self.clock())
+        slots = free_slots - sum(grant.slots for grant in grants)
+        memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
+        self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
         if grants:
             self.pods(worker, True)
         return grants
