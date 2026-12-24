@@ -1,0 +1,11 @@
+{
+  "id": "doctor-dev-workflow-no-checkout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctor-runs-without-checkout",
+  "behaviour": "The Doctor reads red dev workflows by the repository name in the watched swarm's settings, on a machine with no checkout folder, and reports a failed read as a failed detector.",
+  "seam": "scripts.doctor.detect.readers with a gh program on the path",
+  "tests": [
+    "tests/doctor/test_detect.py::test_the_dev_workflow_reader_needs_no_checkout_folder_and_reports_a_failed_read",
+    "tests/doctor/test_detect.py::test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_origin_else_by_its_path"
+  ]
+}

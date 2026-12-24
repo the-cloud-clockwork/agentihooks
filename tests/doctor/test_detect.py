@@ -1,3 +1,5 @@
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -425,3 +427,73 @@ def test_the_dev_workflow_reader_judges_the_watched_repo_dev_pushes(monkeypatch)
     assert [f.id for f in reader()] == ["red-dev-workflow/hive-worker.yml"]
     record["runs"].insert(0, {**runs[0], "id": 15, "conclusion": "success"})
     assert reader() == []
+
+
+GH = """
+import json, os, sys
+
+if os.environ.get("GH_REPO") != "o/r":
+    sys.exit("no repository named")
+if os.environ.get("GH_DOWN"):
+    sys.exit("HTTP 502")
+path = sys.argv[2].removeprefix("repos/{owner}/{repo}/actions/")
+if path.startswith("runs?branch=dev"):
+    for number in range(10, 15):
+        print(json.dumps({
+            "id": number, "name": "Worker hive pod", "path": ".github/workflows/hive-worker.yml",
+            "conclusion": "failure", "created_at": "t", "html_url": "u",
+        }))
+elif path.startswith("runs/14/jobs"):
+    print(json.dumps({"name": "pod", "conclusion": "failure"}))
+elif not path.startswith("workflows/hive-worker.yml/runs?"):
+    sys.exit(f"HTTP 404: {path}")
+"""
+
+
+@pytest.mark.feature("doctor-dev-workflow-no-checkout")
+@pytest.mark.parametrize("down", [False, True], ids=["github answers", "github fails"])
+def test_the_dev_workflow_reader_needs_no_checkout_folder_and_reports_a_failed_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, down: bool
+) -> None:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!{sys.executable}\n{GH}")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(gh.parent), prepend=":")
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.setenv("GH_DOWN", "1" if down else "")
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path / "gone"), max_eng=1, max_ci=0, repo_origin="github.com/o/r"))
+    reader = detect.readers(store, None, "sw", 1, environ={})["dev workflow"]
+
+    found, failed = detect.collect({"dev workflow": reader})
+
+    assert [f.id for f in found] == ([] if down else ["red-dev-workflow/hive-worker.yml"])
+    assert [line.partition(": ")[0] for line in failed] == (["the dev workflow detector failed"] if down else [])
+    assert all("CalledProcessError" in line for line in failed), failed
+
+
+@pytest.mark.feature("doctor-dev-workflow-no-checkout")
+@pytest.mark.parametrize("remote", ["git@github.com:o/r.git", "git@gitlab.com:o/r.git"])
+def test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_origin_else_by_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str
+) -> None:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {remote}\n')
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0))
+    seen: list[str] = []
+
+    def dev_pushes(repo: str) -> dict[str, object]:
+        seen.append(repo)
+        return {"runs": [], "green": {}, "jobs": {}}
+
+    monkeypatch.setattr(detect.ci_read, "dev_pushes", dev_pushes)
+    assert detect.readers(store, None, "sw", 1, environ={})["dev workflow"]() == []
+    assert seen == ["o/r" if "github" in remote else str(tmp_path)]
