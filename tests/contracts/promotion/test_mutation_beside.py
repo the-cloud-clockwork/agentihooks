@@ -16,7 +16,6 @@ from scripts.swarm import dev_red, promotion_watch
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
-FEATURE = "mutation-beside-release"
 PARTS = {"mutation-plan", "mutation-stats", "mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard"}
 JOBS = PARTS | {"mutation-stats-seed", "mutation", "mutation-outcome"}
 
@@ -51,7 +50,7 @@ def gate(event: str, red: str = "", state: str = "failure") -> subprocess.Comple
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_no_mutation_job_is_reached_from_the_gate_or_the_promotion() -> None:
     jobs = workflow()
     assert {name for name in jobs if name.startswith("mutation")} == JOBS
@@ -60,7 +59,7 @@ def test_no_mutation_job_is_reached_from_the_gate_or_the_promotion() -> None:
     assert not [name for name, job in jobs.items() if "mutation-outcome" in ci_wiring.needs_of(job)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 @pytest.mark.parametrize("event", ["workflow_dispatch", "pull_request"])
 def test_the_gate_is_green_without_a_mutation_result_and_red_with_any_other_red_job(event: str) -> None:
     passed = gate(event)
@@ -70,7 +69,7 @@ def test_the_gate_is_green_without_a_mutation_result_and_red_with_any_other_red_
             assert gate(event, red, state).returncode == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_the_promotion_script_and_the_watches_name_the_same_jobs() -> None:
     script = json.dumps(str(ROOT / ".github/scripts/promote.cjs"))
     listed = subprocess.run(
@@ -80,7 +79,7 @@ def test_the_promotion_script_and_the_watches_name_the_same_jobs() -> None:
     assert set(dev_red.BESIDE) == JOBS
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_the_mutation_jobs_keep_their_colour_and_are_declared_outside_the_gate() -> None:
     jobs = workflow()
     declared = json.loads((ROOT / ci_wiring.CONFIG).read_text())["not_gates"]
@@ -90,7 +89,7 @@ def test_the_mutation_jobs_keep_their_colour_and_are_declared_outside_the_gate()
     assert ci_wiring.check(ci_wiring.load(ROOT), json.loads((ROOT / ci_wiring.CONFIG).read_text())) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_the_protected_grader_accepts_the_gate_step_and_still_refuses_a_weaker_one() -> None:
     workflows = ci_wiring.load(ROOT)
     config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
@@ -112,7 +111,7 @@ def needs(plan: str = "success", stats: str = "success", merged: str = "success"
     return found
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 @pytest.mark.parametrize(
     "found, passes",
     [
@@ -139,7 +138,7 @@ def test_the_outcome_job_applies_the_rule_the_gate_held_pull_requests_to(
     assert beside.main() == int(not passes)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_the_outcome_says_not_graded_where_nothing_ran_and_never_passed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -159,7 +158,7 @@ def test_the_outcome_says_not_graded_where_nothing_ran_and_never_passed(
         assert "passed" not in printed
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_a_report_names_its_survivors_by_file_and_the_files_not_graded() -> None:
     row = {"name": "scripts.a.x_f__mutmut_1", "status": "survived", "lines": [4, 5]}
     report = {
@@ -187,7 +186,7 @@ def answer(names: dict[str, str]) -> Any:
     return run
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_a_gate_red_by_mutation_alone_blocks_no_task_and_files_none() -> None:
     red = {"mutation-stats (3)": "failure", "mutation-shard (1)": "cancelled", "unit (3.12, 1)": "success"}
     assert dev_red.failing_run("/repo", answer(red)) is None
@@ -199,7 +198,7 @@ def test_a_gate_red_by_mutation_alone_blocks_no_task_and_files_none() -> None:
     assert promotion_watch.failed_jobs([*found, {"name": "lint", "conclusion": "failure"}]) == ["lint"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-beside-release")
 def test_the_operators_decision_is_recorded_as_a_demotion_of_one_control() -> None:
     [entry] = yaml.safe_load((ROOT / "delivery.yaml").read_text())["delivery"]["demotions"]
     assert (entry["control"], entry["to"], entry["by"], str(entry["decided"])) == (
