@@ -2346,6 +2346,9 @@ The same fill reads the notes of every seat and the swarm's ended agents, the li
 `continuation`. With the swarm's keys in NATS records each element of a long list is a record of its own, so on
 24 December one claim read 12,097 notes again, 6 to 10 seconds, and up to 2,000 ended agents, 2 to 4 seconds. A process
 now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
+Then it reads only the elements that were added or rewritten since, which the head names: until 24 December one more
+ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
+wrote is still read whole.
 
 #### Narrow read guards
 

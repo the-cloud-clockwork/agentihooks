@@ -7,6 +7,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from threading import Lock
 from typing import Any, Protocol, cast
@@ -126,25 +127,44 @@ def keys_of(calls: Iterable[Call]) -> list[str]:
     ]
 
 
+@dataclass(frozen=True)
+class Copy:
+    """The elements of a list as they were at one revision of its head, with the edition and the count of rewritten
+    elements that head named."""
+
+    revision: int
+    size: int
+    elements: dict[str, str]
+    edition: str
+    rewritten: int
+
+
 class Copies:
     """The split lists this process read whole, each good while its head keeps the revision it was read at. The one used
     longest ago goes first once they hold more than COPIES_BYTES."""
 
     def __init__(self) -> None:
-        self._held: OrderedDict[str, tuple[int, int, dict[str, str]]] = OrderedDict()
+        self._held: OrderedDict[str, Copy] = OrderedDict()
         self._size = 0
         self._lock = Lock()
 
     def lend(self, body: Items, revision: int) -> bool:
-        """Give body its elements when they were read at revision; whether they were."""
+        """Give body its elements when they were read at revision; whether they were. Of an older copy of the same
+        edition it gives the elements that were not rewritten since, and the others are left to be read."""
         parts = cast(Parts, body.parts)
         with self._lock:
-            held_at, _, elements = self._held.get(parts.root, (-1, 0, {}))
-            if held_at != revision:
+            copy = self._held.get(parts.root)
+            if copy is None or copy.revision > revision:
+                return False
+            if copy.revision < revision and (not body.edition or copy.edition != body.edition):
                 return False
             self._held.move_to_end(parts.root)
-        parts.held, parts.whole = {**elements}, True
-        return True
+        parts.held = {**copy.elements}
+        parts.whole = copy.revision == revision
+        if not parts.whole:
+            for name in body.rewritten[copy.rewritten :]:
+                parts.held.pop(name, None)
+        return parts.whole
 
     def keep(self, body: Items, revision: int) -> None:
         """Keep the elements of body when it read them all."""
@@ -155,10 +175,12 @@ class Copies:
             return
         size = sum(len(value.encode()) for value in elements.values())
         with self._lock:
-            self._size += size - self._held.pop(parts.root, (0, 0, {}))[1]
-            self._held[parts.root] = (revision, size, elements)
+            if replaced := self._held.pop(parts.root, None):
+                self._size -= replaced.size
+            self._size += size
+            self._held[parts.root] = Copy(revision, size, elements, body.edition, len(body.rewritten))
             while self._size > COPIES_BYTES:
-                self._size -= self._held.popitem(last=False)[1][1]
+                self._size -= self._held.popitem(last=False)[1].size
 
 
 class RecordStore:
