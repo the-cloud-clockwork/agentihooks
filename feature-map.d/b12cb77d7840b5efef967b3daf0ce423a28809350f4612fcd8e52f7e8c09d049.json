@@ -1,0 +1,14 @@
+{
+  "id": "hub-wait-ends-read-waits-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "A hub wait end event finds the waits it names by reading the waits of every live agent together, in a handful of store round trips however many agents run, with the answer reading them one by one gives, so a finished suite ends its wait within seconds instead of queueing behind the lane's other events.",
+  "seam": "scripts.swarm.idle.waits",
+  "semgrep_rule": "hub-wait-ends-read-waits-together",
+  "tests": [
+    "tests/hub/test_wait_ends.py::test_a_suite_event_reads_the_waits_of_every_agent_in_one_command",
+    "tests/hive/test_member_scope.py::test_the_waits_read_together_are_the_waits_read_one_by_one",
+    "tests/hive/test_member_scope.py::test_a_member_reads_every_wait_below_its_own_key",
+    "tests/hive/test_member_scope.py::test_no_names_read_no_waits"
+  ]
+}

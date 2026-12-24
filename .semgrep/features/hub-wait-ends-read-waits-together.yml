@@ -1,0 +1,10 @@
+rules:
+  - id: hub-wait-ends-read-waits-together
+    languages: [python]
+    severity: ERROR
+    message: Read the waits of the live agents together with idle.waits, or each wait end event costs the hub store round trips per agent and finished suites queue for tens of seconds.
+    pattern: idle.wait(...)
+    paths:
+      include:
+        - /scripts/hub/wait_ends.py
+        - '*.test.py'

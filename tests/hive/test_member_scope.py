@@ -92,6 +92,51 @@ def test_a_member_beat_lands_below_its_own_hive_key_and_the_controller_reads_it_
     assert idle.waited(redis, "fixture", name) == 60
 
 
+@pytest.mark.feature("hub-wait-ends-read-waits-together")
+def test_the_waits_read_together_are_the_waits_read_one_by_one(redis: Any, swarm: Any) -> None:
+    from scripts.swarm import idle
+    from scripts.swarm.naming import NameRegistry
+
+    hosted, unhosted, unprojected, free = (
+        place(swarm, hive, f"eng-{number}@fixture") for number, hive in enumerate(("m1", "", "m1", "m1"), 1)
+    )
+    join(redis, "m1")
+    for at, name in enumerate((hosted, unhosted, unprojected), 1):
+        idle.declare_wait(redis, "fixture", name, 100, name, at)
+    redis.hdel(swarm.key("fixture", "hosts"), unprojected)
+    NameRegistry(redis).alias("eng-old", hosted)
+    names = [hosted, unhosted, unprojected, free, "eng-old"]
+
+    together = idle.waits(redis, "fixture", names)
+
+    assert {name: held["reason"] for name, held in together.items()} == {
+        hosted: hosted,
+        unhosted: unhosted,
+        unprojected: unprojected,
+        "eng-old": hosted,
+    }
+    assert together == {name: held for name in names if (held := idle.wait(redis, "fixture", name))}
+
+
+@pytest.mark.feature("hub-wait-ends-read-waits-together")
+def test_a_member_reads_every_wait_below_its_own_key(redis: Any, swarm: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import idle
+
+    name = place(swarm, "m2")
+    join(redis, "m1")
+    join(redis, "m2")
+    as_member(monkeypatch)
+    idle.declare_wait(redis, "fixture", name, 100, "checks", 7)
+    assert idle.waits(redis, "fixture", [name]) == {name: {"until": 100, "reason": "checks", "at": 7}}
+
+
+@pytest.mark.feature("hub-wait-ends-read-waits-together")
+def test_no_names_read_no_waits(redis: Any) -> None:
+    from scripts.swarm import idle
+
+    assert idle.waits(redis, "fixture", []) == {}
+
+
 def test_the_controller_records_a_member_agents_beat_prompt_and_wait_below_its_member(redis, swarm):
     from scripts.swarm import idle
 

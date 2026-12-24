@@ -323,6 +323,28 @@ def test_a_reply_event_reads_the_hive_members_once_for_every_agent(
     assert len(member_reads) == 1
 
 
+@pytest.mark.feature("hub-wait-ends-read-waits-together")
+def test_a_suite_event_reads_the_waits_of_every_agent_in_one_command(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(3, 9):
+        name = f"engineer@a1b2c3-000{number}"
+        rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", seat=f"eng-{number}@sw"))
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    redis = rig.store.redis
+    send = redis.execute_command
+    asked: list[str] = []
+
+    def counted(*args: Any, **options: Any) -> Any:
+        if any(":wait:" in str(arg) for arg in args):
+            asked.append(str(args[0]))
+        return send(*args, **options)
+
+    monkeypatch.setattr(redis, "execute_command", counted)
+    rig.react.handle(_suite(suite="10"))
+    assert asked == ["MGET"]
+
+
 @pytest.mark.feature("run-wait-several-runs")
 def test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read(
     rig: SimpleNamespace, run: dict[str, Any]
