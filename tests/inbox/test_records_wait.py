@@ -35,15 +35,16 @@ class Clock:
 
 class Connection:
     """A stream whose leader holds NEWEST. Each batch request is answered at the next of the given times by a server
-    that holds the sequence given with it, and only one that holds NEWEST sends the records."""
+    that holds the sequence given with it, and only one that holds NEWEST sends the records. Every answer names left
+    as the count it had no room for."""
 
     max_payload = 4096
     subject = "_INBOX.proof"
     _prefix = "$JS.API"
 
-    def __init__(self, clock: Clock, answers: Answers) -> None:
+    def __init__(self, clock: Clock, answers: Answers, left: int = 0) -> None:
         self._nc = self
-        self.clock, self.answers, self.asked = clock, answers, 0
+        self.clock, self.answers, self.left, self.asked = clock, answers, left, 0
         self.messages: Iterator[SimpleNamespace] = iter(())
 
     def new_inbox(self) -> str:
@@ -64,7 +65,7 @@ class Connection:
             for before, name in enumerate(held)
         ]
         end = {"Status": "204", "Nats-Last-Sequence": str(len(rows)), "Nats-UpTo-Sequence": str(upto)}
-        found = [*rows, {**end, "Nats-Num-Pending": "0"}]
+        found = [*rows, {**end, "Nats-Num-Pending": str(self.left)}]
         self.messages = iter([SimpleNamespace(data=b"batch", headers=headers) for headers in found])
 
     async def next_msg(self, timeout: float) -> SimpleNamespace:
@@ -100,12 +101,20 @@ def test_a_server_that_holds_nothing_yet_is_asked_again(clock: Clock) -> None:
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_server_behind_that_had_no_room_for_every_record_is_not_asked_again(clock: Clock) -> None:
+    connection = Connection(clock, [(0.0, BEHIND)], left=1)
+    leader = Record(b"leader", NEWEST)
+    assert read(connection, ["a", "b"]) == ({"a": leader, "b": leader}, False)
+    assert (clock.pauses, connection.asked) == ([], 1)
+
+
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize(
     ("count", "times", "pauses"),
     [
-        (2, [0.0, 0.3, 0.4, 0.4, 0.4, 0.4], [0.01, 0.02]),
-        (15, [0.0, 0.4, 0.4, 0.4, 0.4, 0.4], [0.01]),
-        (16, [0.0, 0.4, 0.4, 0.4, 0.4, 0.4], [0.01, 0.02, 0.04, 0.08, 0.16]),
+        (2, [0.0, 0.3, 0.4, 0.5, 0.6, 0.8], [0.01, 0.02]),
+        (15, [0.0, 0.4, 0.5, 0.6, 0.7, 0.9], [0.01]),
+        (16, [0.0, 0.4, 0.5, 0.6, 0.7, 0.9], [0.01, 0.02, 0.04, 0.08, 0.16]),
     ],
     ids=["asked again at the very end of the wait", "sixteen names with the gate", "more names have no time limit"],
 )

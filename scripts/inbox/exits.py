@@ -364,8 +364,8 @@ def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> No
 
 
 def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", active: set, agents: list) -> None:
-    """agents is the sweep's own read of the live agents active names; the task of one whose seat holds mail is read
-    again, since the agent may have moved on by now."""
+    """agents are the live ones as the sweep read them; the task of one whose seat holds mail is read again, since the
+    agent may have moved on by now."""
     from scripts.inbox.store import CLOSED
 
     candidates = [agent for agent in agents if agent.seat]
