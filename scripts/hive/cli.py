@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from scripts.hive import auth, bundle_origin, registry, server
+from scripts.hive import auth, bundle_origin, pod_identity, registry, server
 from scripts.swarm_ledger import ledger_ca, ledger_link
 
 LOCK_FILE = "hive.lock"
@@ -61,7 +61,8 @@ def refresh_env(environ: MutableMapping[str, str]) -> str:
             "this host has not joined a hive: "
             "AGENTIHOOKS_HIVE_URL and AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL must both be set"
         )
-    grant = _post(url, server.REFRESH_PATH, {"ledger_credential": credential}, "refresh", environ)
+    body = {"ledger_credential": credential, **pod_identity.own(environ)}
+    grant = _post(url, server.REFRESH_PATH, body, "refresh", environ)
     from scripts.hive import join
 
     join.save(registry.home(environ), url, {**grant, "ledger_credential": credential}, saved)

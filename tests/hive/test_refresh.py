@@ -209,6 +209,63 @@ def test_the_refresh_endpoint_takes_the_name_of_the_pod(admin: Any, hive: str) -
     assert all(_accepts(admin, url) for url in urls)
 
 
+@pytest.fixture
+def pod(admin: Any, hive: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    grant = _joined(admin, hive, tmp_path, monkeypatch)
+    monkeypatch.setattr(registry, "member_name", lambda: "worker-hive-7c9f")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    bodies: list[Any] = []
+    urlopen = urllib.request.urlopen
+
+    def recorded(request: urllib.request.Request, **options: Any) -> Any:
+        bodies.append(request.data)
+        return urlopen(request, **options)
+
+    monkeypatch.setattr(urllib.request, "urlopen", recorded)
+    return SimpleNamespace(credential=grant["ledger_credential"], invite=str(tmp_path / "hive.env"), sent=bodies)
+
+
+@pytest.mark.feature("hive-refresh-names-its-pod")
+@pytest.mark.parametrize("command", ["refresh", "join"])
+@pytest.mark.parametrize(
+    ("switch", "named"), [(None, ""), ("", ""), ("false", ""), ("true", ', "member": "worker-hive-7c9f"')]
+)
+def test_a_hive_names_its_pod_in_a_refresh_and_a_join_only_when_switched_on(
+    pod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str, switch: str | None, named: str
+) -> None:
+    if switch is not None:
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", switch)
+
+    assert cli.main([command, *([pod.invite] if command == "join" else [])]) == 0
+
+    assert pod.sent == [f'{{"ledger_credential": "{pod.credential}"{named}}}'.encode()]
+
+
+@pytest.mark.feature("hive-refresh-names-its-pod")
+def test_two_pods_that_refresh_in_turn_both_log_in_until_a_revoke(
+    admin: Any, hive: str, redis_lib: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    pinged = _fake_ping(admin, redis_lib, monkeypatch)
+    pods: dict[str, dict[str, str]] = {}
+    for pod in ("pod-0", "pod-1"):
+        (tmp_path / pod).mkdir()
+        pods[pod] = {**_hive_environ(hive, grant, tmp_path / pod), "AGENTIHOOKS_HIVE_POD_IDENTITY": "true"}
+
+    for pod in ("pod-0", "pod-1", "pod-0"):
+        monkeypatch.setattr(registry, "member_name", lambda pod=pod: pod)
+        assert cli.refresh_env(pods[pod]) == grant["id"]
+
+    for environ in pods.values():
+        store.redis_client(environ)
+    assert pinged == [f"hive-{grant['id']}"] * 2
+
+    auth.revoke(admin, grant["id"])
+    for environ in pods.values():
+        with pytest.raises(redis_lib.exceptions.AuthenticationError, match=NO_MEMBER):
+            store.redis_client(environ)
+
+
 @pytest.mark.parametrize("credential", ["", "not-a-member"])
 def test_an_unknown_ledger_credential_is_refused(admin, credential):
     with pytest.raises(auth.HiveError, match=f"^{NO_MEMBER}$"):

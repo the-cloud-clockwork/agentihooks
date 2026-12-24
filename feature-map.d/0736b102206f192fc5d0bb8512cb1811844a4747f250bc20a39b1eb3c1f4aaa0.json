@@ -1,0 +1,11 @@
+{
+  "id": "hive-refresh-names-its-pod",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-06b-client",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive names its pod in the request of a refresh and of a join, so two pods that refresh in turn both keep a working Redis login and a revoke ends both. Switched off, the default, the request is byte for byte the one without a pod name.",
+  "seam": "scripts.hive.cli.refresh_env, scripts.hive.join.enroll",
+  "tests": [
+    "tests/hive/test_refresh.py::test_a_hive_names_its_pod_in_a_refresh_and_a_join_only_when_switched_on",
+    "tests/hive/test_refresh.py::test_two_pods_that_refresh_in_turn_both_log_in_until_a_revoke"
+  ]
+}

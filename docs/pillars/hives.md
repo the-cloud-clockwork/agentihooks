@@ -485,6 +485,9 @@ the refresh of one pod leaves the others logged in. A request without `member` r
 password. A pod that neither refreshed nor sent a heartbeat for a day loses its password at the hive's next refresh,
 and a hive keeps four at most. `hive revoke` ends all of them.
 
+A hive sends `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is on. It is off by
+default. The name is the pod's host name, the one its heartbeats carry.
+
 | Limit | Value | Effect |
 |---|---|---|
 | Request body | 4096 bytes | A missing, oversize or non JSON body answers 400. |
