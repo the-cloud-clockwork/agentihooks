@@ -703,15 +703,14 @@ def _workstation_headroom_is_roomy(monkeypatch):
 
     measure = headroom.measure
 
-    def roomy(pending, now_ms, proc=None, previous=None):
+    def roomy(now_ms, proc=None, previous=None):
         if proc is not None:
-            return measure(pending, now_ms, proc, previous)
+            return measure(now_ms, proc, previous)
         return {
             "cpus": 1000,
             "load5": 0.0,
             "available_mb": 10**7,
             "total_mb": 10**7,
-            "pending": pending,
             "measured_at": now_ms,
         }
 
