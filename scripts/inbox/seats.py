@@ -295,6 +295,16 @@ def _lapsed(at: int) -> dict[str, Any]:
     return {"by": TTL, "reason": "time to live ended", "at": at}
 
 
+def _read_at(notes: list[dict[str, Any]], at: int) -> list[dict[str, Any]]:
+    """The notes as a reader sees them at `at`: a live canon note past its end reads as retired by its time to live."""
+    return [
+        {**note, "retired": _lapsed(at)}
+        if note["maturity"] == CANON and "retired" not in note and _ended(note, at)
+        else note
+        for note in notes
+    ]
+
+
 class SeatMemory:
     def __init__(self, redis: Any) -> None:
         self.redis = redis
@@ -412,14 +422,7 @@ class SeatMemory:
     def learned(self, address: str) -> list[dict[str, Any]]:
         """The seat's notes in number order; a canon note past its end reads as retired by its time to live even
         before the tick retires it."""
-        at = _now_ms()
-        notes = [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
-        return [
-            {**note, "retired": _lapsed(at)}
-            if note["maturity"] == CANON and "retired" not in note and _ended(note, at)
-            else note
-            for note in notes
-        ]
+        return _read_at([_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)], _now_ms())
 
     def _learned_lists(self, addresses: list[str]) -> list[tuple[str, list[dict[str, Any]]]]:
         """Each address with its notes, all read in one round trip."""
@@ -443,8 +446,9 @@ class SeatMemory:
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
         keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
         seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
+        at = _now_ms()
         for seat, notes in self._learned_lists(sorted(seats)):
-            for number, note in enumerate(notes, 1):
+            for number, note in enumerate(_read_at(notes, at), 1):
                 shared = all_seats or seat == address or note["maturity"] in (CANON, "insight")
                 if ("retired" in note) == retired and shared:
                     selected.append({**note, "seat": seat, "number": number})
