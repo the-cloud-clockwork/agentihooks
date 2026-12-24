@@ -1387,7 +1387,7 @@ There is no setting for the ratio, and no log line prints it. Compare `Measured 
 
 ### Early stage and shards sized after it
 
-A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. A mutant no selected test covers (`no tests`) goes whole to one shard, which grades it as a failure; a timeout or any other ungraded result still fails the early stage. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
+A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. A mutant no selected test covers (`no tests`) goes whole to one shard, which grades it like a survivor: a failure on a changed line unless it is cleared; a timeout or any other ungraded result still fails the early stage. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
 
 | Stage | Job count | Work priced |
 |---|---|---|

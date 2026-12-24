@@ -2,7 +2,7 @@
   "id": "mutation-early-stage-untested-mutants",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-part-report-only",
-  "behaviour": "The early mutation stage passes on a mutant no selected test covers, so one mutation shard names it as a failure in the joined survivor list and every other shard still runs; any other ungraded result still stops the stage.",
+  "behaviour": "The early mutation stage passes on a mutant no selected test covers, so one mutation shard grades it like a survivor, a failure on a changed line unless it is cleared, and every other shard still runs; any other ungraded result still stops the stage.",
   "seam": "scripts.ci_mutation.probe.run_probe and scripts.ci_mutation.probed.probed_plan",
   "tests": [
     "tests/test_ci_mutation_probe_runtime.py::test_an_early_probe_passes_on_a_mutant_no_selected_test_covers",
