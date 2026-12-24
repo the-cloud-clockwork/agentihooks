@@ -64,7 +64,9 @@ entry.main()
 
 def fresh(home: Path, code: str, *argv: str) -> str:
     """What ``code`` prints in a new interpreter whose home is ``home`` and whose settings are none of this run's."""
-    kept = {key: value for key, value in os.environ.items() if not key.startswith(("AGENTIHOOKS_", "LEDGER_", "SWARM_"))}
+    kept = {
+        key: value for key, value in os.environ.items() if not key.startswith(("AGENTIHOOKS_", "LEDGER_", "SWARM_"))
+    }
     done = subprocess.run(
         [sys.executable, "-c", code, *argv],
         cwd=ROOT,
