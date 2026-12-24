@@ -1146,6 +1146,7 @@ def done_recheck_dev_commit() -> bool:
     reopens one with no commit proof or a commit dev lacks."""
     from scripts.swarm import done_gate, ledger_events
 
+    gate = cast(Any, done_gate)
     closed = {"kind": "task done", "target": "tasks/probe", "by": "engineer@a1b2c3-0001", "at": 1}
     landing = {"evidence": f"https://github.com/o/r/commit/{'a' * 40}"}
 
@@ -1156,10 +1157,9 @@ def done_recheck_dev_commit() -> bool:
         store.redis.exists.return_value = 0
         doc: dict[str, Any] = {"tasks": [task], "_meta": {"events": [closed]}}
         with patch.object(ledger_events, "landed", return_value=message):
-            actions = done_gate.recheck_pass(
-                store, "probe", doc, MagicMock(), 1, lambda _: SimpleNamespace(state="CLOSED")
+            return bool(
+                gate.recheck_pass(store, "probe", doc, MagicMock(), 1, lambda _: SimpleNamespace(state="CLOSED"))
             )
-        return bool(actions)
 
     stays = not reopened(landing, "task probe")
     return stays and reopened({}, "task probe") and reopened(landing, "")
