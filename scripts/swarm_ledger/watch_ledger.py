@@ -322,7 +322,6 @@ def main() -> None:
     starter = session()
     origin = os.getppid(), starter, born(starter)
     from scripts.swarm_ledger import storage
-    from scripts.swarm_ledger.repository.sqlite import Missing
 
     repository = storage.default()
 
@@ -357,7 +356,7 @@ def main() -> None:
         except Expired:
             cursor = None
             continue
-        except Missing:
+        except storage.Missing:
             say(f"STOPPED ledger watch: no ledger {args.slug}")
             sys.exit(1)
         except (KeyError, TypeError):
