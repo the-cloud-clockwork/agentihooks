@@ -26,6 +26,7 @@ LAUNCH_BINDING = (
     "overlays",
 )
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort", "overlays", "profile_decision")
+LAUNCH_RECORD = ("pane_id", "launched_at", "conversation_id", "overlays")
 WRITES: dict[str, threading.RLock] = {}
 
 
@@ -251,7 +252,7 @@ class ExecutionRegistry:
             or (held is not None and lease.stale(self.store, slug, held))
         ):
             return False
-        return written == current
+        return written == current and not _read_before_launch(current, agent)
 
     def _put(self, slug: str, agent: AgentRecord, managed: bool) -> None:
         if managed or not self.store.project_legacy(slug, agent, lambda: self.named(slug, agent.name)):
@@ -359,6 +360,8 @@ class ExecutionRegistry:
         written, current = self._fenced(slug, change)
         if written != current:
             self._project(slug, (written.name,), written, current)
+        elif _read_before_launch(current, agent):
+            self._project(slug, (written.name,), written, current, listed_only=True)
 
     def _land(self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord) -> AgentRecord:
         written, conflict = _resolve(current, written, revive=True)
@@ -535,9 +538,9 @@ def _binding_conflict(previous: dict[str, Any], current: dict[str, Any]) -> bool
 
 
 def _resolve(current: AgentRecord, agent: AgentRecord, *, revive: bool = False) -> tuple[AgentRecord, bool]:
-    """Resolve an execution write, preserving ended records unless revival is explicit, and keeping the launch
-    decision the execution holds wherever a write lacking both its profile and its profile decision, a copy read
-    before that decision landed, carries it empty."""
+    """Resolve an execution write, preserving ended records unless revival is explicit, keeping the launch decision
+    the execution holds wherever a write lacking both its profile and its profile decision, a copy read before that
+    decision landed, carries it empty, and keeping the recorded launch from a copy read before it."""
     if current.state == "ended":
         if not revive:
             return current, False
@@ -552,10 +555,19 @@ def _resolve(current: AgentRecord, agent: AgentRecord, *, revive: bool = False) 
         written = replace(
             written, **{field: getattr(current, field) for field in LAUNCH_DECISION if not getattr(written, field)}
         )
+    if _read_before_launch(current, agent):
+        kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
+        kept += ["state"] if written.state == "starting" else []
+        written = replace(written, **{field: getattr(current, field) for field in kept})
     conflict = _binding_conflict(
         cast(dict[str, Any], current.runtime_target), cast(dict[str, Any], written.runtime_target)
     )
     return written, conflict
+
+
+def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
+    """Whether ``agent`` is a copy read before the launch that ``current``, not ended, records."""
+    return current.state != "ended" and bool(current.launched_at) and not agent.launched_at
 
 
 def _read_before_ack(written, stored):

@@ -572,6 +572,7 @@ def test_a_hub_admitted_agent_resumes_the_conversation_and_overlays_its_start_re
 
     admitted = replace(rig.agent, state="starting", pane_id="", launched_at=0, conversation_id="", overlays=[])
     fencing.write(rig.store, "rig", lambda doc: doc["executions"].update({admitted.execution_id: admitted.row()}))
+    assert rig.store.execution("rig", admitted.execution_id) == admitted
     fields = {"pane_id": "pane", "launched_at": LAUNCHED, "conversation_id": "thread-a", "overlays": ["tuner"]}
     Claims(rig.store).handle(replace(rig.started, data={**rig.started.data, **fields}))
     [recorded] = rig.store.agents("rig")
