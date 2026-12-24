@@ -88,7 +88,7 @@ def _document(path: Path) -> dict[str, object]:
 
     try:
         loaded: object = yaml.safe_load(path.read_text())
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise DoctrineError(f"is not valid YAML: {exc}") from exc
     if not isinstance(loaded, dict):
         raise DoctrineError(f"must be a mapping of {', '.join(FIELDS)}")

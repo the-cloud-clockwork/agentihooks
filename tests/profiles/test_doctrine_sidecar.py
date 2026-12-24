@@ -148,6 +148,16 @@ def test_a_faulty_sidecar_refuses_the_render_naming_the_fault(
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
+def test_a_sidecar_that_is_not_text_is_refused(tmp_path: Path) -> None:
+    from scripts.profiles import sidecar
+
+    (tmp_path / "doctrine.yaml").write_bytes(b"version: 1\ninstructions: \xff\n")
+
+    with pytest.raises(sidecar.DoctrineError, match="doctrine.yaml: is not valid YAML"):
+        sidecar.load(tmp_path, frozenset())
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
 def test_an_asset_linked_outside_its_layer_refuses_the_render(doctrine_world: dict[str, Path], tmp_path: Path) -> None:
     _write(tmp_path / "secret.md", "OUTSIDE\n")
     link = doctrine_world["bundle"] / "templates" / "linked.md"

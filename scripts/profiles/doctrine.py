@@ -473,7 +473,7 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
     merged = _sidecars(layers, docs, aliases)
     rows = [(doc_id, item.triggers, item.digest) for doc_id, item in merged.sections.items()] if merged else []
-    trigger = [text for text in [trigger_text(rows)] if text]
+    trigger = list(filter(None, [trigger_text(rows)]))
     if trigger:
         load[TRIGGER] = _measure(trigger)
     return Plan([*start, *role, *path, *index, *trigger], docs, placed, aliases, load, merged)
