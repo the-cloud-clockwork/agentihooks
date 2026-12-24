@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
@@ -449,6 +450,9 @@ def test_the_door_passes_admitted_writes_to_its_inner_gate(world):
         def apply(self, doc, op, ctx, apply):
             seen.append(op["id"])
             return apply(doc, op, ctx)
+
+        def publish(self, rejected: Collection[str]) -> None:
+            pass
 
     operator_says(world)
     door = front_door.Door(SLUG, Inner(), connect=lambda: world.redis)

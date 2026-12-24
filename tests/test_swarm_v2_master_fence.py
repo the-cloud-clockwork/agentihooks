@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -377,6 +378,9 @@ def test_the_fence_wraps_the_inner_gate(world):
         def apply(self, doc, op, ctx, apply):
             seen.append(op["id"])
             return apply(doc, op, ctx)
+
+        def publish(self, rejected: Collection[str]) -> None:
+            pass
 
     fence = master_fence.Fence(SLUG, Inner(), connect=lambda: world.redis)
     ops = [

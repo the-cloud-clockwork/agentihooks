@@ -1,4 +1,5 @@
 import re
+from collections.abc import Collection
 from typing import Any, cast
 
 import pytest
@@ -296,6 +297,9 @@ class Inner:
     def apply(self, doc, op, ctx, apply):
         self.calls.append((doc, op, ctx, apply))
         return "inner"
+
+    def publish(self, rejected: Collection[str]) -> None:
+        pass
 
 
 def apply_stub(*args: object, **kwargs: object) -> bool:
