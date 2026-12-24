@@ -1,0 +1,11 @@
+{
+  "id": "hub-admission-request-counts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The line a hub prints for a claim it granted, in time or late, also names for each step that asked the record store how many requests it made, how many of them the claim's own thread made one after another and the milliseconds that thread waited on these.",
+  "seam": "scripts.hub.admission.Admission.admit",
+  "tests": [
+    "tests/hub/test_admission_waits.py::test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_after_another",
+    "tests/inbox/test_store_calls.py::test_only_the_requests_of_the_thread_that_opened_the_count_are_in_a_row"
+  ]
+}

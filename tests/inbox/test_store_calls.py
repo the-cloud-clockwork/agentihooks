@@ -59,3 +59,25 @@ def test_a_thread_given_the_context_adds_to_the_count_open_in_it() -> None:
     for thread in threads:
         thread.join()
     assert count.calls == 8
+
+
+@pytest.mark.feature("hub-admission-request-counts")
+def test_only_the_requests_of_the_thread_that_opened_the_count_are_in_a_row() -> None:
+    def ask() -> int:
+        with store_calls.request():
+            time.sleep(WAIT_S)
+        found = store_calls.CURRENT.get()
+        assert found is not None
+        if found.calls == 1:
+            other = Thread(target=copy_context().run, args=(ask,))
+            other.start()
+            other.join()
+            assert (found.calls, found.in_row) == (2, 1)
+            assert WAIT_S <= found.in_row_s < found.seconds
+        return found.calls
+
+    around = store_calls.Count()
+    with store_calls.into(around):
+        assert store_calls.counted(ask)() == 2
+        assert store_calls.CURRENT.get() is around
+    assert (around.calls, around.in_row) == (2, 1)

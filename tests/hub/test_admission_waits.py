@@ -1,4 +1,5 @@
 import json
+import re
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
@@ -6,9 +7,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.inbox import store_calls
 from scripts.inbox.seats import SeatMemory
 from scripts.routing import reservation
-from scripts.swarm import merge_queue, offer_quota
+from scripts.swarm import launch_check, merge_queue, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
@@ -158,3 +160,38 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
     )
     assert line.endswith(" primed=0 transfer=0")
+
+
+@pytest.mark.feature("hub-admission-request-counts")
+def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_after_another(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scoped, write, began = SeatMemory.scoped, rig.ledger.update_task, launch_check.begin
+    noted = Event()
+
+    def read_notes(*args: Any, **fields: Any) -> Any:
+        with store_calls.request():
+            pass
+        noted.set()
+        return scoped(*args, **fields)
+
+    def update_task(*args: Any, **fields: Any) -> Any:
+        assert noted.wait(10)
+        for _ in range(2):
+            with store_calls.request():
+                pass
+        return write(*args, **fields)
+
+    def begin(*args: Any, **fields: Any) -> Any:
+        with store_calls.request():
+            pass
+        return began(*args, **fields)
+
+    monkeypatch.setattr(SeatMemory, "scoped", read_notes)
+    monkeypatch.setattr(rig.ledger, "update_task", update_task)
+    monkeypatch.setattr(launch_check, "begin", begin)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+
+    line = capsys.readouterr().out.strip()
+    assert re.search(r" primed=0 transfer=0 requests ledger=3/2/\d+ rest=1/1/\d+$", line)
