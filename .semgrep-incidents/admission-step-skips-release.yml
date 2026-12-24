@@ -3,25 +3,20 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A hub admission step after the claim runs outside the block that releases on error, so an error there leaves a
-      starting agent with no harness, profile, account or launch check while its task stays claimed. Run the step
-      inside the try whose handler calls self._release and raises again.
+      A hub admission step after the ledger mark runs outside the block that releases on error, so an error there
+      leaves a starting agent with no harness, profile, account or launch check while its task stays claimed. Run the
+      step inside the try whose handler calls self._release and raises again.
     paths:
       include:
         - /scripts/hub/admission.py
         - admission-step-skips-release.py
     patterns:
       - pattern-inside: |
-          def _claim(...):
-              ...
-      - pattern-either:
-          - pattern: self.store.pend_life(...)
-          - pattern: self._continuation(...)
-          - pattern: self._seeds(...)
-          - pattern: self._stack_base(...)
-          - pattern: tick.primed(...)
-          - pattern: transfers.attach(...)
-          - pattern: launch_check.begin(...)
+          $LIVE = self._mark(...)
+          ...
+      - pattern: $STEP(...)
+      - pattern-not: self._mark(...)
+      - pattern-not: timer.mark(...)
       - pattern-not-inside: |
           try:
               ...

@@ -588,8 +588,8 @@ class Admission:
             launch_check.begin(self.store, slug, agent, now, owner=launch_check.HUB)
             preempt.attempted(self.store, slug, task_id, now)
         except Exception:
-            self.store.redis.delete(self._key(slug, request))  # pyright: ignore[reportUnknownMemberType]
             self._release(slug, task_id, name)
+            cast(Any, self.store).redis.delete(self._key(slug, request))
             raise
         return admitted
 
