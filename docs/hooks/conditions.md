@@ -355,10 +355,13 @@ return or U+2028 inside a line does not end it. The file read cache never refuse
 brief, so a page that did not count can be read again. Failed, truncated or persisted Reads, pages
 with different content, and pages of a changed saved file do not count.
 
-Codex never saves a truncated brief to a file. When a Codex brief arrives
-truncated, the post Bash condition renders the brief again with
-`agentihooks seat brief`, writes it to `first-read/.briefs/<session-id>`, records
-it as pending and the refusal names it with a page length in lines. Codex cuts a
+Codex never saves a truncated brief to a file, so `agentihooks seat brief` saves
+the text it printed to `first-read/.briefs/<session-id>`. The session id comes
+from `CODEX_SESSION_ID`, else `CLAUDE_CODE_SESSION_ID`; without a valid one
+nothing is saved. When a Codex brief arrives truncated, the post Bash condition
+records that file as pending without reading the swarm store, and the refusal
+names it with a page length in lines. Only when the command saved no new file
+does the condition render the brief again and write it there. Codex cuts a
 tool output by tokens: `tool_output_token_limit` in the Codex `config.toml` when
 set, else 10000 tokens, counted at four bytes per token. The page length is three
 quarters of that byte budget, a quarter held back as margin, divided by the
