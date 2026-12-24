@@ -1,0 +1,11 @@
+{
+  "id": "lab-scheduler-start-fetch-retry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-start-fetch",
+  "behaviour": "A CI lab scheduler whose git call times out while it reads the repository at its start prints the timeout, waits two seconds and reads again until the remote answers, with its ports closed until then. A fetch the remote refuses ends the start at once.",
+  "seam": "scripts.ci_lab.scheduler.build over scripts.ci_lab.worktrees.answered and scripts.ci_lab.worktrees.Mirror.fetch",
+  "tests": [
+    "tests/ci_lab/test_scheduler_start.py::test_the_start_waits_out_a_fetch_that_times_out_and_reads_again",
+    "tests/ci_lab/test_scheduler_start.py::test_the_start_ends_on_a_fetch_the_remote_refuses"
+  ]
+}
