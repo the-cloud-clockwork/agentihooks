@@ -239,8 +239,9 @@ def test_an_excluded_step_does_not_hide_the_ungradable_gate_of_its_job(tmp_path:
     exclusions = grader / static_exclusions.PATH
     exclusions.parent.mkdir(parents=True)
     exclusions.write_text(json.dumps({"lint/zeta-check": {"reason": "planted"}}))
-    with pytest.raises(delivery.DeliveryError, match="lint/alpha-check"):
+    with pytest.raises(delivery.DeliveryError) as refused:
         delivery.authoritative(grader)
+    assert str(refused.value) == f"lab.authoritative names {UNGRADABLE_LINT}"
 
 
 @pytest.mark.feature("lab-authority-gradeable-jobs")
