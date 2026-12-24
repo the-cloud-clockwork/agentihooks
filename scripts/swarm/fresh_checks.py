@@ -2729,6 +2729,40 @@ def package_fastmcp_doctrine(package: Path | None = None) -> bool:
     return section is not None and "skills/fastmcp-build/templates/server.py" in section.assets
 
 
+def warm_writer_loads_first() -> bool:
+    """Whether a warm ledger writer started in an empty folder, with no ledger database, looks for its saved ledgers
+    before its socket answers, and answers after it."""
+    import threading
+    from tempfile import TemporaryDirectory
+
+    from scripts.swarm_ledger import ledger_server, warm_writer
+    from scripts.swarm_ledger.repository import host_entries, sqlite
+    from scripts.tick.adapters import database_ledger
+
+    answers: list[bool] = []
+    stopped = threading.Event()
+    load = warm_writer.load_saved
+    with TemporaryDirectory() as folder:
+        where = Path(folder) / "w.sock"
+        repository = sqlite.SQLiteLedgerRepository(Path(folder) / "store" / sqlite.DATABASE)
+        repository.copies = host_entries.Copies(Path(folder) / "entries", "probe")
+
+        def loading(held: Any) -> None:
+            answers.append(warm_writer.answered(where))
+            load(held)
+
+        def waiting(interval: float, timeout: float | None = None) -> None:
+            answers.append(warm_writer.answered(where))
+            stopped.set()
+
+        with (
+            patch.object(database_ledger, "services", return_value=SimpleNamespace(repository=repository)),
+            patch.object(warm_writer, "load_saved", loading),
+            patch.object(ledger_server, "scheduled_wait", waiting),
+        ):
+            return warm_writer.serve(where, stopped) == 0 and answers == [False, True]
+
+
 HUNG_REFRESH_JOB = """
 import re
 from scripts.swarm import refresh_job

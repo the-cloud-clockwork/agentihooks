@@ -3,8 +3,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 from base64 import b64encode
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -1667,3 +1669,29 @@ def test_the_hive_release_check_needs_a_live_hive_past_the_last_image_with_two_r
     records = [{"version": version, "heartbeat_at": 1 if version == quiet else now_ms} for version in versions]
     with patch.object(store, "redis_client"), patch.object(registry, "hives", return_value=records):
         assert fresh_proof.CHECKS["hive-image-release"]() is shown
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+@pytest.mark.parametrize("fault", ["", "socket first", "ends on an empty store", "never answers"])
+def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm_ledger import warm_writer
+
+    serve = warm_writer.serve
+
+    def socket_first(where: Path, stopped: threading.Event) -> int:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(where))
+            listener.listen(4)
+            closing, ready = os.pipe()
+            os.close(closing)
+            return serve(where, stopped, ready=ready)
+
+    if fault == "socket first":
+        monkeypatch.setattr(warm_writer, "serve", socket_first)
+    elif fault == "ends on an empty store":
+        monkeypatch.setattr(warm_writer, "load_saved", lambda repository: repository.missing)
+    elif fault == "never answers":
+        monkeypatch.setattr(warm_writer, "bound", lambda where, taking: None)
+    assert fresh_proof._observe("warm-writer-loads-first") is not bool(fault)
