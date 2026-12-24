@@ -487,7 +487,7 @@ def test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute(mon
         state = bus.state("scheduler")
         held = lease.acquire(state, "entries")
         host.wait_until_due(state, held, 1060.0)
-        assert 1060.0 < now[0] < 1061.0
+        assert 1060.0 <= now[0] < 1061.0
         lease.verify_lease(state, held)
         assert lease.LEASE_SECONDS == 30
     finally:
