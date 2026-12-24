@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address, ledger_light_imports
+from scripts.feature_checks import home_by_address, ledger_light_imports, slave_seat_mail
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -933,6 +933,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
     "slave-lane-held": _slave_lane_held,
+    "slave-seat-mail-kept": slave_seat_mail.kept,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,

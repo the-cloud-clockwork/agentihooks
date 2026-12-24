@@ -8536,6 +8536,10 @@ nobody takes the task up (it is done or blocked, for example), each item is with
 item naming the agent and the message; a sender that has itself left is told through the master. Agents that
 exited between ticks are settled at the start of the next tick.
 
+A slave holds no task of the ledger, so its mail goes on at its seat whichever way it ends: the next slave of the seat
+receives it, on whatever hive that one runs. The mail is withdrawn only once the seat is closed for good: its swarm is
+gone, stopping or stopped, or its master seat is retired or no longer counted.
+
 ## Master orders for its Doctor
 
 The operator runs a Doctor crew through the master of the swarm it watches. When the operator tells that master in its pane

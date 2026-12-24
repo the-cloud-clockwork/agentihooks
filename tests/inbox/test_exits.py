@@ -1249,6 +1249,18 @@ def test_mail_sent_to_a_stopped_slaves_own_name_moves_to_its_seat(redis: Any) ->
 
 
 @pytest.mark.feature("slave-seat-mail-kept")
+def test_seat_mail_stamped_with_the_masters_task_stays_with_the_next_slave(redis: Any) -> None:
+    inbox, store, slave = second_slave(redis)
+    item = inbox.send("sender", slave.seat, "close my task", task="master-2")
+    inbox.deliver(item.id, slave.name)
+    slave_leaves(store, inbox, slave)
+    following = slave_seated(store, slave.seat)
+    exits.sweep(inbox, "sw", store, dict)
+    assert [mail.id for mail in inbox.pending_mail(following.name)] == [item.id]
+    assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
 def test_a_quota_notice_a_slave_took_from_its_seat_ends_with_that_slave(redis: Any) -> None:
     from scripts.swarm.quota_notice import HURRY
 
@@ -1340,3 +1352,12 @@ def test_mail_waiting_at_a_slave_seat_follows_the_next_slave_to_its_hive(
     exits.sweep(inbox, "sw", store, dict)
     assert [mail.id for mail in InboxStore(redis, world="m1").pending_mail(name)] == [item.id]
     assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+def test_the_registered_check_fails_once_a_slave_stop_withdraws_its_seat_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof._observe("slave-seat-mail-kept") is True
+    monkeypatch.setattr(exits, "_next_slave_seat", lambda inbox, name: "")
+    assert fresh_proof._observe("slave-seat-mail-kept") is False

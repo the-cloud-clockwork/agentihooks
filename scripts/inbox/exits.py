@@ -15,12 +15,15 @@ if TYPE_CHECKING:
 BY = "swarm"
 UNKNOWN_OWNER = "the agent it was sent to is unknown, so no branch was checked"
 LANE_SEAT = re.compile(r"(eng|ci|plan|review)-(\d+)@.+")
-MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|dispatcher)@.+")
+MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|slave(-\d+)?|dispatcher)@.+")
+SLAVE_SEAT = re.compile(r"slave(-\d+)?@.+")
 
 
-def settle(inbox, name, seat, exit_text, worlds=None):
-    """seat is where the work goes on, '' when nobody takes it up. A master's mail passes to its successor, or waits
-    for one while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
+def settle(inbox: "InboxStore", name: str, seat: str, exit_text: str, worlds: "_WorldPass | None" = None) -> None:
+    """seat is where the work goes on, '' when nobody takes it up; a slave holds no ledger task, so its mail goes on at
+    its seat for as long as that seat can get a next slave. A master's mail passes to its successor, or waits for one
+    while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
+    seat = seat or _next_slave_seat(inbox, name)
     inbox.seats.record_exit(name, seat, exit_text)
     if worlds is None:
         for world in inbox.worlds():
@@ -28,6 +31,34 @@ def settle(inbox, name, seat, exit_text, worlds=None):
         return
     for world in list(worlds.up):
         worlds.run(world, lambda w: _settle_world(w, name, seat, exit_text))
+
+
+def _next_slave_seat(inbox: "InboxStore", name: str) -> str:
+    """The slave seat name held while it can still get a next slave, else ''."""
+    from scripts.swarm.store import RedisStore
+
+    held = inbox.seats.known_seat(name)
+    if not SLAVE_SEAT.fullmatch(held) or _slave_seat_closed(RedisStore(inbox.redis), held):
+        return ""
+    return held
+
+
+def _slave_seat_closed(store: "RedisStore", seat: str) -> str:
+    """Why a slave seat gets no next slave, '' while it can: a master that is only down or being replaced gets a slave
+    again. store is the controller's, which alone holds the swarm and its master seats."""
+    from scripts.inbox.seats import seat_address
+    from scripts.swarm_v2 import masters
+    from scripts.swarm_v2.slave_seats import master_of_slave
+
+    bare, _, slug = seat.partition("@")
+    if slug not in store.slugs():
+        return "the swarm is gone"
+    if (state := store.config(slug).state) in ("stopping", "stopped"):
+        return f"the swarm is {state}"
+    seats, master = masters.MasterSeats(store.redis), seat_address(slug, master_of_slave(bare))
+    if master in seats.retired(slug) or master not in masters.seats(slug, seats.count(slug)):
+        return f"its master seat {master} is retired or no longer counted"
+    return ""
 
 
 def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> None:
@@ -96,8 +127,11 @@ def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_
 
 
 def _task_continues(inbox: "InboxStore", item: "Item", seat: str) -> bool:
+    """Every slave of a seat has the same work, so its mail goes on whatever task the item names."""
     from scripts.swarm.store import RedisStore
 
+    if SLAVE_SEAT.fullmatch(seat):
+        return True
     occupant = inbox.names.resolve(inbox.seats.occupant(seat).occupant)
     task = RedisStore(inbox.redis).execution_registry.current_task(seat.split("@", 1)[1], occupant, seat)
     return item.fyi or not item.task or not task or item.task == task
@@ -256,8 +290,8 @@ def _all_quiet(worlds: "_WorldPass", seats: set[str]) -> bool:
 
 
 def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> None:
-    """A lane or dispatcher seat's open mail follows its live occupant into the world of the host it runs on; a master
-    seat's mail stays with the master pool of its world."""
+    """A lane, slave or dispatcher seat's open mail follows its live occupant into the world of the host it runs on; a
+    master seat's mail stays with the master pool of its world."""
     by_world = {world.world: world for world in worlds.up}
     moving = [agent for agent in live if MOVING_SEAT.fullmatch(agent.seat)]
     held = inbox.seats.occupants(agent.seat for agent in moving)
@@ -317,7 +351,7 @@ def _settle_world_seats(
     _settle_peer_mail(inbox, slug, store, active, live)
     if slug in store.slugs():
         empty = seats - {agent.seat for agent in live}
-        _settle_unfillable(inbox, store.config(slug), empty)
+        _settle_unfillable(inbox, store, store.config(slug), empty)
 
 
 def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
@@ -368,7 +402,7 @@ def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", activ
     agent may have moved on by now."""
     from scripts.inbox.store import CLOSED
 
-    candidates = [agent for agent in agents if agent.seat]
+    candidates = [agent for agent in agents if agent.seat and not SLAVE_SEAT.fullmatch(agent.seat)]
     quiet = inbox.quiet([agent.seat for agent in candidates]) if candidates else set()
     for agent in candidates:
         if agent.seat in quiet:
@@ -393,10 +427,10 @@ def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", activ
                 inbox.send(BY, notice_address(inbox, item), _told(item, owner, exit_text), fyi=True)
 
 
-def _settle_unfillable(inbox: "InboxStore", config, seats: set) -> None:
+def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", config: "SwarmConfig", seats: set[str]) -> None:
     quiet = inbox.quiet(sorted(seats)) if seats else set()
     for seat in sorted(seats - quiet):
-        why = no_successor(seat, config)
+        why = _slave_seat_closed(store, seat) if SLAVE_SEAT.fullmatch(seat) else no_successor(seat, config)
         if not why:
             continue
         for item in inbox.open_items(seat):
