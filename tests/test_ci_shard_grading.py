@@ -28,7 +28,7 @@ def test_shard_graders_check_out_event_base_before_installing():
     assert checkout["uses"] == "actions/checkout@v4"
     assert checkout["with"]["ref"] == (
         "${{ github.event_name == 'pull_request' && github.base_ref || github.event.merge_group.base_sha || "
-        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && (github.event.inputs.head || github.sha)"
         " || github.event.before || "
         "(inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
     )
