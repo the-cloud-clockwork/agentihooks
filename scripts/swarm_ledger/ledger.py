@@ -1363,7 +1363,7 @@ def main() -> None:
     args = build_parser().parse_args()
     if text := refusal(args.name, Who.from_env()):
         sys.exit(f"agentihooks ledger: {text}")
-    args.name = writer_client.resolved(args.name, REQUEST_TIMEOUT) if args.name else args.name
+    args.name = writer_client.resolved(args.name) if args.name else args.name
     if not args.slug or not (args.name or args.command in ("url", "show", "tree", "hierarchy", "get", "tasks")):
         sys.exit("--slug and --as are required")
     handler = vars(args).get("handler") or globals()[f"cmd_{args.command.replace('-', '_')}"]

@@ -168,7 +168,11 @@ def test_a_ledger_command_asks_the_host_writer_for_its_name_and_opens_no_names_s
 
 
 @pytest.mark.feature("ledger-name-from-warm-writer")
-@pytest.mark.parametrize("reply", [None, b"404\n{}", b"", b"200\nnot json"], ids=["none", "older", "closed", "garbled"])
+@pytest.mark.parametrize(
+    "reply",
+    [None, b"404\n{}", b"", b"200\nnot json", warm_writer.raised(LookupError("names store"))],
+    ids=["none", "older", "closed", "garbled", "raised"],
+)
 def test_a_name_no_writer_answers_is_looked_up_from_the_command(
     home: Path, monkeypatch: pytest.MonkeyPatch, reply: bytes | None
 ) -> None:
@@ -176,6 +180,24 @@ def test_a_name_no_writer_answers_is_looked_up_from_the_command(
     if reply is not None:
         writer(warm_writer.socket_path(), reply)
     assert writer_client.resolved("eng@ab-1", 5.0) == "ENG@AB-1"
+    assert here == ["eng@ab-1"]
+
+
+@pytest.mark.feature("ledger-name-from-warm-writer")
+def test_a_writer_that_holds_the_name_question_is_given_up_after_the_name_timeout(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = looked_up(monkeypatch)
+    waited: list[float] = []
+    connected = writer_client.connected
+    monkeypatch.setattr(writer_client, "connected", lambda timeout: waited.append(timeout) or connected(0.2))
+    released = threading.Event()
+    writer(warm_writer.socket_path(), b"", released)
+    try:
+        assert writer_client.resolved("eng@ab-1") == "ENG@AB-1"
+    finally:
+        released.set()
+    assert waited == [writer_client.NAME_TIMEOUT]
     assert here == ["eng@ab-1"]
 
 
