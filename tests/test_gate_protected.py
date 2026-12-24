@@ -2829,7 +2829,7 @@ def _lint_protected(repo: Path, runner: Path, grader: str, context: dict[str, st
         "GITHUB_SHA": context["github.sha"],
         "PATH": f"{runner / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "RUNNER_TEMP": str(runner),
-        **{name: expressions.interpolate(value, context) for name, value in step.get("env", {}).items()},
+        **{k: expressions.interpolate(v, {"github.event.inputs.head": "", **context}) for k, v in step["env"].items()},
     }
     command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]]
     return subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True, timeout=300)
@@ -2872,7 +2872,7 @@ def test_the_protected_lint_step_grades_the_run_revision_outside_a_pull_request(
 ) -> None:
     base = _commit(repo, {"test.yml": _workflow()}, {}, "base")
     head = _put(repo, {"notes.txt": "unrelated\n"}, "change")
-    outside = {"github.event.pull_request.head.sha": "", "github.sha": head}
+    outside = {"github.event.pull_request.head.sha": "", "github.event.inputs.head": head, "github.sha": base}
     graded = _lint_protected(repo, tmp_path_factory.mktemp("runner"), base, outside)
     assert (graded.returncode, graded.stdout) == (
         0,

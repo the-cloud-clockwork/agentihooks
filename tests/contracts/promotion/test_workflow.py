@@ -196,7 +196,11 @@ def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> No
     step, confirm = grade["steps"][-2:]
     assert step["id"] == "grade"
     assert step["run"].startswith("python -m scripts.ci_launch_hotfix ")
-    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}", "GH_TOKEN": "${{ steps.app-token.outputs.token }}"}
+    assert step["env"] == {
+        "NEEDS": "${{ toJSON(needs) }}",
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "GRADED": "${{ github.event.inputs.head || github.sha }}",
+    }
     assert confirm["name"] == "Confirm the launch hotfix route"
     assert confirm["if"] == "steps.grade.outputs.promote == 'true'"
     script = (ROOT / ".github/scripts/promote.cjs").read_text()
