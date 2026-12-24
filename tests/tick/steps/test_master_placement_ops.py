@@ -81,7 +81,6 @@ def _store(
         delete=calls.fn("delete"),
         hexists=lambda key, field: False,
         exists=lambda key: False,
-        get=lambda key: None,
         hget=lambda key, field: None,
         pexpire=calls.fn("pexpire"),
     )
@@ -271,8 +270,10 @@ def test_a_master_starts_only_once_the_old_lead_ended(
 ) -> None:
     calls = Calls()
     _starts(monkeypatch, {}, blocked)
+    monkeypatch.setattr(masters.operator_grace, "held", lambda *args: False)
     config = SimpleNamespace(state="running")
     assert masters._master("sw", config, _store(calls, agents), _runtime(calls, live), NOW) == said
+    assert ("retire" in calls.names()) == bool(live)
 
 
 @pytest.mark.feature("swarm-tick-master-placement")
