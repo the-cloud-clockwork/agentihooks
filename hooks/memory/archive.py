@@ -80,7 +80,7 @@ def _verified(store, entry: dict) -> bytes:
     return data
 
 
-def _readable(catalog, grant, domain: str, session_uid: str) -> tuple[dict, list[dict]]:
+def _readable(catalog: Catalog, grant: Grant, domain: str, session_uid: str) -> tuple[dict, list[dict]]:
     if domain != grant.corpus:
         raise EvidenceRefused(FORBIDDEN)
     found = catalog.session(domain, session_uid)
