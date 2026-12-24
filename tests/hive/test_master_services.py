@@ -9,7 +9,7 @@ import pytest
 from scripts import gws_credentials, init_agent, master_claude_login
 from scripts.hive import config_probes, daemon, master_services
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-master-services-restored")]
+pytestmark = pytest.mark.unit
 
 TOKEN = "fixture-bao-token's $value"
 URL = "https://bao.example.test"
@@ -48,6 +48,7 @@ def services(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     return state
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_restore_writes_the_access_file_owner_only_and_clears_the_wait(
     tmp_path: Path, services: dict[str, object]
 ) -> None:
@@ -62,6 +63,7 @@ def test_a_restore_writes_the_access_file_owner_only_and_clears_the_wait(
     assert not master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_missing_inputs_are_named_and_hold_the_wait(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _environ(tmp_path, OPENBAO_URL=URL)
     problems = master_services.restore(ALL, environ, tmp_path)
@@ -72,6 +74,7 @@ def test_missing_inputs_are_named_and_hold_the_wait(tmp_path: Path, services: di
     assert master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 @pytest.mark.parametrize("lookup", ["refused", "unreachable"])
 def test_a_token_openbao_does_not_accept_is_reported_and_never_written(
     tmp_path: Path, services: dict[str, object], lookup: str
@@ -86,6 +89,7 @@ def test_a_token_openbao_does_not_accept_is_reported_and_never_written(
     assert master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_malformed_address_is_reported_without_its_value(tmp_path: Path) -> None:
     environ = _environ(tmp_path, OPENBAO_URL="not-an-address", OPENBAO_TOKEN=TOKEN)
     problems = master_services.restore(("openbao",), environ, tmp_path)
@@ -94,6 +98,7 @@ def test_a_malformed_address_is_reported_without_its_value(tmp_path: Path) -> No
     assert "not-an-address" not in problems[0]
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_later_try_recovers_after_an_outage(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _trusted(tmp_path)
     services["lookup"] = "unreachable"
@@ -104,12 +109,14 @@ def test_a_later_try_recovers_after_an_outage(tmp_path: Path, services: dict[str
     assert not master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_signed_in_gws_is_kept_without_openbao(tmp_path: Path, services: dict[str, object]) -> None:
     services["signed_in"] = True
     assert master_services.restore(("gws",), _environ(tmp_path), tmp_path) == []
     assert services["installs"] == 0
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_refused_gws_record_is_reported(tmp_path: Path, services: dict[str, object]) -> None:
     services["record"] = "gws: the OpenBao record gws lacks encryption_key"
     environ = _trusted(tmp_path)
@@ -117,6 +124,7 @@ def test_a_refused_gws_record_is_reported(tmp_path: Path, services: dict[str, ob
     assert "OPENBAO" not in master_services.access_file(environ).read_text()
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_an_absent_or_disabled_login_is_reported(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -131,12 +139,14 @@ def test_an_absent_or_disabled_login_is_reported(
     assert "AGENTIHOOKS_MASTER_CLAUDE_LOGIN" in off[0]
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_an_unknown_service_holds_the_wait(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _trusted(tmp_path)
     assert master_services.restore(("openbao", "gmail"), environ, tmp_path) == ["gmail: not a master service"]
     assert master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_a_hive_that_declares_nothing_drops_an_earlier_access_file(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _trusted(tmp_path)
     assert master_services.restore((), _environ(tmp_path), tmp_path) == []
@@ -149,6 +159,7 @@ def test_a_hive_that_declares_nothing_drops_an_earlier_access_file(tmp_path: Pat
     assert not master_services.pending(environ)
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_the_command_reports_names_and_exits_on_the_result(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -166,6 +177,7 @@ def test_the_command_reports_names_and_exits_on_the_result(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_the_retry_waits_between_tries_and_reports_a_problem_once(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -210,6 +222,7 @@ def _seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str) -> dict[st
     return json.loads(receipt.read_text())
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_only_a_spawned_master_gets_the_restored_access(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -225,6 +238,7 @@ def test_only_a_spawned_master_gets_the_restored_access(
     assert set(_seen(tmp_path, monkeypatch, "eng").values()) == {None}
 
 
+@pytest.mark.feature("hive-master-services-restored")
 def test_the_ready_marker_waits_for_the_declared_services(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
