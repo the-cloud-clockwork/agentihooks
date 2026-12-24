@@ -1,0 +1,10 @@
+{
+  "id": "shared-ledger-folder-off-the-runner-disk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-tests-memory-folder",
+  "behaviour": "The ledger tests that share one ledger folder keep their database in memory, so a runner whose disk stalls does not slow their commits; with too little memory free the folder stays on disk.",
+  "seam": "the ledger_dir fixture of tests/swarm_ledger/conftest.py, over the store scripts.swarm_ledger.storage opens in it",
+  "tests": [
+    "tests/swarm_ledger/test_shared_ledger_folder.py::test_the_shared_ledger_folder_is_in_memory_only_with_room"
+  ]
+}
