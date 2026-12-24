@@ -917,6 +917,15 @@ def _first_read_gate_offline(
 
 
 @pytest.fixture(autouse=True)
+def _standing_entries_never_end_with_the_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count the end of canon notes, register rules and shipped conditions from the year 2100, so a test turns red on
+    no calendar day; a test of the end sets the real ship day back."""
+    from scripts import ttl
+
+    monkeypatch.setattr(ttl, "STANDING_SHIPPED_AT_MS", 4_102_444_800_000)
+
+
+@pytest.fixture(autouse=True)
 def _package_conditions_offline(tmp_path, monkeypatch):
     from hooks.context import conditions
 
