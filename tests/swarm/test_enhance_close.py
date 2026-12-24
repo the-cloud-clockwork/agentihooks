@@ -1,5 +1,5 @@
 """Enhancement close: a plan task carrying enhances closes only on a complete plan section for its target, and the
-target stays held from eng and ci claims until full autonomy or the seat that decides approves the section."""
+target is marked planned only by full autonomy or once the seat that decides approves the section."""
 
 import json
 import re
@@ -14,7 +14,6 @@ import pytest
 
 from scripts.swarm import (
     change_class,
-    claim_hold,
     enhance_review,
     enhance_sweep,
     ledger_events,
@@ -34,7 +33,6 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.steps import CallStep
 from scripts.tick.steps import thin as thin_step
 from tests.swarm.test_phase_planning import DONE_WHEN, MASTER_SEAT, SLUG, core, env, items, state  # noqa: F401
-from tests.swarm.test_thin_hold import view
 
 MASTER = "master@a1b2c3-0001"
 PLANNER = "planner@a1b2c3-0002"
@@ -42,7 +40,6 @@ TARGET = "t1"
 ENHANCE = "enhance-t1"
 ANCHOR = "t1-plan"
 Seats = tuple[RedisStore, Any]
-HELD = "it waits for its enhancement plan task enhance-t1"
 URL = "https://github.com/acme/app/issues/1"
 FAULTS = "Task t1 has a description under 20 words. Task t1 names no territory."
 MISSING = "The section has no Protection plan heading. The section has no done when sentence."
@@ -94,11 +91,6 @@ def publish(body: str) -> None:
 
 def task(task_id: str) -> dict[str, Any]:
     return next(t for t in state(SLUG)["tasks"] if t["id"] == task_id)
-
-
-def hold(task_id: str) -> str:
-    seen = view(state(SLUG))
-    return claim_hold.hold(seen.rows[task_id], seen.rows, seen.doc, seen.graph, "")
 
 
 def enhance(by: str, value: str, task_id: str = TARGET) -> tuple[dict[str, Any], list[str]]:
@@ -211,7 +203,7 @@ def thin(seats: Seats) -> Seats:
     store, ledger = seats
     planned(ledger, enhances=TARGET)
     ledger.set_enhancement(SLUG, TARGET, "needed", "swarm")
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
     return store, ledger
 
 
@@ -238,7 +230,6 @@ def test_done_refuses_an_enhancement_whose_target_carries_no_plan_slice(
     assert code == 1
     assert enhance_review.UNSLICED.format(task=ENHANCE, target=TARGET) in err
     assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("claimed", "needed")
-    assert hold(TARGET) == HELD
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -266,11 +257,10 @@ def test_done_refuses_an_incomplete_section_and_names_every_missing_part(
     assert code == 1
     assert enhance_review.INCOMPLETE.format(target=TARGET, problems=MISSING) in err
     assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("claimed", "needed")
-    assert hold(TARGET) == HELD
 
 
 @pytest.mark.feature("swarm-enhance-close")
-def test_full_autonomy_closes_a_complete_enhancement_and_releases_the_target(
+def test_full_autonomy_closes_a_complete_enhancement_and_marks_the_target_planned(
     thin: Seats, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store, ledger = thin
@@ -280,7 +270,6 @@ def test_full_autonomy_closes_a_complete_enhancement_and_releases_the_target(
     code, out = cli(capsys, PLANNER, "done", "--slice", TARGET)
     assert (code, out["state"]) == (0, "done")
     assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("done", "planned")
-    assert hold(TARGET) == ""
     assert not [i for i in items(store, MASTER_SEAT) if ENHANCE in i.text]
 
 
@@ -290,13 +279,14 @@ def test_the_planner_of_a_thin_task_with_no_phase_publishes_into_its_own_phase_a
 ) -> None:
     """A thin task added with no phase gets from the thin task pass a manual phase of its own holding it and its
     enhancement task; the claimed planner publishes its plan into the phase its prompt names with publish-plan, points
-    the task at its section and closes its plan task with done, which marks the task planned and releases its hold."""
+    the task at its section and closes its plan task with done, which marks the task planned."""
     store, ledger = seats
     autonomy(store, "full")
     ledger.add_task(SLUG, {"task": TARGET, "title": "Task t1", "lane": "eng", "description": "Thin."}, "swarm")
     assert thin_step.unchecked(task(TARGET))
     assert thin_pass() == ["queued enhance-t1 for thin task t1"]
-    assert (task(TARGET)["phase"], task(ENHANCE)["phase"], hold(TARGET)) == (ENHANCE, ENHANCE, HELD)
+    assert (task(TARGET)["phase"], task(ENHANCE)["phase"]) == (ENHANCE, ENHANCE)
+    assert task(TARGET)["enhancement"] == "needed"
     ledger.update_task(SLUG, ENHANCE, {"state": "claimed", "claimed_by": PLANNER})
     assert core.sync(SLUG, ops=[{"op": "join", "id": "join-enhancer", "by": PLANNER, "role": "member"}])[1] == []
     plan = tmp_path / "plan.md"
@@ -313,7 +303,7 @@ def test_the_planner_of_a_thin_task_with_no_phase_publishes_into_its_own_phase_a
     ledger.update_task(SLUG, TARGET, fields, by=PLANNER)
     code, out = cli(capsys, PLANNER, "done", "--slice", TARGET)
     assert (code, out["state"]) == (0, "done")
-    assert (task(ENHANCE)["state"], task(TARGET)["enhancement"], hold(TARGET)) == ("done", "planned", "")
+    assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("done", "planned")
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -350,15 +340,14 @@ def test_full_autonomy_asks_the_master_when_the_slice_check_faults_the_target(
     code, _ = cli(capsys, PLANNER, "done", "--slice", TARGET)
     assert code == 0
     assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("done", "needed")
-    assert hold(TARGET) == HELD
     assert asked(store) == enhance_review.REVIEW.format(task=ENHANCE, target=TARGET, slug=SLUG, found=FAULTS)
     code, out = cli(capsys, MASTER, "plan", "approve", "--task", ENHANCE)
     assert (code, out) == (0, {"task": ENHANCE, "target": TARGET, "state": "approved"})
-    assert (task(TARGET)["enhancement"], hold(TARGET)) == ("planned", "")
+    assert task(TARGET)["enhancement"] == "planned"
 
 
 @pytest.mark.feature("swarm-enhance-close")
-def test_delegate_holds_the_target_until_the_master_approves_the_task(
+def test_delegate_leaves_the_target_unplanned_until_the_master_approves_the_task(
     thin: Seats, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store, ledger = thin
@@ -366,16 +355,15 @@ def test_delegate_holds_the_target_until_the_master_approves_the_task(
     sliced(ledger, section())
     assert cli(capsys, PLANNER, "done", "--slice", TARGET)[0] == 0
     assert (task(ENHANCE)["state"], task(TARGET)["enhancement"]) == ("done", "needed")
-    assert hold(TARGET) == HELD
     found = enhance_review.CLEAN
     assert asked(store) == enhance_review.REVIEW.format(task=ENHANCE, target=TARGET, slug=SLUG, found=found)
     store.put_agent(SLUG, AgentRecord(name="planner@a1b2c3-0009", lane="plan", task="t9"))
     code, err = cli(capsys, "planner@a1b2c3-0009", "plan", "approve", "--task", ENHANCE)
     assert (code, err) == (1, f"swarm: {enhance_review.MASTER_ONLY.format(autonomy='delegate')}")
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
     code, out = cli(capsys, MASTER, "plan", "approve", "--task", ENHANCE)
     assert (code, out) == (0, {"task": ENHANCE, "target": TARGET, "state": "approved"})
-    assert (task(TARGET)["enhancement"], hold(TARGET)) == ("planned", "")
+    assert task(TARGET)["enhancement"] == "planned"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -387,18 +375,18 @@ def test_the_operator_decides_an_enhancement_at_manual_and_assist(
     autonomy(store, level)
     sliced(ledger, section())
     assert cli(capsys, PLANNER, "done", "--slice", TARGET)[0] == 0
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
     relay = enhance_review.RELAY.format(task=ENHANCE, target=TARGET, autonomy=level, found=enhance_review.CLEAN)
     assert asked(store) == relay
     code, err = cli(capsys, MASTER, "plan", "approve", "--task", ENHANCE)
     assert (code, err) == (1, f"swarm: {enhance_review.OPERATOR.format(autonomy=level, target=TARGET)}")
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
     ledger.set_enhancement(SLUG, TARGET, "planned", "operator")
-    assert (task(TARGET)["enhancement"], hold(TARGET)) == ("planned", "")
+    assert task(TARGET)["enhancement"] == "planned"
 
 
 @pytest.mark.feature("swarm-enhance-close")
-def test_send_back_reopens_the_enhancement_with_the_note_and_keeps_the_target_held(
+def test_send_back_reopens_the_enhancement_with_the_note_and_keeps_the_target_unplanned(
     thin: Seats, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store, ledger = thin
@@ -414,7 +402,7 @@ def test_send_back_reopens_the_enhancement_with_the_note_and_keeps_the_target_he
     described = "Enhance task t1 into a full plan section.\n\nSent back: Name the parser seam"
     assert (reopened["state"], reopened["claimed_by"], reopened["description"]) == ("open", "", described)
     assert state(SLUG)["_meta"]["stamps"][f"tasks/{ENHANCE}/state"]["by"] == MASTER
-    assert (task(TARGET)["enhancement"], hold(TARGET)) == ("needed", HELD)
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -425,7 +413,7 @@ def test_a_review_refuses_an_enhancement_that_is_not_in_review(thin: Seats, caps
     assert (code, err) == (1, f"swarm: {enhance_review.NOT_IN_REVIEW.format(target=TARGET)}")
     code, err = cli(capsys, MASTER, "plan", "approve", "--task", TARGET)
     assert (code, err) == (1, f"swarm: {enhance_review.UNTARGETED.format(task=TARGET)}")
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -453,21 +441,21 @@ def test_the_enhancement_op_refuses_a_malformed_write(change: dict[str, Any]) ->
 )
 def test_only_the_master_or_the_operator_may_skip_an_enhancement(thin: Seats, author: str) -> None:
     assert refused(author, "skipped") == ledger_enhancement.SKIP.format(by=author, task=TARGET)
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
 @pytest.mark.parametrize(("author", "lane"), [("engineer@a1b2c3-0003", "eng"), ("ci@a1b2c3-0004", "ci")])
 def test_an_eng_or_ci_worker_never_sets_an_enhancement(thin: Seats, author: str, lane: str) -> None:
     assert refused(author, "planned") == ledger_enhancement.WORKER.format(by=author, lane=lane, task=TARGET)
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
 @pytest.mark.parametrize("author", [PLANNER, "dispatcher@a1b2c3-0005", "swarm"])
 def test_only_a_closed_enhancement_the_master_or_the_operator_marks_a_task_planned(thin: Seats, author: str) -> None:
     assert refused(author, "planned") == ledger_enhancement.PLANNED.format(by=author, task=TARGET)
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -478,7 +466,7 @@ def test_the_master_or_the_operator_skips_an_enhancement(thin: Seats, author: st
     assert rejected == []
     assert (event["by"], event["target"]) == (author, f"tasks/{TARGET}")
     assert found["_meta"]["stamps"][f"tasks/{TARGET}/enhancement"]["by"] == author
-    assert (task(TARGET)["enhancement"], hold(TARGET)) == ("skipped", "")
+    assert task(TARGET)["enhancement"] == "skipped"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -490,7 +478,7 @@ def test_the_enhancement_op_refuses_a_task_the_ledger_does_not_hold(thin: Seats)
 def test_a_task_update_never_writes_an_enhancement(thin: Seats) -> None:
     with pytest.raises(SwarmError, match="task_update may set only"):
         thin[1].update_task(SLUG, TARGET, {"enhancement": "planned"})
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -752,55 +740,6 @@ def test_other_task_writes_are_not_assignments(task: dict[str, Any], fields: dic
     assert ledger_enhancement.assigning(task, fields) is False
 
 
-def assigned(doc: dict[str, Any], task_id: str, fields: dict[str, Any]) -> tuple[bool, list[str]]:
-    ctx = Mock()
-    ctx.refused = []
-    task = next(row for row in doc["tasks"] if row["id"] == task_id)
-    return ledger_enhancement.assignment(doc, task, fields, ctx), ctx.refused
-
-
-CLAIM = {"state": "claimed", "claimed_by": "engineer@a1b2c3-0003"}
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("target", [{"state": "done"}, {"done": True}, {"enhancement": "skipped"}, {"frozen": True}])
-def test_assigning_a_planner_whose_target_is_settled_or_frozen_is_withdrawn(target: dict[str, Any]) -> None:
-    aim = {"id": TARGET, "lane": "eng", "state": "open", **target}
-    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
-    held, refused = assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER})
-    assert (held, refused) == (True, [f"task {ENHANCE} enhancement planning was withdrawn"])
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_assigning_a_planner_whose_target_still_needs_it_passes() -> None:
-    aim = {"id": TARGET, "lane": "eng", "state": "open", "enhancement": "needed"}
-    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
-    assert assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER}) == (False, [])
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_assigning_frozen_work_is_held() -> None:
-    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
-    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is frozen"])
-    assert "enhancement" not in doc["tasks"][0]
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_assigning_thin_unfrozen_work_is_held_for_its_planner() -> None:
-    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
-    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
-    doc = graded(target, plan)
-    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is held for unfrozen grading"])
-    assert target["enhancement"] == "needed"
-    assert [row["id"] for row in doc["tasks"]] == [TARGET, ENHANCE]
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_write_that_assigns_nobody_is_never_held() -> None:
-    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
-    assert assigned(doc, TARGET, {"description": "Still thin."}) == (False, [])
-
-
 @pytest.mark.feature("task-enhancement-expected-value")
 def test_an_omitted_enhancement_expectation_keeps_legacy_writes() -> None:
     row = {"id": TARGET, "enhancement": "planned"}
@@ -828,7 +767,9 @@ STATED = (
 
 
 @pytest.mark.feature("swarm-enhance-release")
-def test_the_master_release_frees_a_held_task_whose_spec_states_its_proof_through_the_ledger(seats: Seats) -> None:
+def test_the_master_release_skips_the_planning_of_a_task_whose_spec_states_its_proof_through_the_ledger(
+    seats: Seats,
+) -> None:
     _, ledger = seats
     target = {"task": TARGET, "title": "Task t1", "lane": "eng", "phase": "p1", "description": STATED}
     ledger.add_task(SLUG, target, "swarm")
@@ -837,7 +778,7 @@ def test_the_master_release_frees_a_held_task_whose_spec_states_its_proof_throug
         SLUG, {**plan, "enhances": TARGET, "description": "Enhance task t1 into a full plan section."}, "swarm"
     )
     ledger.set_enhancement(SLUG, TARGET, "needed", "swarm")
-    assert hold(TARGET) == HELD
+    assert task(TARGET)["enhancement"] == "needed"
     released: list[list[dict[str, Any]]] = []
 
     class Checked(Applying):
@@ -866,7 +807,6 @@ def test_the_master_release_frees_a_held_task_whose_spec_states_its_proof_throug
         }
     ]
     assert (task(TARGET)["enhancement"], task(ENHANCE)["out_of_scope"]) == ("skipped", True)
-    assert hold(TARGET) == ""
 
 
 class RefusingRelease(Applying):

@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import claim_hold, freeze, preempt, profile_first, readiness, seat_spawn, timing
+from scripts.swarm import freeze, preempt, profile_first, readiness, seat_spawn, timing
 from scripts.swarm import tick as tick_module
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import claims
@@ -44,7 +44,7 @@ def test_ready_in_order_reads_the_same_tasks_from_a_prebuilt_claim_view(store):
 def test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency(store: RedisStore) -> None:
     rows = FakeLedger([{"id": "follow", "lane": "eng", "rank": "urgent", "follow_up": True, "depends_on": ["ghost"]}])
     doc = rows.state("sw")
-    doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "master"}]
+    doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "operator"}]
     claims = tick_module.claim_view("sw", store, rows.rows, doc)
     assert claims.view.admitted == frozenset({"follow", "ghost"})
     assert tick_module.ready_in_order("sw", store, rows.rows, doc, "eng", claims=claims) == []
@@ -138,17 +138,16 @@ def test_claim_view_asks_the_store_only_for_tasks_the_cheap_checks_do_not_alread
     assert found.view.claimed("ready1") is False
 
 
-def test_claim_view_still_reads_a_live_claim_once_a_verify_wait_turns_ready_mid_pass(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rows = FakeLedger([{"id": "verifying", "lane": "eng", "awaiting": "verify", "contract": {"after_at": 2_000}}])
+def test_claim_view_still_reads_a_live_claim_once_a_dependency_lands_mid_pass(store: RedisStore) -> None:
+    rows = FakeLedger([{"id": "waiting", "lane": "eng", "depends_on": ["blocker"]}, {"id": "blocker", "lane": "eng"}])
     doc = rows.state("sw")
-    assert store.claim("sw", "verifying", "someone", 60_000)
-
-    clock = iter([1.0, 3.0])
-    monkeypatch.setattr(claim_hold, "time", lambda: next(clock))
-
+    assert store.claim("sw", "waiting", "someone", 60_000)
     found = claims.claim_view("sw", store, rows.rows, doc)
-    assert found.view.claimed("verifying") is True
-    task = rows.rows["verifying"]
-    assert readiness.claimable(task, "eng", found.view) is False
+    view, task = found.view, rows.rows["waiting"]
+    assert readiness.ready(task, view.rows, view.doc, view.graph, view.fix, slug="sw") is False
+
+    rows.rows["blocker"]["state"] = "done"
+
+    assert readiness.ready(task, view.rows, view.doc, view.graph, view.fix, slug="sw") is True
+    assert view.claimed("waiting") is True
+    assert readiness.claimable(task, "eng", view) is False

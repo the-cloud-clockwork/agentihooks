@@ -106,6 +106,9 @@ class TestRate:
         assert ledger_stats.closed_last_hour(d, [event("task done", "a", NOW - HOUR)], NOW) == ["a"]
 
 
+FOCUS = {"verb": "focus", "target": "tasks/w", "by": "operator"}
+
+
 class TestFrozenAdmission:
     @pytest.mark.feature("ledger-stats-admission-batch")
     def test_frozen_calls_admitted_once_regardless_of_pending_count(self, monkeypatch):
@@ -123,18 +126,18 @@ class TestFrozenAdmission:
         assert calls == [1]
 
     @pytest.mark.feature("ledger-stats-admission-batch")
-    def test_frozen_propagates_held_status_through_a_dependency_chain(self):
-        x, y, z = task("x", "open"), task("y", "open", depends_on=["x"]), task("z", "open", depends_on=["y"])
-        pending = {"x": x, "y": y, "z": z}
-        d = doc(tasks=[x, y, z], freezes=[{"verb": "freeze", "target": "tasks/x"}])
-        assert ledger_stats.frozen(d, pending, {}) == {"x", "y", "z"}
+    def test_frozen_propagates_held_status_through_a_dependency_chain(self) -> None:
+        x = task("x", "open")
+        y, z = task("y", "open", "fix", ["x"]), task("z", "open", "fix", ["y"])
+        d = doc(tasks=[x, y, z, task("w", "open")], freezes=[FOCUS])
+        assert ledger_stats.frozen(d, {"x": x, "y": y, "z": z}, {"fix_phase": "fix"}) == {"x", "y", "z"}
 
     @pytest.mark.feature("ledger-stats-admission-batch")
-    def test_frozen_leaves_a_chain_with_no_frozen_ancestor_free(self):
-        x, y, w = task("x", "open"), task("y", "open", depends_on=["x"]), task("w", "open")
-        pending = {"x": x, "y": y, "w": w}
-        d = doc(tasks=[x, y, w], freezes=[{"verb": "freeze", "target": "tasks/x"}])
-        assert ledger_stats.frozen(d, pending, {}) == {"x", "y"}
+    def test_frozen_leaves_a_chain_with_no_frozen_ancestor_free(self) -> None:
+        x, y = task("x", "open"), task("y", "open", "fix", ["x"])
+        u, v = task("u", "open", "fix"), task("v", "open", "fix", ["u"])
+        d = doc(tasks=[x, y, u, v, task("w", "open")], freezes=[FOCUS])
+        assert ledger_stats.frozen(d, {"x": x, "y": y, "u": u, "v": v}, {"fix_phase": "fix"}) == {"x", "y"}
 
 
 class TestTimeLeft:

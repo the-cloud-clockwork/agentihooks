@@ -88,7 +88,7 @@ def test_ready_is_open_in_scope_unmerged_and_unheld() -> None:
         ]
     )
     view = snapshot(found)
-    assert [t for t in view.rows if readiness.ready(view.rows[t], view.rows, found, view.graph, "")] == ["a"]
+    assert [t for t in view.rows if readiness.ready(view.rows[t], view.rows, found, view.graph, "")] == ["a", "b"]
 
 
 def test_claimable_needs_the_lane_readiness_and_no_claim():
@@ -185,21 +185,21 @@ def test_publish_refreshes_quota_metadata_without_a_new_claim_generation(bus: Bu
     delivery.ack()
 
 
-def test_offers_cover_every_ready_task_in_its_own_lane_and_skip_frozen_claimed_and_laneless():
+def test_offers_cover_every_ready_task_in_its_own_lane_and_skip_waiting_claimed_and_laneless() -> None:
     found = doc(
         [
             task("a"),
             task("b", lane="ci"),
-            task("frozen"),
+            task("waits", depends_on=["held"]),
             task("claimed"),
             task("held", state="claimed"),
             task("laneless", lane=""),
             task("plan", lane="plan", phase="p2"),
-        ],
-        freezes=[{"verb": "freeze", "target": "tasks/frozen"}],
+        ]
     )
     view = snapshot(found, claimed={"claimed"})
-    assert [(event.key, event.data["lane"]) for event in readiness.offers(view, NOW)] == [("a", "eng"), ("b", "ci")]
+    offered = [(event.key, event.data["lane"]) for event in readiness.offers(view, NOW)]
+    assert offered == [("a", "eng"), ("b", "ci"), ("plan", "plan")]
 
 
 def test_publish_offers_each_ready_task_to_its_lane_queue_once_per_generation(bus):
@@ -248,12 +248,15 @@ def test_an_offer_still_queued_past_the_dedupe_window_is_not_offered_again(bus: 
     assert queued(bus, "eng", view) == ["a"]
 
 
-def test_an_unfrozen_task_is_offered_again_once_the_dedupe_window_from_its_first_offer_passes(bus, clock):
+def test_a_withdrawn_task_is_offered_again_once_the_dedupe_window_from_its_first_offer_passes(
+    bus: Bus, clock: Clock
+) -> None:
     found = doc([task("a")])
     readiness.publish(bus, snapshot(found), NOW)
-    frozen = snapshot(doc([task("a")], freezes=[{"verb": "freeze", "target": "tasks/a"}]))
+    elsewhere = [{"verb": "focus", "target": "tasks/b", "by": "operator"}]
+    held = snapshot(doc([task("a"), task("b", state="claimed")], freezes=elsewhere))
     queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
-    assert readiness.take(queue, frozen, 0) is None
+    assert readiness.take(queue, held, 0) is None
     clock.now += BusConfig().dedupe_window_ms - 1
     assert readiness.publish(bus, snapshot(found), clock.now) == []
     clock.now += 1
@@ -516,12 +519,11 @@ def test_order_marks_change_the_order_of_offers_and_never_which_tasks_are_offere
             task("b", lane="ci", **mark),
             task("dep", **mark),
             task("waits", depends_on=["dep"], **mark),
-            task("frozen", **mark),
             task("claimed", **mark),
             task("done", state="done", **mark),
             task("z", **mark),
         ]
-        found = doc(tasks, freezes=[{"verb": "freeze", "target": "tasks/frozen"}])
+        found = doc(tasks)
         return [event.key for event in readiness.offers(snapshot(found, claimed={"claimed"}), NOW)]
 
     assert offered({}) == ["a", "b", "dep", "z"]
@@ -530,7 +532,7 @@ def test_order_marks_change_the_order_of_offers_and_never_which_tasks_are_offere
 
 @pytest.mark.feature("ready-ordered-offer-first")
 def test_under_a_focus_an_ordered_task_outside_it_is_not_offered_and_focused_offers_keep_their_order() -> None:
-    focus = [{"verb": "focus", "target": "tasks/f2"}, {"verb": "focus", "target": "tasks/f1"}]
+    focus = [{"verb": "focus", "target": target, "by": "operator"} for target in ("tasks/f2", "tasks/f1")]
     found = doc([task("o", ordered=ORDER), task("f1", ordered=ORDER), task("f2"), task("n")], freezes=focus)
     assert [event.key for event in readiness.offers(snapshot(found), NOW)] == ["f2", "f1"]
 
@@ -657,15 +659,12 @@ FOCUS_FORMS: tuple[tuple[str, ...], ...] = (
     ("lane:",),
     ("phase:p1",),
     ("tasks/t4", "tasks/t4", "kind:ops"),
-    ("phases/p1", "freeze tasks/t4"),
-    ("freeze phases/p2",),
 )
 
 
 def generated(forms: tuple[str, ...], plain: bool = False) -> readiness.Snapshot:
     """A ledger of twelve tasks that vary lane, kind, phase, rank and order mark, three of them waiting on another,
-    under the given freeze records: a form is a focus target, or `freeze` and a target. Plain, the tasks carry no
-    rank and no order mark."""
+    under a focus the operator wrote on each given target. Plain, the tasks carry no rank and no order mark."""
     marks = (None, {"at": 3, "by": "operator"}, {"at": 7, "by": "operator"})
     waits = {1: ["t10"], 9: ["t6"], 0: ["t7"]}
     tasks = [
@@ -680,18 +679,13 @@ def generated(forms: tuple[str, ...], plain: bool = False) -> readiness.Snapshot
         )
         for index, (rank, mark) in enumerate(itertools.product((None, "urgent", "high", "low"), marks))
     ]
-    records = [
-        {"verb": "freeze", "target": form.removeprefix("freeze ")}
-        if form.startswith("freeze ")
-        else {"verb": "focus", "target": form}
-        for form in forms
-    ]
+    records = [{"verb": "focus", "target": form, "by": "operator"} for form in forms]
     phases = [{"id": "p1", "title": "build", "depends_on": []}, {"id": "p2", "title": "later", "depends_on": []}]
     return snapshot(doc(tasks, phases=phases, freezes=records))
 
 
 def recorded_run() -> dict[str, dict[str, list[str]]]:
-    """For each set of freeze records: the offers in order, the waiting offers `behind` moves, and what one pass
+    """For each set of focus records: the offers in order, the waiting offers `behind` moves, and what one pass
     places and leaves queued in each lane after an earlier pass queued the same tasks plain."""
     found: dict[str, dict[str, list[str]]] = {}
     for forms in FOCUS_FORMS:
@@ -733,11 +727,11 @@ def test_a_live_offer_has_no_withdrawal():
     assert readiness.withdrawal(readiness.offer(view.rows["a"], view, NOW), view) == ""
 
 
-def test_an_offer_is_withdrawn_once_its_task_is_frozen_claimed_moved_or_gone():
+def test_an_offer_is_withdrawn_once_its_task_is_held_claimed_moved_or_gone() -> None:
     offered = snapshot(doc([task("a")]))
     event = readiness.offer(offered.rows["a"], offered, NOW)
-    frozen = doc([task("a")], freezes=[{"verb": "freeze", "target": "tasks/a"}])
-    assert readiness.withdrawal(event, snapshot(frozen)) == "the freeze on task title a holds it"
+    waits = doc([task("a", depends_on=["b"]), task("b")])
+    assert readiness.withdrawal(event, snapshot(waits)) == "it waits on task b"
     assert readiness.withdrawal(event, snapshot(doc([task("a")]), claimed={"a"})) == "it is claimed"
     assert readiness.withdrawal(event, snapshot(doc([task("a", state="claimed")]))) == "it is claimed"
     assert readiness.withdrawal(event, snapshot(doc([task("a", claim_generation=1)]))) == "it is at generation 1"
@@ -767,9 +761,7 @@ def test_withdrawal_judges_readiness_holds_and_admission_on_the_snapshot(monkeyp
 def test_take_terminates_withdrawn_offers_and_returns_the_first_live_one(bus, clock):
     found = doc([task("a"), task("b"), task("c")])
     readiness.publish(bus, snapshot(found), NOW)
-    now = snapshot(
-        doc([task("a", state="claimed"), task("b"), task("c")], freezes=[{"verb": "freeze", "target": "tasks/b"}])
-    )
+    now = snapshot(doc([task("a", state="claimed"), task("b", depends_on=["a"]), task("c")]))
     queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
     delivery = readiness.take(queue, now, 0)
     assert (delivery.event.key, delivery.attempt) == ("c", 1)

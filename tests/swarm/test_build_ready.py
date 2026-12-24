@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import claim_hold, phase_state, slice_check, thin_task
+from scripts.swarm import phase_state, slice_check, thin_task
 
 SPEC = (
     "Teach the claim path to admit fully specified work while its phase is still being planned. "
@@ -51,7 +51,6 @@ def test_a_build_ready_task_in_a_phase_being_planned_is_admitted_and_never_marke
     assert phase_state.lifecycle(phase, document) == state
     assert thin_task.build_ready(ready)
     assert phase_state.admits(ready, document)
-    assert claim_hold.phased(ready, document) == ""
     assert thin_task.exempt(ready)
     assert thin_task.thin(ready) == []
 
@@ -83,7 +82,6 @@ def test_a_planner_written_build_ready_task_waits_for_the_slice_review(state: st
     sliced = task(plan_slice="ready-slice")
     assert thin_task.build_ready(sliced)
     assert not phase_state.admits(sliced, doc(phase, sliced, *plans))
-    assert claim_hold.phased(sliced, doc(phase, sliced, *plans))
     standalone = task()
     assert phase_state.admits(standalone, doc(phase, standalone, *plans))
 
@@ -113,7 +111,6 @@ def test_a_task_that_is_not_build_ready_still_goes_to_the_planner(fields: dict[s
     document = doc(phase, thin, *plans)
     assert not thin_task.build_ready(thin)
     assert not phase_state.admits(thin, document)
-    assert claim_hold.phased(thin, document)
     assert not thin_task.exempt(thin)
 
 
@@ -141,7 +138,6 @@ def test_an_auto_phase_whose_every_task_is_build_ready_builds_and_keeps_its_rele
         assert phase_state.status(document)["p"]["state"] == "building"
         assert phase_state.admits(release(), document)
         assert phase_state.admits(enhancer(), document)
-        assert claim_hold.phased(release(), document) == ""
     assert phase_state.lifecycle(phase, doc(phase, TRIMMED)) == "to_plan"
 
 

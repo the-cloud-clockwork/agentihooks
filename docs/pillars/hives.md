@@ -2023,11 +2023,11 @@ A task is offered when all of these hold:
 
 - It names a lane.
 - It is not a workstation task, or it is pinned to no hive or to the root hive.
-- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, its
-  phase, a freeze or a focus elsewhere, or its post merge proof window (see
-  [How a freeze hold is named](swarm.md#how-a-freeze-hold-is-named)).
+- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, a focus the
+  operator ordered elsewhere, the check of a fix or the restriction on new features (see
+  [What holds a claim](swarm.md#what-holds-a-claim)).
 - No running agent and no recorded claimant holds it.
-- The swarm is `running`, and no release wait, apply wait, fleet red hold or lab wait holds the task.
+- The swarm is `running`, and no release wait, apply wait or fleet red hold holds the task.
 
 The offers are sorted by three keys, in this order:
 
@@ -2048,8 +2048,8 @@ The offers are sorted by three keys, in this order:
 Ties keep the order of the task rows in the ledger export. The rank band decides before the focus position, so an
 `urgent` task inside a later focus goes out ahead of a `normal` task inside an earlier one.
 
-The sort applies to every task that passes the claim holds above. While a focus has open work, the tasks outside it are
-held and not offered, with two kinds of exception that are offered beside the focused tasks and go out after them,
+The sort applies to every task that passes the claim holds above. While a focus the operator ordered has open work, the
+tasks outside every focus are held and not offered, with two kinds of exception that are offered beside the focused tasks and go out after them,
 whatever their rank:
 
 - A task of a Doctor swarm's fix phase, which no focus holds.
@@ -2180,8 +2180,8 @@ and its detector with it. `legacy-spawn-events-coverage` is now a retired id in 
 | An `urgent` task waits while `normal` tasks of the same lane start | Its offer is queued behind offers from earlier passes, or it was handed back. Read the hub `readiness` line: `placed=0` with `offers` above zero means every offer was already queued, or the bus dropped a repeat inside its dedupe window. |
 | A focused task starts after a task of a later focus record | The later task has a better rank band; the band decides before the focus position. |
 | A task on the critical chain does not start first at `delegate` or `full` autonomy | Offers ignore the chain guard band. Raise the task's rank, or focus it, before its next offer. |
-| A task outside the focus is offered while the focus has open work | It is a Doctor fix phase task, or a focused task waits on it. Read its `phase`, and the `depends_on` and `parked_on` of the focused tasks. |
-| No offer for a task that looks ready | A claim hold, a recorded claimant or a wait holds it, or the swarm is not `running`; [Freeze and focus](swarm.md#freeze-and-focus) and `agentihooks swarm <slug> status` name the holds. |
+| A task outside the focus is offered while the focus has open work | The focus carries neither the operator's hand nor his words, it is a Doctor fix phase task, or a focused task waits on it. Read its `phase`, and the `depends_on` and `parked_on` of the focused tasks. |
+| No offer for a task that looks ready | A claim hold, a recorded claimant or a wait holds it, or the swarm is not `running`; [What holds a claim](swarm.md#what-holds-a-claim) lists them. |
 
 ### What an admission reads
 
@@ -2216,8 +2216,8 @@ steps (`admission_view.withdrawal`):
 1. The local checks of `readiness.withdrawal` on the narrow rows: the task is gone; it is claimed, because an
    unfinished agent of the swarm holds it or the swarm store names a claimant; it is not `open`; it is at another
    claim generation or moved to another lane; it is out of scope or merged into another task; a dependency is not
-   done; a claim hold holds it, such as a thin task or one waiting for its post merge proof window; the swarm is not
-   `running`; or a release, apply, fleet red or lab wait holds it.
+   done; a claim hold holds it, such as a fix waiting for its fresh session check; the swarm is not
+   `running`; or a release, apply or fleet red wait holds it.
 2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, freezes, focus
    records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
    hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,
@@ -2241,7 +2241,7 @@ only the root hive takes, across every `events` swarm. For each swarm it reads o
 (`GET tasks?states=open&pinned=1`) and keeps those `readiness.root_only` accepts: pinned to the root hive, or a
 workstation task pinned to no other hive. It then reads the rows they name and counts the tasks that pass both the
 local checks and the ledger's claim gate verdict, which one read, `GET focus/ids:<id>,<id>`, gives for all of them.
-A frozen root only task keeps no slot. A swarm with no such task costs one read.
+A root only task a focus holds keeps no slot. A swarm with no such task costs one read.
 
 The claim's continuation reads only the tasks on the branches it may continue from, cut to `branch`,
 `branch_repo` and `pr_url` (`GET tasks?branches=<names>&fields=branch,branch_repo,pr_url`). A row the claim already
@@ -2350,8 +2350,8 @@ now keeps each long list it read whole, up to 32 MB of them, and reads it again 
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
-  admissions on a ledger whose revision moves and count its export reads at zero, refuse a frozen, unfocused, phased,
-  waiting or thin task without claiming it, and claim a task once its dependency is done.
+  admissions on a ledger whose revision moves and count its export reads at zero, refuse an unfocused or waiting
+  task without claiming it, and claim a task once its dependency is done.
   `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query
@@ -2384,7 +2384,7 @@ semgrep --test --config .semgrep-incidents/hub-admission-reads-full-export.yml \
 |---|---|---|
 | `late:` lines still show a `snapshot=` mark | The hub runs a release from before #13245 | Roll the hub to the newest release. |
 | `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the whole document | Expected on a large ledger. |
-| An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency, a freeze, a focus elsewhere or an earlier phase; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Freeze and focus](swarm.md#freeze-and-focus). |
+| An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency or a focus elsewhere; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Freeze and focus](swarm.md#freeze-and-focus). |
 | A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned` or `branches` on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `State and offset read the done rows of a collection` | It sent `state`, `offset` or `q` on a path that is not a ledger collection | Drop that parameter, and send the selection on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `Request does not match the resource schema` | `pinned` carries a value other than `1`, a list passes its length limit, or the ledger server runs a release before #13245 | Send `pinned=1` and split a long list over several reads; otherwise roll the ledger server, or read through the ledger client from a checkout on the newest release. |

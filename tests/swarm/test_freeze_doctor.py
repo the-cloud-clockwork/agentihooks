@@ -67,19 +67,22 @@ def test_the_doctor_drain_notice_names_each_watched_focus(store):
     ]
 
 
-def test_the_doctor_drain_notice_names_its_own_freeze_before_the_watched_focus(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "watch", "phase": "p1"}], record("phases/p1"))
+def test_the_doctor_drain_notice_names_its_own_focus_before_the_watched_focus(store: RedisStore) -> None:
+    tasks = [{"id": "watch", "phase": "p1"}, {"id": "hot", "phase": "p2", "lane": "ci", "state": "blocked"}]
+    ledger = doctor(store, [record("plans/a", "focus")], tasks, record("lane:ci", "focus"))
     ticked(store, ledger)
     assert ledger.notes == [
-        "The swarm has no task it may start: 1 open task is held by the freeze on phase Build "
-        "and the focus on plan Swarm v2 in the watched swarm"
+        "The swarm has no task it may start: 1 open task is held by the focus on the ci lane "
+        "and the focus on plan Swarm v2 in the watched swarm, one blocked task waits for you"
     ]
 
 
-def test_a_watched_focus_holding_only_fixes_stays_out_of_the_drain_notice(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "fix", "phase": loop.FIX_PHASE}], record("lane:eng"))
+def test_a_watched_focus_holding_only_fixes_stays_out_of_the_drain_notice(store: RedisStore) -> None:
+    cause = {"id": "cause", "phase": loop.FIX_PHASE, "state": "blocked"}
+    fix = {"id": "fix", "phase": loop.FIX_PHASE, "depends_on": ["cause"]}
+    ledger = doctor(store, [record("plans/a", "focus")], [cause, fix])
     ticked(store, ledger)
-    assert ledger.notes == ["The swarm has no task it may start: 1 open task is held by the freeze on the eng lane"]
+    assert ledger.notes == ["The swarm has no task left to start, one blocked task waits for you"]
 
 
 def test_watched_attaches_the_named_focuses_and_leaves_other_swarms_untouched(store):

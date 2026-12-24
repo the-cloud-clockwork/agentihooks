@@ -1,4 +1,4 @@
-"""The thin claim hold: an eng or ci task the thin check marked for enhancement waits for its enhancement plan task."""
+"""Which eng or ci tasks still wait for their enhancement plan task, a reading that never holds a claim."""
 
 from typing import Any
 
@@ -64,21 +64,15 @@ def test_a_plan_lane_task_needing_enhancement_stays_claimable_by_planners() -> N
 
 
 @pytest.mark.feature("swarm-thin-hold")
-def test_a_sliced_task_still_needing_enhancement_stays_held_until_marked_planned() -> None:
-    found = doc(task("a", enhancement="needed", plan_slice="thin-check"))
-    assert reasons(found, "a") == (HELD, True, HELD)
-    assert readiness.claimable(found["tasks"][0], "eng", view(found)) is False
-    planned = doc(task("a", enhancement="planned", plan_slice="thin-check"))
-    assert readiness.claimable(planned["tasks"][0], "eng", view(planned)) is True
+def test_a_sliced_task_waits_for_its_plan_task_until_marked_planned() -> None:
+    assert claim_hold.thin(task("a", enhancement="needed", plan_slice="thin-check")) == HELD
+    assert claim_hold.thin(task("a", enhancement="planned", plan_slice="thin-check")) == ""
 
 
 @pytest.mark.feature("swarm-thin-hold")
 @pytest.mark.parametrize("lane", ["eng", "ci"])
-def test_an_eng_or_ci_task_needing_enhancement_is_held_from_its_lane_claim(lane: str) -> None:
-    found = doc(task("a", lane=lane, enhancement="needed"), task("b", lane=lane))
-    assert reasons(found, "a") == (HELD, True, HELD)
-    assert readiness.claimable(found["tasks"][0], lane, view(found)) is False
-    assert readiness.claimable(found["tasks"][1], lane, view(found)) is True
+def test_an_eng_or_ci_task_needing_enhancement_waits_for_its_plan_task(lane: str) -> None:
+    assert claim_hold.thin(task("a", lane=lane, enhancement="needed")) == HELD
 
 
 @pytest.mark.feature("thin-skip-open-pr")
@@ -92,17 +86,14 @@ def test_a_task_needing_enhancement_with_a_pull_request_is_released_to_its_lane_
 
 @pytest.mark.feature("thin-skip-open-pr")
 @pytest.mark.parametrize("branch", ["", "engineer-1"], ids=["no branch", "branch only"])
-def test_a_task_needing_enhancement_without_a_pull_request_stays_held(branch: str) -> None:
-    found = doc(task("a", enhancement="needed", pr_url="", branch=branch))
-    assert claim_hold.thin(found["tasks"][0]) == HELD
-    assert reasons(found, "a") == (HELD, True, HELD)
-    assert readiness.claimable(found["tasks"][0], "eng", view(found)) is False
+def test_a_task_needing_enhancement_without_a_pull_request_waits_for_its_plan_task(branch: str) -> None:
+    assert claim_hold.thin(task("a", enhancement="needed", pr_url="", branch=branch)) == HELD
 
 
 @pytest.mark.feature("swarm-thin-hold")
 def test_a_task_without_a_lane_reads_as_eng_for_the_thin_hold() -> None:
     bare = {k: v for k, v in task("a", enhancement="needed").items() if k != "lane"}
-    assert reasons(doc(bare), "a") == (HELD, True, HELD)
+    assert claim_hold.thin(bare) == HELD
 
 
 @pytest.mark.feature("swarm-thin-hold")
@@ -111,22 +102,14 @@ def test_the_thin_hold_names_the_enhancement_task_of_its_own_target() -> None:
     assert claim_hold.thin(task("t-x", enhancement="planned")) == ""
 
 
-@pytest.mark.feature("swarm-thin-hold")
-def test_an_earlier_hold_still_names_itself_before_the_thin_hold() -> None:
-    found = doc(task("dep"), task("a", enhancement="needed", depends_on=["dep"]))
-    assert reasons(found, "a") == ("it waits on task dep", True, "it waits on task dep")
-
-
 def enhancement(target: str) -> dict[str, Any]:
     return task(f"enhance-{target}", phase="", lane="plan", kind="plan", enhances=target)
 
 
 @pytest.mark.feature("swarm-enhancement-done-target")
-def test_a_plan_task_enhancing_a_done_target_is_held_from_every_planner_claim() -> None:
+def test_a_plan_task_enhancing_a_done_target_names_the_settled_target() -> None:
     target = task("a", lane="ci", state="done", enhancement="needed", pr_url=PULL, branch="ci-1")
-    found = doc(target, enhancement("a"))
-    assert reasons(found, "enhance-a") == (SETTLED, True, SETTLED)
-    assert readiness.claimable(found["tasks"][1], "plan", view(found)) is False
+    assert claim_hold.settled(enhancement("a"), {"a": target}) == SETTLED
 
 
 @pytest.mark.feature("swarm-enhancement-done-target")

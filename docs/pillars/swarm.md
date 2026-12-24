@@ -1570,7 +1570,7 @@ Agent commands take the agent name from `--as` or `AGENTIHOOKS_AGENT_NAME`:
 | `agentihooks swarm <id> ready DOC` | Release the seat of a task of any kind whose reviewed pull request waits only on checks and the merge queue ([Ready on a task of any kind](#ready-on-a-task-of-any-kind)). Refuses at manual or assist autonomy, without a recorded open pull request, or unless the worktree is clean and its head is the pull request head. Checks the document like `handoff`, records the pull request, head and worktree, marks the task `awaiting` `merge` (still `pr`), stores the handoff and ends the session; the finished agent no longer holds a seat and the tick never reopens the task as an orphan. Each tick the merge pass watches its checks like a checks wait, queues its green head as is like `merge queue`, with the same [automatic priority](../reference/delivery-tiers.md#automatic-priority-on-queue-entry) for an urgent or focused task, waits on the queue like a merge wait, then writes the same done fields `done` writes, closes its group members and removes the worktree with `wt.sh done`. A task of a kind other than code or ci is not closed on the merge: it goes back to `open` with no claimant, its pull request and handoff kept and a comment that it awaits its proof, and the worktree is removed. Red checks, a closed pull request or a queue ejection reopen the task for the next engineer with the handoff and leave the worktree in place; a green ejection with no failed merge group run of its own is queued again instead ([Ready merge pass queue exits](#ready-merge-pass-queue-exits)). Five refusals GitHub returns (a GraphQL error, or a base other than `dev`) reopen it too; any other queue failure, an outage or checks still running, is retried and never counted. The intent gate holds `ready` like `done` in its enforce and coach modes; off and observe let it pass without a verdict. |
 | `agentihooks swarm <id> block NOTE` | At delegate or full autonomy, refused until the task's blocker record has escalated through `resolve` (`--dev-red` is exempt). Comment the blocker, mark the task `blocked`, end the session. A task with a dependency that is not `done` blocks the same way and frees its claim; to keep the claim and wait for that dependency use `wait --on task ID`. Nothing reopens the blocked task when the dependency finishes; use `park` when it must resume then. Before blocking, refuses while a task worktree holds commits its remote branch lacks, naming the push to run, and records a pushed branch on the task; see [Blocking with unpushed commits](#blocking-with-unpushed-commits). |
 | `agentihooks swarm <id> trace-plan` | Trace `plan.md` in your task work folder, one piece per line (`- what \| area, area \| why`), to the task, its phase and the project intent through the classifier. A piece under 0.3 is cut and, once the plan passes, filed as a follow-up. The task's latest five scope authorizations, master relays of operator words and operator or master comments starting `In scope:`, travel in the trace intent, and the classifier asks whether each covers each piece that is not a clearance; a piece covered at 0.7 is kept, its row and the report's `authorized` name the authorization and it is never filed as a cut. A new authorization rechecks intent and coverage without sizing unchanged pieces from a passing plan. Only new or changed pieces are sized while task text, recon and repositories stay the same; each size question names their piece numbers. An unchanged plan counts no new failed attempt, and a follow up filed before the authorization stays filed. See [Task scope authorizations](#task-scope-authorizations) for recording scope, report examples and troubleshooting. A plan with more than half its pieces cut, or sized above one pull request at confidence 0.7, fails; the second failed plan blocks the task when `trace-plan-gate=deny` (default `log only` logs it). A piece appended to a passing plan is traced alone when the task title, description and scope authorizations are unchanged; a task text rewrite retraces every piece. See [Retrace a plan after rewriting a task](#retrace-a-plan-after-rewriting-a-task) for reuse, configuration and upgrade recovery. Before the task's pull request opens, a plan that does not fail is also judged by the intent check as a plan, on its kept pieces and plan slice: whether the planned work serves the phase, covers the task and weakens nothing, with no demand for shipped code or proof; that verdict is printed as `intent` and logged like a pull request verdict. The verdict lands in `plan-verdict.json`; no classifier answer gives `unchecked`, counted in the gate log. The `build` gate (`python -m scripts.gates build`, on Edit, Write, MultiEdit, NotebookEdit, Serena edit tools and `git commit`) refuses an engineer's or CI agent's edit before a passing verdict for the current `plan.md`, and an edit or staged file outside the kept pieces' areas and the task territory; the work folder, `~/scratchpad` and files outside any git work tree are exempt, and an `unchecked` verdict lets edits through, counted. `build-gate` defaults to `log only`. |
-| `agentihooks swarm <id> plan approve PHASE [--note TEXT]` / `plan send-back PHASE --note TEXT` / `plan approve --task TASK` / `plan send-back --task TASK --note TEXT` | Decide the slice of a phase in review. At `manual` and `assist` autonomy the operator decides with the **Approve plan** and **Send back** buttons on the phase row, and the command refuses an agent naming them (at `assist` the master posts its recommendation as a phase comment). At `delegate` and `full` only the master decides. Approve moves the phase to building and the tick claims its tasks on the same pass. Send back reopens the plan task, records the note for the planner's steering and counts a round; when the planner finishes again the tick reopens the review. The third send back leaves the plan task done, marks the review escalated and raises a priority naming the notes; only the operator decides after that, and an operator send back reopens the plan task whatever the count. With `--task TASK` in place of the phase, the command decides a closed enhancement of a thin task: the master approves or sends back the enhancement plan task TASK at `delegate` and `full` autonomy, and refuses at `manual` and `assist`, where the operator decides ([Closing the enhancement](#closing-the-enhancement-and-releasing-the-target)). Exactly one of the phase or `--task` is named. |
+| `agentihooks swarm <id> plan approve PHASE [--note TEXT]` / `plan send-back PHASE --note TEXT` / `plan approve --task TASK` / `plan send-back --task TASK --note TEXT` | Decide the slice of a phase in review. At `manual` and `assist` autonomy the operator decides with the **Approve plan** and **Send back** buttons on the phase row, and the command refuses an agent naming them (at `assist` the master posts its recommendation as a phase comment). At `delegate` and `full` only the master decides. Approve moves the phase to building and the tick claims its tasks on the same pass. Send back reopens the plan task, records the note for the planner's steering and counts a round; when the planner finishes again the tick reopens the review. The third send back leaves the plan task done, marks the review escalated and raises a priority naming the notes; only the operator decides after that, and an operator send back reopens the plan task whatever the count. With `--task TASK` in place of the phase, the command decides a closed enhancement of a thin task: the master approves or sends back the enhancement plan task TASK at `delegate` and `full` autonomy, and refuses at `manual` and `assist`, where the operator decides ([Closing the enhancement](#closing-the-enhancement-and-marking-the-target-planned)). Exactly one of the phase or `--task` is named. |
 | `agentihooks swarm <id> wait [MINUTES] [--on checks PR_URL\|RUN_URL\|merge PR_URL\|reply ITEM\|task ID\|lab CHECK_RUN_URL] [--reason TEXT]` | Declare a wait. While it holds, the tick counts no idle tick for you, so you are neither nudged nor retired. A checked wait (`--on`) lasts until the tick sees its thing resolve (the checks finish or the pull request closes or merges, a queued pull request merges or leaves the merge queue, an Actions run completes, is cancelled or is missing, a lab check run completes or is missing, the inbox item closes, the task is done or blocked), or until it expires after MINUTES, or 12 hours when MINUTES is omitted. When the thing resolves the tick ends the wait and sends you an inbox item; expiry sends none. For a red Actions run the item names its conclusion and each failed, timed out or cancelled job, or says its jobs could not be read. A lab wait takes any check run, such as that of a `lab/<gate>` or `lab-shadow/<gate>` check, as `https://github.com/<owner>/<repo>/runs/<id>` or a pull request checks link with `check_run_id=<id>`; its item reads `lab check <url>, now green`, or `lab check <url>, now red; gate <gate> concluded <conclusion>`, and a running check run holds the wait. [When a checks wait ends](#when-a-checks-wait-ends) gives the green and red rule for pull request checks. Repeat `--on checks RUN_URL` to [wait on several Actions runs at once](#when-a-wait-on-actions-runs-ends). A bare wait lasts MINUTES, at most 60. An accepted checked wait prints a `next` field telling the agent to finish its turn; [Wait notice and end of turn](#wait-notice-and-end-of-turn) covers it and the notice a worker gets for an undeclared wait. The `claim-stop` gate (`python -m scripts.gates claim-stop`, run from a Stop condition) refuses an eng or ci agent's stop while it holds a claimed or pr task with work owed: its pull request merged (run `done`), checks failed (fix or block) or green (merge), or no pull request and no live wait. Pending checks pass the stop and record a checked wait on them, unless a live wait on a reply or a task already holds, which is kept with its reason. The third block in a row with no outcome between blocks the task. The `push-stop` gate, beside it in the engineer, cicd and qa roles, pushes the agent's task branches itself (any worktree `~/dev/worktrees/<repo>/<agent>[-N]` on its own branch, never `dev` or `main`), writes the branch and head as a ledger comment on the task, and refuses the stop with one fixed message, also sent to the agent's inbox, over uncommitted changes, a push origin refused, or pushed work with no pull request and no ledger line since the push. Planners, plan tasks, the master and the operator's sessions pass. The `one-push` gate, in the same roles on Bash calls running `git` or `gh`, keeps a pull request to one push: an eng or ci agent's `gh pr create` or `gh pr ready` is refused until one reader sub-agent, `standards-reader` or `spec-reader`, ran for its task (Claude sessions only) and its checkout is committed and on origin, with `--draft` open for the block path; a `git push` to the task branch is refused while the task's open pull request has checks running or waits in the merge queue, unless a check is red; a required check that has not reported yet counts as running. A reader counts once launched; the gate cannot see a review close. See [One push per pull request](#one-push-per-pull-request) for the refusals, configuration and troubleshooting. |
 | `agentihooks swarm <id> progress --doing TEXT --ends-when TEXT` | Say what you are doing and when it ends: a ledger line on your task, a line in its work folder `progress.md` and an outcome on the progress signal. The tick raises a quiet flag (`gates/quiet/<agent>`, a gate log `count` row) on an eng or ci agent holding a claimed or pr task with no progress signal (last outcome, work folder progress line, start) for 30 minutes and no live checked wait. While it stands the `quiet` gate (`python -m scripts.gates quiet`, behind a bash flag test on every tool call) refuses every call except `agentihooks ledger`, `swarm` and `msg` commands; `progress` clears it. The stale claim finding reads the same quiet minutes, and each idle tick is a gate log `count` row (`idle-ticks`) for `doctor rates`. |
 | `agentihooks swarm <id> handoff DOC [--recap FILE]` | Finish the session but keep the task: the next tick spawns a successor with the document in its prompt. `--recap` adds the recap (what you did, where you stopped, what you promised) to your seat; older recaps are kept. A hook asks for it when the session reaches `AGENTIHOOKS_COMPACT_LIMIT` thousand tokens (default 600). An expert's document is held to the expert handoff instead of Handoff v2: the line `# Expert handoff`, then Mission, Done, Pending, Assumptions, Tests, Validation, Stopped at, Decisions and promises, Next and Read first, once each and in that order. Mission opens with the mission line that `expert mission` prints, every deliverable of the mission is named once by a Done or a Pending bullet that starts `D` and its number, and every Done, Tests and Validation bullet carries evidence or the word hypothesis. At the context limit an expert is told that form and may still run `expert mission`. |
@@ -4663,13 +4663,12 @@ clause. Narrative mentions, words borrowed from a later sentence, empty or negat
 placeholders such as `Proof: to be decided.`, `Proof: will add later.` and `Proof: n/a n/a` do not qualify.
 Stated proof removes the other thin failures; the forty word floor still applies.
 
-Effective unfreeze and each authoritative assignment grade the current eligible task before it becomes
-claimable. Remaining freezes still hold it, and focus receives the same grading when it actually thaws work.
-Thin work receives one linked enhancement planner and remains held. Frozen targets receive no new planning;
+Effective unfreeze grades the current eligible task, and focus grades it the same way when it actually thaws work.
+Thin work receives one linked enhancement planner and stays claimable while the planner works. Frozen targets receive no new planning;
 their existing active enhancement planners are withdrawn, including claimed, parked and blocked work. Thaw
 reuses planning withdrawn by this lifecycle when it is still needed. Completed plans and published evidence
 remain intact. Late completion or review cannot replace a current skipped or planned decision or reopen
-withdrawn work. The periodic pass reconciles existing records; it is not the assignment enforcement boundary.
+withdrawn work. The periodic pass reconciles existing records.
 
 For swarm `demo`, planner `planner@abcdef-0001` and target `t-login` in phase `p1`, the enhancement steps read:
 
@@ -4699,7 +4698,7 @@ Each step leaves this behind:
 | 4 | The plan published as a ledger plan; `publish-plan --phase` points the phase's plan link at it, replacing the link the phase had. |
 | 5 | The target's `plan_url`, `plan_slice` and clarified `description`. The ledger works out the target's `plan_lines` from the anchor and refuses an anchor the plan lacks. |
 | 6 | A ledger follow up for work outside the target. |
-| 7 | The enhancement task done, its proof slice naming the target, once the enhancement close accepts the target's section ([Closing the enhancement](#closing-the-enhancement-and-releasing-the-target)). |
+| 7 | The enhancement task done, its proof slice naming the target, once the enhancement close accepts the target's section ([Closing the enhancement](#closing-the-enhancement-and-marking-the-target-planned)). |
 
 `publish-plan` asks for a slice marker above every heading at the plan's task level. That level is the shallowest
 heading level, or the one below it when the shallowest level holds a single heading such as the plan title. Give
@@ -4786,15 +4785,11 @@ agentihooks swarm <slug> block "<plain words naming the missing target>"
 
 A phase plan task's `steering.md` carries no Enhancement target block.
 
-#### Closing the enhancement and releasing the target
+#### Closing the enhancement and marking the target planned
 
-The target's `enhancement` field keeps it from being claimed. While the field reads `needed`, the claim gate
-(`scripts.swarm.claim_hold.thin`) holds an `eng` or `ci` task with the reason
-`it waits for its enhancement plan task enhance-<target id>`; a task in any other lane is not held. No code on `dev`
-writes `needed` yet, so the hold applies only where the field was set to it through the `task_enhancement`
-operation. Pull request [12947](https://github.com/the-cloud-clockwork/agentihooks/pull/12947) releases the hold:
-`swarm done` on the plan task grades the target's plan section, and the hold lifts when the target's enhancement
-turns `planned`, at once at `full` autonomy with a clean slice check, otherwise after a review.
+The target's `enhancement` field reads `needed` while its plan task is open. The field orders the planner's work and
+never keeps the target from a claim. `swarm done` on the plan task grades the target's plan section, and the target's
+enhancement turns `planned`, at once at `full` autonomy with a clean slice check, otherwise after a review.
 
 ##### What swarm done checks
 
@@ -4948,7 +4943,7 @@ new value as its text.
 | Step 5 refused with `plan slice <anchor> already belongs to open task <task>` | Another open task already holds that anchor. Give the target its own anchor in `plan.md`, publish again, then repeat step 5. |
 | `swarm done` refused with a message opening `plan task <task> enhances task <target>, but target <target> carries no plan slice` | The ledger does not hold the target, or the target has no `plan_lines` because step 5 did not land. Run steps 4 and 5, then `done` again. When the target is not on the ledger at all, block the task as its Enhancement target block says. |
 | `swarm done` refused with `the plan section of task <target> is incomplete:` and problem lines | Add each part the lines name to the section in `plan.md`, publish it again into the phase, run step 5 again so the target's `plan_lines` cover the new text, then `done` again. |
-| The plan task is done but the target is still held with `it waits for its enhancement plan task enhance-<target>` | The target's enhancement is still `needed`: the master inbox holds the review or relay ask, because autonomy is not `full` or the slice check found something, or the release write failed after the done write. The master runs `plan approve --task <plan task>` or `plan send-back --task <plan task> --note "<what to change>"`; at `manual` and `assist` the operator decides. |
+| The plan task is done but the target's enhancement still reads `needed` | It waits for a decision: the master inbox holds the review or relay ask, because autonomy is not `full` or the slice check found something, or the release write failed after the done write. The master runs `plan approve --task <plan task>` or `plan send-back --task <plan task> --note "<what to change>"`; at `manual` and `assist` the operator decides. |
 | `plan approve` or `plan send-back` refused with `name exactly one of a phase or --task <enhancement task id>` | The command named both a phase and `--task`, or neither. Name the phase for a phase slice, or `--task <plan task>` for an enhancement. |
 | `plan approve --task` refused with `the enhancement of task <target> is not in review` | The plan task is not done yet, or the target's enhancement is already `planned` or `skipped`, or was never `needed`. Read the target with `agentihooks api --slug <slug> --as <name> get tasks/<target>`. |
 | `plan approve --task` refused with `task <task> enhances no task` | `--task` named the target or another task without `enhances`. Name the enhancement plan task. |
@@ -8885,7 +8880,7 @@ taking a seat before its fix finishes.
 A swarm using template `doctor` also requires an `applied_at` value on each
 code or CI dependency. The tick and the dispatcher's queue head apply this
 additional check. A merged pull request alone does not supply that value.
-Other claim requirements, including phase, focus, lane and capacity, still
+Other claim requirements, including focus, lane and capacity, still
 apply after both conditions pass.
 
 | Fix dependency | Tune task in any swarm | Additional Doctor requirement |
@@ -9068,7 +9063,7 @@ stays open. Close it once the lookup works again.
 | `task set` refuses the value | It is not three dotted numbers with an optional `v` | Use a tag such as `v2.17.1`, or an empty value to clear |
 | The task stays unclaimed after the release | The new tag is a prerelease or other non stable name, or equals the floor | List the tags with the `gh api` command above and compare them with `after_release` |
 | A `release` alert names held tasks | The repository is not on GitHub, or the API read fails | Point the swarm checkout's `origin` at GitHub or restore `gh` access, then close the alert |
-| The task is unclaimed after the tag and no alert is open | Another rule holds it: a dependency, freeze, focus or phase | Check its dependencies and phase, and the [freeze and focus](#freeze-and-focus) holds in `agentihooks swarm <slug> status` |
+| The task is unclaimed after the tag and no alert is open | Another rule holds it: a dependency, a focus the operator ordered, the check of a fix or the restriction on new features | Read its reason with `agentihooks api --slug <slug> get focus/tasks/<task>`; [What holds a claim](#what-holds-a-claim) lists every one |
 
 Delivered in [pull request 3979](https://github.com/the-cloud-clockwork/agentihooks/pull/3979). The test
 `test_a_task_waiting_on_a_release_is_unclaimable_until_a_newer_tag_exists` holds a task waiting on `v2.17.1` out of
@@ -9094,7 +9089,7 @@ Among open tasks whose territories overlap, the higher rank claims first. The ra
 pass, so a change applies on the next tick.
 
 At `delegate` and `full` autonomy the dispatcher guards the critical chain: when a task on the longest open
-dependency chain among the work no freeze or focus holds merges, its claimable successor takes the next free seat in its lane ahead of every rank, resumed
+dependency chain among the work no focus holds merges, its claimable successor takes the next free seat in its lane ahead of every rank, resumed
 work and territory order, in the tick that reads the merge. The dispatcher then comments on that task with the
 seconds from the merge to the claim and logs a `chain-guard` row. The hub's offers do not apply this guard; see
 [Offer order limitations](hives.md#offer-order-limitations).
@@ -9111,15 +9106,15 @@ judged again on the next tick against the task's current phase.
 
 ## Freeze and focus
 
-Every open task is in one of three states. **Focused** tasks form an ordered queue and are claimed first, in queue order. **Free** tasks are claimed only while no focused task is left undone. **Frozen** tasks are never claimed. Neither a freeze nor a focus stops work already claimed. Write them with `agentihooks swarm <id> freeze TARGET`, `focus TARGET` and `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them), or from the ledger page.
+**Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator ordered, written by his own hand or carrying his words, also holds every task outside it until its tasks are done; any other focus only orders. A freeze is a record on the ledger and holds no claim. Neither stops work already claimed. Write them with `agentihooks swarm <id> freeze TARGET`, `focus TARGET` and `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them), or from the ledger page.
 
-- **Freeze** holds the target and everything under it, unless a focus on a node nearer the task covers it. Freezing a focused target ends its focus.
+- **Freeze** marks the target and everything under it and holds no claim. Freezing a focused target ends its focus. To keep a task from being claimed, block it, give it a dependency or take it out of scope.
 - **Focus** appends the target to the focus queue; `--top` puts it first and `--bottom` appends it. Focusing a target already in the queue with `--top` or `--bottom` moves it to that end; without either it keeps its place. `--only` drops every other focus, so the target and everything under it are the whole queue. A focus unfreezes its target and every node under it. A focus on a plan lane task is stored on the work it plans, the task it enhances or else its phase, so it keeps covering the tasks its planner adds once the plan task is done: masters focus the phase. `unfreeze` on the plan task still clears that focus and lifts no freeze on the node it was stored on.
 - A task's place in the focus queue is the position of the first focus record that covers it, by node address in its ancestry or by a `lane:` or `kind:` selector; a task no focus covers comes after every focused one. The hub reads these places on each readiness pass and offers focused tasks first, by rank band and then by place (see [Offer order](hives.md#offer-order) and [Focus ranks in offer order](../reference/tick-adapters.md#focus-ranks-in-offer-order)).
-- While any focused task is open, claimed, blocked or in a pull request, every task outside the focus waits, whatever its rank: `urgent` orders tasks within their state and never passes the focus queue. The tasks a focused task depends on or is parked on, and the open tasks of every phase its phase waits on, join the focus, so the queue never waits on held work. A focus whose tasks are all done, frozen or waiting on frozen work holds nothing.
+- While any task under a focus the operator ordered is open, claimed, blocked or in a pull request, every task outside all focuses waits, whatever its rank: `urgent` orders tasks within their state and never passes the focus queue. The tasks a focused task depends on or is parked on, and the open tasks of every phase its phase waits on, join the focus, so the queue never waits on held work. A focus whose tasks are all done holds nothing, and neither does a focus without his hand or words, though its own tasks stay claimable beside an ordered one.
 - A Doctor swarm's fix phase is exempt from focus, its own and the one on the ledger it watches.
 
-Both records are cleared with `unfreeze TARGET`; there is no separate unfocus command. Unfreezing makes the target free, never focused: it runs after the focus queue empties. Clearing a node keeps records on its descendants. A task depending on unfinished frozen work continues to wait on its dependency.
+Both records are cleared with `unfreeze TARGET`; there is no separate unfocus command. Unfreezing makes the target free, never focused. Clearing a node keeps records on its descendants.
 
 ### Seeing held tasks
 
@@ -9131,13 +9126,13 @@ freeze  lane:ci  by operator  at 2026-10-15T14:05Z
 ```
 
 Each line names the verb, the target, who wrote it, when (UTC) and its reason when one was given. Status does not
-list freeze or focus holds task by task; a phase line's `holds` list names open tasks its phase does not admit yet
-(the phase waits on another phase, is still to plan, planning or in review), not tasks held by a freeze or a focus.
-A task is held when it is `open` and a freeze covers it, or a focus with open work leaves it outside. In a Doctor swarm, a focus on the watched ledger also holds its tasks that are neither `urgent` nor in the fix phase. When no task is claimable and no lane agent is left, the tick
+list focus holds task by task; a phase line's `holds` list names open tasks of a phase that waits on another phase,
+is still to plan, planning or in review, which holds none of them from a claim.
+A task is held by focus when it is `open` and a focus the operator ordered, with open work, leaves it outside. In a Doctor swarm, such a focus on the watched ledger also holds its tasks that are neither `urgent` nor in the fix phase. When no task is claimable and no lane agent is left, the tick
 marks the swarm drained and posts a ledger notice. It names how many open tasks are held and by which records, for
 example `The swarm has no task it may start: 3 open tasks are held by the focus on phase Documentation agents`, and
 says only `The swarm has no task left to start` when none is held. The ledger page's time left leaves held tasks out
-and says so: `with 3 frozen tasks holding 90m of work left out`.
+and says so: `with 3 frozen tasks holding 90m of work left out`, where frozen counts the tasks a focus holds.
 
 ### Focus sanity check
 
@@ -9146,8 +9141,7 @@ make that visible.
 
 - **Focus and unfreeze answer with verdicts.** After its write, `swarm focus` and `swarm unfreeze` print on standard
   error the claim gate verdict on every task under the target that is not done: `claimable`, or the reason the tick
-  may not claim it (`the freeze on phase Docs holds it`, `it waits on task t2`, `its phase Build is waiting on an
-  earlier phase`, `a focus elsewhere holds it`, `it is claimed by engineer@...`, `it is in a pull request`, `it is
+  may not claim it (`it waits on task t2`, `its phase Build is out of scope`, `a focus elsewhere holds it`, `it is claimed by engineer@...`, `it is in a pull request`, `it is
   out of scope`). The head line counts the claimable, open and done tasks, and reads `NOTHING CLAIMABLE` when none
   is claimable. Standard output keeps its one JSON line. The ledger refuses a focus, freeze or unfreeze whose target
   is no plan node, no `lane:` or `kind:` selector and, for unfreeze, no record:
@@ -9214,7 +9208,8 @@ nothing; a focus stays the hold for "only this runs".
   tasks under an order, oldest order first, then the rest (see [Offer order](hives.md#offer-order)). A task's order
   time is the earlier of its own mark and its phase's; the work it waits on, the plan task that enhances it and the
   lead it is merged into carry the same time. The claim gate is not touched: an order never holds, releases or
-  preempts a task, and while a focus has open work an ordered task outside it waits like every other.
+  preempts a task, and while a focus the operator ordered has open work a task under an order outside it waits like
+  every other.
 - **Reading it.** The orders read above lists every open order with the verdict on each unfinished task under it.
 - **Across a master seat change.** A master's handoff envelope lists one line per open order and the successor's
   opening prompt shows them, the master refocus block lists the phases under an order first, and the swarm-master
@@ -9225,55 +9220,36 @@ nothing; a focus stays the hold for "only this runs".
   claimable counts and each reason the claim gate holds its tasks, and the findings pass sends it to the master
   inbox for a verdict. A claim taken and released between two sightings is not seen.
 
-### How a freeze hold is named
+### What holds a claim
 
-Every claim filter asks one place why an open task may not be claimed: its post merge proof window, its phase, a
-freeze or a focus, or an open dependency. The tick's ready work, which the night watch's held spawn check counts,
-asks only whether a hold exists and reads no target title. The reason text is built only where it is shown: the
-`urgent hold` step's finding, a withdrawn claim offer and the refusal to rank a held task `urgent`. For a freeze,
-that text names one record:
+One place, `scripts.swarm.claim_hold.hold`, answers why an open task may not be claimed. The operator kept four holds
+on 14 December and switched the others off; what a later order of his needs is named beside it.
 
-1. The filter walks `freezes` in ledger order and stops at the first record whose verb is `freeze` and whose target
-   covers the task: the task itself, an ancestor slice, phase or plan, its lane or its kind. `focus` records are
-   skipped.
-2. It resolves the title of that one record's target and returns `<name> holds it`.
-3. When no freeze covers the task but a focus elsewhere keeps it out, it returns `a focus elsewhere holds it`, and no
-   target title is read.
+| Hold | Reason text | Kept by |
+|---|---|---|
+| An unfinished dependency, or a task it is parked on | `it waits on task t2` | His choice of 14 December |
+| The lane cap | none, the lane takes no further seat | His choice of 14 December, applied where a seat is given |
+| Hive room | none, no hive has room | His choice of 14 December, applied at the hub admission |
+| File overlap | none, it orders claims and never blocks one | His choice of 14 December, as his order of 15 December left it |
+| A focus he ordered, by his own hand or carrying his words, with open work elsewhere | `a focus elsewhere holds it` | His order of 22 December: his doc rules the work |
+| The fresh session check of a fix | the check it waits for | Item 13 of his doc |
+| The restriction on new features in the swarm, tick, hive, gates and ledger areas | the restriction | Item 13 of his doc |
 
-| Covering record | Reason |
-| --- | --- |
-| `freeze tasks/held` on a task titled `Held work` | `the freeze on task Held work holds it` |
-| `freeze lane:eng` | `the freeze on the eng lane holds it` |
-| `freeze kind:code` | `the freeze on code tasks holds it` |
+A task whose phase is out of scope is no work, and reads `its phase Build is out of scope`.
 
-Older records that cover other tasks cost nothing: only the covering record's target is looked up, so title reads
-grow with the held tasks being explained, not with the freeze history. A ledger with a hundred freezes on finished
-tasks and one `freeze lane:eng` resolves only `lane:eng`, at most once per task. A night watch pass over thirty two
-open eng tasks on such a ledger reads no other target title; `tests/swarm/test_night_watch_reads.py` holds that bound.
+These no longer hold a claim: a freeze, a focus without his hand or words, a phase that waits on an earlier phase, is
+unplanned or is in plan review, a thin text waiting for its enhancement, an enhancement plan task whose target is
+done, a post merge proof time and a long CI lab wait. A release wait, an apply wait and a fleet red still act beside
+this answer.
 
-Before this, the filter built the display name of every freeze record for every task it judged and kept the first
-covering one, and the tick's ready work asked for the full reason text. Each task, slice or phase target is a scan of
-its collection, so a long freeze history multiplied every readiness read. On 20 October the `night watch` step took
-292 s of a 450 s tick deadline while its gate was in `log only` mode. Resolving only the covering record bounded those
-reads; ready work later moved to the yes or no check, so it now reads no title at all. The wording of each reason is
-unchanged.
-
-Read the step's wall from the tick report, where it shows as `night watch`:
-
-```bash
-agentihooks swarm rig-grade-swarm tick-report --passes 60
-```
-
-Its declared floor is 22 s at a 120 s interval; see
-[Tick engine steps](../reference/tick-engine-steps.md#live-budgets-floors-and-declared-intervals). The step also
-stops its Redis reads after 30 s and returns `skipped the rest of the night watch pass: <cause>`, so a stalled Redis
-cannot hold the tick past that bound.
+The tick's ready work asks only whether a hold exists. The text is built only where it is shown: the `urgent hold`
+step's finding, a withdrawn claim offer and the focus and order reads.
 
 | Symptom | Check | Fix |
 | --- | --- | --- |
-| `night watch` p95 in the tick report runs past its floor | Count the freeze records in `swarm status` and the open tasks | Clear freezes on finished work with `unfreeze TARGET`; the read cost follows open tasks, so a remaining slow pass points at another read in the step |
-| An urgent hold finding names a freeze that is not the one you wrote last | Order of the `freeze` lines in `swarm status` | Expected: the first covering record in ledger order is named. Unfreeze it to see the next |
-| A held task reads `a focus elsewhere holds it` with a freeze on it | Whether the freeze is a `focus` record or covers the task | A `focus` record is never named as a freeze; check the target covers the task's id, phase, lane or kind |
+| A frozen task was claimed | A freeze holds no claim | Block the task, give it a dependency or take it out of scope |
+| A focus does not stop other work | Whether its record is written by the operator or carries his words | Relay his words with `--quote`; without them a focus only orders |
+| A task reads `a focus elsewhere holds it` | The ordered focus lines in `swarm status` | Expected while that focus has open work |
 
 ## Task awaiting states
 

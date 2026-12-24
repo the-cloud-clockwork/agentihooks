@@ -19,13 +19,10 @@ FEATURE = "swarm-hold-registered-or-shrinking"
 CHAIN = "hold"
 PREDATES_RULE = frozenset(
     {
-        "verification",
         "fresh_proof",
-        "phased",
-        "frozen",
+        "scoped",
+        "focused",
         "waits",
-        "thin",
-        "settled",
         "change_class",
         "build",
         "claim-stop",
@@ -185,7 +182,7 @@ PATHS = tuple(PATHS_PREDATE_RULE)
 REFUSED = "    if refused:\n        raise BlockAction(refused)\n"
 CLOSING = "    refused = done_gate.refuse("
 PLANTS = {
-    "claim": ("scripts.swarm.admission_view", "and not lab(task)", "and not lab(task) and not planted(task)"),
+    "claim": ("scripts.swarm.admission_view", "and unshared(task)", "and unshared(task) and not planted(task)"),
     "stop": (
         "hooks.hook_manager",
         "or master_question.stop(payload)",
@@ -196,7 +193,7 @@ PLANTS = {
 }
 REFUSER = '\n\ndef planted(subject: object) -> None:\n    raise SwarmError("planted")\n'
 ADMISSION = ("claim", "scripts.hub.admission", '        if older := self._outdated(request["hive"]):\n')
-VIEW = ("claim", "scripts.swarm.admission_view", "    return lambda task: (\n")
+VIEW = ("claim", "scripts.swarm.admission_view", "    return lambda task: config.state")
 CLOSE = ("close", "scripts.swarm.cli", CLOSING)
 CHECKOUT = ("close", "scripts.swarm.ready", '    if _git("status", "--porcelain"):\n')
 SHAPES = [
@@ -241,16 +238,7 @@ def test_every_hold_is_registered_or_on_the_list_that_only_shrinks() -> None:
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_the_claim_chain_is_read_from_the_source() -> None:
-    assert claim_holds(claim_source()) == {
-        "verification",
-        "fresh_proof",
-        "phased",
-        "frozen",
-        "waits",
-        "thin",
-        "settled",
-        "change_class",
-    }
+    assert claim_holds(claim_source()) == {"fresh_proof", "scoped", "focused", "waits", "change_class"}
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
@@ -270,9 +258,9 @@ def test_a_planted_hold_registered_with_its_number_passes(monkeypatch: pytest.Mo
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_registering_a_listed_hold_turns_the_check_red_until_the_list_shrinks(monkeypatch: pytest.MonkeyPatch) -> None:
-    spec = hold_expiry.HoldSpec("thin", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
-    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "thin": spec})
-    assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"thin"}
+    spec = hold_expiry.HoldSpec("waits", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
+    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "waits": spec})
+    assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"waits"}
 
 
 def numbered(spec: hold_expiry.HoldSpec) -> bool:
@@ -287,11 +275,10 @@ def registered() -> set[str]:
 
 
 def unregistered_on(path: str, module: str = "", text: str = "") -> set[str]:
-    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source. The
-    claim filters call the lab hold by a shorter name than its entry."""
+    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source."""
     entries = [entry for entry in hold_discovery.ENTRIES if entry.path == path]
     found = {name for entry in entries for name in hold_discovery.holds(entry, text if entry.module == module else "")}
-    return {name for name in found if {"lab": claim_hold.LAB_HOLD}.get(name, name.split(" ")[0]) not in registered()}
+    return {name for name in found if name.split(" ")[0] not in registered()}
 
 
 def planted_path(path: str) -> tuple[str, str]:

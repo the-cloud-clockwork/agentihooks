@@ -11,7 +11,6 @@ from scripts.hub import admission
 from scripts.swarm import admission_view, readiness
 from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.helpers.narrow_ledger import DocLedger
-from tests.swarm.test_admission_view import lab_behind
 from tests.swarm.test_readiness import doc, task
 
 SLUG = "sw"
@@ -59,14 +58,11 @@ def test_an_admission_never_reads_the_full_export_when_the_revision_moves(
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        ({"freezes": [{"verb": "freeze", "target": "tasks/t1"}]}, "holds it"),
-        ({"freezes": [{"verb": "freeze", "target": "phases/p1"}]}, "holds it"),
-        ({"freezes": [{"verb": "focus", "target": "tasks/t2"}]}, "a focus elsewhere holds it"),
-        ({"phase": "p2"}, "its phase later is waiting on an earlier phase"),
+        ({"freezes": [{"verb": "focus", "target": "tasks/t2", "by": "operator"}]}, "a focus elsewhere holds it"),
+        ({"freezes": [{"verb": "focus", "target": "tasks/t2", "quote": "ci first"}]}, "a focus elsewhere holds it"),
         ({"depends_on": ["t2"]}, "it waits on task t2"),
-        ({"enhancement": "needed"}, "it waits for its enhancement plan task"),
     ],
-    ids=["frozen", "frozen-phase", "unfocused", "phased", "waits", "thin"],
+    ids=["his-focus", "quoted-focus", "waits"],
 )
 def test_an_admission_refuses_a_task_its_claim_gate_holds_and_claims_nothing(
     gates: SimpleNamespace, change: dict[str, Any], reason: str, capsys: pytest.CaptureFixture[str]
@@ -83,23 +79,6 @@ def test_an_admission_refuses_a_task_its_claim_gate_holds_and_claims_nothing(
     assert reason in err
     assert gates.store.claimant(SLUG, "t1") is None
     assert gates.ledger.writes == []
-
-
-@pytest.mark.feature("hub-admission-composed-admits-gate")
-def test_the_production_admits_gate_refuses_an_eng_task_behind_a_slow_lab_and_admits_a_ci_task(
-    gates: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    lab_behind(gates.store, SLUG, monkeypatch)
-
-    held = gates.admitter.admit(SLUG, ask())
-    admitted = gates.admitter.admit(SLUG, ask(task="t2", lane="ci"))
-
-    err = capsys.readouterr().err
-    assert held is None
-    assert "task=t1 hive=hive-a refused: the offer is withdrawn" in err
-    assert gates.store.claimant(SLUG, "t1") is None
-    assert admitted is not None and admitted["task"]["id"] == "t2"
-    assert gates.store.claimant(SLUG, "t2") == admitted["name"]
 
 
 @pytest.mark.feature("hub-admission-composed-admits-gate")

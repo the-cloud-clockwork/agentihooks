@@ -308,26 +308,29 @@ def test_focus_weight_below_the_cap_still_leads_with_the_focused_task():
     assert order["open-hot"] < order["open-plain"]
 
 
+def operator_focus(target: str) -> dict[str, str]:
+    return {"verb": "focus", "target": target, "by": "operator"}
+
+
 def focus_split(holders=1):
     tasks = [task(f"c{i}", phase="", state="claimed", kind="hot") for i in range(holders)]
     tasks += [task("a", phase=""), task("h", phase="", kind="hot")]
     tasks += [task("a2", phase="", depends_on=["a"]), task("h2", phase="", depends_on=["h"])]
-    return doc(tasks, phases=[], freezes=[{"verb": "focus", "target": "kind:hot"}])
+    return doc(tasks, phases=[], freezes=[operator_focus("kind:hot")])
 
 
 def focused_plan() -> dict[str, Any]:
     """Two open plan tasks, each unblocking one engineer task, with the second plan task focused ahead of the first."""
     tasks = [task("p1", phase="", lane="plan"), task("p2", phase="", lane="plan")]
     tasks += [task("q1", phase="", depends_on=["p1"]), task("q2", phase="", depends_on=["p2"])]
-    focus = [{"verb": "focus", "target": "tasks/p2"}, {"verb": "focus", "target": "tasks/p1"}]
-    return doc(tasks, phases=[], freezes=focus)
+    return doc(tasks, phases=[], freezes=[operator_focus("tasks/p2"), operator_focus("tasks/p1")])
 
 
 def held_plan() -> dict[str, Any]:
     """The focused plan work with a claimed focused plan task that fills a plan lane share of one."""
     found = focused_plan()
     found["tasks"].append(task("p0", phase="", lane="plan", state="claimed"))
-    found["freezes"].append({"verb": "focus", "target": "tasks/p0"})
+    found["freezes"].append(operator_focus("tasks/p0"))
     return found
 
 
@@ -574,7 +577,9 @@ def test_the_rank_pass_holds_tasks_the_applied_check_refuses(store, home, shippe
     assert [a for a in actions if "head of" in a] == [] and ledger.comments == []
 
 
-def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comment_per_change(store, home, shipped):
+def test_the_queue_head_follows_claims_operator_ranks_and_focuses_with_one_comment_per_change(
+    store: RedisStore, home: Any, shipped: Any
+) -> None:
     store.update(SLUG, autonomy="full", max_eng=2)
     tasks = [*deep_and_wide(), task("w1", phase="", depends_on=["l1"])]
     found = doc(tasks, phases=[])
@@ -597,7 +602,7 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
         ledger.comments[0][1]
         == f"The dispatcher moved this task out of the head of the eng claim queue: {OUTRANKED_BY_TWO}."
     )
-    found["freezes"] = [{"verb": "freeze", "target": "tasks/s"}]
+    found["freezes"] = [operator_focus("tasks/l2"), operator_focus("tasks/l1")]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW + 180_000)
     unready = "it is no longer a claimable task in focus"
@@ -812,9 +817,7 @@ def test_a_doctor_fix_phase_task_outside_the_focus_is_still_proposed(store, home
 
     store.update(SLUG, autonomy="assist", template=priming.TEMPLATE)
     tasks = [task("f", phase=loop.FIX_PHASE), task("w", phase=loop.FIX_PHASE, depends_on=["f"])]
-    found = doc(
-        tasks, phases=[{"id": loop.FIX_PHASE, "depends_on": []}], freezes=[{"verb": "focus", "target": "lane:ci"}]
-    )
+    found = doc(tasks, phases=[{"id": loop.FIX_PHASE, "depends_on": []}], freezes=[operator_focus("lane:ci")])
     assert proposed(rank_pass(SLUG, store.config(SLUG), store, Ledger(), found, NOW)) == ["f"]
 
 
@@ -929,7 +932,7 @@ def held_fix_chain(freezes=()):
     return doc(tasks, phases=phases, freezes=list(freezes), _meta={"stamps": stamps})
 
 
-FOCUS = [{"verb": "focus", "target": "phases/p1"}]
+FOCUS = [operator_focus("phases/p1")]
 
 
 def test_the_critical_chain_counts_only_work_no_focus_holds_unless_the_fix_phase_exempts_it():
@@ -1028,14 +1031,13 @@ def _claim_order_fixture() -> dict[str, Any]:
         task("ranked1", phase="", rank="high", depends_on=["a"]),
         task("focus1", phase="p1", depends_on=["a"]),
         task("followup1", phase="", follow_up=True, depends_on=["a"]),
-        task("frozen1", phase="", depends_on=["a"]),
         task("plain1", phase="", depends_on=["a"]),
         task("plain2", phase="", depends_on=["a"]),
     ]
     found = doc(
         tasks,
         phases=[{"id": "p1", "depends_on": []}],
-        freezes=[{"verb": "focus", "target": "phases/p1"}, {"verb": "freeze", "target": "tasks/frozen1"}],
+        freezes=FOCUS,
         _meta={"stamps": {"tasks/ranked1/rank": {"by": "operator"}}},
     )
     return found
@@ -1126,7 +1128,7 @@ def test_a_master_urgent_fix_phase_leaf_outside_the_focus_gets_no_rank_write_and
     store.update(SLUG, autonomy="delegate", template=priming.TEMPLATE)
     found = stamped([task("f", phase=loop.FIX_PHASE, rank="urgent")], {"f": MASTER_NAME}, rank="urgent")
     found["phases"] = [{"id": loop.FIX_PHASE, "depends_on": []}]
-    found["freezes"] = [{"verb": "focus", "target": "lane:ci"}]
+    found["freezes"] = [operator_focus("lane:ci")]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW)
     assert (ledger.ranks, ledger.comments) == ([], [])
@@ -1138,7 +1140,7 @@ def test_the_dispatcher_writes_no_rank_at_full_over_master_and_operator_ranks(st
     tasks[0]["state"] = "done"
     hands = {t: MASTER_NAME for t in ("b", "q", "c0", "e", "f", "g", "h")} | {"c": "operator"}
     found = stamped(tasks, hands)
-    found["freezes"] = [{"verb": "focus", "target": "lane:eng"}]
+    found["freezes"] = [operator_focus("lane:eng")]
     rows = {t["id"]: t for t in tasks}
     rows["b"]["rank"], rows["q"]["rank"], rows["p"]["rank"] = "urgent", "normal", "normal"
     rows["g"]["rank"], rows["h"]["rank"] = "urgent", "urgent"

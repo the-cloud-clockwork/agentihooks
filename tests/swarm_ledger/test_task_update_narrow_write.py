@@ -2,6 +2,7 @@ import json
 import threading
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -97,26 +98,10 @@ def test_a_hub_claim_through_the_api_bumps_the_claim_generation_and_records_the_
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_hosted_assignment_grades_thin_work_without_a_periodic_pass(live: dict) -> None:
-    add_task(live, "thin", description="Improve it.")
-    status, reply = hub_claim(live, "thin")
-    assert status == 200
-    assert reply["rejected"]
-    target = row(live, "thin")
-    assert target["state"] == "open"
-    assert not target.get("claimed_by")
-    assert target["enhancement"] == "needed"
-    planner = row(live, "enhance-thin")
-    assert planner["enhances"] == "thin"
-    status, repeated = hub_claim(live, "thin")
-    assert status == 200
-    assert repeated["rejected"]
-    assert row(live, "enhance-thin")["id"] == planner["id"]
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
 @pytest.mark.parametrize("sufficient", [True, False])
-def test_hosted_combined_assignment_grades_the_proposed_specification(live: dict, sufficient: bool) -> None:
+def test_hosted_combined_assignment_stores_the_proposed_specification_and_its_claim(
+    live: dict, sufficient: bool
+) -> None:
     complete = "words " * 40 + "\nDone when the stored claim names the admitted agent."
     add_task(live, "combined", description="Improve it." if sufficient else complete)
     description = complete if sufficient else "Improve it."
@@ -136,43 +121,9 @@ def test_hosted_combined_assignment_grades_the_proposed_specification(live: dict
     assert status == 200, reply
     stored = row(live, "combined")
     assert stored["description"] == description
-    assert bool(reply["rejected"]) is not sufficient
-    assert stored["state"] == ("claimed" if sufficient else "open")
-    assert stored.get("claimed_by", "") == (CLAIMANT if sufficient else "")
-    assert stored.get("claim_generation", 0) == int(sufficient)
-    if not sufficient:
-        assert stored["enhancement"] == "needed"
-        assert row(live, "enhance-combined")["enhances"] == "combined"
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("reason", ["planner frozen", "target out of scope"])
-def test_hosted_stale_planner_offer_rechecks_freeze_and_scope(live: dict, reason: str) -> None:
-    add_task(live, "target", description="Improve it.")
-    add_task(live, "enhance-target", lane="plan", kind="plan", enhances="target")
-    status, reply = operate(
-        live,
-        {"op": "task_enhancement", "by": "swarm", "item": "tasks/target", "enhancement": "needed"},
-        {"tasks/target": request(live, "GET", "tasks/target")[1]["revision"]},
-    )
-    assert status == 200 and not reply["rejected"], reply
-    if reason == "planner frozen":
-        status, reply = operate(
-            live,
-            {"op": "freeze_set", "verb": "freeze", "target": "tasks/enhance-target"},
-            {"freezes": request(live, "GET", "freezes")[1]["revision"]},
-        )
-    else:
-        status, reply = operate(
-            live,
-            {"op": "set", "by": "swarm", "path": "tasks/target/out_of_scope", "value": True},
-            {"tasks/target": request(live, "GET", "tasks/target")[1]["revision"]},
-        )
-    assert status == 200 and not reply["rejected"], reply
-    before = row(live, "enhance-target")
-    status, reply = hub_claim(live, "enhance-target")
-    assert status == 200 and reply["rejected"], reply
-    assert row(live, "enhance-target") == before
+    assert reply["rejected"] == []
+    assert (stored["state"], stored["claimed_by"], stored["claim_generation"]) == ("claimed", CLAIMANT, 1)
+    assert not stored.get("enhancement")
 
 
 @pytest.mark.feature("ledger-task-update-narrow-write")
@@ -820,16 +771,13 @@ def test_a_claim_context_link_into_a_missing_collection_ends_its_chain(tmp_path)
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_reassigning_claimed_thin_work_is_held_while_complete_work_moves(tmp_path) -> None:
-    def prepare(document: dict) -> None:
+@pytest.mark.parametrize("task_id", ["t1", "t2"], ids=["thin", "complete"])
+def test_reassigning_claimed_work_moves_thin_and_complete_tasks(tmp_path: Path, task_id: str) -> None:
+    def prepare(document: dict[str, Any]) -> None:
         document["tasks"][0].update(description="Thin.", state="claimed", claimed_by=CLAIMANT)
         document["tasks"][1].update(state="claimed", claimed_by=CLAIMANT)
 
-    repository = prepared(tmp_path, prepare)
-    before = rows_of(repository, CHAIN)
-    assert repository.apply_task_update(CHAIN, reassign("t1")) is None
-    assert rows_of(repository, CHAIN) == before
-    written = repository.apply_task_update(CHAIN, reassign("t2"))
+    written = prepared(tmp_path, prepare).apply_task_update(CHAIN, reassign(task_id))
     assert written is not None
     assert (written.task["claimed_by"], written.rejected) == (REASSIGNED, [])
 

@@ -144,8 +144,9 @@ def test_a_reserved_lane_with_ready_urgent_work_still_funds_no_plan_floor() -> N
 
 @pytest.mark.feature("swarm-plan-cap-floor")
 @pytest.mark.parametrize("scaling", [AUTO_SCALING, MANUAL_SCALING])
-def test_a_frozen_plan_task_gets_no_planner_seat_under_a_stored_zero_cap(scaling: str) -> None:
-    found = {**ledger(("plan", "open"), ("eng", "open")), "freezes": [{"verb": "freeze", "target": "tasks/t0"}]}
+def test_a_plan_task_a_focus_holds_gets_no_planner_seat_under_a_stored_zero_cap(scaling: str) -> None:
+    focus = {"verb": "focus", "target": "tasks/t1", "by": "operator"}
+    found = {**ledger(("plan", "open"), ("eng", "open")), "freezes": [focus]}
     graph = hierarchy.project(found)[0]
     plans = [row for row in found["tasks"] if row["lane"] == "plan"]
     assert all(freeze.held(row, found, graph, "") for row in plans)

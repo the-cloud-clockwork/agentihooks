@@ -92,7 +92,9 @@ def spoke(bus, provider, hive):
 
 
 @pytest.mark.parametrize("kind", ["memory", "nats"])
-def test_hub_offers_are_taken_once_and_withdrawn_when_frozen_or_claimed(kind, tmp_path, monkeypatch):
+def test_hub_offers_are_taken_once_and_withdrawn_when_waiting_or_claimed(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.hub.readiness import Readiness
 
     monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
@@ -114,11 +116,11 @@ def test_hub_offers_are_taken_once_and_withdrawn_when_frozen_or_claimed(kind, tm
 
             row["claim_generation"] += 1
             hub.run_once(timeout_ms=1)
-            ledger.state.return_value["freezes"] = [{"verb": "freeze", "target": "tasks/task-a"}]
+            row["depends_on"] = ["task-b"]
             assert first.poll(10) == "empty"
             assert runtime.spawn.call_count == 1
 
-            ledger.state.return_value["freezes"] = []
+            row["depends_on"] = []
             row["claim_generation"] += 1
             hub.run_once(timeout_ms=1)
             store.claimant.return_value = "other"
@@ -186,24 +188,6 @@ def test_snapshot_uses_live_owners_and_release_and_apply_admission(monkeypatch):
     assert readiness.claimable(row, "eng", provider.snapshot("rig"))
     store.config.return_value = SimpleNamespace(**{**vars(store.config.return_value), "state": "paused"})
     assert not readiness.claimable(row, "eng", provider.snapshot("rig"))
-
-
-@pytest.mark.feature("swarm-lab-behind-hold")
-def test_the_events_snapshot_holds_eng_offers_while_the_lab_is_behind(monkeypatch):
-    from tests.swarm.test_claim_hold import lab
-
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
-    row, store, ledger = source()
-    provider = readiness.Source(store, ledger)
-    store.redis.get.return_value = json.dumps(lab(35 * 60))
-    assert not readiness.claimable(row, "eng", provider.snapshot("rig"))
-    assert readiness.claimable({**row, "lane": "ci"}, "ci", provider.snapshot("rig"))
-    with monkeypatch.context() as fixing:
-        fixing.setattr("scripts.swarm.freeze.fix_phase", lambda _: row["phase"])
-        assert readiness.claimable(row, "eng", provider.snapshot("rig"))
-    store.redis.get.return_value = json.dumps(lab(5 * 60))
-    assert readiness.claimable(row, "eng", provider.snapshot("rig"))
 
 
 def test_snapshot_holds_a_task_red_only_from_checks_failing_across_its_repository(monkeypatch):
@@ -385,27 +369,27 @@ def test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers(
     ]
 
 
-def test_freeze_while_hive_waits_withdraws_the_delivered_offer(monkeypatch):
+def test_a_dependency_added_while_the_hive_waits_withdraws_the_delivered_offer(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hub.readiness import Readiness
 
     monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
     monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
-    _, store, ledger = source()
+    row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("memory", None) as bus:
         Readiness(bus, provider).poll()
         queue = bus.queue(readiness.queue_name("rig", "eng"), QueuePolicy())
         take = queue.take
 
-        def freeze_during_take(timeout_ms):
+        def depend_during_take(timeout_ms: int) -> Any:
             delivery = take(timeout_ms)
             ledger.state.return_value = {
                 **ledger.state.return_value,
-                "freezes": [{"verb": "freeze", "target": "tasks/task-a"}],
+                "tasks": [{**row, "depends_on": ["task-b"]}],
             }
             return delivery
 
-        monkeypatch.setattr(queue, "take", freeze_during_take)
+        monkeypatch.setattr(queue, "take", depend_during_take)
         worker, runtime = spoke(bus, provider, "hive")
         assert worker.poll(1) == "empty"
         runtime.spawn.assert_not_called()

@@ -1,8 +1,8 @@
 {
   "id": "swarm-fix-hold-metric-expiry",
   "origin": "inventory",
-  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live and the metric over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. A retired lab hold stops holding claims.",
-  "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.swarm.claim_hold.lab_reason; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
+  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live and the metric over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. No hold is registered today.",
+  "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
   "tests": [
     "tests/swarm/test_hold_expiry.py::test_every_registered_hold_names_a_known_metric_and_direction",
     "tests/swarm/test_hold_expiry.py::test_each_registered_hold_is_measured_by_the_reader_its_entry_names",
@@ -11,10 +11,8 @@
     "tests/swarm/test_hold_expiry.py::test_a_number_that_did_not_move_retires_the_hold_and_reads_back",
     "tests/swarm/test_hold_expiry.py::test_a_missing_measurement_at_48_hours_retires_the_hold_and_says_why",
     "tests/swarm/test_hold_expiry.py::test_a_retirement_that_does_not_read_back_is_reported",
-    "tests/swarm/test_hold_expiry.py::test_an_unmeasured_lab_hold_is_retired_and_no_longer_holds_claims",
     "tests/swarm/test_hold_expiry.py::test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry",
     "tests/swarm/test_hold_expiry.py::test_retiring_one_hold_leaves_the_others_alone",
-    "tests/swarm/test_hold_expiry.py::test_a_retired_lab_hold_no_longer_holds_claims",
     "tests/swarm/test_hold_expiry.py::test_the_start_spawns_the_judgement_only_when_a_hold_is_due",
     "tests/tick/steps/test_hold_expiry.py::test_hold_expiry",
     "tests/tick/steps/test_hold_expiry.py::test_a_due_hold_starts_the_judgement",

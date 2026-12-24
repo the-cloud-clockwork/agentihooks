@@ -163,7 +163,7 @@ def test_a_phase_focus_counts_only_the_pull_requests_of_its_phase(store: RedisSt
     doc = {
         "phases": [{"id": "p1"}, {"id": "p2"}],
         "tasks": tasks,
-        "freezes": [{"verb": "focus", "target": "phases/p1"}],
+        "freezes": [{"verb": "focus", "target": "phases/p1", "by": "operator"}],
     }
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-b": _open()}), now, _never)
     assert blockers.active(store, SLUG, now) == {}
@@ -305,7 +305,7 @@ def test_a_focus_counts_only_its_own_pull_requests(store: RedisStore) -> None:
     now = _now(store)
     _merged(store, now - 2 * HOUR)
     tasks = [_task("a", "pr-a"), _task("b", "pr-b")]
-    doc = {"tasks": tasks, "freezes": [{"verb": "focus", "target": "tasks/b"}]}
+    doc = {"tasks": tasks, "freezes": [{"verb": "focus", "target": "tasks/b", "by": "operator"}]}
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-a": _open(), "pr-b": _merged_pr(now)}), now, _never)
     assert blockers.active(store, SLUG, now) == {}
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-a": _open(), "pr-b": _open()}), now, _never)

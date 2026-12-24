@@ -4,7 +4,7 @@ rules:
     severity: ERROR
     message: >-
       A claim filter asks scripts.swarm.claim_hold.hold why a task is held. The urgent unclaimable health finding
-      reports only the holds that function names, so a phase, freeze or dependency hold applied here drops urgent
+      reports only the holds that function names, so a scope, focus or dependency hold applied here drops urgent
       tasks from the claim without that finding.
     patterns:
       - pattern-inside: |

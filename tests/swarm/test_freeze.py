@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -41,33 +40,13 @@ def held(row, *freezes, fix_phase="", tasks=()):
     return freeze.held(row, found, hierarchy.project(found)[0], fix_phase)
 
 
-@pytest.mark.parametrize(
-    "target",
-    ["plans/a", "phases/p1", "slices/a.first", "tasks/t1", "lane:eng", "kind:troubleshoot"],
-)
-@pytest.mark.feature("swarm-freeze")
-def test_a_task_under_a_frozen_node_or_matching_a_frozen_selector_is_held(target):
-    row = task(slice="slices/a.first", kind="troubleshoot")
-    assert held(row, record(target))
-
-
-@pytest.mark.parametrize("target", ["plans/b", "phases/p2", "tasks/t2", "lane:ci", "kind:code"])
-def test_a_freeze_elsewhere_leaves_the_task_free(target):
-    assert not held(task(slice="slices/a.first", kind="troubleshoot"), record(target))
-
-
-def test_a_task_without_a_kind_matches_the_code_kind():
-    assert held(task(), record("kind:code"))
+def test_a_task_without_a_kind_matches_the_code_kind() -> None:
+    assert held(ELSEWHERE, record("kind:code", "focus"), tasks=[task()])
 
 
 def test_no_freezes_hold_nothing():
     assert not held(task())
     assert not freeze.held(task(), {"tasks": []}, {}, "")
-
-
-def test_a_direct_freeze_holds_an_urgent_task_and_a_doctor_fix():
-    assert held(task(rank="urgent"), record("phases/p1"))
-    assert held(task(phase=loop.FIX_PHASE), record("lane:eng"), fix_phase=loop.FIX_PHASE)
 
 
 @pytest.mark.parametrize("target", ["plans/b", "phases/p2", "lane:ci", "kind:research"])
@@ -92,9 +71,8 @@ def test_only_a_doctor_fix_passes_a_focus_and_an_urgent_task_waits_for_it():
 
 
 @pytest.mark.parametrize("state", ["claimed", "pr", "blocked", "done"])
-def test_claimed_pull_request_and_blocked_work_is_never_held(state):
-    assert not held(task(state=state), record("tasks/t1"))
-    assert not held(task(state=state), record("plans/b", "focus"))
+def test_claimed_pull_request_and_blocked_work_is_never_held(state: str) -> None:
+    assert not held(task(state=state), record("plans/b", "focus"), tasks=[ELSEWHERE])
 
 
 @pytest.mark.parametrize("target", ["plans/b", "phases/p2", "lane:ci", "kind:research"])
@@ -106,10 +84,8 @@ def test_claim_gate_holds_an_unfocused_task_only_while_the_focus_has_open_work(t
     assert not freeze.claim_gate(row, finished, hierarchy.project(finished)[0], "")
 
 
-def test_claim_gate_still_holds_a_frozen_or_watched_task():
+def test_claim_gate_still_holds_a_watched_task() -> None:
     row = task()
-    frozen_doc = doc(record("plans/a"), tasks=[row])
-    assert freeze.claim_gate(row, frozen_doc, hierarchy.project(frozen_doc)[0], "")
     watched_doc = {**doc(tasks=[row]), freeze.WATCHED: ["the focus elsewhere"]}
     assert freeze.claim_gate(row, watched_doc, hierarchy.project(watched_doc)[0], "")
 
@@ -130,63 +106,6 @@ def test_an_enhancement_task_passes_the_focus_when_its_target_is_admitted(target
     assert not held(enhancement, record(target, "focus"), tasks=work)
 
 
-@pytest.mark.parametrize("target", ["tasks/t1", "phases/p1", "plans/a", "lane:eng", "kind:code"])
-@pytest.mark.feature("swarm-enhancement-frozen-target")
-def test_claim_gate_holds_a_plan_enhancing_frozen_work(target: str) -> None:
-    work = task(kind="code")
-    plan = task("enhance-t1", lane="plan", kind="plan", phase="p2", enhances="t1")
-    found = doc(record(target), tasks=[work, plan])
-    assert freeze.claim_gate(plan, found, hierarchy.project(found)[0], "")
-
-
-@pytest.mark.parametrize("explicit", [False, True])
-@pytest.mark.feature("swarm-enhancement-frozen-target")
-def test_claim_gate_releases_an_enhancement_when_its_target_is_unfrozen(explicit: bool) -> None:
-    work = task()
-    if explicit:
-        work["frozen"] = True
-    plan = task("enhance-t1", lane="plan", kind="plan", phase="p2", enhances="t1")
-    found = doc(record("tasks/t1"), tasks=[work, plan])
-    graph = hierarchy.project(found)[0]
-    assert freeze.claim_gate(plan, found, graph, "", None)
-    found["freezes"] = []
-    if explicit:
-        work["frozen"] = False
-    assert not freeze.claim_gate(plan, found, graph, "", None)
-
-
-@pytest.mark.parametrize(
-    "fields", [{}, {"lane": "eng", "enhances": "t1"}, {"enhances": ""}, {"enhances": "missing"}, {"enhances": None}]
-)
-@pytest.mark.feature("swarm-enhancement-frozen-target")
-def test_claim_gate_keeps_an_unfrozen_enhancement_claimable(fields: dict[str, Any]) -> None:
-    class TaskRows(list[dict[str, Any]]):
-        scans = 0
-
-        def __iter__(self) -> Iterator[dict[str, Any]]:
-            self.scans += 1
-            return super().__iter__()
-
-    frozen_work, free_work = task(), task("t2")
-    held_plan = task("enhance-t1", lane="plan", kind="plan", phase="p2", enhances="t1")
-    free_plan = {**task("enhance-t2", lane="plan", kind="plan", phase="p2", enhances="t2"), **fields}
-    found = doc(record("tasks/t1"), tasks=[frozen_work, free_work, held_plan, free_plan])
-    graph = hierarchy.project(found)[0]
-    rows = TaskRows(found["tasks"])
-    found["tasks"] = rows
-    assert freeze.claim_gate(held_plan, found, graph, "", None)
-    assert freeze.claim_gate(held_plan, found, graph, "", None)
-    assert not freeze.claim_gate(free_plan, found, graph, "", None)
-    assert rows.scans == 1
-    new_plan = task("enhance-t3", lane="plan", kind="plan", phase="p2", enhances="t3")
-    found["tasks"].extend([task("t3", frozen=True), new_plan])
-    assert freeze.claim_gate(new_plan, found, hierarchy.project(found)[0], "", None)
-    found["tasks"] = [dict(row) for row in found["tasks"]]
-    assert freeze.claim_gate(new_plan, found, hierarchy.project(found)[0], "", None)
-    found["tasks"][-2]["frozen"] = False
-    assert not freeze.claim_gate(new_plan, found, hierarchy.project(found)[0], "", None)
-
-
 @pytest.mark.feature("swarm-focus-plan-work")
 def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     focus, focused = record("tasks/t2", "focus"), task("t2")
@@ -200,10 +119,8 @@ def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     assert held(ELSEWHERE, focus, tasks=[focused, plan])
     phaseless = {"id": "plan-x", "lane": "plan", "state": "open"}
     assert held(phaseless, record("tasks/t6", "focus"), tasks=[{"id": "t6", "lane": "eng", "state": "open"}])
-    frozen = doc(focus, record("tasks/plan-p1"), tasks=[focused, plan])
-    assert freeze.admitted(frozen, hierarchy.project(frozen)[0]) == {"t2"}
-    stuck = doc(focus, record("tasks/t9"), tasks=[focused, plan, ELSEWHERE])
-    assert freeze.admitted(stuck, hierarchy.project(stuck)[0]) == {"t2"}
+    found = doc(focus, tasks=[focused, plan, ELSEWHERE])
+    assert freeze.admitted(found, hierarchy.project(found)[0]) == {"t2", "plan-p1"}
 
 
 def test_a_cycle_in_the_parent_links_ends_the_walk():
@@ -214,8 +131,9 @@ def test_a_cycle_in_the_parent_links_ends_the_walk():
         "plans/a": ("plan", "phases/p1", 0),
     }
     assert freeze.ancestry(row, graph) == ["tasks/t1", "phases/p1", "plans/a"]
-    assert freeze.held(row, doc(record("plans/a")), graph, "")
-    assert not freeze.held(row, doc(record("plans/b")), graph, "")
+    rows = [row, ELSEWHERE]
+    assert freeze.held(ELSEWHERE, doc(record("plans/a", "focus"), tasks=rows), graph, "")
+    assert not freeze.held(ELSEWHERE, doc(record("plans/b", "focus"), tasks=rows), graph, "")
 
 
 def test_the_walk_climbs_to_the_root_and_stops_at_the_chain_bound():
@@ -274,42 +192,36 @@ def test_only_a_doctor_swarm_has_a_fix_phase():
     )
 
 
-def test_the_drain_notice_counts_held_work_and_names_only_the_freezes_holding_it():
-    one = doc(record("plans/a"), record("plans/b"), tasks=[task()])
+def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses() -> None:
+    one = doc(record("plans/a"), record("plans/b", "focus"), tasks=[task(), ELSEWHERE])
     assert freeze.notice(one, one["tasks"], "") == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on plan Swarm v2"
+        "The swarm has no task it may start: 1 open task is held by the focus on plan Ledger polish"
     )
-    rows = [task(), task("t2", phase="p2"), task("t3", out_of_scope=True), task("t4", state="claimed", lane="ci")]
-    two = doc(record("plans/a"), record("plans/b"), record("lane:ci", "focus"), tasks=rows)
+    rows = [task(), task("t2"), task("t3", out_of_scope=True), task("t4", state="claimed", lane="ci")]
+    unordered = {**record("phases/p2", "focus"), "by": "master@a1b2c3-0001"}
+    two = doc(unordered, record("plans/b", "focus"), record("lane:ci", "focus"), tasks=rows)
     assert freeze.notice(two, rows, "") == (
-        "The swarm has no task it may start: 2 open tasks are held by the freeze on plan Swarm v2, "
-        "the freeze on plan Ledger polish and the focus on the ci lane"
+        "The swarm has no task it may start: 2 open tasks are held by the focus on plan Ledger polish "
+        "and the focus on the ci lane"
     )
-    assert freeze.notice(doc(record("plans/b"), tasks=[task()]), [task()], "") == freeze.DRAINED
+    alone = doc(record("plans/a"), unordered, tasks=[task(), ELSEWHERE])
+    assert freeze.notice(alone, alone["tasks"], "") == freeze.DRAINED
+    empty = doc(record("plans/b", "focus"), tasks=[task()])
+    assert freeze.notice(empty, empty["tasks"], "") == freeze.DRAINED
     urgent = task("t2", phase="p2", rank="urgent")
-    passing = doc(record("plans/b"), record("plans/a", "focus"), tasks=[urgent])
+    passing = doc(record("plans/a", "focus"), tasks=[urgent, task()])
     assert freeze.notice(passing, [urgent], "") == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on plan Ledger polish"
+        "The swarm has no task it may start: 1 open task is held by the focus on plan Swarm v2"
     )
     fix = task("t2", phase=loop.FIX_PHASE)
-    passing = doc(record("plans/b"), record("plans/a", "focus"), tasks=[fix, task()])
-    assert freeze.notice(passing, [fix], loop.FIX_PHASE) == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on plan Ledger polish"
-    )
-    two_focuses = doc(record("phases/p1"), record("plans/a", "focus"), record("lane:ci", "focus"), tasks=[task()])
-    assert freeze.notice(two_focuses, two_focuses["tasks"], "") == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on phase Build"
-    )
-    inside = doc(record("plans/a", "focus"), record("phases/p1"), tasks=[task()])
-    assert freeze.notice(inside, inside["tasks"], "") == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on phase Build"
-    )
+    passing = doc(record("plans/a", "focus"), tasks=[fix, task()])
+    assert freeze.notice(passing, [fix], loop.FIX_PHASE) == freeze.DRAINED
 
 
-def test_the_drain_notice_names_a_lane_freeze_holding_work():
+def test_the_drain_notice_names_a_lane_focus_holding_work() -> None:
     row = task()
-    assert freeze.notice(doc(record("lane:eng"), tasks=[row]), [row], "") == (
-        "The swarm has no task it may start: 1 open task is held by the freeze on the eng lane"
+    assert freeze.notice(doc(record("lane:ci", "focus"), tasks=[row, ELSEWHERE]), [row], "") == (
+        "The swarm has no task it may start: 1 open task is held by the focus on the ci lane"
     )
 
 
@@ -350,33 +262,22 @@ def launch(store: RedisStore, ledger: FakeLedger, runtime: FakeRuntime, now_ms: 
     return actions
 
 
-def test_a_frozen_phase_keeps_its_urgent_task_open(store):
-    ledger = FrozenLedger(
-        [{"id": "t1", "phase": "p1", "rank": "urgent"}, {"id": "t2", "phase": "p2"}], record("phases/p1")
-    )
-    runtime = FakeRuntime()
-    launch(store, ledger, runtime, now_ms=1_000)
-    assert spawned(runtime) == ["t2"]
-    assert ledger.rows["t1"]["state"] == "open"
-
-
 @pytest.mark.parametrize("target", ["tasks/t1", "phases/p1", "plans/a", "slices/a.first"])
-def test_a_group_member_follows_its_leads_freeze(target):
-    from scripts.swarm.readiness import ready
+def test_a_group_member_follows_its_leads_focus(target: str) -> None:
     from scripts.swarm_ledger import ledger_stats
 
     lead = task(slice="slices/a.first")
     member = task("t2", phase="p2", merged_into="t1")
-    found = doc(record(target), tasks=[lead, member])
+    found = doc(record(target, "focus"), tasks=[lead, member, ELSEWHERE])
     graph = hierarchy.project(found)[0]
     rows = {row["id"]: row for row in found["tasks"]}
 
-    assert freeze.held(member, found, graph, "")
-    assert not ready(member, rows, found, graph, "")
-    assert ledger_stats.frozen(found, rows, {}) == {"t1", "t2"}
+    assert not freeze.held(member, found, graph, "")
+    assert freeze.held(ELSEWHERE, found, graph, "")
+    assert ledger_stats.frozen(found, rows, {}) == {"t9"}
 
     found["freezes"] = []
-    assert not freeze.held(member, found, graph, "")
+    assert not freeze.held(ELSEWHERE, found, graph, "")
     assert ledger_stats.frozen(found, rows, {}) == set()
 
 
@@ -391,12 +292,13 @@ def test_a_focused_plan_without_open_work_leaves_an_urgent_task_and_a_normal_one
     assert ledger.rows["normal"]["state"] != "open"
 
 
-@pytest.mark.feature("swarm-freeze")
-def test_a_claimed_task_under_a_new_freeze_keeps_its_agent(store):
-    ledger, runtime = FrozenLedger([{"id": "t1", "phase": "p1"}]), FakeRuntime()
+@pytest.mark.feature("swarm-focus")
+def test_a_claimed_task_outside_a_new_focus_keeps_its_agent(store: RedisStore) -> None:
+    focused = {"id": "t9", "phase": "p2", "lane": "ci", "state": "blocked"}
+    ledger, runtime = FrozenLedger([{"id": "t1", "phase": "p1"}, focused]), FakeRuntime()
     launch(store, ledger, runtime, now_ms=1_000)
     agent = workers(store)[0]
-    ledger.freezes = [record("phases/p1")]
+    ledger.freezes = [record("phases/p2", "focus")]
     launch(store, ledger, runtime, now_ms=2_000)
     assert runtime.killed == []
     assert [a.name for a in workers(store)] == [agent.name]
@@ -423,30 +325,33 @@ def test_a_doctor_swarm_claims_its_fix_task_under_a_focus(store):
     assert [t["id"] for t in ready["eng"]] == ["fix"]
 
 
-def test_autoscale_demand_counts_no_held_task(store):
-    ledger = FrozenLedger([{"id": "t1", "phase": "p1"}, {"id": "t2", "phase": "p2"}], record("plans/a"))
+def test_autoscale_demand_counts_no_held_task(store: RedisStore) -> None:
+    ledger = FrozenLedger([{"id": "t1", "phase": "p1"}, {"id": "t2", "phase": "p2"}], record("plans/b", "focus"))
     _, ready = capacity.ready_work("sw", store, ledger.state("sw"))
     assert [t["id"] for t in ready["eng"]] == ["t2"]
 
 
-def test_a_frozen_task_is_never_ready_and_an_unfocused_task_waits_for_the_focused_one(store):
+def test_an_unfocused_task_waits_for_the_focused_one(store: RedisStore) -> None:
     ledger = FrozenLedger(
         [{"id": "cold", "phase": "p2"}, {"id": "hot", "phase": "p1"}, {"id": "plain", "phase": "p1"}],
-        record("plans/b"),
         record("tasks/hot", "focus"),
     )
     _, ready = capacity.ready_work("sw", store, ledger.state("sw"))
     assert {t["id"] for t in ready["eng"]} == {"hot"}
 
 
-@pytest.mark.feature("swarm-freeze")
-def test_only_held_work_drains_with_a_notice_naming_the_freezes_and_unfreezing_runs_again(store):
-    ledger = FrozenLedger([{"id": "t1", "phase": "p1"}], record("plans/a"), record("lane:ci", "focus"))
+@pytest.mark.feature("swarm-focus")
+def test_only_held_work_drains_with_a_notice_naming_the_focus_and_clearing_it_runs_again(store: RedisStore) -> None:
+    focused = {"id": "t9", "phase": "p2", "lane": "ci", "state": "blocked"}
+    ledger = FrozenLedger([{"id": "t1", "phase": "p1"}, focused], record("lane:ci", "focus"))
     runtime = FakeRuntime()
     launch(store, ledger, runtime, now_ms=1_000)
     assert store.config("sw").state == "drained"
     assert runtime.spawned == []
-    assert ledger.notes == ["The swarm has no task it may start: 1 open task is held by the freeze on plan Swarm v2"]
+    assert ledger.notes == [
+        "The swarm has no task it may start: 1 open task is held by the focus on the ci lane, "
+        "one blocked task waits for you"
+    ]
     ledger.freezes = []
     launch(store, ledger, runtime, now_ms=2_000)
     assert store.config("sw").state == "running"
@@ -468,7 +373,7 @@ def test_a_doctor_drain_counts_no_fix_task_as_held(store):
 
 
 def test_a_drain_with_nothing_held_keeps_the_plain_notice(store):
-    ledger = FrozenLedger([{"id": "t1", "phase": "p1", "state": "done"}], record("plans/b"))
+    ledger = FrozenLedger([{"id": "t1", "phase": "p1", "state": "done"}], record("plans/b", "focus"))
     tick("sw", store, ledger, FakeRuntime(), now_ms=1_000)
     assert ledger.notes == ["The swarm has no task left to start"]
 

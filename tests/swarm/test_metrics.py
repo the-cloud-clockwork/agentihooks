@@ -358,8 +358,11 @@ def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_flee
         ),
     )
     monkeypatch.setattr(metrics.metrics_fleet, "record", broken)
-    tasks = [{"id": f"t{n}", "state": "open", "phase": phase} for n, phase in ((1, "p2"), (2, "p2"), (3, "p1"))]
-    doc = {"tasks": tasks, "freezes": [{"verb": "freeze", "target": "tasks/t2"}]}
+    tasks = [
+        {"id": f"t{n}", "state": "open", "phase": phase, "depends_on": waits}
+        for n, phase, waits in ((1, "p2", []), (2, "p2", ["t9"]), (3, "p1", []))
+    ]
+    doc = {"tasks": tasks}
     monkeypatch.setattr(
         metrics.freeze,
         "watched",

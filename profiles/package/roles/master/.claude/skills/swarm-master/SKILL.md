@@ -81,13 +81,15 @@ cannot use take other work.
 
 ## Focus and freeze
 
-Every open task is focused, free or frozen. Focused tasks form an ordered
-queue and run first; free tasks run only once no focused task is left undone;
-frozen tasks never run. Urgent rank orders work inside its state and never
+Focused tasks form an ordered queue and run first. Only a focus the operator
+ordered holds other work: while it has open tasks, no task outside a focus is
+claimed. A focus without his hand or words orders and holds nothing. A freeze
+holds nothing: block a task, give it a dependency or take it out of scope to
+keep it from an agent. Urgent rank orders work inside its state and never
 passes the focus queue.
 
-Focus is the hold for "only this runs": while a focus has open work, every
-seat that cannot work it idles. To keep the operator's batch first while
+An ordered focus is the hold for "only this runs": every seat that cannot
+work it idles. To keep the operator's batch first while
 other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that

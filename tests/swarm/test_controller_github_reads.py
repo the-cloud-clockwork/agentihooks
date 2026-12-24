@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import delivery_week
+from scripts.swarm import delivery_week, hold_expiry
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick.adapters.host import local_host
 from scripts.tick.deadline import Deadline
@@ -43,6 +43,8 @@ def test_a_tick_start_spawns_the_job_with_the_swarms_github_repository(
 
     spawner = SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL)
     monkeypatch.setattr(import_module(f"scripts.swarm.{module}"), "subprocess", spawner)
+    probe = hold_expiry.HoldSpec("probe", "merged", hold_expiry.UP, hold_expiry.GITHUB)
+    monkeypatch.setattr(hold_expiry, "HOLDS", {"probe": probe})
     host = local_host(_store(monkeypatch), "sw", {})
     assert host.run({"job": job, "now_ms": NOW}, deadline=Deadline.after(5)) is True
     assert len(spawned) == 1
