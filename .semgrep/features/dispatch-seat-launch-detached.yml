@@ -1,0 +1,17 @@
+rules:
+  - id: feature-dispatch-seat-launch-detached
+    languages: [python]
+    severity: ERROR
+    message: The dispatch seat pass starts its launch detached through the seat launch module, so a slow launch never holds the placement lock.
+    patterns:
+      - pattern-inside: |
+          def run(...):
+            ...
+      - pattern-either:
+          - pattern: launch(...)
+          - pattern: seat_spawn.place(...)
+          - pattern: seat_spawn.place_seat(...)
+    paths:
+      include:
+        - /scripts/swarm/dispatch_seat.py
+        - '*dispatch-seat-launch-detached.test.py'
