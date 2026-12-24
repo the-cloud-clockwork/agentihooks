@@ -361,3 +361,19 @@ def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_st
     assert check()
     with patch.object(grace, "held", always):
         assert not check()
+
+
+@pytest.mark.feature("metrics-live-agent-samples")
+@pytest.mark.parametrize("live", [None, 0, 3])
+def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(live: int | None) -> None:
+    from scripts.swarm import metrics_swarm
+
+    real = metrics_swarm.live_rows
+
+    def wrong(slug: str, now_ms: int, agents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [] if live is None else [{**row, "live": live} for row in real(slug, now_ms, agents)]
+
+    check = fresh_proof.CHECKS["live-agents-sampled"]
+    assert check()
+    with patch.object(metrics_swarm, "live_rows", wrong):
+        assert not check()
