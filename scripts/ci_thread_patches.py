@@ -65,6 +65,7 @@ def scan(root: Path, rule: str) -> set[str]:
             "30",
             "--metrics",
             "off",
+            "--disable-version-check",
             "--x-ignore-semgrepignore-files",
             "--config",
             rule,

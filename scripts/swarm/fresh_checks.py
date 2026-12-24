@@ -2959,3 +2959,14 @@ def hive_image_release() -> bool:
     live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
     found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
     return bool(found) and max(found) > Version("2.17.1581") and min(found) > Version("0.0.0")
+
+
+def thread_patch_scan_offline() -> bool:
+    """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
+    from scripts import ci_thread_patches
+
+    answer = json.dumps({"results": [], "paths": {"scanned": ["tests"]}})
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, answer, ""))
+    with patch.object(ci_thread_patches, "subprocess", SimpleNamespace(run=run)):
+        ci_thread_patches.scan(Path(), ci_thread_patches.RULE)
+    return "--disable-version-check" in run.call_args.args[0]
