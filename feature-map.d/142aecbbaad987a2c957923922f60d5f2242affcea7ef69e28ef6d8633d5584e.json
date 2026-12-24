@@ -1,0 +1,18 @@
+{
+  "id": "push-stop-dates-each-repository",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-stop-multirepo",
+  "behaviour": "The push stop gate dates the pushed work of each repository from that clone's own record of the push, so a push mark the tick writes later never cancels a progress line written after the push. A clean stop with pushed branches in two repositories passes once a line follows both pushes. A push after that line, uncommitted work in either repository, and a continuation pushed after the line are still refused. A clone with no record of the push is judged by the mark alone.",
+  "seam": "scripts.gates.push_stop.PushStop.decide and scripts.gates.push_stop.pushed_at",
+  "tests": [
+    "tests/gates/test_push_stop.py::test_a_mark_the_tick_rewrote_after_the_line_lets_a_clean_two_repository_stop_through",
+    "tests/gates/test_push_stop.py::test_a_push_after_the_line_in_the_second_repository_is_refused_until_a_new_line",
+    "tests/gates/test_push_stop.py::test_a_dirty_worktree_in_either_repository_refuses_the_stop",
+    "tests/gates/test_push_stop.py::test_a_late_mark_after_the_line_lets_a_clean_stop_in_one_repository_through",
+    "tests/gates/test_push_stop.py::test_without_a_reflog_the_mark_alone_decides",
+    "tests/gates/test_push_stop.py::test_the_push_time_is_the_newest_reflog_entry_in_milliseconds_or_none",
+    "tests/gates/test_push_stop.py::test_a_continuation_that_pushed_its_own_branch_is_dated_by_that_push",
+    "tests/gates/test_push_stop.py::test_a_continuation_this_stop_pushes_to_the_retained_branch_still_owes_a_line",
+    "tests/swarm/test_fresh_checks.py::test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old_one"
+  ]
+}
