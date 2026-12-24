@@ -165,7 +165,6 @@ def test_a_batch_runs_with_its_source_tree_bound_read_only(
     assert args[: args.index("--")] == [*binds, *network, "--die-with-parent"]
 
 
-@pytest.mark.feature("lab-test-units-normal-modes")
 @pytest.mark.parametrize("net", [False, True])
 def test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write(
     tmp_path: Path, net: bool
