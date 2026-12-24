@@ -307,7 +307,7 @@ def test_an_export_killed_in_the_middle_goes_on_without_a_lost_or_doubled_observ
     path = _whole_session(tmp_path, monkeypatch, reference, "reference")
     agent_trace.export_session("session", str(path), identity)
 
-    _whole_session(tmp_path, monkeypatch, KilledOnSecondBatch(sent), "cut")
+    path = _whole_session(tmp_path, monkeypatch, KilledOnSecondBatch(sent), "cut")
     _log_syncs(monkeypatch, log)
     child = multiprocessing.get_context("fork").Process(
         target=agent_trace.export_session, args=("session", str(path), identity)
@@ -329,6 +329,23 @@ def test_an_export_killed_in_the_middle_goes_on_without_a_lost_or_doubled_observ
     assert not state["pending"] and state["source"]["accepted_bytes"] == path.stat().st_size
     assert len(state["accepted"]) + state["paged"]["spans"] == len(reference.observations)
     assert log.read_text().split() == ["file", "folder"]
+
+
+@pytest.mark.feature("trace-export-one-sync-per-page")
+@pytest.mark.parametrize("left", [b"", b"\0" * 64, b'{"version": 2, "records": {"p0'], ids=["empty", "zeros", "cut"])
+def test_a_progress_file_lost_to_a_power_cut_is_rebuilt_from_the_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: None, left: bytes
+) -> None:
+    exporter = Receiver()
+    path = _whole_session(tmp_path, monkeypatch, exporter, "cursor")
+    agent_trace.export_session("session", str(path), agent_trace.Identity("session"))
+    before, calls = _observed(exporter), exporter.calls
+    agent_trace._cursor_path("session").write_bytes(left)
+    agent_trace.export_session("session", str(path), agent_trace.Identity("session"))
+    assert exporter.calls > calls
+    assert _observed(exporter) == before
+    state = agent_trace._cursor("session")
+    assert not state["pending"] and state["source"]["accepted_bytes"] == path.stat().st_size
 
 
 def test_repeated_metadata_records_resume_paging_past_the_paged_records(tmp_path, monkeypatch, quiet):

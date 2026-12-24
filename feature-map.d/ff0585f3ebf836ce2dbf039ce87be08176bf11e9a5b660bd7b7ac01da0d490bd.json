@@ -2,10 +2,11 @@
   "id": "trace-export-one-sync-per-page",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-trace-export-fewer-syncs",
-  "behaviour": "One page of a trace export syncs its progress to disk once, the file and its folder, whatever the number of batches and also when the send is refused or fails, and an export killed in the middle goes on from the batches already accepted without a lost or doubled observation.",
+  "behaviour": "One page of a trace export syncs its progress to disk once, the file and its folder, whatever the number of batches and also when the send is refused or fails, and an export killed in the middle goes on from the batches already accepted without a lost or doubled observation; a progress file that a power cut left unreadable is built again from the transcript.",
   "seam": "hooks.observability.agent_trace.export_session and its progress file",
   "tests": [
     "tests/observability/test_trace_paging.py::test_a_page_syncs_its_progress_once",
-    "tests/observability/test_trace_paging.py::test_an_export_killed_in_the_middle_goes_on_without_a_lost_or_doubled_observation"
+    "tests/observability/test_trace_paging.py::test_an_export_killed_in_the_middle_goes_on_without_a_lost_or_doubled_observation",
+    "tests/observability/test_trace_paging.py::test_a_progress_file_lost_to_a_power_cut_is_rebuilt_from_the_transcript"
   ]
 }
