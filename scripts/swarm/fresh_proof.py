@@ -534,6 +534,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
+    "slave-lane-held": fresh_checks.slave_lane_held,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,

@@ -8771,6 +8771,32 @@ This behavior shipped in [pull request 4523](https://github.com/the-cloud-clockw
 after three Doctor seats were taken by measurements of unmerged fixes on
 18 October. That observation is the baseline, not a measured after result.
 
+## Hold a task for a slave seat
+
+Some work belongs to the slave of a master, such as watching for an image to roll out. Put the task in the lane
+`slave`, so that no agent is spent on it:
+
+```bash
+agentihooks api --slug <slug> --as <name> task set <task> lane=slave state=open
+agentihooks api --slug <slug> --as <name> task set <task> lane=eng
+```
+
+The first command holds the task, the second gives it back to the engineers. While it is held, the task:
+
+- is claimed by no worker lane, and an offer queued before the hold is withdrawn,
+- stays `open`, so it raises no blocked priority,
+- reads `it is held for the slave seat` where a claim verdict is shown, and `slave` on its ledger page row,
+- keeps no root hive slot and raises no urgent signal.
+
+The slave takes it with `task set <task> state=claimed claimed_by=<its name>` and closes it with its proof. The
+ledger refuses any other claimant:
+
+```text
+the slave lane holds a task for a slave seat, so only a slave agent claims it
+```
+
+A task an agent still holds is released first: set `claimed_by=` and `state=open` in the same command as the lane.
+
 ## Waiting for a newer release
 
 A task whose work needs a release that does not exist yet, such as a proof that measures the next release, names

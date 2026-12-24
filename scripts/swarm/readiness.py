@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmError, connect
+from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
@@ -137,6 +137,7 @@ def ready(
 ) -> bool:
     return (
         task.get("state") == "open"
+        and task.get("lane") != SLAVE
         and not task.get("out_of_scope")
         and not task.get("merged_into")
         and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue, slug)  # pyright: ignore[reportUnknownArgumentType]

@@ -15,7 +15,8 @@ AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 ID_RE = re.compile(r"^[A-Za-z0-9][\w.-]{0,63}$")
 ITEM_RE = re.compile(r"^tasks/[^/]+$")
 MINTED_RE = re.compile(r"t(\d+)")
-LANES = ("eng", "ci", "plan", "review")
+SLAVE_LANE = "slave"
+LANES = ("eng", "ci", "plan", "review", SLAVE_LANE)
 PAIRED_LANES = ("plan", "review")
 STATES = ("open", "claimed", "blocked", "pr", "done")
 UPDATABLE = (
@@ -137,6 +138,7 @@ OPS = ("task_add", "task_update")
 PARENT_FIELDS = {"slice", "phase", "plan_slice", "plan_lines"}
 WORKER_LANES = ("eng", "ci")
 EXPERT_LANE = "expert"
+SLAVE_CLAIMS = "the slave lane holds a task for a slave seat, so only a slave agent claims it"
 INSIDE = (
     "an expert works one mission to its end: do the work inside the mission or ask the master with agentihooks msg send"
 )
@@ -175,6 +177,9 @@ def check_lane(task: dict) -> None:
             raise ValueError(
                 f"{paired} tasks must use the {paired} lane, and the {paired} lane accepts only {paired} tasks"
             )
+    claimant = task.get("claimed_by")
+    if claimant and task.get("lane") == SLAVE_LANE and ports.swarm().naming.lane_of(claimant) != SLAVE_LANE:
+        raise ValueError(SLAVE_CLAIMS)
 
 
 def check(op: dict[str, Any]) -> None:

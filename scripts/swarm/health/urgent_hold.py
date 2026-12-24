@@ -10,7 +10,7 @@ from typing import Any
 from scripts.hive import admission
 from scripts.swarm import claim_hold, freeze, release_wait, tick_activity
 from scripts.swarm.health.findings import MINUTE_MS, Finding
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import SLAVE, RedisStore
 from scripts.swarm_ledger.repository import hierarchy
 
 HOLD_MS = 600_000
@@ -45,7 +45,7 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
             or full()
             or False
         )
-        if task.get("merged_into"):
+        if task.get("merged_into") or task.get("lane") == SLAVE:
             continue
         previous = before.get(task["id"], {})
         since = previous["since"] if previous.get("why") == why else at
