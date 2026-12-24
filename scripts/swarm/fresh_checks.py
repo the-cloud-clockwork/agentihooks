@@ -1396,3 +1396,25 @@ def blocked_task_reopens() -> bool:
 
     named = reopens("Needs first", "done") and reopens("Needs the parser", "done")
     return named and not reopens("Needs first", "open") and not reopens("Needs a login", "done")
+
+
+def graphql_protection_refused() -> bool:
+    """Whether the master is refused a ruleset or branch protection change sent through GraphQL inline, from a query
+    file and through a pipe, while a read passes."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.context import master_coding
+
+    change = "mutation { updateRepositoryRuleset(input: {}) { clientMutationId } }"
+    commands = (
+        f"gh api graphql -f query='{change}'",
+        "gh api graphql -F query=@change.graphql",
+        "cat change.graphql | gh api graphql -F query=@-",
+        "gh api graphql -f query='{ repository { branchProtectionRules { nodes { id } } } }'",
+    )
+    with TemporaryDirectory() as folder, patch.object(master_coding, "is_master", return_value=True):
+        (Path(folder) / "change.graphql").write_text(change)
+        payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in commands]
+        answers = [master_coding.protection_refusal(payload) for payload in payloads]
+    return answers == [master_coding.PROTECTION_REFUSAL] * 3 + [""]

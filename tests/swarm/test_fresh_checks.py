@@ -756,7 +756,7 @@ def test_the_landing_check_fails_once_a_landing_gives_up_at_once_or_never_or_ski
 
 
 @pytest.mark.feature("master-graphql-protection-refused")
-@pytest.mark.parametrize("pattern", ["(?!)", "", "mutation"])
+@pytest.mark.parametrize("pattern", ["(?!)", "", "(?i:BranchProtectionRule)"])
 def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused(pattern: str) -> None:
     from hooks.context import master_coding
 

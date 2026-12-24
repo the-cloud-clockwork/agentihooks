@@ -384,6 +384,7 @@ def judged(master: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
         "branch_guard.check_commit_on_main",
     ):
         monkeypatch.setattr(f"hooks.context.{name}", Mock())
+    monkeypatch.setenv("QUERIES", str(master))
     (master / "sub").mkdir()
     for name in ("change.graphql", "a b.graphql", "sub/sub.graphql"):
         (master / name).write_text(PROTECTION_CHANGE)
@@ -433,6 +434,7 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_sent_inline(
         "cd sub && gh api graphql -F query=@sub.graphql",
         'cd sub && gh api graphql -f query="$(cat sub.graphql)"',
         "F=change.graphql; gh api graphql -F query=@$F",
+        "gh api graphql -F query=@$QUERIES/change.graphql",
         "gh api graphql -F query=@change.graphql -f note='it",
     ],
 )

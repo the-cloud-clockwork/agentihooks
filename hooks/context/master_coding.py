@@ -9,12 +9,19 @@ import os
 import re
 import time
 from pathlib import Path
+from typing import Any
+
+from hooks.context.shell_commands import located
 
 OPEN = re.compile(r"(?<![\w-])allow-master-coding(?![\w-])", re.IGNORECASE)
 CLOSE = re.compile(r"(?<![\w-])(?:deny|disallow)-master-coding(?![\w-])", re.IGNORECASE)
 PERMISSION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 MASTER_TASK = re.compile(r"master(?:-\d+)?")
 PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/branches/[^\s/]+/protection\b))")
+PROTECTION_MUTATION = re.compile(r"(?:create|update|delete)(?:RepositoryRuleset|BranchProtectionRule)\b")
+GRAPHQL = re.compile(r"(?:^|/)graphql\b")
+FILE_MARKS = re.compile(r"[=@<]")
+SHELL_BREAKS = re.compile(r"[\s'\"`();|&]+")
 NOTICES = {
     "open": "Master hotfix window open until deny-master-coding or a session restart: the master may create a worktree with wt.sh new, edit "
     "inside it, commit, push its branch and, in agentihooks and agentihooks-bundle, push it straight to dev on green, "
@@ -106,6 +113,50 @@ def asks_operator(tool_name: str, session_id: str | None) -> bool:
     return tool_name in PERMISSION_TOOLS and _heard(session_id)
 
 
-def protection_refusal(payload: dict) -> str:
+def _expanded(name: str) -> str:
+    return os.path.expandvars(os.path.expanduser(name))
+
+
+def _text(source: Path) -> str:
+    """The text of a regular file, or nothing for a word that names none: a shell guard that raises lets the call run."""
+    try:
+        return source.read_bytes().decode("latin-1") if source.is_file() else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _files(words: set[str], cwd: str, folders: set[tuple[str, ...]]) -> list[str]:
+    """The text of every file the words name, bare or behind a field, an option or a redirection, looked up in the
+    working directory and in each folder the command changes to."""
+    names = words | {word[mark.end() :] for word in words for mark in FILE_MARKS.finditer(word)}
+    bases = {Path(cwd, *map(_expanded, folder)) for folder in folders | {()}}
+    return [_text(base / _expanded(name)) for base in bases for name in names]
+
+
+def _changes_protection(command: str, cwd: str) -> bool:
+    """Whether a command that calls gh api graphql holds a ruleset or branch protection mutation in its own text, which
+    covers heredocs and pipes, or in a file it names."""
+    pieces = SHELL_BREAKS.split(command)
+    try:
+        calls = located(command)
+    except ValueError:
+        calls = [(pieces, list[str]())]
+    if not any(_is_graphql(words) for words, _ in calls):
+        return False
+    words = {word for found, _ in calls for word in found}
+    texts = _files(words | set(pieces), cwd, {tuple(folders) for _, folders in calls})
+    return any(PROTECTION_MUTATION.search(text) for text in (command, *words, *texts))
+
+
+def _is_graphql(words: list[str]) -> bool:
+    """Whether a simple command calls gh api graphql, behind a launcher such as xargs too."""
+    call = words[next((at for at, word in enumerate(words) if Path(word).name == "gh"), len(words)) :]
+    return "api" in call and any(GRAPHQL.search(word) for word in call)
+
+
+def protection_refusal(payload: dict[str, Any]) -> str:
     command = str((payload.get("tool_input") or {}).get("command"))
-    return PROTECTION_REFUSAL if is_master(payload.get("session_id")) and PROTECTION.search(command) else ""
+    if not is_master(payload.get("session_id")):
+        return ""
+    changes = PROTECTION.search(command) or _changes_protection(command, str(payload.get("cwd") or ""))
+    return PROTECTION_REFUSAL if changes else ""
