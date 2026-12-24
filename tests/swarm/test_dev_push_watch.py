@@ -50,16 +50,16 @@ class GitHub:
         path = argv[2]
         self.asked.append(path)
         rows: list[Any] = []
-        if "/antoncore/" in path:
-            if self.scheduled is None:
-                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
-            rows = [run for run in self.scheduled if f"event={run['event']}&" in path]
-        elif path.endswith("/logs"):
+        if path.endswith("/logs"):
             log = self.logs[int(path.split("/")[-2])]
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
             return subprocess.CompletedProcess(argv, 0, log, "")
-        if "/jobs?" in path:
+        if "/antoncore/" in path:
+            if self.scheduled is None:
+                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
+            rows = [run for run in self.scheduled if f"event={run['event']}&" in path]
+        elif "/jobs?" in path:
             rows = self.failed[int(path.split("/")[-2])]
         elif "/runs?" in path:
             rows = self.runs
