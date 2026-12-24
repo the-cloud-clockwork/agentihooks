@@ -3899,8 +3899,8 @@
       "id": "hive-failed-master-launch-pane",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mql-pane-retire",
-      "behaviour": "A failed master launch whose runtime returns an owned shell pane retires it before acknowledging the original failure with the pane identity. Cleanup refusal preserves the delivery and identity across a consumer restart and order expiry without another spawn, and a reused pane stays open. A refusal without a pane keeps its existing acknowledgement.",
-      "seam": "scripts.hive.orders.Consumer.poll through LocalHerdrRuntime.spawn and ownership qualified termination",
+      "behaviour": "A failed master launch whose runtime returns an owned shell pane retires it before acknowledging the original failure with the pane identity. Cleanup refusal preserves the start and identity across a consumer restart and the start's expiry without another spawn, and a reused pane stays open. A refusal without a pane keeps its existing acknowledgement.",
+      "seam": "scripts.hive.orders.Consumer.begin through LocalHerdrRuntime.spawn and ownership qualified termination",
       "tests": [
         "tests/hive/test_orders.py::test_a_failed_master_launch_closes_its_shell_before_acknowledging",
         "tests/hive/test_orders.py::test_a_failed_master_without_a_pane_keeps_its_failure",
@@ -4969,15 +4969,14 @@
       "id": "hive-restart-on-checkout-move",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-service-restart-on-checkout-move",
-      "behaviour": "The hive run reads the checkout revision it loaded its code from at start and again after every beat with no order worker running; when the revision moved, or first became readable, it says so on stderr and ends between beats so its user unit starts it again on the new code, and it keeps beating while the revision is unchanged or cannot be read.",
+      "behaviour": "The hive run reads the checkout revision it loaded its code from at start and again after every beat with no launch of a claimed start and no resume process running; when the revision moved, or first became readable, it says so on stderr and ends between beats so its user unit starts it again on the new code, and it keeps beating while the revision is unchanged or cannot be read.",
       "seam": "scripts.hive.daemon.run and scripts.hive.dispatch.busy",
       "tests": [
         "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_ends_the_hive_run_after_its_beat",
         "tests/hive/test_daemon_checkout_restart.py::test_an_unchanged_checkout_keeps_the_hive_beating",
         "tests/hive/test_daemon_checkout_restart.py::test_an_unreadable_checkout_keeps_the_hive_beating",
         "tests/hive/test_daemon_checkout_restart.py::test_a_checkout_unread_at_start_restarts_the_hive_once_it_reads",
-        "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_waits_for_running_order_workers",
-        "tests/hive/test_daemon_checkout_restart.py::test_busy_counts_only_order_workers_still_running"
+        "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_waits_for_running_resume_orders"
       ]
     },
     {
@@ -5457,7 +5456,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-launch-proven-tests",
-      "behaviour": "deployed shape: after a recycle handoff in a controller pod, the night watch at its default mode respawns the empty front door master seat at ten minutes through the tick's own master launch, the pod controller's fenced runtime, the controller's fleet account rows and a launch order root consumes, on root's claude ai login, also with that login at seven percent of its week as on 17 November.",
+      "behaviour": "deployed shape: after a recycle handoff in a controller pod, the night watch at its default mode respawns the empty front door master seat at ten minutes through the tick's own master launch, the pod controller's fenced runtime, the controller's fleet account rows and a placed start root begins, on root's claude ai login, also with that login at seven percent of its week as on 17 November.",
       "seam": "scripts.tick.steps.masters._night_watch through scripts.swarm.controller.FencedRuntime, scripts.swarm_v2.kubernetes.approved.FleetAccounts and scripts.hive.orders.Consumer",
       "tests": [
         "tests/hive/test_master_refill_deployed_shape.py::test_the_default_night_watch_refills_a_recycled_front_door_seat_at_ten_minutes_through_the_pod_controller"
@@ -10568,11 +10567,11 @@
         "tests/hive/test_hive_roll_members.py::test_a_draining_member_polls_no_lane_spoke_beats_presence_and_waits",
         "tests/hive/test_hive_roll_members.py::test_a_member_leaving_a_hive_that_never_recorded_members_drains_the_whole_hive",
         "tests/hive/test_hive_roll_members.py::test_a_sole_member_drain_waits_on_every_agent_of_the_hive",
-        "tests/hive/test_hive_roll_members.py::test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order",
+        "tests/hive/test_hive_roll_members.py::test_a_fenced_member_that_is_not_draining_still_polls_no_run_order",
         "tests/hive/test_hive_roll_members.py::test_a_draining_member_whose_beats_lapsed_keeps_its_drain_on_its_next_beat",
         "tests/hive/test_hive_roll_members.py::test_a_replacement_last_heard_exactly_one_live_window_ago_still_keeps_the_hive_open",
         "tests/hive/test_hive_roll_members.py::test_the_lane_drain_gate_reads_this_pods_member_and_a_store_without_redis_is_never_draining",
-        "tests/hive/test_hive_roll_members.py::test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_launch_order",
+        "tests/hive/test_hive_roll_members.py::test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_run_order",
         "tests/hive/test_hive_roll_members.py::test_hive_list_names_each_member_and_whether_it_takes_agents",
         "tests/hive/test_hive_roll_members.py::test_admission_counts_the_agents_of_both_members_against_one_hive_cap"
       ]
@@ -11391,7 +11390,7 @@
       "id": "forced-master-drained-slots",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-drained-accounts",
-      "behaviour": "A forced front door master on a hive with no Claude master login and no native login is placed on a subscription slot even when no Claude account has a free seat in the capacity rows, drained at a quota floor or full, and an account drained at the worker week floor gets its launch order at the slot cap its hive advertises; an account with a free seat is still taken first, a row of another harness never opens a claude slot, and an unforced master still waits with no claude slot.",
+      "behaviour": "A forced front door master on a hive with no Claude master login and no native login is placed on a subscription slot even when no Claude account has a free seat in the capacity rows, drained at a quota floor or full, and an account drained at the worker week floor gets its start at the slot cap its hive advertises; an account with a free seat is still taken first, a row of another harness never opens a claude slot, and an unforced master still waits with no claude slot.",
       "seam": "HiveLaunch master selection account set over the fleet capacity rows, through HiveLaunch.start",
       "rules": [
         "master-slots-from-free-seats-alone"
@@ -11458,7 +11457,7 @@
       "id": "forced-master-slot-reservation",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-slot-reservation",
-      "behaviour": "A forced front door master's hive launch order goes out on a token slot the hive caps at zero or whose seats are all held, and its acknowledgement writes the slot's live row so the master counts against the account; an unforced master on that slot is still refused as account reservation is full.",
+      "behaviour": "A forced front door master's start is placed on a token slot the hive caps at zero or whose seats are all held, and its acknowledgement writes the slot's live row so the master counts against the account; an unforced master on that slot is still refused as account reservation is full.",
       "seam": "HiveLaunch.start against LaunchSlots.reserve_reading and LaunchSlots.acknowledge",
       "rules": [
         "forced-master-slot-reservation-refused"
@@ -12907,7 +12906,7 @@
       "id": "front-door-master-refill-deployed-shape",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-launch-proven-tests",
-      "behaviour": "deployed shape: after the front door master hands its seat off for a recycle, the tick master step places its successor through the pod controller's fenced runtime, the controller's fleet account rows, the hive launch selection and a launch order the root hive consumes, on root's master claude ai login slot, with no placement refusal and before the forcing window ends, also with that login at seven percent of its week as on 17 November.",
+      "behaviour": "deployed shape: after the front door master hands its seat off for a recycle, the tick master step places its successor through the pod controller's fenced runtime, the controller's fleet account rows, the hive launch selection and a placed start the root hive begins, on root's master claude ai login slot, with no placement refusal and before the forcing window ends, also with that login at seven percent of its week as on 17 November.",
       "seam": "scripts.tick.steps.masters._tick_master through scripts.swarm.controller.FencedRuntime, scripts.swarm_v2.kubernetes.approved.FleetAccounts, scripts.hive.launch.HiveLaunch and scripts.hive.orders.Consumer",
       "tests": [
         "tests/hive/test_master_refill_deployed_shape.py::test_a_recycled_front_door_master_is_refilled_on_the_root_login_slot_before_the_forcing_window"
@@ -13590,8 +13589,8 @@
     {
       "id": "launch-order-receipt-outlives-order",
       "origin": "inventory",
-      "behaviour": "A hive launch order whose expiry outlives the one day receipt window starts its agent exactly once when the member crashes after the spawn and before the order's finish and polls the order again after a day has passed; a launch receipt that would age out within a day of the claim is treated as lost, so any change that gives it a one day expiry starts the agent twice and fails the guard.",
-      "seam": "scripts.hive.orders.Consumer.poll through apply and resumed, against the expiry carried by the launch receipt, which today has none",
+      "behaviour": "A start whose expiry outlives the one day receipt window starts its agent exactly once when the member crashes after the spawn and before its answer is kept and begins the start again after a day has passed; a launch receipt that would age out within a day of the claim is treated as lost, so any change that gives it a one day expiry starts the agent twice and fails the guard.",
+      "seam": "scripts.hive.orders.Consumer.begin through apply and resumed, against the expiry carried by the launch receipt, which today has none",
       "tests": [
         "tests/hive/test_orders.py::test_a_launch_order_outliving_a_day_starts_once_after_a_crash_before_its_ack_and_an_aged_receipt"
       ]
