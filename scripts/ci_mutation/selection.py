@@ -248,11 +248,15 @@ def mutation_counts(filename: str, source: str, changed: set[int]) -> tuple[int,
 
 
 def selected_mutants(
-    filename: str, source: str, changed: set[int], patterns: Sequence[str] | None = None
+    filename: str, source: str, changed: set[int], patterns: Sequence[str] | None = None, single: bool = False
 ) -> tuple[str, list[str]]:
+    """Return the mutated source and its mutant names, with ``single`` one mutant for each function: enough to record
+    which test reaches it, while a full copy per mutant fills every process that loads the module."""
     from mutmut.mutation.file_mutation import combine_mutations_to_source
 
     module, selected = changed_mutations(filename, source, changed, patterns)
+    if single:
+        selected = list({mutation.contained_by_top_level_function: mutation for mutation in selected}.values())
     code, names = combine_mutations_to_source(module, selected)
     if any(getattr(mutation.contained_by_top_level_function, "decorators", None) for mutation in selected):
         code = plain_copies(code)
@@ -835,7 +839,8 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     early, _ = read_probe_results(Path(SHARD_PLAN))
 
     def write_selected(*, out: TextIO, source: str, filename: Path) -> list[str]:
-        code, names = selected_mutants(str(filename), source, set(changes[str(filename)]["lines"]))
+        lines = set(changes[str(filename)]["lines"])
+        code, names = selected_mutants(str(filename), source, lines, single=mode == "collect")
         bootstrap = (
             "import os as _mutmut_os\n"
             "import sys as _mutmut_sys\n"

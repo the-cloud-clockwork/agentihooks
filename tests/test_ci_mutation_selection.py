@@ -365,7 +365,8 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
     calls = []
 
-    def selected(filename, source, lines):
+    def selected(filename, source, lines, single):
+        assert single is False
         calls.append((filename, source, lines))
         return header + "observe()\ngenerated = True\n", ["selected"]
 
@@ -440,6 +441,15 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
     )
 
     def cli(args):
+        asked = []
+        monkeypatch.setitem(
+            run_selected.__globals__,
+            "selected_mutants",
+            lambda filename, source, lines, single: asked.append(single) or (source, ["m"]),
+        )
+        stream = __import__("io").StringIO()
+        runner.write_all_mutants_to_file(out=stream, source="x = 1\n", filename=Path("scripts/sample.py"))
+        assert asked == [mode != "reuse"]
         if mode == "reuse":
             assert runner.collect_or_load_stats(test_runner) is None
             assert seen == []

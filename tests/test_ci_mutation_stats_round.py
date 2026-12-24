@@ -289,6 +289,57 @@ def test_the_ids_of_a_heavy_file_without_a_recorded_time_spread_over_the_parts(t
 
 
 @pytest.mark.feature("mutation-stats-round-fits-its-budget")
+def test_the_statistics_copy_holds_one_mutant_for_each_function_a_shard_mutates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mutmut.configuration import Config
+
+    from scripts.ci_mutation.selection import selected_mutants
+
+    monkeypatch.setattr(
+        Config, "get", lambda: SimpleNamespace(do_not_mutate_patterns=[], source_paths=[], max_stack_depth=-1)
+    )
+    source = (
+        "def f(a, b):\n    return a - b + 1 if a < b else a * 2\n\n\n"
+        "class Kept:\n    @staticmethod\n    def g(a):\n        return a + 1 if a > 2 else a - 3\n\n\n"
+        "def untouched(a):\n    return a + 4\n"
+    )
+    changed = {2, 8}
+    every_code, every = selected_mutants("scripts/sample.py", source, changed)
+    code, names = selected_mutants("scripts/sample.py", source, changed, single=True)
+    functions = [name.split("__mutmut_")[0] for name in names]
+    assert len(functions) == len(set(functions)) == 2
+    assert set(functions) == {name.split("__mutmut_")[0] for name in every}
+    assert len(every) > 6
+    assert len(code) < len(every_code)
+    compile(code, "scripts/sample.py", "exec")
+    assert code.count("def untouched(") == 1
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
+@pytest.mark.parametrize("line", [2, 3, 4])
+def test_a_function_changed_away_from_its_first_mutant_still_records_its_tests(
+    monkeypatch: pytest.MonkeyPatch, line: int
+) -> None:
+    from mutmut.configuration import Config
+
+    from scripts.ci_mutation.selection import mutation_counts, selected_mutant_names, selected_mutants
+
+    monkeypatch.setattr(
+        Config, "get", lambda: SimpleNamespace(do_not_mutate_patterns=[], source_paths=[], max_stack_depth=-1)
+    )
+    source = "def f(a, b):\n    c = a - b\n    d = c * 2\n    return d + 1\n"
+    changed = {line}
+    _, every = selected_mutants("scripts/sample.py", source, changed)
+    code, names = selected_mutants("scripts/sample.py", source, changed, single=True)
+    assert len(names) == 1
+    assert names[0].split("__mutmut_")[0] == every[0].split("__mutmut_")[0]
+    assert "@_mutmut_mutated(" in code
+    assert len(every) == mutation_counts("scripts/sample.py", source, changed)[0]
+    assert [name.rpartition(".")[2] for name in every] == selected_mutant_names("scripts/sample.py", source, changed)
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
 @pytest.mark.parametrize("limit, kept", [(-1.0, 0), (60.0, 2)])
 def test_a_cache_save_past_its_limit_keeps_every_collected_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: float, kept: int
