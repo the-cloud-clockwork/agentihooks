@@ -10,6 +10,7 @@
     "tests/inbox/test_record_copies.py::test_a_list_that_changed_is_read_again_by_its_changed_elements_alone",
     "tests/inbox/test_record_copies.py::test_an_element_name_used_again_is_read_again",
     "tests/inbox/test_record_copies.py::test_a_list_an_older_release_changed_is_read_whole",
+    "tests/inbox/test_record_copies.py::test_a_read_that_saw_an_older_head_gets_nothing_of_a_newer_copy",
     "tests/inbox/test_record_copies.py::test_the_end_of_a_list_is_no_copy_of_it",
     "tests/inbox/test_record_copies.py::test_a_read_under_watch_uses_no_copy",
     "tests/inbox/test_record_copies.py::test_a_list_that_changes_during_a_read_is_the_only_one_read_again",

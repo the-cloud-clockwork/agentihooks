@@ -147,6 +147,17 @@ def test_a_list_an_older_release_changed_is_read_whole(held: Held, store: Record
 
 
 @pytest.mark.feature("record-list-copies")
+def test_a_read_that_saw_an_older_head_gets_nothing_of_a_newer_copy(held: Held, store: RecordStore) -> None:
+    before = held.records[head_of(KEY)]
+    store.transact([("rpush", (KEY, "new"), {})])
+    assert _rows(store) == [*ROWS, "new"]
+    held.asked.clear()
+    held.records[head_of(KEY)] = before
+    assert _rows(store) == ROWS
+    assert len(held.asked) > len(ROWS)
+
+
+@pytest.mark.feature("record-list-copies")
 def test_the_end_of_a_list_is_no_copy_of_it(held: Held, store: RecordStore) -> None:
     assert _rows(store, -3) == ROWS[-3:]
     assert _rows(store) == ROWS
