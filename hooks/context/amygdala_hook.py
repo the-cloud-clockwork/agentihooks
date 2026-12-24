@@ -37,7 +37,7 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
 
 
 def alert_channel() -> str:
-    """Name the alert channel of the brain this session reads, a signal file being its own brain."""
+    """Without a brain URL the signal file counts as its own brain, whatever feed folder the session reads."""
     from hooks._brain_http import brain_http_enabled
     from hooks.context.brain_adapter import brain_id
     from scripts.swarm_v2.keyspace import brain_identity

@@ -449,6 +449,19 @@ def test_an_alert_reaches_only_the_sessions_of_the_brain_that_raised_it(
 
 
 @pytest.mark.feature("brain-alert-scope")
+@pytest.mark.parametrize("url, subscribed", [("", ("*",)), (PERSONAL, ("brain",))])
+def test_a_session_without_a_brain_or_an_alert_subscription_sees_no_alert(
+    signals: Signals, monkeypatch: pytest.MonkeyPatch, url: str, subscribed: tuple[str, ...]
+) -> None:
+    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", "")
+    signals[PERSONAL] = ALERT
+    assert prompt(monkeypatch, PERSONAL) != []
+
+    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
+    assert prompt(monkeypatch, url) == []
+
+
+@pytest.mark.feature("brain-alert-scope")
 def test_only_the_brain_that_raised_an_alert_clears_it(signals: Signals, monkeypatch: pytest.MonkeyPatch) -> None:
     signals[PERSONAL] = ALERT
     raised = prompt(monkeypatch, PERSONAL)
