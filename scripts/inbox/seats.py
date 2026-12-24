@@ -31,6 +31,7 @@ MEMORY_KINDS = ("history", "recaps", "learned")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
 CANON = "canon"
+TTL = "ttl"
 CULTURE_PREFIX = f"{ROOT}:culture"
 
 
@@ -277,11 +278,21 @@ def _learned_cap() -> int:
 
 
 def _due(notes: list[dict[str, Any]], at: int, cap: int) -> bool:
-    """Whether the live notes other than canon exceed the cap or hold one whose time to live ran out at `at`."""
+    """Whether the live notes other than canon exceed the cap or any live note's time to live ran out at `at`."""
+    live = [note for note in notes if "retired" not in note]
+    return sum(note["maturity"] != CANON for note in live) > cap or any(_ended(note, at) for note in live)
+
+
+def _ended(note: dict[str, Any], at: int) -> bool:
+    """Whether the note's time to live ran out at `at`; canon follows the rule of standing entries."""
     from scripts import ttl
 
-    active = [note for note in notes if "retired" not in note and note["maturity"] != CANON]
-    return len(active) > cap or any(ttl.expired(note, at) for note in active)
+    return ttl.standing_ended(note, at) if note["maturity"] == CANON else ttl.expired(note, at)
+
+
+def _lapsed(at: int) -> dict[str, Any]:
+    """The retired record of a note whose time to live ran out."""
+    return {"by": TTL, "reason": "time to live ended", "at": at}
 
 
 class SeatMemory:
@@ -356,10 +367,9 @@ class SeatMemory:
         self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None, ended: bool = False
     ) -> int:
         """Append `entry` when given and retire the oldest live notes past the cap and, when `ended`, every live note
-        whose time to live has run out at `at`; canon never retires here."""
+        whose time to live has run out at `at`; canon never counts against the cap."""
         from redis.exceptions import WatchError
 
-        from scripts import ttl
         from scripts.instruction_register.swarm import unindex_notes
 
         key = self.key(address, "learned")
@@ -370,17 +380,13 @@ class SeatMemory:
                     notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
                     if entry is not None:
                         notes.append(entry)
-                    active = [
-                        (number, note)
-                        for number, note in enumerate(notes)
-                        if "retired" not in note and note["maturity"] != CANON
-                    ]
-                    over = max(0, len(active) - cap)
+                    live = [(number, note) for number, note in enumerate(notes) if "retired" not in note]
+                    active = [(number, note) for number, note in live if note["maturity"] != CANON]
                     capped = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
-                    lapsed = {"by": "ttl", "reason": "time to live of seven days ended", "at": at}
-                    retiring = [(number, note, capped) for number, note in active[:over]]
+                    retiring = [(number, note, capped) for number, note in active[: max(0, len(active) - cap)]]
+                    over = {number for number, _, _ in retiring}
                     if ended:
-                        retiring += [(n, note, lapsed) for n, note in active[over:] if ttl.expired(note, at)]
+                        retiring += [(n, note, _lapsed(at)) for n, note in live if n not in over and _ended(note, at)]
                     pipe.multi()
                     if entry is not None:
                         pipe.rpush(key, json.dumps(entry))
@@ -404,7 +410,16 @@ class SeatMemory:
         return f"{self.learned_index(slug)}:listed"
 
     def learned(self, address: str) -> list[dict[str, Any]]:
-        return [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
+        """The seat's notes in number order; a canon note past its end reads as retired by its time to live even
+        before the tick retires it."""
+        at = _now_ms()
+        notes = [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
+        return [
+            {**note, "retired": _lapsed(at)}
+            if note["maturity"] == CANON and "retired" not in note and _ended(note, at)
+            else note
+            for note in notes
+        ]
 
     def _learned_lists(self, addresses: list[str]) -> list[tuple[str, list[dict[str, Any]]]]:
         """Each address with its notes, all read in one round trip."""
@@ -523,6 +538,44 @@ class SeatMemory:
             return _judged({**kept, "restorations": [*entry.get("restorations", []), step]}, at)
 
         return self._rewrite(address, number, restored)
+
+    def renew(
+        self,
+        address: str,
+        number: int,
+        by: str,
+        reason: str,
+        at: int,
+        ttl_ms: int | None = None,
+        forced: str = "",
+    ) -> dict[str, Any]:
+        """Give canon note `number` (1 based) a new end, seven days after `at` by default, later only with the
+        operator's words in `forced`; a canon note its time to live retired comes back."""
+        from scripts import ttl
+        from scripts.instruction_register.swarm import register_note
+
+        kept_words = ttl.forced({ttl.FORCED: forced})
+        try:
+            end = ttl.ends_at(at, ttl_ms, operator=kept_words)
+        except ttl.TtlError as error:
+            raise SeatError(str(error)) from error
+
+        def renewed(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if entry["maturity"] != CANON:
+                raise SeatError(f"learned note {number} is {entry['maturity']}; renew is for canon")
+            if entry.get("retired", {}).get("by", TTL) != TTL:
+                raise SeatError(f"learned note {number} is retired; only a note its time to live ended is renewed")
+            if not reason.strip():
+                raise SeatError("a renewal needs a reason")
+            step = {"by": by, "reason": reason, "at": at}
+            kept = {name: value for name, value in _judged(entry, at).items() if name != "retired"}
+            dated = {} if ttl_ms is None else {"ends_at": end}
+            words = {ttl.FORCED: forced} if kept_words else {}
+            return {**kept, **dated, **words, "renewals": [*entry.get("renewals", []), step]}
+
+        entry = self._rewrite(address, number, renewed)
+        register_note(self, address, number)
+        return entry
 
     def rerecord(self, address: str, number: int, retired: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
         """Replace the retired record of learned note `number` (1 based) while it is still the one given; the note
@@ -765,11 +818,12 @@ def _ttl_allowed(ttl_ms: int | None, operator: bool) -> None:
 
 
 def _judged(entry: dict[str, Any], at: int) -> dict[str, Any]:
-    """The note judged afresh at `at`: below canon it ends seven days later, canon carries no end."""
+    """The note judged afresh at `at`: below canon it carries its end seven days later, canon its renewal day, which
+    its end is counted from."""
     from scripts import ttl
 
-    kept = {name: value for name, value in entry.items() if name != "ends_at"}
-    return kept if kept["maturity"] == CANON else {**kept, "ends_at": ttl.ends_at(at)}
+    kept = {name: value for name, value in entry.items() if name not in ("ends_at", "renewed_at", ttl.FORCED)}
+    return {**kept, "renewed_at": at} if kept["maturity"] == CANON else {**kept, "ends_at": ttl.ends_at(at)}
 
 
 def _dated(raw: str | None) -> dict[str, Any]:
