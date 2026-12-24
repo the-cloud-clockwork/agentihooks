@@ -3095,7 +3095,14 @@ filed one for a Sonar report upload that got HTTP 504. The Doctor master cancell
 
 The watch reads the failed jobs of the run, leaving out `Gate — Required` unless it is the only failed job. For each
 job it builds a cause from the names of its failed steps and its failure annotations, without `Process completed with
-exit code 1.` and empty messages. The job failed on infrastructure when any of these holds:
+exit code 1.` and empty messages.
+
+A unit shard whose `Run tests` step failed and whose log names a failed test is a code red, and no sign below applies to
+it. The runner turns every `##[error]` line a test prints into an annotation, so annotations can quote an outage that
+never happened. Only a pytest result line that starts with `FAILED` or `ERROR`, after an optional timestamp, worker and
+percentage, names a failed test; a test id printed inside another test's name does not.
+
+Any other job failed on infrastructure when any of these holds:
 
 | Sign | Example annotation or step state |
 |---|---|
@@ -3252,7 +3259,7 @@ agentihooks ledger --slug "<id>" show | jq -r --arg run "promo-$RUN-" \
 | Symptom | Cause | Action |
 |---|---|---|
 | An outage run filed one fixer per job | No failed job carried a sign above, for example a new runner or server error text | Read the job annotations. A new infrastructure error needs a code change to `OUTAGE_SIGNS` with a test |
-| A real failure was folded into the outage | Its annotations contain a sign, for example a test that prints `The operation was canceled` | Read the cause in the alert. Fix the test output, or file the fixer by hand |
+| A real failure was folded into the outage | Its annotations contain a sign and no failed test was read: the job is not a unit shard, its log names no failed test, or its log stayed unreadable for three passes | Read the cause in the alert and file the fixer by hand |
 | A red run with an outage filed no task | Infrastructure outages file no task | Expected. The alert names the outage and a green dev gate run clears it |
 | A skipped `Run tests` step still got a fixer | Another step of the job failed first | Expected. The failed step is the cause |
 | `sonar`, `shard-check` or another consumer got a fixer beside a lost unit shard | Its annotations carry no missing shard sign, or the lost job's name is not exactly `unit` before ` (` | Read its annotations. A real error stays a fixer; a reworded missing input message needs a matching change to `MISSING_SHARD_SIGNS` with a test |
