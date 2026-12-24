@@ -756,29 +756,32 @@ def master_start_keeps_session() -> bool:
     from scripts.swarm.store import SwarmError
 
     name = "master@abcdef-0001"
+    gone: set[str] = set()
 
-    def kept(**live: Any) -> bool:
-        store: Any = Mock(**{"next_name.return_value": name})
-        runtime = Mock(**{"spawn.side_effect": SwarmError("probe"), **live})
+    def kept(answer: Any) -> bool:
+        names: dict[str, Any] = {"next_name.return_value": name}
+        calls: dict[str, Any] = {"spawn.side_effect": SwarmError("probe"), "live_names.side_effect": [answer]}
+        store: Any = Mock(**names)
+        runtime: Any = Mock(**calls)
         try:
             cast(Any, master_launch)._new(store, "probe", runtime, 1, False)
         except SwarmError:
-            return runtime.spawn.called and not store.drop_agent.called
+            return bool(runtime.spawn.called and not store.drop_agent.called)
         return False
 
     with (
-        patch.multiple(transfers, attach=Mock(), failed=Mock()),
-        patch.multiple(affinity, handed_off=Mock(), failed=Mock()),
-        patch.multiple(master_start, read=Mock(return_value={}), begin=Mock()),
-        patch.multiple(master_launch, primed=Mock(), _filled=Mock(return_value={})),
+        patch.object(transfers, "attach"),
+        patch.object(transfers, "failed"),
+        patch.object(affinity, "handed_off"),
+        patch.object(affinity, "failed"),
+        patch.object(master_start, "read", return_value={}),
+        patch.object(master_start, "begin"),
+        patch.object(master_launch, "primed"),
+        patch.object(master_launch, "_filled", return_value={}),
         patch.object(capacity, "feed_spent"),
         redirect_stderr(StringIO()),
     ):
-        return [
-            kept(**{"live_names.return_value": {name}}),
-            kept(**{"live_names.side_effect": SwarmError("probe")}),
-            kept(**{"live_names.return_value": set[str]()}),
-        ] == [True, True, False]
+        return [kept({name}), kept(SwarmError("probe")), kept(gone)] == [True, True, False]
 
 
 def planner_outbox_folder() -> bool:
