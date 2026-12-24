@@ -1613,11 +1613,12 @@ missing or older takes the cap and reading of the newest one another live hive p
 that holds a token but has not obtained its own reading still shows the account's real cap; interactive and
 api slots keep their own.
 
-A hive's subscription cap scales with quota left: the ceiling `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12) times
-the smaller of the five hour and week percentage left, at least the band in
-[Claude account load balancing](load-balancing.md) and at most the ceiling, which wins when set below the band. An
-account at 96% of both windows left reports 11; one with under 10% of its five hour window left keeps the band's 2;
-under 5% of either window it reports 0. Worker admission under a hive or cluster spawn backend reads every Claude
+A Claude login account takes sessions up to one ceiling, the `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12) of the
+hub, until its quota is exhausted: under 5% of either window a hive reports 0 and the account closes for every hive.
+The hub answers each slot request with its own ceiling, whatever ceiling the asking hive or pane reports, and sends it
+with the answer to every heartbeat. A hive takes that value over in its own environment and hands it to the panes it
+opens, so a hive started with an older value lowers it for nobody. The hub offers a hive a task only while the
+account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
 is the one computation, and the lane spokes and the order consumer spawn through `capacity.worker_accounts`, so the
 hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
@@ -2759,7 +2760,7 @@ The hub considers only the saved account:
 |---|---|---|
 | The execution already holds one of its slots | The account | `--route <account>` |
 | A free worker seat | The account, after it adds a hold for the execution | `--route <account>`. The launched agent's own slot take for the same execution finds that hold, so the launch uses one seat, not two. |
-| No free worker seat: its worker holds plus the sessions no hold accounts for have reached the smallest cap any hive reports for it, or that cap is 0 | `null` | No `--route` |
+| No free worker seat: its worker holds plus the sessions no hold accounts for have reached the account's cap (the hub's ceiling for a Claude login, else the smallest cap any hive reports), or a hive reports 0 | `null` | No `--route` |
 | The hive's sessions report lists no slot for that harness and account | `null` | No `--route` |
 | The request fails, for example on a timeout or with no responders | An error | Refused as `unavailable` with `Account slot admission failed`; see [When the hub cannot answer](#when-the-hub-cannot-answer) |
 
@@ -2795,6 +2796,13 @@ and no launch failure is recorded for the task. The hive logs:
 ```text
 hive spoke for swarm <slug> lane eng poll failed (RuntimeError: spawn unavailable: Account slot admission failed)
 ```
+
+The launched agent asks for its own slot from its pane. A request that gets no answer there is sent again, one second
+after each timeout, until the launch deadline `init-agent` hands the pane in `AGENTIHOOKS_LAUNCH_UNTIL`; the hub grants
+one execution one slot, so a lost answer costs no second seat. A launch the slot still refuses, for
+`No account slot available` or `Account slot admission failed`, ends with exit 3 on every Claude and Codex route. Its
+route report says `status=failed` and its profile report names the reason, so `init-agent` returns at once with that
+reason. The hub records it as the task's launch failure and does not steer the task to the other harness.
 
 #### Before the saved account check
 

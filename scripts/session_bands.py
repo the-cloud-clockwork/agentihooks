@@ -1,4 +1,5 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, MutableMapping
+from typing import cast
 
 from scripts.routing.slots import API_UNBOUNDED, Slot
 
@@ -57,6 +58,23 @@ def worker_cap(five_left: float | None, week_left: float | None, environ: Mappin
     if five_left is not None and five_left < HANDOFF_FIVE:
         return 0
     return hive_ceiling(environ)
+
+
+def shared_cap(reported: int, environ: Mapping[str, str]) -> int:
+    """The cap every hive shares for a Claude login account: the ceiling of the hub that answers, whatever ceiling the
+    reporting hive runs with, and 0 once a hive reports the account spent."""
+    return hive_ceiling(environ) if reported > 0 else 0
+
+
+def ceiling_answer(environ: Mapping[str, str]) -> dict[str, int]:
+    return {HIVE_CEILING_ENV: hive_ceiling(environ)}
+
+
+def adopt_ceiling(environ: MutableMapping[str, str], answer: object) -> None:
+    """Takes over the ceiling a hub answered a heartbeat with; an older hub answers none and changes nothing."""
+    ceiling = cast(dict[str, object], answer).get(HIVE_CEILING_ENV) if isinstance(answer, dict) else None
+    if type(ceiling) is int:
+        environ[HIVE_CEILING_ENV] = str(ceiling)
 
 
 def upcoming(resets_at: float | None, now: float) -> float | None:

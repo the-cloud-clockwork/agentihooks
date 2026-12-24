@@ -784,6 +784,40 @@ def master_start_keeps_session() -> bool:
         return [kept({name}), kept(SwarmError("probe")), kept(gone)] == [True, True, False]
 
 
+def launch_slot_refusals() -> bool:
+    """Whether an account keeps the hub's ceiling beside a hive that reports a smaller one, and a launch whose slot
+    request got no answer asks again until its deadline."""
+    import os
+
+    from scripts import session_bands
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hive import account_slots
+
+    def reading(cap: int) -> dict[str, Any]:
+        return {
+            "slots": [{"harness": "claude", "account": "probe", "kind": "subscription", "cap": cap}],
+            "sessions": {"claude:probe": 0},
+        }
+
+    bus = open_bus(BusConfig())
+    try:
+        with patch.dict(os.environ, {session_bands.HIVE_CEILING_ENV: "2"}):
+            old, new = (
+                account_slots.Slots(bus, hive, lambda cap=cap: reading(cap)) for hive, cap in (("a", 1), ("b", 2))
+            )
+            taken = [old.take("one", "claude"), new.take("two", "claude"), new.take("three", "claude")]
+    finally:
+        bus.close()
+    asked = Mock(side_effect=[TimeoutError("no answer"), "probe"])
+    remote = account_slots.Remote(asked, "a", lambda: reading(1), 60_000, lambda: 0, Mock())
+    try:
+        answered = remote.take("one", "claude")
+    except TimeoutError:
+        return False
+    return taken == ["probe", "probe", None] and answered == "probe"
+
+
 def planner_outbox_folder() -> bool:
     """Whether a Codex planner launch creates and grants the outbox folder, and old records replay first and once."""
     from contextlib import redirect_stderr

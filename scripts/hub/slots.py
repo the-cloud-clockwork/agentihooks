@@ -2,10 +2,12 @@
 
 import functools
 import json
+import os
 import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from scripts import session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
 from scripts.hive import account_slots, presence
@@ -15,6 +17,13 @@ if TYPE_CHECKING:
 
 BUCKETS = ("account-slots", "hive-slot-accounts")
 QUEUE = "hub-slots"
+
+
+def _heartbeat(slots: account_slots.Slots, request: dict[str, Any]) -> dict[str, int]:
+    slots.heartbeat(request["report"], request["executions"])
+    return session_bands.ceiling_answer(os.environ)
+
+
 OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
     "take": lambda slots, request: slots.take(
         request["execution"],
@@ -23,7 +32,7 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
         master=request.get("master", False),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
-    "heartbeat": lambda slots, request: slots.heartbeat(request["report"], request["executions"]),
+    "heartbeat": _heartbeat,
     "release": lambda slots, request: slots.release(
         request["execution"],
         request["harness"],

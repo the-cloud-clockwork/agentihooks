@@ -118,7 +118,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     from scripts.hive import account_slots
 
     try:
-        account_slots.publish(local_id, report, hosted)
+        session_bands.adopt_ceiling(os.environ, account_slots.publish(local_id, report, hosted))
     except _slot_errors() as exc:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])

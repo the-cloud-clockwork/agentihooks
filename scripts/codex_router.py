@@ -848,14 +848,22 @@ def main(
         if route == "interactive"
         else child_environment(account, active)
     )
-    from scripts.hive.account_slots import execute
+    from scripts.hive.account_slots import Unavailable, execute
+    from scripts.profiles import binding
     from scripts.quick.recipe import execute_native
 
-    execute(
-        "codex",
-        account.name,
-        child,
-        lambda env: execute_native("codex", command(account, codex_bin, args), env, execvpe=execvpe),
-    )
-    lock.close()
+    try:
+        execute(
+            "codex",
+            account.name,
+            child,
+            lambda env: execute_native("codex", command(account, codex_bin, args), env, execvpe=execvpe),
+        )
+    except Unavailable as exc:
+        print(f"agentihooks codex: {exc}", file=sys.stderr)
+        _report(report, status="failed", error=str(exc))
+        binding.refuse_launch(active, str(exc))
+        return 3
+    finally:
+        lock.close()
     return 0

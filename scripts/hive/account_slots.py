@@ -1,9 +1,11 @@
 import hashlib
 import json
 import os
+import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
+from scripts import session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
@@ -19,8 +21,13 @@ EXECUTION_ENV = "AGENTIHOOKS_SLOT_EXECUTION"
 ADMITTED_HIVE = "AGENTIHOOKS_ADMITTED_HIVE"
 ADMITTED_EXECUTION = "AGENTIHOOKS_ADMITTED_EXECUTION"
 PREVIOUS_ENV = "AGENTIHOOKS_SLOT_PREVIOUS"
+UNTIL_ENV = "AGENTIHOOKS_LAUNCH_UNTIL"
 UNBOUND = "hive"
 REQUEST_TIMEOUT_MS = 10_000
+RETRY_MS = 1_000
+LOGIN_KINDS = ("subscription", "interactive")
+NO_SLOT = "No account slot available"
+UNANSWERED = "Account slot admission failed"
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort")
 LAUNCH_PLACEMENT = ("overlays", "profile_decision")
 
@@ -69,12 +76,25 @@ def _replacement(
     return bool(unused and (eligible or (not old and previous in observed)))
 
 
-def _slot_allowed(value: dict[str, Any], cap: int, master: bool, previous: str, credit: bool) -> bool:
+def _cap(value: dict[str, Any], slot: dict[str, Any]) -> int:
+    reported = min((row["cap"] for row in value["hives"].values()), default=slot["cap"])
+    if slot["harness"] == "claude" and slot.get("kind") in LOGIN_KINDS:
+        return session_bands.shared_cap(reported, os.environ)
+    return reported
+
+
+def seat_free(value: dict[str, Any], slot: dict[str, Any], now: int) -> bool:
+    """Whether a worker's take of the account would be granted; a slot's credit is a seat its holder is about to free."""
+    _live(value, now)
+    return _slot_allowed(value, _cap(value, slot), False, "", slot.get("credit", 0))
+
+
+def _slot_allowed(value: dict[str, Any], cap: int, master: bool, previous: str, credit: int) -> bool:
     if master:
         return cap > 0 and not any(
             row.get("master") for name, row in value["holders"].items() if not (credit and name == previous)
         )
-    return cap > 0 and _used(value) - int(credit) < cap
+    return cap > 0 and _used(value) - credit < cap
 
 
 class Slots:
@@ -138,7 +158,7 @@ class Slots:
                 _live(value, now)
                 holders = value["holders"]
                 holder = holders.get(execution)
-                cap = min(row["cap"] for row in value["hives"].values())
+                cap = _cap(value, slot)
                 if holder:
                     return holder["hive"] == self.hive and cap > 0 and (master or _used(value) <= cap)
                 old = holders.get(previous)
@@ -190,9 +210,9 @@ class Slots:
             options = {"previous": previous} if previous else {}
             account = self.take(execution, harness, preferred, master=master, **options)
         except Exception as exc:
-            raise Unavailable("Account slot admission failed") from exc
+            raise Unavailable(UNANSWERED) from exc
         if account is None:
-            raise Unavailable("No account slot available")
+            raise Unavailable(NO_SLOT)
         try:
             return invoke(account)
         except Exception as exc:
@@ -221,11 +241,31 @@ def asker(bus: Any, swarm: str, hive: str, timeout_ms: int = REQUEST_TIMEOUT_MS)
 
 
 class Remote(Slots):
-    def __init__(self, ask: Callable[[dict], Any], hive: str, read: Callable[[], dict] | None = None) -> None:
+    def __init__(
+        self,
+        ask: Callable[[dict], Any],
+        hive: str,
+        read: Callable[[], dict] | None = None,
+        until_ms: int = 0,
+        clock: Callable[[], int] = presence.now_ms,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.ask, self.hive, self.read = ask, hive, read
+        self.until_ms, self.clock, self.sleep = until_ms, clock, sleep
 
-    def heartbeat(self, report: dict, executions: dict) -> None:
-        self.ask({"op": "heartbeat", "hive": self.hive, "report": report, "executions": executions})
+    def _answered(self, request: dict[str, Any]) -> Any:
+        """The hub's answer, asked for again after each unanswered request until the launch deadline. The hub grants
+        one execution one slot, so a request whose answer was lost is safe to send again."""
+        while True:
+            try:
+                return self.ask(request)
+            except TimeoutError:
+                if self.clock() + RETRY_MS >= self.until_ms:
+                    raise
+                self.sleep(RETRY_MS / 1_000)
+
+    def heartbeat(self, report: dict, executions: dict) -> Any:
+        return self.ask({"op": "heartbeat", "hive": self.hive, "report": report, "executions": executions})
 
     def take(
         self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
@@ -240,7 +280,7 @@ class Remote(Slots):
             request["master"] = True
         if previous:
             request["previous"] = previous
-        return self.ask({"op": "take", "hive": self.hive, **request})
+        return self._answered({"op": "take", "hive": self.hive, **request})
 
     def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
         request = {"op": "release", "hive": self.hive, "execution": execution, "harness": harness, "account": account}
@@ -256,7 +296,7 @@ def _swarm(environ: Mapping[str, str]) -> str:
 def _slots(bus: Bus, backend: str, hive: str, read: Callable[[], dict], environ: Mapping[str, str]) -> Slots:
     if backend == "memory":
         return Slots(bus, hive, read)
-    return Remote(asker(bus, _swarm(environ), hive), hive, read)
+    return Remote(asker(bus, _swarm(environ), hive), hive, read, int(environ.get(UNTIL_ENV) or 0))
 
 
 def _reading(hive: str, previous: str = "") -> dict[str, Any]:
@@ -265,8 +305,10 @@ def _reading(hive: str, previous: str = "") -> dict[str, Any]:
     from scripts.swarm.store import connect
 
     processes = account_sessions.local_processes()
+    redis = connect().redis
     report = daemon.observe(processes=processes)
-    observed = daemon._executions(connect().redis, hive, processes)
+    daemon.adopt_caps(redis, report)
+    observed = daemon._executions(redis, hive, processes)
     for harness, found in processes.items():
         for pid, account in found.items():
             if previous == f"pid:{hive}:{pid}":
@@ -291,7 +333,7 @@ def execute(
         check_account(harness, account, environ)
     except RuntimeError as exc:
         raise Unavailable(str(exc)) from exc
-    consumed = EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)
+    consumed = (UNTIL_ENV, *(EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)))
     child = {name: value for name, value in environ.items() if name not in consumed}
     hive = environ.get(HIVE_ENV)
     if not hive:
@@ -329,7 +371,7 @@ def room(hive: str, execution: str, harness: str, account: str) -> bool:
         slots = _slots(bus, config.backend, hive, lambda: _reading(hive), os.environ)
         return slots.take(execution, harness, account) == account
     except Exception as exc:
-        raise Unavailable("Account slot admission failed") from exc
+        raise Unavailable(UNANSWERED) from exc
     finally:
         bus.close()
 
@@ -338,19 +380,20 @@ def release(hive: str, execution: str, harness: str, account: str) -> None:
     _remote(hive, lambda slots: slots.release(execution, harness, account))
 
 
-def _remote(hive: str, act: Callable[["Remote"], None]) -> None:
+def _remote(hive: str, act: Callable[["Remote"], Any]) -> Any:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
     config = BusConfig.from_environ()
     if config.backend == "memory":
-        return
+        return None
     bus = open_bus(config)
     try:
-        act(Remote(asker(bus, _swarm(os.environ), hive), hive))
+        return act(Remote(asker(bus, _swarm(os.environ), hive), hive))
     finally:
         bus.close()
 
 
-def publish(hive: str, report: dict, hosted: dict) -> None:
-    _remote(hive, lambda slots: slots.heartbeat(report, hosted["executions"]))
+def publish(hive: str, report: dict, hosted: dict) -> Any:
+    """Renews the hive's slots and returns the hub's answer, which carries the swarm's session ceiling."""
+    return _remote(hive, lambda slots: slots.heartbeat(report, hosted["executions"]))

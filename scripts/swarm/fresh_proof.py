@@ -451,6 +451,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "reap-batched-reads": fresh_checks.reap_batched_reads,
     "refresh-job-ends-itself": fresh_checks.refresh_job_ends_itself,
     "refused-token-unshown": fresh_checks.openbao_header_refusal,
+    "launch-slot-refusals": fresh_checks.launch_slot_refusals,
     "login-folder-current": fresh_checks.login_folder_current,
     "ops-commit-close": fresh_checks.ops_commit_close,
     "batch-read-current": fresh_checks.batch_read_current,

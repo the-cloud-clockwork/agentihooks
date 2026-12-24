@@ -14,8 +14,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, launch_admission, operator_env
+from scripts import (
+    agent_choice,
+    claude_trust,
+    gh_config,
+    herdr_host,
+    herdr_panes,
+    launch_admission,
+    operator_env,
+    session_bands,
+)
 from scripts.claude_config import outside_login
+from scripts.hive import account_slots
 from scripts.swarm import brain_binding, effort_range
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
@@ -140,6 +150,10 @@ class LaunchDeadline:
 
     def left(self, limit: float) -> float:
         return max(0.0, min(limit, self.ends - time.monotonic()))
+
+    def until_ms(self) -> int:
+        """The wall clock end of the deadline, for the launching session to read; it cannot share this clock."""
+        return int((time.time() + self.left(self.seconds)) * 1000)
 
     def _overrun(self) -> str:
         spent = ", ".join(f"{wait} {seconds:.0f}s" for wait, seconds in self.spent.items())
@@ -827,6 +841,8 @@ def _binding_export(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_RUN_MODEL",
         "AGENTIHOOKS_RUN_EFFORT",
         effort_range.VARIABLE,
+        account_slots.UNTIL_ENV,
+        session_bands.HIVE_CEILING_ENV,
     )
     exported = "".join(f"export {key}={shlex.quote(environ[key])}\n" for key in names if environ.get(key))
     worn = environ.get("AGENTIHOOKS_OVERLAYS", "") if environ.get("AGENTIHOOKS_PROFILE") else None
@@ -1241,6 +1257,7 @@ def main(
         channel = agent == "claude" and (args.inbox_channel or host == "herdr")
         channel = channel and not launch_admission.alone(active_env)
         claude_args = [*_inbox_channel_args(active_env), *claude_args] if channel else claude_args
+        active_env[account_slots.UNTIL_ENV] = str(launch.until_ms())
         launcher, prompt_file = _write_launcher(
             directory,
             name,
