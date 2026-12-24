@@ -151,12 +151,12 @@ def _at(store: RedisStore, slug: str, agent: AgentRecord, kind: str) -> int | No
 
 def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
     """End ``agent`` after its accepted handoff, or mark that handoff for ``due`` while the operator talks to it."""
-    if agent.lane == MASTER:
-        typed_time.keep_handed(slug, agent.name, now_ms)
     if keeps(store, slug, agent, True, now_ms):
         store.redis.set(_key(store, slug, agent.name, HANDED), now_ms)
     else:
         _finish(store, slug, agent, now_ms)
+    if agent.lane == MASTER:
+        typed_time.keep_handed(slug, agent.name, now_ms)
 
 
 def answer(store: RedisStore, slug: str, agent: AgentRecord) -> tuple[str, str]:

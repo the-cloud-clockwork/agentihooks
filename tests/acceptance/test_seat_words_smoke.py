@@ -150,6 +150,28 @@ def test_the_fresh_check_passes_only_on_a_green_run_of_both_kinds_on_this_code(
     assert fresh_proof.CHECKS["master-seat-words"]() is expected
 
 
+@pytest.mark.parametrize(("red_at", "expected"), [(1, True), (3, False)])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_fresh_check_reads_the_newest_run_of_this_code_in_any_swarm(
+    store: Any, monkeypatch: pytest.MonkeyPatch, red_at: int, expected: bool
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda environ=None: store)
+    store.create(SwarmConfig("other", "/repo", max_eng=0, max_ci=0))
+    store.redis.set(store.key("sw", smoke.KEY), json.dumps(_record(at=2)))
+    store.redis.set(store.key("other", smoke.KEY), json.dumps(_record(at=red_at, passed=False)))
+    assert fresh_proof.CHECKS["master-seat-words"]() is expected
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_red_run_keeps_no_secret_its_screen_or_logs_showed(tmp_path: Path) -> None:
+    secret = "ghp_" + "a1B2" * 9
+    (tmp_path / "ledger.log").write_text(f"started\nusing {secret}\n")
+    rig: Any = SimpleNamespace(folder=tmp_path, screen=lambda: f"ready\n{secret}")
+    scene = smoke._scene(rig)
+    assert "started" in scene["logs"]["ledger.log"] and "ready" in scene["screen"]
+    assert secret not in json.dumps(scene)
+
+
 @pytest.mark.feature("master-seat-words-smoke")
 def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[list[str]] = []

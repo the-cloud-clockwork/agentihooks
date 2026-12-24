@@ -433,6 +433,35 @@ def test_keep_going_never_takes_back_a_seat_its_successor_already_holds(pane: No
     assert operator_grace.seats(pane.store, SLUG, live, pane.now_ms) == {}
 
 
+def _full(*_arguments: Any) -> None:
+    raise OSError("no space left on device")
+
+
+@BOTH
+@pytest.mark.feature("master-seat-words")
+def test_a_handoff_word_that_could_not_be_kept_leaves_keep_going_open(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pane.enter("working")
+    pane.types("keep going")
+    monkeypatch.setattr(keep_going, "_keep_word", _full)
+    pane.types("handoff now")
+    assert keep_going.held(SESSION)
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-seat-words")
+def test_a_handoff_whose_time_could_not_be_kept_still_counts(pane: Normal, monkeypatch: pytest.MonkeyPatch) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    monkeypatch.setattr(typed_time, "keep_handed", _full)
+    with pytest.raises(OSError, match="no space"):
+        pane.hand_off()
+    pane.clock.seconds += 301
+    assert pane.leaves("handoff") == GOES
+
+
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)
 @pytest.mark.feature("master-seat-words")
 def test_his_word_reaches_the_store_once_it_answers_and_the_newer_one_counts(pane: Normal) -> None:

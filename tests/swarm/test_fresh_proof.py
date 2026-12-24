@@ -68,7 +68,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
-    live = {"code": seat_words_smoke.digest(), "passed": True, "runs": played}
+    live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
     rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
