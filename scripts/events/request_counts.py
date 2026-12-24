@@ -4,6 +4,7 @@ The hive service starts it when AGENTIHOOKS_BUS_COUNTS names a file, which gets 
 line names its process, so the counts of a service that restarts often stand side by side.
 """
 
+import inspect
 import json
 import os
 import re
@@ -60,9 +61,9 @@ def about(subject: str, data: bytes) -> str:
         return shape(subject)
     try:
         body: Any = json.loads(data or b"{}")
-        config = body.get("config") or {}
-        named = body.get("last_by_subj") or body.get("subjects_filter")
-        named = named or (body.get("multi_last") or config.get("filter_subjects") or [""])[0]
+        config: dict[str, Any] = body.get("config") or {}
+        several: list[str] = body.get("multi_last") or config.get("filter_subjects") or [""]
+        named: str = body.get("last_by_subj") or body.get("subjects_filter") or several[0]
     except (ValueError, AttributeError):
         named = ""
     return f"{api[1]} {shape(named)}".rstrip()
@@ -95,7 +96,8 @@ class RequestCounts:
         ]
 
     def answered(self, key: Key, message: Any) -> None:
-        data, headers = message.data or b"", message.headers or {}
+        data: bytes = message.data or b""
+        headers: dict[str, str] = message.headers or {}
         failed = headers.get("Status") in FAILED and not key[1].startswith(PULL) or REFUSED.match(data) is not None
         self.add(key, received=size(data, headers), errors=int(failed))
 
@@ -154,7 +156,8 @@ class RequestCounts:
 
 def _deliver(payload: bytes) -> str:
     try:
-        return str(json.loads(payload)["config"].get("deliver_subject") or "")
+        body: Any = json.loads(payload)
+        return str(body["config"].get("deliver_subject") or "")
     except (ValueError, KeyError, TypeError, AttributeError):
         return ""
 
@@ -178,7 +181,7 @@ def attach(client: Any) -> None:
 def called() -> None:
     """Name the function that calls the bus for the coroutine it is about to run there."""
     if _counts is not None:
-        CALLER.set(callers(sys._getframe(1)))
+        CALLER.set(callers(inspect.currentframe()))
 
 
 def _write(counts: RequestCounts, path: Path) -> None:
@@ -191,7 +194,7 @@ def _write(counts: RequestCounts, path: Path) -> None:
 def write(counts: RequestCounts, path: Path, started: float, since: float) -> float:
     """Append what was counted since the moment since, and answer the moment the next line begins at."""
     now = time.time()
-    line = {"pid": os.getpid(), "started": started, "from": since, "to": now, "rows": counts.take()}
+    line: dict[str, Any] = {"pid": os.getpid(), "started": started, "from": since, "to": now, "rows": counts.take()}
     try:
         with path.open("a") as out:
             out.write(json.dumps(line) + "\n")

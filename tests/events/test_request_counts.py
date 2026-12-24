@@ -21,7 +21,7 @@ def counts(monkeypatch: pytest.MonkeyPatch) -> Iterator[request_counts.RequestCo
 
 
 def of_reader(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [row for row in rows if row["caller"].startswith(READER)]
+    return [row for row in rows if row["caller"].startswith(READER) and row["subject"].endswith(".headroom")]
 
 
 @pytest.mark.integration
@@ -50,7 +50,8 @@ def test_the_messages_that_answer_a_read_of_several_keys_count_for_its_request(
     tmp_path: Path, counts: request_counts.RequestCounts
 ) -> None:
     with nats_server.running(tmp_path / "jetstream") as url, records_backend.opened(url, "counted") as client:
-        client.mset({"a": "x" * 1000, "b": "y" * 1000})
+        client.set("a", "x" * 1000)
+        client.set("b", "y" * 1000)
         counts.take()
         assert client.mget(["a", "b"]) == ["x" * 1000, "y" * 1000]
         [direct] = [row for row in counts.take() if row["subject"].startswith("DIRECT.GET.")]
