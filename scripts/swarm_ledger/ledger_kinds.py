@@ -49,8 +49,8 @@ def landed_commit(task: dict[str, Any]) -> str:
     A split task has none: its pull requests close it."""
     if kind(task) not in BRANCHED or task.get("split"):
         return ""
-    recorded = f"{task.get('pr_url') or ''} {(task.get('proof') or {}).get('evidence', '')}"
-    found = COMMIT_LINK.search(recorded)
+    proof: dict[str, str] = task.get("proof") or {}
+    found = COMMIT_LINK.search(f"{task.get('pr_url') or ''} {proof.get('evidence', '')}")
     return found[0] if found else ""
 
 

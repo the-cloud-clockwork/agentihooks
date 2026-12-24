@@ -657,6 +657,17 @@ def test_the_troubleshoot_close_check_fails_once_its_commit_is_refused_or_lost()
         assert not check()
 
 
+@pytest.mark.feature("commit-close-counts-as-outcome")
+def test_the_commit_outcome_check_fails_once_the_commit_is_ignored_or_any_close_counts() -> None:
+    from scripts.swarm_ledger import ledger_kinds
+
+    check = fresh_proof.CHECKS["commit-close-outcome"]
+    assert check()
+    for found in ("", f"https://github.com/o/r/commit/{'a' * 40}"):
+        with patch.object(ledger_kinds, "landed_commit", return_value=found):
+            assert not check()
+
+
 @pytest.mark.feature("done-recheck-accepts-dev-commit")
 def test_the_done_recheck_check_fails_once_the_proof_is_ignored_or_any_proof_is_accepted() -> None:
     from scripts.swarm import done_gate

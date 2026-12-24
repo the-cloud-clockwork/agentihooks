@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_health.py::test_a_claimed_task_closed_from_its_landed_commit_raises_no_ceremony_finding",
     "tests/swarm/test_health.py::test_a_commit_link_never_stands_in_for_the_proof_another_kind_needs",
-    "tests/doctor/test_rates.py::test_a_code_or_ci_task_closed_from_its_landed_commit_counts"
+    "tests/doctor/test_rates.py::test_a_code_or_ci_task_closed_from_its_landed_commit_counts",
+    "tests/swarm/test_fresh_checks.py::test_the_commit_outcome_check_fails_once_the_commit_is_ignored_or_any_close_counts"
   ]
 }

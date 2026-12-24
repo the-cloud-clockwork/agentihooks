@@ -1141,6 +1141,25 @@ def troubleshoot_commit_close() -> bool:
     return closes and "is not on dev" in refused(commit, "") and done_gate.evidenced(task, {}, commit) == proof
 
 
+def commit_close_outcome() -> bool:
+    """Whether the swarm health and the Doctor count a code task closed by its commit as an outcome, and one closed
+    with neither link as none."""
+    from scripts.doctor import rates
+    from scripts.swarm import done_gate
+    from scripts.swarm.health import findings
+
+    closed = {"kind": "task done", "target": "tasks/probe", "by": "engineer@a1b2c3-0001", "at": 1}
+    doctor = cast(Any, rates)
+
+    def counts(proof: dict[str, str]) -> list[int]:
+        task: dict[str, Any] = {"id": "probe", "kind": "code", "state": "done", "pr_url": "", "proof": proof}
+        records = doctor.Records([closed], {"probe": task}, {}, {}, [], [], [], {})
+        return [int(findings.has_outcome(task)), doctor.ceremony(records, doctor.Window(0, 2))["outcomes"]]
+
+    landing = done_gate.evidenced({"kind": "code"}, {}, f"https://github.com/o/r/commit/{'a' * 40}")
+    return counts(landing) == [1, 1] and counts({}) == [0, 0]
+
+
 def done_recheck_dev_commit() -> bool:
     """Whether the done recheck leaves a task with its own commit on dev alone beside an old closed pull request, and
     reopens one with no commit proof or a commit dev lacks."""
