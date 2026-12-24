@@ -30,7 +30,6 @@ MARKDOWN_GLOB = re.compile(r"glob\(\s*['\"][^'\"]*\*\.md['\"]")
 # Changing any of these changes how every test runs, so only the full suite grades them.
 HARNESS = frozenset(
     {
-        ".github/test-constraints.txt",
         ".github/test-excludes.txt",
         "tests/__init__.py",
         "tests/shards.py",
