@@ -14,6 +14,7 @@ delivery:
         when it cannot count them. The second passes only with the new protected grader. The landing that takes the mutation jobs out of Gate Required removes that step.
 lab:
   authoritative: [lint, type-gate, test-count]
+  gate_required: true
   mutation:
     run_on: every_push
     mutants_per_changed_line: all
