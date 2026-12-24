@@ -1,0 +1,12 @@
+{
+  "id": "lab-invalid-finished-check-closes-grade",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-refused-check-closes",
+  "behaviour": "A completed check run GitHub answers 422 is settled: the grade keeps that check's conclusion and the refusal text under refused_checks, sends the check no more, also after a scheduler restart, and closes with its verdict once every unit is final, whether the refused check is a gate or the required one. GET /grades/<sha> shows refused_checks on such a grade only. A server error on a completed check keeps the grade live and is posted again after each hold until GitHub takes it.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over scripts.ci_lab.checks.Checks with requests.request mocked, and scripts.ci_lab.scheduler.summary",
+  "tests": [
+    "tests/ci_lab/test_invalid_posts.py::test_a_finished_check_refused_as_invalid_closes_the_grade_with_its_verdict_and_the_refusal",
+    "tests/ci_lab/test_invalid_posts.py::test_a_finished_check_refused_while_other_units_run_is_not_sent_again_by_a_restarted_scheduler",
+    "tests/ci_lab/test_invalid_posts.py::test_a_finished_check_a_server_error_refuses_keeps_the_grade_live_until_github_takes_it"
+  ]
+}
