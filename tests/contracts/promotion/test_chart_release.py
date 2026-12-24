@@ -66,6 +66,11 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert [name for name, text in texts.items() if "helm package" in text or "helm push" in text] == [
         "jobs/swarm-node-image/hive/action.yml"
     ]
+    assert [name for name, text in texts.items() if "scripts.swarm_dev_images publish" in text] == [
+        "workflows/swarm-dev-images.yml"
+    ]
+    assert 'python3 -m scripts.swarm_dev_images release-tags "$version"' in steps[1]["run"]
+    assert steps[1]["run"].index("release-tags") < steps[1]["run"].index("helm package")
     promote = yaml.safe_load((WORKFLOWS / "promote.yml").read_text())
     release = next(step for step in promote["jobs"]["promote"]["steps"] if "gh release create" in step.get("run", ""))
     assert release["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"

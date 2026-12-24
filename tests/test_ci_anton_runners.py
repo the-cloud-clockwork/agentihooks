@@ -181,6 +181,7 @@ CLASSED = {
     ("dev-short.yml", "base"),
     ("dev-push.yml", "gate"),
     ("dev-push.yml", "short-set"),
+    ("swarm-dev-images.yml", "batch"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),
     ("test.yml", "promotion-ready"),
