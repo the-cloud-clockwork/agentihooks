@@ -50,7 +50,8 @@ def grades_another_commit(environ: Mapping[str, str]) -> bool:
     """Return whether the gate run names a head other than its own commit, which carries the lab's checks."""
     if "GITHUB_EVENT_PATH" not in environ:
         return False
-    inputs = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text()).get("inputs") or {}
+    event: dict[str, Any] = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
+    inputs: dict[str, str] = event.get("inputs") or {}
     return inputs.get("head", "") not in ("", environ["GITHUB_SHA"])
 
 
