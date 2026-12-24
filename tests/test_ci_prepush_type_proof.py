@@ -21,8 +21,7 @@ OTHER = "0" * 40
 
 
 @pytest.fixture
-def push(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+def push(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "probe")
     _git(repo, "remote", "add", "origin", GITHUB)
     _git(repo, "switch", "-q", "-c", "eng/one")
@@ -61,8 +60,8 @@ def _warned(root: Path, capfd: pytest.CaptureFixture[str], landing: bool = False
     return [line for line in capfd.readouterr().out.splitlines() if line.startswith("::warning::")]
 
 
-def _logged(tmp_path: Path) -> list[dict[str, Any]]:
-    kept = tmp_path / "home/.agentihooks/swarm/probe/gates/log.jsonl"
+def _logged() -> list[dict[str, Any]]:
+    kept = Path.home() / ".agentihooks/swarm/probe/gates/log.jsonl"
     return [json.loads(line) for line in kept.read_text().splitlines()] if kept.exists() else []
 
 
@@ -80,12 +79,12 @@ def test_a_python_push_with_no_proof_is_told_the_command_after_one_question(
 
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_a_green_proof_of_the_same_tree_is_silent_whatever_its_branch(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _github(monkeypatch, [_proof(2, _tree(push), "SUCCESS", "eng/two"), _proof(1, _tree(push), "FAILURE")])
 
     assert _warned(push, capfd) == []
-    assert _logged(tmp_path) == []
+    assert _logged() == []
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
@@ -124,14 +123,14 @@ def test_a_running_proof_is_named_and_a_run_of_another_proof_counts_for_nothing(
 
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_a_landing_whose_branch_was_green_before_its_rebase_is_told_apart(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _github(monkeypatch, [_proof(3, OTHER, "SUCCESS", "eng/two"), _proof(2, OTHER, "SUCCESS")])
 
     assert _warned(push, capfd, landing=True) == [
         f"::warning::earlier type proof of tree {_tree(push)[:12]}, {RUNS}/2; run it and land on green: {COMMAND}"
     ]
-    row = _logged(tmp_path)[0]
+    row = _logged()[0]
     head = _git(push, "rev-parse", "HEAD")
     assert (row["gate"], row["kind"], row["tool"]) == ("type-proof", "observe", "landing")
     assert row["reason"] == f"earlier head={head} tree={_tree(push)} branch=eng/one {RUNS}/2"
@@ -139,33 +138,35 @@ def test_a_landing_whose_branch_was_green_before_its_rebase_is_told_apart(
 
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_only_a_check_that_passes_leaves_its_one_line(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _github(monkeypatch, [])
 
     assert ci_prepush.run(push, "base", _Runner({"ruff"})) == 1
     assert "::warning::" not in capfd.readouterr().out
-    assert _logged(tmp_path) == []
+    assert _logged() == []
 
     assert len(_warned(push, capfd)) == 1
-    assert [row["tool"] for row in _logged(tmp_path)] == ["push"]
+    assert [row["tool"] for row in _logged()] == ["push"]
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_a_log_that_cannot_be_written_holds_nothing(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _github(monkeypatch, [])
-    (tmp_path / "home").write_text("no folder\n")
+    swarm = Path.home() / ".agentihooks/swarm/probe"
+    swarm.parent.mkdir(parents=True, exist_ok=True)
+    swarm.write_text("no folder\n")
 
     assert len(_warned(push, capfd)) == 1
+    assert swarm.is_file()
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
 @pytest.mark.parametrize("answer", [SwarmError("GitHub API: timed out"), None], ids=["no-answer", "no-such-workflow"])
 def test_github_not_answering_warns_of_nothing_and_holds_nothing(
     push: Path,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
     answer: SwarmError | None,
@@ -173,7 +174,7 @@ def test_github_not_answering_warns_of_nothing_and_holds_nothing(
     reads = _github(monkeypatch, answer)
 
     assert _warned(push, capfd) == []
-    assert (len(reads), _logged(tmp_path)) == (1, [])
+    assert (len(reads), _logged()) == (1, [])
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
