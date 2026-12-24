@@ -117,10 +117,12 @@ class Sweeper:
     def _sweep(self, may_go_on: Callable[[], bool]) -> Swept:
         kept = self.records.get(PLACE).value
         self._from = int(kept) if kept else 0
-        try:
-            return self._walk(may_go_on)
-        finally:
-            self.records.load({PLACE: Write(str(self._from).encode())})
+        swept = self._walk(may_go_on)
+        self._keep_place()
+        return swept
+
+    def _keep_place(self) -> None:
+        self.records.load({PLACE: Write(str(self._from).encode())})
 
     def _walk(self, may_go_on: Callable[[], bool]) -> Swept:
         stop, now = time.monotonic() + LONGEST_S, self.records.now_ms()
@@ -199,6 +201,7 @@ class Sweeper:
             self._from = after
             if not after:
                 return
+            self._keep_place()
             yield []
 
     def _whole(self, unused: Unused) -> Unused:

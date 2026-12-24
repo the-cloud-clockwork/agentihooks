@@ -20,6 +20,7 @@ from .bus import StateEntry
 
 INACTIVE_NS = 5_000_000_000
 TIMEOUT_S = 5.0
+PAGE_S = 2.0
 WIDE = 256
 READERS = 16
 NO_MESSAGE = 10037
@@ -214,13 +215,16 @@ async def page_from(
     js: JetStreamContext, stream: str, subject: str, begin: int, size: int
 ) -> tuple[dict[str, Last], int]:
     """At most size messages of subject, without data and in the order they were stored from the sequence begin on, and
-    the sequence the next page begins at, 0 after the last one. begin is 1 or more."""
+    the sequence the next page begins at, 0 after the last one. begin is 1 or more. A page that takes PAGE_S ends early,
+    since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them."""
     found: dict[str, Last] = {}
     async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        ends, number = time.monotonic() + PAGE_S, 0
         sub, info = await _consumer(js, stream, [subject], True, True, begin)
         total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
         try:
-            for number in range(1, min(total, size) + 1):
+            while number < min(total, size) and not (number and time.monotonic() > ends):
+                number += 1
                 if (msg := await _numbered(js, sub, number, after)) is None:
                     return found, 0
                 found.pop(msg.subject, None)
@@ -228,7 +232,7 @@ async def page_from(
                 after = found[msg.subject].seq
         finally:
             await sub.unsubscribe()
-    return found, after + 1 if total > size else 0
+    return found, after + 1 if total > number else 0
 
 
 async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:

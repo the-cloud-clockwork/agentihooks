@@ -14,6 +14,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeout
 
+from scripts.events import nats_batch
 from scripts.events.bus import StateConflict
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -264,6 +265,42 @@ def test_a_new_sweeper_goes_on_where_the_last_one_stopped(records: Answering, mo
     assert Sweeper(records).sweep(lambda: next(allowed)) == Swept(500, 0, True)
     assert Sweeper(records).sweep() == Swept(1000, 0, False)
     assert Sweeper(records).sweep() == Swept(1500, 0, False)
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_a_call_that_fails_says_why_and_the_next_one_goes_on_from_its_last_page(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_parts(records, "a", "b")
+    monkeypatch.setattr(records_module, "PAGE", 100)
+    stored, begins = records.stored, list[int]()
+
+    def third_fails(begin: int) -> tuple[dict[str, int], int]:
+        begins.append(begin)
+        if len(begins) == 3:
+            raise BusTimeout
+        return stored(begin)
+
+    monkeypatch.setattr(records, "stored", third_fails)
+    with pytest.raises(RedisTimeout):
+        Sweeper(records).sweep()
+    assert Sweeper(records).sweep() is not None
+    assert begins[3] == begins[2] > begins[1]
+    assert records.under(PARTS) == {}
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_pages_that_run_out_of_time_still_get_past_every_name(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = [f"{PARTS}.old.0a.{number}" for number in range(20)]
+    records.load({name: Write(b"1") for name in held})
+    monkeypatch.setattr(nats_batch, "PAGE_S", -1.0)
+    pages, after = list[list[str]](), 1
+    while after:
+        names, after = records.stored(after)
+        pages.append([*names])
+    assert pages == [[GATE], *([name] for name in held)]
 
 
 @pytest.mark.feature("swarm-record-sweep")
