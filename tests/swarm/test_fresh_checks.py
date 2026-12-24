@@ -898,3 +898,24 @@ def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_an
 ) -> None:
     with patch.object(stores, "connect", return_value=starvation_store(calls, **layout)):
         assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+def test_the_fix_check_names_check_fails_once_the_command_loses_a_name_or_a_skill_copies_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    check = fresh_proof.CHECKS["fix-check-names-command"]
+    assert check()
+    with patch.object(ledger, "fresh_checks_command", lambda args: print("fast-to-dev-rule")):
+        assert not check()
+    for role in ("master", "planner"):
+        skill = tmp_path / "profiles/package/roles" / role / f".claude/skills/swarm-{role}/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("`agentihooks api --slug <slug> --as <name> fresh-checks`")
+    monkeypatch.setattr(fresh_proof, "SOURCE", tmp_path)
+    assert check()
+    for wrong in ("no command", "`agentihooks api --slug <slug> --as <name> fresh-checks` `fast-to-dev-rule`"):
+        skill.write_text(wrong)
+        assert not check()
