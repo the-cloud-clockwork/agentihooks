@@ -114,8 +114,9 @@ def _coverage_config(tree: Path, folder: Path) -> Path:
     """Return a copy of the tree's coverage configuration under folder that keeps the data file there, since a data
     file named in the environment would reach a coverage session a test starts, which combines and deletes it."""
     config = ConfigParser(interpolation=None)
+    config.add_section("run")
     config.read(tree / COVERAGE_CONFIG)
-    config["run"]["data_file"] = str(folder / ".coverage")
+    config.set("run", "data_file", str(folder / ".coverage"))
     path = folder / "coverage.ini"
     with path.open("w") as handle:
         config.write(handle)
