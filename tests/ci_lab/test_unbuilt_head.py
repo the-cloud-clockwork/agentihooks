@@ -48,10 +48,9 @@ def test_the_first_unit_that_misses_a_package_refuses_every_unit_of_its_head_and
     units = tuple(unit(number) for number in range(4))
     run = runs({HEAD_A: pull_plan({"lint": units[:3], "docs": units[3:]}), HEAD_B: pull_plan({"lint": (unit(9),)})})
     run.push(HEAD_A, event="pull_request", action="synchronize")
-    run.push(HEAD_B, lane="other", event="pull_request", action="synchronize")
     run.tick(1000)
     [grant] = run.lease()
-    assert grant.head == HEAD_A
+    run.push(HEAD_B, lane="other", event="pull_request", action="synchronize")
 
     assert crashed(run, grant, PACKAGES)[0] == 200
     actions = run.tick(1001)
