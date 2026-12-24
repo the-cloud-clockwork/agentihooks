@@ -1390,7 +1390,7 @@ def progress_email_letter_case() -> bool:
 
 def push_stop_late_push_mark() -> bool:
     """Whether a clean stop in two repositories passes once a line follows both pushes, however late the tick marked
-    them, and is refused after a push with no line since."""
+    them, and is refused after a push with no line since, marked or not."""
     from pathlib import Path
     from subprocess import CompletedProcess
 
@@ -1404,13 +1404,15 @@ def push_stop_late_push_mark() -> bool:
         shown = f"origin/probe@{{{pushes[str(path)]}}}" if args[0] == "reflog" else ""
         return CompletedProcess(args, 0, shown, "")
 
-    def allowed(line: int) -> bool:
+    marked = progress.Mark(9_000, push_stop.PUSHED)
+
+    def allowed(line: int, mark: progress.Mark) -> bool:
         doc = {"tasks": [{"id": "probe"}], "_meta": {"events": [{"by": who.name, "at": line}]}}
         ledger = Mock(state=Mock(return_value=doc))
         with (
             patch.object(push_stop, "trees", return_value=found),
             patch.object(push_stop, "git", git),
-            patch.object(progress.Progress, "read", return_value=progress.Mark(9_000, push_stop.PUSHED)),
+            patch.object(progress.Progress, "read", return_value=mark),
             patch.multiple(
                 push_stop.PushStop,
                 frozen=Mock(return_value=False),
@@ -1423,7 +1425,7 @@ def push_stop_late_push_mark() -> bool:
             gate = push_stop.PushStop(connect=Mock, ledger=lambda: ledger)
             return gate.decide(Call(""), who, None).allowed
 
-    return allowed(2_500) and not allowed(1_500)
+    return allowed(2_500, marked) and not allowed(1_500, marked) and not allowed(1_500, progress.Mark())
 
 
 def intent_own_text() -> bool:

@@ -359,17 +359,17 @@ class PushStop:
         return waits.dependency(on, task, {row.get("id"): row for row in doc["tasks"]}, None)
 
     def unrecorded(self, store: Any, doc: Any, who: Any, tree: Tree, task: Any) -> bool:
-        """Whether no line of the agent follows the worktree's last push. The tick rewrites the one mark whenever it
-        notices a head, so the clone's own push time decides where it is earlier."""
+        """Whether no line of the agent follows the worktree's last push, dated by the clone's own record of it, else
+        by the push mark. An outcome of another kind recorded after the push answers for the line."""
         from scripts.gates.progress import Progress
 
         mark = Progress(store.redis, who.swarm).read(who.name)
-        if mark.outcome != PUSHED:
-            return False
+        marked = mark.outcome == PUSHED
         pushes = [pushed_at(tree.path, branch) for branch in {tree.branch, target(tree, task)}]
-        newest = max((at for at in pushes if at is not None), default=mark.outcome_at)
-        events = doc.get("_meta", {}).get("events", [])
-        return not spoke_since(events, who.name, min(mark.outcome_at, newest))
+        newest = max((at for at in pushes if at is not None), default=mark.outcome_at if marked else None)
+        if newest is None or (not marked and mark.outcome_at > newest):
+            return False
+        return not spoke_since(doc.get("_meta", {}).get("events", []), who.name, newest)
 
     def record(self, store, ledger, who, tree, branch):
         from scripts.gates.progress import Progress
