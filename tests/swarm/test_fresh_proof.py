@@ -250,8 +250,23 @@ def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> Non
     store = redis()
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "feature", "territory": ["scripts/tick"]}) == ""
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
-    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    refusal = fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    assert "registered fresh session check" in refusal
+    assert refusal.endswith(f"one of {', '.join(sorted(fresh_proof.CHECKS))}")
     assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+def test_the_fresh_checks_command_prints_every_registered_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    monkeypatch.setitem(fresh_proof.CHECKS, "a-check-added-later", lambda: True)
+    args = ledger.build_parser().parse_args(["--slug", "s", "--as", "planner", "fresh-checks"])
+    args.handler(args)
+
+    assert capsys.readouterr().out.splitlines() == sorted(fresh_proof.CHECKS)
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

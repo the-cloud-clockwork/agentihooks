@@ -1647,3 +1647,25 @@ def step_starvation_rounds() -> bool:
     store: Any = cast(Any, stores).connect()
     judged = [rounds[:-2] for slug in store.slugs() if (rounds := _starvation_rounds(store, slug))]
     return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)
+
+
+def fix_check_names_command() -> bool:
+    """Whether the ledger command prints every registered check, and the master and planner skills name it and copy none."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger import ledger
+
+    args = ledger.build_parser().parse_args(["fresh-checks"])
+    with redirect_stdout(StringIO()) as said:
+        args.handler(args)
+    names = sorted(fresh_proof.CHECKS)
+    roles = fresh_proof.SOURCE / "profiles/package/roles"
+    skills = [
+        (roles / role / f".claude/skills/swarm-{role}/SKILL.md").read_text(encoding="utf-8")
+        for role in ("master", "planner")
+    ]
+    return said.getvalue().splitlines() == names and all(
+        "--as <name> fresh-checks`" in text and not any(f"`{name}`" in text for name in names) for text in skills
+    )
