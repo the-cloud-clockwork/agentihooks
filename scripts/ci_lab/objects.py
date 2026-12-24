@@ -97,15 +97,20 @@ class LocalObjects:
         self.backend = LocalBackend(root)
 
     def write_once(self, path: str, data: bytes) -> bool:
-        """Write an object only when its path is free; return whether this call wrote it."""
-        staging = path + uuid.uuid4().hex
-        self.backend.write(staging, data)
+        """Write an object only when its path is free; return whether this call wrote it. The hard link that
+        publishes it is the only step that must be atomic, so the staging write skips the fsync pair a durable
+        replace spends on every call; a store of many small objects, a lab check's units among them, does not pay
+        that cost once per object."""
+        staging = contain(self.root, path + uuid.uuid4().hex)
+        final = contain(self.root, path)
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_bytes(data)
         try:
-            os.link(contain(self.root, staging), contain(self.root, path))
+            os.link(staging, final)
         except FileExistsError:
             return False
         finally:
-            self.backend.remove(staging)
+            staging.unlink(missing_ok=True)
         return True
 
     def read(self, path: str) -> bytes:

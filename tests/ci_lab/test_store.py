@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -279,6 +280,22 @@ def test_local_objects_write_once_and_leave_no_staging_file(tmp_path: Path) -> N
     assert local.read("lab/a/report.json") == b"first"
     assert sorted(path.name for path in (tmp_path / "lab" / "a").iterdir()) == ["report.json"]
     assert local.keys("lab/") == ["lab/a/report.json"]
+
+
+@pytest.mark.feature("lab-object-store-write-once-skips-fsync")
+def test_local_objects_write_once_spends_no_fsync_on_the_staging_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hard link that publishes an object is the only step that must be atomic; the staging write that
+    precedes it must not spend a durable replace's fsync pair, or a store of many small objects, a lab check's
+    units among them, pays that cost once per object."""
+    calls: list[int] = []
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
+    local = objects.LocalObjects(tmp_path)
+
+    assert local.write_once("lab/a/report.json", b"first") is True
+
+    assert calls == []
 
 
 def test_s3_objects_live_under_the_bucket_prefix() -> None:
