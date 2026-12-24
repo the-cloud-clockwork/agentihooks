@@ -1,0 +1,11 @@
+{
+  "id": "lab-expansion-names-the-git-error",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-expansion-git-stderr",
+  "behaviour": "A git command that fails while the CI lab expands a head, such as a remote listing that exits 128, puts git's error output after the exit status in the cannot expand action, the failed required check's summary and the refusal of a plant head whose dev merge base git cannot resolve. The output is collapsed to one line and cut to 600 characters, and any credential in a URL, in the command or its output, is masked before the cut, so an auth fault and a network fault read apart.",
+  "seam": "scripts.ci_lab.git_auth.failure, used by scripts.ci_lab.scheduler.Scheduler release pass, _refuse and _plant",
+  "tests": [
+    "tests/ci_lab/test_scheduler_unexpanded.py::test_a_failing_remote_listing_names_the_git_error_in_the_action_and_the_failed_check",
+    "tests/ci_lab/test_scheduler_unexpanded.py::test_a_failing_git_command_masks_a_url_token_and_cuts_long_error_output"
+  ]
+}
