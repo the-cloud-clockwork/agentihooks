@@ -513,6 +513,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
+    "unloaded-repo-fix-closes": fresh_checks.unloaded_repo_fix_closes,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
@@ -596,6 +597,20 @@ def _loaded(repo: str) -> bool:
     return any(found.repo == repo for _, root in roots if (found := runtime(root)) is not None)
 
 
+def _unloaded(redis: Any, url: str) -> bool:
+    """Whether a landing link names a repository no session loads: not this machine, which may be a service without a
+    bundle, and none of the live hives, each of which must have reported its bundle."""
+    from scripts.hive import config, registry
+
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    if link is None or _loaded(repo := link.group(1).lower()):
+        return False
+    at = registry.wall_ms()
+    live = [hive["id"] for hive in registry.hives(redis) if registry.live(hive, at)]
+    reported = [(config.read(redis, hive) or {}).get("bundle") for hive in live]
+    return bool(reported) and all(found is not None and f"github.com/{repo}" not in found for found in reported)
+
+
 def _read(path: str) -> Any:
     from scripts.swarm import github_reads, merge_queue
 
@@ -664,9 +679,9 @@ def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
 
 
 def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
-    """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed. An
-    answer of the hosted ledger service younger than kept_s is reused."""
-    if not marked(task):
+    """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
+    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused."""
+    if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:
