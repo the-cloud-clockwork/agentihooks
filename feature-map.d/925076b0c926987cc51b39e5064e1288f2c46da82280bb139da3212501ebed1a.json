@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches",
   "behaviour": "The slave seats step reserves each empty slave seat and starts its launch in a detached child, so the step returns right after reserving and frees the single placement worker. The next pass returns the child's spawned, failed or refused line. A reserved seat counts as taken, the child refuses when the controller lease changed or its master no longer holds the paired seat, and a stopping or stopped swarm starts no child.",
-  "seam": "scripts.swarm.seat_launch.start, scripts.swarm.seat_launch.run, scripts.swarm.seat_launch.reserved, scripts.swarm.seat_launch.results, scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.launch, scripts.swarm_v2.slave_seats.taken_slave_seats, scripts.tick.steps.masters._slave_seats",
+  "seam": "scripts.swarm.seat_launch.start, scripts.swarm.seat_launch.run, scripts.swarm.seat_launch.reserved, scripts.swarm.seat_launch.reporting, scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.launch, scripts.swarm_v2.slave_seats.taken_slave_seats, scripts.tick.steps.masters._slave_seats",
   "semgrep_rule": "feature-slave-seat-launch-detached",
   "tests": [
     "tests/tick/steps/test_slave_seats.py::test_slave_seats",

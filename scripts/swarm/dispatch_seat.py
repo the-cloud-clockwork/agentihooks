@@ -178,10 +178,13 @@ def run(
     from scripts.swarm import seat_launch
 
     found = open_triggers(slug, config, store, doc, now_ms, sleeping)
-    launched = seat_launch.results(store, slug, LANE)
-    if seat_address(slug, SEAT) in seat_launch.reserved(store, slug):
-        return launched
-    return launched + _settle(slug, config, store, runtime, doc, found, now_ms)
+
+    def settle() -> list[str]:
+        if seat_address(slug, SEAT) in seat_launch.reserved(store, slug):
+            return []
+        return _settle(slug, config, store, runtime, doc, found, now_ms)
+
+    return seat_launch.reporting(store, slug, LANE, settle)
 
 
 def _settle(

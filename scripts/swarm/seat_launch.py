@@ -6,13 +6,18 @@ import os
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
+from contextlib import suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
 from scripts.swarm.store import DISPATCH, SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
+from scripts.tick.deadline import Deadline
 
+STEP_DEADLINE: ContextVar[Deadline | None] = ContextVar("seat_launch_step_deadline", default=None)
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.seat_launch"
 ENDED = ("stopping", "stopped")
@@ -51,12 +56,20 @@ def reserved(store: Any, slug: str) -> set[str]:
     return {seat for seat, value in zip(seats, held) if value is not None}
 
 
-def results(store: Any, slug: str, lane: str) -> list[str]:
-    with store.redis.pipeline() as pipe:
-        pipe.lrange(results_key(store, slug, lane), 0, -1)
-        pipe.delete(results_key(store, slug, lane))
-        found, _ = pipe.execute()
-    return [line for entry in found for line in json.loads(entry)]
+def reporting(store: Any, slug: str, lane: str, work: Callable[[], list[str]]) -> list[str]:
+    """The result lines of the lane's ended launches ahead of the actions of ``work``. The lines read leave the store
+    only once ``work`` returned inside its step's deadline, so the next pass reads the lines of a step that failed or
+    was cut. A removal the store does not answer may report a line twice, never lose it."""
+    from scripts.storage.errors import StoreGone, StoreSilent
+
+    queue = results_key(store, slug, lane)
+    entries: list[str] = store.redis.lrange(queue, 0, -1)
+    actions = [*(line for entry in entries for line in json.loads(entry)), *work()]
+    deadline = STEP_DEADLINE.get()
+    if entries and (deadline is None or not deadline.expired):
+        with suppress(StoreGone, StoreSilent):
+            store.redis.ltrim(queue, len(entries), -1)
+    return actions
 
 
 def release(store: Any, slug: str, seat: str, reservation: str, actions: list[str] | None = None) -> None:
