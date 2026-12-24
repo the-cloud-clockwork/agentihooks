@@ -38,7 +38,7 @@ GOLDEN = {
     "static-head-sha": "static-v1-0d05572ff3f264c1b9c4b5edd4bd8a78c36b64878ade38a16d05140e9d9b266d",
     "test": "test-v1-28f019682121264e77614e24d678af401a7a77368780a802738e2ec4ce4c0b77",
     "stats": "stats-v5-d8a54e10508ecc2e9e5b2ef48000d23db731e5c29e537bbdc340f59b45c8f967",
-    "mutant": "mutant-v1-c62c9b700540be0b5e719fc39ba7d778118538887076daa265a4294fcb48fc6b",
+    "mutant": "mutant-v2-5d0a5e5ca6ac6d8b941e6bec5e914cf8f17479a08a2ea0b3e637e88968e1ebd4",
     "grade": "grade-v1-3239f51cc667199b67c460ae7e6c8ad5b90dc61f64ca223571b6211149514455",
 }
 
