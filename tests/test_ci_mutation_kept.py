@@ -220,6 +220,17 @@ def test_the_files_with_the_fewest_selected_tests_go_first_until_the_room_is_use
     assert kept.fill({}, selection, seconds, 1.0, 1.0) == []
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_file_no_gate_has_room_for_goes_last_and_alone_so_it_holds_up_no_other() -> None:
+    selection = {"huge": ["1"], "slow": ["9"], "small": ["1", "2"], "other": ["1", "2", "3"]}
+    seconds = {"1": 1.0, "2": 1.0, "3": 1.0, "9": 90.0}
+    costs = {"huge": 500.0, "slow": 1.0, "small": 1.0, "other": 1.0}
+    assert kept.fill(costs, selection, seconds, 100.0, 50.0) == ["small", "other"]
+    rest = {path: costs[path] for path in ("huge", "slow")}
+    assert kept.fill(rest, selection, seconds, 100.0, 50.0) == ["huge"]
+    assert kept.fill({"slow": 1.0}, selection, seconds, 100.0, 50.0) == ["slow"]
+
+
 def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:
     def change(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (root / name).write_text((root / name).read_text() + "\n# changed\n")
@@ -364,6 +375,22 @@ def test_a_store_that_cannot_be_reached_keeps_nothing(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_store_lost_between_two_records_keeps_nothing_of_the_first(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    older = store.add(packed(ENTRY))
+    store.add(packed(ENTRY))
+
+    def lose(endpoint: str, timeout: int = 60) -> bytes:
+        if endpoint.endswith(f"artifacts/{older}/zip"):
+            raise subprocess.TimeoutExpired(["gh"], timeout)
+        return store.api(endpoint, timeout)
+
+    monkeypatch.setattr(ci_test_plan, "_api", lose)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
+
+
 @pytest.mark.parametrize(
     "data",
     [

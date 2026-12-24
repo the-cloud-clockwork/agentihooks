@@ -713,8 +713,12 @@ def plan_rest(
     """Empty the selection of every file an earlier gate graded or this one has no room for, and size the others."""
     from scripts.ci_mutation.measured import HEAD_SECONDS
 
-    graded = {path: lines for path, lines in changes.items() if selection[path] and scope.untested(root, path, [])}
-    wanted = kept.keys(root, graded, selection)
+    mutable = {
+        path: lines
+        for path, lines in changes.items()
+        if selection[path] and kept.holds_functions((root / path).read_text())
+    }
+    wanted = kept.keys(root, mutable, selection)
     rows = kept.load(repository, wanted)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))

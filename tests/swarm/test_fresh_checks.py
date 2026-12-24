@@ -544,7 +544,7 @@ def test_the_kept_results_check_fails_once_a_kept_file_is_planned_again() -> Non
     taken = kept.take
 
     def again(root: Path, changes: dict[str, set[int]], shard: int, stats: Any) -> Any:
-        (root / kept.PLAN).unlink()
+        (root / kept.PLAN).unlink(missing_ok=True)
         return taken(root, changes, shard, stats)
 
     with patch.object(kept, "take", again):

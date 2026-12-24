@@ -122,6 +122,10 @@ def at_load(text: str) -> str:
     return ast.unparse(ast.Module(found, []))
 
 
+def holds_functions(text: str) -> bool:
+    return any(isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) for node in ast.walk(ast.parse(text)))
+
+
 def digest(parts: object) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
@@ -178,6 +182,7 @@ def load(repository: str, wanted: Mapping[str, str]) -> dict[str, list[Row]]:
             merge_record(store, data)
     except UNREADABLE as error:
         print(f"::warning title=Kept mutation results::The store cannot be read: {type(error).__name__}: {error}")
+        return {}
     return {path: store[key] for path, key in wanted.items() if key in store}
 
 
@@ -203,11 +208,16 @@ def fill(
     stats_room: float,
 ) -> list[str]:
     """Choose files, those with the fewest selected tests first, until the shards or the statistics parts are full.
-    The first file is taken even when it does not fit, so each gate grades at least one."""
+    A file no gate has room for goes last and alone, so it holds up no other."""
+
+    def order(path: str) -> tuple[bool, int, str]:
+        alone = sum(seconds[test] for test in selection[path])
+        return costs[path] > shard_room or alone > stats_room, len(selection[path]), path
+
     chosen: list[str] = []
     tests: set[str] = set()
     cost = spent = 0.0
-    for path in sorted(costs, key=lambda path: (len(selection[path]), path)):
+    for path in sorted(costs, key=order):
         added = sum(seconds[test] for test in set(selection[path]) - tests)
         if chosen and (cost + costs[path] > shard_room or spent + added > stats_room):
             continue

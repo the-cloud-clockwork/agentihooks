@@ -1897,7 +1897,7 @@ The release gate on dev grades every line changed since the last promoted revisi
 ### One gate
 
 1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
-2. It takes the other files in order of their number of selected tests, fewest first, until the shards or the statistics parts are full. The first file is always taken.
+2. It takes the other files in order of their number of selected tests, fewest first, until the shards or the statistics parts are full. A file no gate has room for goes last and alone.
 3. Every file left over is named in each report as not mutated, `left for the next gate`.
 4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor fails the gate until a test or a clearance covers it.
 5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
