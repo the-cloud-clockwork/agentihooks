@@ -13,7 +13,7 @@ from typing import Any
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
-from scripts.swarm.store import MASTER, RedisStore
+from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm_v2 import master_fill, masters
 from scripts.swarm_v2.masters_channel import SWARM, MastersChannel
 
@@ -73,10 +73,11 @@ def stepped(step: int, agents: list) -> int:
     return 1 + len(working(agents)) // step
 
 
-def run(slug: str, config, store, runtime, doc: dict, now_ms: int) -> list[str]:
+def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
     seats, found = masters.MasterSeats(store.redis), rule(store.redis, slug)
     if not (found or config.masters_step) or config.state in ENDED:
-        store.redis.hdel(seats.key(slug), masters.RETIRED)
+        _withdraw_asks(store, json.loads(store.redis.hget(seats.key(slug), RETIRING) or "{}"), "master scaling is off")
+        store.redis.hdel(seats.key(slug), masters.RETIRED, RETIRING)
         return master_fill.run(slug, config, store, runtime, doc, now_ms)
     agents = [a for a in store.agents(slug) if a.state != "finished"]
     want = wanted(found, agents) if found else stepped(config.masters_step, agents)
@@ -170,9 +171,9 @@ def _retire_early(slug, store, doc, address, asked, now_ms):
     return action
 
 
-def _withdraw_asks(store: RedisStore, retiring: dict[str, list[Any]]) -> None:
+def _withdraw_asks(store: RedisStore, retiring: dict[str, list[Any]], why: str = "the swarm grew again") -> None:
     for address, (_, ask_id) in retiring.items():
-        reason = f"the swarm grew again, so seat {address} stays"
+        reason = f"{why}, so seat {address} stays"
         for inbox in InboxStore(store.redis).worlds():
             try:
                 inbox.withdraw(ask_id, SENDER, reason, expected_address=address)

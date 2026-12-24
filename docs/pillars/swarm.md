@@ -1147,6 +1147,8 @@ minutes at a lower wanted count:
 2. When that master has left its seat, the tick retires the seat. Its handoff document reaches `master@<id>` as an
    inbox item. Every open item still at the seat is redirected to `master@<id>`, except the retire request, which
    is withdrawn. The tick prints `retired master seat master-2@<id> after <seconds> seconds`.
+   A seat with an open retire request is never reported down: its slave gets no wake item, no revive runs, and
+   `agentihooks swarm <id> master revive` answers that the seat is retiring.
 3. Every phase the retired seat owned, with its tasks, moves to `master@<id>` in the same step, so the front door
    can message their claimants. The seat count falls and the masters channel announces the new owners.
 
