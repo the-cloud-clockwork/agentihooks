@@ -551,43 +551,46 @@ class Admission:
         timer.mark("ledger")
         if live is None:
             return None
-        self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
-        self.store.seats.occupy(seat, name, now)
-        claimed: dict[str, Any] = {**row, **live}
-        claimed.update(self._continuation(slug, claimed, rows))
-        timer.mark("continuation")
-        claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
-        members: list[str] = claimed.get("group_members") or []
-        claimed["group"] = [
-            {key: rows[member][key] for key in ("id", "title", "description")} for member in members if member in rows
-        ]
-        claimed[orders.SEEDS] = self._seeds(slug, claimed, doc, name)
-        timer.mark("seeds")
-        primed = tick.primed(self.store, slug, seat, claimed)
-        task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
-        timer.mark("primed")
-        task["stack_base"] = self._stack_base(slug, task, rows)
-        identity = {
-            "execution_id": agent.execution_id,
-            "admitted_execution_id": agent.execution_id,
-            "execution_generation": agent.generation,
-            profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
-        }
-        avoid = self.store.failed_harness(slug, task_id)
         try:
+            self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
+            self.store.seats.occupy(seat, name, now)
+            claimed: dict[str, Any] = {**row, **live}
+            claimed.update(self._continuation(slug, claimed, rows))
+            timer.mark("continuation")
+            claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
+            members: list[str] = claimed.get("group_members") or []
+            claimed["group"] = [
+                {key: rows[member][key] for key in ("id", "title", "description")}
+                for member in members
+                if member in rows
+            ]
+            claimed[orders.SEEDS] = self._seeds(slug, claimed, doc, name)
+            timer.mark("seeds")
+            primed = tick.primed(self.store, slug, seat, claimed)
+            task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
+            timer.mark("primed")
+            task["stack_base"] = self._stack_base(slug, task, rows)
+            identity = {
+                "execution_id": agent.execution_id,
+                "admitted_execution_id": agent.execution_id,
+                "execution_generation": agent.generation,
+                profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
+            }
+            avoid = self.store.failed_harness(slug, task_id)
             task["transfer"] = transfers.attach(self.store, slug, record)
+            timer.mark("transfer")
+            admitted = {
+                "hive": request["hive"],
+                "name": name,
+                "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
+            }
+            self.store.redis.set(self._key(slug, request), json.dumps(admitted), px=ADMITTED_MS)
+            launch_check.begin(self.store, slug, agent, now, owner=launch_check.HUB)
+            preempt.attempted(self.store, slug, task_id, now)
         except Exception:
+            self.store.redis.delete(self._key(slug, request))  # pyright: ignore[reportUnknownMemberType]
             self._release(slug, task_id, name)
             raise
-        timer.mark("transfer")
-        admitted = {
-            "hive": request["hive"],
-            "name": name,
-            "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
-        }
-        self.store.redis.set(self._key(slug, request), json.dumps(admitted), px=ADMITTED_MS)
-        launch_check.begin(self.store, slug, agent, now, owner=launch_check.HUB)
-        preempt.attempted(self.store, slug, task_id, now)
         return admitted
 
     def _stack_base(self, slug: str, task: dict, rows: dict) -> list[dict]:
