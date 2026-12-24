@@ -3,7 +3,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +19,11 @@ from scripts.hive import (
     placement_waits,
     pod_identity,
     registry,
+    starts,
 )
 from scripts.hive import config as hive_config
 from scripts.hive.auth import HiveError
-from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, LaunchOrder, Orders
+from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
 from scripts.routing.slots import account_key
@@ -37,8 +38,6 @@ from scripts.swarm_v2.runtime.base import Capability, Outcome, SpawnRequest, Sta
 HIVE = "hive"
 ROLE_PROFILES = {"engineer": "eng", "cicd": "ci", "reviewer": "review", "planner": "plan", "dispatcher": "dispatch"}
 TTL_MS = 300000
-LAUNCH_MS = 75000
-ORDERS = "controller-launch-orders"
 ENDINGS = "launch-endings"
 PENDING = "hive launch ordered, waiting for its acknowledgement"
 EXPIRED = "hive launch acknowledgement expired"
@@ -360,11 +359,18 @@ def _match(check: str, expected: object, actual: object) -> None:
         )
 
 
-def _unbound_working(agent: AgentRecord, order: LaunchOrder) -> bool:
+def _unbound_working(agent: AgentRecord, order: Start) -> bool:
     """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
     return (
         agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
     )
+
+
+def _ttl(route_kind: str) -> int:
+    """The milliseconds a start has from its placing to its answer; a master login takes longer."""
+    from scripts.master_login_chain import BUDGET
+
+    return BUDGET.order_ttl_ms if route_kind == placement.MASTER_LOGIN else TTL_MS
 
 
 def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
@@ -607,36 +613,45 @@ class HiveLaunch:
             return matched
         return Selection(decision, selected.hive, account, selected.route_kind, selected, origin=matched)
 
-    def orders_for(self, task: str) -> LaunchOrder | None:
-        raw = self.store.redis.hget(self.store.key(self.slug, ORDERS), task)
-        return LaunchOrder(**json.loads(raw)) if raw else None
+    def start_for(self, task: str) -> Start | None:
+        raw = self.store.redis.hget(self.store.key(self.slug, starts.STARTS), task)
+        return Start(**json.loads(raw)) if raw else None
 
-    def abandoned(self, order: LaunchOrder, previous: AgentRecord) -> bool:
+    def abandoned(self, order: Start, previous: AgentRecord) -> bool:
         return lease.now_ms(self.store) >= order.expires_at and all(
             agent.name != previous.name for agent in self.store.agents(self.slug)
         )
 
-    def unacknowledged(self, order: LaunchOrder) -> bool:
+    def unacknowledged(self, order: Start) -> bool:
         return lease.now_ms(self.store) >= order.expires_at and self.orders.ack(order) is None
 
-    def stale(self, order: LaunchOrder) -> bool:
+    def stale(self, order: Start) -> bool:
         """True when the order carries a controller epoch other than this pass's, or the hive refused it as stale."""
         if order.epoch != self.held.epoch:
             return True
         ack = self.orders.ack(order)
         return ack is not None and ack.failure == STALE_EPOCH
 
-    def retire(self, order: LaunchOrder, previous: AgentRecord) -> None:
-        self.reap(order, previous)
-        self.end(previous, "hive launch order expired without an acknowledgement")
+    def retire(self, previous: AgentRecord) -> None:
+        self.reap(previous)
+        self.end(previous, "hive start expired without an acknowledgement")
 
-    def reap(self, order: LaunchOrder, agent: AgentRecord) -> None:
-        command = CommandOrder(f"reap:{agent.name}:{order.execution_id}", "reap", name=agent.name)
-        ack = self.orders.command(order.hive, command)
+    def end_leftover(self, seat: str) -> None:
+        """Ends the seat's launch that no placed start stands for, such as one a former controller ordered, once its
+        deadline passed; its record would refuse every later start of the seat."""
+        left = self.store.execution_occupants(self.slug).get(seat)
+        if left is None or left.state != "launching":
+            return
+        if lease.now_ms(self.store) - left.started_at >= _ttl(left.route_kind):
+            self.retire(left)
+
+    def reap(self, agent: AgentRecord) -> None:
+        command = CommandOrder(f"reap:{agent.name}:{agent.execution_id}", "reap", name=agent.name)
+        ack = self.orders.command(agent.hive, command)
         if ack in (orders.EXPIRED, orders.RECORDED):
-            self.orders.forget(order.hive, command.id)
+            self.orders.forget(agent.hive, command.id)
 
-    def reap_execution(self, order: LaunchOrder) -> None:
+    def reap_execution(self, order: Start) -> None:
         lease.require_epoch(self.store, self.slug, self.held.epoch)
         self.orders.command(
             order.hive,
@@ -655,6 +670,8 @@ class HiveLaunch:
             return f"hive {selected.hive} is no longer registered"
         if hive.get("draining") == placement.YES:
             return f"hive {selected.hive} is draining"
+        if lease.now_ms(self.store) - hive.get(starts.FIELD, 0) > registry.LIVE_MS:
+            return f"hive {selected.hive} does not claim starts"
         return ""
 
     def _admitted_selection(
@@ -667,10 +684,7 @@ class HiveLaunch:
         while isinstance(selected, Selection):
             if self.user_bundle_refusal(selected):
                 return selected
-            refused = self.hive_refusal(selected) or self.queue_refusal(
-                request, selected, self.store.redis.xlen(self.orders.stream(selected.hive))
-            )
-            refused = refused or self.reserve_room(request, selected)
+            refused = self.hive_refusal(selected) or self.reserve_room(request, selected)
             if not refused:
                 self._journal_spill(request, selected)
                 return selected
@@ -720,25 +734,27 @@ class HiveLaunch:
 
     def spawn(self, request: SpawnRequest) -> Outcome:
         lease.require_epoch(self.store, self.slug, request.task["controller_epoch"])
-        if order := self.orders_for(request.task["id"]):
+        if order := self.start_for(request.task["id"]):
             previous = self.store.execution_registry.get(self.slug, order.execution_id)
             if previous.state in ("ended", "finished"):
-                self.store.redis.hdel(self.store.key(self.slug, ORDERS), order.task)
+                self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
             elif self.stale(order):
                 if (ack := self.orders.ack(order)) is not None and ack.status == "live":
                     self.reap_execution(order)
                 else:
-                    self.reap(order, previous)
+                    self.reap(previous)
                 self.end(previous, f"hive launch failed: {STALE_EPOCH}")
             elif self.abandoned(order, previous):
-                self.reap(order, previous)
-                self.end(previous, "hive launch order abandoned")
+                self.reap(previous)
+                self.end(previous, "hive start abandoned")
             elif self.unacknowledged(order):
-                self.retire(order, previous)
+                self.retire(previous)
             elif previous.name != request.name or previous.seat != request.task["seat"]:
-                return Outcome("spawn", Status.REFUSED, HIVE, detail="another claimant owns the hive launch order")
+                return Outcome("spawn", Status.REFUSED, HIVE, detail="another claimant owns the hive start")
             else:
                 return self.wait(order)
+        else:
+            self.end_leftover(request.task["seat"])
         return self._placed(request)
 
     def _placed(self, request: SpawnRequest) -> Outcome:
@@ -797,7 +813,7 @@ class HiveLaunch:
                 },
                 self.opening(named),
             )
-            return self.send_order(request, selected, task)
+            return self.start(request, selected, task)
         except BaseException:
             self._release_room(request, selected)
             raise
@@ -813,21 +829,9 @@ class HiveLaunch:
             "remote hive carries only the root bundle; run agentihooks bundle unlink --user to place it remotely"
         )
 
-    def queue_refusal(self, request: SpawnRequest, selected: Selection, queued: int) -> str:
-        from scripts.master_login_chain import BUDGET
-
-        ttl = BUDGET.order_ttl_ms if selected.route_kind == placement.MASTER_LOGIN else TTL_MS
-        if queued < ttl // LAUNCH_MS:
-            return ""
-        return (
-            f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} holds {queued} queued launches, "
-            f"the most its {ttl // 1000} second launch deadline serves at {LAUNCH_MS // 1000} seconds each"
-        )
-
-    def send_order(self, request: SpawnRequest, selected: Selection, task: dict) -> Outcome:
-        from scripts.master_login_chain import BUDGET
-
-        ttl = BUDGET.order_ttl_ms if selected.route_kind == placement.MASTER_LOGIN else TTL_MS
+    def start(self, request: SpawnRequest, selected: Selection, task: dict[str, Any]) -> Outcome:
+        """Admits the launch, reserves its account and places its start for the selected hive to claim."""
+        ttl = _ttl(selected.route_kind)
         admitted = self.admit(request, selected)
         if selected.route_kind != placement.MASTER_LOGIN:
             account = selected.account
@@ -842,8 +846,7 @@ class HiveLaunch:
                 )
                 self.end(admitted, refused)
                 return Outcome("spawn", Status.UNAVAILABLE, HIVE, {"harness": account.harness}, detail=refused)
-        prompt_ref = self.store.key(self.slug, f"launch-prompt:{admitted.execution_id}")
-        order = LaunchOrder(
+        placed = Start(
             self.slug,
             admitted.execution_id,
             admitted.generation,
@@ -853,35 +856,16 @@ class HiveLaunch:
             selected.account.name,
             selected.account.harness,
             selected.route_kind,
-            prompt_ref,
+            self.store.key(self.slug, f"launch-prompt:{admitted.execution_id}"),
             self.held.epoch,
             lease.now_ms(self.store) + ttl,
             selected.hive,
         )
-        if refused := self.publish(request, selected, task, order, ttl):
-            self._record_wait(request.lane, request.task, placement.Wait(refused))
-            self.end(admitted, refused)
-            return Outcome("spawn", Status.UNAVAILABLE, HIVE, detail=refused)
-        return self.wait(order)
-
-    def publish(self, request: SpawnRequest, selected: Selection, task: dict, order: LaunchOrder, ttl: int) -> str:
-        from scripts.storage.errors import Changed
-
-        stream = self.orders.stream(selected.hive)
         with self.store.redis.pipeline() as pipe:
-            while True:
-                try:
-                    pipe.watch(stream)
-                    refused = self.queue_refusal(request, selected, pipe.xlen(stream))
-                    if not refused:
-                        pipe.multi()
-                        pipe.set(order.prompt_ref, json.dumps(task), px=ttl)
-                        pipe.hset(self.store.key(self.slug, ORDERS), request.task["id"], json.dumps(order.__dict__))
-                        Orders(pipe).send(selected.hive, order)
-                        pipe.execute()
-                    return refused
-                except Changed:
-                    continue
+            pipe.set(placed.prompt_ref, json.dumps(task), px=ttl)
+            pipe.hset(self.store.key(self.slug, starts.STARTS), placed.task, json.dumps(asdict(placed)))
+            pipe.execute()
+        return self.wait(placed)
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
         if selected.master_placement is not None:
@@ -953,12 +937,12 @@ class HiveLaunch:
             raise SwarmError(str(exc)) from exc
         return admitted
 
-    def wait(self, order: LaunchOrder) -> Outcome:
+    def wait(self, order: Start) -> Outcome:
         while (outcome := self.poll(order)).status is Status.PENDING:
             self.sleep(1)
         return outcome
 
-    def poll(self, order: LaunchOrder) -> Outcome:
+    def poll(self, order: Start) -> Outcome:
         lease.require_epoch(self.store, self.slug, order.epoch)
         if ack := self.orders.ack(order):
             return self.complete(order, ack)
@@ -967,15 +951,15 @@ class HiveLaunch:
             return Outcome("spawn", Status.AMBIGUOUS, HIVE, detail=EXPIRED)
         return Outcome("spawn", Status.PENDING, HIVE, detail=PENDING)
 
-    def complete(self, order: LaunchOrder, ack: Ack) -> Outcome:
+    def complete(self, order: Start, ack: Ack) -> Outcome:
         agent = self.store.execution_registry.get(self.slug, order.execution_id)
         admission.release(self.store.redis, order.hive, f"{self.slug}/{agent.name}")
         if ack.status != "live":
             if ack.failure in ("expired", orders.RESTARTED):
-                self.reap(order, agent)
+                self.reap(agent)
             if ack.failure != "ambiguous":
                 self.end(agent, ack.failure)
-                self.store.redis.hdel(self.store.key(self.slug, ORDERS), order.task)
+                self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
             status = Status.AMBIGUOUS if ack.failure == "ambiguous" else Status.REFUSED
             return Outcome("spawn", status, HIVE, detail=f"hive launch failed: {ack.failure}")
         try:
@@ -993,9 +977,9 @@ class HiveLaunch:
         if agent.route_kind != placement.MASTER_LOGIN and not self.slots.acknowledge(
             agent.execution_id, f"{agent.harness}:{agent.account}"
         ):
-            self.reap(order, agent)
+            self.reap(agent)
             self.end(agent, LATE)
-            self.store.redis.hdel(self.store.key(self.slug, ORDERS), order.task)
+            self.store.redis.hdel(self.store.key(self.slug, starts.STARTS), order.task)
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
@@ -1016,7 +1000,7 @@ class HiveLaunch:
         )
         return Outcome("spawn", Status.OK, HIVE, placed)
 
-    def record(self, agent: AgentRecord, order: LaunchOrder, ack: Ack) -> AgentRecord:
+    def record(self, agent: AgentRecord, order: Start, ack: Ack) -> AgentRecord:
         """A joined hive cannot write the swarm keyspace, so the controller records what it acknowledged."""
         decision = ack.execution.get("profile_decision", {})
         _match("ack host", order.hive, ack.target.get("host_id"))
