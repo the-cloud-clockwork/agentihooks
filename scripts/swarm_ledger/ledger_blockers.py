@@ -225,6 +225,11 @@ class Gate:
             return False
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
 
+    def publish(self, rejected: list[str]) -> None:
+        """Pass the committed write to the inner gate."""
+        if self.inner:
+            self.inner.publish(rejected)
+
     def refusal(self, doc: dict, op: dict) -> str:
         by = op.get("by")
         if by is None or by in SERVICE or not ports.swarm().front_door.asks_operator(op):

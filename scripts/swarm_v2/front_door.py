@@ -185,3 +185,8 @@ class Door:
 
     def _inner(self, doc, op, ctx, apply):
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
+
+    def publish(self, rejected: list[str]) -> None:
+        """Pass the committed write to the inner gate."""
+        if self.inner:
+            self.inner.publish(rejected)
