@@ -195,12 +195,12 @@ def test_a_job_whose_whole_condition_is_the_skip_clause_holds_it(
 def test_a_step_reading_an_earlier_steps_output_shaped_like_a_commit_id_holds_the_part(
     copy: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _edit(
-        copy / check.WORKFLOW,
-        lambda document: (
-            _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ steps.earlier.outputs.release_sha }}"})
-        ),
-    )
+    def plant(document: Any) -> None:
+        steps, trust = document["jobs"]["lint"]["steps"], _trust_step(document)
+        steps.insert(steps.index(trust), {"id": "earlier", "run": 'echo "release_sha=1" >> "$GITHUB_OUTPUT"'})
+        trust.setdefault("env", {})["OTHER"] = "${{ steps.earlier.outputs.release_sha }}"
+
+    _edit(copy / check.WORKFLOW, plant)
     assert check.main(copy) == 0
     assert capsys.readouterr().out.splitlines() == HELD
 
