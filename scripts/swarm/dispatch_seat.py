@@ -122,7 +122,7 @@ def _forget_quota_lanes(store, slug: str, write: bool) -> None:
         store.redis.delete(store.key(slug, "dispatcher-quota-lanes"))
 
 
-def red_dev(store, slug: str, doc: dict) -> list[dict]:
+def red_dev(store: RedisStore, slug: str, doc: dict[str, Any]) -> list[dict[str, Any]]:
     candidates = [t["id"] for t in doc.get("tasks", []) if t.get("state") == "blocked"]
     held = hash_pages.picked(store.redis, dev_red.key(slug), candidates)
     blocked = sorted(task_id for task_id in candidates if task_id in held)

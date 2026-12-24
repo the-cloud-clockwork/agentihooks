@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events.
+"""Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events."""
+
+import argparse
+import collections
+import functools
+import itertools
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+USAGE = """Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events.
 
 Usage: ledger.py --slug SLUG --as NAME <command> [args]
 
@@ -20,8 +38,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       ledger artifact; links it on each phase, comments the phase, and every task
                                       added to those phases carries the link
   plan phases PATH                    append a plan's phases (JSON, the init-swarm content phases shape) to the
-                                      ledger, planned automatically unless a phase names manual, which waits in
-                                      review; a taken phase id refuses them all
+                                      ledger; a taken phase id refuses them all
   phase ID done|open [--status T]     set a phase state, T becomes your status comment
   followup add TEXT | done|open ID    add a follow-up, close one, or reopen one
   followup add TEXT --needs-operator  operator and swarm only: agents are refused, they never ask the operator first
@@ -94,22 +111,6 @@ AI phrasing, more than one parenthesis or semicolon, and comments over 50 words 
 Env: LEDGER_DIR, LEDGER_HOST (127.0.0.1), LEDGER_PORT (8765),
 LEDGER_AUTOSTART=0 (never start a server on a failed request).
 """
-
-import argparse
-import collections
-import functools
-import itertools
-import json
-import os
-import re
-import sys
-import time
-import urllib.error
-import urllib.request
-import uuid
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any, cast
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -1153,7 +1154,7 @@ def cmd_url(args):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--slug")
     parser.add_argument("--as", dest="name")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1299,7 +1300,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"
     )
     task.add_argument("--artifact", action="store_true", help="the operator asked this task for a file to review")
-    task.add_argument("--critical", action="store_true", help="file a critical follow up task without a freeze")
+    task.add_argument("--critical", action="store_true", help="mark the follow up task critical")
     task.add_argument(
         "--workstation",
         action="store_true",

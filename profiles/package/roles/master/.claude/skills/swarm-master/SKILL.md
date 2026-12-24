@@ -79,10 +79,9 @@ cannot use take other work.
 - A handoff carries the open orders by code: the envelope lists them and the
   successor's opening prompt shows them.
 
-## Focus and freeze
+## Focus
 
-Focused tasks form an ordered queue and run first. A freeze holds no claim
-since the operator kept four holds on 14 December. Urgent rank orders work
+Focused tasks form an ordered queue and run first. Urgent rank orders work
 inside its state and never passes the focus queue.
 
 An operator ordered focus is the hold for "only this runs": while it has open
@@ -91,9 +90,7 @@ other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that
 tries. His words count only when he said them after that row was written, in
-a message that carries no row's order. A freeze on anything beneath his
-focus, or on a task his lane or kind focus selects or anything above one,
-needs them too. The queue place is not guarded: `--top` or
+a message that carries no row's order. The queue place is not guarded: `--top` or
 `--bottom` without his words moves his focus and leaves the row his. A
 relayed write whose words verify lands as his order; add `--lock on` and the
 ledger refuses the write when they do not, instead of writing it unlocked;
@@ -103,10 +100,9 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   --quote "<his words>"` drops every other focus.
 - "Focus this task too": `focus tasks/<id> --bottom` appends it; `--top` puts
   it first.
-- A focus unfreezes its target and everything under it. The work a focused
-  task waits on joins the focus, so the queue can empty.
-- "Unfreeze": `unfreeze <target>` frees the task; it never focuses it, so it
-  runs after the focus queue empties.
+- The work a focused task waits on joins the focus, so the queue can empty.
+- `unfreeze <target>` ends the focus on it. There is no freeze: block a task
+  or mark it out of scope when it must not be built.
 - Focus and unfreeze print the claim gate verdict on every task under the
   target. `NOTHING CLAIMABLE` means no agent starts work from it: fix what the
   verdicts name, and clear the focus before you report it as done only when

@@ -161,9 +161,9 @@ off by moving routes alone; the chain has to leave the transaction first.
 | `ledger_comments.check` and the condition screen (`hooks.filters.check.screen`) | Agent text: ids, paths, hashes, dashes, word limits | App server |
 | `ledger_kinds.check`, `check_workflow`, `unmet` | Task kinds, contracts, proof needed for done | App server |
 | `ledger_tasks` refusals (`add_refusal`, `rank_refusal`, `update_refusal`, `pinned_refusal`, `park_refusal`, slice and parent refusals) | Who adds, ranks and updates tasks | App server |
-| `ledger_rank.apply`, `urgent_refusal` | Urgent on phase held or frozen tasks | App server |
+| `ledger_rank.apply`, `urgent_refusal` | Urgent on tasks a dependency or an ordered focus holds | App server |
 | `ledger_plans.task_refusal`, `drop_refused` | Tasks against the plan; atomic plan writes | App server |
-| `ledger_freezes.check`, `author` | Freeze and focus authorship, autonomy from Redis | App server |
+| `ledger_freezes.check`, `author` | Focus authorship, autonomy from Redis | App server |
 | `ledger_verdict.check`, `ledger_close.check`, `ledger_relay` (verified operator words) | Operator only verdicts, close shape, relay quotes | App server |
 | `ledger_task_duplicates.Gate` with the `ledger_duplicates` child process | Duplicate tasks, follow ups and phases | App server |
 | `master_fence.Fence`, `front_door.Door`, `ledger_blockers.Gate`, `gates.talk.Budget` | Master ownership, front door chat, blocker protocol, talk budget | App server |
@@ -173,7 +173,7 @@ off by moving routes alone; the chain has to leave the transaction first.
 | Revision guards and operation receipts in `GuardedOperations.check` | Lost updates and replays | API (data integrity) |
 | `ledger_core.check_body`, `check_op` shape checks | Malformed ops | API (and repeated in the app server for early refusal) |
 | `scripts.gates` tool call gates (`identity`, `watch`, `quiet`, `claim_stop`, others) | Agent tool calls | Unchanged: client side hooks |
-| Tick passes (claims, rank, preempt, placement, freezes, reopen, sizing, grouping) | Swarm decisions | App server, where the tick moves |
+| Tick passes (claims, rank, preempt, placement, focus expiry, reopen, sizing, grouping) | Swarm decisions | App server, where the tick moves |
 
 ## Side effect map
 

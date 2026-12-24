@@ -65,9 +65,9 @@ its last promoted tree while ordinary pull requests keep merging into `dev`.
 The Tests workflow runs the `tick-scale` job on the gate's dispatched run on
 `dev`, and `promotion-ready` and `promote` require it to succeed. The job runs the
 `.github/actions/tick-scale` composite action. The action seeds a real Redis
-store at production size: 20 thousand archived executions, 2 thousand freeze
-records, a ledger view of 6 thousand tasks and 30 live Kubernetes executions
-holding claimed tasks. It then runs three scheduled passes of the tick
+store at production size: 20 thousand archived executions, a ledger view of 6
+thousand tasks, 2,060 of them open and 60 of those each under a focus record,
+and 30 live Kubernetes executions holding claimed tasks. It then runs three scheduled passes of the tick
 command against it. The ledger view is served from memory, so the gate
 measures the tick's cost of using the view, not the ledger server's read. Every step on the spawn chain (the steps `SPAWN_NEEDS`
 names) and the `tick view` must end ok within its
@@ -435,8 +435,8 @@ It runs only after a new enqueue into a repository with a `dev` merge queue. A p
 
 The swarm reads the tasks that name the pull request and applies the priority when one of them:
 
-- has rank `urgent`, whether or not it is frozen, or
-- sits under a focus record, unless a freeze on a node nearer the task holds it, the same precedence claims follow ([Freeze and focus](../pillars/swarm.md#freeze-and-focus)).
+- has rank `urgent`, or
+- sits under a focus record, for a follow up task one the operator wrote or that carries his words ([Focus](../pillars/swarm.md#focus)).
 
 Any other pull request keeps its first in, first out place.
 
@@ -461,7 +461,7 @@ The merge watcher does not read that outcome and never retries a refused priorit
 
 | Symptom | Check and response |
 |---|---|
-| A focused task's pull request entered the queue and did not move | Read `priority` in the `merge queue` output, or the last `priority` journal record for the pull request. `null` means no task naming it was urgent or focused, or a nearer freeze holds it |
+| A focused task's pull request entered the queue and did not move | Read `priority` in the `merge queue` output, or the last `priority` journal record for the pull request. `null` means no task naming it was urgent or focused |
 | `priority.errors` names the busy lock | Another priority held the lock. Run `merge priority <url>` once it ends |
 | Groups under test were cancelled | Only `--lift` dequeues them. Look for a `priority-lift` record in the queue journal |
 
@@ -1550,7 +1550,7 @@ Each record carries:
 | `steps` | `priority` only: each `["dequeue", url]`, `["queue", url]` and `["restore", url]` in the order sent |
 | `lab` | `priority` only: the [CI lab](ci-lab.md#control-routes) reply to the hotfix mark on the pull request head, or `{"error": why}` when the lab could not be told |
 
-Each queue group lists `pull`, `pull_head`, `position`, `state`, `jump`, `enqueued_at`, `enqueuer`, `head` (the merge group commit) and `base`. An entry still waiting for its group has a `null` head. `rebuilt`, `removed` and `added` appear only when both reads succeeded. Records from the `ready` merge pass also carry `swarm`, `task`, `timer` (the tick process ID) and `by: "merge watcher"`. A `queue` the master seat makes carries `route` and `task`: `spawn stall` while a spawn stall finding is open for a focused urgent task, or `master freeze` for a pull request whose head branch starts with `master-`, the worktree name code gives a master session's sub agents, and whose task, not done, a master seat froze by name; without either route the master is refused. `priority-requeue-skipped` carries `reason`.
+Each queue group lists `pull`, `pull_head`, `position`, `state`, `jump`, `enqueued_at`, `enqueuer`, `head` (the merge group commit) and `base`. An entry still waiting for its group has a `null` head. `rebuilt`, `removed` and `added` appear only when both reads succeeded. Records from the `ready` merge pass also carry `swarm`, `task`, `timer` (the tick process ID) and `by: "merge watcher"`. A `queue` the master seat makes carries `route` and `task`: `spawn stall` while a spawn stall finding is open for a focused urgent task, or `focused urgent` for a pull request whose open, urgent task sits inside the open focus; without either route the master is refused. `priority-requeue-skipped` carries `reason`.
 
 `rebuilt` shows only what changed between two reads taken seconds apart. GitHub rebuilds groups after the mutation returns, so most records show no rebuild, and an entry that gained its first group head counts as rebuilt from `null`. To find the mutation behind a rebuild, search by time, as below.
 

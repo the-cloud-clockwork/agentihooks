@@ -41,7 +41,7 @@ def _seated(store, slug, who, lane):
     return here and any(a.lane == lane and a.state != "finished" and a.name == name for a in store.agents(slug))
 
 
-def freezer(store, slug, who):
+def freezer(store: Any, slug: str, who: Any) -> str:
     if not _seated(store, slug, who, DISPATCH):
         return holder(store, slug, who)
     autonomy = store.config(slug).autonomy
