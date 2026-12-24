@@ -228,8 +228,10 @@ else
     printf '%s' "$OUT" | grep -q "ALPHA" && ok "live turn completed (model replied)" || no "live turn produced no reply"
 
     mkdir -p "$WORK/repo/.claude/skills/demo"
-    (cd "$WORK/repo" && timeout 150 copilot -p "Print the word ALPHA and nothing else." \
-      --allow-all-tools --no-color >/dev/null 2>&1) || true
+    B="$(cd "$WORK/repo" && timeout 150 copilot -p "Print the word BRAVO and nothing else." \
+      --allow-all-tools --no-color 2>&1)"
+    printf '%s' "$B" | grep -q "BRAVO" && ok "turn completed in a repo with its own skills" \
+      || no "no reply in a repo with its own skills"
     [ -e "$WORK/repo/.agents" ] && no "copilot got a .agents skills link it does not need" \
       || ok "no .agents link created for copilot"
 

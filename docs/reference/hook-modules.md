@@ -47,7 +47,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | None seen. Proof: one stored marker with its session id | unknown |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
 | `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by the front door master's ruling of 24 December: its session list is how an inbox message finds its session | works |
-| `hooks/context/ci_manifesto.py` | Reads the typed manifesto signals in the operator's prompt, which lift refusals of `branch_guard`; adds no text | None seen. Proof: a refusal lifted after a typed signal in a transcript | unknown |
+| `hooks/context/ci_manifesto.py` | Reads the typed manifesto signals in the operator's prompts and question answers, which lift refusals of `branch_guard`; adds no text | None seen. Proof: a refusal lifted after a typed signal in a transcript | unknown |
 | `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale | None seen. Proof: one ended worker named in a transcript or the swarm log | unknown |
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | None seen. Proof: one refused write in a transcript | unknown |
