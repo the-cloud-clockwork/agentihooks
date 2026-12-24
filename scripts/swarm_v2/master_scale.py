@@ -13,7 +13,8 @@ from typing import Any
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
-from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
+from scripts.swarm.capacity import SCALED_LANES
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import master_fill, masters
 from scripts.swarm_v2.masters_channel import SWARM, MastersChannel
 
@@ -58,8 +59,8 @@ def rule(redis, slug: str) -> str:
     return redis.hget(masters.MasterSeats(redis).key(slug), RULE) or ""
 
 
-def working(agents: list) -> list:
-    return [a for a in agents if a.lane != MASTER and a.state != "finished"]
+def working(agents: list[AgentRecord]) -> list[AgentRecord]:
+    return [a for a in agents if a.lane in SCALED_LANES and a.state != "finished"]
 
 
 def wanted(rule: str, agents: list) -> int:

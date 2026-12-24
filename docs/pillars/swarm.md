@@ -1117,8 +1117,8 @@ so a rise launches its seat in the same command. On the ledger page the Capacity
 the engineer, CI and planner caps, with `−` and `+` buttons and a number field. Apply writes it through the same
 setting and accepts 0 to 50.
 
-Working agents are the swarm's agents outside the master lane that have not finished: engineer, CI and planner
-agents, and any other lane a template adds. With the default step:
+Working agents are the swarm's engineer, CI and planner agents that have not finished. Masters, their slaves,
+reviewers, experts and the dispatcher never count. With the default step:
 
 | Working agents | Wanted masters | Seats |
 |---|---|---|
