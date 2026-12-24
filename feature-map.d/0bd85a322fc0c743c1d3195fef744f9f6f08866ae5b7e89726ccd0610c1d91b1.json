@@ -14,6 +14,7 @@
     "tests/swarm/test_fresh_checks.py::test_the_how_we_work_check_refuses_an_expired_instruction",
     "tests/swarm/test_fresh_checks.py::test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the_old_agent_count",
     "tests/swarm/test_fresh_checks.py::test_the_private_pools_check_fails_once_a_pool_or_the_canary_cache_names_oracle",
+    "tests/swarm/test_fresh_checks.py::test_the_manifesto_pools_check_fails_on_an_old_size_a_missing_pool_or_a_cloud_overflow",
     "tests/swarm/test_fresh_checks.py::test_the_quota_answer_check_fails_if_the_runner_does_not_store_its_answer",
     "tests/swarm/test_fresh_checks.py::test_the_quota_answer_check_fails_without_the_hive_reading_or_the_newer_table",
     "tests/swarm/test_fresh_checks.py::test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account",

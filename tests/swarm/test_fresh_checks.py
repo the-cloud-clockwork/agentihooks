@@ -101,6 +101,9 @@ def test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the
     assert not answer()
 
 
+RUNNER_CEILINGS = {"anton": 16, "anton-light": 8, "anton-batch": 4}
+
+
 def runner_settings(changed: str = "", field: str = "", value: str = "") -> Callable[[str, Any], dict[str, str]]:
     """A GitHub contents read of the antoncore runner files, whose file ``changed`` names ``value`` in ``field``."""
 
@@ -114,7 +117,9 @@ def runner_settings(changed: str = "", field: str = "", value: str = "") -> Call
         if name == f"{changed}?ref=dev":
             spec[field] = [{"key": "anton.io/cloud", "values": [value]}]
         pod = {"template": {"spec": spec}}
-        body = {"spec": pod} if "/templates/" in name else {"gha-runner-scale-set": pod}
+        label = name.partition("/")[0].replace("arc-runners", "anton")
+        pool = {**pod, "runnerScaleSetName": label, "maxRunners": RUNNER_CEILINGS[label]}
+        body = {"spec": pod} if "/templates/" in name else {"gha-runner-scale-set": pool}
         return {"content": b64encode(json.dumps(body).encode()).decode()}
 
     return read
@@ -139,6 +144,48 @@ def test_the_private_pools_check_fails_once_a_pool_or_the_canary_cache_names_ora
     assert check()
     monkeypatch.setattr(merge_queue, "rest", runner_settings(changed, field, "oci"))
     assert not check()
+
+
+RUNNER_TABLE = """### 8.3 Self-hosted runners
+
+| Label | Capacity | Use for |
+|---|---|---|
+| `anton-light` | 8, no Docker | Lint |
+| `anton` | 16, DinD | Docker jobs |
+| `anton-batch` | 4, no Docker | Sweeps |
+| lab workers | `CI_LAB_SLOTS`/worker pod | Units |
+
+### 8.4 SonarQube
+
+Spot checks.
+"""
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_manifesto_pools_check_fails_on_an_old_size_a_missing_pool_or_a_cloud_overflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = fresh_proof.CHECKS["manifesto-runner-pools"]
+    monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {})
+    assert not check()
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
+    assert not check()
+    manifesto = tmp_path / "manifestos" / "ANTON-PLATFORM-SETUP.md"
+    manifesto.parent.mkdir()
+
+    def answer(old: str = "", new: str = "") -> bool:
+        assert old in RUNNER_TABLE
+        manifesto.write_text(RUNNER_TABLE.replace(old, new) if old else RUNNER_TABLE)
+        return check()
+
+    assert answer()
+    assert not answer("| 16, DinD", "| 120, DinD")
+    assert not answer("| `anton-light` | 8, no Docker | Lint |\n")
+    assert not answer("| 4, no Docker", "| 4, EC2 spot")
+    assert not answer("| 4, no Docker", "| 4, cloud overflow")
+    monkeypatch.setitem(RUNNER_CEILINGS, "anton-batch", 50)
+    assert not answer()
 
 
 COLLECTOR = """import sys

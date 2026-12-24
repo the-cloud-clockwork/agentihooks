@@ -63,9 +63,11 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
-    from tests.swarm.test_fresh_checks import progress_email_bundle, runner_settings, starvation_store
+    from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
 
     state = progress_email_bundle(tmp_path / "bundle")
+    (tmp_path / "bundle/manifestos").mkdir()
+    (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]

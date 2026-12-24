@@ -2679,6 +2679,34 @@ def private_pools_without_oracle() -> bool:
     return not any(oracle(placement(file)) for file in files)
 
 
+def manifesto_runner_pools() -> bool:
+    """Whether the loaded bundle's setup manifesto gives each private runner pool the ceiling its chart holds on dev of
+    antoncore, and names no cloud overflow for them."""
+    import re
+    from base64 import b64decode
+
+    import yaml
+
+    from hooks.context import profile_chain
+    from scripts.swarm import github_reads, merge_queue
+
+    def ceiling(folder: str) -> tuple[str, int]:
+        path = f"repos/the-cloud-clockwork/antoncore/contents/k8s/charts/{folder}/values.yaml?ref=dev"
+        with github_reads.calling("swarm.fresh_proof"):
+            answer = merge_queue.rest(path, subprocess.run)
+        pool = yaml.safe_load(b64decode(answer["content"]))["gha-runner-scale-set"]
+        return pool["runnerScaleSetName"], pool["maxRunners"]
+
+    bundle = dict(profile_chain.bundle_roots(cast(Any, profile_chain).read_state())).get("root")
+    manifesto = Path(bundle or "") / "manifestos" / "ANTON-PLATFORM-SETUP.md"
+    if not bundle or not manifesto.is_file():
+        return False
+    section = manifesto.read_text().partition("### 8.3 ")[2].partition("\n### ")[0]
+    stated = {name: int(size) for name, size in re.findall(r"^\| `(anton[\w-]*)` \| (\d+)\b", section, re.MULTILINE)}
+    charts = dict(map(ceiling, ("arc-runners", "arc-runners-light", "arc-runners-batch")))
+    return stated == charts and not re.search(r"\b(overflow|spot)\b", section, re.IGNORECASE)
+
+
 def size_cap_current_dev() -> bool:
     """Whether the merge queue admits a pull request reported above the file cap once its head changes three files
     against current dev, and refuses one whose head changes as many as reported."""

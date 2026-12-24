@@ -440,6 +440,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "intent-own-text": fresh_checks.intent_own_text,
     "join-check-small-read": fresh_checks.join_check_small_read,
     "join-reports-open-only": fresh_checks.join_reports_open_only,
+    "manifesto-runner-pools": fresh_checks.manifesto_runner_pools,
     "master-count-lanes": fresh_checks.master_count_lanes,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
