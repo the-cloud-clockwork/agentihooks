@@ -2194,3 +2194,33 @@ def lost_hive_keeps_lease() -> bool:
         return str(lease["spec"]["holderIdentity"])
 
     return holder(False) == "hive" and holder(True) == ""
+
+
+def missing_skill_home() -> bool:
+    """Whether a live render of a scratch master profile that names a skill nobody ships finishes the home with its
+    instruction file, leaves the skill out and warns with its name."""
+    import os
+    import sys
+    from tempfile import TemporaryDirectory
+
+    skill = "skill-nobody-ships"
+    manifest = f"name: master\nextends: [package:master]\ndisclosure:\n  skills: [swarm-master, {skill}]\n"
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        profile, state = root / "bundle" / "profiles" / "master", root / "state"
+        profile.mkdir(parents=True)
+        (profile / "profile.yml").write_text(manifest)
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("AGENTIHOOKS_", "CLAUDE_"))}
+        owned = {"HOME": scratch, "AGENTIHOOKS_HOME": str(state), "AGENTIHOOKS_BUNDLE_PATH": str(root / "bundle")}
+        done = subprocess.run(
+            [sys.executable, "-m", "scripts.profiles.render", "render", "master"],
+            cwd=Path(__file__).resolve().parents[2],
+            env={**kept, **owned},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        persona = state / "profiles" / "master" / "claude" / "CLAUDE.md"
+        text = persona.read_text() if persona.is_file() else ""
+    warned = any(line.startswith("WARNING") and skill in line for line in done.stderr.splitlines())
+    return done.returncode == 0 and warned and "/swarm-master" in text and skill not in text

@@ -400,6 +400,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
+    "missing-skill-home": fresh_checks.missing_skill_home,
     "message-step-expiry": fresh_checks.message_step_expiry,
     "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "nats-member-accounts": fresh_checks.nats_member_accounts,

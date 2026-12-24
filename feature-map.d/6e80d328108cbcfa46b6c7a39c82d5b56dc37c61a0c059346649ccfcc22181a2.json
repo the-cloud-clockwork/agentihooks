@@ -11,6 +11,7 @@
     "tests/profiles/test_missing_skill.py::test_the_strict_render_still_refuses_even_over_a_live_home",
     "tests/profiles/test_missing_skill.py::test_the_persona_preview_still_refuses",
     "tests/profiles/test_missing_skill.py::test_the_doctrine_check_fails_a_home_rendered_without_a_named_skill",
-    "tests/profiles/test_missing_skill.py::test_a_rules_refresh_of_a_live_home_leaves_the_missing_skill_out"
+    "tests/profiles/test_missing_skill.py::test_a_rules_refresh_of_a_live_home_leaves_the_missing_skill_out",
+    "tests/swarm/test_fresh_checks.py::test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_unreported"
   ]
 }

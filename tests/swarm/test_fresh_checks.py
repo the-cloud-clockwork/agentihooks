@@ -1,6 +1,7 @@
 import itertools
 import json
 import re
+import subprocess
 import sys
 import time
 from base64 import b64encode
@@ -18,6 +19,7 @@ from scripts.hive import master_google, master_services, nats_grant, nats_layout
 from scripts.hub import master_grants
 from scripts.swarm import (
     capacity,
+    fresh_checks,
     fresh_proof,
     master_critical,
     master_fallback,
@@ -1253,3 +1255,25 @@ def test_the_lost_hive_check_fails_once_a_failed_sync_frees_the_lease_of_a_hive_
     for wrong in (frees, lambda *_: None):
         with patch.object(rollout, "abandon", wrong):
             assert not check()
+
+
+@pytest.mark.feature("profile-missing-skill-live-render")
+@pytest.mark.parametrize("fault", ["", "refused", "silent", "no instruction file", "still named"])
+def test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_unreported(fault: str) -> None:
+    real = subprocess.run
+
+    def run(command: list[str], env: dict[str, str], **options: Any) -> subprocess.CompletedProcess[str]:
+        done = real(command, env=env, **options)
+        persona = Path(env["AGENTIHOOKS_HOME"]) / "profiles" / "master" / "claude" / "CLAUDE.md"
+        if fault == "refused":
+            done.returncode = 1
+        elif fault == "silent":
+            done.stderr = ""
+        elif fault == "no instruction file":
+            persona.unlink()
+        elif fault == "still named":
+            persona.write_text(f"{persona.read_text()}\n/skill-nobody-ships\n")
+        return done
+
+    with patch.object(fresh_checks.subprocess, "run", run):
+        assert fresh_proof.CHECKS["missing-skill-home"]() is not bool(fault)
