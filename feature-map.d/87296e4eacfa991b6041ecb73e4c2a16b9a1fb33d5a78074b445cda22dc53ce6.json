@@ -9,6 +9,7 @@
     "tests/swarm/test_status_batched_reads.py::test_a_report_over_forty_agents_makes_no_more_requests_than_one_over_ten",
     "tests/inbox/test_pending_together.py::test_mail_to_a_name_an_alias_and_a_held_seat_reads_together_as_it_does_alone",
     "tests/inbox/test_pending_together.py::test_no_names_reach_no_address_and_hold_no_mail",
-    "tests/inbox/test_pending_together.py::test_aliases_that_keep_moving_are_refused_and_one_move_is_read_again"
+    "tests/inbox/test_pending_together.py::test_aliases_that_keep_moving_are_refused_and_one_move_is_read_again",
+    "tests/swarm/test_fresh_checks.py::test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone"
   ]
 }

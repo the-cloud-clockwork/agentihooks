@@ -249,3 +249,22 @@ def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_re
         assert not check()
     with patch.object(outbox, "_movable", return_value=False):
         assert not check()
+
+
+@pytest.mark.feature("swarm-status-batched-agent-reads")
+def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone() -> None:
+    from scripts.hive import join_report
+    from scripts.inbox.store import InboxStore
+
+    def mail_alone(inbox: InboxStore, reached: dict[str, list[str]]) -> dict[str, list[Any]]:
+        return {name: [] for name in reached if inbox.redis.zcard(name)}
+
+    def reports_alone(redis: Any, agents: list[Any]) -> dict[str, dict[str, Any]]:
+        return {agent.name: {} for agent in agents if redis.hget("reports", agent.name)}
+
+    check = fresh_proof.CHECKS["status-batched-reads"]
+    assert check()
+    with patch.object(InboxStore, "pending_mail_of", mail_alone):
+        assert not check()
+    with patch.object(join_report, "read_each", reports_alone):
+        assert not check()

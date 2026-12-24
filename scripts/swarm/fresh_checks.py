@@ -383,3 +383,33 @@ def planner_outbox_folder() -> bool:
         outbox.flush(store)
         outbox.flush(store)
     return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]
+
+
+def status_batched_reads() -> bool:
+    """Whether the status report reads the stored values of eight agents in as many requests as those of one."""
+    from scripts.hive import scope
+    from scripts.swarm import name_state, status
+    from scripts.swarm.store import AgentRecord
+
+    def pipeline(**options: Any) -> MagicMock:
+        pipe = MagicMock()
+        pipe.__enter__.return_value = pipe
+        pipe.execute.side_effect = lambda: [[]] * (len(pipe.method_calls) - 1)
+        return pipe
+
+    def requests(count: int) -> int:
+        client, names = MagicMock(), Mock(watch_key="probe")
+        client.pipeline.side_effect = pipeline
+        client.hmget.side_effect = lambda key, fields: [""] * len(fields)
+        client.mget.side_effect = lambda keys: [""] * len(keys)
+        names.get_many.side_effect = lambda keys: [None] * len(keys)
+        store = cast(Any, SimpleNamespace(redis=client, key=lambda *parts: ":".join(parts)))
+        agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+        ):
+            status.agent_reads(store, "probe", agents)
+        return len(client.mock_calls) + len(names.mock_calls)
+
+    return requests(8) == requests(1)

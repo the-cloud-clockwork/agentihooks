@@ -398,6 +398,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slave-reply-route": _slave_reply_route,
     "slave-placement-refusal": _slave_placement_refusal,
     "load-shard-median-ratio": _load_shard_median_ratio,
+    "status-batched-reads": fresh_checks.status_batched_reads,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "worker-question-route": fresh_checks.worker_question_route,
 }

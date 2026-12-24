@@ -388,6 +388,30 @@ def agent_hive(agent: AgentRecord) -> str:
     return agent.hive or reports.host(agent) or (hive_id() if agent.runtime_backend == "local" else "")
 
 
+def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+    """What the page shows of each agent from the store, by its name, in as many requests for many agents as for one."""
+    from scripts.hive import join_report
+
+    names = [agent.name for agent in agents]
+    state_since = hash_pages.picked(store.redis, store.key(slug, "state-since"), names)
+    observed = observations(store, slug, agents)
+    joined = join_report.read_each(store.redis, agents)
+    inbox = InboxStore(store.redis)
+    reached = inbox.reached(names)
+    mail = [world.pending_mail_of(reached) for world in inbox.worlds()]
+    return {
+        name: {
+            "state_since": int(state_since.get(name) or 0),
+            "observation": observed[name],
+            "hive_join": joined[name],
+            "inbox": [
+                {"text": item.text, "sender": item.sender, "state": item.state} for held in mail for item in held[name]
+            ],
+        }
+        for name in names
+    }
+
+
 def status_report(
     store: RedisStore,
     slug: str,
@@ -398,7 +422,6 @@ def status_report(
     handed: int | None = None,
 ) -> dict[str, Any]:
     """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
-    from scripts.hive import join_report
     from scripts.swarm import capacity, tick_activity
 
     config = store.config(slug)
@@ -409,13 +432,7 @@ def status_report(
     held = front_door.held_seats(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
-    names = [a.name for a in visible]
-    state_since = hash_pages.picked(store.redis, store.key(slug, "state-since"), names)
-    observed = observations(store, slug, visible)
-    joined = join_report.read_each(store.redis, visible)
-    inbox = InboxStore(store.redis)
-    reached = inbox.reached(names)
-    mail = [world.pending_mail_of(reached) for world in inbox.worlds()]
+    read = agent_reads(store, slug, visible)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
     return {
         "config": {
@@ -428,17 +445,13 @@ def status_report(
                 "hive": agent_hive(a),
                 "status": agent_status(a),
                 "promoted": a.name == promotion.get("promoted"),
-                "state_since": int(state_since.get(a.name) or 0),
-                "observation": observed[a.name],
+                "state_since": read[a.name]["state_since"],
+                "observation": read[a.name]["observation"],
                 "capabilities": transport(a),
                 "route": front_door.master_route(slug, a, held),
-                "hive_join": joined[a.name],
+                "hive_join": read[a.name]["hive_join"],
                 "gates": active.get(a.name, []),
-                "inbox": [
-                    {"text": item.text, "sender": item.sender, "state": item.state}
-                    for held_mail in mail
-                    for item in held_mail[a.name]
-                ],
+                "inbox": read[a.name]["inbox"],
             }
             for a in visible
         ],
