@@ -6,12 +6,13 @@ import resource
 import sys
 import time
 import traceback
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from uuid import uuid4
 
@@ -119,10 +120,45 @@ WALLS = "tick:walls:"
 WINDOW = 60
 
 
-def append_step(store: Any, slug: str, record: dict[str, Any]) -> None:
-    """Append a step ``record`` to the steps stream and, for a budgeted step, push its wall to the step's window of
-    the last ``WINDOW`` walls in the same pipeline."""
-    if "budget_s" not in record or "wall_s" not in record:
+class Nested:
+    """The records of the timed calls inside a step of swarm ``slug``, kept until the step stores them with its own."""
+
+    def __init__(self, slug: str) -> None:
+        self.slug = slug
+        self._rows: list[dict[str, Any]] | None = []
+        self._lock = Lock()
+
+    def keep(self, slug: str, rows: list[dict[str, Any]]) -> bool:
+        """Take ``rows`` unless they are of another swarm or the step has stored its records already."""
+        with self._lock:
+            if self._rows is None or slug != self.slug:
+                return False
+            self._rows += rows
+            return True
+
+    def close(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows, self._rows = self._rows or [], None
+            return rows
+
+
+NESTED: ContextVar[Nested | None] = ContextVar("tick_nested_records", default=None)
+
+
+@contextmanager
+def _nesting(nested: Nested) -> Iterator[None]:
+    token = NESTED.set(nested)
+    try:
+        yield
+    finally:
+        NESTED.reset(token)
+
+
+def append_step(store: Any, slug: str, record: dict[str, Any], nested: Sequence[dict[str, Any]] = ()) -> None:
+    """Append the ``nested`` records and a step ``record`` to the steps stream and, for a budgeted step, push its wall
+    to the step's window of the last ``WINDOW`` walls, all in one pipeline."""
+    budgeted = "budget_s" in record and "wall_s" in record
+    if not budgeted and not nested:
         append_record(store, slug, "tick:steps", record)
         return
     from redis.exceptions import RedisError
@@ -130,11 +166,13 @@ def append_step(store: Any, slug: str, record: dict[str, Any]) -> None:
     walls = store.key(slug, WALLS + record["step"])
     try:
         pipe = store.redis.pipeline(transaction=False)
-        pipe.xadd(
-            store.key(slug, "tick:steps"), {"record": json.dumps(record)}, maxlen=HISTORY_LIMIT, approximate=False
-        )
-        pipe.lpush(walls, repr(record["wall_s"]))
-        pipe.ltrim(walls, 0, WINDOW - 1)
+        for row in (*nested, record):
+            pipe.xadd(
+                store.key(slug, "tick:steps"), {"record": json.dumps(row)}, maxlen=HISTORY_LIMIT, approximate=False
+            )
+        if budgeted:
+            pipe.lpush(walls, repr(record["wall_s"]))
+            pipe.ltrim(walls, 0, WINDOW - 1)
         pipe.execute()
     except RedisError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": "tick:steps"}))
@@ -264,8 +302,9 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     emit(sys.stderr, json.dumps(record))
     outcome = "success"
     requests = store_calls.Count(store_calls.CURRENT.get())
+    around, nested = NESTED.get(), Nested(slug)
     try:
-        with store_calls.into(requests):
+        with store_calls.into(requests), _nesting(nested):
             yield record
     except tick_stop.Stopped:
         outcome = "stopped"
@@ -297,7 +336,9 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         if outcome not in ("success", "waiting", ABANDONED) and (current := PASS.get()) is not None:
             current["failed_steps"].append(name)
         if (store := STORE.get()) is not None:
-            append_step(store, slug, record)
+            rows = nested.close()
+            if report or around is None or not around.keep(slug, [*rows, record]):
+                append_step(store, slug, record, rows)
         tick_stop.progressed()
 
 

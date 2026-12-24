@@ -145,6 +145,9 @@ the pass wall time includes.
 | `tick:steps` | Finished step | `pass_id`, `step`, `wall_s`, `own_cpu_s`, `reaped_child_cpu_s` | Newest 50,000 |
 | `tick:records` | Engine step record | `pass_id`, `step`, `lane`, `outcome`, `wall_s`, `start_s`, `abandoned`, `held`, `skipped`, `rested`, `dropped` | Newest 50,000 |
 
+A call timed inside a step with `timing.timed` is stored in one write with the record of the step around it, once that
+step ends. Its journal line is still written when the call ends.
+
 An engine step record also stores its `budget_s` and its count of compare and set `conflicts`. All three streams sit
 under the swarm's own Redis key prefix. A pass record also carries its `critical_end_s`, the active agent count, the
 steps that failed and its outcome (`success`, `stopped` or `error`). The report takes the newest passes, then only the
