@@ -878,7 +878,7 @@ def test_the_pull_request_reader_is_the_injected_reader_or_the_ledger_events_vie
 class CostedProcess:
     """A real process that takes a fixed time on the test's clock, cut off there once that passes its timeout."""
 
-    def __init__(self, process: subprocess.Popen[bytes], cost: float, clock: list[float], waits: list[float]) -> None:
+    def __init__(self, process: subprocess.Popen[Any], cost: float, clock: list[float], waits: list[float]) -> None:
         self.process, self.pid = process, process.pid
         self.cost, self.clock, self.waits = cost, clock, waits
 
