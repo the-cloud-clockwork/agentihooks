@@ -14,6 +14,9 @@
     "tests/contracts/promotion/test_mutation_beside.py::test_the_outcome_says_not_graded_where_nothing_ran_and_never_passed",
     "tests/contracts/promotion/test_mutation_beside.py::test_a_report_names_its_survivors_by_file_and_the_files_not_graded",
     "tests/contracts/promotion/test_mutation_beside.py::test_a_gate_red_by_mutation_alone_blocks_no_task_and_files_none",
-    "tests/contracts/promotion/test_mutation_beside.py::test_the_operators_decision_is_recorded_as_a_demotion_of_one_control"
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_operators_decision_is_recorded_as_a_demotion_of_one_control",
+    "tests/swarm/test_fresh_checks.py::test_the_beside_release_check_fails_once_a_mutation_job_counts_as_red_again",
+    "tests/swarm/test_promotion_watch.py::test_a_mutation_job_no_runner_took_never_counts_as_waiting",
+    "tests/swarm/test_promotion_watch.py::test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes"
   ]
 }

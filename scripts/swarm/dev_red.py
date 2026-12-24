@@ -7,11 +7,15 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import FINISHED, WORKFLOW
 from scripts.swarm.store import PREFIX
+
+if TYPE_CHECKING:
+    from scripts.swarm.ledger_client import LedgerClient
+    from scripts.swarm.store import RedisStore, SwarmConfig
 
 ENDPOINT = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
 JQ = ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"
@@ -91,7 +95,14 @@ def hold(redis, slug: str, task_id: str, run_id: int | None) -> None:
         redis.hset(key(slug), task_id, str(run_id))
 
 
-def reopen_pass(slug, config, store, ledger, rows, run: Callable = subprocess.run) -> list[str]:
+def reopen_pass(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    ledger: LedgerClient,
+    rows: dict[str, dict[str, Any]],
+    run: Callable[..., Any] = subprocess.run,
+) -> list[str]:
     held = {}
     for task_id, red in store.redis.hgetall(key(slug)).items():
         if rows.get(task_id, {}).get("state") == "blocked":
