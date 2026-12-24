@@ -30,8 +30,7 @@ def logins(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def world(tmp_path: Path, logins: Path, monkeypatch: pytest.MonkeyPatch) -> smoke.World:
-    monkeypatch.setenv("HOME", str(tmp_path / "real"))
+def world(tmp_path: Path, logins: Path) -> smoke.World:
     built, numbers = smoke.build(tmp_path / "run", tmp_path / "code", tmp_path / "bin" / "claude", logins)
     assert numbers == [1, 3]
     return built
@@ -53,7 +52,7 @@ def answers(monkeypatch: pytest.MonkeyPatch, answer: Answer) -> list[tuple[list[
 def test_a_run_gets_a_home_of_its_own_and_links_to_each_stored_login(
     tmp_path: Path, logins: Path, world: smoke.World
 ) -> None:
-    root, real = tmp_path / "run", tmp_path / "real"
+    root, real = tmp_path / "run", Path.home()
     assert (world.root, world.code, world.claude) == (root, tmp_path / "code", tmp_path / "bin" / "claude")
     assert (world.main, world.store) == (root / "home" / ".claude", root / "store")
     assert (world.work, world.calls) == (root / "work", root / "calls")
@@ -448,9 +447,8 @@ def test_the_end_of_a_run_ends_its_sessions_and_never_reaches_a_stored_login(
 
 
 @pytest.fixture
-def staged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def staged(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """A whole run whose parts are stand ins: what is installed, the logins it finds and the steps it plays."""
-    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("AGENTIHOOKS_HOME", raising=False)
     world = Mock()
     parts = SimpleNamespace(world=world, build=Mock(return_value=(world, [1])), play=Mock(), clean=Mock())
@@ -485,9 +483,9 @@ def test_a_whole_run_reports_each_step_and_is_red_with_one_red_step(
     monkeypatch.setattr(smoke, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     staged.play.return_value = steps
     assert smoke.main(["--code", str(tmp_path / "tested")]) == code
-    root = tmp_path / "scratchpad" / "agentihooks" / f"slot-smoke-{os.getpid()}"
+    root = Path.home() / "scratchpad" / "agentihooks" / f"slot-smoke-{os.getpid()}"
     staged.build.assert_called_once_with(
-        root, (tmp_path / "tested").resolve(), Path("/bin/claude"), tmp_path / ".agentihooks"
+        root, (tmp_path / "tested").resolve(), Path("/bin/claude"), Path.home() / ".agentihooks"
     )
     staged.play.assert_called_once_with(staged.world, [1])
     staged.clean.assert_called_once_with(staged.world)
@@ -530,9 +528,8 @@ def test_a_run_that_breaks_still_cleans_up(staged: SimpleNamespace) -> None:
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
 def test_claude_is_found_on_the_path_first_and_then_in_the_own_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
     found: list[str | None] = [None]
     named: list[str] = []
 
@@ -542,8 +539,8 @@ def test_claude_is_found_on_the_path_first_and_then_in_the_own_folder(
 
     monkeypatch.setattr(smoke.shutil, "which", which)
     assert smoke.installed() is None
-    own = tmp_path / ".local" / "bin" / "claude"
-    own.parent.mkdir(parents=True)
+    own = Path.home() / ".local" / "bin" / "claude"
+    own.parent.mkdir(parents=True, exist_ok=True)
     own.touch()
     assert smoke.installed() == own
     found[0] = "/usr/bin/claude"
