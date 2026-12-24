@@ -3236,6 +3236,7 @@
         "tests/events/test_state_batch.py::test_name_lookup_uses_one_bus_request",
         "tests/events/test_nats_batch.py::test_last_per_subject_answers_the_newest_message_of_each_held_subject",
         "tests/events/test_nats_batch.py::test_a_bulk_read_of_the_live_names_store_size_answers_every_key",
+        "tests/events/test_read_after_write_nats.py::test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_servers_stopped",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_creates_one_last_per_subject_consumer_and_reads_what_it_counts",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_sends_nothing_for_no_subjects",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_raises_the_create_error_and_unsubscribes",
