@@ -8,9 +8,10 @@ manual one and the tick still fills its seats.
 """
 
 import json
+from typing import Any
 
 from scripts.inbox.seats import seat_address
-from scripts.inbox.store import CLOSED, InboxStore
+from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
 from scripts.swarm.store import MASTER
 from scripts.swarm_v2 import master_fill, masters
@@ -167,10 +168,15 @@ def _retire_early(slug, store, doc, address, asked, now_ms):
     return action
 
 
-def _withdraw_asks(store, retiring):
-    inbox = InboxStore(store.redis)
+def _withdraw_asks(store: Any, retiring: dict[str, list[Any]]) -> None:
+    """Each ask is withdrawn from the inbox that holds it, a hive's included; one whose record is gone is skipped."""
     for address, (_, ask_id) in retiring.items():
-        inbox.withdraw(ask_id, SENDER, f"the swarm grew again, so seat {address} stays", expected_address=address)
+        reason = f"the swarm grew again, so seat {address} stays"
+        for inbox in InboxStore(store.redis).worlds():
+            try:
+                inbox.withdraw(ask_id, SENDER, reason, expected_address=address)
+            except Gone:
+                continue
 
 
 def _withdraw_wanted_again(slug, store, key, retiring, want):
