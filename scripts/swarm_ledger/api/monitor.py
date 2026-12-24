@@ -5,8 +5,7 @@ import time
 from collections import Counter
 from typing import Any
 
-from redis import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ports
 
 from . import resources
@@ -92,6 +91,6 @@ def route(services: Services) -> dict:
         data = view(services.swarm.store(), int(time.time() * 1000))
     except SwarmError as exc:
         raise APIError(503, "storage_error", str(exc)) from None
-    except RedisError:
+    except StoreError:
         raise APIError(503, "storage_error", "The swarm store is unreachable") from None
     return {"data": data, "revision": resources.revision(data)}

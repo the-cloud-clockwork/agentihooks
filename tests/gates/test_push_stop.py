@@ -1133,10 +1133,10 @@ def test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused(
 def test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations(
     monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace, dirty: bool
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     def broken(slug: str) -> NoReturn:
-        raise RedisError("configuration unavailable")
+        raise StoreError("configuration unavailable")
 
     monkeypatch.setattr(rig.store, "config", broken)
     rig.ledger.task["pr_url"] = RUNNING_URL
@@ -1332,12 +1332,11 @@ def test_an_ended_wait_still_refuses_the_stop_while_fleet_panic_holds(rig: Simpl
 def test_a_redis_error_reading_fleet_panic_reads_as_no_panic_so_the_hook_pushes(
     monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace
 ) -> None:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm import panic
 
     def broken(store: object, slug: str) -> NoReturn:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(panic, "state", broken)
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"

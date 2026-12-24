@@ -26,14 +26,14 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
     hash, read again whenever another hub writes it between them; each retry follows a write another hub committed,
     so the loop ends.
     """
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         while True:
             try:
                 _write(pipe, store, slug, agent, check, now_ms)
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 
@@ -72,14 +72,14 @@ def release_dropped(store: Any, slug: str, now_ms: int) -> None:
     The read, the release and the write are one transaction on the swarm's hash, read again whenever another hub
     writes it between them.
     """
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         while True:
             try:
                 _release(pipe, store, slug, now_ms)
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 

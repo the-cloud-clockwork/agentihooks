@@ -37,6 +37,8 @@ def capped(client):
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.storage import redis_backend  # noqa: F401
+
     if type(client) is not Redis:
         return client
     pool = client.connection_pool

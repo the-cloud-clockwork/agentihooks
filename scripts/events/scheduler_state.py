@@ -121,10 +121,9 @@ def read(state: StateStore, key: str, legacy_key: str) -> StateEntry | None:
 def unlink_wakes(
     state: "RedisStateStore", candidates: list[str], held: "Lease", references: Callable[[], set[str]]
 ) -> bool:
-    from redis.exceptions import WatchError
-
     from scripts.inbox.record_step import unlink_persistent
     from scripts.scheduler.lease import verify_lease
+    from scripts.storage.errors import Changed
 
     from .redis_state import WRITE_TRIES
 
@@ -143,6 +142,6 @@ def unlink_wakes(
                 verify_lease(state, held)
                 pipe.execute()
                 return True
-            except WatchError:
+            except Changed:
                 continue
     return False

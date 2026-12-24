@@ -409,9 +409,9 @@ def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
 
 
 def unanswered() -> tuple[type[BaseException], ...]:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    return (NatsError, OSError, RedisError)
+    return (NatsError, OSError, StoreError)
 
 
 def _named(error: BaseException) -> str:

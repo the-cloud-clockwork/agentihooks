@@ -105,11 +105,11 @@ def at_once(*reads: Callable[[], Any]) -> list[Any]:
 
 def section_lines(name: str, read: Callable[[], list[str]]) -> list[str]:
     """A status section's lines, or one line naming the section when the Redis role may not read its keys."""
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     try:
         return read()
-    except NoPermissionError as exc:
+    except NotPermitted as exc:
         return [f"{name} unreadable: {exc}"]
 
 

@@ -51,13 +51,12 @@ def _state(cap: int | None, left: float | None) -> str:
 
 
 def _master_snapshot(environ: dict, now: float) -> dict[str, tuple[float, balancer.ProbeResult]]:
-    from redis.exceptions import RedisError
-
     from hooks.context import quota_usage
+    from scripts.storage.errors import StoreError
 
     try:
         master = master_account.load(environ).get("claude")
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         return {}
     if master is None or master.kind != INTERACTIVE:
         return {}

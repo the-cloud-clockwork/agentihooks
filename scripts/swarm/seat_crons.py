@@ -289,7 +289,7 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
     written into the swarm document by id or folded into its twin there, then dropped from the host document. A pending
     cron moves with its pending details, so its receipt ids stay unless its twin keeps its own. A swarm
     store that refuses the write puts it back to its state before the move on the host."""
-    from redis.exceptions import AuthenticationError, NoPermissionError
+    from scripts.storage.errors import LoginRefused, NotPermitted
 
     hosted = _typed(host)
     hosted.update(entry_id, _mark, lease=lease)
@@ -300,7 +300,7 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
     _unmark(row)
     try:
         _typed(on).change(partial(_insert, row))
-    except (AuthenticationError, NoPermissionError):
+    except (LoginRefused, NotPermitted):
         hosted.update(entry_id, _unmark, lease=lease)
         raise
     hosted.change(partial(_dropped, entry_id, slug), lease=lease)

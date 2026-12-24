@@ -27,11 +27,11 @@ def lane(config: SwarmConfig) -> dict[str, Any] | None:
 
 def declared(environ: Mapping[str, str]) -> str:
     """The declared Claude master account a master successor respawns on, empty when none is declared or readable."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         found = master_account.load(environ).get("claude")
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         return ""
     return found.slug if found else ""
 

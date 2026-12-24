@@ -224,7 +224,7 @@ def resolve(store: Any, slug: str) -> dict[str, float]:
 def _walls(store: Any, slug: str) -> dict[str, list[float]]:
     """Return the last walls of every declared step, rebuilding missing windows from the steps stream at most once
     every slow interval, empty when Redis fails."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     names = list(FLOORS)
     try:
@@ -235,7 +235,7 @@ def _walls(store: Any, slug: str) -> dict[str, list[float]]:
         missing = {name for name, walls in found.items() if not walls}
         if missing and store.redis.set(store.key(slug, REBUILT), "1", nx=True, ex=int(SLOW_S)):
             found.update(_rebuild(store, slug, missing))
-    except RedisError:
+    except StoreError:
         return {}
     return found
 

@@ -16,10 +16,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from redis.exceptions import RedisError
-
 from scripts.hive import registry
 from scripts.hive.reports import key
+from scripts.storage.errors import StoreError
 from scripts.swarm import master_critical
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
@@ -110,7 +109,7 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
     try:
         store: Any = connect()
         line = master_critical.ended(store, slug, at, code, output, int(time.time() * 1000))
-    except RedisError as error:
+    except StoreError as error:
         line = json.dumps({"swarm": slug, "forced_at": at, "error": f"{type(error).__name__}: {error}"})
     print(line)
 

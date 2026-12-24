@@ -274,11 +274,11 @@ def redis_state(evidence: list[str], now_ms: int) -> None:
 
 
 def connect_tick(connector: Callable[[], RedisStore], clock: Callable[[], int]) -> RedisStore | None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         store = connector()
-    except (SwarmError, RedisError) as exc:
+    except (SwarmError, StoreError) as exc:
         evidence = f"Redis connect check failed: {type(exc).__name__}"
         redis_state([evidence], clock())
         print(evidence)
@@ -290,19 +290,18 @@ def connect_tick(connector: Callable[[], RedisStore], clock: Callable[[], int]) 
 def guard_tick(function: Callable) -> Callable:
     @wraps(function)
     def guarded(store, slug, *args, **kwargs):
-        from redis.exceptions import RedisError
-
+        from scripts.storage.errors import StoreError
         from scripts.swarm.cli import now_ms
 
         try:
             store.redis.ping()
-        except RedisError as exc:
+        except StoreError as exc:
             evidence = f"Redis ping check failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]
         try:
             actions = function(store, slug, *args, **kwargs)
-        except RedisError as exc:
+        except StoreError as exc:
             evidence = f"Redis operation failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]
@@ -315,13 +314,12 @@ def guard_tick(function: Callable) -> Callable:
 def guard_command(function: Callable) -> Callable:
     @wraps(function)
     def guarded(store, args):
-        from redis.exceptions import RedisError
-
+        from scripts.storage.errors import StoreError
         from scripts.swarm.cli import now_ms
 
         try:
             return function(store, args)
-        except RedisError as exc:
+        except StoreError as exc:
             evidence = f"Redis operation failed: {type(exc).__name__}"
             redis_state([evidence], now_ms())
             print(evidence)

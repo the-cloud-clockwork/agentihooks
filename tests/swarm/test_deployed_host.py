@@ -3,9 +3,9 @@ import json
 from types import SimpleNamespace
 
 import pytest
-import redis
 
 from scripts import terminate_agent
+from scripts.storage.errors import StoreError
 from scripts.swarm import capacity, cli, host_budget, incidents, lease, local_slots
 from scripts.swarm.host_budget import UNKNOWN, Room
 from scripts.swarm.probe import ROOT
@@ -218,14 +218,14 @@ def test_deployed_host_room_falls_back_to_the_worker_pool_on_a_hive_read_failure
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
 
     def boom(s):
-        raise redis.RedisError("hive registry unreachable")
+        raise StoreError("hive registry unreachable")
 
     monkeypatch.setattr(deployed, "readable_hives", boom)
     pods = PoolPods("swarm-pod-proof", [_worker_pod("Running")])
     monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: pods)
     room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
     assert room.room == 2
-    assert "hive admission unreadable (RedisError: hive registry unreachable)" in room.reason
+    assert "hive admission unreadable (StoreError: hive registry unreachable)" in room.reason
     assert room.reason.endswith("memory")
 
 

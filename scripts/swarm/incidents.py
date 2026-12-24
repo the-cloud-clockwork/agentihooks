@@ -98,8 +98,7 @@ def mail(redis: Redis, kind: str, address: str, text: str, resolved: bool = Fals
 
 
 def host_pressure(store: RedisStore, slug: str, environ: Mapping[str, str] = os.environ) -> list[str]:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm import host_budget, ledger_probe
 
     try:
@@ -126,7 +125,7 @@ def host_pressure(store: RedisStore, slug: str, environ: Mapping[str, str] = os.
         ):
             return ["raised the host pressure alert" if active else "cleared the host pressure alert"]
         return []
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         print("host pressure check unavailable", file=sys.stderr)
         return []
 

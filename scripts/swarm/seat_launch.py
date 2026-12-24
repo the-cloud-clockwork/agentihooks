@@ -60,7 +60,7 @@ def results(store: Any, slug: str, lane: str) -> list[str]:
 
 
 def release(store: Any, slug: str, seat: str, reservation: str, actions: list[str] | None = None) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -75,7 +75,7 @@ def release(store: Any, slug: str, seat: str, reservation: str, actions: list[st
             pipe.delete(key(store, slug, seat))
             pipe.srem(index(store, slug), seat)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 

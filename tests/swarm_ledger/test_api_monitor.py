@@ -216,9 +216,9 @@ def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_
 
 
 def test_an_unreachable_store_answers_503() -> None:
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
-    services = SimpleNamespace(swarm=SimpleNamespace(store=mock.Mock(side_effect=RedisError("down"))))
+    services = SimpleNamespace(swarm=SimpleNamespace(store=mock.Mock(side_effect=StoreError("down"))))
     with pytest.raises(APIError) as caught:
         monitor.route(services)
     assert (caught.value.status, caught.value.code, str(caught.value)) == (
