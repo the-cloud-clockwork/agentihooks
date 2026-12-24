@@ -15,6 +15,7 @@
     "tests/swarm/test_inbox_reads_every_world.py::test_a_master_already_ordered_off_its_hive_gets_no_second_order",
     "tests/swarm/test_inbox_reads_every_world.py::test_a_doc_item_report_is_sent_once_and_its_reply_recorded",
     "tests/swarm/test_inbox_reads_every_world.py::test_a_dispatcher_with_open_mail_keeps_its_seat_until_the_mail_closes",
-    "tests/swarm/test_inbox_reads_every_world.py::test_an_order_its_reader_already_closed_is_withdrawn_without_a_refusal"
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_order_its_reader_already_closed_is_withdrawn_without_a_refusal",
+    "tests/swarm/test_inbox_reads_every_world.py::test_the_fresh_session_check_fails_once_a_read_or_a_close_stays_in_one_world"
   ]
 }

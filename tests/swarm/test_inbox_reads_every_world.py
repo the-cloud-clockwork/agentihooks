@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -251,3 +252,23 @@ def test_a_dispatcher_with_open_mail_keeps_its_seat_until_the_mail_closes(swarm:
     receiving.close(item.id, seat.name, "done", "ranked")
     assert dispatch_seat._launch_triggers(swarm, SLUG, triggers) == []  # pyright: ignore[reportPrivateUsage]
     assert run(NOW + 1) == [f"ended dispatcher {seat.name}: {dispatch_seat.CLOSED}"]
+
+
+@pytest.mark.feature("swarm-inbox-reads-every-world")
+def test_the_fresh_session_check_fails_once_a_read_or_a_close_stays_in_one_world() -> None:
+    from scripts.swarm import fresh_proof
+
+    def own_world(inbox: InboxStore) -> list[InboxStore]:
+        return [inbox]
+
+    def own_read(inbox: InboxStore, item_id: str) -> Item:
+        return inbox.get(item_id)
+
+    def own_close(inbox: InboxStore, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        inbox.settle(item_id, closer, kind, detail)
+
+    check = fresh_proof.CHECKS["inbox-every-hive"]
+    assert check()
+    for name, broken in (("worlds", own_world), ("receiving", own_read), ("settle_everywhere", own_close)):
+        with patch.object(InboxStore, name, broken):
+            assert not check()

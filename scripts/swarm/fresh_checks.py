@@ -1213,3 +1213,46 @@ def expert_room_hold() -> bool:
     ended = not refusal(1, waiting)
     now[0] += expert_lineage.OPEN_MS
     return kept and not spare and ended and bool(refusal(1, waiting))
+
+
+def inbox_every_hive() -> bool:
+    """Whether the swarm reads and closes a message that only the inbox of another hive holds."""
+    from scripts.hive import scope
+    from scripts.inbox.store import Gone, InboxStore, Item
+    from scripts.swarm import affinity, dispatch_seat, doc_report, master_move, master_wake
+
+    dispatcher, reports, waker = cast(Any, dispatch_seat), cast(Any, doc_report), cast(Any, master_wake)
+    held, closed = Item("held", "operator", "master@probe", "probe", "read", 1, 1), list[str]()
+
+    def get(world: InboxStore, item_id: str) -> Item:
+        if world.world != "away":
+            raise Gone(item_id)
+        return held
+
+    def listed(world: InboxStore, address: str) -> list[Item]:
+        return [held] if world.world == "away" else []
+
+    def settle(world: InboxStore, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        if world.world == "away":
+            closed.append(detail)
+
+    def key(slug: str, name: str) -> str:
+        return f"{slug}:{name}"
+
+    redis = MagicMock()
+    redis.get.return_value = json.dumps({"item": "held"})
+    store = cast(Any, SimpleNamespace(redis=redis, key=key, agents=Mock(return_value=[])))
+    record: dict[str, Any] = {"item": "held", "to": "probe", "pr": "probe", "sent_at": reports.utc(0), "priority": "1"}
+    task: dict[str, Any] = {"id": "probe", "state": "done", "pr_url": "probe", "doc_items": [], "watchdog": record}
+    with (
+        patch.object(scope, "member", return_value=""),
+        patch.object(scope, "members", return_value=["away"]),
+        patch.multiple(InboxStore, get=get, open_items=listed, open_mail=listed, settle=settle, send=Mock()),
+    ):
+        inbox = InboxStore(redis)
+        affinity.handed_off(store, "probe")
+        master_move.placed(store, "probe")
+        found = [row["item"] for row in dispatcher.inbox_work(store, "probe")]
+        resent = reports.report_pass(inbox, Mock(), "probe", [task], 1)
+        woken = waker._backstop(inbox, "probe", "master@probe", False, 1)
+    return len(closed) == 2 and found == ["held"] and resent == [] and bool(woken)
