@@ -399,6 +399,31 @@ def test_redirect_to_master_does_nothing_without_a_paired_master(swarm: RedisSto
     assert untouched.state == "pending"
 
 
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+def test_a_retired_slave_on_a_hive_leaves_its_open_message_with_its_master_once(swarm: RedisStore) -> None:
+    from scripts.hive import auth
+
+    swarm.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    swarm.redis.sadd(auth.INDEX, "m1")
+    name = swarm.names.next(SLUG, "slave")
+    swarm.start_execution(
+        SLUG, AgentRecord(name, "slave", "slave", seat=SLAVE_FRONT, state="working", pane_id="p1", hive="m1")
+    )
+    swarm.seats.occupy(SLAVE_FRONT, name, at=1)
+    item = InboxStore(swarm.redis).send("operator", SLAVE_FRONT, "check this")
+    assert [row.id for row in InboxStore(swarm.redis, world="m1").pending_items(SLAVE_FRONT)] == [item.id]
+
+    slave_seats._retire_orphans(SLUG, swarm, SimpleNamespace(), {}, set())
+
+    held = [
+        (world.world, row.id, row.address, row.state)
+        for world in InboxStore(swarm.redis).worlds()
+        for address in (FRONT, SLAVE_FRONT)
+        for row in world.inbox(address)
+    ]
+    assert held == [("", item.id, FRONT, "pending")]
+
+
 @pytest.mark.feature("slave-seat-tick-lifecycle")
 def test_place_primes_the_slave_and_clears_its_retired_report_cron(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
