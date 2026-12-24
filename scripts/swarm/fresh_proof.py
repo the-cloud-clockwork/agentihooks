@@ -178,7 +178,7 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     title = "Fast to dev, gate at main"
     model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
     tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
-    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+    return f"\n**{title}**" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
 def _branch_lanes_checkout() -> bool:
