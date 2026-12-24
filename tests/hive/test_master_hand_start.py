@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hand-started-master-record-completed")]
+pytestmark = pytest.mark.unit
 HIVE, PANE, PID, STARTED = "root", "wD4:p7Z", 4242, 1000
 FACTS = {
     "harness": "claude",
@@ -69,6 +69,7 @@ def _record(rig: SimpleNamespace) -> Any:
 
 
 @pytest.mark.parametrize("state", ["starting", "working"])
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_live_master_with_a_bare_record_is_completed_in_one_heartbeat(rig: SimpleNamespace, state: str) -> None:
     from dataclasses import replace
 
@@ -86,6 +87,7 @@ def test_a_live_master_with_a_bare_record_is_completed_in_one_heartbeat(rig: Sim
     assert slave_seats._paired(rig.store, "fixture", {found.seat: found.name}) == {"master": found}
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_value_the_record_already_holds_is_kept(rig: SimpleNamespace) -> None:
     from dataclasses import replace
 
@@ -96,6 +98,7 @@ def test_a_value_the_record_already_holds_is_kept(rig: SimpleNamespace) -> None:
     assert (found.model, found.effort, found.account, found.pane_id) == ("fable", "high", "team", PANE)
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_pane_herdr_knows_only_by_the_masters_name_is_recorded(rig: SimpleNamespace) -> None:
     rig.herdr.conversations.return_value = None
     rig.herdr.recover.return_value = SimpleNamespace(pane_id="wD4:p9")
@@ -104,6 +107,7 @@ def test_a_pane_herdr_knows_only_by_the_masters_name_is_recorded(rig: SimpleName
     assert _record(rig).pane_id == "wD4:p9"
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_launch_still_running_keeps_its_own_record(rig: SimpleNamespace) -> None:
     master_lock: Any = import_module("scripts.swarm.master_lock")
     _beat(rig)
@@ -115,6 +119,7 @@ def test_a_launch_still_running_keeps_its_own_record(rig: SimpleNamespace) -> No
 
 
 @pytest.mark.parametrize("missing", ["beat", "session", "seat", "pane"])
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_master_not_proven_live_in_its_seat_is_left_alone(rig: SimpleNamespace, missing: str) -> None:
     _beat(rig, STARTED - 1 if missing == "beat" else STARTED + 1)
     if missing == "session":
@@ -128,6 +133,7 @@ def test_a_master_not_proven_live_in_its_seat_is_left_alone(rig: SimpleNamespace
     assert _record(rig) == rig.master
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_refused_binding_never_stops_the_heartbeat(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -139,6 +145,7 @@ def test_a_refused_binding_never_stops_the_heartbeat(
     assert f"could not complete the record of {rig.master.name}" in capsys.readouterr().err
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
 def test_a_record_its_launch_finished_is_not_rewritten(rig: SimpleNamespace) -> None:
     from dataclasses import replace
 
