@@ -1,4 +1,4 @@
-"""A runtime store condition ends seven days after it is written; conditions in git never end."""
+"""A runtime store condition ends seven days after it is written; one in git ends by its own row, never by file age."""
 
 import json
 import os
