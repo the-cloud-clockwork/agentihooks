@@ -4,6 +4,8 @@ The promotion refresh of the tick calls it. It reads the failed jobs of a round 
 can join the next one. An error the last finished round already held is not told again. An error in a file that landings
 of the round changed goes to those landings, else to those that changed a module its failure text names, else to every
 landing of the round; the master hears of an error when one of its landings has no live agent or names no task.
+
+In the swarm of this repository it also tells the master of each failed antoncore run a schedule started.
 """
 
 from __future__ import annotations
@@ -13,12 +15,13 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.ci_gate_dispatch import SHORT_RUN, SHORT_SET
 from scripts.inbox.store import InboxStore
-from scripts.swarm import dev_red, github_reads, naming, promotion_owner, promotion_watch, release_wait
+from scripts.swarm import dev_red, github_reads, naming, panic, promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX
 
@@ -58,6 +61,21 @@ TEXT = (
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
 UNNAMED = "a landing that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
+
+REPO, _, SCHEDULED_REPO = panic.REPOS
+SCHEDULED_RUNS = tuple(
+    f"repos/{SCHEDULED_REPO}/actions/runs?event={event}&created=%3E%3D{{since}}&per_page=100"
+    for event in ("schedule", "workflow_dispatch&branch=dev")
+)
+SCHEDULED_JQ = ".workflow_runs[] | {id, name, event, actor: .actor.login, conclusion, html_url} | @json"
+SCHEDULE_BOT = "github-actions[bot]"
+FAILED = ("failure", "timed_out", "startup_failure")
+SCHEDULED_REFRESH_MS = 600_000
+SCHEDULED_AGE = timedelta(days=2)
+SCHEDULED_TEXT = (
+    "The scheduled workflow {name} of {repo} failed: {url}. No landing caused this run, so see that someone reads its "
+    "log and repairs it."
+)
 
 
 def key(slug: str, part: str) -> str:
@@ -228,6 +246,34 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
     return actions
 
 
+def _scheduled(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int, run: Any) -> list[str]:
+    """Tell the master once of each failed run a schedule started, itself or by dispatching the workflow on dev."""
+    redis, checked = store.redis, key(slug, "scheduled-checked")
+    if cast(Any, release_wait).repository(config).lower() != REPO:
+        return []
+    if now_ms - int(redis.get(checked) or 0) < SCHEDULED_REFRESH_MS:
+        return []
+    redis.set(checked, now_ms)
+    since = (datetime.fromtimestamp(now_ms / 1000, UTC) - SCHEDULED_AGE).date()
+    try:
+        runs = [row for path in SCHEDULED_RUNS for row in _read(REPO, path.format(since=since), SCHEDULED_JQ, run)]
+    except dev_red.READ_ERRORS as exc:
+        error = getattr(exc, "stderr", None) or str(exc)
+        print(f"scheduled run watch skipped, reading {SCHEDULED_REPO} runs failed: {error}", file=sys.stderr)
+        return []
+    mail = cast(Any, Mail)(InboxStore(redis), store, slug)
+    return [
+        action
+        for row in runs
+        if row["conclusion"] in FAILED and (row["event"] == "schedule" or row["actor"] == SCHEDULE_BOT)
+        for action in mail.send(
+            f"scheduled-run-{row['id']}",
+            mail.master,
+            SCHEDULED_TEXT.format(name=row["name"], repo=SCHEDULED_REPO, url=row["html_url"]),
+        )
+    ]
+
+
 def refresh(
     slug: str,
     config: SwarmConfig,
@@ -243,4 +289,4 @@ def refresh(
         if owner != slug:
             return []
         redis.set(key(slug, "checked"), now_ms)
-        return _refresh(slug, config, store, doc, run)
+        return _refresh(slug, config, store, doc, run) + _scheduled(slug, config, store, now_ms, run)

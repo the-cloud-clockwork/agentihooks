@@ -476,6 +476,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
     "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
     "dev-push-red-told": fresh_checks.dev_push_red_told,
+    "scheduled-run-failure-told": fresh_checks.scheduled_run_failure_told,
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
     "quick-master-grace": fresh_checks.quick_master_grace,

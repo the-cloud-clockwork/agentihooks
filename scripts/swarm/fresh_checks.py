@@ -1615,6 +1615,26 @@ def dev_push_red_told() -> bool:
     return len(told) == 1 and told[0][0] == "ci-1@probe" and "type errors in scripts/one.py" in told[0][1]
 
 
+def scheduled_run_failure_told() -> bool:
+    """Whether the master hears of a failed antoncore run its schedule dispatched, and of no run a person started."""
+    from scripts.swarm import dev_push_watch
+
+    watch = cast(Any, dev_push_watch)
+    mail = MagicMock(master="master@probe")
+    mail.send.return_value = ["told"]
+    failed = {"name": "Audit", "event": "workflow_dispatch", "conclusion": "failure", "html_url": "https://example.com"}
+    rows = [{**failed, "id": 1, "actor": "github-actions[bot]"}, {**failed, "id": 2, "actor": "someone"}]
+    store = MagicMock()
+    store.redis.get.return_value = None
+    with (
+        patch.object(watch, "_read", side_effect=[[], rows]),
+        patch.object(watch, "Mail", return_value=mail),
+        patch.object(watch.release_wait, "repository", return_value=watch.REPO),
+    ):
+        watch._scheduled("probe", MagicMock(), store, watch.SCHEDULED_REFRESH_MS, Mock())
+    return [call.args[:2] for call in mail.send.call_args_list] == [("scheduled-run-1", "master@probe")]
+
+
 def record_sweep_pages() -> bool:
     """Whether the sweep of unused records reads page after page from its kept place and never lists every part."""
     from scripts.inbox.record_client import GATE, ON_RECORDS
