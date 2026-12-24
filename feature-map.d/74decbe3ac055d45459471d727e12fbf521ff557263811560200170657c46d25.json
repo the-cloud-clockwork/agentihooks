@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane",
+    "tests/swarm/test_execution_archive.py::test_a_put_of_an_agent_with_no_execution_from_a_copy_read_before_a_resume_keeps_the_launch",
     "tests/swarm/test_execution_archive.py::test_a_list_row_overtaken_by_a_second_server_holds_the_newer_record",
     "tests/swarm/test_execution_archive.py::test_a_list_row_overtaken_by_a_drop_never_lists_the_agent_again",
     "tests/swarm/test_execution_unchanged_put.py::test_no_agent_write_of_a_tick_or_a_launch_asks_the_store_more_often",

@@ -631,6 +631,21 @@ def test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane(store: R
     held_by_both(store, {"pane_id": "w2:p5", "idle_ticks": 2, "state": "working"})
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_put_of_an_agent_with_no_execution_from_a_copy_read_before_a_resume_keeps_the_launch(
+    store: RedisStore,
+) -> None:
+    copy = AgentRecord("fixture-eng-1", "eng", "task", **LAUNCHED)
+    store.put_agent("fixture", copy)
+    store.put_agent("fixture", replace(copy, **RESUMED))
+
+    store.put_agent("fixture", replace(copy, idle_ticks=2))
+
+    [agent] = store.agents("fixture")
+    assert {field: getattr(agent, field) for field in RESUMED} == RESUMED
+    assert agent.idle_ticks == 2
+
+
 def overtaken(store: RedisStore, monkeypatch: pytest.MonkeyPatch, later: Callable[[RedisStore], object]) -> None:
     """Runs a write of a second server between the commit of the next write of this one and its list row."""
     from tests.store_double import StoreDouble
