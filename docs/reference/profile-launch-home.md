@@ -75,7 +75,7 @@ timeout. The canary wait is granted what remains of the 270 seconds, or
 waits each run their full 120 seconds leaves the canary 30 seconds.
 
 `--launch-until <epoch milliseconds>` shortens the deadline so the launch
-returns by that wall clock time. A hive passes its launch order's expiry less
+returns by that wall clock time. A hive passes its start's expiry less
 30 seconds (`ACK_MARGIN_MS`), counted on its own clock, so a launch that started
 late in the order's 300 second lifetime still acknowledges before the order
 expires instead of being stopped as `expired`. The margin holds the herdr

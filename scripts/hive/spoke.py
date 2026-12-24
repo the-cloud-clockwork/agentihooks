@@ -171,7 +171,7 @@ class Spoke:
         self._unnamed_key = _pending_key(named, "") if pod_identity.enabled() else ""
 
     def _measure(self) -> dict | None:
-        sample = headroom.measure(0, time.time_ns() // 1_000_000, previous=self._previous)
+        sample = headroom.measure(time.time_ns() // 1_000_000, previous=self._previous)
         if sample is not None:
             self._previous = sample
         return sample

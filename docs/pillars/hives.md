@@ -76,19 +76,19 @@ agentihooks hive install          # user service that runs agentihooks hive run
   does not reply, are under [Hive endpoint limits](#hive-endpoint-limits).
 - Each member gets the Redis user `hive-<id>`: it reads the swarm keyspace and writes only its own hive keys;
   [Member keys](#member-keys) lists what lives there.
-  A launch order's receipt and acknowledgement live under those keys. The controller reads the acknowledgement and
+  A start's receipt and acknowledgement live under those keys. The controller reads the acknowledgement and
   records the execution as working, with the hive's process target, pane, model and effort.
   Credentials sit outside what a member can read.
 - `hive install` writes and enables the `agentihooks-hive` user service, which runs `hive run` and restarts five
   seconds after any exit. `hive run` publishes sessions, quota, slots and repos every fifteen seconds. After each
-  beat with no order worker or resume order process still running, it reads the git revision of the checkout it
+  beat with no launch of a claimed start and no resume order process still running, it reads the git revision of the checkout it
   loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
   again on the new code. Agents run in herdr panes outside the service's cgroup and keep running. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
-  a resume in flight finishes on the old code before the restart. An order worker or resume order process that never
+  a resume in flight finishes on the old code before the restart. A launch or resume order process that never
   exits holds the restart until it exits.
 - `agentihooks hive refresh` mints a new Redis credential; `agentihooks hive revoke <id>` deletes a member's
   ledger credential and Redis user. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
@@ -396,8 +396,8 @@ A hive chosen by origin launches the agent in its own checkout with that origin,
 workstation path. Worker and master launches follow the same rule:
 
 1. Selection marks a hive that qualifies only through the origin identity and carries that identity with the
-   launch as the `hive_origin` field of the launch order.
-2. The hive's order consumer launches with `hive_origin` as the repo.
+   launch as the `hive_origin` field of the start's payload.
+2. The hive launches with `hive_origin` as the repo.
 3. The hive resolves the repo to the first checkout under `HIVE_REPO_ROOT`, by path, whose `origin` matches,
    and passes it to `init-agent --dir`.
 
@@ -592,7 +592,7 @@ own hive key:
 
 | State | Where a member keeps it | Who reads it there |
 |---|---|---|
-| Launch order receipt and acknowledgement | `<root>:hive:<id>:...` | The controller, which records the execution as working. |
+| Receipt and acknowledgement of a start | `<root>:hive:<id>:...` | The controller, which records the execution as working. |
 | Inbox items, sequence counters, delivery owners, seen marks and the master pool | `<root>:hive:<id>:inbox:...` | The member's own agents; the controller routes sends to the member's agents there and relays mail out of it. |
 | Session readings: heartbeat, prompt, session model, progress, wait, waited, woke, wait history and stop blocks | `<root>:hive:<id>:swarm:...` | The controller's idle and wait checks, and the progress and stop gates, for agents placed on that member. |
 | Sessions report, including the executions it runs | `<root>:hive:<id>:sessions` | The controller's launch slot refresh, and every launch reservation's account count; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
@@ -839,7 +839,7 @@ Launch slot rows count how many executions hold each account slot. Only the cont
 touches them. Reserve and acknowledge run in the controller, and every tick the controller refreshes the rows of
 member executions from what each member reports:
 
-1. A launch reserves a row for at most 300 seconds while the launch order is unacknowledged.
+1. A launch reserves a row for at most 300 seconds while the start is unacknowledged.
 2. The controller reads the member's acknowledgement and marks the row live, kept for 45 seconds.
 3. Every swarm tick reads the sessions report of each live hive, a heartbeat under ninety seconds old, and keeps the
    live rows of the executions it reports alive for twice `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, 120 seconds by default. Only executions
@@ -1398,7 +1398,6 @@ A reading holds:
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
-| `pending` | Launch orders of an older controller waiting in the hive's order stream, shown by `hive list`. Room counts the hive's pending launch reservations instead. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
@@ -1431,10 +1430,10 @@ workstation its CPU limit counts the local agents at the same CPU per agent, see
 
 `hive run` publishes headroom on two paths:
 
-- **Every beat,** right after the heartbeat is written and before launch orders, herdr reports and execution reports,
+- **Every beat,** right after the heartbeat is written and before herdr reports and execution reports,
   stamped with the heartbeat time. A beat that fails after the heartbeat still leaves a fresh reading.
 - **Every 10 seconds on its own thread.** A launch inside a beat can run `init-agent` for minutes; the thread keeps
-  the reading fresh while it does, and also renews the daemon's order consumer marker (45 seconds), so a launch it
+  the reading fresh while it does, and also renews the pod's alive marker (45 seconds), so a launch it
   still holds is not taken for an orphan. The thread sleeps in its own process between readings, like the beat. A Redis
   error, or a reading that cannot be parsed, prints `hive headroom publish failed (<error>: <detail>)` to stderr and
   the thread keeps going. A lost or timed out timer wait prints `hive headroom wait failed (<error>: <detail>)` and
@@ -1454,8 +1453,8 @@ restarts the thread.
 
 ```bash
 agentihooks hive list
-# vm  live  ui=no  workers=3 of 20 (auto)  excluded=none  cpus=8  load5=1.42  available-mb=21034  pending=0
-# anton-2  live  ui=no  workers=2 of 8 (cap 8)  excluded=master  cpus=16  load5=4.73  available-mb=2576  pod-limit-mb=4200  pending=0
+# vm  live  ui=no  workers=3 of 20 (auto)  excluded=none  cpus=8  load5=1.42  available-mb=21034
+# anton-2  live  ui=no  workers=2 of 8 (cap 8)  excluded=master  cpus=16  load5=4.73  available-mb=2576  pod-limit-mb=4200
 ```
 
 A hive in a pod with a cgroup memory limit shows `available-mb` as the tighter of the node and pod figures, and
@@ -1480,7 +1479,7 @@ Compare the printed line with the stored reading and the pod's own cgroup:
 
 ```bash
 agentihooks hive list | grep anton-2
-# anton-2  live  ...  available-mb=2576  pod-limit-mb=4200  pending=0
+# anton-2  live  ...  available-mb=2576  pod-limit-mb=4200
 redis-cli GET <root>:hive:anton-2:headroom
 # {"available_mb": 10356, "pod_total_mb": 4200, "pod_available_mb": 2576, ...}
 kubectl exec -n <namespace> deploy/<hive deployment> -- cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
@@ -1628,7 +1627,7 @@ with the answer to every heartbeat. A hive takes that value over in its own envi
 opens, so a hive started with an older value lowers it for nobody. The hub offers a hive a task only while the
 account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
-is the one computation, and the lane spokes and the order consumer spawn through `capacity.worker_accounts`, so the
+is the one computation, and the lane spokes and the launches of claimed starts spawn through `capacity.worker_accounts`, so the
 hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
 
 When a hive spawn is still refused as unavailable, the spoke gives the claim back with the refusal. The hub then holds
@@ -1973,9 +1972,8 @@ What a member process does differently:
 - **Hive id.** A process uses `AGENTIHOOKS_HIVE_ID` as its hive id while its Redis URL is
   `AGENTIHOOKS_HIVE_REDIS_URL`, so its heartbeat lands under the member's own keys and matches the id the ledger
   checks. Otherwise the hive id is `SWARM_HIVE_ID`, then the seeded hive id, then the host name.
-- **Launch orders.** When Redis refuses a write while the order consumer applies a launch order, the consumer writes
-  `failed` with the reason `refused` to the member's own acknowledgement hash and drops the order. The `hive run`
-  service keeps running and takes the next order.
+- **Starts.** A launch whose write Redis refuses ends its own process without an acknowledgement. The `hive run` service
+  keeps running, and the controller ends the start once its deadline passed.
 
 Check a member's scope from the member, with the credentials `hive add` delivered:
 
@@ -2001,7 +1999,7 @@ Limitations:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A launch order on a member acknowledges `failed` with `refused` | The launch wrote a key outside the member's keys and the worker keys, such as a launch slot row. | Read the refused key from the member's `hive run` log; a key the launch needs is a bug to file with the key named. |
+| A start on a member is never acknowledged and its launch process ends with `NOPERM` in the `hive run` log | The launch wrote a key outside the member's keys and the worker keys, such as a launch slot row. | Read the refused key from the member's `hive run` log; a key the launch needs is a bug to file with the key named. |
 | A member is missing from `agentihooks hive list` | The hive index no longer holds it, and a member's beat never adds itself back. | Run `agentihooks hive refresh` on the member; refresh adds it to the index again. |
 | A member is refused an agent token | The agent's record names another hive or no hive, its [placement](#agent-placements) names another hive, or placements are enforced and it has none. | Read the agent's `hive` field with `HGET agentihooks:swarm:<slug>:agents <name>`; only the hub or the controller places an agent. |
 
@@ -3702,8 +3700,9 @@ worker claims use. The hub (`scripts/hub/starts.py`) gives a start to the first 
 again; another pod of the hive gets it only once the first one's alive key is gone, and nobody gets it past its
 deadline. A row that reads as no start is named once in the log and left out, on the hive and in the hub.
 
-Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the same checks as a launch order,
-and writes its answer to the launch record under the hive's own keys. That process holds the restart of the hive while
+Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the launch
+checks under [Launches on a hive](#launches-on-a-hive), and writes its answer to the launch record under the hive's own
+keys. That process holds the restart of the hive while
 it runs. A launch that ended without an answer is tried again, at the earliest one beat after it began. A pod told to drain, or one whose hive
 still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
 
@@ -3711,8 +3710,7 @@ The controller places every start of a master, a slave, the dispatcher and an ex
 agent after an outage. It places one only on a hive that looked for starts within its live time: a hive on an older
 release, or one whose claim thread stopped, is passed over with `hive <hive> does not claim starts` and placement goes
 on to the next hive. A placed start the hive does not answer within 300 seconds, or the longer time a master login has,
-ends its execution, and the seat is free for the next start. A launch still open from a controller that sent launch
-orders is ended the same way once its deadline passed.
+ends its execution, and the seat is free for the next start.
 
 ### Running a spoke
 
@@ -3807,7 +3805,7 @@ below whichever home the hive runs the agent in.
 
 ### What the hive does with it
 
-An order the hive picks up after its 300 seconds is acknowledged as failed with the reason `expired` before the
+A start the hive begins after its 300 seconds is acknowledged as failed with the reason `expired` before the
 payload is read. Otherwise the hive checks the payload and acknowledges the order as failed with the reason `prompt`
 when:
 
@@ -3950,8 +3948,7 @@ the member through the hive endpoint, one refresh per host at a time. A refused 
 After a reconnect the first beat runs at once on the new connection:
 
 - the heartbeat and the hive's registry record, so the hive reads `live` again in `hive list`;
-- the order consumer marker and the launch watch, so a launch order queued while Redis was down, or after it came
-  back, is consumed on that beat;
+- the pod's alive marker;
 - the quota, sessions and execution reports, and the headroom reading;
 - both helper threads, started fresh on the new connection.
 
@@ -4054,7 +4051,7 @@ reconnect line to the journal.
 | `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
 | Controller lease | three times the tick pacing, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
 | Worker execution lease | 240 seconds | A Swarm v2 Pod worker keeps its task through a controller handover; see [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout). |
-| Launch slot reservation | 300 seconds | A started launch order not acknowledged by then is recorded as ambiguous. |
+| Launch slot reservation | 300 seconds | A begun start not acknowledged by then is recorded as ambiguous. |
 | Launch slot refresh | twice the tick pacing, 120 seconds by default | Each tick keeps the live slot rows a live hive reports; see [Launch slot rows](#launch-slot-rows). |
 
 The master moves when its hive's heartbeat is older than the grace and the runtime does not see the master live,
@@ -4182,7 +4179,7 @@ hive the master already runs on.
   master the order named. If that master left without the handoff the order asks for, its successor uses normal
   placement. Run `master move` again for the new master.
 - **The old hive came back and its master is still running.** A returning hive terminates each fenced execution
-  before its first heartbeat and takes no launch orders while one still runs; see [Fencing](#fencing).
+  before its first heartbeat and claims no starts while one still runs; see [Fencing](#fencing).
 
 ## Fencing
 
@@ -4191,8 +4188,8 @@ Fencing stops a superseded agent or controller from acting after its replacement
 - **Seat generation.** A failover bumps the master seat's generation and records the old execution as fenced on
   its hive.
 - **Returning hive.** Before it writes its first heartbeat, a hive that comes back terminates every fenced
-  execution by its recorded process group. While one still runs it takes no launch orders.
-- **Controller epoch.** Each controller holds a lease with an epoch. Launch orders and ledger writes carry it, and a
+  execution by its recorded process group. While one still runs it claims no starts.
+- **Controller epoch.** Each controller holds a lease with an epoch. Starts and ledger writes carry it, and a
   write from an older epoch is refused with "the controller lease is stale". Release a lease by hand with
   `agentihooks swarm <id> controller release`.
 - **Ledger source.** Moving a workstation ledger into the hosted service with `--freeze` fences the source: its
@@ -5855,7 +5852,7 @@ before the next one:
 
    ```bash
    agentihooks hive list   # tab separated; headroom fields abridged
-   # anton-2  live  ui=no  workers=0 of 4 (cap 4)  excluded=master  ...  pod-limit-mb=8192  pending=0
+   # anton-2  live  ui=no  workers=0 of 4 (cap 4)  excluded=master  ...  pod-limit-mb=8192
    ```
 
 4. Confirm agents use the room: within the next ticks `workers=<n> of <maxAgents>` rises as placement sends the hive
@@ -5950,7 +5947,7 @@ After the pod rolls, `hive list` shows the new cap and pod limit:
 
 ```bash
 agentihooks hive list   # tab separated; headroom fields abridged
-# <stable hive>  live  ui=no  workers=16 of 48 (cap 48)  ...  pod-limit-mb=61440  pending=0
+# <stable hive>  live  ui=no  workers=16 of 48 (cap 48)  ...  pod-limit-mb=61440
 ```
 
 Pod memory admission does not hold this hive below 48: 48 agents at the measured 756 MiB use about 36300 MiB, under

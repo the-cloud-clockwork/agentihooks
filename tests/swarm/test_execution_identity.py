@@ -1078,14 +1078,14 @@ def test_a_parked_stop_holds_no_member_key(
 def test_a_failed_launch_cleanup_holds_no_member_key(store: RedisStore, agent: AgentRecord) -> None:
     from unittest.mock import Mock
 
-    from scripts.hive.orders import Consumer, LaunchOrder
+    from scripts.hive.orders import Consumer, Start
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
     current = store.start_execution("fixture", agent)
     runtime = Mock()
     runtime.terminate.return_value = Outcome("terminate", Status.OK, "local")
     consumer = Consumer(store.redis, "host", runtime)
-    order = LaunchOrder(
+    order = Start(
         "fixture", current.execution_id, 1, "engineer", "eng", "task", "", "claude", "subscription", "", 1, 9999, "host"
     )
     failed = Outcome("spawn", Status.REFUSED, "local", {"pane_id": "w1:p2"}, "exited")
