@@ -212,9 +212,9 @@ class Disclosed:
     compiled: Plan
 
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
+        """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand."""
         if subdir == "skills":
             self._install_skills()
-        # Only what the operator placed by hand is left to the harness: the plan holds the layers' skills and rules.
         compiled = subdir in ("skills", "rules")
         self.adapter.install_features(subdir, [] if compiled else layers, filter_fn)
 
