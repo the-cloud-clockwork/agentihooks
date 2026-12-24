@@ -40,7 +40,7 @@ JSON_FIELDS = {
     "members": dict,
 }
 DRAINS_KEPT = 20
-INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at")
+INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at")
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
 UNSET = ("max_agents", "excluded")

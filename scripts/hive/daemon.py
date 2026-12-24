@@ -55,7 +55,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def beat(redis: "Redis", local_id: str) -> None:
-    from scripts.hive import reports
+    from scripts.hive import reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
 
@@ -87,6 +87,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["link_rtt_ms"] = (perf_counter_ns() - ping_started) / 1_000_000
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
+    fields.update(starts.reported())
     if local_id not in JOINED:
         fields["daemon_write_failures"] = []
     RESTORE[local_id] = registry.settings(registry.beat(redis, local_id, fields, RESTORE.get(local_id)))
@@ -162,12 +163,18 @@ def _master_login_inventory() -> list[dict[str, Any]]:
 
 
 def poll_orders(consumer: "Consumer", apply: Callable[[], None] | None = None) -> None:
+    apply = consumer.poll if apply is None else apply
+    if consumer.store.redis.xlen(consumer.orders.stream(consumer.hive)):
+        with_hosted_secret(consumer.hive, apply)
+    else:
+        apply()
+
+
+def with_hosted_secret(hive: str, apply: Callable[[], None]) -> None:
+    """Runs apply under the hosted ledger's secret where there is one; a joined hive never reads it."""
     from scripts.swarm_ledger import authority_context
 
-    apply = consumer.poll if apply is None else apply
-    member = consumer.hive == os.environ.get("AGENTIHOOKS_HIVE_ID")
-    pending = not member and consumer.store.redis.xlen(consumer.orders.stream(consumer.hive))
-    secret = authority_context.hosted() if pending else None
+    secret = None if hive == os.environ.get("AGENTIHOOKS_HIVE_ID") else authority_context.hosted()
     if not secret:
         apply()
         return
@@ -420,6 +427,7 @@ def _persist_deployment() -> None:
 
 
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
+    from scripts.hive import starts
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
     _persist_deployment()
@@ -461,7 +469,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                     Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))
-                if not dispatch.busy() and _moved(loaded):
+                if not dispatch.busy() and not starts.busy() and _moved(loaded):
                     return
                 now = time.monotonic()
                 if beaten or HEARTBEAT_WRITTEN.get():

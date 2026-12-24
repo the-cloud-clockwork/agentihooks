@@ -43,7 +43,8 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
 
 
 def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None"):
-    from scripts.hub import admission
+    from scripts.hive.starts import OPERATION as CLAIM_START
+    from scripts.hub import admission, starts
 
     parts = subject.split(".")
     if len(parts) != 3 or parts[0] != SLOTS:
@@ -51,7 +52,8 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     request = json.loads(data)
     operation = OPERATIONS.get(request.get("op"))
     admit = request.get("op") in admission.OPERATIONS
-    if operation is None and not admit:
+    start = request.get("op") == CLAIM_START
+    if operation is None and not admit and not start:
         raise ValueError(f"unknown slot operation {request.get('op')!r}")
     if request["hive"] != parts[2]:
         refusal = (
@@ -59,6 +61,8 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         )
         print(f"hub: refused a {request['op']} in swarm {parts[1]}: {refusal}", file=sys.stderr)
         raise PermissionError(refusal)
+    if start and admitter is not None:
+        return starts.claim(admitter.store, parts[1], request)
     if admit:
         return getattr(admitter, request["op"])(parts[1], request)
     return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock), request)

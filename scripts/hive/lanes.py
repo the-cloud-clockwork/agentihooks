@@ -14,7 +14,7 @@ from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, workstation
+from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, starts, workstation
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
@@ -311,4 +311,5 @@ def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:
     thread.start()
     beats = threading.Thread(target=_present, args=(environ, thread.is_alive), name="hive-presence", daemon=True)
     beats.start()
+    starts.serve(environ)
     return thread

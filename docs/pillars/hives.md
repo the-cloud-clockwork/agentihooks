@@ -3670,6 +3670,22 @@ The feature map entry `events-outage-hold-hub-agents` lists the regression tests
 | Engineers stay seated long after the outage ended | The engineer's field in `outage-resumes` | `pending` below three attempts: `recover outages` has not run yet or waits, and `blocked` names why, such as `its pane holds input`. Clear what it names. After three attempts the resume is `exhausted` and the next reconciler pass settles the exit. |
 | No inbox wakes reach hub started engineers | The share for an open record | Expected while an outage is open. Wakes start again one retry window after it closes. A stale open record: as for the stale line above. |
 
+### Starts a hive claims
+
+A start the controller places on a hive sits in the swarm's `controller-starts` hash, one row per task, with its hive,
+execution and deadline. The hive looks for its own rows every two seconds, in a thread beside the lane spokes
+(`scripts/hive/starts.py`), and asks the hub for each one with the `claim_start` operation, on the request subject its
+worker claims use. The hub (`scripts/hub/starts.py`) gives a start to the first pod that asks and to that same pod
+again; another pod of the hive gets it only once the first one's alive key is gone, and nobody gets it past its
+deadline.
+
+Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the same checks as a launch order,
+and writes its answer to the launch record under the hive's own keys. That process holds the restart of the hive while
+it runs. A launch that ended without an answer is tried again after one beat. A pod told to drain, or one whose hive
+still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
+
+Nothing places a start yet: the controller still sends launch orders.
+
 ### Running a spoke
 
 With `AGENTIHOOKS_DEPLOYMENT=distributed`, `agentihooks swarm spoke` runs the master lane spoke on the workstation,

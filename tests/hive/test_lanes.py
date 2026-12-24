@@ -655,6 +655,8 @@ def test_lane_spokes_start_on_the_root_hive_outside_a_distributed_deployment(
     started = []
     monkeypatch.setattr(lanes, "_serve", lambda environ: started.append(environ))
     monkeypatch.setattr(lanes, "_present", lambda environ, serving: None)
+    claiming = Mock()
+    monkeypatch.setattr(lanes.starts, "serve", claiming)
     environ = {**deployment, "AGENTIHOOKS_BUS": "nats", "HIVE_EXCLUDED": "master"}
 
     thread = lanes.serve(environ)
@@ -662,6 +664,7 @@ def test_lane_spokes_start_on_the_root_hive_outside_a_distributed_deployment(
 
     assert thread.daemon and thread.name == "lane-spokes"
     assert started == [environ]
+    claiming.assert_called_once_with(environ)
 
 
 @pytest.mark.feature("root-hive-lane-spokes")
@@ -722,6 +725,7 @@ def test_a_held_lane_loop_leaves_every_events_swarm_presence_fresh(monkeypatch: 
     monkeypatch.setattr(presence, "BEAT_SECONDS", 0.01)
     release = threading.Event()
     monkeypatch.setattr(lanes, "_serve", lambda environ: release.wait(30))
+    monkeypatch.setattr(lanes.starts, "serve", Mock())
 
     def beats(slug: str) -> int:
         entry = bus.for_swarm(slug).state(presence.BUCKET).get("hive-a")

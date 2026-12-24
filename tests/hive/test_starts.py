@@ -1,12 +1,13 @@
 import json
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from tests.hive.test_daemon_checkout_restart import _connect, _hive
 from tests.hive.test_orders import setup as setup
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-claims-its-placed-starts")]
@@ -182,15 +183,16 @@ def test_a_hive_reports_when_it_last_looked_for_starts_and_nothing_while_it_neve
 def test_a_running_launch_of_a_start_holds_the_restart_of_its_hive(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.hive import dispatch, starts
+    from scripts.hive import daemon, starts
 
-    monkeypatch.setattr(dispatch, "_resumes", [])
+    monkeypatch.setattr(starts, "_RUNNING", [])
     process = Mock()
     process.poll.return_value = None
     popen = Mock(return_value=process)
-    monkeypatch.setattr(starts.subprocess, "Popen", popen)
     start = place(setup)
-    assert starts.launch(replace(start), "pod-a") is process
+    with monkeypatch.context() as spawn:
+        spawn.setattr(starts.subprocess, "Popen", popen)
+        assert starts.launch(start, "pod-a") is process
     assert popen.call_args.args[0][1:] == [
         "-m",
         "scripts.hive.starts",
@@ -200,7 +202,14 @@ def test_a_running_launch_of_a_start_holds_the_restart_of_its_hive(
         start.execution_id,
         "pod-a",
     ]
-    assert dispatch.busy()
+
+    def launch_ends(*args: object, **kwargs: object) -> None:
+        process.poll.return_value = 0
+
+    roots, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=launch_ends))
+    daemon.run(_connect())
+    assert beats == ["root", "root"]
+    assert len(roots) == 2
 
 
 def test_the_start_loop_begins_again_after_a_failed_pass(

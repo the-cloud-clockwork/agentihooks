@@ -30,7 +30,9 @@ RESUME_DEADLINE_MS = 1_800_000
 
 
 @dataclass(frozen=True)
-class LaunchOrder:
+class Start:
+    """A start the controller places on a hive, which claims it from the hub."""
+
     slug: str
     execution_id: str
     generation: int
@@ -44,6 +46,11 @@ class LaunchOrder:
     epoch: int
     expires_at: int
     hive: str = ""
+
+
+@dataclass(frozen=True)
+class LaunchOrder(Start):
+    """A start sent over the hive's order stream."""
 
 
 @dataclass(frozen=True)
@@ -132,7 +139,7 @@ class Orders:
     def stream(self, hive: str) -> str:
         return f"{registry.key(hive)}:orders"
 
-    def receipt(self, order: LaunchOrder) -> str:
+    def receipt(self, order: Start) -> str:
         return self.launch_receipt(order.hive, order.slug, order.execution_id, order.generation)
 
     def launch_receipt(self, hive: str, slug: str, execution_id: str, generation: int) -> str:
@@ -141,14 +148,14 @@ class Orders:
     def pod(self, hive: str, pod: str) -> str:
         return f"{registry.key(hive)}:pod:{pod}"
 
-    def send(self, hive: str, order: LaunchOrder) -> str:
+    def send(self, hive: str, order: Start) -> str:
         return self.redis.xadd(self.stream(hive), {"order": json.dumps(asdict(order))})
 
-    def ack(self, order: LaunchOrder) -> Ack | None:
+    def ack(self, order: Start) -> Ack | None:
         raw = self.redis.hget(self.receipt(order), "ack")
         return Ack(**json.loads(raw)) if raw else None
 
-    def finish(self, hive: str, item: str, order: LaunchOrder, ack: Ack) -> None:
+    def finish(self, hive: str, item: str, order: Start, ack: Ack) -> None:
         self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
         self.redis.xdel(self.stream(hive), item)
 
@@ -188,7 +195,7 @@ class Orders:
         self.redis.delete(self.command_receipt(hive, order_id))
 
 
-def resolved_master_login(order: LaunchOrder, account: str, placement: str, decision: dict) -> bool:
+def resolved_master_login(order: Start, account: str, placement: str, decision: dict) -> bool:
     validation = decision.get("validation", {})
     return (
         order.route_kind == "master-login"
@@ -517,7 +524,14 @@ class Consumer:
         outcome = self.runtime.terminate(live)
         return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)
 
-    def apply(self, order: LaunchOrder) -> Ack | None:
+    def begin(self, start: Start) -> None:
+        """Launch a claimed start and keep its first answer; one still under way or left to clean up gets none yet."""
+        ack = self.orders.ack(start) or self.apply(start)
+        if ack is not None:
+            redis: Any = self.store.redis
+            redis.hsetnx(self.orders.receipt(start), "ack", ack.encode())
+
+    def apply(self, order: Start) -> Ack | None:
         cleanup = self.store.redis.hget(self.orders.receipt(order), "cleanup")
         if cleanup is not None:
             return self._cleanup_failed_launch(json.loads(cleanup))
@@ -559,18 +573,18 @@ class Consumer:
         except SwarmError:
             return Ack("failed", {}, "refused")
 
-    def resumed(self, order: LaunchOrder, started: int, now: int) -> Ack | None:
+    def resumed(self, order: Start, started: int, now: int) -> Ack | None:
         if order.expires_at <= now:
             return Ack("failed", {}, "expired")
         if self.orphaned(order):
             return Ack("failed", {}, RESTARTED)
         return Ack("failed", {}, "ambiguous") if now - started >= 300000 else None
 
-    def orphaned(self, order: LaunchOrder) -> bool:
+    def orphaned(self, order: Start) -> bool:
         owner = self.store.redis.hget(self.orders.receipt(order), "pod")
         return owner not in (None, self.pod) and not self.store.redis.exists(self.orders.pod(self.hive, owner))
 
-    def identity(self, order: LaunchOrder, agent: AgentRecord) -> None:
+    def identity(self, order: Start, agent: AgentRecord) -> None:
         if (
             agent.generation != order.generation
             or agent.lane != order.lane
@@ -588,7 +602,7 @@ class Consumer:
         if current is None or current.execution_id != agent.execution_id:
             raise SwarmError("launch order names a replaced execution")
 
-    def front_door_refusal(self, order: LaunchOrder, agent: AgentRecord) -> str:
+    def front_door_refusal(self, order: Start, agent: AgentRecord) -> str:
         from scripts import master_claude_login
         from scripts.swarm_v2 import front_door
 
@@ -601,7 +615,7 @@ class Consumer:
             return ""
         return master_claude_login.unusable()
 
-    def slot_account(self, order: LaunchOrder) -> str:
+    def slot_account(self, order: Start) -> str:
         """The hive's own advertised name for the order's account, which the agent launcher looks up."""
         key = placement.account_key(order.slot)
         hive: dict[str, list[dict[str, str]]] = registry.show(self.orders.redis, self.hive) or {}  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
@@ -610,7 +624,7 @@ class Consumer:
                 return slot["account"]
         return order.slot
 
-    def launch(self, order: LaunchOrder, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
+    def launch(self, order: Start, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
         if refused := self.front_door_refusal(order, agent):
             return Ack("failed", {}, refused)
         config = self.store.config(order.slug)
@@ -682,7 +696,7 @@ class Consumer:
         }
         return Ack("live", target, "", execution)
 
-    def _failed_spawn(self, order: LaunchOrder, agent: AgentRecord, outcome: Outcome) -> Ack | None:
+    def _failed_spawn(self, order: Start, agent: AgentRecord, outcome: Outcome) -> Ack | None:
         pane = (outcome.value or {}).get("pane_id")
         if not pane:
             return Ack("failed", {}, _failure(outcome))
@@ -713,7 +727,7 @@ def _done(ok: bool) -> Ack:
     return Ack(DONE, {}) if ok else REFUSED
 
 
-def _launch_model(order: LaunchOrder, agent: AgentRecord, config: SwarmConfig) -> str:
+def _launch_model(order: Start, agent: AgentRecord, config: SwarmConfig) -> str:
     """The order's launch model on its harness; a Claude master falls back to the master model, never a worker's."""
     fallback = getattr(config, f"{order.harness}_model")
     chosen = model_pick.suited(
