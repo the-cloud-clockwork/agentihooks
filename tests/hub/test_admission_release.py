@@ -17,7 +17,6 @@ from tests.hub.test_admission import rig as rig
         pytest.param(admission.Admission, "_continuation", id="continuation"),
         pytest.param(admission.Admission, "_seeds", id="seeds"),
         pytest.param(admission.Admission, "_stack_base", id="stack base"),
-        pytest.param(launch_check, "begin", id="launch check"),
         pytest.param(preempt, "attempted", id="preempt note"),
     ],
 )
@@ -62,7 +61,7 @@ def test_a_release_the_ledger_cannot_take_keeps_the_admission_so_the_hives_reope
             patched.setattr(rig.ledger, "update_task", down)
             raise KeyError("")
 
-        patched.setattr(launch_check, "begin", broken)
+        patched.setattr(preempt, "attempted", broken)
         with pytest.raises(ConnectionError, match="^ledger down$"):
             rig.admitter.admit(SLUG, ask())
 
@@ -73,3 +72,20 @@ def test_a_release_the_ledger_cannot_take_keeps_the_admission_so_the_hives_reope
 
     assert (rig.rows["t1"]["state"], rig.rows["t1"]["claimed_by"]) == ("open", "")
     assert rig.store.claimant(SLUG, "t1") is None
+
+
+@pytest.mark.feature("hub-admission-releases-on-error")
+def test_a_launch_check_that_cannot_be_written_stores_no_claim_and_no_execution(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object, **__: object) -> None:
+        raise KeyError("")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(launch_check, "begin", broken)
+        with pytest.raises(KeyError):
+            rig.admitter.admit(SLUG, ask())
+
+    assert (rig.store.claimant(SLUG, "t1"), rig.store.execution_occupants(SLUG)) == (None, {})
+    assert (rig.ledger.writes, rig.rows["t1"]["state"]) == ([], "open")
+    assert rig.admitter.admit(SLUG, ask())["name"] == rig.store.claimant(SLUG, "t1")

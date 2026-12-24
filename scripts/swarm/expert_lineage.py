@@ -102,6 +102,11 @@ def goes_on(store: Any, slug: str, agent: Any) -> bool:
     return agent.lane == expert_launch.LANE and runs(store, slug, agent.task)
 
 
+def running_keys(store: Any, slug: str) -> list[str]:
+    """The keys running reads."""
+    return [store.key(slug, part) for part in (ACTIVE, LINEAGES)]
+
+
 def running(store: Any, slug: str) -> list[Lineage]:
     """The lineages of the swarm that have not ended, in the order started. The set of their ids bounds the read, so
     code that runs every pass never reads the lineages that ended."""

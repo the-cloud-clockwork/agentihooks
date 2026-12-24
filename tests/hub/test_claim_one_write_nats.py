@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Barrier
+from traceback import extract_stack
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -70,12 +71,20 @@ def at_once(*asks: Callable[[], Any]) -> list[Any]:
 
 
 @pytest.mark.feature("hub-claim-one-write")
-def test_a_whole_claim_makes_few_requests_one_after_another(url: str) -> None:
+def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, asked = records.Records._run, list[str]()
+
+    def named(self: Any, call: Any) -> Any:
+        callers = [frame.name for frame in extract_stack() if "/scripts/inbox/record" not in frame.filename]
+        asked.append(" < ".join(reversed(callers[-6:-1])))
+        return run(self, call)
+
     with swarm(url) as rig:
         hub, count = rig.hub(), store_calls.Count()
+        monkeypatch.setattr(records.Records, "_run", named)
         with store_calls.into(count):
             assert hub.admit(SLUG, ask()) is not None
-        assert count.in_row <= MOST_IN_A_ROW
+        assert count.in_row <= MOST_IN_A_ROW, "\n".join(asked)
 
 
 @pytest.mark.feature("hub-claim-one-write")

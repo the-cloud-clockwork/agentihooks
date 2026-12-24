@@ -2342,10 +2342,10 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, the one write of claim, execution and launch check, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | Resolving the continuation, with what is left of its branch read, which starts beside `claim` |
-| `seeds` | The overlaps, the group and the claim seeds, with what is left of reading the copied work folder, which starts beside `ledger` |
-| `primed` | Priming the spawn task, with what is left of reading the seat notes, which starts beside `ledger` |
-| `transfer` | The stack base, what is left of recording the agent's hive, which starts beside `ledger`, then the one write of the seat, the pending life, the handoff transfer and the kept admission |
+| `continuation` | What is left of the reads that started earlier, the branch read beside `claim`, the seat notes, the copied work folder and recording the agent's hive beside `ledger`, then holding the seat and resolving the continuation |
+| `seeds` | The overlaps, the group and the claim seeds |
+| `primed` | Priming the spawn task |
+| `transfer` | The stack base and attaching the handoff transfer, then the one write of the seat, the pending life, the transfer and the kept admission |
 
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
 itself. `continuation`, `seeds`, `primed` and `transfer` time the work after the ledger write, which the older line
@@ -2373,17 +2373,18 @@ the step changed in one atomic batch (`scripts.inbox.record_step.as_one`). The k
 
 | Step | Reads | Writes |
 |---|---|---|
+| Release | Hive record | Nothing |
 | Checks before the turn | Hive record, swarm settings, agents, kept admission, claim, held refusals | Nothing, or a refusal hold it lifts |
 | Count inside the turn | Agents of every swarm, expert lineages, hive record | Nothing, or an expert room hold |
 | Claim | Settings, agents, executions, claim, launch checks | Claim, name, execution, agent row, hub launch check |
-| Priming, after the ledger mark | Handoff, ended agents, agents, culture | Nothing |
-| Last write | Seat, transfers | Seat, pending life, transfer, kept admission |
+| Priming, after the ledger mark | Handoff, ended agents, agents, culture, seat, transfers | Seat, pending life, transfer, kept admission |
 
 The claim is refused by the store when any record it read moved meanwhile. It then runs once more on fresh reads, and
 when a record moved again it stores nothing and answers `another admission for the swarm is in progress`. A hub that
 dies at any point leaves a claim only together with its execution and its launch check, which frees both. The agent's
 name is written before the batch where the `names` bucket is on the bus, so a claim that is not stored skips a number.
-The hive of the agent and the ledger row are in other stores and follow the batch. On Redis the same commands run one
+The hive of the agent and the ledger row are in other stores and follow the batch. When a step after the ledger
+mark raises and the ledger cannot take the release either, the admission is kept, so the hive's reopen frees the task. On Redis the same commands run one
 by one.
 
 Until 24 December a claim made about 150 requests one after another, 40 before its first write, so a store that took

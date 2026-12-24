@@ -12,6 +12,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
+from scripts.inbox.record_step import apart
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.master_start import DEADLINE_MS
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
@@ -480,7 +481,6 @@ def test_a_refused_transfer_attach_releases_the_claim_the_agent_and_the_ledger_r
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.handoff import transfers
-    from scripts.swarm.store import SwarmError
 
     def refuse(store: object, slug: str, agent: object) -> None:
         raise SwarmError("The transfer changed; retry the command")
@@ -653,17 +653,16 @@ def test_an_admission_never_replaces_the_agent_another_hive_started_during_its_s
     def racing(slug: str, lane: str, taken: set[str], preferred: str) -> str:
         if not started:
             started.append(None)
-            started[0] = rig.admitter.admit(SLUG, ask())
+            with apart():
+                started[0] = rig.admitter.admit(SLUG, ask())
         return free_seat(slug, lane, taken, preferred)
 
     monkeypatch.setattr(tick_module, "_free_seat", racing)
-    with pytest.raises(SwarmError, match="replacement does not match the current execution"):
-        rig.admitter.admit(SLUG, other)
+    admitted = rig.admitter.admit(SLUG, other)
 
-    [listed] = rig.store.agents(SLUG)
-    assert (listed.name, listed.task, listed.seat) == (started[0]["name"], "t1", "eng-1@sw")
-    assert rig.store.claimant(SLUG, "t3") is None
-    assert rig.admitter.admit(SLUG, other)["task"]["seat"] == "eng-2@sw"
+    seated = {agent.task: (agent.name, agent.seat) for agent in rig.store.agents(SLUG)}
+    assert seated == {"t1": (started[0]["name"], "eng-1@sw"), "t3": (admitted["name"], "eng-2@sw")}
+    assert rig.store.claimant(SLUG, "t3") == admitted["name"]
 
 
 @pytest.mark.feature("hub-admission-seat-choice-race")
@@ -725,7 +724,6 @@ def test_a_seat_whose_earlier_execution_ended_is_admitted_at_the_next_generation
 
 
 def test_a_refused_execution_start_releases_the_claim_and_the_agent(rig, monkeypatch):
-    from scripts.swarm.store import SwarmError
 
     def refuse(slug, agent, previous_execution_id=""):
         raise SwarmError("refused start")
@@ -1165,7 +1163,8 @@ def test_a_repeat_ask_whose_own_ask_was_kept_before_its_turn_answers_that_admiss
     kept: list[dict[str, Any] | None] = []
 
     def admitting(row: dict[str, Any], hive: str) -> str:
-        kept.append(rig.admitter.admit(SLUG, ask()))
+        with apart():
+            kept.append(rig.admitter.admit(SLUG, ask()))
         unplaceable: str = placement(row, hive)
         return unplaceable
 
@@ -1223,9 +1222,10 @@ def test_a_repeat_ask_that_read_the_offer_claimed_by_its_own_finished_admission_
     read = other.view.task
 
     def task(slug: str, task_id: str, mark: Callable[[str], None]) -> Any:
-        kept.append(rig.admitter.admit(SLUG, ask()))
-        if not listed:
-            rig.store.redis.hdel(rig.store.key(SLUG, "agents"), rig.store.claimant(SLUG, "t1"))
+        with apart():
+            kept.append(rig.admitter.admit(SLUG, ask()))
+            if not listed:
+                rig.store.redis.hdel(rig.store.key(SLUG, "agents"), rig.store.claimant(SLUG, "t1"))
         return read(slug, task_id, mark)
 
     monkeypatch.setattr(other.view, "task", task)
@@ -1479,7 +1479,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
             yield busy
 
     monkeypatch.setattr(rig.admitter, "_outdated", bump(100, rig.admitter._outdated))
-    monkeypatch.setattr(rig.admitter, "_key", bump(200, rig.admitter._key))
+    monkeypatch.setattr(rig.admitter, "_held", bump(200, rig.admitter._held))
     monkeypatch.setattr(rig.ledger, "task", bump(400, rig.ledger.task))
     monkeypatch.setattr(admission.readiness, "withdrawal", bump(500, admission.readiness.withdrawal))
     monkeypatch.setattr(rig.admitter, "_unplaceable", bump(600, rig.admitter._unplaceable))
@@ -2299,7 +2299,6 @@ def test_an_admitted_engineer_classifies_its_profile_on_the_hive_without_a_ledge
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import ledger_read, profile_choice
-    from scripts.swarm.store import SwarmError
 
     def refused(slug: str, *keys: str) -> dict:
         raise SwarmError(f"the hosted ledger is unavailable for {slug}: a remote ledger client needs a pinned identity")

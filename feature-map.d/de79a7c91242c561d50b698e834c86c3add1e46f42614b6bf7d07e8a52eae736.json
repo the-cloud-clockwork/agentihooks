@@ -2,7 +2,7 @@
   "id": "joined-record-step",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "The store commands of one body, its pipelines included, are one step on NATS records: the named keys are read together, each command sees the changes before it, and all are stored at once after the body or none when it raises or a change broke halfway. A record that moved meanwhile runs the body once more and then nothing is stored; an unchecked step is refused only for a record it changed. Other threads and what is set apart are stored at once, messages go out after the step, and on Redis the commands run one by one.",
+  "behaviour": "The store commands of one body, its pipelines included, are one step on NATS records: the named keys are read together, each command sees the changes before it, and all are stored at once after the body or none when it raises or a change broke halfway. A record that moved meanwhile runs the body once more and then nothing is stored; an unchecked step is refused only for a record it changed. Other threads and what is set apart are stored at once, messages go out after the step, and a client that has no such step runs the commands one by one.",
   "seam": "scripts.inbox.record_step.as_one",
   "tests": [
     "tests/inbox/test_record_client.py::test_joined_commands_and_pipelines_ask_once_see_each_other_and_are_stored_together",
@@ -13,6 +13,7 @@
     "tests/inbox/test_record_client.py::test_another_thread_and_what_is_apart_are_stored_at_once",
     "tests/inbox/test_record_client.py::test_a_long_hash_is_lent_from_its_copy_until_the_step_changes_it",
     "tests/inbox/test_record_client.py::test_a_message_of_a_joined_step_is_published_once_it_is_stored",
-    "tests/inbox/test_record_client.py::test_on_redis_the_commands_of_a_body_run_one_by_one"
+    "tests/inbox/test_record_client.py::test_a_client_without_joined_steps_runs_the_commands_of_a_body_one_by_one",
+    "tests/inbox/test_record_client.py::test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored"
   ]
 }

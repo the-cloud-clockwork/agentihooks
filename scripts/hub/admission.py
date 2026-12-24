@@ -245,6 +245,11 @@ class Admission:
         queued_ms = SERVE_WAITED_MS.get()
         started = begun - queued_ms
         timer = _StepTimer(self.clock, begun)
+        reported = admission_keys.hive(self.store, request["hive"])
+        if older := as_one(self.store.redis, lambda: self._outdated(request["hive"]), reported, checked=False):
+            refused(slug, request, older)
+            return {hive_admission.HELD: older}
+        timer.mark("release")
         try:
             return self._admitted(slug, request, started, timer)
         except Moved:
@@ -293,10 +298,6 @@ class Admission:
 
     def _offered(self, slug: str, request: dict[str, Any], offer: str, timer: _StepTimer) -> _Offered:
         """The checks of an offer before the hive's turn, which count nothing."""
-        if older := self._outdated(request["hive"]):
-            refused(slug, request, older)
-            return _Offered(answer={hive_admission.HELD: older})
-        timer.mark("release")
         admitted = self._held(offer)
         if admitted:
             live = self._active(slug, admitted)
@@ -634,9 +635,6 @@ class Admission:
         swarm: SwarmTurn,
         heads: Future[dict[str, str]],
     ) -> dict[str, Any] | None:
-        from scripts.hive import orders
-        from scripts.swarm import preempt, profile_choice, prompt, tick
-        from scripts.swarm_ledger import ledger_workspace
         from scripts.tick.steps import place
 
         task_id, now, offer = request["task"], self.clock(), self._key(slug, request)
@@ -665,53 +663,77 @@ class Admission:
         if live is None:
             return None
 
-        def primed() -> dict[str, Any]:
-            claimed: dict[str, Any] = {**row, **live}
-            claimed.update(self._continuation(slug, claimed, rows, heads.result))
-            timer.mark("continuation")
-            claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
-            members: list[str] = claimed.get("group_members") or []
-            claimed["group"] = [
-                {key: rows[member][key] for key in ("id", "title", "description")}
-                for member in members
-                if member in rows
-            ]
-            claimed[orders.SEEDS] = {**seeds.result(), "steering.md": ledger_workspace.steering(claimed, doc)}
-            timer.mark("seeds")
-            found = tick.primed(self.store, slug, agent.seat, claimed, memory.result())
-            task = prompt.carried(successor_fill.task(found, self.store.config(slug), agent.lane))
-            avoid = self.store.failed_harness(slug, task_id)
-            timer.mark("primed")
-            return {
-                **task,
-                "stack_base": self._stack_base(slug, task, rows),
-                "execution_id": agent.execution_id,
-                "admitted_execution_id": agent.execution_id,
-                "execution_generation": agent.generation,
-                profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
-                **({"avoid_harness": avoid} if avoid else {}),
-            }
-
-        def kept(task: dict[str, Any]) -> dict[str, Any]:
-            self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
-            self.store.seats.occupy(agent.seat, name, now)
-            transfer = transfers.attach(self.store, slug, agent)
-            admitted = {"hive": request["hive"], "name": name, "task": {**task, "transfer": transfer}}
-            redis.set(offer, json.dumps(admitted), px=ADMITTED_MS)
-            preempt.attempted(self.store, slug, task_id, now)
-            redis.delete(claiming_key(offer), self.store.key(slug, CLAIM_REFUSED, task_id))
-            return admitted
-
+        started = {"seat": agent.seat, "execution_id": agent.execution_id, "execution_generation": agent.generation}
+        unreleased = {"hive": request["hive"], "name": name, "task": {**row, **started}}
         try:
-            task = as_one(redis, primed, admission_keys.primed(self.store, slug, task_id), checked=False)
+            beside = heads.result(), seeds.result(), memory.result()
             placed.result()
-            writes = admission_keys.kept(self.store, slug, task_id, agent.seat, name, offer)
-            admitted = as_one(redis, partial(kept, task), writes, checked=False)
+            handed = partial(self._handed, slug, request, agent, now, {**row, **live}, rows, doc, timer, *beside)
+            admitted = as_one(
+                redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
+            )
             timer.mark("transfer")
         except Exception:
-            self._release(slug, task_id, name)
+            self._release(slug, task_id, name, (offer, unreleased))
             redis.delete(offer)
             raise
+        return admitted
+
+    def _handed(
+        self,
+        slug: str,
+        request: dict[str, Any],
+        agent: AgentRecord,
+        now: int,
+        claimed: dict[str, Any],
+        rows: dict[str, Any],
+        doc: dict[str, Any],
+        timer: _StepTimer,
+        heads: dict[str, str],
+        seeds: dict[str, str],
+        memory: dict[str, Any],
+    ) -> dict[str, Any]:
+        """The admission of a claimed agent: its spawn task primed and its seat, pending life and transfer written with
+        the kept admission."""
+        from scripts.hive import orders
+        from scripts.swarm import preempt, profile_choice, prompt, tick
+        from scripts.swarm_ledger import ledger_workspace
+
+        task_id, name, offer = request["task"], agent.name, self._key(slug, request)
+        redis = cast(Any, self.store).redis
+        self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
+        self.store.seats.occupy(agent.seat, name, now)
+        claimed = {**claimed, **self._continuation(slug, claimed, rows, lambda: heads)}
+        timer.mark("continuation")
+        claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
+        members: list[str] = claimed.get("group_members") or []
+        claimed["group"] = [
+            {key: rows[member][key] for key in ("id", "title", "description")} for member in members if member in rows
+        ]
+        claimed[orders.SEEDS] = {**seeds, "steering.md": ledger_workspace.steering(claimed, doc)}
+        timer.mark("seeds")
+        primed = tick.primed(self.store, slug, agent.seat, claimed, memory)
+        task = prompt.carried(successor_fill.task(primed, self.store.config(slug), agent.lane))
+        timer.mark("primed")
+        task["stack_base"] = self._stack_base(slug, task, rows)
+        identity = {
+            "execution_id": agent.execution_id,
+            "admitted_execution_id": agent.execution_id,
+            "execution_generation": agent.generation,
+            profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
+        }
+        avoid = self.store.failed_harness(slug, task_id)
+        task["transfer"] = transfers.attach(self.store, slug, agent)
+        admitted = {
+            "hive": request["hive"],
+            "name": name,
+            "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
+        }
+        redis.set(offer, json.dumps(admitted), px=ADMITTED_MS)
+        preempt.attempted(self.store, slug, task_id, now)
+        if redis.get(claiming_key(offer)) == request["hive"]:
+            redis.delete(claiming_key(offer))
+        redis.delete(self.store.key(slug, CLAIM_REFUSED, task_id))
         return admitted
 
     def _taken(
@@ -896,8 +918,18 @@ class Admission:
                 file=sys.stderr,
             )
 
-    def _release(self, slug: str, task_id: str, name: str) -> bool:
-        return release.release(self.store, self.ledger, slug, task_id, name, self.clock())
+    def _release(
+        self, slug: str, task_id: str, name: str, unreleased: tuple[str, dict[str, Any]] | None = None
+    ) -> bool:
+        """Opens the task again. A release that raises keeps the unreleased admission under its offer, so the reopen the
+        hive sends frees the task."""
+        try:
+            return release.release(self.store, self.ledger, slug, task_id, name, self.clock())
+        except Exception:
+            if unreleased is not None:
+                offer, admitted = unreleased
+                cast(Any, self.store).redis.set(offer, json.dumps(admitted), px=ADMITTED_MS)
+            raise
 
     def free(self, slug: str, agent: AgentRecord) -> bool:
         """Returns the claimed task of an admitted agent whose hive never started it to open, releasing its hive slot,

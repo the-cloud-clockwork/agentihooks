@@ -12,10 +12,11 @@ from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_step import Moved, apart, as_one
 from scripts.inbox.records import GATE, Record, Step
+from scripts.swarm.keyspace import ROOT
 from tests.inbox.test_record_copies import Held
-from tests.store_double import StoreDouble
+from tests.store_double import StoreDouble, StoreServer
 
-ROW, LIST, OTHER = "agentihooks:swarm:rig:agents", "agentihooks:swarm:rig:history", "agentihooks:swarm:rig:config"
+ROW, LIST, OTHER = (f"{ROOT}:swarm:rig:{part}" for part in ("agents", "history", "config"))
 LONG = {f"agent-{number}": "working" for number in range(500)}
 
 
@@ -221,14 +222,26 @@ def test_a_message_of_a_joined_step_is_published_once_it_is_stored(
 
 
 @pytest.mark.feature("joined-record-step")
-def test_on_redis_the_commands_of_a_body_run_one_by_one() -> None:
-    redis = StoreDouble()
+def test_a_client_without_joined_steps_runs_the_commands_of_a_body_one_by_one() -> None:
+    kept: dict[str, str] = {}
 
     def body() -> None:
-        redis.set(OTHER, "kept")
+        kept[OTHER] = "kept"
         raise LookupError("late")
 
     with pytest.raises(LookupError, match="late"):
-        as_one(redis, body, [OTHER])
-    assert redis.get(OTHER) == "kept"
-    redis.close()
+        as_one(object(), body, [OTHER])
+    assert kept == {OTHER: "kept"}
+
+
+@pytest.mark.feature("joined-record-step")
+def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored() -> None:
+    server = StoreServer()
+    first, second = StoreDouble(server=server), StoreDouble(server=server)
+
+    def body() -> str | None:
+        first.set(OTHER, "joined")
+        return second.get(OTHER)
+
+    assert as_one(first, body, [OTHER]) is None
+    assert second.get(OTHER) == "joined"

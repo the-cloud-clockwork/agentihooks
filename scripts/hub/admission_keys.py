@@ -35,23 +35,23 @@ def _agents(store: Any, slug: str) -> list[str]:
     return [*(store.key(slug, part) for part in AGENTS), *fenced]
 
 
-def _hive(store: Any, hive: str) -> list[str]:
-    return [registry.key(hive), *_state(store, f"hive-{hive}")]
+def hive(store: Any, asking: str) -> list[str]:
+    """What the record of a hive is read from."""
+    return [registry.key(asking), *_state(store, f"hive-{asking}")]
 
 
 def judged(store: Any, slug: str, request: dict[str, Any], offer: str) -> list[str]:
     """What the checks of an offer before the hive's turn read."""
-    task, hive = request["task"], request["hive"]
-    held = [store.key(slug, "claim", task), store.key(slug, REFUSAL_HOLD, task, hive)]
+    task, asking = request["task"], request["hive"]
+    held = [store.key(slug, "claim", task), store.key(slug, REFUSAL_HOLD, task, asking)]
     refused = store.key(slug, CLAIM_REFUSED, task)
-    return [offer, *_hive(store, hive), *_agents(store, slug), *held, refused, INDEX]
+    return [offer, *hive(store, asking), *_agents(store, slug), *held, refused, INDEX]
 
 
 def counted(store: Any, slugs: Iterable[str], request: dict[str, Any], offer: str) -> list[str]:
     """What the count of a hive's agents over every swarm reads."""
-    experts = (expert_lineage.ACTIVE, expert_lineage.LINEAGES)
-    swarms = [key for slug in slugs for key in (*_agents(store, slug), *(store.key(slug, part) for part in experts))]
-    return [offer, claiming(offer), INDEX, *_hive(store, request["hive"]), *_state(store, fencing.BUCKET), *swarms]
+    swarms = [key for slug in slugs for key in (*_agents(store, slug), *expert_lineage.running_keys(store, slug))]
+    return [offer, claiming(offer), INDEX, *hive(store, request["hive"]), *_state(store, fencing.BUCKET), *swarms]
 
 
 def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
@@ -63,17 +63,13 @@ def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
     return [claim, f"{claim}:generation", claiming(offer), seat, *own, *fenced, *_state(store, fencing.BUCKET)]
 
 
-def primed(store: Any, slug: str, task: str) -> list[str]:
-    """What the task of a claimed agent is primed from."""
-    handoff = [store.key(slug, part, task) for part in ("handoff", "handoff-envelope")]
-    return [*handoff, *_agents(store, slug), *(store.key(slug, part) for part in PRIMED), store.culture.key(slug)]
-
-
-def kept(store: Any, slug: str, task: str, seat: str, name: str, offer: str) -> list[str]:
-    """What the last write of an admission reads and changes."""
-    held: seats.SeatRegistry = store.seats
+def handed(store: Any, slug: str, task: str, seat: str, name: str, offer: str) -> list[str]:
+    """What the task of a claimed agent is primed from, and what the last write of its admission changes."""
+    primed = [store.key(slug, part, task) for part in ("handoff", "handoff-envelope")]
+    primed += [*_agents(store, slug), *(store.key(slug, part) for part in PRIMED), store.culture.key(slug)]
+    held: Any = store.seats
     taken = [held.key(seat), f"{held.key(seat)}:history", f"{seats.PREFIX}-of:{name}"]
-    listed = [held.seat_index(slug), held.unsettled_key(slug)]
+    listed = [held.seat_index(slug), held.unsettled_key(slug), store.key(slug, "pending-lives")]
     moved = [store.key(slug, *part, "transfers") for part in ((), ("at",), (f"task:{task}",))]
     waits = [store.key(slug, part, task) for part in (preempt.EPISODE, preempt.LANE, CLAIM_REFUSED)]
-    return [offer, claiming(offer), store.key(slug, "pending-lives"), *taken, *listed, *moved, *waits]
+    return [offer, claiming(offer), *primed, *taken, *listed, *moved, *waits]

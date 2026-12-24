@@ -195,11 +195,10 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
 @pytest.mark.feature("hub-claim-one-write")
 def test_what_a_claim_is_refused_for_names_no_report_of_the_hive(rig: SimpleNamespace) -> None:
     request, offer = ask(), "agentihooks:swarm:sw:spoke-admission:t1:0"
-    before = admission_keys.judged(rig.store, SLUG, request, offer)
-    report = {key for key in before if key.startswith("agentihooks:hive:") or ":state:hive-" in key}
+    report = set(admission_keys.hive(rig.store, "hive-a"))
     held = admission_keys.claimed(rig.store, SLUG, "t1", offer)
 
-    assert len(report) == 5
+    assert report <= set(admission_keys.judged(rig.store, SLUG, request, offer))
     assert report.isdisjoint(held)
     assert {rig.store.key(SLUG, "claim", "t1"), rig.store.key(SLUG, "agents")} <= set(held)
     assert report <= set(admission_keys.counted(rig.store, [SLUG], request, offer))
