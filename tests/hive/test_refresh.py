@@ -5,15 +5,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
-from scripts.hive import auth, cli, registry, server
+from scripts.hive import auth, cli, redis_acl, registry, server
 from scripts.swarm import store
 
 PUBLIC = "rediss://hive.example:6380/0"
 BAD_REFRESH_BODY = "the body must be a JSON object with a string ledger_credential"
+BAD_MEMBER = "member must be a string when the body holds one"
 NO_MEMBER = "the ledger credential belongs to no hive member"
 
 
@@ -88,6 +91,122 @@ def test_a_refresh_retires_the_previous_password(admin):
     assert len(admin.acl_getuser(f"hive-{grant['id']}")["passwords"]) == 1
     assert not _accepts(admin, grant["redis_url"])
     assert _accepts(admin, refreshed["redis_url"])
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    held = SimpleNamespace(now=1_798_000_000.0)
+    monkeypatch.setattr(auth, "time", SimpleNamespace(time=lambda: held.now))
+    return held
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_two_pods_of_one_hive_refresh_in_turn_and_a_revoke_ends_both(admin: Any) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    credential, user = grant["ledger_credential"], f"hive-{grant['id']}"
+
+    first = auth.refresh(admin, credential, PUBLIC, "pod-0")["redis_url"]
+    second = auth.refresh(admin, credential, PUBLIC, "pod-1")["redis_url"]
+    assert _accepts(admin, first) and _accepts(admin, second)
+
+    newer = auth.refresh(admin, credential, PUBLIC, "pod-0")["redis_url"]
+    assert not _accepts(admin, first)
+    assert _accepts(admin, second) and _accepts(admin, newer)
+
+    auth.regrant(admin)
+    assert _accepts(admin, second) and _accepts(admin, newer)
+
+    auth.revoke(admin, grant["id"])
+    assert user not in admin.acl_users()
+    assert auth.member(admin, grant["id"]) is None
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_a_refresh_without_a_pod_name_replaces_only_the_unnamed_password(admin: Any) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    credential = grant["ledger_credential"]
+
+    named = auth.refresh(admin, credential, PUBLIC, "pod-0")["redis_url"]
+    assert _accepts(admin, grant["redis_url"])
+
+    unnamed = auth.refresh(admin, credential, PUBLIC)["redis_url"]
+    assert not _accepts(admin, grant["redis_url"])
+    assert _accepts(admin, named) and _accepts(admin, unnamed)
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_a_pod_gone_for_a_day_loses_its_password_and_a_live_one_keeps_it(admin: Any, clock: SimpleNamespace) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    credential = grant["ledger_credential"]
+    urls = {pod: auth.refresh(admin, credential, PUBLIC, pod)["redis_url"] for pod in ("gone", "live")}
+
+    clock.now += auth.POD_GONE_S
+    auth.refresh(admin, credential, PUBLIC, "new")
+    assert _accepts(admin, urls["gone"])
+
+    clock.now += 1
+    registry.beat(admin, grant["id"], {"heartbeat_at": int(clock.now * 1000)})
+    registry.join(admin, grant["id"], "live", int(clock.now * 1000))
+    auth.refresh(admin, credential, PUBLIC, "new")
+    assert not _accepts(admin, urls["gone"]) and not _accepts(admin, grant["redis_url"])
+    assert _accepts(admin, urls["live"])
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_a_hive_keeps_four_passwords_at_most_and_drops_the_longest_unseen(admin: Any, clock: SimpleNamespace) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    urls = [grant["redis_url"]]
+    for pod in range(5):
+        clock.now += 1
+        urls.append(auth.refresh(admin, grant["ledger_credential"], PUBLIC, f"pod-{pod}")["redis_url"])
+
+    assert [_accepts(admin, url) for url in urls] == [False, False, True, True, True, True]
+    assert len(admin.acl_getuser(f"hive-{grant['id']}")["passwords"]) == 4
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_a_redis_user_lost_on_restart_comes_back_with_every_pods_password(admin: Any) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    other = auth.refresh(admin, grant["ledger_credential"], PUBLIC, "pod-1")["redis_url"]
+    admin.acl_deluser(f"hive-{grant['id']}")
+
+    own = auth.refresh(admin, grant["ledger_credential"], PUBLIC, "pod-0")["redis_url"]
+
+    assert _accepts(admin, other) and _accepts(admin, own)
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_a_pod_that_refreshes_while_another_does_keeps_its_password(
+    admin: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    set_user = redis_acl.set_user
+    between: list[str] = []
+
+    def overtaken(*args: Any) -> None:
+        if not between:
+            between.append("")
+            between.append(auth.refresh(admin, grant["ledger_credential"], PUBLIC, "pod-1")["redis_url"])
+        set_user(*args)
+
+    monkeypatch.setattr(redis_acl, "set_user", overtaken)
+    own = auth.refresh(admin, grant["ledger_credential"], PUBLIC, "pod-0")["redis_url"]
+
+    assert _accepts(admin, own) and _accepts(admin, between[1])
+
+
+@pytest.mark.feature("hive-password-per-pod")
+def test_the_refresh_endpoint_takes_the_name_of_the_pod(admin: Any, hive: str) -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC)
+    urls: list[str] = []
+    for pod in ("pod-0", "pod-1"):
+        body = json.dumps({"ledger_credential": grant["ledger_credential"], "member": pod}).encode()
+        with urllib.request.urlopen(urllib.request.Request(hive + "/hive/refresh", data=body), timeout=5) as response:
+            answer = json.load(response)
+        assert sorted(answer) == ["id", "redis_url"]
+        urls.append(answer["redis_url"])
+
+    assert all(_accepts(admin, url) for url in urls)
 
 
 @pytest.mark.parametrize("credential", ["", "not-a-member"])
@@ -218,6 +337,8 @@ def test_the_refresh_endpoint_answers_with_the_refreshed_grant(admin, hive):
         (b'{"code": "x"}', 400, BAD_REFRESH_BODY),
         (b'{"ledger_credential": 1}', 400, BAD_REFRESH_BODY),
         (b"not json", 400, BAD_REFRESH_BODY),
+        (b'["ledger_credential"]', 400, BAD_REFRESH_BODY),
+        (b'{"ledger_credential": "nobody", "member": 1}', 400, BAD_MEMBER),
     ],
 )
 def test_the_refresh_endpoint_refuses_bad_credentials_and_bodies(hive, body, status, error):
