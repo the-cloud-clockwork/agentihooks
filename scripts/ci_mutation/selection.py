@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import os
 import re
+import shutil
 import sys
 import tempfile
 import traceback
@@ -373,6 +374,21 @@ def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> li
         if failed := [process.exitcode for process, _ in processes if process.exitcode != 0]:
             raise SystemExit(failed[0])
         return sorted({test for _, output in processes for test in json.loads(output.read_text())})
+
+
+def copy_sandbox_files(runner: Any) -> None:
+    """Copy the configured extra paths under mutants/ like mutmut, which would turn every link into a plain file."""
+
+    def linked(folder: str, names: list[str]) -> set[str]:
+        return {name for name in names if (Path("mutants") / folder / name).is_symlink()}
+
+    for name in runner.Config.get().also_copy:
+        source, target = Path(name), Path("mutants") / name
+        if source.is_dir():
+            # Configured folders may nest, and copytree cannot replace a link an earlier one made.
+            shutil.copytree(source, target, symlinks=True, ignore=linked, dirs_exist_ok=True)
+        elif source.exists():
+            shutil.copy2(source, target)
 
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
@@ -877,6 +893,7 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     runner.PytestRunner.execute_pytest = memory.wrap(runner.PytestRunner.execute_pytest)
     # mutmut 3.6.0 writes one copy of a whole function per selected mutant.
     runner.write_all_mutants_to_file = write_selected
+    runner.copy_also_copy_files = partial(copy_sandbox_files, runner)
     with retry_timeouts(runner, memory, shard[0], run_tests, run_unit) as retry:
         runner.os = forked_children(retry)
         for name in [name for name in sys.modules if name == "scripts" or name.startswith("scripts.")]:
