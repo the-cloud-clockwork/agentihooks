@@ -60,7 +60,6 @@ CALLED = {
     "semgrep.yml:charts": "a job added to a called workflow needs the called lane form for the branch lane grader",
     "semgrep.yml:gates": "the gates moved beside the scan run in a called workflow and must not hold the caller lane",
     "dev-short.yml": "the short checks of a dev push run in its own run, one push at a time, and must not hold a lane",
-    "docs-sanity.yml:scan": "the reusable docs sanity scan runs in its caller's repository and must not hold a lane there",
     "protected-execution-fixture.yml": "the protected execution fixture runs inside its proof caller's run and must not "
     "hold the caller lane",
 }
@@ -73,7 +72,6 @@ EXCLUDED = {
     "coverage-stability.yml": "a manual dispatch runs one short job that only reads dev run data",
     "proofs.yml": "each proof dispatch runs in its own focused proof group and never waits behind a Tests dispatch",
     "publish-pypi.yml": "operator release path from main",
-    "release.yml": "operator release path; a dry run tags and pushes nothing",
     "swarm-image.yml": "a manual dispatch runs no job; its jobs are gated to a dev push or a published release",
 }
 if (_WORKFLOWS / "access-audit.yml").exists():

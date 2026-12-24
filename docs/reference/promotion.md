@@ -39,7 +39,7 @@ Every gate run joins the single `promotion-dev` concurrency group, with `cancel-
 
 ## What a promotion does
 
-The job runs on `ubuntu-latest` in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, the same group the manual `release.yml` uses, so two version computations never overlap.
+The job runs on `ubuntu-latest` in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, so two version computations never overlap.
 
 1. **Mint an App token.** `actions/create-github-app-token` uses the `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets, scoped to this repository with metadata read and contents, pull requests and workflows write.
 2. **Compare trees.** When `main` already carries the graded tree, no pull request is made and the job goes straight to release. When the `main` commit message names an earlier graded revision (`Graded dev revision: <sha>`), the graded revision must descend from it on `dev`. A revision that is that revision, an ancestor of it or diverged from it ends superseded: the step sets the `superseded` output to the revision `main` names, writes a `Promotion superseded` summary, and merges, tags and releases nothing, so a rerun of an old run never rolls `main` back. The check needs that line on the current `main` commit, which every promotion made by this job writes; a `main` commit without it skips the check.
@@ -186,17 +186,6 @@ killed all 24 mutants. After merge, [helm-kind / kind in dev push 39098125691](h
 succeeded. That job proves the missing git recovery; it does not establish that
 every check in that push passed or that a release was promoted.
 
-## Manual releases
-
-`release.yml` remains for manual and dry run releases:
-
-```bash
-gh workflow run release.yml --ref dev -f bump=patch          # patch, minor or major
-gh workflow run release.yml --ref dev -f bump=minor -f dry_run=true
-```
-
-A real run must start from `dev`; a dry run tags and builds only inside the CI checkout. It uses the same `scripts/ci_release.sh` stages and the same `release-version` lock as promotion.
-
 ## Checking a promotion
 
 ```bash
@@ -216,7 +205,7 @@ Immediately after a green gate run promotes, `main` carries the graded `dev` tre
 | Setting | Where | Purpose |
 |---|---|---|
 | `TCC_CI_CLIENT_ID`, `TCC_CI_APP_PRIVATE_KEY` | repository secrets, passed by `test.yml` | Mint the App token that creates and deletes the snapshot branch, opens and merges the promotion pull request, pushes the tag and creates the release |
-| `release` environment | `.github/environments/release.json` | Deployment only from `dev`; the promotion job and `release.yml` both use it |
+| `release` environment | `.github/environments/release.json` | Deployment only from `dev`; the promotion job uses it |
 | `version-tags.json` ruleset | `.github/rulesets/` | A `v*` tag cannot be moved, force pushed or deleted |
 | `main-prod-lockdown` ruleset | `.github/rulesets/` | `main` needs a pull request, linear history and `Gate — Required` from the `tcc-main-ci` App on the snapshot; the squash merge and the grade status satisfy them |
 | `promote` budget | `scripts/ci_budget` | Ten minute reporting budget; the job timeout is 40 minutes |
