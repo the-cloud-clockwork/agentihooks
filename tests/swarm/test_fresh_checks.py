@@ -726,6 +726,25 @@ def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_re
             assert not check()
 
 
+@pytest.mark.feature("hand-started-master-record-completed")
+def test_the_hand_started_master_check_fails_once_a_bare_record_stays_or_a_guard_is_gone() -> None:
+    from scripts.swarm import master_start
+    from scripts.swarm_v2 import slave_seats
+
+    def unlocked(store: Any, slug: str, agents: list[Any], runtime: Any, hive: str) -> bool:
+        return master_start._bind(store, slug, agents[0], runtime, hive)
+
+    check = fresh_proof.CHECKS["hand-started-master-record"]
+    assert check()
+    for name, answer in (("unfinished", False), ("hooked", False), ("hooked", True)):
+        with patch.object(master_start, name, return_value=answer):
+            assert not check()
+    with patch.object(master_start, "complete", unlocked):
+        assert not check()
+    with patch.object(slave_seats, "_paired", return_value={}):
+        assert not check()
+
+
 @pytest.mark.feature("hub-admission-expert-room-reserve")
 def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
     from scripts.hub.admission import Admission

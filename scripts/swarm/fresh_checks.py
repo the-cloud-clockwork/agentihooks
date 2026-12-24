@@ -1436,3 +1436,43 @@ def graphql_protection_refused() -> bool:
         payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in commands]
         answers = [master_coding.protection_refusal(payload) for payload in payloads]
     return answers == [master_coding.PROTECTION_REFUSAL] * 3 + [""]
+
+
+def hand_started_master_record() -> bool:
+    """Whether the hive of a live front door master completes the bare record a hand start left, so a slave pairs with
+    it, and leaves alone a master whose hooks never beat or whose launch still runs."""
+    from scripts import terminate_agent
+    from scripts.swarm import idle, live_binding, master_start, take_master
+    from scripts.swarm.store import MASTER, AgentRecord, seat_address
+    from scripts.swarm_v2 import slave_seats
+
+    facts = {"harness": "claude", "model": "probe", "effort": "high"}
+    bare = AgentRecord("probe", MASTER, MASTER, state="starting", started_at=1, seat=seat_address("probe", MASTER))
+    session = SimpleNamespace(name=bare.name, session_id="talk", status="alive", process=Mock(pid=1, start_time=1))
+
+    def completed(beat: dict[str, int] | None, launch: str | None = None) -> AgentRecord | None:
+        store, runtime = MagicMock(), Mock()
+        store.agents.return_value = [bare]
+        store.redis.get.return_value = launch
+        store.seats.occupant.return_value.occupant = bare.name
+        runtime.conversations.return_value = {"pane": "talk"}
+        with (
+            patch.object(terminate_agent, "sessions", return_value=[session]),
+            patch.object(idle, "heartbeat", return_value=beat),
+            patch.object(live_binding, "read", return_value=facts),
+            patch.object(take_master, "pid_route", return_value=""),
+            patch.object(take_master, "placed") as placed,
+        ):
+            wrote = master_start.complete(store, "probe", [bare], runtime, "root")
+        return placed.call_args.args[2] if wrote and placed.call_args.args[3] == "root" else None
+
+    def paired(record: AgentRecord) -> bool:
+        store = Mock()
+        store.agents.return_value = [record]
+        return bool(cast(Any, slave_seats)._paired(store, "probe", {bare.seat: bare.name}))
+
+    beat = {"at": 2}
+    found = completed(beat)
+    if found is None or (found.state, found.pane_id, found.launched_at) != ("working", "pane", bare.started_at):
+        return False
+    return paired(found) and not paired(bare) and completed(None) is None and completed(beat, "held") is None
