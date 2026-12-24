@@ -37,6 +37,7 @@ JOB_PAGE = 100
 SERVER_ERROR = re.compile(r"HTTP 5\d\d")
 SERVER_ATTEMPTS = 3
 SERVER_BACKOFF = 5
+RECORD_S = 150
 
 
 class UnusableRecord(ValueError):
@@ -46,7 +47,8 @@ class UnusableRecord(ValueError):
 def _api(endpoint: str, timeout: int = 60) -> bytes:
     for attempt in range(SERVER_ATTEMPTS):
         try:
-            return cast(bytes, gh_api([endpoint], timeout=timeout).stdout)
+            limit = RECORD_S if endpoint.endswith("/zip") else timeout
+            return cast(bytes, gh_api([endpoint], timeout=limit).stdout)
         except subprocess.CalledProcessError as error:
             stderr = error.stderr.decode()
             print(stderr, file=sys.stderr)

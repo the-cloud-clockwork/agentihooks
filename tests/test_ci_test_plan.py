@@ -112,6 +112,20 @@ def test_the_api_reads_through_gh_and_fails_on_an_error(monkeypatch):
     ]
 
 
+@pytest.mark.feature("dev-push-keeps-the-coverage-record")
+def test_a_record_download_gets_the_time_a_slow_runner_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits: list[object] = []
+
+    def run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        limits.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(args[0], 0, stdout=b"{}")
+
+    monkeypatch.setattr(ci_test_plan.subprocess, "run", run)
+    ci_test_plan._api(f"{ACTIONS}/artifacts/1/zip")
+    assert limits == [ci_test_plan.RECORD_S]
+    assert ci_test_plan.RECORD_S >= 27_339_511 / 350_000
+
+
 @pytest.mark.feature("ci-select-reuse-download-failure")
 @pytest.mark.parametrize(
     "message", ["HTTP 403: Resource not accessible by integration", "HTTP 404: Not Found", "HTTP 502: Bad Gateway", ""]

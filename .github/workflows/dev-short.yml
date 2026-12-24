@@ -102,7 +102,7 @@ jobs:
     with:
       pool: standard
       recipe: job
-      command: '{"job": "dev-push/select", "minutes": 5, "base": ${{ toJSON(needs.base.outputs.base) }}}'
+      command: '{"job": "dev-push/select", "minutes": 10, "base": ${{ toJSON(needs.base.outputs.base) }}}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
