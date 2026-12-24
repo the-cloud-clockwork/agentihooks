@@ -1,3 +1,4 @@
+import argparse
 import dataclasses
 import inspect
 import json
@@ -207,6 +208,26 @@ def test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_arg
     assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1)
     assert set(verdict.durations) == set(selected)
     assert not lab.flakes.exists()
+
+
+@pytest.mark.feature("lab-test-argument-file")
+def test_the_selection_file_reads_back_as_the_batch_nodes_when_a_node_is_outside_ascii(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected = ("tests/test_caf\u00e9.py::test_\u00e9", "tests/test_\udcff.py::test_undecodable_file_name")
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
+    parser.add_argument("nodes", nargs="*")
+    read: list[list[str]] = []
+
+    def launch(_box: sandbox.Sandbox, argv: list[str], _timeout: float, _net: bool = False) -> sandbox.Outcome:
+        read.append(parser.parse_args(argv[-1:]).nodes)
+        return sandbox.Outcome(code=0, log=tmp_path / "log.txt")
+
+    monkeypatch.setattr(sandbox.Sandbox, "run", launch)
+
+    run_tests.run(selected, tmp_path, VENV, 1, _lab(tmp_path, _manifest(dict.fromkeys(selected, [])), {}))
+
+    assert read == [list(selected)]
 
 
 def test_a_batch_whose_first_collection_fails_is_flaky_with_a_row_per_batch_test(tmp_path: Path) -> None:
