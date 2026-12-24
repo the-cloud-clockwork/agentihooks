@@ -5,14 +5,10 @@ description: Serena through the agentihooks router — activate the worktree by 
 
 # Code Intelligence — Serena Through the Router
 
-One router endpoint, one Serena per worktree: every `mcp__serena__*` call goes through it.
+One router, one Serena/worktree; every `mcp__serena__*`→it
 
-- Session start / worktree change → `activate_project <abs path>`; success = `Active project: <path> (worktree)`.
-- Language-server code (`.serena/project.yml`) → `get_symbols_overview`/`find_symbol` (read), `replace_symbol_body`, `insert_after_symbol`/`insert_before_symbol`, `rename_symbol`, `replace_content` (edit). Else → built-in Read/Edit/Write.
-- `read_file`/`search_for_pattern` → Codex only, via `/mcp?tools=read_file,search_for_pattern`, for text a symbol lookup names only.
-- `No project is active` → re-activate (router may have restarted). `primary checkout: … refused` → `wt.sh new` (`worktree` skill), activate it.
-- Edit result not ending `(applied in <root>)` matching your worktree → re-activate before the next edit.
-- Python symbol-edited everywhere except direct base-branch work (operator-asked, `WT_BASE_BRANCH` default `dev`): built-in Read/Edit in the primary checkout; router refuses the primary checkout otherwise.
-- Sub-agents: parent's worktree, parent's `activate_project`.
-- `agentihooks serena status` lists backends; `wt.sh done` releases one. No hand-registered Serena, no manual `serena start-mcp-server`.
-- `AGENTIHOOKS_SERENA=false` → off switch (session/machine): all edits pass, no directive.
+- Switch/start→`activate_project <abs path>`=`Active project: <path> (worktree)`
+- `.serena/project.yml` read=`get_symbols_overview`/`find_symbol`, edit=`replace_symbol_body`/`insert_after_symbol`/`insert_before_symbol`/`rename_symbol`/`replace_content`, else Read/Edit/Write; Codex `read_file`/`search_for_pattern`(`/mcp?tools=read_file,search_for_pattern`)=text
+- Re-activate `No project is active`; `primary checkout: … refused`→`wt.sh new`(worktree skill)+activate; `(applied in <root>)`≠worktree
+- Python symbol-edited except operator-asked direct `WT_BASE_BRANCH`(default dev): Read/Edit, primary checkout; else refused
+- Sub-agents: parent worktree+`activate_project`, never own. `agentihooks serena status`=backends; `wt.sh done`=free one; no hand-registered/manual `serena start-mcp-server`. `AGENTIHOOKS_SERENA=false`=off: edits pass,no directive

@@ -35,6 +35,7 @@ SHRINK_ONLY = (
     "tests/WHOLE_LEDGER_ALLOWLIST.json",
     "tests/TICK_PATTERN_ALLOWLIST.json",
     "tests/DOCS_SANITY_BASELINE.json",
+    "tests/DOCTRINE_SIZE_BASELINE.json",
     "tests/LEDGER_WRITE_DOCTRINE_ALLOWLIST.json",
     "tests/REPLY_BOUND_ALLOWLIST.json",
 )

@@ -217,7 +217,7 @@ Goal: domain rules frozen-test-traceable, refactors equivalent, outputs audited;
 
 ### 5.1 All levels
 
-- **agentihooks and agentihooks-bundle**: lands on `dev` by direct push, no PR (CI §3 minimum); other repos keep their own way in.
+- **agentihooks and agentihooks-bundle**: lands on `dev` by direct push, no PR (CI §3 minimum); any other repository keeps its own way in.
 - One logical change per landing.
 - Integration keeps merging; promotion waits for green (§1.1).
 

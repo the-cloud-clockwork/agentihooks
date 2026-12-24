@@ -1,6 +1,6 @@
 ---
 name: tick-step
-description: "Adds or changes a swarm tick step the one gate-accepted way: scaffolds its artefacts, fills the body against declared ports, and runs the tick pattern and catalogue checks. Use for \"tick step\", \"new step\" or \"tick task\"."
+description: "Adds or changes a swarm tick step the one gate-accepted way: scaffolds its artefacts, fills the body against declared ports, and runs the tick pattern and catalogue checks. Use when the operator says \"tick step\", \"new step\" or \"tick task\"."
 argument-hint: "STEP_NAME"
 ---
 
