@@ -773,6 +773,38 @@ for (const name of [...BESIDE, 'test-summary']) {
   }
 }
 
+for (const [label, jobs, said, red, open] of [
+  ['red mutation jobs', [['mutation-shard (47)', 'failure'], ['mutation-shard (3)', 'cancelled'], ['mutation', 'failure'], ['Gate — Required', 'failure']],
+    'Promotion ready passed. Red beside it: mutation, mutation-shard, Gate — Required.', 'mutation, mutation-shard, Gate — Required', 'none'],
+  ['mutation jobs that still run', [['mutation-stats (3)', null], ['mutation', 'success']],
+    'Promotion ready passed. Not finished: mutation-stats.', 'none', 'mutation-stats'],
+  ['green mutation jobs', [['mutation', 'success'], ['mutation-probe', 'skipped']],
+    'The integration grade passed for the verified snapshot tree.', 'none', 'none'],
+]) {
+  test(`the status on main and the promotion summary name ${label}`, async () => {
+    const f = unstableFixture();
+    const tables = [];
+    const summary = f.core.summary;
+    const addTable = summary.addTable;
+    summary.addTable = rows => { tables.push(...rows); return addTable.call(summary, rows); };
+    jobs.forEach(([name, conclusion], id) => f.jobs.push({ id: 80 + id, run_id: 42, name,
+      status: conclusion ? 'completed' : 'in_progress', conclusion }));
+    await promote(f);
+    assert.equal(f.grades.at(-1).state, 'success');
+    assert.equal(f.grades.at(-1).description, said);
+    assert.deepEqual(tables.find(([name]) => name === 'Red beside the release')?.[1], red);
+    assert.deepEqual(tables.find(([name]) => name === 'Not finished beside the release')?.[1], open);
+  });
+}
+
+test('the status on main stays inside the length GitHub takes when every mutation job is red', async () => {
+  const f = unstableFixture();
+  BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
+  await promote(f);
+  assert.ok(f.grades.at(-1).description.length <= 140);
+  assert.match(f.grades.at(-1).description, /Red beside it: mutation, /);
+});
+
 for (const [name, alter] of [
   ['missing current job', f => { f.jobs.length = 0; }],
   ['duplicate current jobs', f => { f.jobs.push({ ...f.jobs[0], id: 73 }); }],
