@@ -70,7 +70,7 @@ document:
 | A pass holding a view of `slug` that a ledger write left stale | `view.document(slug)`: the held view patched with one delta read, which replaces `view.CURRENT` and the held view and clears the stale mark |
 | A pass holding a view of another ledger, such as the peer a freeze watches or an earlier promotion owner | `ledger.state(slug)`, the whole read |
 | A pass holding no view (stand-in ledger, a server that refused named parts) | `ledger.state(slug)` |
-| A command outside a pass, such as `swarm park`, `swarm restack` or a plan review decision | `ledger.state(slug)` |
+| A command outside a pass, such as `swarm park` or `swarm restack` | `ledger.state(slug)` |
 
 A call on a clean view costs no ledger read. A step that writes the ledger and
 then calls `pass_state` again sees its own write, because the write marks the

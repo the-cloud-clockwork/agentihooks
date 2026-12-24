@@ -303,7 +303,7 @@ def operator_plan_steps(slug: str, led: str, leave: str) -> list[str]:
         '--description "<scope and Done when sentence>" --depends-on <ids> --territory <areas>. The ledger takes '
         "tasks only in phases you appended, and each carries the plan link.",
         f'6. Tell the master: agentihooks msg send master@{slug} "<the plan link and the phase and task ids you added; '
-        'the phases wait on plan review before engineers claim them>".',
+        'engineers claim them at once>".',
         f"7. Leave the crew with {led} leave, tell the operator here what you registered, then {leave}",
     ]
 

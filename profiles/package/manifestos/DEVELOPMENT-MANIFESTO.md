@@ -131,7 +131,7 @@ A task outside code ends on a proof contract instead of a commit on `dev`. The c
 | `tune` | the measured number moved, measured the same way before and after | the measuring command and its output, before and after |
 | `troubleshoot` | the root cause is shown by evidence, and fixed or filed | the root cause, the evidence, and the fix or the filed task |
 | `research` | the artifact exists and a reader that did not write it judged it | the artifact link and the reader's verdict |
-| `plan` | its phase holds the slice, ready for review (§4.1) | the tasks it added in its own phase |
+| `plan` | its phase holds the slice, ready to claim (§4.1) | the tasks it added in its own phase |
 
 A behaviour change found during ops or troubleshooting is made in code through §4.2 (CI §2); the ops task records the commit it produced.
 

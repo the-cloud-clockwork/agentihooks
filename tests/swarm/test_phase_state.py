@@ -93,7 +93,7 @@ def counted_status_doc(count: int) -> tuple[dict[str, object], dict[str, int]]:
 
 
 @pytest.mark.feature("swarm-phase-status-linear")
-def test_status_scans_phases_and_tasks_a_fixed_number_of_times_whatever_the_phase_count() -> None:
+def test_status_scans_phases_a_fixed_number_of_times_and_no_task() -> None:
     small, small_counts = counted_status_doc(3)
     large, large_counts = counted_status_doc(30)
 

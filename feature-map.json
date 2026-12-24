@@ -6822,7 +6822,7 @@
       "behaviour": "The page view's phase status builds the done phase set and the phase map once per call and reads no task, so publishing a watched ledger costs work linear in its phases, with each phase's state and label unchanged.",
       "seam": "scripts.swarm.phase_state.status over lifecycle and label",
       "tests": [
-        "tests/swarm/test_phase_state.py::test_status_scans_phases_and_tasks_a_fixed_number_of_times_whatever_the_phase_count",
+        "tests/swarm/test_phase_state.py::test_status_scans_phases_a_fixed_number_of_times_and_no_task",
         "tests/swarm/test_phase_state.py::test_status_reports_each_phase_s_lifecycle_and_label_exactly"
       ]
     },
