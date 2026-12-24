@@ -9,6 +9,7 @@ from scripts.swarm import idle, session_model, typed_time
 NOTIFICATION = "<task-notification>"
 CHANNEL = "<channel source="
 PEER = ("Another Claude session sent a message:", "<cross-session-message ", "<agent-message ")
+QUICK = ("Quick swarm nudge:", "Quick swarm room:")
 
 
 def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
@@ -32,7 +33,7 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
 
 
 def is_operator_prompt(prompt: str, slug: str) -> bool:
-    """False for the prompts the swarm or another session puts into a pane: marked deliveries, inbox wakes, idle nudges, task notifications, channel items, cross session messages."""
+    """False for the prompts the swarm or another session puts into a pane: marked deliveries, inbox wakes, idle nudges, task notifications, channel items, cross session messages, texts of the quick tick."""
     from scripts.inbox.wake import NUDGE, WAKE_TEXT
     from scripts.swarm.delivery import MARK
 
@@ -40,7 +41,7 @@ def is_operator_prompt(prompt: str, slug: str) -> bool:
     return (
         bool(text)
         and text not in (WAKE_TEXT, NUDGE.format(slug=slug))
-        and not text.startswith((NOTIFICATION, CHANNEL, MARK, *PEER))
+        and not text.startswith((NOTIFICATION, CHANNEL, MARK, *PEER, *QUICK))
     )
 
 

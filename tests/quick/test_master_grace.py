@@ -17,7 +17,7 @@ from hooks.lifecycle import handoff_close, refresh
 from scripts.profiles import binding
 from scripts.quick import cli, launch, paths, registry, tick
 from scripts.swarm import operator_grace
-from tests.quick.test_no_redis import QUICK, SEATS, Host, _default, _elsewhere, host
+from tests.quick.test_no_redis import SEATS, Host, _default, _elsewhere, host
 
 pytestmark = pytest.mark.unit
 _fixture = host
@@ -311,4 +311,4 @@ def test_the_grace_is_the_one_of_a_ledger_swarm(seat: Seat, monkeypatch: pytest.
     monkeypatch.setattr(operator_grace, "GRACE_MS", 5_000)
     seat.talked(10)
     assert seat.run("stop") == 0
-    assert QUICK not in str(paths.folders(seat.host.environ))
+    assert registry.load(seat.host.folder) is None

@@ -977,7 +977,7 @@ agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this 
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
-agentihooks quick stop                    # remove the room and the registry; seat folders stay
+agentihooks quick stop [--now]            # remove the room and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```
 
 Authentication applies to native engineers; the calling session remains master

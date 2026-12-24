@@ -6,7 +6,7 @@ session shows no tool call for the minutes after which the stall check calls a m
 end or replace a live master asks this module first; a dead one is replaced at once.
 """
 
-from collections.abc import Container, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import replace
 from typing import Any
 
@@ -18,6 +18,7 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
+STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
     "handoff-held",
@@ -38,15 +39,22 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
 
 
 def _talking(redis: Any, slug: str, name: str, now_ms: int) -> bool:
-    from scripts.swarm.health import findings
-
     times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
     last = max((at for at in times if at is not None), default=None)
-    if last is None:
-        return False
+    return last is not None and talking(
+        last, lambda: (idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)), now_ms
+    )
+
+
+def talking(last: int, turn: Callable[[], tuple[int | None, dict[str, Any] | None]], now_ms: int) -> bool:
+    """The rule for the master of a ledger swarm and of a quick one: the operator typed at ``last`` inside the grace,
+    or the turn his message started still runs. ``turn`` reads the end of the last answer and the last beat, and is
+    asked only past the grace."""
+    from scripts.swarm.health import findings
+
     if now_ms - last < GRACE_MS:
         return True
-    answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
+    answered, beat = turn()
     if beat is None or beat["state"] == idle.IDLE or (answered is not None and answered >= last):
         return False
     quiet: int = findings.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
@@ -77,7 +85,7 @@ def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> di
 def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Container[str], now_ms: int) -> None:
     """Refuse a command that would end one of ``agents`` while the operator talks to it."""
     if names := staying(store, slug, agents, live, now_ms):
-        raise SwarmError(f"{names[0]} stays in its seat: {TALKING}; try again later")
+        raise SwarmError(STAYS.format(name=names[0]))
 
 
 def _key(store: RedisStore, slug: str, name: str) -> str:

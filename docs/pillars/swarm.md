@@ -73,6 +73,13 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   and runs `agentihooks quick handoff`. It checks with a dry run of the real launch that the successor can start; a
   start that cannot work is refused with its reason and the session stays open. At its next stop the session ends
   with its pane kept and the successor opens in the same pane with the seed and the handoff as its opening prompt.
+- A live master stays in its seat for 300 seconds after the operator's last typed message, and until the turn that
+  message started ends, by the same rule as the master of a ledger swarm. A cron, a delivery, a text of the quick tick
+  and an opening prompt never restart the counter. A handoff given meanwhile is accepted and completes itself; a second
+  `quick handoff` is not needed, and `--adopt` from the master's own pane takes the handoff back. `quick relaunch master
+  --force` and `quick stop` are refused meanwhile. The close after a quota handoff waits too, a session refresh waits
+  for a later stop, and a master past its context limit whose handoff is held keeps its tools to answer him. A master
+  that has died is never held, and engineer seats have no hold.
 - A successor takes the place of one seat, so its start checks no agent cap and asks no Redis, also where one
   answers. Only a quick swarm started inside a ledger swarm holds that swarm's caps.
 - When the start fails after the session ended, the pane shows the reason, the command that starts the seat again and
@@ -116,7 +123,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   from a live session, records that session and its pane as the seat's occupant; it never takes a seat whose start can
   still run,
   a seat whose recorded pane herdr shows running an agent, or another seat's pane.
-- `agentihooks quick stop` removes the room and the registry; the seat folders stay.
+- `agentihooks quick stop` removes the room and the registry; the seat folders stay. While the operator talks to the
+  master it is refused; `--now` stops the swarm at once.
 
 ### Saved local commands
 
