@@ -472,14 +472,16 @@ def _foreign_slice(doc, task, text):
     )
 
 
-def _parent(doc, task):
-    phase = _phase(doc, task)
+def _parent(doc: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+    """Return the intent a change is judged on; a task without a phase stands in for it with its own title and text."""
+    text = _task_text(task)
+    phase = _phase(doc, task) or {"title": task["title"], "description": text}
     return {
         "overview": doc["overview"],
         "phase": phase.get("title", ""),
         "phase_intent": phase.get("description", ""),
         "task": task["title"],
-        "task_text": _task_text(task),
+        "task_text": text,
     }
 
 
@@ -838,9 +840,10 @@ def plan_check(slug, doc, task_id, traced, mode, now_ms, home=None):
     return {"verdict": verdict, "reason": reason}
 
 
-def _fingerprint(doc, task):
+def _fingerprint(doc: dict[str, Any], task: dict[str, Any]) -> str:
+    own = [task.get("title"), task.get("description")]
     phase = _phase(doc, task)
-    parent = [task.get("title"), task.get("description"), phase.get("title"), phase.get("description")]
+    parent = [*own, *([phase.get("title"), phase.get("description")] if phase else own)]
     declared = _declared(task)
     inputs = [*parent, _plan_chunk(doc, task), *([declared] if declared else [])]
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
