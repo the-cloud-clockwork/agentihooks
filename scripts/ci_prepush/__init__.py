@@ -41,6 +41,8 @@ GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "s
 UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
 DELETED_SKILL_HOLD = "_deleted_skill_step"
 UNTESTED_HOLD = "_untested_step"
+DOUBLE_GRADER = "scripts/ci_prepush/store_double.py"
+DOUBLE_HOLD = "_store_double_step"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -352,6 +354,17 @@ def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
 
 
+def _store_double_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a touched test module importing the store double at module level, or none when the
+    branch touches no test module, the repository holds no such check or the hold is retired. Its number is the runs per
+    merge: such an import turns the next round of dev red."""
+    touched = _git(root, "diff", "--name-only", "-z", "--diff-filter=d", f"{base}...HEAD", "--", "tests").split("\0")
+    names = [name for name in touched if name.endswith(".py") and Path(name).name.startswith("test_")]
+    if not names or not (root / DOUBLE_GRADER).is_file() or not hold_expiry.live(_redis(), DOUBLE_HOLD):
+        return []
+    return [("store double imports", [sys.executable, "-m", "scripts.ci_prepush.store_double", *names])]
+
+
 def _differing(root: Path, older: str, newer: str) -> set[str]:
     return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
 
@@ -392,6 +405,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
     steps.extend(_untested_step(root, base))
+    steps.extend(_store_double_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
