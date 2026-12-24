@@ -675,3 +675,14 @@ def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_s
         assert not check()
     with patch.object(Admission, "_expert_hold", return_value="room for 1 more on the hive with 1 kept"):
         assert not check()
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize("pattern", ["(?!)", "", "mutation"])
+def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused(pattern: str) -> None:
+    from hooks.context import master_coding
+
+    check = fresh_proof.CHECKS["graphql-protection-refused"]
+    assert check()
+    with patch.object(master_coding, "PROTECTION_MUTATION", re.compile(pattern)):
+        assert not check()
