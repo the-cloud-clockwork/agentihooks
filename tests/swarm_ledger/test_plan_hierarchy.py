@@ -506,6 +506,17 @@ def test_with_slice_names_the_phase_plan_slice_unless_the_link_is_another_publis
     assert ledger_plans.with_slice({**PLANNED, "plans": plans}, fields) == (named if held else fields)
 
 
+@pytest.mark.feature("plan-shared-slice-own-document")
+@pytest.mark.parametrize("key", ledger_plans.LINKS)
+def test_the_slice_record_and_the_shared_slice_check_read_an_own_plan_by_every_link_key(key: str) -> None:
+    from scripts.swarm_ledger import plan_read
+
+    doc = {**PLANNED, "plans": [{"id": "plan-a"}, {"id": "own", key: "http://own"}]}
+    fields = {"phase": "p1", "plan_slice": "first", "plan_url": "http://own"}
+    assert ledger_plans.with_slice(doc, fields) is fields
+    assert plan_read._document(doc, fields) == "plans/own"
+
+
 def test_plan_and_slice_ids_come_from_the_file_and_the_anchor():
     assert ledger_plans.plan_id("0123456789abcdef.md") == "plan-0123456789ab"
     assert ledger_plans.slice_id("plan-a", "first") == "plan-a.first"

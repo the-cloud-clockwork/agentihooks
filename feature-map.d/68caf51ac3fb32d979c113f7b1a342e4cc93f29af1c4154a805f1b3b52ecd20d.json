@@ -13,6 +13,7 @@
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_setting_a_malformed_slice_with_a_plan_slice_is_refused_by_name",
     "tests/swarm/test_fresh_checks.py::test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link",
     "tests/swarm_ledger/test_plan_hierarchy.py::test_with_slice_names_the_phase_plan_slice_unless_the_link_is_another_published_plan",
+    "tests/swarm_ledger/test_plan_hierarchy.py::test_the_slice_record_and_the_shared_slice_check_read_an_own_plan_by_every_link_key",
     "tests/swarm/test_fresh_checks.py::test_the_slice_record_check_fails_once_every_link_or_only_no_link_gets_the_phase_plan_record"
   ]
 }
