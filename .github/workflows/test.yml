@@ -2657,26 +2657,6 @@ jobs:
           done
           echo "socket=$socket" >> "$GITHUB_OUTPUT"
 
-      - name: Mint the token that reads this run's job states
-        id: jobs-token
-        if: &jobs-token github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: read
-
-      - name: Watch whether this run's shard jobs have started
-        id: queue-watch
-        if: *jobs-token
-        env:
-          GH_APP_TOKEN: ${{ steps.jobs-token.outputs.token }}
-          PREFIX: ${{ needs.select.outputs.scope == 'selected' && 'unit-selected (' || 'unit (' }}
-        run: |
-          python .github/coverage/queue_watch.py "$PREFIX" > queue-watch.log 2>&1 &
-          echo "pid=$!" >> "$GITHUB_OUTPUT"
-
       - name: Require prepared pull request coverage
         if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
         env:
@@ -2725,12 +2705,6 @@ jobs:
           github-token: none
           script: |
             require('child_process').execFileSync('python', [process.env.ARRIVALS], {stdio: 'inherit'})
-
-      - name: Stop the queue watch
-        if: always() && steps.queue-watch.outputs.pid != ''
-        env:
-          PID: ${{ steps.queue-watch.outputs.pid }}
-        run: kill "$PID" 2> /dev/null || true
 
       - name: Take each selected leg's latest branch coverage
         if: needs.select.outputs.scope == 'selected'

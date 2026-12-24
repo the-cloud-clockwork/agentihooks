@@ -9,9 +9,9 @@ combine.sh. Downloads from one listing run side by side, up to WORKERS at once.
 A shard ends when its coverage or selected leg bundle downloads, or its later
 separate flake report appears without coverage. A rerun counts only separate flake
 reports changed since its first listing. A selected bundle without a database ends
-the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
-supplies a fresh queue state, only started producer time spends the wait budget;
-without that state, elapsed time counts normally. The helper returns after every
+the wait and leaves combine.sh to reject its missing coverage. When a
+fresh queue state file exists, only started producer time spends the wait budget;
+without one, as in every workflow run, elapsed time counts normally. The helper returns after every
 shard ends, after QUIET seconds in which the service answered and offered nothing
 new, as when a shard lost its runner, or when the deadline expires. combine.sh
 rejects missing coverage.

@@ -171,26 +171,6 @@ def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -
     assert sonar_pull - pull_minutes >= 10
 
 
-@pytest.mark.feature("sonar-queue-watch-dev-push-bound-token")
-def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
-    spec = importlib.util.spec_from_file_location("queue_watch", ROOT / ".github/coverage/queue_watch.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert "actions" not in (jobs["sonar"].get("permissions") or {})
-    steps, names = _sonar_steps()
-    watch = steps[names.index("Watch whether this run's shard jobs have started")]
-    assert watch["if"] == (
-        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' "
-        "&& needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'"
-    )
-    mint = steps[names.index("Mint the token that reads this run's job states")]
-    assert mint["if"] == watch["if"]
-    assert watch["env"]["GH_APP_TOKEN"] == "${{ steps.jobs-token.outputs.token }}"
-    assert module.BOUND < 60 * 60
-
-
 @pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
 def test_pr_sonar_and_dev_analysis_both_stay_off_the_light_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())

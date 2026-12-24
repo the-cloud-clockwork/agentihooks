@@ -26,7 +26,6 @@ LOCAL_ONLY = {
     ROOT / "scripts/ci_stats_seed.py": {"api"},
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
-    ROOT / ".github/coverage/queue_watch.py": {"main"},
     ROOT / "scripts/ci_runner_trust.py": {"_github"},
 }
 METADATA_ONLY = {
