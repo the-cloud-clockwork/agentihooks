@@ -23,6 +23,7 @@ CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFIL
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
 PHASE = "Mutation stats phase:"
+SAVE_SECONDS = 90.0
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
 
@@ -444,7 +445,12 @@ def collect_cached_stats(
         raise SystemExit(1)
     functions = {function for result in fresh for function in result["tests"]}
     sliced = fresh_by_path(missing, fresh)
-    for path in missing:
+    for index, path in enumerate(missing):
+        if time.monotonic() - started > SAVE_SECONDS:
+            report(
+                f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {index} of {len(missing)} entries"
+            )
+            break
         result, covered = per_test_stats(path, sliced[path], len(missing), functions)
         if result is not None:
             dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))

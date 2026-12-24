@@ -10,6 +10,7 @@ import tempfile
 import traceback
 from collections import Counter
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
@@ -333,21 +334,21 @@ def entry_seconds(durations: dict[str, float], files: list[str], *, split: bool 
     return seconds
 
 
-def collect_test_ids(test_runner, files: list[str]) -> list[str]:
-    handle, name = tempfile.mkstemp()
-    os.close(handle)
-    output = Path(name)
+def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> list[str]:
+    """Return every test id the entries select, sorted, collecting whole test files on up to ``workers`` processes."""
+    names = sorted({test_file(entry) for entry in files})
+    context = multiprocessing.get_context("fork")
 
-    def collect():
+    def collect(chosen: list[str], output: Path) -> None:
         import pytest
 
-        def finish(session):
-            output.write_text(json.dumps(sorted({item.nodeid for item in session.items})))
+        def finish(session: pytest.Session) -> None:
+            output.write_text(json.dumps([item.nodeid for item in session.items]))
 
         os.environ["MUTANT_UNDER_TEST"] = "stats"
         try:
             status = pytest.main(
-                [*test_runner._pytest_add_cli_args, "--collect-only", "-q", "-m", "not wall_clock", *files],
+                [*test_runner._pytest_add_cli_args, "--collect-only", "-q", "-m", "not wall_clock", *chosen],
                 plugins=[SimpleNamespace(pytest_collection_finish=finish)],
             )
             code = int(status not in (0, 5))
@@ -358,15 +359,20 @@ def collect_test_ids(test_runner, files: list[str]) -> list[str]:
         sys.stderr.flush()
         os._exit(code)
 
-    try:
-        process = multiprocessing.get_context("fork").Process(target=collect)
-        process.start()
-        process.join()
-        if process.exitcode != 0:
-            raise SystemExit(process.exitcode)
-        return json.loads(output.read_text())
-    finally:
-        output.unlink()
+    with tempfile.TemporaryDirectory() as folder:
+        processes = []
+        for index in range(min(workers, len(names))):
+            owned = set(names[index::workers])
+            chosen = [entry for entry in files if test_file(entry) in owned]
+            output = Path(folder) / f"{index}.json"
+            process = context.Process(target=partial(collect, chosen, output))
+            process.start()
+            processes.append((process, output))
+        for process, _ in processes:
+            process.join()
+        if failed := [process.exitcode for process, _ in processes if process.exitcode != 0]:
+            raise SystemExit(failed[0])
+        return sorted({test for _, output in processes for test in json.loads(output.read_text())})
 
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
@@ -660,7 +666,9 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
             output, key, index, total = Path(stats[0]), stats[1], int(stats[2]), int(stats[3])
             files = config.pytest_add_cli_args_test_selection
             if total > 1:
-                files = collect_test_ids(test_runner, files)
+                started = monotonic()
+                files = collect_test_ids(test_runner, files, workers)
+                phase("test collection", started)
             split = split_files(Path.cwd(), files, total)
             results = collect_stats_with_flake_ledger(
                 runner, test_runner, split[index], workers, Path.cwd(), output, index
