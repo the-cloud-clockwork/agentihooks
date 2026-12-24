@@ -83,12 +83,12 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return bool(offer_quota.available(config, lane, task, rows, environ))
 
         credited = [
-            {**slot, "cap": slot["cap"] + int(_holds(holder, slot["harness"], slot["account"]))}
+            {**slot, "credit": int(_holds(holder, slot["harness"], slot["account"]))}
             for slot in seats
             if slot["cap"] is not None and slot["cap"] > 0 and account_fits(slot)
         ]
         return bool(credited) and admission_seats.available(
-            hive, credited, tuple(slot["harness"] for slot in credited), now, slots
+            credited, tuple(slot["harness"] for slot in credited), now, slots
         )
 
     admitter = admission.Admission(store)

@@ -378,7 +378,7 @@ The body is JSON with an `op` and the `hive` it acts for. The hub accepts these 
 | `op` | Further fields | Effect |
 |---|---|---|
 | `take` | `execution`, `harness`, `report`, optional `preferred` and `master` | Reserves an account slot for the execution; the answer's result is the account, or `null` when none has room |
-| `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account |
+| `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account; the answer's result is the hub's `AGENTIHOOKS_HIVE_SESSION_CEILING`, which the hive takes over |
 | `release` | `execution`, `harness`, `account` | Returns the execution's slot |
 | `admit`, `reopen`, `failed` | See [Hives](../pillars/hives.md) | Launch admission on the same subject |
 
@@ -497,7 +497,8 @@ The memory bus, `AGENTIHOOKS_BUS=memory`, runs each handler on the requesting th
   `Unavailable: hive '<name>' cannot ask for account slots (invalid event subject token '<name>')` for any other
   name, and `member_claims` refuses to render a scoped grant without a member id.
 - The hub drops a slot request against a fixed wait, `account_slots.REQUEST_TIMEOUT_MS`, not the requester's own
-  timeout. The launch path asks with that default. A caller that builds `asker(bus, swarm, hive, timeout_ms)` with a
+  timeout. The launch path asks with that default and, in a pane, asks again after a timeout until the launch
+  deadline. A caller that builds `asker(bus, swarm, hive, timeout_ms)` with a
   shorter timeout gives up sooner, and the hub still runs its request when a thread picks it up within 10 000 ms.
 - The pool size, `SERVE_WORKERS`, and both waits are constants in code; no setting changes them.
 - Older members asked on `swarm.<swarm>.slots`. The hub no longer serves it and member grants no longer carry it,

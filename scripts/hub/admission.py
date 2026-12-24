@@ -406,7 +406,7 @@ class Admission:
         if record is None:
             return ""
         harnesses = offer_quota.permitted(self.store.config(slug), request["lane"], task)
-        if admission_seats.available(request["hive"], record.get("slots"), harnesses, self.clock(), self.seats):
+        if admission_seats.available(record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
         return "no free account seat on the asking hive"
 
@@ -842,7 +842,8 @@ class Admission:
         from scripts.hive.launch import ACCOUNT_FULL
 
         task_id, harness, reason = request["task"], request["harness"], request["reason"]
-        if "No account slot available" in reason or reason.startswith(ACCOUNT_FULL):
+        refused_slot = account_slots.NO_SLOT in reason or account_slots.UNANSWERED in reason
+        if refused_slot or reason.startswith(ACCOUNT_FULL):
             harness = ""
         self.store.note_launch_failure(slug, task_id, reason, harness)
         if harness:

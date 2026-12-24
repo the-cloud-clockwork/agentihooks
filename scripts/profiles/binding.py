@@ -68,6 +68,14 @@ def refuse(report: Path, reason: str) -> None:
         _report(report, {**requested, "state": "failed", "reason": reason})
 
 
+def refuse_launch(environ: Mapping[str, str], reason: str) -> None:
+    """Fails the pending profile report of the launch the environment belongs to, so its launcher reads the reason now
+    instead of at its deadline."""
+    report = environ.get(REPORT)
+    if report and Path(report).is_file():
+        refuse(Path(report), reason)
+
+
 def refused(report: Path) -> bool:
     return json.loads(report.read_text())["state"] == "failed"
 

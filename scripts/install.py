@@ -7,6 +7,7 @@ exit
 
 import argparse
 import contextlib
+import functools
 import json
 import os
 import re
@@ -5262,6 +5263,28 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
+def _slot_refusals(launch: Callable[[list[str]], None]) -> Callable[[list[str]], None]:
+    """Ends a launch whose account slot is refused, on any route, as a routing refusal that names its reason. It never
+    enters the router's fallback to the bare login, which would open a session no slot counts."""
+
+    @functools.wraps(launch)
+    def refusing(extra_args: list[str]) -> None:
+        from scripts.hive.account_slots import Unavailable
+        from scripts.profiles import binding
+
+        try:
+            launch(extra_args)
+        except Unavailable as exc:
+            reports, _ = _extract_internal_values(extra_args, "--agentihooks-report")
+            _write_route_report(reports[-1] if reports else "", status="failed", error=str(exc))
+            binding.refuse_launch(os.environ, str(exc))
+            print(f"agentihooks: {exc}", file=sys.stderr)
+            raise SystemExit(3) from exc
+
+    return refusing
+
+
+@_slot_refusals
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
