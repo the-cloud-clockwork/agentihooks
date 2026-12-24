@@ -1,4 +1,6 @@
-"""The hive endpoint: POST /hive/refresh {"ledger_credential": ...} answers with a new Redis credential."""
+"""The hive endpoint: POST /hive/refresh {"ledger_credential": ..., "member": pod} answers with a new Redis credential.
+
+A request without member gets the hive's one unnamed password."""
 
 import ipaddress
 import json
@@ -9,7 +11,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events import state
 from scripts.hive import auth, both_stores
@@ -29,6 +31,8 @@ REDIS_TIMEOUT_S = 5
 REDIS_STALLED = "the hive Redis did not answer; try again"
 REFRESH_PATH = "/hive/refresh"
 BAD_REFRESH_BODY = "the body must be a JSON object with a string ledger_credential"
+BAD_MEMBER = "member must be a string when the body holds one"
+POD_FIELD = "member"
 ROUTES = {
     REFRESH_PATH: ("ledger_credential", BAD_REFRESH_BODY, "refresh"),
 }
@@ -59,10 +63,12 @@ class _TLSHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict[str, Any]:
+def _grant(
+    operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None", pod: str = auth.UNNAMED_POD
+) -> dict[str, Any]:
     """The member's grant, carrying what the deployment sets: the stores read from NATS, those written to both, and
     which store leads."""
-    granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer)
+    granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer, pod)
     lists = {
         "state_bus_buckets": state.BUS_BUCKETS_ENV,
         "hive_write_both": both_stores.BOTH_ENV,
@@ -71,15 +77,17 @@ def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "
     return {**granted, **{field: os.environ[name] for field, name in lists.items() if name in os.environ}}
 
 
-def _granted(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:
+def _granted(
+    operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None", pod: str
+) -> dict[str, Any]:
     if signer is None:
-        return getattr(auth, operation)(redis, value, redis_url)
+        return getattr(auth, operation)(redis, value, redis_url, pod)
     from scripts.hive import bus_revocations, nats_grant
 
     if member := auth.member_of(redis, value):
         nats_grant.require_listed(signer, member)
     bus_revocations.issued(redis)
-    grant = getattr(auth, operation)(redis, value, redis_url)
+    grant = getattr(auth, operation)(redis, value, redis_url, pod)
     swarms = nats_grant.require_listed(signer, grant["id"])
     master = grant["id"] in auth.masters(redis)
     state_admin = grant["id"] in auth.state_admins(os.environ)
@@ -107,19 +115,22 @@ def _handler(
         timeout = REQUEST_TIMEOUT_S
         tls = context
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             if self.path not in ROUTES:
                 return self._answer(404, {"error": "not found"})
             field, bad_body, operation = ROUTES[self.path]
-            value = self._field(field)
-            if value is None:
+            body = self._body()
+            value, pod = body.get(field), body.get(POD_FIELD, auth.UNNAMED_POD)
+            if not isinstance(value, str):
                 return self._answer(400, {"error": bad_body})
+            if not isinstance(pod, str):
+                return self._answer(400, {"error": BAD_MEMBER})
             from redis.exceptions import ConnectionError as Unreachable
             from redis.exceptions import TimeoutError as Stalled
 
             try:
                 current = signer() if callable(signer) else signer
-                grant = _grant(operation, redis, value, redis_url, current)
+                grant = _grant(operation, redis, value, redis_url, current, pod)
                 return self._answer(200, {**grant, "ledger_ca": ledger_ca} if ledger_ca else grant)
             except auth.HiveError as exc:
                 if not isinstance(exc.__cause__, (Stalled, Unreachable)):
@@ -128,15 +139,13 @@ def _handler(
                 pass
             return self._answer(503, {"error": REDIS_STALLED})
 
-        def _field(self, field):
+        def _body(self) -> dict[str, Any]:
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                if length not in range(MAX_BODY + 1):
-                    return None
-                value = json.loads(self.rfile.read(length))[field]
-            except (ValueError, KeyError, TypeError):
-                return None
-            return value if isinstance(value, str) else None
+                body: object = json.loads(self.rfile.read(length)) if length in range(MAX_BODY + 1) else None
+            except ValueError:
+                return {}
+            return cast("dict[str, Any]", body) if isinstance(body, dict) else {}
 
         def _answer(self, status, body):
             payload = json.dumps(body).encode()

@@ -480,6 +480,11 @@ pane, and only to a checkout of the swarm's repository; a wrong path sends the c
 per request; any other path answers 404, like any unknown path. Every limit in this table is a constant in the
 service; no flag or environment variable changes one.
 
+The body may name the pod in `member`. The endpoint keeps one Redis password per pod on the hive's one Redis user, so
+the refresh of one pod leaves the others logged in. A request without `member` replaces the hive's one unnamed
+password. A pod that neither refreshed nor sent a heartbeat for a day loses its password at the hive's next refresh,
+and a hive keeps four at most. `hive revoke` ends all of them.
+
 | Limit | Value | Effect |
 |---|---|---|
 | Request body | 4096 bytes | A missing, oversize or non JSON body answers 400. |
@@ -555,7 +560,7 @@ second: it answers 503 and the slot is free within twice that timeout.
 
 | Symptom | Reading | Action |
 |---|---|---|
-| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. Each success replaces the previous Redis password, and the command takes a per-host lock so two callers do not retire each other's password. |
+| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. Each success replaces the previous Redis password of that pod, and the command takes a per-host lock so two callers do not retire each other's password. |
 | Every refresh answers 503 | Redis is stalled, unreachable or refusing the service's connection. | From the swarm host, run `agentihooks hive list`. It opens its own Redis connection with a 3-second connect and 10-second read timeout, so an error or a pause there points at Redis and not at the hive endpoint. Fix Redis, then repeat the request. |
 | 403 text `Redis refused the refreshed member (...)` | Redis returned an error other than a timeout, a lost connection or a refused login; see Answers. | Read the detail in the message. |
 
@@ -699,7 +704,7 @@ agentihooks:hive:<other-id>:*                   another member's keys
 No setting turns the worker keys on. Redis applies them to a member user when the user is written:
 
 - `agentihooks hive add` and `agentihooks hive join` write the user with the current list.
-- `agentihooks hive refresh`, run on the member, writes it again with a new password.
+- `agentihooks hive refresh`, run on the member, writes it again with a new password and those of the hive's other pods.
 - `agentihooks hive serve`, the hive endpoint, rewrites every indexed member's user with the current list at start
   and keeps each password, then saves the ACL file.
 
@@ -5300,7 +5305,7 @@ home folder is not a difference.
 
 `hive.env` lives in the pod's agentihooks home, so it outlives a container restart when the home is on a persistent
 volume. Every `agentihooks hive refresh`, whether run by hand or by the swarm Redis client after a refused login, mints
-a new Redis password, retires the previous one and saves the new Redis URL into `hive.env`. The ledger credential
+a new Redis password, retires the pod's previous one and saves the new Redis URL into `hive.env`. The ledger credential
 in `hive.env` stays the same, so it names the member across refreshes.
 
 At start, before `hive join`, the pod picks its `hive.env` from the mounted credential file (`HIVE_CREDENTIAL_FILE`):
