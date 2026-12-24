@@ -2,10 +2,11 @@
 
 from pathlib import Path
 
+import coverage
 import pytest
 
 from scripts.ci_lab import run_tests
-from tests.ci_lab.test_run_tests import _lab, _manifest, _tree, _venv, bubblewrap
+from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, _venv, bubblewrap
 
 __all__ = ["bubblewrap"]
 
@@ -53,3 +54,39 @@ def test_a_unit_and_its_children_import_the_project_from_the_graded_tree(tmp_pat
     assert (verdict.outcome, verdict.attempts, len(verdict.durations)) == ("passed", 1, 3), verdict.log.read_text()
     assert (purelib / "scripts" / "graded.py").read_text() == "VALUE = 'image'\n"
     assert sorted(path.name for path in purelib.iterdir() if "graded" in path.name) == []
+
+
+NESTED = """import os
+import subprocess
+import sys
+
+import pytest
+
+
+@pytest.mark.parametrize("number", range(4))
+def test_a_nested_coverage_session_passes(tmp_path, number):
+    from scripts.graded import value
+
+    (tmp_path / "test_inner.py").write_text("def test_inner():\\n    pass\\n")
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--cov=.", "test_inner.py"]
+    environment = {name: text for name, text in os.environ.items() if not name.startswith("PYTEST_")}
+    ran = subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert (tmp_path / ".coverage").is_file()
+    assert value() == 1
+"""
+
+
+@pytest.mark.feature("lab-unit-coverage-stays-its-own")
+def test_a_test_that_runs_its_own_coverage_session_leaves_the_unit_its_coverage_data(tmp_path: Path) -> None:
+    test = "tests/test_nested.py"
+    graded = "def value():\n    return 1\n"
+    tree = _tree(tmp_path / "tree", {test: NESTED, "scripts/__init__.py": "", "scripts/graded.py": graded})
+
+    verdict = run_tests.run((test,), tree, VENV, 2, _lab(tmp_path, _manifest({}), {}))
+
+    assert (verdict.outcome, verdict.attempts, len(verdict.durations)) == ("passed", 1, 4), verdict.log.read_text()
+    data = coverage.CoverageData(str(verdict.coverage))
+    data.read()
+    assert any(path.endswith("scripts/graded.py") for path in data.measured_files())
+    assert any(context.startswith(f"{test}::") for context in data.measured_contexts())
