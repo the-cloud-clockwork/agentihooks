@@ -41,6 +41,7 @@
     "tests/hub/test_master_grants.py::test_the_hub_serves_every_grant_subject_and_drops_what_nobody_waits_for",
     "tests/hub/test_master_grants.py::test_only_a_hub_with_a_minter_takes_exits_for_the_grants",
     "tests/hive/test_nats_grant.py::test_a_member_credential_asks_for_a_master_grant_only_as_its_own_hive",
-    "tests/hive/test_nats_grant.py::test_the_hub_credential_serves_every_grant_subject_and_keeps_its_bucket"
+    "tests/hive/test_nats_grant.py::test_the_hub_credential_serves_every_grant_subject_and_keeps_its_bucket",
+    "tests/swarm/test_fresh_checks.py::test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_token_is_not_sealed"
   ]
 }

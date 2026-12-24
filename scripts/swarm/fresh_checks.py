@@ -101,6 +101,39 @@ def nats_member_accounts() -> bool:
     return signed_by == [one.pair(swarm).public for one in listed] and swarm.public not in signed_by
 
 
+def master_google_grant() -> bool:
+    """Whether the hub gives a master's Google token only to the hive it was placed on, sealed, and none unconfigured."""
+    from base64 import b64encode
+
+    from scripts import openbao_kv
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hive import agent_hives
+    from scripts.hub import master_grants
+    from scripts.swarm.store import AgentRecord
+
+    where = {"seat": "master@probe", "state": "launching", "hive": "hive", "execution_id": "probe"}
+    master = AgentRecord("master@a1b2c3-0001", "master", "master", generation=1, **cast(Any, where))
+    store = Mock()
+    store.execution_registry.find.return_value = master
+    store.execution_registry.occupants.return_value = {master.seat: master}
+    asked = json.dumps({"execution": "probe", "generation": 1, "public_key": b64encode(b"\x09" + bytes(31)).decode()})
+
+    def answer(placed: str, bao: openbao_kv.OpenBao | None) -> dict[str, Any]:
+        bus: Any = open_bus(BusConfig())
+        grants = master_grants.MasterGrants(bus, bao, lambda: store)
+        minted = patch.object(openbao_kv, "create_token", return_value=("probe-token", "accessor"))
+        with minted, patch.object(agent_hives, "hive_of", return_value=placed):
+            found = json.loads(master_grants.handle(grants, "grants.probe.hive", asked.encode()))
+        bus.close()
+        return found
+
+    minter = openbao_kv.OpenBao("http://bao", "minter")
+    granted, elsewhere, unconfigured = answer("hive", minter), answer("other", minter), answer("hive", None)
+    sealed = granted["ok"] and "probe-token" not in json.dumps(granted)
+    return sealed and not elsewhere["ok"] and unconfigured == {"ok": False, "error": "not configured"}
+
+
 def master_fallback_slow_start() -> bool:
     """Whether a forced master start may take the whole launch ceiling, and a hung one logs what it had printed."""
     import subprocess

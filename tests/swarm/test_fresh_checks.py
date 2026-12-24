@@ -13,6 +13,7 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.hive import nats_grant, nats_layout, nats_trust
+from scripts.hub import master_grants
 from scripts.swarm import (
     capacity,
     fresh_proof,
@@ -227,6 +228,16 @@ def test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account
     with patch.object(nats_trust, "service_creds", side_effect=in_the_swarm_account):
         assert not check()
     with patch.object(nats_layout, "parse", return_value=()):
+        assert not check()
+
+
+@pytest.mark.feature("master-google-grant")
+def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_token_is_not_sealed() -> None:
+    check = fresh_proof.CHECKS["master-google-grant"]
+    assert check()
+    with patch.object(master_grants, "_placed", return_value=True):
+        assert not check()
+    with patch.object(master_grants, "_sealer", return_value=lambda token: {"sealed": token}):
         assert not check()
 
 

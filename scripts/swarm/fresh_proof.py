@@ -395,6 +395,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "join-reports-open-only": fresh_checks.join_reports_open_only,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
+    "master-google-grant": fresh_checks.master_google_grant,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
