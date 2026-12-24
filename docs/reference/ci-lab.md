@@ -265,7 +265,6 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_GIT_MIRROR` | yes | yes | Path of the shared git mirror the worker cuts worktrees from and the scheduler borrows objects from |
 | `CI_LAB_NODE_NAME` | no | yes | Name of the node the worker runs on; it labels the worker's `ci_lab_node_mirror_age_seconds` sample, and a worker without it exports no mirror age |
 | `CI_LAB_WORK_ROOT` | no | yes | Folder of the worker's private git store, its trees, venvs and unit runs and reports |
-| `CI_LAB_MANIFEST` | no | yes | Legacy manifest path accepted by worker settings; test batches carry their selected dependency records in the lease and do not read this file |
 | `CI_LAB_FLAKES` | no | yes | Path of the flake ledger a test unit appends to when its retry passes |
 | `CI_LAB_MUTATION_CACHE` | no | yes | Folder of the mutation stats cache, keyed by tree content |
 | `CI_LAB_KILLERS` | no | yes | Path of the kill memory that orders a mutant's tests, its remembered killer first |
@@ -1010,16 +1009,16 @@ is exactly the worker contract:
 | `CI_LAB_GIT_MIRROR` | `/cache/git/agentihooks.git` |
 | `UV_CACHE_DIR` | `/cache/uv` |
 | `CI_LAB_WORK_ROOT` | `/work` |
-| `CI_LAB_MANIFEST` | `/work/manifest.json` |
 | `CI_LAB_FLAKES` | `/work/flakes.jsonl` |
 | `CI_LAB_MUTATION_CACHE` | `/work/mutation-cache` |
 | `CI_LAB_KILLERS` | `/work/killers` |
 | `CI_LAB_MUTATION_BUDGET` | `worker.mutation.budgetSeconds`, `1800` |
 | `CI_LAB_MUTATION_CAP` | `worker.mutation.cap`, `1` |
 
-`scripts.ci_lab.executors.settings` reads `CI_LAB_GIT_MIRROR` and the last seven without a
+`scripts.ci_lab.executors.settings` reads `CI_LAB_GIT_MIRROR` and the last six without a
 default, and `scripts.ci_lab.worker.build` reads `CI_LAB_SCHEDULER_URL` the same way, so a pod
-missing one fails at start with a `KeyError`. A mutant unit leases one slot, and the cap of 1
+missing one fails at start with a `KeyError`. The chart also still sets `CI_LAB_MANIFEST`, which
+the worker ignores. A mutant unit leases one slot, and the cap of 1
 keeps its mutants inside it.
 [Environment](#environment) gives the meaning of each variable.
 
@@ -1229,10 +1228,6 @@ or from trees they already hold.
   its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
   needs a package dev's lock lacks fails with a named uv cache miss. See
   [Head venv builds](#head-venv-builds).
-- Nothing writes `/work/manifest.json`, so the test executor raises `FileNotFoundError` when it
-  reads its dependency manifest. The worker delivers nothing for the unit and the scheduler
-  reaps the lease; the [retry policy](#retry-policy) requeues it
-  once and marks it lost on the second expiry.
 - Seccomp is `Unconfined` for the whole pod; a `Localhost` profile that adds only the namespace
   calls bubblewrap needs is not written.
 

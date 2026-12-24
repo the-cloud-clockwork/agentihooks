@@ -208,9 +208,8 @@ class ManifestRefused(ValueError):
 
 @dataclass(frozen=True)
 class Suite:
-    """The test adapter's inputs beyond the lease: the dependency manifest file and the flake ledger."""
+    """The test adapter's input beyond the lease: the flake ledger."""
 
-    manifest: Path
     flakes: Path
 
 
@@ -478,7 +477,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     pod = Pod(trees, root, ports, WHITELIST, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)
-    suite = Suite(Path(allowed[contract.MANIFEST]), Path(allowed[contract.FLAKES]))
+    suite = Suite(Path(allowed[contract.FLAKES]))
     budget, cap = float(allowed[contract.MUTATION_BUDGET]), int(allowed[contract.MUTATION_CAP])
     return pod, suite, Mutation(Path(allowed[contract.MUTATION_CACHE]), Path(allowed[contract.KILLERS]), budget, cap)
 
