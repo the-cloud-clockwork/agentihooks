@@ -312,7 +312,7 @@ def trust_hooks(home: Path) -> int:
 
 
 _TOOL_FILTERS = ("enabled_tools", "disabled_tools")
-_WHOLE_REFERENCE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+_WHOLE_REFERENCE = re.compile(r"\$\{(\w+)(?::-)?\}|\$(\w+)")
 
 
 _NATIVE_KEYS = (
@@ -802,17 +802,8 @@ class CodexAdapter:
         needs https) and picks the path per transport. Re-deriving it here is how this adapter shipped a hardcoded
         http:// that the claude path had already fixed. Codex takes the url alone — it infers the type itself.
         """
-        _i = _install_module()
-        python_bin = str(_i._detect_venv() or sys.executable)
-        transport = _i._resolve_installer_mcp_transport()
-        if transport == "stdio":
-            entry: dict[str, Any] = {
-                "command": python_bin,
-                "args": ["-m", "hooks.mcp"],
-                "env_vars": ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"],
-            }
-        else:
-            entry = {"url": _i._build_mcp_config("")["mcpServers"][MCP_SERVER_NAME]["url"]}
+        built = _install_module()._build_mcp_config(self.name)["mcpServers"][MCP_SERVER_NAME]
+        entry: dict[str, Any] = {"url": built["url"], "headers": built["headers"]}
         config_path = self.home() / "config.toml"
         doc = self._load_toml(config_path)
         table = doc.get("mcp_servers")

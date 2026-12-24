@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "fixture-claude-mcp": {"command": "python", "args": ["-m", "hooks.mcp"]}
+    "fixture-claude-mcp": {"type": "http", "url": "http://localhost:8642/mcp"}
   }
 }

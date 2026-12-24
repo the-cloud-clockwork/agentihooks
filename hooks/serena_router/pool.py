@@ -8,11 +8,14 @@ import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
 from mcp.types import CallToolResult, Tool
 
 from hooks.serena_router.binding import Binding
+from scripts import mcp_client
+
+SESSION_IDLE_SECONDS = 4 * 3600
 
 
 class BackendError(RuntimeError):
@@ -27,15 +30,17 @@ class BackendConfig:
     max_backends: int = 6
     start_timeout: float = 180.0
 
-    def params(self, root: Path | None) -> StdioServerParameters:
+    def transport(self, root: Path | None) -> StdioTransport:
         args = list(self.command[1:])
         if root is not None:
             args += ["--project", str(root)]
-        return StdioServerParameters(
+        return StdioTransport(
             command=self.command[0],
             args=args,
             env={**os.environ, **self.env},
             cwd=str(root) if root is not None else None,
+            keep_alive=False,
+            log_file=sys.__stderr__,
         )
 
 
@@ -43,7 +48,7 @@ class Backend:
     def __init__(self, root: Path | None, config: BackendConfig) -> None:
         self.root = root
         self.config = config
-        self.session: ClientSession | None = None
+        self.session: Client[StdioTransport] | None = None
         self.error = ""
         self.started_at = time.time()
         self.last_used = time.monotonic()
@@ -64,12 +69,10 @@ class Backend:
 
     async def _run(self) -> None:
         try:
-            async with stdio_client(self.config.params(self.root), errlog=sys.__stderr__) as (read, write):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    self.session = session
-                    self._ready.set()
-                    await self._stop.wait()
+            async with mcp_client.connect(self.config.transport(self.root)) as session:
+                self.session = session
+                self._ready.set()
+                await self._stop.wait()
         except Exception as exc:  # noqa: BLE001 - surfaced through status and the start error
             self.error = repr(exc)
         finally:
@@ -81,12 +84,12 @@ class Backend:
             raise BackendError(f"Serena for {self.root} is not running: {self.error}")
         self.last_used = time.monotonic()
         self.calls += 1
-        return await self.session.call_tool(name, arguments)
+        return await self.session.call_tool_mcp(name, arguments)
 
     async def list_tools(self) -> list[Tool]:
         if self.session is None:
             raise BackendError(f"Serena is not running: {self.error}")
-        return (await self.session.list_tools()).tools
+        return await self.session.list_tools()
 
     async def stop(self) -> None:
         self._stop.set()
@@ -101,10 +104,16 @@ class Backend:
 class Pool:
     def __init__(self, config: BackendConfig) -> None:
         self.config = config
-        self.bindings: weakref.WeakSet[Binding] = weakref.WeakSet()
+        self.bindings: dict[str, Binding] = {}
         self.parents: weakref.WeakValueDictionary[str, Binding] = weakref.WeakValueDictionary()
         self._backends: dict[Path, Backend] = {}
         self._start_lock = asyncio.Lock()
+
+    def binding(self, session_id: str) -> Binding:
+        """The worktree binding of one HTTP session; the server's lifespan spans every session, so it cannot hold it."""
+        binding = self.bindings.setdefault(session_id, Binding())
+        binding.seen = time.monotonic()
+        return binding
 
     async def get(self, root: Path) -> Backend:
         backend = self._backends.get(root)
@@ -135,7 +144,9 @@ class Pool:
         return True
 
     async def evict_idle(self) -> list[Path]:
-        cutoff = time.monotonic() - self.config.idle_seconds
+        now = time.monotonic()
+        self.bindings = {key: b for key, b in self.bindings.items() if now - b.seen < SESSION_IDLE_SECONDS}
+        cutoff = now - self.config.idle_seconds
         idle = [root for root, b in self._backends.items() if b.last_used < cutoff or not b.alive]
         for root in idle:
             await self.release(root)
@@ -153,7 +164,7 @@ class Pool:
                 {
                     "root": str(root),
                     "alive": backend.alive,
-                    "sessions": sum(1 for b in self.bindings if b.root == root),
+                    "sessions": sum(1 for b in self.bindings.values() if b.root == root),
                     "calls": backend.calls,
                     "idle_seconds": round(now - backend.last_used),
                     "started_at": backend.started_at,

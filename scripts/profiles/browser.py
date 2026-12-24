@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from mcp import ClientSession, types
-    from mcp.client.stdio import StdioServerParameters
+    from fastmcp import Client
+    from fastmcp.client.transports import StdioTransport
+    from mcp import types
     from mcp.server.lowlevel import Server
-    from mcp.shared.context import RequestContext
 
 from hooks.context.profile_chain import PACKAGE_PREFIX
 from scripts.targets._common import _install_module
@@ -63,15 +63,15 @@ def output_folder() -> Path:
     return out.resolve()
 
 
-def parameters(out: Path, executable: str) -> StdioServerParameters:
-    from mcp.client.stdio import StdioServerParameters
+def parameters(out: Path, executable: str) -> StdioTransport:
+    from fastmcp.client.transports import StdioTransport
 
     env = {
         key: value
         for key, value in os.environ.items()
         if key not in ("DISPLAY", "WAYLAND_DISPLAY") and not key.startswith("PLAYWRIGHT_MCP_")
     }
-    return StdioServerParameters(
+    return StdioTransport(
         command="playwright-mcp",
         args=[
             "--headless",
@@ -85,32 +85,27 @@ def parameters(out: Path, executable: str) -> StdioServerParameters:
         ],
         cwd=str(out),
         env=env,
+        keep_alive=False,
     )
 
 
-async def call(
-    session: ClientSession | Upstream, out: Path, name: str, arguments: dict[str, Any]
-) -> types.CallToolResult:
+async def call(session: Upstream, out: Path, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
     args = dict(arguments)
     if args.get("filename"):
         args["filename"] = str(out / Path(args["filename"]).name)
     return await session.call_tool(name, args)
 
 
-def proxy(session: ClientSession | Upstream, out: Path) -> Server:
+def proxy(session: Upstream, out: Path) -> Server[Any]:
     from mcp.server.lowlevel import Server
 
-    server = Server("swarm-browser")
+    async def list_tools(context: object, params: object) -> types.ListToolsResult:
+        return await session.list_tools()
 
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
-        return (await session.list_tools()).tools
+    async def call_tool(context: object, params: types.CallToolRequestParams) -> types.CallToolResult:
+        return await call(session, out, params.name, params.arguments or {})
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        return await call(session, out, name, arguments)
-
-    return server
+    return Server("swarm-browser", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
 def fingerprint() -> str | None:
@@ -159,26 +154,21 @@ class Upstream:
     async def run(self) -> None:
         await self.wanted.wait()
         import anyio
-        from mcp import ClientSession, types
-        from mcp.client.stdio import stdio_client
         from playwright.async_api import async_playwright
 
-        async def roots(context: RequestContext[ClientSession, Any]) -> types.ListRootsResult:
-            return types.ListRootsResult(roots=[types.Root(uri=self.out.as_uri())])
+        from scripts import mcp_client
 
         async with async_playwright() as playwright:
-            params = parameters(self.out, playwright.chromium.executable_path)
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write, list_roots_callback=roots) as session:
-                await session.initialize()
-                self.session = session
-                self.ready.set()
-                await anyio.sleep_forever()
+            transport = parameters(self.out, playwright.chromium.executable_path)
+        async with mcp_client.connect(transport, roots=[self.out.as_uri()]) as client:
+            self.client = client
+            self.ready.set()
+            await anyio.sleep_forever()
 
-    async def started(self) -> ClientSession:
+    async def started(self) -> Client[Any]:
         self.wanted.set()
         await self.ready.wait()
-        return self.session
+        return self.client
 
     async def list_tools(self) -> types.ListToolsResult:
         from mcp import types
@@ -187,12 +177,12 @@ class Upstream:
         tools = cached_tools(key)
         if tools is not None:
             return types.ListToolsResult(tools=tools)
-        result = await (await self.started()).list_tools()
+        result = await (await self.started()).list_tools_mcp()
         save_tools(result.tools, key)
         return result
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        return await (await self.started()).call_tool(name, arguments)
+        return await (await self.started()).call_tool_mcp(name, arguments)
 
 
 async def serve() -> None:

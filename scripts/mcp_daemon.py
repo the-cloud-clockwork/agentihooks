@@ -1,8 +1,4 @@
-"""Lifecycle for the agentihooks MCP daemon.
-
-Only network transports (``sse``, ``streamable-http``) need a persistent server:
-under stdio Claude Code spawns one process per session and there is nothing to
-supervise. Everything here is inert on a stdio machine.
+"""Lifecycle for the agentihooks MCP daemon: one server per machine that every session reaches over HTTP.
 
 Two backends, auto-selected:
 
@@ -11,6 +7,8 @@ Two backends, auto-selected:
 - **pidfile** everywhere else — WSL2 without ``systemd=true``, containers, macOS.
   A detached child plus a recorded pid. No supervisor, so it does not survive a
   reboot; that is the honest limit of the fallback, not a bug to paper over.
+
+``AGENTIHOOKS_MCP_SUPERVISOR=none`` leaves the server to whoever runs the container.
 
 This module deliberately does not import ``hooks.*``. ``scripts/install.py`` has
 that constraint and this is part of its dependency surface.
@@ -61,6 +59,7 @@ def _lockfile() -> Path:
     return state_dir() / "mcp-daemon.lock"
 
 
+ROOT = Path(__file__).resolve().parents[1]
 UNIT_NAME = "agentihooks-mcp.service"
 
 NETWORK_TRANSPORTS = ("sse", "streamable-http")
@@ -250,11 +249,11 @@ def unit_installed() -> bool:
     return (Path.home() / ".config" / "systemd" / "user" / UNIT_NAME).exists()
 
 
-VALID_SUPERVISORS = ("auto", "systemd", "pidfile")
+VALID_SUPERVISORS = ("auto", "systemd", "pidfile", "none")
 
 
 def resolve_backend() -> str:
-    """``systemd`` | ``pidfile``. ``AGENTIHOOKS_MCP_SUPERVISOR`` forces either.
+    """``systemd`` | ``pidfile`` | ``none``. ``AGENTIHOOKS_MCP_SUPERVISOR`` forces one.
 
     An unrecognised value warns and falls back to probing, matching how
     ``MCP_TRANSPORT`` behaves. Silently ignoring a typo would mean an operator who
@@ -262,7 +261,7 @@ def resolve_backend() -> str:
     hint that their setting did nothing.
     """
     forced = os.environ.get("AGENTIHOOKS_MCP_SUPERVISOR", "auto").strip().lower()
-    if forced in ("systemd", "pidfile"):
+    if forced in ("systemd", "pidfile", "none"):
         return forced
     if forced and forced != "auto":
         print(
@@ -339,9 +338,8 @@ def _config_value(key: str, default: str) -> str:
 
 def configured_transport() -> str:
     forced = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    if forced:
-        return forced
-    return _config_value("MCP_TRANSPORT", "stdio").lower()
+    chosen = forced or _config_value("MCP_TRANSPORT", "").lower()
+    return "streamable-http" if chosen in ("", "stdio") else chosen
 
 
 def configured_host() -> str:
@@ -502,8 +500,13 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
     "nothing running" and the real process could not be killed through the CLI.
     """
     if transport not in NETWORK_TRANSPORTS:
-        stop()
-        return DaemonState(running=False, backend="none", transport=transport, detail="stdio — no daemon needed")
+        return DaemonState(
+            running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
+        )
+    if resolve_backend() == "none":
+        return DaemonState(
+            running=False, backend="none", transport=transport, detail="supervised elsewhere, not started"
+        )
 
     with _lock():
         if restart:
@@ -600,6 +603,21 @@ def restart(transport: str, python: str, cwd: str) -> DaemonState:
     return ensure_running(transport, python, cwd, restart=True)
 
 
+def ensure() -> bool:
+    """Start the server when nothing answers on its port. A launch goes on without it: its tools are missing, the
+    session is not."""
+    if port_open(configured_host(), configured_port()):
+        return True
+    try:
+        state = ensure_running(configured_transport(), sys.executable, str(ROOT), restart=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
+        return False
+    if not state.running:
+        print(f"agentihooks MCP server is down: {state.detail}", file=sys.stderr)
+    return state.running
+
+
 # ---------------------------------------------------------------------------
 # Status
 # ---------------------------------------------------------------------------
@@ -659,8 +677,7 @@ def status() -> DaemonStatus:
     st.port_open = port_open(host, port, timeout=0.5)
 
     if transport not in NETWORK_TRANSPORTS:
-        if st.running:
-            st.divergences.append(f"transport is {transport!r} but a daemon is running — nothing points at it")
+        st.divergences.append(f"transport {transport!r} is not one the server speaks: {', '.join(NETWORK_TRANSPORTS)}")
         return st
 
     if st.running:
@@ -685,7 +702,7 @@ def status() -> DaemonStatus:
         url = str(entry.get("url", ""))
         if url and f":{port}" not in url:
             st.divergences.append(f"~/.claude.json url {url!r} does not name port {port}")
-    elif transport in NETWORK_TRANSPORTS:
+    else:
         st.divergences.append("~/.claude.json has no agentihooks MCP entry — run `agentihooks init`")
 
     return st
@@ -744,13 +761,6 @@ def main(action: str, python: str, cwd: str) -> int:
         return 0
 
     if action in ("start", "restart"):
-        if transport not in NETWORK_TRANSPORTS:
-            print(
-                f"MCP_TRANSPORT is {transport!r} — Claude Code spawns the agentihooks MCP server per session "
-                "and there is no daemon to run.",
-                file=sys.stderr,
-            )
-            return 1
         state = ensure_running(transport, python, cwd, restart=(action == "restart"))
         if state.running:
             print(f"Daemon running ({state.backend}, {state.transport}, {state.detail}).")

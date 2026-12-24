@@ -1,7 +1,7 @@
 """Culture MCP category: the swarm culture and a seat's memory as resources, and a priming prompt fitted to the engine."""
 
-import os
 import re
+from collections.abc import Mapping
 from importlib import import_module
 from typing import Any
 
@@ -62,21 +62,21 @@ def reread_line(engine: str, slug: str, label: str) -> str:
     return f"Reread them after compaction from the {SERVER} MCP resources {culture} and {seat}."
 
 
-def _caller_seat(store: Any, slug: str) -> str:
-    name = store.names.resolve(_module("scripts.gates").Who.from_env().name)
+def _caller_seat(store: Any, slug: str, environ: Mapping[str, str]) -> str:
+    name = store.names.resolve(_module("scripts.gates").Who.from_env(environ).name)
     agent = next((agent for agent in store.agents(slug) if agent.name == name), None)
     return agent.seat if agent is not None else ""
 
 
 def resolve(store: Any, engine: str, swarm: str, seat: str) -> tuple[str, str, str]:
-    """Engine, swarm and seat for the prompt; under stdio an empty one falls back to this session, else it is required."""
-    from hooks.mcp._session import env_fallback_allowed
+    """Engine, swarm and seat for the prompt; an empty one is read from the calling session, else it is required."""
+    from hooks.mcp._session import TARGET, caller_environ, env_fallback_allowed
     from hooks.targets import current_target
 
-    if env_fallback_allowed():
-        engine = engine or current_target()
-        swarm = swarm or os.environ.get("AGENTIHOOKS_SWARM") or ""
-        seat = seat or (_caller_seat(store, swarm) if swarm else "")
+    environ = caller_environ()
+    engine = engine or environ.get(TARGET, "") or (current_target() if env_fallback_allowed() else "")
+    swarm = swarm or environ.get("AGENTIHOOKS_SWARM", "")
+    seat = seat or (_caller_seat(store, swarm, environ) if swarm else "")
     missing = [name for name, value in (("engine", engine), ("swarm", swarm), ("seat", seat)) if not value]
     if missing:
         raise ValueError(f"swarm_culture needs {', '.join(missing)}")
@@ -120,8 +120,8 @@ def swarm_culture(engine: str = "", swarm: str = "", seat: str = "") -> str:
     """The swarm culture and this seat's memory, closing with how this engine rereads them.
 
     Args:
-        engine: claude or codex; under stdio empty means AGENTIHOOKS_TARGET.
-        swarm: the swarm slug; under stdio empty means AGENTIHOOKS_SWARM.
-        seat: a seat label or address; under stdio empty means the caller's registered seat.
+        engine: claude or codex; empty means the harness that calls.
+        swarm: the swarm slug; empty means the calling session's swarm.
+        seat: a seat label or address; empty means the calling session's registered seat.
     """
     return priming(_store(), engine, swarm, seat)

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from scripts import serena_router_daemon
+from scripts import mcp_daemon, serena_router_daemon
 from scripts.hive import dispatch, placement, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
@@ -640,6 +640,7 @@ class Consumer:
             task["workspace"] = str(ledger_workspace.materialize(order.slug, order.task, task.get(SEEDS) or {}))
         if not serena_router_daemon.ensure():
             return Ack("failed", {}, "serena")
+        mcp_daemon.ensure()
         if self.store.redis.hexists(self.orders.receipt(order), "retired"):
             return Ack("failed", {}, "retired")
         outcome = self.runtime.spawn(SpawnRequest(config, order.lane, agent.name, task))

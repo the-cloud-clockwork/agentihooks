@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "fixture-codex-mcp": {"command": "python", "args": ["-m", "hooks.mcp"]}
+    "fixture-codex-mcp": {"type": "http", "url": "http://localhost:8642/mcp"}
   }
 }

@@ -2852,20 +2852,8 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # Layer 1: the agentihooks MCP server
     adapter.register_hooks_utils(last_profile)
 
-    # Network transport needs a persistent server; stdio does not. Only in
-    # network mode does a systemd artifact appear on the machine at all — and
-    # reverting to stdio tears down a unit left over from a previous run, so a
-    # downgrade cannot orphan a daemon the config no longer points at.
-    if _mcp_transport != "stdio":
-        _install_systemd_user_unit(_mcp_transport)
-        _ensure_mcp_daemon(_mcp_transport)
-    else:
-        # A daemon started under a previous network-mode install keeps serving a
-        # port nothing points at once the client entry reverts to stdio. Removing
-        # the unit does not touch a process started outside systemd.
-        if _mcp_daemon_module().stop():
-            _cprint("  [OK] Stopped the agentihooks MCP daemon (transport reverted to stdio)")
-        _remove_systemd_user_unit()
+    _install_systemd_user_unit(_mcp_transport)
+    _ensure_mcp_daemon(_mcp_transport)
 
     from hooks.lifecycle.guard import enabled as _gc_enabled
     from hooks.lifecycle.timer import reconcile_units
@@ -3263,27 +3251,20 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("stdio", "sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
 
 
 def _resolve_installer_mcp_transport() -> str:
-    """Transport for the ~/.claude.json agentihooks MCP entry. ``stdio`` by default.
+    """Transport of the agentihooks MCP server: streamable HTTP unless the operator names another.
 
     Resolved from ``AGENTIHOOKS_MCP_TRANSPORT`` in the installer's environment,
     then from ``~/.agentihooks/.env`` — the same file the daemon reads at
-    runtime, so one operator edit drives both sides.
+    runtime, so one operator edit drives both sides. A ``stdio`` stored by an
+    earlier release names a server that is gone, so it reads as the default.
     """
-    val = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    if val:
-        return val
-    # Delegated so the installer and the daemon tooling read the env files the
-    # same way. Scanning only `.env` here missed a transport set in a companion
-    # `*.env`, which `hooks/config.py` does load — the installer then wrote a stdio
-    # entry for a daemon that comes up in network mode.
-    from_file = _mcp_daemon_module()._scan_env_file("MCP_TRANSPORT")
-    if from_file:
-        return from_file.strip().lower()
-    return "stdio"
+    named = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
+    chosen = named or (_mcp_daemon_module()._scan_env_file("MCP_TRANSPORT") or "").strip().lower()
+    return "streamable-http" if chosen in ("", "stdio") else chosen
 
 
 def _validate_mcp_transport_or_exit() -> str:
@@ -3352,39 +3333,20 @@ def _resolve_hooks_python() -> Path:
     return chosen
 
 
-def _build_mcp_config(mcp_categories: str) -> dict:
-    """Build the ~/.claude.json entry for the agentihooks MCP server.
+def _build_mcp_config(target: str = "claude") -> dict:
+    """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
 
-    Two shapes, selected by ``_resolve_installer_mcp_transport()``:
-
-    * ``stdio`` (default) — ``command``/``args``/``cwd``/``env``, spawned
-      per-session by Claude Code.
-    * ``sse`` / ``streamable-http`` — a ``url`` entry pointing at a persistent
-      daemon. For clients that filter stdio MCP servers out at load time.
-
-    In url mode *mcp_categories* has no effect: a remote entry carries no per-
-    client ``env`` block, so the daemon's own ``~/.agentihooks/.env`` decides
-    its category set for every client pointing at it.
+    The server's own ``~/.agentihooks/.env`` decides its category set for every client pointing at it.
     """
+    from hooks.mcp._session import registration_headers
+
     transport = _resolve_installer_mcp_transport()
 
-    if transport == "stdio":
-        return {
-            "mcpServers": {
-                MCP_SERVER_NAME: {
-                    "command": str(_resolve_hooks_python()),
-                    "args": ["-m", "hooks.mcp"],
-                    "cwd": str(AGENTIHOOKS_ROOT),
-                    "env": {"MCP_CATEGORIES": mcp_categories},
-                }
-            }
-        }
-
-    if transport not in ("sse", "streamable-http"):
+    if transport not in VALID_MCP_TRANSPORTS:
         print(
             f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
             "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: stdio, sse, streamable-http.",
+            "Valid values: sse, streamable-http.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -3428,7 +3390,8 @@ def _build_mcp_config(mcp_categories: str) -> dict:
     # message fired on every healthy network-mode install — and it named a
     # systemctl command that cannot work under the pidfile backend. Whether the
     # daemon came up is reported by _ensure_mcp_daemon, which actually knows.
-    return {"mcpServers": {MCP_SERVER_NAME: {"type": client_type, "url": f"{scheme}://{host}:{port}{path}"}}}
+    entry = {"type": client_type, "url": f"{scheme}://{host}:{port}{path}", "headers": registration_headers(target)}
+    return {"mcpServers": {MCP_SERVER_NAME: entry}}
 
 
 _SYSTEMD_UNIT_NAME = "agentihooks-mcp.service"
@@ -3439,7 +3402,7 @@ def _mcp_daemon_module():
 
     Same shape as the ``scripts.mcp_reporter`` / ``scripts.status_checker`` imports
     in the CLI dispatch: keeps install-time cost off the common path and avoids a
-    module-level dependency for the stdio case, which never touches a daemon.
+    module-level dependency for the commands that never touch a daemon.
     """
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
     from scripts import mcp_daemon
@@ -3461,6 +3424,9 @@ def _ensure_mcp_daemon(transport: str) -> None:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
         return
+    if state.backend == "none":
+        _cprint(f"  [--] MCP daemon: {state.detail}")
+        return
     _cprint(f"  [WARN] Daemon did not start ({state.backend}): {state.detail}")
     _cprint("         Retry with: agentihooks mcp start")
 
@@ -3472,8 +3438,7 @@ def _systemd_user_unit_path() -> Path:
 def _install_systemd_user_unit(transport: str) -> None:
     """Write the agentihooks MCP daemon unit into the user systemd directory.
 
-    Only called when the MCP transport is network-mode, so stdio machines get no
-    systemd artifact at all. Rendering and starting stay separate: this puts the
+    Rendering and starting stay separate: this puts the
     unit on disk and reloads systemd, and ``_ensure_mcp_daemon`` — called straight
     after by the same step — is what brings the process up. Keeping them apart
     means the unit can be re-rendered without touching a running daemon.
@@ -3540,7 +3505,7 @@ def _install_user_mcp(profile_name: str) -> None:
 
     Builds the agentihooks MCP server config with all categories enabled.
     """
-    mcp_config = _build_mcp_config("all")
+    mcp_config = _build_mcp_config()
     _migrate_legacy_claude_mcp(mcp_config["mcpServers"][MCP_SERVER_NAME].get("url"))
     _merge_mcp_to_user_scope(mcp_config["mcpServers"])
 
@@ -4549,7 +4514,7 @@ def _collect_all_managed_mcp_servers() -> dict:
     merged: dict = {}
 
     # --- 1. agentihooks MCP server ---
-    mcp_config = _build_mcp_config("all")
+    mcp_config = _build_mcp_config()
     merged.update(mcp_config["mcpServers"])
 
     # --- 2. Bundle .mcp.json, root, shared, then user ---
@@ -4888,7 +4853,7 @@ def _install_project_inner(args: argparse.Namespace) -> None:
         print(f"Available profiles: {', '.join(available)}", file=sys.stderr)
         sys.exit(1)
 
-    rendered_mcp = _build_mcp_config("all")
+    rendered_mcp = _build_mcp_config()
 
     mcp_dst = project_path / _MCP_JSON_NAME
     if mcp_dst.exists():

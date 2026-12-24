@@ -225,7 +225,7 @@ def child_environment(home: Path, interpreter: Path) -> dict[str, str]:
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
         "AGENTIHOOKS_PYTHON": str(interpreter),
-        "AGENTIHOOKS_MCP_TRANSPORT": "stdio",
+        "AGENTIHOOKS_MCP_SUPERVISOR": "none",
         **({brain_binding.VARIABLE: managed} if (managed := os.environ.get(brain_binding.VARIABLE)) else {}),
     }
 

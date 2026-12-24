@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PRIMARY = "primary"
@@ -17,6 +18,7 @@ class BindingError(ValueError):
 class Binding:
     root: Path | None = None
     kind: str = ""
+    seen: float = field(default_factory=time.monotonic)
 
 
 def _rev_parse(path: Path, *args: str) -> str:

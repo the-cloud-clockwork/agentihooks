@@ -14,8 +14,8 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from scripts import mcp_client
 from scripts.swarm.health import standing
-from scripts.swarm.langfuse_read import gateway_client
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -40,25 +40,18 @@ LABELS = re.compile(r"\{([^{}]*)\}")
 
 
 async def _annotations(since_ms: int, timeout: float) -> list:
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamablehttp_client
-
-    headers = {
-        "Authorization": f"Bearer {os.environ['MCP_KEY_GATEWAY']}",
-        "Host": "llm.homeofanton.com",
-        "x-mcp-servers": "grafana",
-    }
-    async with asyncio.timeout(timeout):
-        async with streamablehttp_client(
-            os.environ[URL_ENV], headers=headers, timeout=timeout, httpx_client_factory=gateway_client
-        ) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                result = await session.call_tool(TOOL, {"Type": "alert", "From": since_ms, "Limit": LIMIT})
-                if result.isError:
-                    raise RuntimeError("Grafana annotations tool failed")
-                body = json.loads(next(item.text for item in result.content if item.type == "text"))
-                return (body.get("Payload") or []) if isinstance(body, dict) else []
+    result = await mcp_client.gateway_call(
+        os.environ[URL_ENV],
+        os.environ["MCP_KEY_GATEWAY"],
+        "grafana",
+        TOOL,
+        {"Type": "alert", "From": since_ms, "Limit": LIMIT},
+        timeout,
+    )
+    if result.is_error:
+        raise RuntimeError("Grafana annotations tool failed")
+    body = json.loads(mcp_client.texts(result)[0])
+    return (body.get("Payload") or []) if isinstance(body, dict) else []
 
 
 def read_annotations(now_ms: int, timeout: float = TIMEOUT_S) -> list:

@@ -1,6 +1,7 @@
 """The inbox as a Claude Code channel: an MCP server that pushes every inbox item for this session into the open
 session the moment it lands, idle or busy, with a reply tool that answers it like msg reply.
 
+It serves the handshake protocol revisions alone: Claude Code registers no channel on a server that answers a later one.
 A swarm Claude launch names it with --mcp-config and the development channels flag (launch_args). Each push claims
 its item, so the next tool call hook never shows it again; the hook and the tick wake stay the path for a session
 that runs without the channel.
@@ -122,7 +123,7 @@ def _tool():
     return types.Tool(
         name="reply",
         description="Answer an inbox item: sends the text to its sender and closes the item done",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {"item_id": {"type": "string"}, "text": {"type": "string"}},
             "required": ["item_id", "text"],
@@ -175,7 +176,7 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
             leave_out(pushed.poisoned, item.id)
             continue
         try:
-            await write.send(SessionMessage(types.JSONRPCMessage(note)))
+            await write.send(SessionMessage(note))
         except BaseException:
             for unsent in items[index:]:
                 store.requeue(unsent.id, me, UNSHOWN)
@@ -277,21 +278,23 @@ async def run(store, me, read, write, active=True, feed=None):
     import anyio
     import mcp.types as types
     from mcp.server.lowlevel import Server
+    from mcp.server.runner import serve_loop
 
-    server, ready = Server(NAME, instructions=_instructions(me)), anyio.Event()
+    ready = anyio.Event()
 
-    @server.list_tools()
-    async def list_tools():
+    async def list_tools(context: object, params: object) -> types.ListToolsResult:
         ready.set()
-        return [_tool()]
+        return types.ListToolsResult(tools=[_tool()])
 
-    @server.call_tool()
-    async def call_tool(name, arguments):
+    async def call_tool(context: object, params: types.CallToolRequestParams) -> types.CallToolResult:
+        sent = params.arguments or {}
         if store is None:
             text = "not sent: Redis is unavailable; retry once it returns"
         else:
-            text = answer(store, me, arguments["item_id"], arguments["text"])
-        return [types.TextContent(type="text", text=text)]
+            text = answer(store, me, sent["item_id"], sent["text"])
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
+
+    server = Server(NAME, instructions=_instructions(me), on_list_tools=list_tools, on_call_tool=call_tool)
 
     async def push() -> None:
         nonlocal store
@@ -309,7 +312,7 @@ async def run(store, me, read, write, active=True, feed=None):
     async with anyio.create_task_group() as group:
         if active:
             group.start_soon(push)
-        await server.run(read, write, options)
+        await serve_loop(server, read, write, lifespan_state={}, init_options=options)
         group.cancel_scope.cancel()
 
 
