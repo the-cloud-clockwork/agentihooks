@@ -1,0 +1,20 @@
+{
+  "id": "lab-unbuilt-head-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3066",
+  "behaviour": "A head whose environment the lab's offline package cache cannot build is refused by name. The worker sends the packages the build missed with its crash report, the scheduler ends that lease at once as unbuilt, and its next pass drops the head's pending units and ends every open unit of each live grade of the head as unbuilt, none of them tried. Every check of the head carries one line that names the missing packages and concludes neutral unless a unit already failed, and a rerequest grades the head again. A unit that already ended keeps its verdict. A crash that names no missing package, a node that never finished warming included, is still tried twice and refuses nothing.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and a recording poster, POST /crash of scripts.ci_lab.lease_api, and scripts.ci_lab.worker.Worker.run_once with scripts.ci_lab.venvs.venv_for over a stand in uv",
+  "tests": [
+    "tests/ci_lab/test_unbuilt_head.py::test_the_first_unit_that_misses_a_package_refuses_every_unit_of_its_head_and_no_other_is_tried",
+    "tests/ci_lab/test_unbuilt_head.py::test_the_record_and_the_line_of_a_refused_unit_say_refused_and_name_the_packages",
+    "tests/ci_lab/test_unbuilt_head.py::test_every_live_grade_of_the_head_ends_with_the_refusal",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_unit_that_already_ended_keeps_its_verdict_on_a_refused_head",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_crash_that_names_no_missing_package_is_still_tried_twice_and_refuses_nothing",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_rerequest_grades_a_refused_head_again",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_crash_report_with_malformed_packages_is_refused_and_ends_no_lease",
+    "tests/ci_lab/test_unbuilt_head.py::test_only_the_live_lease_token_refuses_a_head",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_refused_unit_is_never_retried_whatever_the_policy",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_worker_whose_cache_lacks_a_package_ends_its_lease_at_once_with_the_names",
+    "tests/ci_lab/test_unbuilt_head.py::test_a_node_that_never_finished_warming_refuses_no_head"
+  ]
+}
