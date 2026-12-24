@@ -214,5 +214,5 @@ def test_the_store_accepts_quota_scaling() -> None:
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(replace(CONFIG, scaling="quota"))
-    assert scaling_refusal(store.config("sw")) is None
+    assert scaling_refusal(store.config("sw")) == ""
     assert store.config("sw").scaling == "quota"

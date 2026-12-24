@@ -528,7 +528,7 @@ class ScaleInputs:
     spent: Callable[[int], int] = no_spawns
     now_ms: int = 0
     reserved: frozenset[str] = frozenset()
-    pace: Callable[[], Pace] = no_pace
+    pace: Callable[[], Pace] = field(default=no_pace, compare=False)
 
 
 def host_room(config: SwarmConfig, inputs: ScaleInputs) -> dict:
