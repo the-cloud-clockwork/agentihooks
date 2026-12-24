@@ -394,9 +394,7 @@ def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(
     assert rig.ledger.comments == []
 
 
-def test_another_outcome_after_the_push_lets_the_stop_through(
-    rig: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_another_outcome_after_the_push_lets_the_stop_through(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
