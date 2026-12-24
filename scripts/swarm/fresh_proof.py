@@ -482,6 +482,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "scheduled-run-failure-told": fresh_checks.scheduled_run_failure_told,
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
+    "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
