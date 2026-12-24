@@ -47,6 +47,7 @@ UNSET = ("max_agents", "excluded")
 KEPT = (*UNSET, "ui", "ephemeral")
 AUTO = "auto"
 INDEX = hive_state.LEGACY_INDEX
+JOINS: dict[tuple[str, str], int] = {}
 
 
 def key(hive_id: str) -> str:
@@ -450,12 +451,21 @@ def quiet(record: Mapping[str, Any], now_ms: int, window_ms: int = QUIET_MS) -> 
 
 
 def touch(client: Any, hive_id: str, now_ms: int) -> None:
-    """Refreshes the heartbeat and seeds the finished beat once, so a first beat that never ends ages out."""
+    """Refreshes the heartbeat and seeds the finished beat once, so a first beat that never ends ages out. While pods
+    are named it refreshes this pod's own heartbeat too, for as long as its last whole beat is within the window."""
+    from scripts.hive import pod_identity
+
+    pod = pod_identity.name()
+    beating = now_ms - JOINS.get((hive_id, pod), now_ms - BEAT_WINDOW_MS - 1) <= BEAT_WINDOW_MS
 
     def refresh(stored: dict[str, Any] | None) -> object:
         if not stored or "heartbeat_at" not in stored:
             return hive_state.KEEP
-        return {"beat_at": now_ms, **stored, "heartbeat_at": now_ms}
+        record = {"beat_at": now_ms, **stored, "heartbeat_at": now_ms}
+        members = stored.get("members", {})
+        if beating and pod in members:
+            record["members"] = {**members, pod: {**members[pod], "heartbeat_at": now_ms}}
+        return record
 
     if "heartbeat_at" in (_amend(client, hive_id, refresh) or {}):
         client.pexpire(f"{key(hive_id)}:sessions", LIVE_MS)
@@ -475,8 +485,11 @@ def member_name() -> str:
     return socket.gethostname()
 
 
-def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = False) -> None:
-    """Records member as live in hive_id, keeping its drain unless it just started, and forgets members gone quiet."""
+def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = False, version: str = "") -> None:
+    """Records member as live in hive_id with the release it names, keeping its drain unless it just started, and
+    forgets members gone quiet."""
+    JOINS[hive_id, member] = now_ms
+    release = {"version": version} if version else {}
 
     def write(stored: dict[str, Any] | None) -> object:
         if not stored:
@@ -484,12 +497,12 @@ def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = Fa
         members = stored.get("members", {})
         kept = {name: entry for name, entry in members.items() if now_ms - entry["heartbeat_at"] <= LIVE_MS}
         draining = "no" if started else members.get(member, {}).get("draining", "no")
-        return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining}}}
+        return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining, **release}}}
 
     _amend(client, hive_id, write)
 
 
-def _serving(members: dict[str, dict[str, Any]], now_ms: int) -> bool:
+def serving(members: dict[str, dict[str, Any]], now_ms: int) -> bool:
     """True when a live member takes new agents."""
     return any(entry["draining"] != "yes" and now_ms - entry["heartbeat_at"] <= LIVE_MS for entry in members.values())
 
@@ -505,12 +518,12 @@ def leave(client: Any, hive_id: str, member: str, drain: Drain) -> bool:
         members = stored.get("members", {})
         entry = {"heartbeat_at": at, **members.get(member, {}), "draining": "yes"}
         record: dict[str, Any] = {**stored, "members": {**members, member: entry}}
-        if _serving(record["members"], at):
+        if serving(record["members"], at):
             return record
         return _drained({**record, "draining": "yes"}, stored, drain)
 
     written: dict[str, Any] = _amend(client, hive_id, write)
-    return _serving(written["members"], at)
+    return serving(written["members"], at)
 
 
 def member_draining(client: Any, hive_id: str, member: str) -> bool:

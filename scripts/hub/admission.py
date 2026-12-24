@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
@@ -20,7 +21,7 @@ from packaging.version import InvalidVersion, Version
 from scripts import updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
-from scripts.hive import account_slots, agent_hives
+from scripts.hive import account_slots, agent_hives, pod_identity
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
@@ -70,6 +71,7 @@ CLAIM_FIELDS = (
 )
 NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
+SIBLING_MS = 60_000
 READS_ASIDE = 16  # pragma: no mutate
 
 
@@ -79,6 +81,14 @@ def release_key(text: str) -> Version | None:
         return Version(text)
     except InvalidVersion:
         return None
+
+
+def _epoch_ms(stamp: object) -> int:
+    """The epoch milliseconds of an ISO time; zero for a missing or unreadable one."""
+    try:
+        return int(datetime.fromisoformat(str(stamp)).timestamp() * 1000)
+    except ValueError:
+        return 0
 
 
 class _StepTimer:
@@ -296,7 +306,11 @@ class Admission:
         return self._answered(slug, request, started, admitted, timer)
 
     def _offered(self, slug: str, request: dict[str, Any], offer: str, timer: _StepTimer) -> _Offered:
-        """The checks of an offer before the hive's turn, which count nothing."""
+        """The checks of an offer before the hive's turn, which count nothing. The release is asked for again as that of
+        the asking pod, which may be older than the hive's other one."""
+        if older := self._outdated(request["hive"], pod_identity.named(request)):
+            refused(slug, request, older)
+            return _Offered(answer={hive_admission.HELD: older})
         admitted = self._held(offer)
         if admitted:
             live = self._active(slug, admitted)
@@ -314,8 +328,9 @@ class Admission:
         ):
             return _Offered(withdrawn=withdrawn)
         timer.mark("withdrawal")
+        row, wait = self._first_refusal(slug, view.rows[task_id], request["hive"])
         if unplaceable := (
-            self._unplaceable(view.rows[task_id], request["hive"])
+            self._unplaceable(row, request["hive"])
             or self._seatless(slug, request, view.rows[task_id])
             or self._refusal_held(slug, request)
             or self._claim_refused(slug, view.rows[task_id], CLAIM_RETRY_MS)
@@ -324,7 +339,7 @@ class Admission:
                 f"hub: events placement swarm={slug} task={task_id} hive={request['hive']}: refused, {unplaceable}",
                 file=sys.stderr,
             )
-            return _Offered(answer={hive_admission.HELD: unplaceable})
+            return _Offered(answer={hive_admission.HELD: unplaceable, **wait})
         timer.mark("placement")
         if self._unclaimable(slug, request, view.rows):
             return _Offered()
@@ -409,17 +424,23 @@ class Admission:
             print(f"{asked} in time: finished after {elapsed} ms {timer.line()}", flush=True)
         return admitted
 
-    def _outdated(self, hive: str) -> str:
-        """The member release below the hub release it is refused for; empty when either release is unreported or the
-        hive's own chart pinned it to its release."""
+    def _outdated(self, hive: str, pod: str | None = None) -> str:
+        """The release below the hub release the hive, or its named pod, is refused for: the newest one a pod of the
+        hive runs, a named pod's own, or the hive's where the record keeps none by pod. Empty when either release is
+        unreported or the hive's own chart pinned it to its release."""
         from scripts.hive import registry
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record.get("pinned") == "yes":
             return ""
-        member, hub = str(record.get("version")), updater.installed_version()
+        pods: dict[str, dict[str, Any]] = record.get("members", {}) if pod_identity.enabled() else {}
+        runs = {name: str(entry["version"]) for name, entry in pods.items() if entry.get("version")}
+        own, hub = str(record.get("version")), updater.installed_version()
+        newest = max((own, *runs.values()), key=lambda text: release_key(text) or Version("0"))
+        member = newest if pod is None else runs.get(pod, own)
         reported, floor = release_key(member), release_key(hub)
-        return f"release {member} below hub release {hub}" if reported and floor and reported < floor else ""
+        named = f"{member} of pod {pod}" if pod in runs else member
+        return f"release {named} below hub release {hub}" if reported and floor and reported < floor else ""
 
     def _unplaceable(self, row: dict[str, Any], hive: str) -> str:
         """Why a draining hive, a hive whose record excludes the task's lane or the role it runs, a workstation task
@@ -484,6 +505,31 @@ class Admission:
             redis.delete(key)
             return ""
         return f"{REFUSAL_HELD}: {hold['reason']}"
+
+    def _first_refusal(self, slug: str, row: dict[str, Any], asking: str) -> tuple[dict[str, Any], dict[str, int]]:
+        """The row as the placement judges it, and how long an asker it is not for need not ask again. For SIBLING_MS
+        after an agent on a stopping pod handed the task off the row is pinned to its hive, while another pod of that
+        hive takes agents; any other row is as the ledger has it, with no wait."""
+        from scripts.hive import registry
+
+        store: Any = self.store
+        saved: dict[str, Any] = (store.handoff_envelope(slug, row["id"]) or {}) if pod_identity.enabled() else {}
+        handed = next(iter(store.execution_registry.newest(slug, [saved.get("agent")])), None) if saved else None
+        if handed is None or not handed.member or row.get("hive") or handed.hive == asking:
+            return row, {}
+        now = self.clock()
+        left = max(_epoch_ms(saved.get("time")), self._ended_at(slug, handed.name)) + SIBLING_MS - now
+        record: dict[str, Any] = registry.show(store.redis, handed.hive) or {}
+        pods: dict[str, dict[str, Any]] = dict(record.get("members", {}))
+        leaving = pods.pop(handed.member, {}).get("draining", "yes") == "yes"
+        if left <= 0 or not leaving or record.get("draining") == "yes" or not registry.serving(pods, now):
+            return row, {}
+        return {**row, "hive": handed.hive}, {hive_admission.WAIT_MS: min(left, SIBLING_MS)}
+
+    def _ended_at(self, slug: str, name: str) -> int:
+        """When the agent ended, read from the swarm's last ENDED_ROWS history rows; zero when none names it."""
+        rows = cast(Any, self.store).redis.lrange(self.store.key(slug, "history"), -ENDED_ROWS, -1)
+        return max((row["ended_at"] or 0 for row in map(json.loads, rows) if row["name"] == name), default=0)
 
     def _hold(self, slug: str, request: dict[str, Any], refused: str) -> None:
         """Holds the request's task off its hive until the hive's capacity or release or the swarm effort range
@@ -770,7 +816,8 @@ class Admission:
         saved = redis.hget(self.store.key(slug, "launch-assignments"), task_id)
         preferred = cast(str, json.loads(saved)["seat"] if saved else self.store.handoff_seat(slug, task_id))
         seat = tick._free_seat(slug, lane, taken, preferred)
-        record = AgentRecord(name, lane, task_id, seat=seat, state="starting", started_at=now, hive=request["hive"])
+        hive, pod = request["hive"], pod_identity.named(request)
+        record = AgentRecord(name, lane, task_id, seat=seat, state="starting", started_at=now, hive=hive, member=pod)
         previous = occupants.get(seat)
         timer.mark("seat")
         agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
@@ -994,6 +1041,8 @@ class Admission:
         launch = request["launch"]
         decision = {field: launch[field] for field in account_slots.LAUNCH_DECISION}
         placed = {field: launch[field] for field in account_slots.LAUNCH_PLACEMENT if field in launch}
+        if pod := pod_identity.named(request):
+            placed[pod_identity.FIELD] = pod
         if not self.store.execution_registry.set_launch(slug, occupant.execution_id, {**decision, **placed}):
             return False
         folder = self.store.key(slug, WORK_FOLDER, request["task"])

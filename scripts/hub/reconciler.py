@@ -9,7 +9,7 @@ from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
-from scripts.hive import execution_events, execution_stop, presence, reports
+from scripts.hive import execution_events, execution_stop, pod_identity, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.master_grants import MasterGrants
@@ -273,6 +273,7 @@ def _rebuilt(slug: str, agent: AgentRecord, hive: str, key: str, revision: int, 
             "pane_id": agent.pane_id,
             "harness": agent.harness,
             "account": agent.account,
+            **({pod_identity.FIELD: agent.member} if agent.member else {}),
         },
     )
 

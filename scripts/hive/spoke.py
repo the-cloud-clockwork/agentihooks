@@ -11,7 +11,7 @@ from scripts.events.bus import Bus, Delivery, StateConflict
 from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_events, headroom, presence
+from scripts.hive import account_slots, admission, execution_events, headroom, pod_identity, presence
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
@@ -156,6 +156,7 @@ class Spoke:
         self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
+        self._others: dict[str, int] = {}
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
@@ -217,7 +218,7 @@ class Spoke:
         heartbeat.check()
         if self._room(take=True).room < 1:
             return recovered or "held"
-        fit = offer_quota.Fit(self.config.swarm, self.config.lane, self.config.fit, self.config.accounts)
+        fit = offer_quota.Fit(self.config.swarm, self.config.lane, self._fits, self.config.accounts)
         if not fit.free():
             return recovered or "held"
         try:
@@ -352,7 +353,7 @@ class Spoke:
         try:
             spawned = self._spawn(event, key, revision, heartbeat)
         except (admission.Unanswered, admission.Held) as unsettled:
-            delivery.nak(self.config.policy.ack_wait_ms)
+            self._hand_back(delivery, unsettled)
             return self._unsettled(unsettled, pending_revision)
         except Exception as error:
             self._give_back(event, key, pending_revision, delivery.attempt, refusal(error))
@@ -367,6 +368,22 @@ class Spoke:
         delivery.ack()
         self._report_launch(event, launch)
         return "started"
+
+    def _hand_back(self, delivery: Delivery, unsettled: admission.Unanswered | admission.Held) -> None:
+        """Returns an offer the hub admitted nobody for. One it keeps for another hive goes back at once with its
+        delivery unspent, so that hive can take it, and this spoke leaves it alone until its wait ends."""
+        wait_ms = unsettled.wait_ms if isinstance(unsettled, admission.Held) else 0
+        if not wait_ms:
+            delivery.nak(self.config.policy.ack_wait_ms)
+            return
+        now = self.clock()
+        self._others = {offer: until for offer, until in self._others.items() if until > now}
+        self._others[delivery.event.id] = now + wait_ms
+        queue = self.bus.queue(readiness.queue_name(self.config.swarm.slug, self.config.lane), self.config.policy)
+        queue.release(delivery, readiness.UNFIT_NAK_MS)
+
+    def _fits(self, event: Envelope) -> bool:
+        return self._others.get(event.id, 0) <= self.clock() and self.config.fit(event)
 
     def _ended(self, delivery: Delivery) -> str:
         """Terms an offer whose claim at this generation is dead after asking the hub to advance the task's claim
@@ -501,6 +518,7 @@ class Spoke:
                 "account": placed.account,
                 "conversation_id": getattr(placed, "conversation_id", ""),
                 "overlays": list(getattr(placed, "overlays", ())),
+                **pod_identity.own(),
             },
             cause=event.id,
         )
