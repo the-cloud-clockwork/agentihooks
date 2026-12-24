@@ -476,6 +476,47 @@ def test_a_quota_snapshot_times_its_prepared_half_apart_from_its_accounts(
     assert [row["step"] for row in rows if row["phase"] == "finished"] == ["quota prepare", "quota accounts"]
 
 
+@pytest.mark.feature("quota-rows-beside-prepare")
+def test_a_quota_snapshot_reads_its_account_rows_while_the_ready_work_is_prepared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked, prepared = Event(), Event()
+    rows = [CODEX_READING]
+
+    def read(now: float) -> list[capacity.Account]:
+        asked.set()
+        assert prepared.wait(5.0)
+        return rows
+
+    def prepare(*args: Any) -> dict[str, Any]:
+        assert asked.wait(5.0)
+        prepared.set()
+        return {"agents": ["agent"], "demand": {"eng": 1}, "requirements": {}}
+
+    redis = SimpleNamespace(smembers=Mock(return_value=set()), get=Mock(return_value=None))
+    store = SimpleNamespace(redis=redis, key=lambda *parts: ":".join(parts))
+    snapshot = Mock(return_value=({"seats": 1}, {}))
+    runtime = SimpleNamespace(quota_rows=Mock(side_effect=read), quota_snapshot=snapshot)
+    monkeypatch.setattr(capacity, "prepare", prepare)
+
+    found = quota_path.gather("quota", "config", store, object(), runtime, 1000)
+
+    assert found["numeric"] == {"seats": 1}
+    runtime.quota_rows.assert_called_once_with(1.0)
+    snapshot.assert_called_once_with("config", ["agent"], 1.0, {"eng": 1}, {}, rows=rows)
+
+
+@pytest.mark.feature("quota-rows-beside-prepare")
+def test_a_failed_account_read_fails_the_quota_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(quota_rows=Mock(side_effect=OSError("no answer")), quota_snapshot=Mock())
+    monkeypatch.setattr(capacity, "prepare", Mock(return_value={"agents": [], "demand": {}, "requirements": {}}))
+
+    with pytest.raises(OSError, match="no answer"):
+        quota_path.gather("quota", "config", SimpleNamespace(), object(), runtime, 1000)
+
+    runtime.quota_snapshot.assert_not_called()
+
+
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
 def test_autoscale_authority_ignores_only_host_description() -> None:
     found = {

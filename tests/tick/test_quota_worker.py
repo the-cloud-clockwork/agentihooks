@@ -227,3 +227,27 @@ def test_runtime_snapshot_retains_the_declared_master_account(
 
     assert details["master_account"] == (master_account or "")
     assert numeric["configured"]["eng"] == config.max_eng
+
+
+@pytest.mark.feature("quota-rows-beside-prepare")
+def test_a_quota_snapshot_uses_the_account_rows_it_is_given_and_reads_none(tmp_path: Path) -> None:
+    from scripts.swarm.runtime import HerdrRuntime
+
+    given = [capacity.Account("codex", "pool", "OPEN", 0, 80.0, 60.0, cap=3)]
+    runtime = HerdrRuntime(home=tmp_path)
+    asked: list[float] = []
+
+    def read(environ: dict[str, str], now: float, refresh: bool) -> list[capacity.Account]:
+        asked.append(now)
+        return given
+
+    runtime.quota_accounts = read
+    runtime.host = lambda: None
+    config = SwarmConfig("quota", str(tmp_path), max_eng=1, max_ci=0, scaling="manual")
+
+    given_numeric, _ = runtime.quota_snapshot(config, [], 1.0, rows=given)
+    assert asked == []
+    assert runtime.quota_rows(1.0) == given
+    read_numeric, _ = runtime.quota_snapshot(config, [], 1.0)
+    assert asked == [1.0, 1.0]
+    assert given_numeric == read_numeric

@@ -328,3 +328,60 @@ def test_a_repository_with_no_stable_tag_tells_the_master_nothing(store: RedisSt
     mail = Mail(InboxStore(store.redis), store, "sw")
     assert release_wait.announce(mail, config(), 901, RUN_URL) == []
     assert master_items(store) == []
+
+
+@pytest.mark.feature("release-tags-once-per-pass")
+def test_the_checkers_of_one_pass_read_the_tags_of_a_repository_once(api: Callable[..., Api]) -> None:
+    fake = api(["v1.0.1"], ["v1.0.2"])
+    held = {"id": "a", "after_release": "v1.0.1"}
+    with release_wait.one_pass():
+        assert [release_wait.checker(config())(held) for _ in range(3)] == [False, False, False]
+        assert len(fake.calls) == 1
+        assert release_wait.lookup(config()) == (["v1.0.2"], "")
+    with release_wait.one_pass():
+        assert release_wait.checker(config())(held) is True
+
+
+@pytest.mark.feature("release-tags-once-per-pass")
+def test_the_tags_of_two_repositories_are_kept_apart_in_one_pass(api: Callable[..., Api]) -> None:
+    api(["v1.0.1"], ["v2.0.0"])
+    with release_wait.one_pass():
+        assert release_wait.tags(config()) == ["v1.0.1"]
+        assert release_wait.tags(config(origin="github.com/owner/other")) == ["v2.0.0"]
+
+
+@pytest.mark.feature("release-tags-once-per-pass")
+def test_a_failed_tag_read_is_asked_again_in_the_same_pass(api: Callable[..., Api]) -> None:
+    api(OSError("first"), OSError("second"), ["v1.0.1"])
+    with release_wait.one_pass():
+        assert release_wait.tags(config()) == []
+        assert release_wait.tags(config()) == ["v1.0.1"]
+
+
+@pytest.mark.feature("release-tags-once-per-pass")
+def test_outside_a_pass_every_tag_read_asks_again(api: Callable[..., Api]) -> None:
+    fake = api(["v1.0.1"])
+    release_wait.tags(config())
+    release_wait.tags(config())
+    assert len(fake.calls) == 2
+
+
+@pytest.mark.feature("release-tags-once-per-pass")
+def test_the_tick_pass_opens_the_shared_tag_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    from scripts.swarm import cli, controller
+
+    kept: list[object] = []
+
+    def begun(*args: object) -> str:
+        kept.append(release_wait.PASS.get())
+        return "another pass holds the lock"
+
+    monkeypatch.setattr(controller, "begin_pass", begun)
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    assert cli.run_tick(store, "sw", ledger=object(), runtime=object(), scheduled=True) == [
+        "another pass holds the lock"
+    ]
+    assert kept == [{}]
+    assert release_wait.PASS.get() is None
