@@ -346,7 +346,7 @@ def transfer_write_retries() -> bool:
         pipe = store.redis.pipeline.return_value.__enter__.return_value
         pipe.execute.side_effect = [Changed()] * conflicts + [None]
         try:
-            transfers.fresh(store, "probe", "probe", 1)
+            cast(Any, transfers).fresh(store, "probe", "probe", 1)
         except SwarmError:
             return False
         return True
@@ -376,10 +376,10 @@ def planner_outbox_folder() -> bool:
         patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
         redirect_stderr(StringIO()),
     ):
-        profile = runtime._codex_planner({"HOME": folder, "AGENTIHOOKS_HOME": folder}, folder)[1]
+        profile = cast(Any, runtime)._codex_planner({"HOME": folder, "AGENTIHOOKS_HOME": folder}, folder)[1]
         granted = f'{json.dumps(str(outbox.home()))}="write"' in profile and outbox.home().is_dir()
         (Path(folder) / outbox.NAME).write_text(json.dumps(queued("old")) + "\n")
-        outbox.append(queued("new"))
+        cast(Any, outbox).append(queued("new"))
         outbox.flush(store)
         outbox.flush(store)
     return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]
@@ -391,19 +391,36 @@ def status_batched_reads() -> bool:
     from scripts.swarm import name_state, status
     from scripts.swarm.store import AgentRecord
 
-    def pipeline(**options: Any) -> MagicMock:
-        pipe = MagicMock()
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def unset(keys: list[str]) -> list[str]:
+        return [""] * len(keys)
+
+    def unset_fields(key: str, fields: list[str]) -> list[str]:
+        return unset(fields)
+
+    def unnamed(keys: list[str]) -> list[None]:
+        return [None] * len(keys)
+
+    def pipeline(**options: Any) -> Any:
+        pipe: Any = MagicMock()
+
+        def answers() -> list[list[str]]:
+            return [[]] * (len(pipe.method_calls) - 1)
+
         pipe.__enter__.return_value = pipe
-        pipe.execute.side_effect = lambda: [[]] * (len(pipe.method_calls) - 1)
+        pipe.execute.side_effect = answers
         return pipe
 
     def requests(count: int) -> int:
-        client, names = MagicMock(), Mock(watch_key="probe")
+        client: Any = MagicMock()
+        names: Any = Mock(watch_key="probe")
         client.pipeline.side_effect = pipeline
-        client.hmget.side_effect = lambda key, fields: [""] * len(fields)
-        client.mget.side_effect = lambda keys: [""] * len(keys)
-        names.get_many.side_effect = lambda keys: [None] * len(keys)
-        store = cast(Any, SimpleNamespace(redis=client, key=lambda *parts: ":".join(parts)))
+        client.hmget.side_effect = unset_fields
+        client.mget.side_effect = unset
+        names.get_many.side_effect = unnamed
+        store = cast(Any, SimpleNamespace(redis=client, key=joined))
         agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
         with (
             patch.object(scope, "member", return_value="probe"),

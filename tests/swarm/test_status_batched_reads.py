@@ -49,7 +49,7 @@ def started(store: RedisStore, number: int) -> AgentRecord:
 
 
 def shown(store: RedisStore, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
-    live = SimpleNamespace(live_names=lambda: {agent.name for agent in agents})
+    live: Any = SimpleNamespace(live_names=lambda: {agent.name for agent in agents})
     report = status.status_report(store, "sw", {"tasks": []}, live, None, [])
     return {row["name"]: row for row in report["agents"]}
 
