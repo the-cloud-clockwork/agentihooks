@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -238,7 +238,7 @@ def _furnish(rig: Rig) -> None:
 
 
 @contextlib.contextmanager
-def computer(kind: str, base: Mapping[str, str]) -> Iterator[Rig]:
+def computer(kind: str, base: Mapping[str, str]) -> Generator[Rig]:
     """A throwaway computer with a herdr server and one pane, ended and removed at the end."""
     parent = Path(base.get("HOME") or Path.home()) / "scratchpad"
     parent.mkdir(parents=True, exist_ok=True)
@@ -378,7 +378,7 @@ class Play:
     def process(self) -> int:
         """The process of the agent in the pane; 0 while none runs there."""
         answer = json.loads(self.master.rig.run("herdr", "pane", "process-info", "--pane", self.master.rig.pane))
-        running = answer["result"]["process_info"].get("foreground_processes") or []
+        running: list[dict[str, Any]] = answer["result"]["process_info"].get("foreground_processes") or []
         return next((int(one["pid"]) for one in running if "claude" in json.dumps(one)), 0)
 
     def tells(self, words: str) -> None:
@@ -473,9 +473,12 @@ def played(kinds: Sequence[str]) -> dict[str, Any]:
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
 
+    def one(kind: str) -> dict[str, Any]:
+        return play(kind, os.environ, say)
+
     proved = digest()
     with ThreadPoolExecutor(len(kinds)) as pool:
-        runs = list(pool.map(lambda kind: play(kind, os.environ, say), kinds))
+        runs = list(pool.map(one, kinds))
     return {"code": proved, "at": int(time.time() * 1000), "passed": all(run["passed"] for run in runs), "runs": runs}
 
 

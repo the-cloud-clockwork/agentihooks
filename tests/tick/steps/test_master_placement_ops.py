@@ -96,7 +96,7 @@ def _store(
         clear_handoff=calls.fn("clear_handoff"),
         handoff=_given(lambda slug, task: "handoff text"),
         peer=_given(lambda slug: "peer"),
-        key=lambda slug, kind: f"{slug}/{kind}",
+        key=lambda *parts: "/".join(parts),
         names=SimpleNamespace(note=lambda name, **fields: None),
     )
 
