@@ -1259,6 +1259,7 @@ its done criteria name are not recorded:
 | `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` differs from the lock the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
 | A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names, as in [Build failures](#build-failures); no marker is written, so the next unit with that digest builds again |
 | Uploads time out or are refused | The MinIO egress rule does not match the object store's pods | `minio.namespace`, `minio.pods` and `minio.port` against `kubectl get pods -n <namespace> --show-labels` |
+| The worker log reads `ci-lab worker: unit <job> crashed: <HTTPError 403: 'Forbidden, storage code <code>'>` | The object store refused the result upload: `SignatureDoesNotMatch` means the scheduler signed the URL for other headers, see [Worker uploads](#worker-uploads); `AccessDenied` with `request has expired` means the unit outlived the URL's 900 seconds before its upload | The code and the expiry note come from the S3 error body; the URL, its key and the rest of the body never reach the log |
 | A sandboxed unit fails at bubblewrap with `Operation not permitted` | The pod runs under a seccomp profile that refuses namespace calls, or the node kernel restricts user namespaces | The pod's `seccompProfile`, then the namespace probe in the [sandbox verify](#unit-sandbox) steps on the node |
 | A worker pod is evicted for ephemeral storage | `/work`, `/tmp` and the logs passed 20 GiB | `kubectl -n ci-lab get events --field-selector reason=Evicted` |
 | A worker container is `OOMKilled` | Its units passed the 8 GiB limit | `kubectl -n ci-lab describe pod <worker pod>` for the last state |
@@ -4500,6 +4501,8 @@ The scheduler builds its `S3Objects` with `scheduler.storage`, whose client sign
 the host alone, region `us-east-1` and path style, so a worker's PUT may carry any `Content-Type`.
 A SigV2 URL, which botocore signs when no signature version is set, also signs the `Content-Type`:
 the form type urllib adds to every worker PUT then makes MinIO answer 403 `SignatureDoesNotMatch`.
+A refused PUT crashes the unit with that status, and the worker's crash line names the storage error code
+from the response body, plus `request has expired` for an expired URL, never the URL or any other body field.
 
 Workers ask the scheduler's lease API on port `8800`:
 

@@ -11,7 +11,9 @@ import base64
 import contextlib
 import functools
 import http.client
+import io
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -65,6 +67,8 @@ NOT_FOUND = 404
 RESTART = 426
 SERVER_ERROR = 500
 REDIS = "REDIS"
+STORAGE_CODE = re.compile(rb"<Code>([A-Za-z0-9]{1,64})</Code>")
+EXPIRED = b"<Message>Request has expired</Message>"
 
 
 @dataclass(frozen=True)
@@ -201,9 +205,20 @@ class Client:
         return self._held("/complete", {"job": job, "token": token, "outcome": outcome}) is not None
 
     def put(self, url: str, path: Path) -> None:
-        """Upload a file's bytes to a presigned PUT URL."""
+        """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
+        still readable and a message that adds the error code of the S3 body, and that the request expired when the
+        body says so, but never the URL or any other body field."""
         request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
-        urllib.request.urlopen(request, timeout=self.timeout).close()
+        try:
+            urllib.request.urlopen(request, timeout=self.timeout).close()
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            reason = error.reason
+            if code := STORAGE_CODE.search(body):
+                reason = f"{reason}, storage code {code[1].decode()}"
+            if EXPIRED in body:
+                reason = f"{reason}, request has expired"
+            raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
 
 
 @dataclass
