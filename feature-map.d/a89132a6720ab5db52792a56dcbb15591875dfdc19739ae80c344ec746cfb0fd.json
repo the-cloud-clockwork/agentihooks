@@ -2,7 +2,7 @@
   "id": "master-google-launch",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-google-launch",
-  "behaviour": "On a hive that declares gws, the session of a launched master runs under a holder that asks the hub once for an OpenBao token, keeps it in memory no other process can open, renews it, and revokes it when the session ends. The gws command of that session runs in the holder with a short lived Google access token read from the record on each use, and only for a process that descends from the session. A worker launch, or a hive that declares no gws, makes no request and has no token, holder or socket. No token reaches a file, an argument or the session's environment, and a refused grant still starts the master and names the reason.",
+  "behaviour": "On a hive that declares gws, the session of a launched master runs under a holder that asks the hub once for an OpenBao token, keeps it in memory no other process can open, renews it, and revokes it when the session ends. The gws command of that session runs in the holder with a short lived Google access token read from the record on each use, and only for a process that descends from the session. A worker launch, or a hive that declares no gws, makes no request and has no token, holder or socket. No token reaches a file, an argument or the session's environment, and a refused or unanswered grant still starts the master and names the reason.",
   "seam": "the launcher scripts.init_agent._write_launcher writes, run by bash, with the hub, OpenBao and Google answered over HTTP, and scripts.hive.master_google gws as the image's gws command calls it",
   "tests": [
     "tests/hive/test_master_google.py::test_a_worker_launch_makes_no_request_and_has_no_token_holder_or_socket",
@@ -11,6 +11,8 @@
     "tests/hive/test_master_google.py::test_no_other_process_of_the_user_opens_the_holder_or_the_gws_it_runs",
     "tests/hive/test_master_google.py::test_no_token_reaches_the_disk_an_argument_or_the_session",
     "tests/hive/test_master_google.py::test_a_refused_grant_still_starts_the_master_and_names_the_reason",
+    "tests/hive/test_master_google.py::test_a_store_that_never_answers_does_not_hold_the_launch",
+    "tests/hive/test_master_google.py::test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session",
     "tests/hive/test_master_google.py::test_a_token_that_ended_reads_nothing_more",
     "tests/hive/test_master_google.py::test_a_gws_program_others_can_read_gets_no_token",
     "tests/hive/test_master_google.py::test_a_signal_to_the_session_group_ends_the_session_and_its_token",

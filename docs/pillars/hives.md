@@ -5105,7 +5105,8 @@ On a hive that declares `gws`, the launcher of a master runs its session under a
 holder or socket.
 
 1. The holder closes its memory and environment to the other processes of its user, makes a key pair in memory and
-   asks the hub on the hive's own subject, for at most 10 seconds, before the session starts.
+   asks the hub on the hive's own subject. The session starts once the answer is there, or after 10 seconds without
+   one; a later answer still counts.
 2. It renews the OpenBao token every 5 minutes while the session lives, and revokes it when the session ends. The token
    role must let a token renew and revoke itself, and give it a life of more than 5 minutes.
 3. Inside the session, `gws` hands its arguments, folder and streams to the holder over a socket named in
@@ -5126,6 +5127,9 @@ does not check a token it is handed, so prove the sign in with a read.
 |---|---|
 | Before | every agent on a hive that holds the shared files |
 | On a hive that declares `gws` | only the session of the live master |
+
+This holds while the `OPENBAO_TOKEN` of the `openbao` service may not read `secret/gws`: that token is in every master
+session and in a file of the hive, so its policy must leave the record out.
 
 All agents of a hive run as one user, so this does not stop a worker that changes the master's own files or pane, or asks
 the hub in the master's place while it launches. In the last case the master's own request is refused as a second one,

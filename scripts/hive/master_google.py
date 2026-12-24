@@ -21,6 +21,7 @@ import sys
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
+from http.client import HTTPException
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -137,25 +138,33 @@ class Holder:
     """The one token of a session, or the reason it has none."""
 
     def __init__(self) -> None:
-        self.reason = ""
+        self.reason = f"the hub gave no answer within {ASK_S} seconds"
         self._bao: openbao_kv.OpenBao | None = None
 
-    def ask(self, environ: Mapping[str, str]) -> None:
+    def ask(self, environ: Mapping[str, str]) -> str:
+        """Ask for the token and return why there is none; a late answer still counts, but no launch waits for it."""
+        asking = threading.Thread(target=self._ask, args=(environ,), daemon=True)
+        asking.start()
+        asking.join(ASK_S)
+        return self.reason
+
+    def _ask(self, environ: Mapping[str, str]) -> None:
         try:
             _hide()
             self._bao = _granted(environ)
+            self.reason = ""
         except Exception as exc:
             self.reason = _reason(exc)
 
     def renew(self) -> None:
         if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError):
+            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
                 openbao_kv.renew_self(self._bao)
 
     def revoke(self) -> None:
         """End the token; the hub ends it too when the session's exit reaches it, so a failure here is left to that."""
         if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError):
+            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
                 openbao_kv.revoke_self(self._bao)
 
     def _access_token(self) -> str:
@@ -205,9 +214,8 @@ def _outlive(number: int, frame: FrameType | None) -> None:
 def session(command: list[str]) -> int:
     """Run the session's command beside its holder and return its exit status as a shell reports it."""
     holder = Holder()
-    holder.ask(os.environ)
-    if holder.reason:
-        print(f"agentihooks: this master has no Google sign in: {holder.reason}", file=sys.stderr, flush=True)
+    if reason := holder.ask(os.environ):
+        print(f"agentihooks: this master has no Google sign in: {reason}", file=sys.stderr, flush=True)
     for number in GROUP_SIGNALS:
         signal.signal(number, _outlive)
     name = f"agentihooks-master-google-{secrets.token_hex(8)}"

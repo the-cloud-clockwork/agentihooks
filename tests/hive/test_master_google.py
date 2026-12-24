@@ -16,15 +16,18 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from urllib.parse import parse_qs
 
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from scripts import init_agent, openbao_kv
+from scripts.hive import master_google
 from scripts.hub import master_grants
 
 pytestmark = pytest.mark.unit
@@ -40,7 +43,7 @@ WAIT_S = 60
 SHOW = 'printf %s "$GOOGLE_WORKSPACE_CLI_TOKEN"'
 
 PATCHES = """
-import os, sys
+import os, sys, threading
 if "scripts.hive.master_google" in sys.orig_argv:
     from types import SimpleNamespace
     from pathlib import Path
@@ -50,7 +53,8 @@ if "scripts.hive.master_google" in sys.orig_argv:
     from scripts.swarm import store
     agent = SimpleNamespace(execution_id="execution-1", generation=3, hive="hive-a")
     named = lambda slug, names: [agent] if (slug, names) == ("rig", ["master@1-1"]) else []
-    store.connect = lambda: SimpleNamespace(execution_registry=SimpleNamespace(newest=named))
+    stuck = threading.Event().wait if "WORLD_STUCK" in os.environ else lambda: None
+    store.connect = lambda: stuck() or SimpleNamespace(execution_registry=SimpleNamespace(newest=named))
     factory.BACKENDS["memory"] = ("world_bus", "open_bus")
     gws_credentials.TOKEN_URL = os.environ["WORLD_URL"] + "/google"
     gws_credentials.PROGRAM = Path(os.environ["WORLD_GWS"])
@@ -397,6 +401,28 @@ def test_a_refused_grant_still_starts_the_master_and_names_the_reason(
     assert f"this master has no Google sign in: {reason}\n" in printed
     assert seen["calls"] == [[4, "", f"gws: no Google sign in: {reason}\n"]]
     assert world[0].bao == []
+
+
+@pytest.mark.feature("master-google-launch")
+def test_a_store_that_never_answers_does_not_hold_the_launch(start: Start) -> None:
+    master = start(calls=(("-c", f"{SHOW}; exit 4"),), WORLD_STUCK="1")
+    seen = master.seen()
+    status, printed = master.end()
+
+    assert status == 7
+    assert "this master has no Google sign in: the hub gave no answer within 10 seconds\n" in printed
+    assert seen["calls"] == [[4, "", "gws: no Google sign in: the hub gave no answer within 10 seconds\n"]]
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize("error", [IncompleteRead(b""), TimeoutError("timed out")])
+def test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session(error: Exception) -> None:
+    opener = Mock(side_effect=error)
+    holder = master_google.Holder()
+    holder._bao = openbao_kv.OpenBao("http://bao", GRANTED, opener)
+    holder.renew()
+    holder.revoke()
+    assert opener.call_count == 2
 
 
 @pytest.mark.feature("master-google-launch")
