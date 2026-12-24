@@ -43,7 +43,7 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert workflow["name"] == "Swarm worker image"
     hive = workflow["jobs"]["hive"]
     assert hive["if"] == "github.event_name == 'release'"
-    assert hive["needs"] == "image"
+    assert hive["needs"] == "release"
     assert hive["permissions"] == {"contents": "read", "packages": "write"}
     assert not hive.get("continue-on-error")
     assert (hive["uses"], hive["with"]["pool"]) == (EXECUTOR_CALL, "standard")

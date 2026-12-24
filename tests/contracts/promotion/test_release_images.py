@@ -20,7 +20,7 @@ SWARM = "ghcr.io/the-cloud-clockwork/agentihooks-swarm"
 LAB = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
 RELEASE_JOBS = {
     LAB: ("ci-lab-image.yml", "image"),
-    WORKER: ("swarm-node-image.yml", "hive"),
+    WORKER: ("swarm-node-image.yml", "release"),
     SWARM: ("swarm-image.yml", "release"),
 }
 OVERLAPS = [
@@ -384,19 +384,38 @@ def test_a_worker_prerelease_tags_only_its_version_without_reading_tags(tmp_path
 
 
 @pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
-def test_the_queued_hive_job_moves_the_worker_release_tag_and_the_image_job_moves_none() -> None:
+def test_the_release_job_moves_the_worker_release_tag_and_the_image_job_moves_none() -> None:
     jobs = _load("swarm-node-image.yml")["jobs"]
     moving = [step.get("name") for step in jobs["image"]["steps"] if ":release" in step.get("run", "")]
     assert moving == []
-    hive = jobs["hive"]
-    assert hive["concurrency"] == {"group": "hive-worker-release", "queue": "max", "cancel-in-progress": False}
-    assert hive["env"]["WORKER"] == "ghcr.io/the-cloud-clockwork/agentihooks-worker"
-    worker = _step(hive, "Tag the worker release and move the release tag unless a newer release already published")
+    release = jobs["release"]
+    assert release["permissions"] == {"contents": "read", "packages": "write"}
+    assert release["env"] == {
+        "IMAGE": "ghcr.io/the-cloud-clockwork/agentihooks-worker",
+        "RELEASE": "${{ github.event.release.tag_name }}",
+    }
+    worker = _step(release, "Tag the worker release and move the release tag unless a newer release already published")
     assert "env" not in worker
-    assert worker["run"] == 'bash docker/swarm-node/release.sh "$WORKER" "$RELEASE" "$GITHUB_SHA"\n'
-    names = [step.get("name", step.get("uses")) for step in hive["steps"]]
+    assert worker["run"] == 'bash docker/swarm-node/release.sh "$IMAGE" "$RELEASE" "$GITHUB_SHA"\n'
+    names = [step.get("name", step.get("uses")) for step in release["steps"]]
+    assert names.index("actions/checkout@v4") < names.index(worker["name"])
     assert names.index("docker/login-action@v3") < names.index(worker["name"])
-    assert names.index(worker["name"]) < names.index("Publish the hive worker once per release version")
+
+
+@pytest.mark.feature("worker-release-retag-runs-on-the-light-pool")
+def test_the_worker_retag_runs_on_the_light_pool_between_the_image_and_hive_jobs() -> None:
+    jobs = _load("swarm-node-image.yml")["jobs"]
+    retagging = [
+        name
+        for name, job in jobs.items()
+        if any("swarm-node/release.sh" in step.get("run", "") for step in job["steps"])
+    ]
+    assert retagging == ["release"]
+    release = jobs["release"]
+    assert release["if"] == "github.event_name == 'release'"
+    assert release["with"]["pool"] == "light"
+    assert "concurrency" not in release
+    assert (release["needs"], jobs["hive"]["needs"]) == ("image", "release")
 
 
 def _resolved(block: dict[str, str], tag: str) -> dict[str, str]:

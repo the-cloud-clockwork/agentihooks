@@ -561,7 +561,7 @@ def test_a_release_builds_the_hive_worker_on_its_released_worker_and_lets_the_sc
     jobs = carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text()))["jobs"]
     hive = jobs["hive"]
     assert hive["if"] == "github.event_name == 'release'"
-    assert hive["needs"] == "image"
+    assert hive["needs"] == "release"
     assert "latest" not in jobs["image"].get("outputs", {})
     assert hive["env"]["IMAGE"] == "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker"
     steps = {step.get("name", step.get("uses")): step for step in hive["steps"]}

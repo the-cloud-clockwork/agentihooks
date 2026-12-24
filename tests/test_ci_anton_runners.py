@@ -89,6 +89,7 @@ MOVED = {
     ("swarm-image.yml", "release"): LIGHT,
     ("swarm-node-base.yml", "copy"): STANDARD,
     ("swarm-node-image.yml", "image"): STANDARD,
+    ("swarm-node-image.yml", "release"): LIGHT,
     ("swarm-node-image.yml", "hive"): STANDARD,
     ("swarm-node-smoke.yml", "worker-health"): QUEUED,
     ("swarm-node-smoke.yml", "worker-image"): QUEUED,
