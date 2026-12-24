@@ -4,7 +4,7 @@ from scripts.gates import intent
 from scripts.swarm_ledger import plan_read
 from tests.gates.test_intent import PR, chunk_classifier
 from tests.swarm_ledger.test_plan_kind import add
-from tests.swarm_ledger.test_plan_ranges import plan_ledger, published  # noqa: F401
+from tests.swarm_ledger.test_plan_ranges import PLAN, plan_ledger, published  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
@@ -92,11 +92,12 @@ def task(doc, task_id):
     return next(t for t in doc["tasks"] if t["id"] == task_id)
 
 
-def own_plan(slug: str, name: str) -> tuple[str, str]:
+def own_plan(slug: str, name: str, text: str = "") -> tuple[str, str]:
     from scripts.swarm_ledger import ledger_artifacts
     from scripts.swarm_ledger import ledger_core as core
 
-    file = ledger_artifacts.store(slug, f"{name}.md", f"# Plan\n<!-- slice: {name} -->\nStep {name}\n".encode())
+    text = text or f"# Plan\n<!-- slice: {name} -->\nStep {name}\n"
+    file = ledger_artifacts.store(slug, f"{name}.md", text.encode())
     issue, artifact = f"{PLANS}/{name}", f"http://127.0.0.1:8765/artifacts/{slug}/{file['id']}"
     stored = {"op": "artifact_add", "id": f"art-{name}", "by": "planner", "task": "", "title": name, "file": file}
     linked = {"op": "plan_add", "id": f"plan-{name}", "by": "planner", "plan": f"plan-{name}", "title": name}
@@ -195,6 +196,25 @@ class TestRefusal:
             ("a", alpha, "2-3"),
             ("b", beta, "2-3"),
         ]
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_two_own_plans_that_repeat_a_slice_name_of_the_phase_plan_on_its_lines_are_both_added(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        (alpha, _), (_, beta) = (own_plan(published, name, f"{PLAN}{name}\n") for name in ("alpha", "beta"))
+        assert add(published, "phase", plan_slice="first")[1] == []
+        assert add(published, "a", plan_url=alpha, plan_slice="first")[1] == []
+        state, rejected = add(published, "b", plan_url=beta, plan_slice="first")
+        assert rejected == []
+        [held] = [f"slices/{row['id']}" for row in state["slices"] if row["anchor"] == "first"]
+        assert {t["id"]: (t.get("slice", ""), t["plan_lines"]) for t in state["tasks"]} == {
+            "phase": (held, "4-6"),
+            "a": ("", "4-6"),
+            "b": ("", "4-6"),
+        }
+        state, rejected = add(published, "c", plan_url=alpha, plan_slice="first")
+        assert (rejected, state["_meta"]["warnings"]) == (["add-c"], [SHARED])
 
     @pytest.mark.feature("plan-shared-slice-own-document")
     def test_one_slice_of_an_own_plan_is_refused_whichever_link_of_the_plan_names_it(
