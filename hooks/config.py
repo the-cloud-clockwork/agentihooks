@@ -428,8 +428,6 @@ AGENTIHOOKS_HOME = Path(os.getenv("AGENTIHOOKS_HOME", str(Path.home() / ".agenti
 
 LOG_FILE = os.getenv("CLAUDE_HOOK_LOG_FILE", str(AGENTIHOOKS_HOME / "logs" / "hooks.log"))
 
-AGENT_LOG_FILE = os.getenv("AGENT_LOG_FILE", str(AGENTIHOOKS_HOME / "logs" / "agent.log"))
-
 LOG_MAX_BYTES = int(os.getenv("AGENTIHOOKS_LOG_MAX_MB", "20")) * 1024 * 1024
 LOG_BACKUPS = int(os.getenv("AGENTIHOOKS_LOG_BACKUPS", "3"))
 
@@ -445,8 +443,6 @@ LOG_ENABLED = _env_bool("CLAUDE_HOOK_LOG_ENABLED", "true")
 LOG_HOOKS_COMMANDS = _env_bool("LOG_HOOKS_COMMANDS", "false")
 
 LOG_TRANSCRIPT = _env_bool("LOG_TRANSCRIPT", "true")
-
-STREAM_AGENT_LOG = _env_bool("STREAM_AGENT_LOG", "true")
 
 LOG_USE_COLORS = _env_bool("LOG_USE_COLORS", "true")
 
