@@ -37,7 +37,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 |---|---|---|---|
 | `hooks/context/_strip.py` | Support of `branch_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/account_sessions.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
-| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by no named order; the front door master confirms before it is deleted after that release, because it carries the brain's emergency signal | works |
+| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by the front door master's ruling of 24 December: the emergency signal belongs to the brain, which stays with his order | works |
 | `hooks/context/approval_guard.py` | Refuses a pull request approval by an agent | None seen. Proof: one refused `gh pr review --approve` in a transcript | unknown |
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | None seen. Proof: one switch in the hook log | unknown |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | None seen. Proof: one shortened output in a transcript | unknown |
@@ -61,7 +61,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
-| `hooks/context/enforcement.py` | Injects only: the operator's enforcements, once at start and after each compaction | Seen in 1338 sessions, last on 24 December. Kept by no named order; the front door master confirms before it is deleted after that release, because the text it adds is the operator's own orders | works |
+| `hooks/context/enforcement.py` | Injects only: the operator's enforcements, once at start and after each compaction | Seen in 1338 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: the text it adds is the operator's own orders | works |
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix | None seen. Proof: one receipt with its session id | unknown |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
@@ -112,7 +112,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/swarm_pin.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/swarm_refocus.py` | Injects only: the task and phase block, once at start and after each compaction | Seen in 1123 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: it hands a worker the task it claimed | works |
 | `hooks/context/swarm_wait_nudge.py` | Refuses loops that poll GitHub checks | 31 live refusals, last on 24 December | works |
-| `hooks/context/task_context.py` | Injects only: the project memory pack | None seen. Proof: one delivered pack in the outcome counts. Kept by no named order; the front door master confirms before it is deleted after that release, because the brain feed, which stays, hands out its pack | unknown |
+| `hooks/context/task_context.py` | Injects only: the project memory pack | None seen. Proof: one delivered pack in the outcome counts. Kept by the front door master's ruling of 24 December: its pack belongs to the brain, which stays with his order | unknown |
 | `hooks/context/tool_end.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/tool_matcher.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/trace_sweep.py` | Support of `injection_trace` | Takes the mark of `injection_trace` | works |
