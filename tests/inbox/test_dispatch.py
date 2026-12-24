@@ -14,15 +14,15 @@ from scripts.swarm.naming import NameRegistry
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 def fresh(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    return InboxStore(StoreDouble(server))
 
 
 @pytest.fixture
@@ -865,17 +865,9 @@ def test_a_transaction_that_keeps_changing_is_refused(store, dispatcher, monkeyp
 
 
 @pytest.fixture
-def watched(monkeypatch):
-    from redis.client import Pipeline
-
+def watched(store):
     keys = []
-    real = Pipeline.watch
-
-    def watch(self, *names):
-        keys.extend(names)
-        return real(self, *names)
-
-    monkeypatch.setattr(Pipeline, "watch", watch)
+    store.redis.server.on_command = lambda name, *rest: keys.extend(rest) if name == "WATCH" else None
     return keys
 
 

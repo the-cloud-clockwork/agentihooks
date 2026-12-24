@@ -15,12 +15,12 @@ def lost(text):
 
 
 class Outage:
-    """Redis as the CLI sees it: refused while down, else one fakeredis whose sends can fail mid pipeline."""
+    """Redis as the CLI sees it: refused while down, else one store whose sends can fail mid pipeline."""
 
     def __init__(self, monkeypatch):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.redis = fakeredis.FakeRedis(decode_responses=True)
+        self.redis = StoreDouble()
         self.down = False
         self.failures = []
         self.environs = []

@@ -19,9 +19,9 @@ SLAVE = "slave@sw"
 
 @pytest.fixture
 def swarm() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     for seat, name, lane in (
         (FRONT, "sw-master-1", "master"),

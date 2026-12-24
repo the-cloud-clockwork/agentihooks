@@ -153,13 +153,15 @@ class MemoryRecords(Answering):
 
 class StoreServer:
     """What the doubles of one store share: its keys, whether it can be reached, and on_command, which gets each
-    command as Redis would be sent it, before it runs, and may raise to fail it. requests is how often they went to the
-    store: once for a command alone or on a pipeline that watches, once for all a pipeline executes."""
+    command as Redis would be sent it, before it runs, and may raise to fail it. on_alone gets those that go to the store
+    alone, which leaves out what a pipeline executes. requests is how often they went to the store: once for a command
+    alone or on a pipeline that watches, once for all a pipeline executes."""
 
     def __init__(self) -> None:
         self._connected = True
         self.requests = 0
         self.on_command: Callable[..., object] | None = None
+        self.on_alone: Callable[..., object] | None = None
         self.bus = MemoryBus(self)
         self._records = MemoryRecords(self, BUCKET, LOGIN_BUCKET)
         self._records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
@@ -304,6 +306,8 @@ class StoreDouble(NeverSent, StoreClient, Any):
         redis_key_guard.refuse_production(command)
         if self.server.on_command is not None:
             self.server.on_command(*command)
+        if alone and self.server.on_alone is not None:
+            self.server.on_alone(*command)
 
     def _one(self, call: Call) -> Any:
         self.see(*wire(call))

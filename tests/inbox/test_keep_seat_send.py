@@ -12,9 +12,9 @@ SLAVE_SECOND = f"slave-2@{SLUG}"
 
 @pytest.fixture
 def swarm() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=SLAVE_SECOND, state="working"))
     store.seats.occupy(SECOND, "sw-master-2", at=1)

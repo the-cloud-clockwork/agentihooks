@@ -18,9 +18,9 @@ TOKENS_PER_MASTER = 700
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     for index, seat in enumerate((FRONT, SECOND), start=1):
         store.put_agent(SLUG, AgentRecord(f"sw-master-{index}", "master", "master", seat=seat, state="working"))

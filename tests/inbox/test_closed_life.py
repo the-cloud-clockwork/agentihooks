@@ -25,9 +25,9 @@ WINDOW = 300_000
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

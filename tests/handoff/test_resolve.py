@@ -19,9 +19,9 @@ def _item(slug, path):
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def _resolver(redis, gh_code=0, seen=None):

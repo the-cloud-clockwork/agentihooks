@@ -20,7 +20,7 @@ real = signal.setitimer
 
 class PlantedDelay(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
-        if name == "fakeredis":
+        if name == "tests.store_double":
             sys.meta_path.remove(self)
             time.sleep(float(os.environ["PLANTED_DELAY"]))
 
@@ -46,7 +46,7 @@ def arm(which, seconds):
             {
                 "stdio": hasattr(server, "stdio"),
                 "message": "mcp.shared.message" in sys.modules,
-                "fakeredis": "fakeredis" in sys.modules,
+                "store": "tests.store_double" in sys.modules,
             }
         )
     return real(which, seconds)
@@ -85,12 +85,12 @@ def _probe(case=CASE, **planted):
 
 def test_the_channel_reconnect_alarm_is_armed_only_after_the_sdk_is_loaded():
     report, output = _probe()
-    assert report == {"code": 0, "armed": [{"stdio": True, "message": True, "fakeredis": True}]}, output
+    assert report == {"code": 0, "armed": [{"stdio": True, "message": True, "store": True}]}, output
 
 
 def test_a_slow_cold_fakeredis_import_is_not_charged_to_the_reconnect_alarm():
     report, output = _probe(PLANTED_DELAY="6")
-    assert report == {"code": 0, "armed": [{"stdio": True, "message": True, "fakeredis": True}]}, output
+    assert report == {"code": 0, "armed": [{"stdio": True, "message": True, "store": True}]}, output
 
 
 @pytest.mark.parametrize("case", [CASE, SUBSCRIBER])

@@ -29,7 +29,7 @@ def _page(tmp_path, monkeypatch):
 
 
 def test_a_reply_to_the_operator_waits_out_a_timing_out_ledger_page_and_lands_once(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     repository = _page(tmp_path, monkeypatch)
     ledger = ledger_client._ledger()
@@ -47,7 +47,7 @@ def test_a_reply_to_the_operator_waits_out_a_timing_out_ledger_page_and_lands_on
     monkeypatch.setattr(ledger.ledger_link, "remote", lambda *args, **kwargs: True)
     monkeypatch.setattr(ledger, "base", lambda *args, **kwargs: "http://ledger.test")
     monkeypatch.setattr(ledger, "request", request)
-    box = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    box = InboxStore(StoreDouble())
     asked = box.send("operator", "master", "status please", ref=f"{SLUG}:1:m-ask")
     answer = box.reply(asked.id, "master", "the work is complete")
     agents = [SimpleNamespace(name="master")]
@@ -75,11 +75,10 @@ def test_a_reply_to_the_operator_waits_out_a_timing_out_ledger_page_and_lands_on
 
 
 def test_an_unreachable_page_stops_the_pass_and_alerts_the_front_door():
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 2, 1))
     store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t", pane_id="p1"))
     box = InboxStore(store.redis)

@@ -19,9 +19,9 @@ DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Re
 
 @pytest.fixture
 def setup():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     old = AgentRecord("sw-eng-1", "eng", "t1", seat="eng-1@sw", state="finished")
     store.put_agent("sw", old)

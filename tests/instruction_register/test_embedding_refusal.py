@@ -161,11 +161,11 @@ def test_reindex_reports_a_refusal_and_indexes_later_lines(http: EmbeddingHTTP) 
 
 @pytest.mark.feature("instruction-register-embedding-refusal")
 def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registration(http: EmbeddingHTTP) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     entries = tuple(Instruction(text, text) for text in ("known", "refused", "good-after", "incoming"))
     source = MemorySource({"seat": entries})
-    client: Any = fakeredis.FakeRedis(decode_responses=True)
+    client: Any = StoreDouble()
     store = RedisVectorStore(client)
     store.put("seat", entries[0], (0.0, 1.0))
     http.failures["refused"] = (400, content_refusal())

@@ -59,9 +59,9 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> list[urllib.request.Request]:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    client = FakeRedis(decode_responses=True)
+    client = StoreDouble()
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "test-route-key")
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "2")
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://gateway.example/v1")

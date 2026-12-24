@@ -13,7 +13,6 @@ _setitimer = signal.setitimer
 def mcp_sdk():
     # An alarm inside the cold SDK import drops mcp.server but keeps mcp.server.stdio for the rest of the worker.
     import anyio._backends._asyncio  # noqa: F401
-    import fakeredis  # noqa: F401
     import mcp.server.lowlevel  # noqa: F401
     import mcp.server.stdio  # noqa: F401
     import mcp.shared.message  # noqa: F401
@@ -21,6 +20,7 @@ def mcp_sdk():
     import scripts.hive.scope  # noqa: F401
     import scripts.inbox.pool  # noqa: F401
     import tests.inbox.test_channel_server  # noqa: F401
+    import tests.store_double  # noqa: F401
 
     yield
 
@@ -60,10 +60,9 @@ def recovery_deadline(mcp_sdk, monkeypatch):
 
 @pytest.fixture
 def channel_backend():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    client = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    client = StoreDouble(server)
     return server, InboxStore(client)

@@ -8,9 +8,9 @@ from scripts.inbox.seats import SeatError, SeatMemory, SwarmCulture
 
 @pytest.fixture
 def memory():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
+    return SeatMemory(StoreDouble())
 
 
 def test_a_seat_with_no_history_has_no_recaps_and_no_learned_notes(memory):
@@ -29,11 +29,11 @@ def test_older_recaps_survive_a_new_one_newest_first(memory):
 
 def test_learned_notes_accumulate_in_order_per_seat(memory):
     memory.learn("eng-1@rig", "rig-eng-1", "run ruff format --check too", at=10)
-    memory.learn("eng-1@rig", "rig-eng-4", "fakeredis needs the xdist group", at=20)
+    memory.learn("eng-1@rig", "rig-eng-4", "the browser needs the xdist group", at=20)
     memory.learn("eng-2@rig", "rig-eng-2", "other seat", at=30)
     assert [n["text"] for n in memory.learned("eng-1@rig")] == [
         "run ruff format --check too",
-        "fakeredis needs the xdist group",
+        "the browser needs the xdist group",
     ]
     assert memory.learned("eng-1@rig")[0]["occupant"] == "rig-eng-1"
 
@@ -115,9 +115,9 @@ def test_a_retired_note_cannot_be_retired_again(memory):
 
 
 def test_a_swarm_culture_is_empty_until_set_and_kept_per_swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    culture = SwarmCulture(fakeredis.FakeRedis(decode_responses=True))
+    culture = SwarmCulture(StoreDouble())
     assert culture.get("rig") == ""
     culture.set("rig", "plain words on the page")
     assert (culture.get("rig"), culture.get("other")) == ("plain words on the page", "")

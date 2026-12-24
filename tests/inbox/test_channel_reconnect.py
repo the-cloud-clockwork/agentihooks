@@ -89,7 +89,7 @@ def test_channel_replaces_a_failed_subscriber_and_resets_its_backoff(channel_bac
         monkeypatch.setattr(anyio, "sleep", sleep)
         with anyio.fail_after(3):
             await retrying.wait()
-        assert subscriptions[0].connection is None
+        assert not subscriptions[0].subscribed
         pending = inbox.send("alice", "bob", "waiting for a new subscriber")
         resumed.set()
         with anyio.fail_after(3):
@@ -99,7 +99,7 @@ def test_channel_replaces_a_failed_subscriber_and_resets_its_backoff(channel_bac
 
     monkeypatch.setattr(inbox.redis, "pubsub", pubsub)
     session(inbox, scenario)
-    assert all(subscription.connection is None for subscription in subscriptions)
+    assert not any(subscription.subscribed for subscription in subscriptions)
 
 
 def test_channel_opens_while_redis_is_down_and_delivers_after_restore(channel_backend, monkeypatch):

@@ -5,9 +5,9 @@ from scripts.inbox.seats import Occupancy, SeatRegistry, is_seat, seat_address
 
 @pytest.fixture
 def seats():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SeatRegistry(fakeredis.FakeRedis(decode_responses=True))
+    return SeatRegistry(StoreDouble())
 
 
 def test_a_seat_address_is_the_seat_at_the_swarm():

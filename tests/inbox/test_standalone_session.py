@@ -14,12 +14,11 @@ NAME = "solo-canary"
 
 @pytest.fixture
 def started(monkeypatch, tmp_path):
-    import fakeredis
-
     import hooks.common as common
     from hooks import config, hook_manager
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda env: store)
     monkeypatch.setattr("hooks.context.broadcast._sessions_path", lambda: tmp_path / "active-sessions.json")

@@ -144,11 +144,11 @@ class AppServer:
 
 class Rig:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble, StoreServer
 
-        server = fakeredis.FakeServer()
-        self.store = InboxStore(fakeredis.FakeRedis(server=server, decode_responses=True))
-        swarm = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+        server = StoreServer()
+        self.store = InboxStore(StoreDouble(server))
+        swarm = RedisStore(StoreDouble(server))
         swarm.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
         self.bindings = BindingStore(swarm)
         self.bindings.reserve(SLUG, TransportRecord(EXECUTION, 1, f"eng-1@{SLUG}", ME, "task", "unix:///run/cx/s"))

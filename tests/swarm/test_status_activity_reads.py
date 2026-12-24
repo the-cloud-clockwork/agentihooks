@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from scripts.swarm import status
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import accounts
@@ -22,9 +20,10 @@ def test_status_batches_account_discovery_without_losing_findings():
 
     fencing.read(store, "sw")
 
-    with patch.object(redis, "see", wraps=redis.see) as seen:
-        report = status.status_report(store, "sw", {"tasks": []})
-    alone = [call for call in seen.call_args_list if call.kwargs.get("alone", True)]
+    alone = []
+    redis.server.on_alone = lambda *command: alone.append(command)
+    report = status.status_report(store, "sw", {"tasks": []})
+    redis.server.on_alone = None
 
     assert report["account_reconciliation"]["findings"] == [
         {

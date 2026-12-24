@@ -4,8 +4,6 @@ tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_
 tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
 tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
 tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
-tests/codex_session/test_binding.py: moves in landing 8
-tests/codex_session/test_ended_rows.py: moves in landing 8
 tests/codex_session/test_push_process.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/conftest.py: loads it once for each worker; leaves with landing 12
 tests/context/test_account_session_families.py: moves in landing 11
@@ -83,10 +81,6 @@ tests/gates/test_quiet_executor.py: moves in landing 11
 tests/gates/test_reruns.py: moves in landing 11
 tests/gates/test_shared_lift.py: moves in landing 11
 tests/gates/test_status_rows.py: moves in landing 11
-tests/handoff/test_envelope.py: moves in landing 8
-tests/handoff/test_observe_occupancy.py: moves in landing 8
-tests/handoff/test_resolve.py: moves in landing 8
-tests/handoff/test_transfers.py: moves in landing 8
 tests/hive/test_admission_step_nats.py: runs the Lua _RESERVE, _RECORD and _ADMITTED of scripts/hive/admission.py
 tests/hive/test_auth.py: proves the Redis logins of hive members and what each may reach
 tests/hive/test_bus_revocations.py: proves that a revoked member loses its Redis login beside its NATS one
@@ -125,75 +119,13 @@ tests/hub/test_sweeps_events_path.py: moves in landing 10
 tests/hub/test_task_reply_wait_ends.py: moves in landing 10
 tests/hub/test_wait_end_records.py: moves in landing 10
 tests/hub/test_wait_ends.py: moves in landing 10
-tests/inbox/conftest.py: moves in landing 8
 tests/inbox/records_backend.py: swaps it for NATS records in the files that still load it; leaves with landing 12
-tests/inbox/test_addresses.py: moves in landing 8
-tests/inbox/test_alias_store_revision.py: moves in landing 8
-tests/inbox/test_cli.py: moves in landing 8
-tests/inbox/test_closed_life.py: moves in landing 8
-tests/inbox/test_codex_pump.py: moves in landing 8
-tests/inbox/test_codex_stand_down.py: moves in landing 8
-tests/inbox/test_confirmation.py: moves in landing 8
-tests/inbox/test_dangling_index.py: moves in landing 8
-tests/inbox/test_decided_events.py: moves in landing 8
-tests/inbox/test_delivery.py: moves in landing 8
-tests/inbox/test_dispatch.py: moves in landing 8
-tests/inbox/test_dispatch_consumers.py: moves in landing 8
-tests/inbox/test_empty_seat_send.py: moves in landing 8
-tests/inbox/test_exits.py: moves in landing 8
-tests/inbox/test_exits_batch.py: moves in landing 8
-tests/inbox/test_hub_provision.py: moves in landing 8
-tests/inbox/test_index_rebuild_batches.py: moves in landing 8
-tests/inbox/test_instruction_stores.py: moves in landing 8
-tests/inbox/test_intent.py: moves in landing 8
-tests/inbox/test_keep_seat_send.py: moves in landing 8
-tests/inbox/test_links.py: moves in landing 8
-tests/inbox/test_loud_demotion.py: moves in landing 8
-tests/inbox/test_mailbox_pages.py: moves in landing 8
-tests/inbox/test_member_mail.py: moves in landing 8
-tests/inbox/test_note_restore.py: moves in landing 8
-tests/inbox/test_occupants.py: moves in landing 8
-tests/inbox/test_operator_front_door.py: moves in landing 8
-tests/inbox/test_operator_writes.py: moves in landing 8
-tests/inbox/test_outbox.py: moves in landing 8
-tests/inbox/test_outbox_folder.py: moves in landing 8
 tests/inbox/test_outbox_nats.py: proves the replay of sends on the Redis backend beside the records one
-tests/inbox/test_outcomes.py: moves in landing 8
-tests/inbox/test_pending_set.py: moves in landing 8
-tests/inbox/test_pending_together.py: moves in landing 8
-tests/inbox/test_pool.py: moves in landing 8
-tests/inbox/test_realtime.py: moves in landing 8
-tests/inbox/test_receive.py: moves in landing 8
 tests/inbox/test_record_commands.py: compares the commands over records with the same commands on Redis
 tests/inbox/test_record_listener_nats.py: proves the listener on the Redis backend beside the records one
 tests/inbox/test_records_move_nats.py: proves the move of the keys from Redis to records
-tests/inbox/test_reply_after_retirement.py: moves in landing 8
-tests/inbox/test_reply_relay.py: moves in landing 8
-tests/inbox/test_reply_unreachable_page.py: moves in landing 8
-tests/inbox/test_retired_note_vectors.py: moves in landing 8
-tests/inbox/test_row_batches.py: moves in landing 8
-tests/inbox/test_scoped_publish.py: moves in landing 8
-tests/inbox/test_seat_feed.py: moves in landing 8
-tests/inbox/test_seat_memory.py: moves in landing 8
-tests/inbox/test_seat_publish.py: moves in landing 8
-tests/inbox/test_seat_registry.py: moves in landing 8
-tests/inbox/test_seats.py: moves in landing 8
-tests/inbox/test_session_settle_on_evidence.py: moves in landing 8
-tests/inbox/test_settlement.py: moves in landing 8
-tests/inbox/test_slave_seat_delivery.py: moves in landing 8
-tests/inbox/test_standalone_session.py: moves in landing 8
-tests/inbox/test_store.py: moves in landing 8
-tests/inbox/test_task_notice_exits.py: moves in landing 8
-tests/inbox/test_terminal_mail.py: moves in landing 8
 tests/inbox/test_unlink_persistent_nats.py: runs the Lua UNLINK_PERSISTENT of scripts/inbox/record_step.py
-tests/inbox/test_wake.py: moves in landing 8
-tests/inbox/test_wake_outcomes.py: moves in landing 8
-tests/inbox/test_waker_reconnect.py: moves in landing 8
-tests/instruction_register/test_bounded_gateway.py: moves in landing 8
-tests/instruction_register/test_embedding_refusal.py: moves in landing 8
-tests/instruction_register/test_engine.py: moves in landing 8
 tests/instruction_register/test_store.py: proves the bytes answers of the Redis vector store
-tests/instruction_register/test_workstation_route.py: moves in landing 8
 tests/lifecycle/test_gc_schedule.py: moves in landing 11
 tests/lifecycle/test_inbox_mail.py: moves in landing 11
 tests/lifecycle/test_reinstall.py: moves in landing 11
@@ -228,13 +160,6 @@ tests/scheduler/test_stopwatch.py: moves in landing 9
 tests/scheduler/test_storage_regressions.py: moves in landing 9
 tests/scheduler/test_wake_reap.py: moves in landing 9
 tests/scheduler/test_wake_reap_concurrency.py: moves in landing 9
-tests/seat_brief/test_bounds.py: moves in landing 8
-tests/seat_brief/test_budget.py: moves in landing 8
-tests/seat_brief/test_checkpoints.py: moves in landing 8
-tests/seat_brief/test_learned_scope_reader.py: moves in landing 8
-tests/seat_brief/test_seat_brief.py: moves in landing 8
-tests/seat_brief/test_seat_show.py: moves in landing 8
-tests/seat_brief/test_shares.py: moves in landing 8
 tests/storage/conftest.py: proves the errors of the Redis client are ours
 tests/sv2_ctl01_cases.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py

@@ -11,9 +11,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def inbox(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     store.names.adopt("crew", "123456", "crew", "repo")
     sender = store.names.next("crew", "eng")
     master = store.names.next("crew", "master")
@@ -108,10 +108,7 @@ def test_an_unknown_address_check_issues_no_scan_and_the_same_redis_calls_at_any
     monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
     inbox.redis.mset({f"filler:{n}": "x" for n in range(20)})
     calls: list[str] = []
-    send = inbox.redis.execute_command
-    monkeypatch.setattr(
-        inbox.redis, "execute_command", lambda *args, **kwargs: calls.append(str(args[0])) or send(*args, **kwargs)
-    )
+    inbox.redis.server.on_command = lambda *command: calls.append(str(command[0]))
     _check_commands(inbox, calls)
     few = _check_commands(inbox, calls)
     inbox.redis.mset({f"filler:{n}": "x" for n in range(20, 2000)})

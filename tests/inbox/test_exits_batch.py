@@ -17,10 +17,10 @@ Fleet = tuple[Any, RedisStore, InboxStore]
 
 @pytest.fixture
 def fleet(monkeypatch: pytest.MonkeyPatch) -> Fleet:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(scope, "member", lambda: "")
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("sw", "/repo", 50, 0))
     redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})

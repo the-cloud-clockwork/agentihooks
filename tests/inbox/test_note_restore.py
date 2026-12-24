@@ -15,10 +15,10 @@ NEW = "new lesson because it holds"
 
 @pytest.fixture
 def memory(monkeypatch: pytest.MonkeyPatch) -> SeatMemory:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", raising=False)
-    return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
+    return SeatMemory(StoreDouble())
 
 
 def _superseded(memory: SeatMemory) -> dict[str, Any]:

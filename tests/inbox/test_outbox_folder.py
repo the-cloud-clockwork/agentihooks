@@ -12,9 +12,9 @@ from scripts.inbox.store import InboxStore
 
 @pytest.fixture
 def store() -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 @pytest.fixture

@@ -46,15 +46,15 @@ AGENTS = [
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 def fresh(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    return InboxStore(StoreDouble(server))
 
 
 @pytest.fixture
@@ -107,14 +107,12 @@ def test_many_pending_items_share_batched_wake_reads_without_changing_seen_or_fy
     assert seen.SeenMarks(inbox.redis).mark(canonical, items[0].ref)
     inbox.pending()
     reads = []
-    execute = inbox.redis.execute_command
 
-    def traced_execute(*args, **kwargs):
-        if str(args[0]).upper() in {"GET", "HGETALL", "LRANGE", "SISMEMBER", "SMEMBERS"}:
-            reads.append(args[0])
-        return execute(*args, **kwargs)
+    def traced(name, *_):
+        if name in {"GET", "HGETALL", "LRANGE", "SISMEMBER", "SMEMBERS"}:
+            reads.append(name)
 
-    monkeypatch.setattr(inbox.redis, "execute_command", traced_execute)
+    inbox.redis.server.on_alone = traced
     herdr = FakeHerdr({"p1": "idle"})
     run(inbox, herdr, FakeLedger(), sent_at(items[-1]) + age, agents)
     assert len(reads) <= 30

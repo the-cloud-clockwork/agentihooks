@@ -11,9 +11,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def inbox() -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def seated(inbox: InboxStore, number: int) -> str:

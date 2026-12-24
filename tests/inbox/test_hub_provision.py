@@ -24,10 +24,10 @@ from tests.hive.test_nats_grant import signer as signer
 def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
     hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(bus, "publish", Mock())
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     address = "eng-1@rig"
     durable = "inbox-" + hashlib.sha256(json.dumps(("rig", address)).encode()).hexdigest()
     stream = stream_name("rig", "EVENTS")
@@ -86,10 +86,10 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
 def test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor(
     hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(bus, "publish", Mock())
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     address = "eng-1@rig"
     reactor = InboxWake(cast(Bus, hub), store=SimpleNamespace(redis=inbox.redis), ledger=Mock(), herdr=Mock())
     item = inbox.send("alice", address, "unconfirmed work")

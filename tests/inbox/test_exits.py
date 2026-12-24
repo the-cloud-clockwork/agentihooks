@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.parametrize("seat", ["", "eng-1@sw"])

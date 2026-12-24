@@ -15,9 +15,9 @@ SEATED = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": NAME}
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.put_agent("sw", AgentRecord(NAME, "slave", "t1", seat="slave@sw"))
     found.put_agent("sw", AgentRecord("master@323133-0001", "master", "t0", seat="master@sw"))
     monkeypatch.setattr(sources, "connect", lambda: found)

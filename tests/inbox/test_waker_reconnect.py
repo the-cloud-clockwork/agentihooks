@@ -14,12 +14,12 @@ pytestmark = pytest.mark.usefixtures("recovery_deadline")
 
 @pytest.fixture
 def backend():
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
+    server = StoreServer()
     return SimpleNamespace(
         server=server,
-        client=fakeredis.FakeRedis(server=server, decode_responses=True),
+        client=StoreDouble(server),
         polling=threading.Event(),
         retrying=threading.Event(),
         restored=threading.Event(),

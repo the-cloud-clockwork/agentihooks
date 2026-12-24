@@ -345,6 +345,20 @@ def test_the_hook_sees_each_command_as_redis_would_be_sent_it(double: Any) -> No
 
 
 @pytest.mark.feature("store-test-double")
+def test_the_hook_of_commands_alone_leaves_out_what_a_pipeline_executes(double: Any) -> None:
+    alone: list[str] = []
+    double.server.on_alone = lambda *command: alone.append(command[0])
+    double.set("a", 1)
+    double.pipeline().set("a", 2).get("a").execute()
+    with double.pipeline() as pipe:
+        pipe.watch("a")
+        assert pipe.get("a") == "2"
+        pipe.multi()
+        pipe.set("a", 3).execute()
+    assert alone == ["SET", "WATCH", "GET"] and double.server.requests == 5
+
+
+@pytest.mark.feature("store-test-double")
 def test_a_command_of_the_pipelines_can_be_wrapped_and_many_keys_set_at_once(
     double: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

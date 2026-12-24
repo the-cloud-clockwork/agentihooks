@@ -9,9 +9,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("handoff-observe-occupants")
 def test_occupants_batches_distinct_addresses_and_preserves_decoding() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     seats = SeatRegistry(redis)
     redis.hset(seats.key("eng-1@sw"), mapping={"occupant": "first", "generation": 7})
     redis.hset(seats.key("eng-2@sw"), mapping={"occupant": "second", "generation": 13})
@@ -37,8 +37,8 @@ def test_occupants_batches_distinct_addresses_and_preserves_decoding() -> None:
 
 @pytest.mark.feature("handoff-observe-occupants")
 def test_occupants_does_not_open_a_pipeline_for_an_empty_input() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     with patch.object(redis, "pipeline", side_effect=AssertionError("empty batch")):
         assert SeatRegistry(redis).occupants(iter([])) == {}

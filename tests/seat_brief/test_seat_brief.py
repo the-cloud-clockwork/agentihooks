@@ -57,9 +57,9 @@ def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.put_agent("sw", AgentRecord(NAME, "eng", "t1", seat=SEAT))
     monkeypatch.setattr(sources, "connect", lambda: found)
     return found
@@ -329,9 +329,9 @@ def test_a_swarm_name_outside_every_lane_holds_no_seat(store: RedisStore, capsys
 
 @pytest.mark.feature("seat-brief")
 def test_a_swarm_seat_reads_the_swarm_store_the_environment_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     monkeypatch.setattr(swarm_store, "connect", lambda: found)
 
     source = sources.find(SEATED)
