@@ -32,12 +32,10 @@ def test_a_cached_launch_skips_a_hive_that_started_draining_or_was_removed(
 
     outcome = launcher.spawn(request)
 
-    assert setup.store.redis.xlen(launcher.orders.stream("remote")) == 0
     assert admission.pending(setup.store.redis, "remote") == 0
-    order = launcher.orders_for(request.task["id"])
+    order = launcher.start_for(request.task["id"])
     if spare:
         assert order.hive == "spare"
-        assert setup.store.redis.xlen(launcher.orders.stream("spare")) == 1
     else:
         assert outcome.status is Status.UNAVAILABLE
         assert order is None

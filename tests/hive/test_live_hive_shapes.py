@@ -5,7 +5,7 @@ import pytest
 
 from scripts.hive import launch, placement, registry
 from scripts.hive.placement import Choice, choose
-from tests.hive.test_controller_launch import publish_room, write_hive
+from tests.hive.test_controller_launch import begin_placed, publish_room, write_hive
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_placement import NOW, hive
 
@@ -138,7 +138,7 @@ def test_an_engineer_placed_on_the_anton_hive_by_origin_launches_in_the_pod_chec
     runtime.namespace.return_value = "namespace"
     runtime.table.return_value = {12: SimpleNamespace(start_time=34)}
     consumer = Consumer(live.store.redis, ANTON, runtime)
-    live.launcher.sleep = lambda _: consumer.poll()
+    live.launcher.sleep = lambda _: begin_placed(consumer)
     outcome = live.launcher.spawn(request_for(live))
     assert outcome.ok, outcome.detail
     assert outcome.value.execution.hive == ANTON
