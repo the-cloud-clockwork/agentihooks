@@ -275,7 +275,7 @@ def staled_lab(jobs: queue.Queue, clock: Clock, stale_workers: frozenset[str]) -
         clock=clock,
         sleep=clock.sleep,
         poll_ms=50,
-        image="repo/lab-worker@sha256:wanted",
+        image=lambda: "repo/lab-worker@sha256:wanted",
         images=reader,
     )
 

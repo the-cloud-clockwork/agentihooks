@@ -343,12 +343,21 @@ def test_command_publishes_real_fresh_evidence_and_files_mismatches(
 
 
 @pytest.mark.feature("lab-production-promotion-audit")
-@pytest.mark.parametrize("image", [None, "worker-image"])
+@pytest.mark.parametrize(
+    ("image", "written", "wanted"),
+    [
+        (None, None, ""),
+        ("worker-image", None, "worker-image"),
+        ("worker-image", "released-image\n", "released-image"),
+    ],
+)
 def test_command_builds_real_queue_store_and_full_suite_expansion(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     image: str | None,
+    written: str | None,
+    wanted: str,
 ) -> None:
     import sys
 
@@ -376,6 +385,9 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
     }
     if image is not None:
         environ[scheduler.IMAGE] = image
+    if written is not None:
+        environ["CI_LAB_IMAGE_FILE"] = str(tmp_path / "image")
+        (tmp_path / "image").write_text(written)
 
     def connect(url: str, *, decode_responses: bool) -> Any:
         assert url == "redis://lab/0" and decode_responses is True
@@ -401,7 +413,7 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
             assert isinstance(toolchain, Toolchain)
             assert toolchain.interpreter == sys.version.split()[0]
             assert (toolchain.tools, toolchain.lockfile, toolchain.pyproject, toolchain.environment) == ({}, "", "", {})
-            assert toolchain.image == ("" if image is None else image)
+            assert toolchain.image == wanted
             assert isinstance(args[3], scheduler.StoredManifests) and args[3].objects is harness.objects
             assert args[4]("test", harness.units[0].key) == harness.store.get("test", harness.units[0].key)
             for repository in (
