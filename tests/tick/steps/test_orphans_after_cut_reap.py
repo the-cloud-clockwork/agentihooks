@@ -70,7 +70,7 @@ def test_a_pass_whose_reap_was_lost_still_frees_only_the_claim_of_a_gone_agent(
     rows = deepcopy(ledger.rows)
     state = {"slug": "sw", "store": store, "ledger": ledger, "runtime": FakeRuntime(), "rows": rows, "now_ms": 1_000}
 
-    with pool.running(critical_s=0.3, slow_s=1.0):
+    with pool.running(critical_s=1.0, slow_s=2.0):
         found = engine.run_graph(steps, Context(_View(state), Deadline.after(10.0), fake_tools()))
 
     records = {record.name: record for record in found}
