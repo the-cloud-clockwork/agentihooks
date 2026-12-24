@@ -1,0 +1,11 @@
+{
+  "id": "codex-repo-skills-link",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release",
+  "behaviour": "A Codex session that starts in a repository with a .claude/skills folder finds those skills: the start links .agents/skills to them and keeps the link out of git through the local exclude file. A real folder at that path is left alone, and Claude and Copilot, which read .claude/skills themselves, get no link. The start adds no text to the session on any target.",
+  "seam": "hooks.context.project_bridge.link_repo_skills and ensure_skills_root, called by hooks.hook_manager.on_session_start",
+  "tests": [
+    "tests/test_project_bridge.py::test_only_codex_gets_the_skills_link_and_no_target_gets_text",
+    "tests/test_project_bridge.py::test_a_folder_outside_a_claude_repo_gets_no_link"
+  ]
+}

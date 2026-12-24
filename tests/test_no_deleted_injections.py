@@ -18,10 +18,16 @@ DELETED_TEXT = (
     "Consider using sonnet for this agent type",
     "TOKEN CONTROL ACTIVE",
     "MCP overhead",
+    "Delivery requirements:",
+    "LEDGER DECISION",
+    "CI MANIFESTO",
+    "RULES IMPORTANT!!",
+    "a rule body of the project",
 )
-DELETED_MODULES = ("hooks.tool_memory", "hooks.context.seat_notes")
-EMPTIED_MODULES = ("dep_banner", "pane_guard", "thinking_policy")
+DELETED_MODULES = ("hooks.tool_memory", "hooks.context.seat_notes", "hooks.context.delivery_requirements")
+EMPTIED_MODULES = ("dep_banner", "pane_guard", "thinking_policy", "compact_advisor", "ledger_decision")
 CALLS = [
+    ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),
     ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
     ("Agent", {"subagent_type": "Explore", "model": "opus", "prompt": "look"}, {"content": "done"}),
     ("Bash", {"command": "npm install left-pad"}, {"stdout": "added 1 package", "stderr": "", "exitCode": 0}),
@@ -51,8 +57,8 @@ def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
         "_herdr_resume",
         "_hive_join",
         "_inject_after_tool",
-        "_inject_ledger_decision",
         "_inject_refocus",
+        "_link_codex_rollout",
         "_request_trace_flush",
         "_start_documentation_session",
         "_swarm_after_tool",
@@ -71,19 +77,32 @@ def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     monkeypatch.setattr("scripts.swarm.health.activity.record", Mock())
     servers = {f"server{n}": {"command": "true"} for n in range(50)}
     (Path.home() / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
-    return {"session_id": "no-deleted-text", "cwd": str(tmp_path)}
+    manifesto = tmp_path / "MANIFESTO.md"
+    manifesto.write_text("# Doctrine\n", encoding="utf-8")
+    monkeypatch.setenv("CI_MANIFESTO_PATH", str(manifesto))
+    monkeypatch.setattr(config, "CI_MANIFESTO_RUNTIME_INJECT", True, raising=False)
+    repo = tmp_path / "repo"
+    (repo / ".claude/skills/demo").mkdir(parents=True)
+    (repo / ".claude/rules").mkdir()
+    (repo / ".claude/rules/one.md").write_text("a rule body of the project", encoding="utf-8")
+    return {"session_id": "no-deleted-text", "cwd": str(repo)}
 
 
 @pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
-    session: dict[str, str], capsys: pytest.CaptureFixture[str]
+    target: str, session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from hooks.hook_manager import EVENT_HANDLERS
     from hooks.targets import emitter
 
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
     emitter.drain()
     EVENT_HANDLERS["SessionStart"]({**session, "hook_event_name": "SessionStart", "source": "startup"})
-    EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "go"})
+    EVENT_HANDLERS["SubagentStart"]({**session, "hook_event_name": "SubagentStart", "agent_id": "helper"})
+    EVENT_HANDLERS["UserPromptSubmit"](
+        {**session, "hook_event_name": "UserPromptSubmit", "prompt": "Implement the plan."}
+    )
     for number in range(20):
         name, given, result = CALLS[number % len(CALLS)]
         call = {**session, "tool_name": name, "tool_input": given, "tool_use_id": f"call-{number}"}
@@ -91,7 +110,7 @@ def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
         EVENT_HANDLERS["PostToolUse"]({**call, "hook_event_name": "PostToolUse", "tool_response": result})
 
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
-    assert "Delivery requirements:" in told, "the kept start text is missing, so this run proves nothing"
+    assert "session_id is `no-deleted-text`" in told, "the kept start text is missing, so this run proves nothing"
     assert [text for text in DELETED_TEXT if text in told] == []
 
 
