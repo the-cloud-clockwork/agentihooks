@@ -32,6 +32,7 @@ HARNESS = frozenset(
     {
         ".github/test-constraints.txt",
         ".github/test-excludes.txt",
+        ".github/test-requirements.lock",
         "tests/__init__.py",
         "tests/shards.py",
         "scripts/shard_sizing.py",
