@@ -10,6 +10,7 @@
     "tests/swarm/test_four_holds.py::test_an_ordered_focus_admits_the_work_under_a_focus_without_his_words",
     "tests/swarm/test_four_holds.py::test_an_ordered_focus_with_no_open_work_holds_nothing_beside_another_focus",
     "tests/swarm/test_four_holds.py::test_the_ledger_accepts_the_claim_of_a_task_a_cut_hold_stopped",
-    "tests/hub/test_admission_gates.py::test_an_admission_claims_a_task_every_cut_hold_stopped"
+    "tests/hub/test_admission_gates.py::test_an_admission_claims_a_task_every_cut_hold_stopped",
+    "tests/swarm/test_fresh_checks.py::test_the_cut_holds_check_fails_once_a_hold_returns_or_the_ledger_groups_again"
   ]
 }

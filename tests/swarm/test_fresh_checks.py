@@ -348,6 +348,23 @@ def test_the_missing_lab_inputs_check_fails_once_the_expander_reads_an_input_unc
         assert not check()
 
 
+@pytest.mark.feature("swarm-claim-four-holds")
+def test_the_cut_holds_check_fails_once_a_hold_returns_or_the_ledger_groups_again() -> None:
+    from scripts.swarm import claim_hold
+    from scripts.swarm_ledger import ledger_groups, ledger_tasks
+
+    check = fresh_proof.CHECKS["cut-holds-and-groups"]
+    assert check()
+    for module, name, planted in (
+        (claim_hold, "scoped", "its text is thin"),
+        (claim_hold, "waits", ""),
+        (ledger_groups, "apply", True),
+        (ledger_tasks, "apply", False),
+    ):
+        with patch.object(module, name, return_value=planted):
+            assert not check()
+
+
 @pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
 def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_counts() -> None:
     from scripts.ci_lab import reconciliation

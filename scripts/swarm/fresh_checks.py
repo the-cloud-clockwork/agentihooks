@@ -495,6 +495,55 @@ def lab_missing_inputs_named() -> bool:
     return False
 
 
+def cut_holds_and_groups() -> bool:
+    """Whether a task every cut hold stopped can be claimed, an unfinished dependency still holds one, and the ledger
+    refuses to group two tasks."""
+    from copy import deepcopy
+
+    from scripts.swarm import claim_hold
+    from scripts.swarm_ledger import ledger_groups, ledger_tasks
+    from scripts.swarm_ledger.repository import hierarchy
+
+    def task(name: str, **fields: Any) -> dict[str, Any]:
+        return {"id": name, "title": name, "state": "open", "lane": "eng", "phase": "later", **fields}
+
+    def record(verb: str, target: str) -> dict[str, Any]:
+        return {"verb": verb, "target": target, "by": "master@probe", "at": 1, "reason": ""}
+
+    def context() -> Any:
+        kept: dict[str, Any] = {"refused": [], "dropped": [], "events": [], "unstored": set(), "meta": {}, "stamps": {}}
+        return MagicMock(at=1, rev=1, slug="probe", dirty=False, author=str, **kept)
+
+    def held(name: str) -> str:
+        return claim_hold.hold(rows[name], rows, doc, graph, "", "probe")
+
+    unproven = {"awaiting": "verify", "contract": {"after": "yes", "after_at": "99999999999999"}}
+    tasks = [
+        task("stopped", description="Thin.", enhancement="needed", **unproven),
+        task("other", phase="first"),
+        task("waiting", depends_on=["other"]),
+    ]
+    phases = [{"id": "first", "title": "first"}, {"id": "later", "title": "later", "depends_on": ["first"]}]
+    freezes = [record("freeze", "tasks/stopped"), record("focus", "tasks/other")]
+    doc: dict[str, Any] = {"overview": "o", "tasks": tasks, "phases": phases, "freezes": freezes, "planning": "auto"}
+    rows = {row["id"]: row for row in tasks}
+    graph = hierarchy.project(doc)[0]
+    if held("stopped") or held("waiting") != "it waits on task other":
+        return False
+    before, group = deepcopy(doc), context()
+    fold = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/other", "members": ["waiting"]}
+    if ledger_groups.apply(doc, fold, group) or not group.refused or doc != before:
+        return False
+    claim = {
+        "op": "task_update",
+        "id": "claim",
+        "by": "swarm",
+        "item": "tasks/stopped",
+        "fields": {"state": "claimed", "claimed_by": "engineer@probe-0001"},
+    }
+    return ledger_tasks.apply(doc, claim, context()) and rows["stopped"]["claimed_by"] == "engineer@probe-0001"
+
+
 def lab_plant_without_delivery() -> bool:
     """Whether the lab takes in a plant branch head it never received, by the time and actor of its push, and leaves
     alone one it knows and one pushed more than a day ago."""
