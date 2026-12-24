@@ -46,23 +46,28 @@ def last(slug: str, name: str) -> int | None:
     return _read(_file(slug, name, TYPED))
 
 
-def send(redis: Any, slug: str, name: str) -> None:
-    """Write the kept time to the store unless the store already took it."""
-    at = last(slug, name)
-    if at is None or at == _read(_file(slug, name, SENT)):
+def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
+    """Write the kept time to the store unless the store already took it; ``typed`` stands in for a file that could
+    not be written."""
+    at = max(last(slug, name) or 0, typed)
+    if not at or at == _read(_file(slug, name, SENT)):
         return
     idle.prompted(redis, slug, name, at)  # pyright: ignore[reportUnknownMemberType]
     _write(_file(slug, name, SENT), at)
 
 
 def resend(redis: Any) -> None:
-    """Send every time kept on this machine that the store has not taken; a refusal names whom he typed to."""
+    """Send every time kept on this machine that the store has not taken; a refusal of one never keeps back another,
+    and names each agent whose time is missing."""
     from scripts.storage.errors import StoreError
 
+    refused: StoreError | None = None
     for path in sorted(_home().glob(f"*/typed/*{TYPED}")):
         name = path.name.removesuffix(TYPED)
         try:
             send(redis, path.parents[1].name, name)
-        except StoreError as refused:
+        except StoreError as error:
+            refused = refused or error
             refused.add_note(f"the time the operator typed to {name} is not in the store")
-            raise
+    if refused is not None:
+        raise refused

@@ -4,6 +4,7 @@ import os
 import time
 from typing import Any
 
+from hooks.common import log
 from scripts.swarm import idle, session_model, typed_time
 
 NOTIFICATION = "<task-notification>"
@@ -21,13 +22,13 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
 
         redis = client(env)
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
-    typed_time.send(redis, slug, name)
     idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
         idle.answered(redis, slug, name, at)
         from scripts.swarm.health import activity
 
         activity.end_turn(slug, name)
+    typed_time.send(redis, slug, name)
     return True
 
 
@@ -50,7 +51,10 @@ def keep_typed(prompt: str, environ: Any = None, now_ms: int | None = None) -> b
     slug, name = env.get("AGENTIHOOKS_SWARM", ""), env.get("AGENTIHOOKS_AGENT_NAME", "")
     if not (slug and name and is_operator_prompt(prompt, slug)):
         return False
-    typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    try:
+        typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    except OSError as error:
+        log("typed time not kept", {"agent": name, "error": str(error)})
     return True
 
 
@@ -69,7 +73,7 @@ def heard(prompt: str, environ: Any = None, redis: Any = None, now_ms: int | Non
     idle.begin_turn(redis, slug, name, at)
     if not typed:
         return False
-    typed_time.send(redis, slug, name)
+    typed_time.send(redis, slug, name, at)
     return True
 
 

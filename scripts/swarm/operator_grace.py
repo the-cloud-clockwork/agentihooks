@@ -54,11 +54,11 @@ def freed_at(redis: Any, slug: str, name: str) -> int:
     answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
     if answered is not None and answered >= last:
         ended = answered
-    elif beat is None or beat["state"] == idle.IDLE:
+    elif beat is None or (beat["state"] == idle.IDLE and beat["at"] >= last):
         ended = last
     else:
         quiet: int = health.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
-        ended = beat["at"] + quiet * health.MINUTE_MS
+        ended = (last if beat["state"] == idle.IDLE else beat["at"]) + quiet * health.MINUTE_MS
     return max(last + GRACE_MS, ended)
 
 

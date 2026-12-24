@@ -15,7 +15,7 @@ def heard(prompt, redis, slug, name, at):
 
 
 def send(redis, slug, name):
-    at = last(slug, name)
+    at = max(last(slug, name) or 0, typed)
     # ok: feature-operator-typed-time-survives-store-loss
     idle.prompted(redis, slug, name, at)
 

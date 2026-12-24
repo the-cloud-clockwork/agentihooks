@@ -150,6 +150,66 @@ def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNames
     assert refused.value.__notes__ == [f"the time the operator typed to {NAME} is not in the store"]
 
 
+def _refuse_prompts_of(rig: SimpleNamespace, name: str) -> None:
+    exceptions: Any = import_module("redis.exceptions")
+
+    def refuse(*command: Any) -> None:
+        if str(command[0]).upper() == "SET" and f"prompt:{name}" in str(command[1]):
+            raise exceptions.NoPermissionError("write refused")
+
+    rig.server.on_command = refuse
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_a_refused_time_never_keeps_back_the_end_of_the_answer(rig: SimpleNamespace) -> None:
+    hook_manager: Any = import_module("hooks.hook_manager")
+    idle: Any = import_module("scripts.swarm.idle")
+    _refuse_prompts_of(rig, NAME)
+    _types("where are we?")
+    rig.clock.ms = AT + 20_000
+    hook_manager._swarm_heartbeat("idle", payload={})
+    assert idle.last_answer(rig.redis, SLUG, NAME) == AT + 20_000
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_one_refused_time_never_keeps_back_another_agents(rig: SimpleNamespace) -> None:
+    exceptions: Any = import_module("redis.exceptions")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    other = "master@abcdef-0002"
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, other, AT)
+    _refuse_prompts_of(rig, NAME)
+    with pytest.raises(exceptions.NoPermissionError):
+        typed_time.resend(rig.redis)
+    assert idle.last_prompt(rig.redis, SLUG, other) == AT
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_a_file_that_cannot_be_written_still_leaves_the_time_in_the_store(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+
+    def full(*_arguments: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(typed_time, "_write", full)
+    _types("where are we?")
+    assert idle.last_prompt(rig.redis, SLUG, NAME) == AT
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_an_idle_beat_from_before_his_message_is_no_answer_to_it(rig: SimpleNamespace) -> None:
+    idle: Any = import_module("scripts.swarm.idle")
+    idle.beat(rig.redis, SLUG, NAME, idle.IDLE, AT - 5_000)
+    idle.prompted(rig.redis, SLUG, NAME, AT)
+    assert _held(rig, AT + 400_000)
+    idle.answered(rig.redis, SLUG, NAME, AT + 400_000)
+    assert not _held(rig, AT + 400_000)
+
+
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch

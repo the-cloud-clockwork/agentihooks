@@ -1,5 +1,7 @@
 import json
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,7 +99,9 @@ def test_a_dead_master_with_a_held_handoff_is_ended_at_once(env, tmp_path, monke
 
 
 @pytest.mark.feature("held-handoff-completes-in-any-state")
-def test_a_handoff_still_held_two_minutes_after_it_came_due_is_a_health_finding(env, tmp_path, monkeypatch):
+def test_a_handoff_still_held_two_minutes_after_it_came_due_is_a_health_finding(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
     store.put_agent("sw", replace(store.agents("sw")[0], state="starting"))
     assert operator_grace.findings(store, "sw", 419_999) == []
@@ -109,7 +113,9 @@ def test_a_handoff_still_held_two_minutes_after_it_came_due_is_a_health_finding(
 
 
 @pytest.mark.feature("held-handoff-completes-in-any-state")
-def test_a_handoff_held_for_its_unfinished_answer_is_no_finding(env, tmp_path, monkeypatch):
+def test_a_handoff_held_for_its_unfinished_answer_is_no_finding(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
     idle.beat(store.redis, "sw", name, idle.WORKING, 500_000)
     assert operator_grace.findings(store, "sw", 600_000) == []
@@ -119,7 +125,9 @@ def test_a_handoff_held_for_its_unfinished_answer_is_no_finding(env, tmp_path, m
 
 
 @pytest.mark.feature("held-handoff-completes-in-any-state")
-def test_swarm_status_shows_a_handoff_held_past_its_time(env, tmp_path, monkeypatch, capsys):
+def test_swarm_status_shows_a_handoff_held_past_its_time(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.swarm import status
 
     _handed_off_at(env, tmp_path, monkeypatch, 299_000)

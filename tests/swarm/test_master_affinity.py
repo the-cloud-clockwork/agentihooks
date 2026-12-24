@@ -1,6 +1,8 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -182,8 +184,8 @@ def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passe
 
 @pytest.mark.feature("held-handoff-completes-in-any-state")
 def test_a_starting_master_he_talks_to_hands_off_once_he_is_quiet_and_its_successor_starts(
-    store, tmp_path, monkeypatch
-):
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from hooks.context import swarm_heartbeat
     from scripts.swarm import idle, operator_grace
 

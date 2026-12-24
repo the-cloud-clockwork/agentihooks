@@ -1079,12 +1079,9 @@ def _keep_typed_time(payload: dict[str, Any]) -> None:
     """Keep the time the operator typed on this machine before any step that can fail, stall or be cut."""
     if sys.platform == "win32":
         return
-    try:
-        from hooks.context.swarm_heartbeat import keep_typed
+    from hooks.context.swarm_heartbeat import keep_typed
 
-        keep_typed(payload.get("prompt", ""))
-    except OSError as e:
-        log("typed time not kept", {"session_id": payload.get("session_id", ""), "error": str(e)})
+    keep_typed(payload.get("prompt", ""))
 
 
 def _swarm_outcome(payload: dict) -> None:
