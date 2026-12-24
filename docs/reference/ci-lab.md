@@ -646,7 +646,7 @@ inhibit_rules:
 | `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
-| `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds `elasticity.floorWorkers` while it is missing |
+| `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
 | `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`, since each swing churns CI nodes through the autoscaler |
 | `CILabUnitsOverdue` | At least one leased unit has run past its estimate | 15 minutes | the scheduler; its value is the overdue units | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
@@ -967,7 +967,7 @@ The worker count:
 
 | `elasticity.enabled` | Replicas |
 |---|---|
-| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `workersPerNode × nodeMax` (3 × 7 = 21), and holds `floorWorkers` after `elasticity.fallbackFailures` (3) failed reads of that query |
+| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `workersPerNode × nodeMax` (3 × 7 = 21), and holds the current workers, never fewer than `floorWorkers`, after `elasticity.fallbackFailures` (3) failed reads of that query |
 | `false` | `worker.replicas` (3), one node of workers |
 
 `elasticity.nodeMax` (7) is the CI pool maximum of the OCI cluster autoscaler, the middle field
@@ -1082,11 +1082,11 @@ console port and another LAN service were refused.
 | `worker.mutation.cap` | `1` | `CI_LAB_MUTATION_CAP` |
 | `worker.resources` | 5 CPU, `8Gi` and `20Gi` ephemeral, requests equal to limits | Container resources, copied as written |
 | `elasticity.enabled` | `true` | Renders the ScaledObject and drops `replicas` from the Deployment |
-| `elasticity.floorWorkers` | `1` | ScaledObject minimum and fallback replicas |
+| `elasticity.floorWorkers` | `1` | ScaledObject minimum, and the fewest workers its fallback holds |
 | `elasticity.workersPerNode` | `3` | Workers per CI node: a factor of the ScaledObject maximum and its scale up step |
 | `elasticity.nodeMax` | `7` | CI pool node maximum: the other factor of the ScaledObject maximum |
 | `elasticity.pollingInterval` | `15` | Seconds between the ScaledObject's trigger reads |
-| `elasticity.fallbackFailures` | `3` | Failed trigger reads before the ScaledObject holds `floorWorkers` |
+| `elasticity.fallbackFailures` | `3` | Failed trigger reads before the ScaledObject holds the current workers |
 | `elasticity.scaleUpPeriodSeconds` | `60` | Period of the scale up step of `workersPerNode` workers, with no stabilisation window |
 | `elasticity.scaleDownWindowSeconds` | `300` | Scale down stabilisation window |
 | `elasticity.scaleDownPodsPerMinute` | `2` | Most workers removed per 60 seconds |
@@ -1704,8 +1704,9 @@ the autoscaler adds. `kubectl uncordon <node>` makes the node schedulable again.
 
 The KEDA ScaledObject `ci-lab-worker` sizes the worker Deployment as [Packing](#packing) describes,
 and [Configuration](#configuration) lists every `elasticity` value. `elasticity.floorWorkers`, 1 by
-default, is both its `minReplicaCount` and the `fallback` replicas it holds after
-`elasticity.fallbackFailures` failed trigger reads. The trigger sets `ignoreNullValues` to
+default, is both its `minReplicaCount` and its `fallback` replicas. After
+`elasticity.fallbackFailures` failed trigger reads the fallback, `currentReplicasIfHigher`, holds the
+current workers, never fewer than the floor. The trigger sets `ignoreNullValues` to
 `"false"`, so a missing `ci_lab_slots_wanted` series counts as a failed read.
 
 A values pull request into the deployment repository's `dev` changes the floor:
@@ -1747,8 +1748,8 @@ count. The same count in Prometheus:
 count(kube_node_spec_taint{key="<label domain>/workload", value="ci"} and on (node) kube_node_spec_taint{key="<label domain>/remote", value="oci"})
 ```
 
-A floor of `0` also makes the fallback `0`, so a Prometheus outage of three polls scales the pool to
-no workers and the lab grades nothing until the series returns.
+A floor of `0` also makes the fallback `0`. A Prometheus outage still holds the workers that run, but
+a pool already at no workers stays there and the lab grades nothing until the series returns.
 
 ### Worker loss limitations
 
