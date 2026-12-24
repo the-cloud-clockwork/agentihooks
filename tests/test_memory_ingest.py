@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 
 EVIDENCE = Path(__file__).parent.parent / "evidence" / "SV2-SES-04"
 GRANT = Grant("collector", "corpus-a", frozenset({"project-a", "project-b"}))
+PROJECT_A = Grant("collector-a", "corpus-a", frozenset({"project-a"}))
 PROJECT_B = Grant("collector-b", "corpus-a", frozenset({"project-b"}))
 
 
@@ -210,6 +211,61 @@ def test_a_writer_appends_to_its_own_session_beside_a_foreign_one(catalog: Catal
     response = ingest(catalog, PROJECT_B, request([event(2, project="project-b")], batch_id="batch-2"))
     assert response["state"] == "committed" and response["durable_through"] == 2
     assert len(catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")) == 2
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+@pytest.mark.parametrize("named", [True, False], ids=["events-name-a-project", "events-name-no-project"])
+def test_two_owners_sending_one_identity_keep_two_sessions_and_learn_nothing(
+    catalog: Catalog, tmp_path: Path, named: bool
+) -> None:
+    def batch(owner: str, *events: tuple[int, str]) -> dict:
+        project = owner if named else None
+        return request([event(sequence, project=project, text=text) for sequence, text in events], owner_project=owner)
+
+    first, second = batch("project-a", (1, "one"), (2, "two")), batch("project-b", (1, "other"))
+    committed = ingest(catalog, PROJECT_A, first)
+    held = catalog.events("corpus-a", committed["stored_session_uid"], "gen-1")
+    unused = Catalog(tmp_path / "unused.sqlite3")
+    answer = ingest(catalog, PROJECT_B, second)
+    assert answer == ingest(unused, PROJECT_B, second)
+    unused.close()
+    assert answer["state"] == "committed" and answer["durable_through"] == 1
+    assert answer["session_uid"] == committed["session_uid"] and answer["batch_id"] == committed["batch_id"]
+    assert len(held) == 2 and catalog.events("corpus-a", committed["stored_session_uid"], "gen-1") == held
+    assert ingest(catalog, PROJECT_A, first) == {**committed, "state": "replayed"}
+    [own] = catalog.events("corpus-a", answer["stored_session_uid"], "gen-1")
+    assert own["record"]["text"] == "other"
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_owners_and_identities_holding_separators_stay_apart(catalog: Catalog) -> None:
+    pairs = [("a", "b:c"), ("a:b", "c"), ("a%3Ab", "c"), ("a%253Ab", "c")]
+    writer = Grant("collector", "corpus-a", frozenset(owner for owner, _ in pairs))
+    answers = [
+        ingest(catalog, writer, request([event(1, project=None)], owner_project=owner, session_uid=uid, batch_id=uid))
+        for owner, uid in pairs
+    ]
+    assert [answer["state"] for answer in answers] == ["committed"] * len(pairs)
+    assert len({answer["stored_session_uid"] for answer in answers}) == len(pairs)
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+@pytest.mark.parametrize("fields", [{}, {"owner_project": ""}, {"owner_project": None}, {"owner_project": 7}])
+def test_a_batch_that_names_no_owner_is_refused_and_changes_nothing(catalog: Catalog, fields: dict) -> None:
+    body = {key: value for key, value in request([event(1)]).items() if key != "owner_project"}
+    before = catalog.snapshot()
+    refused = ingest(catalog, GRANT, {**body, **fields})
+    assert error(refused) == ("invalid_request", "owner_project must be a non-empty string")
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_an_owner_outside_the_grant_is_refused_without_naming_it(catalog: Catalog) -> None:
+    before = catalog.snapshot()
+    response = ingest(catalog, PROJECT_B, request([event(1, project=None)], owner_project="project-a"))
+    assert error(response) == ("forbidden_scope", "the grant does not cover the owning project")
+    assert "project-a" not in json.dumps(response)
+    assert catalog.snapshot() == before
 
 
 def test_record_kinds_are_the_normalized_transcript_kinds():

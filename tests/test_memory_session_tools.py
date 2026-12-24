@@ -4,6 +4,7 @@ import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -197,6 +198,34 @@ def test_get_narrowed_to_another_project_is_unavailable(inputs, bank):
     answer = bank.ask("session_get", body(inputs, session_uid=bank.uid("kernel"), projects=[inputs["project"]]))
     assert error(answer) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
     assert bank.counter(records.RESOLUTION_FAILURES) == 1
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_granted_project(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    [granted] = inputs["narrow_grant"]["projects"]
+    [owner] = set(inputs["grant"]["projects"]) - {granted}
+    item = {**inputs["sessions"][2], "session_uid": "swarm-fixture:claude:worker-c:owned-elsewhere"}
+    projects = {**inputs["grant"], "projects": [granted, owner]}
+    fields = {**session_inputs(inputs, item), "owner": owner, "grant": projects}
+    session = Session(fields, bank.corpus.root)
+    session.batches = 900
+    assert session.append(item["turns"])["state"] == "committed"
+    session.build()
+    session.validate()
+    session.activate("current", 0)
+    uid = fields["session_uid"]
+    narrow = grant(inputs, narrow=True)
+    shown = []
+    for reader in (grant(inputs), narrow):
+        listing = bank.ask("session_list", body(inputs), granted=reader)
+        found = bank.ask("session_search", body(inputs, query="kernel feed"), granted=reader)
+        shown.append([uid in {row["session_uid"] for row in rows} for rows in (listing["sessions"], found["results"])])
+    assert shown == [[True, True], [False, False]]
+    assert bank.ask("session_get", body(inputs, session_uid=uid))["state"] == "answered"
+    refused = bank.ask("session_get", body(inputs, session_uid=uid), granted=narrow)
+    assert error(refused) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
 
 
 @pytest.mark.parametrize(
