@@ -117,7 +117,7 @@ def prepare(spec: dict, attempt: Path, environ: Mapping[str, str] = os.environ) 
     validator = model.Validator(store)
     verdict = validator.verify(directive.checkpoint_id)
     if not verdict.authoritative:
-        raise restore.RestoreRefused(verdict.reason)
+        raise restore.CheckpointRefused(verdict.reason)
     doc = json.loads(store.get_range(store.recorded(directive.checkpoint_id)))
     if doc["authority"]["project_id"] not in spec["registration"]["project_ids"]:
         raise restore.RestoreRefused("checkpoint project is not granted to this worker")

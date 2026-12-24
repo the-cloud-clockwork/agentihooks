@@ -16,12 +16,17 @@ TYPES = (NATIVE, RECONSTRUCTED, FRESH)
 RESTORING = (NATIVE, RECONSTRUCTED)
 REFUSED = "refused"
 STORE_MISSING = "no checkpoint store is configured for this worker"
+REFUSED_EXIT = 65
 
 Source = Callable[[model.Validator, str, Path], model.Verdict]
 
 
 class RestoreRefused(ValueError):
     pass
+
+
+class CheckpointRefused(RestoreRefused):
+    """The named checkpoint itself cannot be restored, so another checkpoint may be."""
 
 
 @dataclass(frozen=True)
@@ -113,7 +118,7 @@ class Restorer:
 
     def _refuse(self, reason: str) -> Restored:
         self.outcomes[f"{REFUSED}/{reason.split(':')[0]}"] += 1
-        raise RestoreRefused(reason)
+        raise CheckpointRefused(reason)
 
 
 @dataclass(frozen=True)
