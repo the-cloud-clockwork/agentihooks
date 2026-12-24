@@ -1,0 +1,12 @@
+{
+  "id": "lab-reference-elasticity-values",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-docs-worker-ceiling",
+  "behaviour": "The lab reference page states the elasticity values of the deployment chart: a worker ceiling of 8 from elasticity.ceilingWorkers inside a bound of 12, a scheduler scrape every 3 minutes and a KEDA fallback that starts at the fourth failed read. A page that loses one of them or keeps an old value is named.",
+  "seam": "docs/reference/ci-lab.md Packing, Configuration, Guard tests, Verify a redelivery and Lower the worker floor sections",
+  "tests": [
+    "tests/ci_lab/test_elasticity_docs.py::test_the_lab_reference_states_the_chart_elasticity_values",
+    "tests/ci_lab/test_elasticity_docs.py::test_a_page_that_loses_a_value_is_named",
+    "tests/ci_lab/test_elasticity_docs.py::test_a_page_with_an_old_value_is_named"
+  ]
+}
