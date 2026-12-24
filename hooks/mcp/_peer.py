@@ -79,9 +79,8 @@ def _holds_quick_master_seat(pid: int, sessions: list[str]) -> bool:
     from scripts.quick import member
     from scripts.quick.layout import MASTER
 
-    names = (member.DIR_ENV, member.SEAT_ENV, "HERDR_PANE_ID")
-    own = {name: value for name, value in os.environ.items() if name not in names}
-    found = member.find({**own, **environment(pid, names)})
+    names = (member.DIR_ENV, member.SEAT_ENV, "HERDR_PANE_ID", "AGENTIHOOKS_HOME", "HOME")
+    found = member.find(environment(pid, names))
     return bool(found and found.seat.seat == MASTER and found.seat.session_id in sessions)
 
 

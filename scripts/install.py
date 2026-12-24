@@ -3164,14 +3164,13 @@ def _state_claim_mcp(names: set[str]) -> None:
 
 
 def _is_legacy_mcp(name: str, config: object) -> bool:
-    """A stdio Serena registered by hand before the router replaced it."""
-    return (
-        name == "serena"
-        and isinstance(config, dict)
-        and config.get("type", "stdio") == "stdio"
-        and config.get("command") == "serena"
-        and (config.get("args") or [])[:1] == ["start-mcp-server"]
-    )
+    """A stdio Serena registered by hand before the router replaced it, or our own server's retired stdio entry."""
+    if not isinstance(config, dict) or config.get("type", "stdio") != "stdio":
+        return False
+    args = config.get("args") or []
+    if name == MCP_SERVER_NAME:
+        return args == ["-m", "hooks.mcp"]
+    return name == "serena" and config.get("command") == "serena" and args[:1] == ["start-mcp-server"]
 
 
 def _merge_mcp_to_user_scope(servers: dict) -> None:
@@ -3260,12 +3259,11 @@ def _resolve_installer_mcp_transport() -> str:
 
     Resolved from ``AGENTIHOOKS_MCP_TRANSPORT`` in the installer's environment,
     then from ``~/.agentihooks/.env`` — the same file the daemon reads at
-    runtime, so one operator edit drives both sides. A ``stdio`` stored by an
-    earlier release names a server that is gone, so it reads as the default.
+    runtime, so one operator edit drives both sides.
     """
-    named = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    chosen = named or (_mcp_daemon_module()._scan_env_file("MCP_TRANSPORT") or "").strip().lower()
-    return "streamable-http" if chosen in ("", "stdio") else chosen
+    daemon = _mcp_daemon_module()
+    named = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip() or daemon._scan_env_file("MCP_TRANSPORT") or ""
+    return daemon.served_transport(named)
 
 
 def _validate_mcp_transport_or_exit() -> str:

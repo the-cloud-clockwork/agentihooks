@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hooks.common import log
+from hooks.mcp._session import caller_environ
 
 if TYPE_CHECKING:
     from hooks.memory.api.ingest import Grant
@@ -47,8 +48,9 @@ def _session_tools():
 def grant() -> "Grant":
     from hooks.memory.api.ingest import Grant
 
-    projects = frozenset(item.strip() for item in os.getenv(PROJECTS_ENV, "").split(",") if item.strip())
-    return Grant(os.getenv(PRINCIPAL_ENV, ""), os.getenv(CORPUS_ENV, ""), projects)
+    environ = caller_environ()
+    projects = frozenset(item.strip() for item in environ.get(PROJECTS_ENV, "").split(",") if item.strip())
+    return Grant(environ.get(PRINCIPAL_ENV, ""), environ.get(CORPUS_ENV, ""), projects)
 
 
 def _failed(name: str, error_class: str, retry: str, detail: str) -> str:

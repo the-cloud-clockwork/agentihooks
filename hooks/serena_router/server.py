@@ -124,6 +124,8 @@ def build_server(pool: Pool, tools: list[Tool]) -> Server[Any]:
         context: ServerRequestContext[Any, Request], params: PaginatedRequestParams | None
     ) -> ListToolsResult:
         request = context.request
+        if request and (session := request.headers.get(SESSION_HEADER)):
+            pool.binding(session)
         return ListToolsResult(tools=listed(tools, request.query_params.getlist("tools") if request else []))
 
     async def _call_tool(context: ServerRequestContext[Any, Request], params: CallToolRequestParams) -> CallToolResult:

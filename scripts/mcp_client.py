@@ -29,12 +29,11 @@ def connect(
     roots: list[str] | None = None,
     timeout: float | None = None,
     init_timeout: float | None = None,
-    mode: str = "legacy",
 ) -> Client[Any]:
     from fastmcp import Client
 
     return Client(
-        transport, elicitation_handler=_decline, roots=roots, timeout=timeout, init_timeout=init_timeout, mode=mode
+        transport, elicitation_handler=_decline, roots=roots, timeout=timeout, init_timeout=init_timeout, mode="legacy"
     )
 
 

@@ -1,9 +1,11 @@
 """Plans MCP category: plan_ingest puts a plan file or inline text into a ledger, as agentihooks plan ingest does."""
 
 import json
+import subprocess
 import sys
 import tempfile
 from argparse import Namespace
+from collections.abc import Mapping
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,24 @@ from typing import Any
 from hooks.mcp._session import caller_environ, caller_path, env_fallback_allowed
 
 NETWORK = "plan_ingest cannot name the author: the request carries no agent name"
+
+
+def _as_caller(args: Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
+    """The ingest in a process of its own: the ledger and inbox clients under it take their identity from os.environ."""
+    from scripts.plans.ingest import IngestError
+
+    command = [sys.executable, "-P", "-m", "scripts.install", "plan", "ingest", args.path, "--ledger", args.ledger]
+    done = subprocess.run(
+        [*command, *(["--dry-run"] if args.dry_run else [])],
+        env=dict(environ),
+        cwd=environ.get("PWD") or None,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        raise IngestError(done.stderr.strip() or f"plan ingest exited {done.returncode}")
+    return json.loads(done.stdout.splitlines()[-1])
 
 
 def run(path: str, text: str, ledger: str, dry_run: bool) -> dict[str, Any]:
@@ -34,8 +54,11 @@ def run(path: str, text: str, ledger: str, dry_run: bool) -> dict[str, Any]:
             Path(source).write_bytes(text.encode())
         args = Namespace(path=source, ledger=ledger, dry_run=dry_run, repo="")
         try:
-            with redirect_stdout(sys.stderr):
-                result = ingest.ingest(args, environ)
+            if env_fallback_allowed():
+                with redirect_stdout(sys.stderr):
+                    result = ingest.ingest(args, environ)
+            else:
+                result = _as_caller(args, environ)
         except (ingest.IngestError, SystemExit, OSError) as exc:
             return {"success": False, "error": str(exc)}
     state = result.pop("swarm", "dry run")

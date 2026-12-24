@@ -83,7 +83,7 @@ reads the caller from each request:
 |---|---|
 | A tool argument, such as `session_id` or `home` | always wins |
 | Request headers `x-agentihooks-*` | agent name, swarm, lane, task, profile, profile home, working folder, worker run and harness |
-| The process that opened the connection | the session id when no argument names it, and the right to write a condition |
+| The process that opened the connection | the session id when no argument names it, the right to write a condition, the worker run flag, the session grant and the ledger token |
 
 `agentihooks init` writes the headers as references, such as
 `${AGENTIHOOKS_SWARM:-}`. Claude Code expands them from the session's own

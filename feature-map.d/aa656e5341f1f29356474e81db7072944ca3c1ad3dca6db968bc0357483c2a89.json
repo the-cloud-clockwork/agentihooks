@@ -6,6 +6,8 @@
   "seam": "scripts.install._build_mcp_config and scripts.targets.codex_target.codex_mcp_entry",
   "tests": [
     "tests/test_install_validation.py::TestMcpTransportModes::test_the_entry_names_its_harness_and_carries_the_caller_as_references",
-    "tests/test_codex_target.py::TestHooksUtilsTransport::test_the_caller_headers_reach_codex_as_variables_it_reads_itself"
+    "tests/test_codex_target.py::TestHooksUtilsTransport::test_the_caller_headers_reach_codex_as_variables_it_reads_itself",
+    "tests/test_ownership_scope.py::TestRetiredStdioEntry::test_our_stdio_entry_is_replaced_on_a_machine_whose_ledger_never_named_it",
+    "tests/test_ownership_scope.py::TestRetiredStdioEntry::test_an_operators_own_server_under_our_name_is_kept"
   ]
 }

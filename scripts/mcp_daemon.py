@@ -336,10 +336,14 @@ def _config_value(key: str, default: str) -> str:
     return from_file.strip() if from_file else default
 
 
-def configured_transport() -> str:
-    forced = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    chosen = forced or _config_value("MCP_TRANSPORT", "").lower()
+def served_transport(named: str) -> str:
+    """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
+    chosen = named.strip().lower()
     return "streamable-http" if chosen in ("", "stdio") else chosen
+
+
+def configured_transport() -> str:
+    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or _config_value("MCP_TRANSPORT", ""))
 
 
 def configured_host() -> str:
@@ -370,8 +374,16 @@ def _client_entry() -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def _child_env(transport: str) -> dict:
-    """Environment for the spawned daemon.
+SHELL_ONLY = (
+    "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+    "AGENTIHOOKS_SESSION_PRINCIPAL",
+    "AGENTIHOOKS_SESSION_CORPUS",
+    "AGENTIHOOKS_SESSION_PROJECTS",
+)
+
+
+def _child_env(transport: str) -> dict[str, str]:
+    """Environment for the spawned daemon, without the token and session grant of the shell that starts it.
 
     ``MCP_TRANSPORT`` is set explicitly rather than inherited: a stray
     ``export MCP_TRANSPORT=…`` in the invoking shell must not be able to diverge
@@ -379,9 +391,7 @@ def _child_env(transport: str) -> dict:
     This is the same reasoning that keeps ``Environment=`` rather than
     ``EnvironmentFile=`` in the systemd unit.
     """
-    env = dict(os.environ)
-    env["MCP_TRANSPORT"] = transport
-    return env
+    return {name: value for name, value in os.environ.items() if name not in SHELL_ONLY} | {"MCP_TRANSPORT": transport}
 
 
 _LOG_MAX_BYTES = 5 * 1024 * 1024

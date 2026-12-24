@@ -6,6 +6,7 @@
   "seam": "hooks.serena_router.app.build_app over HTTP",
   "tests": [
     "tests/test_serena_router.py::test_two_sessions_of_one_router_edit_only_their_own_worktrees",
-    "tests/test_serena_router.py::test_the_router_refuses_the_protocol_revision_that_has_no_sessions"
+    "tests/test_serena_router.py::test_the_router_refuses_the_protocol_revision_that_has_no_sessions",
+    "tests/test_serena_router.py::test_a_session_that_only_lists_tools_keeps_its_worktree"
   ]
 }

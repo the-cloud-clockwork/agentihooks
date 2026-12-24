@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hooks.common import log
 from hooks.mcp._registry import ALL_CATEGORIES, CATEGORY_MODULES
-from hooks.mcp._session import CALLER_VARIABLES, SESSION_VARIABLES, set_env_fallback_allowed
+from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES, set_env_fallback_allowed
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -109,7 +109,7 @@ def serve() -> None:
     The identity of the shell that started the process names one session, so the process drops it.
     """
     set_env_fallback_allowed(False)
-    for name in (*CALLER_VARIABLES, *SESSION_VARIABLES):
+    for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
         os.environ.pop(name, None)
     mcp = build_server()
     if not tool_names(mcp):

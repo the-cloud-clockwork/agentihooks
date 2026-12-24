@@ -429,6 +429,12 @@ class TestEnsureRunning:
         env = mcp_daemon._child_env("sse")
         assert env["MCP_TRANSPORT"] == "sse"
 
+    @pytest.mark.feature("mcp-http-caller-identity")
+    def test_the_child_gets_no_token_or_session_grant_of_the_shell(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in mcp_daemon.SHELL_ONLY:
+            monkeypatch.setenv(name, "of-the-shell")
+        assert not set(mcp_daemon.SHELL_ONLY) & set(mcp_daemon._child_env("sse"))
+
     def test_daemon_that_exits_immediately_is_reported_as_failed(self, state_dir, monkeypatch):
         """A live pid is not evidence of a working daemon; the open port is."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")

@@ -9,13 +9,16 @@ inside the session's own process, the agentihooks CLI among it, keeps reading it
 import os
 from collections.abc import Mapping
 
+WORKER_RUN = "AGENTIHOOKS_WORKER_RUN"
+LEDGER_TOKEN = "AGENTIHOOKS_LEDGER_AGENT_TOKEN"
+GRANT_VARIABLES = ("AGENTIHOOKS_SESSION_PRINCIPAL", "AGENTIHOOKS_SESSION_CORPUS", "AGENTIHOOKS_SESSION_PROJECTS")
 CALLER_VARIABLES = (
     "AGENTIHOOKS_AGENT_NAME",
     "AGENTIHOOKS_SWARM",
     "AGENTIHOOKS_SWARM_LANE",
     "AGENTIHOOKS_SWARM_TASK",
     "AGENTIHOOKS_PROFILE",
-    "AGENTIHOOKS_WORKER_RUN",
+    WORKER_RUN,
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "COPILOT_HOME",
@@ -53,17 +56,24 @@ def registration_headers(target: str) -> dict[str, str]:
 
 
 def caller_environ() -> Mapping[str, str]:
-    """The environment with the caller's own identity in it, and none at all for what the request does not carry."""
+    """This machine's settings with the caller's own identity in them, and no identity the request does not carry.
+
+    What a header must not decide comes from the calling process itself: whether it is a worker run, its session grant
+    and its ledger token.
+    """
     if _ENV_FALLBACK_ALLOWED:
         return os.environ
     from fastmcp.server.dependencies import get_http_headers
 
-    dropped = {*CALLER_VARIABLES, *SESSION_VARIABLES, TARGET, "AGENTIHOOKS_SWARM_LAUNCHER"}
+    from hooks.mcp._peer import caller_pid, environment
+
+    dropped = {*CALLER_VARIABLES, *SESSION_VARIABLES, TARGET, LEDGER_TOKEN, "AGENTIHOOKS_SWARM_LAUNCHER"}
     sent = get_http_headers()
     carried = {name: sent.get(header(name), "") for name in (*CALLER_VARIABLES, TARGET)}
     return {
         **{name: value for name, value in os.environ.items() if name not in dropped},
         **{name: value for name, value in carried.items() if value and not value.startswith("${")},
+        **environment(caller_pid(), (WORKER_RUN, LEDGER_TOKEN, *GRANT_VARIABLES)),
     }
 
 

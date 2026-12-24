@@ -405,6 +405,23 @@ async def test_two_sessions_of_one_router_edit_only_their_own_worktrees(
 
 
 @pytest.mark.feature("serena-router-session-worktree")
+async def test_a_session_that_only_lists_tools_keeps_its_worktree(
+    router: tuple[Pool, list[Tool]], repo: dict[str, Path]
+) -> None:
+    from hooks.serena_router.pool import SESSION_IDLE_SECONDS
+
+    pool, _ = router
+    async with connect(router) as session:
+        await session.call_tool("activate_project", {"project": str(repo["a"])})
+        for binding in pool.bindings.values():
+            binding.seen -= SESSION_IDLE_SECONDS + 1
+        await session.tool_names()
+        await pool.evict_idle()
+        read = await session.call_tool("find_symbol", {})
+    assert _text(read) == f"root={repo['a']}"
+
+
+@pytest.mark.feature("serena-router-session-worktree")
 async def test_the_router_refuses_the_protocol_revision_that_has_no_sessions(router: tuple[Pool, list[Tool]]) -> None:
     async with serving(router) as client:
         session = Session(client, "/mcp")

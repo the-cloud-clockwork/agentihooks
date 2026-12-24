@@ -86,6 +86,32 @@ class TestLegacySerenaMigration:
         assert _read_claude_json()["serena"] == mine
 
 
+class TestRetiredStdioEntry:
+    SHARED = {"type": "http", "url": "http://localhost:8642/mcp"}
+
+    @pytest.mark.feature("mcp-http-registration")
+    @pytest.mark.parametrize("entry", [{}, {"type": "stdio"}])
+    def test_our_stdio_entry_is_replaced_on_a_machine_whose_ledger_never_named_it(
+        self, home: Path, entry: dict[str, str]
+    ) -> None:
+        _write_claude_json({"agentihooks": {**entry, "command": "/venv/bin/python", "args": ["-m", "hooks.mcp"]}})
+        install._save_state({"managed_mcp_servers": []})
+
+        install._merge_mcp_to_user_scope({"agentihooks": self.SHARED})
+
+        assert _read_claude_json()["agentihooks"] == self.SHARED
+
+    @pytest.mark.feature("mcp-http-registration")
+    def test_an_operators_own_server_under_our_name_is_kept(self, home: Path) -> None:
+        mine = {"command": "node", "args": ["mine.js"]}
+        _write_claude_json({"agentihooks": mine})
+        install._save_state({"managed_mcp_servers": []})
+
+        install._merge_mcp_to_user_scope({"agentihooks": self.SHARED})
+
+        assert _read_claude_json()["agentihooks"] == mine
+
+
 class TestCleanScope:
     def test_clean_keeps_foreign_symlinks(self, home):
         """`init --clean` must not flatten ~/.claude asset dirs wholesale."""

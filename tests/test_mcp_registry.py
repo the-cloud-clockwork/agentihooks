@@ -1,6 +1,8 @@
 """Tests for hooks.mcp module."""
 
 import json
+import os
+from unittest import mock
 
 import pytest
 
@@ -116,6 +118,31 @@ class TestTransportResolution:
         monkeypatch.setenv("MCP_TRANSPORT", "websocket")
         assert resolve_transport() == "streamable-http"
         assert "websocket" in capsys.readouterr().err
+
+
+class TestToolFilters:
+    def test_allowed_tools_keeps_the_named_tools_of_the_chosen_categories(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.mcp import build_server, tool_names
+
+        monkeypatch.setenv("ALLOWED_TOOLS", "Channel_List, timer_add")
+        assert tool_names(build_server(["channels", "culture"])) == ["channel_list"]
+
+    def test_a_selection_that_serves_no_tool_warns(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from fastmcp import FastMCP
+
+        from hooks.mcp import serve
+        from hooks.mcp._session import set_env_fallback_allowed
+
+        monkeypatch.setattr(FastMCP, "run", lambda self, **options: None)
+        monkeypatch.setenv("MCP_CATEGORIES", "nonsense")
+        with mock.patch.dict(os.environ):
+            serve()
+        set_env_fallback_allowed(True)
+        assert "ZERO tools" in capsys.readouterr().err
 
 
 class TestServerNetworkSettings:
