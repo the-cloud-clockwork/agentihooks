@@ -52,9 +52,10 @@ def prepare(root: Path, name: str, base: str) -> Pair:
     revision = _git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
     sources: dict[str, str] = {}
     modes: dict[str, str] = {}
+    additions = sum(not edit["before"] for edit in fixture["edits"])
     for edit in fixture["edits"]:
         path = edit["path"]
-        if not edit["before"] and (path in sources or not _addable(root, revision, path)):
+        if not edit["before"] and (additions > 1 or not _addable(root, revision, path)):
             raise ValueError(f"{name}: {path} has an edit with an empty old text")
         if path not in sources:
             entry = _git(root, "ls-tree", revision, "--", path).split()
