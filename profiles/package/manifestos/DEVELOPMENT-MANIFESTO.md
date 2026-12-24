@@ -12,8 +12,8 @@ roles: [engineer, expert, master, planner, qa, reviewer]
 - One right answer → code (script/CLI/hook/gate), never agent reasoning.
 - Agents decide only what code cannot: specs, reviews, design.
 - Names/ids/paths/schedules/state/checks come from code, never invented by hand.
-- Repeated step → a script agents call.
-- The determinism audit skill splits a workflow into code steps and judgment.
+- A repeated step → a script agents call.
+- The determinism audit skill splits a workflow into code and judgment.
 
 ## 1. Design — Single Responsibility First
 
@@ -206,7 +206,7 @@ A tool swap edits this table and §6.3, never a rule.
 | Feature map | `scripts.feature_map`: each entry names behaviour/seam/tests; tests carry `@pytest.mark.feature`; deleted/skipped/unmarked = red |
 | §7 symbol reads/edits/binding/refusal | Serena (mandatory for Python) via the agentihooks router: one endpoint, one Serena per worktree |
 | Secrets in tool input | PreToolUse scan on Write, Edit, every MCP call |
-| Dev-env dependencies | `agentihooks deps ensure` before every launch, from the bundle's `deps.json` |
+| Dev-env dependencies | `agentihooks deps ensure` before every launch, from `deps.json` |
 | Sessions current after a dep change | drain, restart on Stop (`agentihooks init-agent` launches) |
 
 ## 9. Coordination Failures
