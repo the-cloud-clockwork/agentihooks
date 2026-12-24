@@ -93,7 +93,7 @@ def test_a_handed_off_push_decides_test_only_without_a_checkout(
 def test_the_decision_uses_immutable_event_revisions_and_retains_source_renames():
     step = _step("Decide whether Sonar has changed source")
     assert step["env"]["BASE"] == "${{ github.event.pull_request.base.sha }}"
-    assert step["env"]["HEAD"] == "${{ github.sha }}"
+    assert step["env"]["HEAD"] == "${{ github.event.inputs.head || github.sha }}"
     assert "--no-renames" in step["run"]
 
 
