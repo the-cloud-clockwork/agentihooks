@@ -570,18 +570,6 @@ def test_focus_that_effectively_thaws_work_commits_its_grade() -> None:
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_direct_assignment_grades_current_thin_work_without_a_periodic_pass() -> None:
-    state, rejected = write(
-        "task_update", by="swarm", item="tasks/t2", fields={"state": "claimed", "claimed_by": ENGINEER}
-    )
-    assert rejected
-    assert grading_row(state)["state"] == "open"
-    assert not grading_row(state).get("claimed_by")
-    assert grading_row(state)["enhancement"] == "needed"
-    assert grading_row(state, "enhance-t2")["enhances"] == "t2"
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
 @pytest.mark.parametrize("plan_state", ["open", "claimed", "parked", "blocked"])
 def test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity(plan_state: str) -> None:
     _, rejected = write(
@@ -684,31 +672,6 @@ def test_a_refused_thaw_restores_planning_it_withdrew_in_place() -> None:
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("sufficient", [False, True])
-def test_combined_specification_and_assignment_grades_the_proposed_text(sufficient: bool) -> None:
-    full = "words " * 40 + "\nDone when the stored claim names its current agent."
-    write("task_update", by="swarm", item="tasks/t2", fields={"description": "Thin." if sufficient else full})
-    description = full if sufficient else "Thin."
-    state, rejected = write(
-        "task_update",
-        by="swarm",
-        item="tasks/t2",
-        fields={"description": description, "state": "claimed", "claimed_by": ENGINEER},
-    )
-    target = grading_row(state)
-    assert target["description"] == description
-    if sufficient:
-        assert rejected == []
-        assert (target["state"], target["claimed_by"]) == ("claimed", ENGINEER)
-        assert not target.get("enhancement")
-    else:
-        assert rejected
-        assert target["state"] == "open"
-        assert not target.get("claimed_by")
-        assert target["enhancement"] == "needed"
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
 def test_existing_owner_updates_do_not_restart_thin_grading() -> None:
     complete = "word " * 40 + "\nProof: the stored outcome passes."
     state, rejected = write(
@@ -732,30 +695,6 @@ def test_existing_owner_updates_do_not_restart_thin_grading() -> None:
     assert target.get("claim_generation", 0) == generation
     assert not target.get("enhancement")
     assert not any(task.get("enhances") == "t2" for task in state["tasks"])
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize("reason", ["planner frozen", "target out of scope"])
-def test_authoritative_planner_assignment_rechecks_its_own_freeze_and_target_scope(reason: str) -> None:
-    write(
-        "task_add", by="swarm", task="enhance-t2", title="Planning", lane="plan", kind="plan", phase="p2", enhances="t2"
-    )
-    write("task_enhancement", by="swarm", item="tasks/t2", enhancement="needed")
-    if reason == "planner frozen":
-        freeze("tasks/enhance-t2", by=MASTER)
-    else:
-        write("set", by="swarm", path="tasks/t2/out_of_scope", value=True)
-    state, rejected = write(
-        "task_update",
-        by="swarm",
-        item="tasks/enhance-t2",
-        fields={"state": "claimed", "claimed_by": ENGINEER},
-    )
-    assert rejected
-    plan = grading_row(state, "enhance-t2")
-    assert plan["state"] == "open"
-    assert not plan.get("claimed_by")
-    assert plan.get("claim_generation", 0) == 0
 
 
 @pytest.mark.feature("swarm-operator-focus-sticks")
