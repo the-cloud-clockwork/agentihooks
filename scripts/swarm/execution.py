@@ -205,7 +205,8 @@ class ExecutionRegistry:
 
     def current_task(self, slug: str, name: str, seat: str = "") -> str | None:
         """The task of the agent as its own row holds it now, None once it finished, ended, left or changed seat."""
-        raw = cast(Any, self.store.redis).hget(self.store.key(slug, "agents"), name)
+        redis: Any = self.store.redis
+        raw = redis.hget(self.store.key(slug, "agents"), name)
         if raw is None:
             return None
         agent = _record(json.loads(raw))

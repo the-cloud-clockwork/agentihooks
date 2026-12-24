@@ -119,7 +119,7 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
         subjects: dict[str, int] = page["state"].get("subjects") or {}
         found |= subjects
         end = begin + len(subjects)
-        if not subjects or end >= page.get("total", 0):
+        if not subjects or end >= page["total"]:
             return found, last
         begin = max(end - OVERLAP, begin + 1)
 

@@ -7,6 +7,9 @@
   "tests": [
     "tests/ci_lab/test_scheduler_unexpanded.py::test_a_failing_remote_listing_names_the_git_error_in_the_action_and_the_failed_check",
     "tests/ci_lab/test_scheduler_unexpanded.py::test_a_failing_git_command_masks_a_url_token_and_cuts_long_error_output",
-    "tests/ci_lab/test_plant_intake.py::test_a_plant_head_whose_dev_listing_fails_names_the_masked_git_error"
+    "tests/ci_lab/test_plant_intake.py::test_a_plant_head_whose_dev_listing_fails_names_the_masked_git_error",
+    "tests/ci_lab/test_git_auth_failure.py::test_a_failed_git_command_adds_its_error_output_on_one_line",
+    "tests/ci_lab/test_git_auth_failure.py::test_a_credential_is_masked_in_the_command_and_in_its_output_before_the_cut",
+    "tests/ci_lab/test_git_auth_failure.py::test_a_failure_outside_git_keeps_its_own_text"
   ]
 }

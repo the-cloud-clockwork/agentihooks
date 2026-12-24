@@ -82,6 +82,11 @@
     "tests/drills/test_work_sources_contract.py::test_subject_listing_joins_overlapping_pages_and_raises_a_server_error",
     "tests/drills/test_work_sources_contract.py::test_latest_allows_purged_pages_and_refuses_lost_keys",
     "tests/drills/test_work_sources_contract.py::test_filtered_reads_refuse_a_changed_count",
-    "tests/drills/test_work_ledger.py::test_snapshot_lists_messages_of_the_swarm_and_its_hives_by_full_name"
+    "tests/drills/test_work_ledger.py::test_snapshot_lists_messages_of_the_swarm_and_its_hives_by_full_name",
+    "tests/drills/test_work_sources_reads.py::test_a_listing_moves_past_a_page_shorter_than_the_overlap_and_limits_each_request",
+    "tests/drills/test_work_sources_reads.py::test_the_latest_read_refuses_an_answer_that_does_not_pair_with_its_keys",
+    "tests/drills/test_work_sources_reads.py::test_a_filtered_read_takes_each_message_once_and_none_that_came_after_the_listing",
+    "tests/drills/test_work_sources_reads.py::test_a_filtered_read_takes_one_turn_of_the_reader_limit_for_each_span",
+    "tests/drills/test_work_sources_reads.py::test_inbox_items_come_once_each_in_batches_outside_a_transaction"
   ]
 }
