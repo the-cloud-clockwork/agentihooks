@@ -249,18 +249,44 @@ def test_a_block_behind_open_tasks_reopens_in_the_pass_after_the_last_one_is_don
 
 @pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
 @pytest.mark.parametrize(
-    "words", [["Waiting for credentials"], ["Needs t22 first"], ["--dev-red", "Dev is red and t2 is open"]]
+    "words",
+    [
+        ["Waiting for credentials"],
+        ["Needs t22 first"],
+        ["Waiting for the author"],
+        ["--dev-red", "Dev is red and t2 is open"],
+    ],
 )
 def test_a_block_for_another_reason_stays_after_its_dependency_is_done(
     waiting: tuple[RedisStore, Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, words: list[str]
 ) -> None:
     store, ledger, _ = waiting
     ledger.rows["t1"]["depends_on"] = ["t2"]
+    ledger.rows["t2"]["title"] = "Auth"
     monkeypatch.setattr(cli.dev_red, "latest", lambda *args: {"id": 41, "conclusion": "failure"})
     assert run("sw", "--as", ME, "block", *words) == 0
     ledger.rows["t2"]["state"] = "done"
     assert prerequisite_wait.reopen_pass("sw", store, ledger, ledger.rows) == []
     assert ledger.rows["t1"]["state"] == "blocked"
+
+
+@pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
+def test_a_dependency_done_while_the_block_is_written_still_reopens_the_task(
+    waiting: tuple[RedisStore, Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, _ = waiting
+    ledger.rows["t1"]["depends_on"] = ["t2"]
+    comment = ledger.comment
+
+    def finishing(*args: Any, **kwargs: Any) -> None:
+        ledger.rows["t2"]["state"] = "done"
+        comment(*args, **kwargs)
+
+    monkeypatch.setattr(ledger, "comment", finishing)
+    assert run("sw", "--as", ME, "block", "Needs t2 first") == 0
+    assert prerequisite_wait.reopen_pass("sw", store, ledger, ledger.rows) == [
+        "task t1 reopened after prerequisite t2 done"
+    ]
 
 
 def test_a_queue_that_grows_long_clears_the_previous_idle_wait(waiting):

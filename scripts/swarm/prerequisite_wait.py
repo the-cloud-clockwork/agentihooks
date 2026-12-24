@@ -67,26 +67,24 @@ def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str) -> None:
     store.redis.hset(key(slug), agent.task, json.dumps(record))
 
 
-def hold_dependencies(
-    store: RedisStore, slug: str, agent: AgentRecord, note: str, ledger: Any, task: dict[str, Any]
-) -> None:
-    """Record the open dependencies a block note names, by id or by title, for the pass that finds them done."""
+def named_dependencies(slug: str, ledger: Any, task: dict[str, Any], note: str) -> list[str]:
+    """Return the open dependencies of a task that a block note names, by id or by title."""
+    rows = [ledger.task(slug, dependency) for dependency in task.get("depends_on") or []]
+    return [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
+
+
+def hold_dependencies(store: RedisStore, slug: str, agent: AgentRecord, tasks: list[str], task: dict[str, Any]) -> None:
     generation = task.get("claim_generation", 0)
     held = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
-    if held.get("blocked") and held["generation"] == generation:
+    if not tasks or (held.get("blocked") and held["generation"] == generation):
         return
-    rows = [ledger.task(slug, dependency) or {} for dependency in task.get("depends_on") or []]
-    tasks = [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
-    if tasks:
-        record = {"agent": agent.name, "generation": generation, "target": ", ".join(tasks), "tasks": tasks}
-        store.redis.hset(key(slug), agent.task, json.dumps({**record, "blocked": True}))
+    record = {"agent": agent.name, "generation": generation, "target": ", ".join(tasks), "tasks": tasks}
+    store.redis.hset(key(slug), agent.task, json.dumps({**record, "blocked": True}))
 
 
 def _names(note: str, row: dict[str, Any]) -> bool:
-    title = (row.get("title") or "").casefold()
-    if title and title in note.casefold():
-        return True
-    return re.search(rf"(?<![\w-]){re.escape(row['id'])}(?![\w-])", note) is not None
+    names = [re.escape(name) for name in (row["id"], row.get("title")) if name]
+    return re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", note, re.IGNORECASE) is not None
 
 
 def _finished(record: dict[str, Any], rows: dict[str, dict[str, Any]]) -> bool:

@@ -6,6 +6,7 @@
   "seam": "agentihooks swarm block and the prerequisite reopen step of the tick",
   "tests": [
     "tests/swarm/test_prerequisite_wait.py::test_a_block_behind_open_tasks_reopens_in_the_pass_after_the_last_one_is_done",
-    "tests/swarm/test_prerequisite_wait.py::test_a_block_for_another_reason_stays_after_its_dependency_is_done"
+    "tests/swarm/test_prerequisite_wait.py::test_a_block_for_another_reason_stays_after_its_dependency_is_done",
+    "tests/swarm/test_prerequisite_wait.py::test_a_dependency_done_while_the_block_is_written_still_reopens_the_task"
   ]
 }
