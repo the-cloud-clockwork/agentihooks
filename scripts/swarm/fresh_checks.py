@@ -2980,8 +2980,8 @@ def hive_code_names() -> bool:
 
 
 def hive_image_release() -> bool:
-    """Whether a live hive reports a release built after 2.17.1581, the last image with two version records, and none
-    reports the placeholder of the worker base."""
+    """Whether a live hive reports 2.17.1582.dev808 or later, the first build whose image holds one version record, and
+    none reports the placeholder of the worker base."""
     from packaging.version import Version
 
     from scripts.hive import placement, registry
@@ -2990,4 +2990,4 @@ def hive_image_release() -> bool:
     now_ms = int(time.time() * 1000)
     live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
     found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
-    return bool(found) and max(found) > Version("2.17.1581") and min(found) > Version("0.0.0")
+    return bool(found) and max(found) >= Version("2.17.1582.dev808") and min(found) > Version("0.0.0")
