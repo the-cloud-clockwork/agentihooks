@@ -2632,6 +2632,14 @@ two seconds, keeps its claim and its attached transfer. The hub logs
 budget, claim kept <step timings>`. A hive still waiting receives the admission; a hive that stopped waiting asks
 again for the same offer on its next poll and receives the same admission, transfer included.
 
+#### Two hives that choose one seat
+
+The admission turn is held per hive, so admissions for two hives can run at once. Each reads the seat occupants once,
+before the listed agents, and names the execution it replaces from that same read. A seat whose agent is `starting`
+counts as taken for two minutes from its start, listed or not. When another admission starts an agent on the chosen
+seat in between, the later start is refused with `replacement does not match the current execution`: the first agent
+stays listed, the later claim is released, and the hive asks again and takes another seat.
+
 #### Checking continuity on a live swarm
 
 ```bash

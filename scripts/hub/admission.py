@@ -22,6 +22,7 @@ from scripts.hub import admission_seats, branch_heads, lease
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
+from scripts.swarm.master_start import DEADLINE_MS
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
@@ -471,12 +472,18 @@ class Admission:
         if not self.store.claim(slug, task_id, name, tick.LEASE_MS):
             return None
         timer.mark("claim")
-        taken = {agent.seat for agent in self.store.agents(slug)}
+        occupants = cast(dict[str, AgentRecord], self.store.execution_occupants(slug))
+        starting = {
+            held
+            for held, agent in occupants.items()
+            if agent.state == "starting" and now - agent.started_at < DEADLINE_MS
+        }
+        taken = starting | {agent.seat for agent in self.store.agents(slug)}
         saved = cast(Any, self.store).redis.hget(self.store.key(slug, "launch-assignments"), task_id)
         preferred = cast(str, json.loads(saved)["seat"] if saved else self.store.handoff_seat(slug, task_id))
         seat = tick._free_seat(slug, lane, taken, preferred)
         record = AgentRecord(name, lane, task_id, seat=seat, state="starting", started_at=now, hive=request["hive"])
-        previous = self.store.execution_occupants(slug).get(seat)
+        previous = occupants.get(seat)
         timer.mark("seat")
         try:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
