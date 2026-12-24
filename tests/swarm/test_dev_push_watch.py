@@ -168,7 +168,8 @@ def test_a_failure_that_names_no_module_of_the_round_still_reaches_every_lander(
         "E   AssertionError: scripts/unchanged.py tests/scripts/one.py scripts.one_more scripts/one.pyi\n"
         "----------------------------- Captured stdout call -----------------------------\nscripts/one.py ran"
     )
-    swarm.github.round(900, {7: _pytest_log(test_named="E   KeyError: scripts.one.find", test_unnamed=unnamed)})
+    failures = {"test_named[a b]": "E   KeyError: scripts.one.find", "test_unnamed[c d]": unnamed}
+    swarm.github.round(900, {7: _pytest_log(**failures)})
     swarm.refresh()
     heard = "".join(swarm.mail(mine))
     assert "::test_named" in heard and "::test_unnamed" in heard
