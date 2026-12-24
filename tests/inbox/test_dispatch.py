@@ -280,7 +280,10 @@ def test_a_renewing_bridge_keeps_its_recipient_past_the_first_expiry(store, disp
     assert claim(store, "bob") == []
 
 
-def test_renew_by_another_bridge_changes_nothing(store, dispatcher, clock):
+@pytest.mark.feature("inbox-owner-lifetime-read-on-a-still-clock")
+def test_renew_by_another_bridge_changes_nothing(
+    store: InboxStore, dispatcher: Dispatcher, clock: Callable[[float], None]
+) -> None:
     clock(10)
     assert dispatcher.renew("bob", "bridge-2") is False
     assert dispatcher.owner("bob") == "bridge-1"

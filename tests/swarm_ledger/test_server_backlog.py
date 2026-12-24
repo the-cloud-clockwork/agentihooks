@@ -151,7 +151,8 @@ def burst_request(read_port, write_port, token, index, guard, start, connected):
         connection.close()
 
 
-def test_sixteen_writers_during_mixed_reads_complete_without_resets(listening):
+@pytest.mark.feature("ledger-burst-off-the-runner-disk")
+def test_sixteen_writers_during_mixed_reads_complete_without_resets(listening: Any) -> None:
     read_httpd, write_httpd, admitted, token = listening
     read_port, write_port = read_httpd.server_port, write_httpd.server_port
     guards = [request(read_port, token, "GET", f"phases/p{index + 1}/comments")[1]["revision"] for index in range(16)]
