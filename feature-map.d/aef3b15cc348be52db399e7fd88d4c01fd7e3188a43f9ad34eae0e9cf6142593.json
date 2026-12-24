@@ -1,0 +1,14 @@
+{
+  "id": "lab-lost-unit-log",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lost-unit-log",
+  "behaviour": "A gate's CI lab check run shows a log for each unit the lab lost: that no verdict was reached, the worker of every attempt with how it ended and any crash reason, secret patterns redacted, and how many retries were spent. Those logs follow the logs of failed units and share their limits, and the required check shows none, so a reader can tell a lost worker from a real failure.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, the local object store and a recording poster, rendered by scripts.ci_lab.checks.render",
+  "tests": [
+    "tests/ci_lab/test_lost_unit_logs.py::test_a_unit_lost_after_its_one_retry_shows_a_log_naming_both_workers_and_the_retry",
+    "tests/ci_lab/test_lost_unit_logs.py::test_a_failed_unit_s_log_comes_before_the_log_of_a_lost_one_on_a_red_check",
+    "tests/ci_lab/test_lost_unit_logs.py::test_the_log_of_a_unit_whose_worker_crashed_names_each_crash_with_secrets_redacted",
+    "tests/ci_lab/test_lost_unit_logs.py::test_the_logs_of_lost_units_stay_within_the_read_bound"
+  ],
+  "rules": []
+}
