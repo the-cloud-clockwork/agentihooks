@@ -23,9 +23,9 @@ def gh(runs, calls):
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger = FakeLedger([{"id": "t1", "state": "blocked", "claimed_by": "engineer@a1b2c3-0001"}])
     ledger.comments = []
     ledger.comment = lambda slug, task, text, by: ledger.comments.append((slug, task, text, by))

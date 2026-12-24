@@ -151,10 +151,10 @@ def test_a_stop_without_a_note_is_refused_and_leaves_the_lineage_running(store: 
 
 
 def test_a_lineage_that_ends_while_a_stop_is_written_is_not_ended_twice(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    store, rival = (RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True)) for _ in range(2))
+    server = StoreServer()
+    store, rival = (RedisStore(StoreDouble(server)) for _ in range(2))
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     started(store)
     real = expert_lineage.replace

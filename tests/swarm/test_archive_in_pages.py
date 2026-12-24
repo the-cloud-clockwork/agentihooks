@@ -17,10 +17,10 @@ ROWS, KEPT = 600, 450
 
 @pytest.fixture(params=["redis", "records"])
 def store(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     if request.param == "redis":
-        yield RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        yield RedisStore(StoreDouble())
         return
     with running(tmp_path_factory.mktemp("archive") / "nats") as url, opened(url, "archive") as records:
         yield RedisStore(records)
@@ -73,10 +73,10 @@ def test_a_large_backlog_is_archived_and_its_names_are_indexed_in_pages(
 
 @pytest.mark.feature("executions-archived-in-pages")
 def test_a_row_stale_only_through_a_newer_one_goes_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(execution, "ARCHIVED_AT_ONCE", 1)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     add(store, [row(2, "seat"), row(1, "seat", "working")])
     assert store.execution_registry.archive("sw") == 2
     assert fencing.read_executions(store, "sw") == {}

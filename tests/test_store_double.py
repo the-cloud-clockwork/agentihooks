@@ -396,6 +396,25 @@ def test_the_double_can_be_subclassed_flushed_and_filled_and_answers_in_text_onl
 
 
 @pytest.mark.feature("store-test-double")
+def test_a_dump_changes_with_the_value_of_a_key_and_with_nothing_else(double: Any) -> None:
+    from tests.store_double import StoreDouble
+
+    double.hset("h", mapping={"a": 1, "b": 2})
+    double.zadd("z", {"m": 1})
+    double.xadd("x", {"f": "v"}, id="1-0")
+    double.sadd("s", "a", "b")
+    dumped = {key: double.dump(key) for key in double.keys("*")}
+    double.hset("h", "a", 1)
+    double.expire("s", 60)
+    double.zadd("z", {"m": 2})
+    assert len({*dumped.values()}) == 4 and double.dump("none") is None
+    assert [key for key in sorted(dumped) if double.dump(key) != dumped[key]] == ["z"]
+    other = StoreDouble()
+    other.sadd("s", "b", "a")
+    assert other.dump("s") == dumped["s"]
+
+
+@pytest.mark.feature("store-test-double")
 def test_a_login_key_lives_beside_the_others_and_no_step_changes_both(double: Any) -> None:
     from scripts.events.record_names import LOGIN_ROOT
 

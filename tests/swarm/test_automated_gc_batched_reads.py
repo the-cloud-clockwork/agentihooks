@@ -22,9 +22,9 @@ MOST_REQUESTS = 100
 
 
 def opened() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "agentihooks", 40, 0))
     for hive in filter(None, HIVES):
@@ -180,19 +180,27 @@ def test_an_agent_that_changes_after_the_reads_is_not_asked(change: str) -> None
 
 def requests(store: RedisStore, monkeypatch: pytest.MonkeyPatch, at: int) -> int:
     """How often one sweep goes to the store: each command alone, each one on a watching pipeline, each execute."""
-    from redis.client import Pipeline
-
     made: list[Any] = []
+    batches: list[Any] = []
     redis: Any = store.redis
-    direct, watching, batched = redis.execute_command, Pipeline.immediate_execute_command, Pipeline.execute
+    pipe_type = type(redis.pipeline())
+    execute = pipe_type.execute
 
-    def counted(send: Any) -> Any:
-        return lambda *args, **kwargs: made.append(send) or send(*args, **kwargs)
+    def alone(*command: Any) -> None:
+        if not batches:
+            made.append(command)
+
+    def batched(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        made.append(pipe)
+        batches.append(pipe)
+        try:
+            return execute(pipe, *args, **kwargs)
+        finally:
+            batches.pop()
 
     with monkeypatch.context() as patch:
-        patch.setattr(redis, "execute_command", counted(direct))
-        patch.setattr(Pipeline, "immediate_execute_command", counted(watching))
-        patch.setattr(Pipeline, "execute", counted(batched))
+        patch.setattr(redis.server, "on_command", alone)
+        patch.setattr(pipe_type, "execute", batched)
         assert automated_gc.run(SLUG, store, Mock(), runtime_of(), at) == []
     return len(made)
 

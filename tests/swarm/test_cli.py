@@ -39,9 +39,8 @@ _fixture = tmp_path, seat
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES", "0")
     monkeypatch.setattr(
@@ -49,7 +48,7 @@ def env(monkeypatch, tmp_path):
         "observe",
         lambda repo, at: {"repo": "", "queue": 0, "merged": 0, "failed": "none observed", "at": at},
     )
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "ci"}])
     ledger.said = []
     ledger.metadata = lambda slug: {"overview": "Project intent", "_meta": {}}

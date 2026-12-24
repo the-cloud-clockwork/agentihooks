@@ -18,6 +18,7 @@
     "tests/test_store_double.py::test_a_spy_on_a_method_nothing_calls_is_refused",
     "tests/test_store_double.py::test_a_production_key_is_refused_and_recorded",
     "tests/test_store_double.py::test_the_double_can_be_subclassed_flushed_and_filled_and_answers_in_text_only",
+    "tests/test_store_double.py::test_a_dump_changes_with_the_value_of_a_key_and_with_nothing_else",
     "tests/test_store_double.py::test_a_login_key_lives_beside_the_others_and_no_step_changes_both",
     "tests/test_store_double.py::test_a_file_rerun_on_nats_records_keeps_the_keys_of_the_double_there",
     "tests/test_redis_double_gate.py::test_only_the_listed_files_load_the_redis_fake",

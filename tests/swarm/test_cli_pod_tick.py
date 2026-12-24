@@ -8,9 +8,9 @@ from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
 def test_an_agent_pod_tick_takes_no_controller_lease_and_never_spawns_or_reaps(monkeypatch, mode):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", ".", 1, 0, state="running"))
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", mode)
     passes = []

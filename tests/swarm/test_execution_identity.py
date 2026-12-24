@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     assert isinstance(store.execution_registry, ExecutionRegistry)
     return store
@@ -164,9 +164,9 @@ def test_restart_replay_snapshot_and_rollback(store, agent, repeat):
     restarted.put_agent("fixture", third)
     assert restarted.executions("fixture", agent.seat) == [first, second, third]
     state = restarted.export("fixture")
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    restored = RedisStore(StoreDouble())
     restored.restore("fixture", state)
     assert restored.execution_occupants("fixture") == {agent.seat: third}
     assert restored.executions("fixture", agent.seat) == [first, second, third]

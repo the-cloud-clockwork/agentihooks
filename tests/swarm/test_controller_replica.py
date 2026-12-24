@@ -16,9 +16,9 @@ HIVE = "agentihooks-swarm"
 
 
 def _redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def _no_wait(seconds: float) -> None:

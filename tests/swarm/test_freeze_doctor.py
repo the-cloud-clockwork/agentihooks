@@ -20,9 +20,9 @@ TASKS = [{"id": "fix", "phase": loop.FIX_PHASE}, {"id": "watch", "phase": "p1"}]
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 

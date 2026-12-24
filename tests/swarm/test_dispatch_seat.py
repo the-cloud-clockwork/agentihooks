@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -27,9 +28,9 @@ def doc(*rows):
 
 
 def swarm(autonomy="full"):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     store.update(SLUG, state="running", autonomy=autonomy)
     return store
@@ -881,31 +882,32 @@ def test_every_trigger_kind_wakes_the_live_seat_once_and_closes_with_its_signal(
     assert run(store, runtime, found, NOW + 3 * MINUTE) == [f"ended dispatcher {NAME}: its triggers closed"]
 
 
-def hive_member(monkeypatch):
+def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
+    """Refuse each command on a key the grant of a hive member leaves out, as its login would."""
     from fnmatch import fnmatchcase
 
-    from fakeredis._helpers import SimpleError
-    from fakeredis._msgs import NO_PERMISSION_KEY_ERROR
-    from fakeredis.model._acl import AccessControlList, UserAccessControlList
+    from redis.exceptions import NoPermissionError
 
     from scripts.hive import auth
+    from tests.redis_key_guard import READS
 
     grant = auth._acl_keys("m1")
     readable = [pattern[3:] for pattern in grant if pattern.startswith("%R~")]
     writable = [pattern[1:] for pattern in grant if pattern.startswith("~")]
 
-    def validate(_acl, _username, _client, fields):
-        info = UserAccessControlList._get_command_info(fields)
-        if fields[0].lower() in (b"eval", b"evalsha"):
-            keys, allowed = fields[3 : 3 + int(fields[2])], writable
+    def validate(name: str, *args: Any) -> None:
+        if name in ("SCAN", "KEYS", "PUBLISH"):
+            return
+        if name == "EVAL":
+            keys, allowed = args[2 : 2 + int(args[1])], writable
         else:
-            keys = UserAccessControlList()._get_keys(info, fields)
-            allowed = writable if info and b"write" in info[2] else readable + writable
+            keys = args if name in ("DEL", "UNLINK", "EXISTS", "TOUCH", "MGET", "WATCH", "RENAME") else args[:1]
+            allowed = readable + writable if name in READS else writable
         for key in keys:
-            if not any(fnmatchcase(key.decode(), pattern) for pattern in allowed):
-                raise SimpleError(NO_PERMISSION_KEY_ERROR)
+            if not any(fnmatchcase(key, pattern) for pattern in allowed):
+                raise NoPermissionError("No permissions to access a key")
 
-    monkeypatch.setattr(AccessControlList, "validate_command", validate)
+    monkeypatch.setattr(store.redis.server, "on_command", validate)
     for variable in ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL"):
         monkeypatch.setenv(variable, "redis://hive.example:6380/0")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
@@ -915,7 +917,7 @@ def test_the_hive_member_rules_refuse_a_key_outside_the_grant(monkeypatch):
     from redis.exceptions import NoPermissionError
 
     store = swarm()
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     assert store.config(SLUG).slug == SLUG
     with pytest.raises(NoPermissionError, match="No permissions to access a key"):
         store.redis.delete(store.key(SLUG, "dispatcher-quota-lanes"))
@@ -936,7 +938,7 @@ def test_the_refusal_a_hive_seat_reads_leaves_the_tick_bookkeeping_to_the_tick(m
     stage_cover.cover(store, SLUG, opened, stage_cover.Request("review", "tasks/t7", "owned", NAME), NOW)
     store.redis.set(lanes, json.dumps({"eng": 2}))
     store.redis.set(retired, json.dumps(["t1"]))
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     closed = {**doc(), "tasks": [{"id": "t7", "state": "done"}]}
     assert (
         dispatch_seat.refusal(SLUG, store.config(SLUG), store, closed, NOW)
@@ -957,7 +959,7 @@ def test_the_refusal_a_hive_seat_reads_records_no_quota_lanes_and_the_tick_recor
     lanes = store.key(SLUG, "dispatcher-quota-lanes")
     held(store, "quota")
     quota_caps(store)
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     assert "bottleneck" in dispatch_seat.refusal(SLUG, store.config(SLUG), store, doc(), NOW)
     assert store.redis.get(lanes) is None
     monkeypatch.undo()
@@ -985,7 +987,7 @@ def test_done_from_a_hive_dispatcher_seat_writes_only_keys_the_hive_member_may_w
             return doc()
 
     monkeypatch.setattr(cli, "LedgerClient", Ledger)
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     assert not store.redis.exists(f"{registry.key('m1')}:inbox:open-indexed")
     cli.cmd_done(store, Namespace(slug=SLUG, name=seat.name))
     assert [a.state for a in seats(store)] == ["finished"]
@@ -1007,9 +1009,9 @@ class OneFreeSlot(FakeRuntime):
 
 
 def test_a_pending_dispatcher_takes_the_next_free_slot_ahead_of_a_waiting_lane_task() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0))
     store.update(SLUG, state="running", autonomy="full")
     runtime = OneFreeSlot()

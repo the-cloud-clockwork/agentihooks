@@ -225,9 +225,9 @@ def test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again() 
 
 @pytest.fixture
 def rig() -> Iterator[SimpleNamespace]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     swarm = RedisStore(redis)
     swarm.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc(deepcopy(PINNED))

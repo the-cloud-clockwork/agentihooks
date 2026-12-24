@@ -4,6 +4,7 @@ StoreServer holds the keys, so two doubles of one server share them. Every comma
 the records ask of a NATS server is answered here. Import this inside a test or fixture, because it loads redis.
 """
 
+import json
 import time
 from collections.abc import Callable, Coroutine, Iterator, Mapping
 from itertools import batched
@@ -29,6 +30,10 @@ RENAMED = {"delete": "DEL", "incr": "INCRBY", "decr": "DECRBY"}
 UNNAMED = frozenset(
     "name key keys value values items fields mapping amount start end num min max time time_ms when src dst id".split()
 )
+WHOLE: dict[str, tuple[Any, ...]] = {
+    "string": ("get",), "hash": ("hgetall",), "list": ("lrange", 0, -1), "set": ("smembers",), "zset": ("zrange", 0, -1),
+    "stream": ("xrange",),
+}  # fmt: skip
 NEVER_SENT = frozenset({"eval", "execute_command", "pipeline_execute_command", "immediate_execute_command"})
 
 
@@ -309,6 +314,16 @@ class StoreDouble(NeverSent, StoreClient):
     def dbsize(self) -> int:
         self.see("DBSIZE")
         return len(self.store.scan("*"))
+
+    def dump(self, name: str) -> bytes | None:
+        """The type and value of a key in bytes that are the same for the same value, for tests that compare them."""
+        self.see("DUMP", name)
+        [kind] = self.store.read([("type", (name,), {})])
+        if kind not in WHOLE:
+            return None
+        command, *span = WHOLE[kind]
+        [value] = self.store.read([(command, (name, *span), {"withscores": True} if kind == "zset" else {})])
+        return json.dumps([kind, sorted(value) if kind == "set" else value], sort_keys=True).encode()
 
     def flushall(self) -> bool:
         self.see("FLUSHALL")

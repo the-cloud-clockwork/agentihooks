@@ -84,7 +84,7 @@ def test_configured_address_precedes_environment_with_legacy_fallback(monkeypatc
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
@@ -107,7 +107,7 @@ def world(monkeypatch, tmp_path):
         },
     )
     ledger.update_task(SLUG, "t2", {"state": "done", "pr_url": PR})
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True)), ledger
+    return InboxStore(StoreDouble()), ledger
 
 
 def task(tid):

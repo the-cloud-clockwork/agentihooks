@@ -22,9 +22,9 @@ FEATURE = "swarm-controller-github-reads"
 
 
 def _store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     swarm = SwarmConfig("sw", "/gone", max_eng=1, max_ci=0, repo_origin=f"github.com/{REPO}")
     monkeypatch.setattr(store, "config", lambda slug: swarm)
     return store

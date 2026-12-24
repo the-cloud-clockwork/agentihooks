@@ -13,9 +13,9 @@ from tests.swarm.external_archive import externalize
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     return store
 
@@ -236,13 +236,11 @@ def test_a_hive_member_reads_the_archive_it_may_only_read(store, monkeypatch):
         monkeypatch.setenv(variable, "redis://hive.example:6380/0")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     archive = store.key("fixture", "executions-archive")
-    script = store.redis.eval
 
-    def refusing(source, keys, *args):
-        assert args[0] != archive, "the archive key was declared to a script"
-        return script(source, keys, *args)
+    def refusing(name, *args):
+        assert name != "EVAL" or args[2] != archive, "the archive key was declared to a script"
 
-    monkeypatch.setattr(store.redis, "eval", refusing)
+    monkeypatch.setattr(store.redis.server, "on_command", refusing)
     assert registry.managed("fixture", first.name) is True
     assert registry.managed("fixture", third.name) is True
     assert registry.managed("fixture", "nobody@fixture") is False

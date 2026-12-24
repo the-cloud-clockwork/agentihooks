@@ -16,9 +16,9 @@ HOUR = blockers.SUSTAINED_MS
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     found = RedisStore(redis)
     found.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)

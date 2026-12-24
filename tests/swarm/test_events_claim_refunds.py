@@ -427,9 +427,9 @@ def test_the_reap_step_judges_an_admitted_agent_by_its_pane_and_whether_its_work
         "stop_admitted",
         lambda slug, stopped, reason, *, store: stops.append((slug, stopped.name, reason)) or execution_stop.SENT,
     )
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     judging = SimpleNamespace(
         slug=SLUG, store=store, ledger=None, runtime=None, rows={}, live={"a1"} if live else set(), now_ms=NOW
     )

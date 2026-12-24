@@ -88,11 +88,10 @@ def test_lease_renewal_does_not_transfer_the_execution_archive(monkeypatch: pyte
 
 
 def test_the_lease_cache_never_changes_what_read_executions_returns() -> None:
-    from fakeredis import FakeRedis
-
     from scripts.swarm import lease
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("eng-a", "eng", "task", execution_id="active", generation=2, hive="hive-a")
     store.project_agent("sw", agent)
     fencing.write(store, "sw", lambda doc: doc.update(executions={"active": asdict(agent)}))
@@ -105,11 +104,10 @@ def test_the_lease_cache_never_changes_what_read_executions_returns() -> None:
 
 
 def test_a_legacy_writer_cannot_leave_stale_routing_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.events import state
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("eng-a", "eng", "task", execution_id="active", generation=1, hive="hive-a")
     store.project_agent("sw", agent)
     fencing.write(store, "sw", lambda doc: doc.update(executions={"active": asdict(agent)}))
@@ -124,9 +122,9 @@ def test_a_legacy_writer_cannot_leave_stale_routing_rows(monkeypatch: pytest.Mon
 
 
 def test_execution_and_name_sections_share_the_lightweight_projection(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     row = {"name": "agent", "generation": 1}
     fencing.write(store, "sw", lambda doc: doc.update(executions={"attempt": row}))
 

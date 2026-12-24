@@ -35,9 +35,9 @@ REVIEW_FIX = "Bottleneck fix for the review stage"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=2, scaling=MANUAL_SCALING))
     return saved
 
@@ -757,13 +757,12 @@ def test_the_step_runs_the_remedies_on_its_ledger_state_and_clock(store, home, s
 
 
 def test_the_tick_hands_its_store_ledger_state_and_clock_to_the_remedies(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger as TickLedger
     from tests.swarm.test_tick import FakeRuntime
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
     monkeypatch.setattr(bottleneck_remedy, "step", lambda *a: seen.append(a) or [])

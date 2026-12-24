@@ -263,9 +263,9 @@ def task(task_id="t1", **fields):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def recheck(store, document, state, slug="sw"):

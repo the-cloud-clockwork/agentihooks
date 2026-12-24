@@ -72,9 +72,9 @@ def rank_pass(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, An
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 
@@ -1331,12 +1331,11 @@ def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, ho
 
 
 def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
     monkeypatch.setattr(dispatcher, "group", lambda *a: seen.append(("group", a[-1])) or [])

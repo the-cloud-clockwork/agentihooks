@@ -14,9 +14,9 @@ from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", str(tmp_path), 1, 0))
     monkeypatch.setattr(codex, "connect", lambda: store)
     monkeypatch.setattr(codex.process, "local_namespace", lambda: "namespace")

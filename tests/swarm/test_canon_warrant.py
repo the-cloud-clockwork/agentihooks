@@ -22,9 +22,9 @@ RAISES_ONLY = "learned note 1 is already canon; promote only raises it"
 
 @pytest.fixture
 def memory() -> SeatMemory:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
+    return SeatMemory(StoreDouble())
 
 
 def _swarm(seated: tuple[Any, Any, Any]) -> Any:
