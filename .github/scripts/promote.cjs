@@ -2,6 +2,8 @@ const { runJobs } = require('./executor_jobs.cjs');
 
 const GATE_EVENT = 'workflow_dispatch';
 const GRADE = 'Gate — Required';
+const LAB_APP = 5243008;
+const SHADOW_GRADE = 'lab-shadow/required';
 const HOTFIX_GRADE = 'Launch hotfix grade';
 const HOTFIX_STEP = 'Confirm the launch hotfix route';
 const EXEMPT = ['mutation-stats-seed', 'test-summary'];
@@ -50,6 +52,20 @@ async function snapshotChecksComplete(github, api, snapshot, number) {
     cursor = contexts?.pageInfo.hasNextPage ? contexts.pageInfo.endCursor : null;
   } while (cursor);
   return complete;
+}
+
+async function labGradePassed(github, api, snapshot) {
+  const runs = (await github.paginate(github.rest.checks.listForRef, { ...api, ref: snapshot, app_id: LAB_APP, per_page: 100 }))
+    .filter(run => run.app?.id === LAB_APP).sort((a, b) => b.id - a.id);
+  const gate = runs.find(run => run.name === GRADE);
+  if (gate) {
+    if (gate.status !== 'completed') return false;
+    if (gate.conclusion !== 'success') throw new Error(`The lab ended ${GRADE} ${gate.conclusion} on the snapshot: ${gate.html_url}`);
+    return true;
+  }
+  const shadow = runs.find(run => run.name === SHADOW_GRADE && run.status === 'completed');
+  if (shadow) throw new Error(`The lab graded the snapshot without ${GRADE}, its shadow grade ended ${shadow.conclusion}: ${shadow.html_url}`);
+  return false;
 }
 
 async function deleteSnapshot(github, api, ref) {
@@ -147,10 +163,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     if (pull.head.sha !== snapshot || pull.head.repo.full_name !== repository || pull.base.ref !== 'main') {
       throw new Error('Promotion pull request does not match the snapshot commit');
     }
-    const status = { ...api, sha: snapshot, context: 'Gate — Required',
-      target_url: `${context.serverUrl}/${repository}/actions/runs/${context.runId}` };
-    await github.rest.repos.createCommitStatus({ ...status, state: 'pending', description: 'Verifying the integration grade for this snapshot.' });
-    let reported = false;
+    let runPassed = false;
     let ready = false;
     let previousPoll;
     const reportPoll = (count, jobs) => {
@@ -162,20 +175,15 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
         previousPoll = poll;
       }
     };
-    core.info('Waiting for the required snapshot grade and checks before merging.');
+    core.info('Waiting for the graded run and the required gate of the lab before merging.');
     const deadline = now() + 30 * 60 * 1000;
     while (now() < deadline) {
       const latest = (await github.rest.pulls.get({ ...api, pull_number: pull.number })).data;
       if (latest.head.sha !== snapshot) throw new Error('Promotion pull request moved away from the graded head');
       if (latest.mergeable === false) throw new Error('Promotion pull request has merge conflicts');
-      if (!reported && await snapshotGradeComplete(github, context, api, reportPoll, triggering, hotfix)) {
-        await github.rest.repos.createCommitStatus({ ...status, state: 'success', description: 'The integration grade passed for the verified snapshot tree.' });
-        reported = true;
-      }
-      const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef,
-        { ...api, ref: snapshot, per_page: 100 });
-      const visible = statuses.find(check => check.context === status.context)?.state === 'success';
-      const complete = reported && visible && await snapshotChecksComplete(github, api, snapshot, pull.number);
+      runPassed ||= await snapshotGradeComplete(github, context, api, reportPoll, triggering, hotfix);
+      const labPassed = await labGradePassed(github, api, snapshot);
+      const complete = runPassed && labPassed && await snapshotChecksComplete(github, api, snapshot, pull.number);
       if (complete && latest.mergeable === true && ['clean', 'unstable'].includes(latest.mergeable_state)) {
         ready = true;
         break;
