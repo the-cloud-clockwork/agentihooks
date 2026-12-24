@@ -784,3 +784,116 @@ def test_every_discovered_gate_that_runs_the_type_checker_is_held_to_one_a_worke
     assert checkers == [TYPE_GATE]
     assert all(leases.solo(gate(name)) for name in checkers)
     assert {job for _, job in leases.SOLO} <= set(static_gates.STATIC_JOBS)
+
+
+GIB = 1024**3
+LENT = 7 * GIB // 2
+
+
+def lint(jobs: queue.Queue, head: str, count: int) -> list[str]:
+    return jobs.enqueue([gate(f"lint/{index}") for index in range(count)], head, {})
+
+
+def poll(lab: leases.Leases, worker: str, running: int, budget: int = LENT) -> list[leases.Grant]:
+    return lab.lease(worker, 5, frozenset(), 0, budget - running * GIB, budget)
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_a_worker_running_small_units_keeps_room_for_the_waiting_type_gate_unit(
+    jobs: queue.Queue, lab: leases.Leases
+) -> None:
+    lint(jobs, "h1", 2)
+    running = poll(lab, "w1", 0)
+    assert len(running) == 2
+    jobs.enqueue([gate(TYPE_GATE)], "h2", {})
+    small = lint(jobs, "h2", 4)
+
+    for left in (1, 0):
+        assert poll(lab, "w1", left + 1) == []
+        assert lab.complete(running[left].job, running[left].token, "passed") is True
+
+    assert [grant.job for grant in poll(lab, "w1", 0)] == [f"h2:{TYPE_JOB}"]
+    assert jobs.pending() == small
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_one_worker_keeps_room_while_the_others_take_the_small_units(jobs: queue.Queue, lab: leases.Leases) -> None:
+    for worker in ("w1", "w2"):
+        lint(jobs, worker, 1)
+        assert len(poll(lab, worker, 0)) == 1
+    jobs.enqueue([gate(TYPE_GATE)], "h2", {})
+    small = lint(jobs, "h2", 4)
+
+    assert poll(lab, "w1", 1) == []
+    assert [grant.job for grant in poll(lab, "w2", 1)] == small[:2]
+    assert poll(lab, "w1", 1) == []
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+@pytest.mark.parametrize("leased", [True, False])
+def test_a_worker_takes_small_units_again_once_the_type_gate_unit_is_leased_or_dropped(
+    jobs: queue.Queue, lab: leases.Leases, leased: bool
+) -> None:
+    lint(jobs, "h1", 1)
+    poll(lab, "w1", 0)
+    jobs.enqueue([gate(TYPE_GATE)], "h2", {})
+    small = lint(jobs, "h3", 1)
+    assert poll(lab, "w1", 1) == []
+
+    if leased:
+        assert [grant.job for grant in poll(lab, "w2", 0)] == [f"h2:{TYPE_JOB}"]
+    else:
+        assert jobs.drop("h2") == [f"h2:{TYPE_JOB}"]
+
+    assert [grant.job for grant in poll(lab, "w1", 1)] == small
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_another_worker_keeps_room_once_the_first_stops_polling(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock
+) -> None:
+    for worker in ("w1", "w2"):
+        lint(jobs, worker, 1)
+        assert len(poll(lab, worker, 0)) == 1
+    jobs.enqueue([gate(TYPE_GATE)], "h2", {})
+    small = lint(jobs, "h2", 3)
+    assert poll(lab, "w1", 1) == []
+    clock.now += 14_999
+    assert [grant.job for grant in poll(lab, "w2", 2)] == small[:1]
+
+    clock.now += 1
+
+    assert poll(lab, "w2", 2) == []
+    assert [grant.job for grant in poll(lab, "w1", 1)] == small[1:]
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_a_worker_keeping_room_still_takes_the_small_units_queued_ahead(jobs: queue.Queue, lab: leases.Leases) -> None:
+    lint(jobs, "h1", 1)
+    poll(lab, "w1", 0)
+    ahead = lint(jobs, "h2", 1)
+    jobs.enqueue([gate(TYPE_GATE)], "h3", {})
+    lint(jobs, "h3", 1)
+
+    assert [grant.job for grant in poll(lab, "w1", 1)] == ahead
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_a_worker_keeps_no_room_for_a_unit_its_whole_memory_cannot_hold(jobs: queue.Queue, lab: leases.Leases) -> None:
+    jobs.enqueue([gate(TYPE_GATE)], "h1", {})
+    small = lint(jobs, "h1", 2)
+
+    assert [grant.job for grant in poll(lab, "w1", 0, 2 * GIB)] == small
+
+
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_a_worker_that_runs_a_type_gate_unit_keeps_no_room_for_the_next_one(
+    jobs: queue.Queue, lab: leases.Leases
+) -> None:
+    jobs.enqueue([gate(TYPE_GATE)], "h1", {})
+    lint(jobs, "h1", 1)
+    assert len(poll(lab, "w1", 0, 6 * GIB)) == 2
+    jobs.enqueue([gate(TYPE_GATE)], "h2", {})
+    small = lint(jobs, "h2", 1)
+
+    assert [grant.job for grant in poll(lab, "w1", 4, 6 * GIB)] == small
