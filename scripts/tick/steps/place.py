@@ -140,10 +140,18 @@ def _ports() -> MetricsCalls | LocalMetrics:
     return PASS_METRICS.get() or LocalMetrics(gate_log.append, import_module("hooks.proc").processes)
 
 
-def primed(store: Any, slug: str, seat: str, task: dict[str, Any]) -> dict[str, Any]:
+def seat_memory(store: Any, slug: str, seat: str) -> dict[str, Any]:
+    """The recaps and the learned notes a launch in the seat is primed with."""
+    return {"recaps": store.memory.recaps(seat), "learned": store.memory.scoped(slug, seat)}
+
+
+def primed(
+    store: Any, slug: str, seat: str, task: dict[str, Any], memory: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The task with what a launch in the seat is primed with; memory is the seat's own when it was read before."""
     priming_trace: Any = import_module("scripts.swarm.priming_trace")
 
-    memory = {"recaps": store.memory.recaps(seat), "learned": store.memory.scoped(slug, seat)}
+    memory = seat_memory(store, slug, seat) if memory is None else memory
     envelope = task.get("handoff_envelope", store.handoff_envelope(slug, task["id"]))
     previous = store.execution_occupants(slug).get(seat)
     task = {
