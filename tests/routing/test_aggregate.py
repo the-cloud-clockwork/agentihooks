@@ -57,6 +57,22 @@ def test_aggregate_sums_hives_and_selects_freshest_slot_quota(redis):
     assert rows["codex:one"]["quota"] is None
 
 
+@pytest.mark.feature("claim-account-reads-batched")
+def test_the_sessions_and_quota_of_every_hive_are_read_in_one_request(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(5):
+        report(redis, f"hive-{number}", {"claude:one": 1}, 90 + number, used=10 * number)
+    registry.update(redis, "silent", ["max-agents=8"])
+    registry.beat(redis, "silent", {"heartbeat_at": 100000, "slots": []})
+    single: list[str] = []
+    get = redis.get
+    monkeypatch.setattr(redis, "get", lambda key: single.append(key) or get(key))
+    rows = aggregate.read(redis, 100)
+    assert rows["claude:one"]["sessions"] == 5 and rows["claude:one"]["quota"]["five_hour"]["used"] == 40
+    assert not [key for key in single if key.endswith((":sessions", ":quota"))]
+
+
 def test_sessions_add_every_harness_of_an_account_under_its_secret_key_spelling(redis: Any) -> None:
     report(redis, "a", {"claude:one_two": 2, "codex:one_two": 1, "claude:one": 4}, 90)
     registry.beat(
