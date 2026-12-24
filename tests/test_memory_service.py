@@ -223,6 +223,36 @@ def test_http_ingest_appends_only_to_a_session_of_the_writers_project(
         assert "durable_through" not in result and bank.tools.catalog.snapshot() == before
 
 
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_http_ingest_keeps_equal_identities_of_two_owners_apart(
+    served: str, bank: Bank, inputs: dict[str, Any]
+) -> None:
+    owners = inputs["grant"]["projects"][0], inputs["narrow_grant"]["projects"][0]
+    first, second = ({**ingest_body(inputs), "owner_project": owner} for owner in owners)
+    for payload in (first, second):
+        payload["events"][0]["project_id"] = None
+    second["events"][0]["record"]["text"] = "written by another owner"
+    committed = call(served, service.INGEST_PATH, first, TOKEN)[2]
+    status, _, answer = call(served, service.INGEST_PATH, second, NARROW_TOKEN)
+    assert status == 200 and committed["state"] == answer["state"] == "committed"
+    assert answer["durable_through"] == 1 and answer["duplicates"] == []
+    texts = [
+        [event["record"]["text"] for event in bank.tools.catalog.events(first["access_domain"], uid, "http-source")]
+        for uid in (committed["stored_session_uid"], answer["stored_session_uid"])
+    ]
+    assert texts == [["persisted over HTTP"], ["written by another owner"]]
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_http_ingest_refuses_a_batch_that_names_no_owner(served: str, bank: Bank, inputs: dict[str, Any]) -> None:
+    payload = {key: value for key, value in ingest_body(inputs).items() if key != "owner_project"}
+    before = bank.tools.catalog.snapshot()
+    status, _, answer = call(served, service.INGEST_PATH, payload, TOKEN)
+    assert status == 200 and answer["error"]["class"] == "invalid_request"
+    assert answer["error"]["detail"] == "owner_project must be a non-empty string"
+    assert bank.tools.catalog.snapshot() == before
+
+
 def test_http_ingest_reuses_bounded_json_validation(served):
     status, _, result = call(served, "/v2/sessions/ingest", raw=b"[]", token=TOKEN)
     assert status == 400

@@ -502,3 +502,43 @@ def test_the_command_line_runs_reports_and_deactivates(tmp_path, capsys):
     loaded = backfill.load_plan(plan_file)
     assert loaded.batch_size == 50
     assert loaded.sources[0]["raw"] == (folder / "s1.jsonl").read_bytes()
+
+
+def import_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str], owner: dict) -> tuple[int, dict]:
+    preview = [{"entry_type": "user", "timestamp": "", "content": "old prompt", "tool_names": [], "uuid": "u0"}]
+    plan = {"corpus": "corpus", "aliases": {}, "sources": [source(preview=preview)], **owner}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    where = (tmp_path / "c.db", tmp_path / "l.db", tmp_path / "plan.json")
+    return cli(capsys, "run", *where, "r1", "--corpus", "corpus", "--project", "proj")
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_history_with_no_known_project_is_imported_under_the_owner_the_plan_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, done = import_plan(tmp_path, capsys, {"owner": "proj"})
+    uid = "proj:corpus:claude:laptop:s1"
+    assert (code, done["state"], done["unknown_attribution_events"]) == (0, "completed", 1)
+    assert done["sessions"] == [{"session_uid": uid, "outcome": "committed"}]
+    catalog, ledger = Catalog(tmp_path / "c.db"), backfill.BackfillLedger(tmp_path / "l.db")
+    [shown] = ledger.projection(catalog, "corpus")
+    assert (shown["session_uid"], [event["project_id"] for event in shown["events"]]) == (uid, [None])
+    assert ledger.projection(catalog, "proj") == []
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+@pytest.mark.parametrize(
+    ("owner", "error"),
+    [
+        ({}, ("invalid_plan", "the plan must name the project that owns the imported sessions")),
+        ({"owner": ""}, ("invalid_plan", "the plan must name the project that owns the imported sessions")),
+        ({"owner": "other"}, ("forbidden_scope", "the plan names an owner outside the grant")),
+    ],
+    ids=["no-owner", "empty-owner", "owner-outside-the-grant"],
+)
+def test_an_import_without_a_granted_owner_is_refused_before_any_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], owner: dict, error: tuple[str, str]
+) -> None:
+    code, refused = import_plan(tmp_path, capsys, owner)
+    assert (code, refused) == (1, {"state": "rejected", "error": {"class": error[0], "detail": error[1]}})
+    assert not any(Catalog(tmp_path / "c.db").snapshot().values())

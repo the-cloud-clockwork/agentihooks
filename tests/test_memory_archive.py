@@ -467,6 +467,24 @@ def test_an_event_outside_the_project_grant_refuses_the_session_like_an_unknown_
     assert archive.evidence(catalog, store, wider, "corpus-a", "s1")["complete"] is True
 
 
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_a_session_owned_outside_the_grant_is_refused_like_an_unknown_one(
+    catalog: Catalog, store: archive.ObjectStore
+) -> None:
+    captured(catalog, store, projects=(None, None, None))
+    [uid] = {row[2] for row in catalog.snapshot()["session_event"]}
+    other = Grant("reader-b", "corpus-a", frozenset({"project-b"}))
+    for name in (uid, "never-stored"):
+        read = {**reference(0, 5), "session_uid": name}
+        assert refused(
+            archive.EvidenceRefused, lambda name=name: archive.evidence(catalog, store, other, "corpus-a", name)
+        ) == (archive.UNAVAILABLE)
+        assert refused(
+            archive.EvidenceRefused, lambda read=read: archive.source_range(catalog, store, other, read)
+        ) == (archive.UNAVAILABLE)
+    assert archive.evidence(catalog, store, GRANT, "corpus-a", uid)["complete"] is True
+
+
 def test_a_source_range_reads_exact_bytes_within_and_across_objects(catalog, store):
     data, cut = captured(catalog, store)
     assert archive.source_range(catalog, store, GRANT, reference(0, cut)) == LINES[0]
