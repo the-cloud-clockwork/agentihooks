@@ -148,7 +148,8 @@ def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
     assert actions == ["capacity changed", "quota warning"]
     assert parent.events == ["gather", "compute", "gather", "accept", "apply", "notices"]
     assert record == {"worker_pid": parent.controller + 1, "worker_cpu_s": 0.1}
-    measured.assert_called_once_with("quota worker")
+    snapshot = ["quota prepare", "quota accounts"]
+    assert [each.args[0] for each in measured.call_args_list] == [*snapshot, "quota worker", *snapshot]
     kept.assert_called_once_with()
     parent.runtime.quota_capacity.assert_not_called()
 
