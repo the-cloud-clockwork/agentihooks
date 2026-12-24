@@ -575,9 +575,7 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
 ) -> None:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
     manifest = {"tests": {"tests/a.py::t": {"files": ["scripts/a.py"]}}}
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": json.dumps(manifest)}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     verdict = run_tests.Verdict(
         PASSED, True, ("x.txt",), {"tests/a.py::t": 0.5}, 2, tmp_path / "log.txt", tmp_path / "cov"
     )
@@ -637,7 +635,7 @@ def test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_se
     trees.opened["h1"] = opened
     pod = pod_of(tmp_path, trees)
     unit = Unit("test", "k", ("tests/a.py::t",), "{}", hashlib.sha256(b"{}").hexdigest())
-    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
 
     executors.tests(pod, suite, Lease("job", "tok", "h1", unit, 1, 1500, "b1", "g1"), pod.runs)
 
@@ -1431,7 +1429,7 @@ def test_function_of_names_the_function_a_mutant_mutates() -> None:
 @pytest.mark.feature("lab-worker-executors")
 def test_executors_name_the_adapter_of_every_unit_kind(tmp_path: Path) -> None:
     pod = pod_of(tmp_path, FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     graded = mutation_settings(tmp_path)
 
     found = executors.executors(pod, suite, graded)
@@ -1454,7 +1452,6 @@ def environ_of(tmp_path: Path) -> dict[str, str]:
         contract.SCHEDULER_URL: "http://scheduler:8800",
         contract.GIT_MIRROR: str(tmp_path / "node"),
         contract.WORK_ROOT: str(tmp_path / "work"),
-        contract.MANIFEST: str(tmp_path / "manifest.json"),
         contract.FLAKES: str(tmp_path / "flakes.jsonl"),
         contract.MUTATION_CACHE: str(tmp_path / "cache"),
         contract.KILLERS: str(tmp_path / "killers.json"),
@@ -1473,7 +1470,7 @@ def test_settings_read_the_worker_contract_environment(tmp_path: Path) -> None:
     assert (pod.root, pod.whitelist, pod.timeout, pod.clock) == (work, {"LANG": "C.UTF-8"}, 1800.0, time.monotonic)
     assert (work / "runs").is_dir() and (work / "venvs").is_dir()
     assert executors.settings(environ_of(tmp_path))[0].root == work
-    assert suite == executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    assert suite == executors.Suite(tmp_path / "flakes.jsonl")
     assert graded == executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 90.5, 3)
     ranges: list[PortRange] = []
     with pytest.raises(CannotRun):
@@ -1489,6 +1486,17 @@ def test_the_node_cache_reaches_only_the_venv_build(tmp_path: Path) -> None:
     assert pod.build == venvs.Build(pod.ports, pod.whitelist, pod.timeout, source)
     assert "UV_CACHE_DIR" not in pod.whitelist
     assert executors.settings(environ_of(tmp_path))[0].build.node_cache is None
+
+
+@pytest.mark.feature("lab-worker-executors")
+def test_settings_start_without_the_retired_manifest_variable(tmp_path: Path) -> None:
+    environ = environ_of(tmp_path)
+    assert "CI_LAB_MANIFEST" not in environ
+
+    _, bare, _ = executors.settings(environ)
+    _, charted, _ = executors.settings({**environ, "CI_LAB_MANIFEST": str(tmp_path / "manifest.json")})
+
+    assert bare == charted == executors.Suite(tmp_path / "flakes.jsonl")
 
 
 @pytest.mark.feature("lab-static-step-env")
@@ -1604,7 +1612,7 @@ def test_main_runs_the_worker_over_the_adapters_until_sigterm_stops_it(
     )
     found = {kind: parts(adapter) for kind, adapter in cast("dict[str, object]", adapters).items()}
     static_pod = cast("executors.Pod", found["static"][1][0])
-    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     graded = executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 90.5, 3)
     assert static_pod.root == tmp_path / "work"
     assert found["test"] == (executors.tests, (static_pod, suite))
@@ -1805,9 +1813,7 @@ def test_tests_cuts_its_attempt_and_report_folders_inside_the_root_the_worker_ha
 ) -> None:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
     manifest = {"tests": {"tests/a.py::t": {"files": ["scripts/a.py"]}}}
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": json.dumps(manifest)}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     verdict = run_tests.Verdict(PASSED, False, (), {"tests/a.py::t": 0.5}, 1, tmp_path / "log.txt", tmp_path / "cov")
     ran = Recorder(verdict)
     monkeypatch.setattr(executors.run_tests, "run", ran)

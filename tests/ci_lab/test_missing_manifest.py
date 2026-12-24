@@ -26,7 +26,7 @@ def test_a_lease_without_its_stored_manifest_ends_missing_manifest_before_any_te
     unit = replace(_unit(), manifest="")
     lease = worker.Lease("job", "token", HEAD_A, unit, 1, 1500, BASE, BASE)
     pod = support.pod_of(tmp_path, support.FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "absent", tmp_path / "flakes")
+    suite = executors.Suite(tmp_path / "flakes")
     finished = executors.tests(pod, suite, lease, pod.runs)
     assert finished.outcome == outcomes.MISSING_MANIFEST
     report = json.loads(finished.report.read_text())
@@ -41,7 +41,7 @@ def test_a_lease_with_a_wrong_manifest_identity_is_still_refused(tmp_path: Path,
     unit = replace(_unit(), manifest_digest="" if missing == "digest" else "wrong")
     lease = worker.Lease("job", "token", HEAD_A, unit, 1, 1500, BASE, BASE)
     pod = support.pod_of(tmp_path, support.FakeWorktrees({}))
-    suite = executors.Suite(tmp_path / "absent", tmp_path / "flakes")
+    suite = executors.Suite(tmp_path / "flakes")
     with pytest.raises(executors.ManifestRefused):
         executors.tests(pod, suite, lease, pod.runs)
 
