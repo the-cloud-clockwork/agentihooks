@@ -437,6 +437,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "refused-token-unshown": fresh_checks.openbao_header_refusal,
     "login-folder-current": fresh_checks.login_folder_current,
     "ops-commit-close": fresh_checks.ops_commit_close,
+    "batch-read-current": fresh_checks.batch_read_current,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
