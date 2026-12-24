@@ -2615,7 +2615,7 @@ def refresh_job_no_checkout() -> bool:
     from scripts.swarm.store import SwarmConfig
 
     config = SwarmConfig("probe", "/gone", 1, 0, repo_origin="github.com/o/r")
-    store: Any = SimpleNamespace(config=lambda slug: config)
+    store: Any = SimpleNamespace(config=Mock(return_value=config))
     steps = [Mock(return_value=[]) for _ in range(3)]
     with (
         patch.object(ci_speed, "refresh", steps[0]),
@@ -2628,7 +2628,7 @@ def refresh_job_no_checkout() -> bool:
     port: Any = stack.located_source_control(repos[0])
     run = Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
     cast(Any, defects)._log(repos[1], 1, run)
-    flakes.read_budget(repos[2], "dev", run)
+    cast(Any, flakes).read_budget(repos[2], "dev", run)
     named = all("cwd" not in made.kwargs and made.kwargs["env"]["GH_REPO"] == "o/r" for made in run.call_args_list)
     return repos == ["o/r"] * 3 and port.repository == "o/r" and port.root.is_dir() and named
 
