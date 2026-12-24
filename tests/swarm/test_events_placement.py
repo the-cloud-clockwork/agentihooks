@@ -3,8 +3,9 @@
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -349,6 +350,30 @@ def test_root_with_one_free_slot_holds_the_unpinned_task_for_another_hive_and_ad
     assert capsys.readouterr().err.splitlines() == [
         f"hub: events admission swarm={SLUG} task=plain hive={ROOT} refused: {KEPT}"
     ]
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_slots_root_keeps_are_counted_while_the_withdrawal_check_still_runs(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    counting = Event()
+    during: list[bool] = []
+    count, check = rig.admitter.view.waiting, admission.admission_view.withdrawal
+
+    def waiting(*args: Any) -> int:
+        counting.set()
+        return count(*args)
+
+    def withdrawal(*args: Any) -> str:
+        during.append(counting.wait(5))
+        return check(*args)
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", waiting)
+    monkeypatch.setattr(admission.admission_view, "withdrawal", withdrawal)
+
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+    assert during == [True]
 
 
 @pytest.mark.feature("root-keeps-slots-for-pinned-tasks")

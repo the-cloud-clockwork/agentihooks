@@ -1562,6 +1562,32 @@ def test_a_hub_reads_the_notes_and_ended_agents_of_every_swarm_before_it_answers
     assert lists <= set(ledger.reads)
 
 
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_a_hub_checks_the_account_seats_of_a_claim_over_its_own_open_connection(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    from scripts.events import factory
+    from scripts.hive import registry as hives
+    from scripts.hub.admission import Admission
+
+    built: list[Admission] = []
+
+    def kept(**given: Any) -> Admission:
+        built.append(Admission(**given))
+        return built[-1]
+
+    def another(config: BusConfig) -> Bus:
+        raise AssertionError("the claim opened a connection of its own")
+
+    monkeypatch.setattr(runner, "Admission", kept)
+    monkeypatch.setattr(factory, "open_bus", another)
+    _copied_hub(monkeypatch, hive, ReadLedger())
+    slots = [{"harness": "claude", "account": "a", "cap": 1}]
+    hives.beat(hive, "hive-a", {"heartbeat_at": 6_000, "slots": slots})
+
+    assert built[0]._seatless("one", {"hive": "hive-a", "lane": "eng"}, {"id": "t1", "lane": "eng"}) == ""
+
+
 class StoredLedger:
     """The stored ledger read in this process through the ledger API routes, as the hub's own client reads it."""
 
