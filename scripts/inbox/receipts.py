@@ -1,6 +1,8 @@
 """The journal of a recipient's reserved deliveries: submission, acceptance on evidence, commit and recovery."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
+from typing import Any
 
 from scripts.inbox.seen import TTL_S, SeenMarks
 from scripts.inbox.store import MOVE_ATTEMPTS, InboxError, now_ms, owner_key
@@ -33,7 +35,7 @@ class Delivery:
     committed: bool = False
 
 
-def transact(redis, body, keys=()):
+def transact[T](redis: Any, body: Callable[[Any], T], keys: Sequence[str] = ()) -> T:
     """body watches what it reads and calls multi before it stages writes; a concurrent change reruns it."""
     from scripts.storage.errors import Changed
 

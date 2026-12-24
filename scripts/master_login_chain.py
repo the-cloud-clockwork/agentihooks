@@ -5,7 +5,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
+
+if TYPE_CHECKING:
+    from scripts.inbox.store import InboxStore, Item
 
 T = TypeVar("T")
 OUTCOMES = ("success", "captcha", "failure")
@@ -120,7 +123,7 @@ def _browser_reply(store, request, recipient: str, sender: str) -> str | None:
     return outcome if outcome in OUTCOMES else "failure"
 
 
-def _request(store, environ, target, output):
+def _request(store: "InboxStore", environ: Mapping[str, str], target: Path, output: Path) -> "Item | None":
     from scripts.inbox.store import new_item_id
     from scripts.master_login_native import authorization_url
     from scripts.storage.errors import StoreError
@@ -177,7 +180,7 @@ def _wait_for_browser(
             _finish_request(store, sender, request.id)
 
 
-def _finish_request(store, sender, item):
+def _finish_request(store: "InboxStore", sender: str, item: str) -> None:
     from scripts.storage.errors import StoreError
 
     try:

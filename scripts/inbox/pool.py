@@ -185,7 +185,7 @@ class MasterPool:
         items = self.inbox.listed_in(self.key(slug), [item_id for item_id, _ in self.redis.zscan_iter(self.key(slug))])
         return intent.routes(self, slug, items, live)
 
-    def _claim_next(self, slug, live, routed):
+    def _claim_next(self, slug: str, live: list[str], routed: dict[str, str | None] | None) -> "object | None":
         from scripts.storage.errors import Changed
 
         for _ in range(CLAIM_ATTEMPTS):

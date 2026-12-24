@@ -77,9 +77,6 @@ def beat(redis: "Redis", local_id: str) -> None:
     if executions:
         report["sessions"]["_executions"] = executions
     key = registry.key(local_id)
-    # The member Redis user cannot write the hive index or launch slots; join, revoke and the controller maintain
-    # them. A member misdetected as the controller gets ACL's NotPermitted on that write; it is never fatal,
-    # since the hub already indexes the member at join, refresh and revoke.
     member = local_id == os.environ.get("AGENTIHOOKS_HIVE_ID")
     if not member:
         _index_hive(redis, local_id)
@@ -204,6 +201,8 @@ def fill_operator_env() -> None:
 
 
 def _index_hive(redis: "Redis", local_id: str) -> None:
+    """Index the hive as the controller. A member taken for one may not write the index or the launch slots, and that is
+    never fatal, since the hub indexes a member at join, refresh and revoke."""
     from scripts.events.bus import StateRefused
     from scripts.hive import hive_state
     from scripts.storage.errors import NotPermitted

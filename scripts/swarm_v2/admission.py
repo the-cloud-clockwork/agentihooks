@@ -111,7 +111,7 @@ class PendingAdmission:
     def pending_execution_admission_total(self, slug: str) -> dict[str, int]:
         return {k: int(v) for k, v in self.store.redis.hgetall(self.total_key(slug)).items()}
 
-    def _retry(self, attempt: Callable):
+    def _retry[T](self, attempt: Callable[[], T]) -> T:
         from scripts.storage.errors import Changed
 
         for _ in range(ATTEMPTS):
