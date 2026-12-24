@@ -3357,7 +3357,7 @@ static or test unit's stored log, `lab/<kind>/<digest>/log.txt`, with secret pat
 fence under the unit key, so a reader of the check run alone sees why the gate failed. The
 blocks together stay within half of GitHub's 65535 character text limit; past it the blocks that
 fit end with a note that the later ones are left out. The scheduler stops reading once the tails
-read fill that half or it looked at 50 failed units, and the summary counts the units left out.
+read fill that half or it looked at 50 failed units, and the summary counts the units whose log it did not read.
 
 A failed static or test unit with no log to show is named in the summary with the reason: none is
 stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer

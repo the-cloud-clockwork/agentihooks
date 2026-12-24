@@ -98,9 +98,14 @@ def test_a_unit_whose_commit_is_no_longer_served_is_named_with_that_reason(lab: 
 
 
 @pytest.mark.feature("lab-test-check-failure-report")
-@pytest.mark.parametrize(("count", "size", "shown"), [(12, 5000, 8), (60, 10, 50)])
+@pytest.mark.parametrize(("count", "size", "shown", "fitted"), [(12, 5000, 8, (7, True)), (60, 10, 50, (50, False))])
 def test_logs_past_the_bound_are_not_read_and_the_check_counts_them(
-    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, count: int, size: int, shown: int
+    lab: Callable[..., Run],
+    monkeypatch: pytest.MonkeyPatch,
+    count: int,
+    size: int,
+    shown: int,
+    fitted: tuple[int, bool],
 ) -> None:
     units = tuple(unit(number, "test") for number in range(count))
     run = opened(lab, *units)
@@ -111,4 +116,8 @@ def test_logs_past_the_bound_are_not_read_and_the_check_counts_them(
     run.tick(1000)
     assert len([path for path in reads if path.endswith("/log.txt")]) == shown
     assert [item for item, _ in output(run).logs] == list(units[:shown])
-    assert output(run).summary == f"{count} {BARE}\nThe logs of {count - shown} more failed units are left out here."
+    unread = f"The logs of {count - shown} more failed units were not read for this check."
+    assert output(run).summary == f"{count} {BARE}\n{unread}"
+    text = checks.render(output(run))["text"]
+    note = f"Log tails of {shown} failed units exceed half of GitHub's limit; the later ones are left out.\n"
+    assert (text.count("Log tail of test "), note in text) == fitted

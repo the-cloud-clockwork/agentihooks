@@ -2,7 +2,7 @@
   "id": "lab-test-check-failure-report",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-check-output",
-  "behaviour": "The CI lab scheduler puts the stored log of each failed test unit of a gate, secret patterns redacted, on that gate's check run as it does a failed static unit's, so the check shows why the unit failed. A failed static or test unit with no log to show is named in the check summary with the reason: none is stored, the stored one is empty or GitHub no longer served its commit. The scheduler stops reading once the tails read fill the check's log share or 50 units are looked at, and the summary counts the units left out.",
+  "behaviour": "The CI lab scheduler puts the stored log of each failed test unit of a gate, secret patterns redacted, on that gate's check run as it does a failed static unit's, so the check shows why the unit failed. A failed static or test unit with no log to show is named in the check summary with the reason: none is stored, the stored one is empty or GitHub no longer served its commit. The scheduler stops reading once the tails read fill the check's log share or 50 units are looked at, and the summary counts the units whose log it did not read.",
   "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, the local object store and a recording poster, rendered by scripts.ci_lab.checks.render",
   "tests": [
     "tests/ci_lab/test_failed_unit_reports.py::test_a_failed_test_unit_s_gate_check_carries_the_redacted_tail_of_its_log",

@@ -34,7 +34,7 @@ class Final(Protocol):
 
 def read(objects: Objects, units: Sequence[Final]) -> tuple[tuple[tuple[Unit, str], ...], str]:
     """Return each failed static or test unit with its stored log, secret patterns redacted, and the lines a check
-    summary adds: the failed units that show no log under each reason, and how many were left out unread."""
+    summary adds: the failed units that show no log under each reason, and how many logs were not read."""
     failed = [unit for unit in units if unit.kind in KINDS and unit.outcome == FAILED]
     unserved = [unit.key for unit in units if unit.kind in KINDS and unit.outcome == UNSERVED]
     logs: list[tuple[Unit, str]] = []
@@ -59,5 +59,5 @@ def read(objects: Objects, units: Sequence[Final]) -> tuple[tuple[tuple[Unit, st
         if keys
     ]
     if left := len(failed) - seen:
-        lines.append(f"\nThe logs of {left} more failed units are left out here.")
+        lines.append(f"\nThe logs of {left} more failed units were not read for this check.")
     return tuple(logs), "".join(lines)
