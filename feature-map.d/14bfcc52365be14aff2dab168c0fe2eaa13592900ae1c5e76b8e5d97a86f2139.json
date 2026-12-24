@@ -48,6 +48,7 @@
     "tests/integration/test_failover_drill.py::test_evidence_passes_only_what_the_hosts_answered",
     "tests/integration/test_failover_drill.py::test_a_healthy_run_is_graded_and_leaves_no_container",
     "tests/integration/test_failover_drill.py::test_a_failed_run_still_removes_its_containers",
+    "tests/integration/test_failover_drill.py::test_a_recovery_over_its_budget_names_its_time_and_every_step",
     "tests/integration/test_failover_drill.py::test_a_planted_fault_is_red_only_for_its_own_reason",
     "tests/integration/test_failover_drill.py::test_cleanup_removes_only_what_carries_the_label",
     "tests/integration/test_failover_drill.py::test_a_signal_halts_the_drill_and_cleans_up",

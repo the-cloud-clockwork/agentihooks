@@ -537,6 +537,22 @@ def test_a_failed_run_still_removes_its_containers(docker: Docker, clock: Clock)
     ]
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker, clock: Clock) -> None:
+    world = World(docker, clock)
+
+    def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
+        if args[-1] == "resume":
+            clock.sleep(80)
+        return world.answer(args)
+
+    docker.answer = answer
+    with pytest.raises(EvidenceError) as refused:
+        drill.Drill("net", "image", 3).run("drain")
+    assert str(refused.value).startswith("recovery exceeded budget; phases 85.0s; steps workstation seed 1.0s, ")
+    assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
+
+
 class Subject:
     """Stand in for the drill and record how it was built and run."""
 

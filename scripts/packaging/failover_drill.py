@@ -26,6 +26,7 @@ class Drill:
     def __init__(self, network: str, image: str, database: int, fault: str = "") -> None:
         self.network, self.image, self.database, self.fault = network, image, database, fault
         self.containers: list[str] = []
+        self.steps: list[str] = []
 
     def command(self, host: str, action: str) -> list[str]:
         return [
@@ -53,7 +54,9 @@ class Drill:
 
     def call(self, host: str, action: str) -> dict[str, Any]:
         command = self.command(host, action)
+        start = time.monotonic()
         result = docker(command[0], "--rm", *command[1:], check=False)
+        self.steps.append(f"{host} {action} {time.monotonic() - start:.1f}s")
         if result.returncode:
             raise RuntimeError(f"{host} {action}: {result.stderr[-3000:]}")
         return json.loads(result.stdout)
@@ -227,7 +230,11 @@ class Drill:
     def run(self, scenario: str) -> dict[str, Any]:
         try:
             record = self.evidence(scenario, self.exercise(scenario))
-            return {**record, "grade": grade(record)}
+            try:
+                return {**record, "grade": grade(record)}
+            except EvidenceError as error:
+                phases = ", ".join(f"{phase:.1f}s" for phase in record["phases"])
+                raise EvidenceError(f"{error}; phases {phases}; steps {', '.join(self.steps)}") from error
         finally:
             for container in self.containers:
                 docker("rm", "-f", "-v", container, check=False)
