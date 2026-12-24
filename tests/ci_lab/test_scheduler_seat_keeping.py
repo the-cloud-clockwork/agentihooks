@@ -148,17 +148,14 @@ def test_a_running_scheduler_answers_stale_from_the_rewritten_image_file(
     assert leases.stale("worker") is True
 
 
-def _static(repo: Path, base: str, head: str, image: str) -> dict[str, tuple[Unit, ...]]:
+def _static(repo: Path, base: str, head: str, image: str) -> tuple[Unit, ...]:
     """The units of the two gates `_expander` finds, keyed on one worker image."""
     locks = _blob(repo, head, LOCK), _blob(repo, head, "pyproject.toml")
     chain = Toolchain(sys.version.split()[0], {}, *locks, image, {})
     files = {"src/a.py": _blob(repo, head, "src/a.py")}
-    return {
-        "lint": tuple(
-            Unit("static", static_key(StaticInputs(name, files, {}, base, chain)), (name,))
-            for name in ("size", "format")
-        )
-    }
+    return tuple(
+        Unit("static", static_key(StaticInputs(name, files, {}, base, chain)), (name,)) for name in ("size", "format")
+    )
 
 
 def _expander(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: Mapping[str, str]) -> scheduler.MirrorExpander:
@@ -194,11 +191,11 @@ def test_the_next_expansion_is_keyed_on_the_rewritten_image_file_with_no_rebuild
     expander = _expander(tmp_path, monkeypatch, {scheduler.IMAGE: "unread", "CI_LAB_IMAGE_FILE": str(file)})
     request = GradeRequest(f"file://{repo}", head, base, Priority.PULL_REQUEST, ACTOR, False)
 
-    assert expander.expand(request).gates == _static(repo, base, head, RUNNING)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, RUNNING)
     file.write_text(f"{RELEASED}\n")
-    assert expander.expand(request).gates == _static(repo, base, head, RELEASED)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, RELEASED)
     file.unlink()
-    assert expander.expand(request).gates == _static(repo, base, head, RELEASED)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, RELEASED)
 
 
 @pytest.mark.feature("lab-worker-image-read-live")
@@ -211,8 +208,8 @@ def test_one_expansion_reads_the_wanted_image_once(
     expander.image = lambda: next(images)
     request = GradeRequest(f"file://{repo}", head, base, Priority.PULL_REQUEST, ACTOR, False)
 
-    assert expander.expand(request).gates == _static(repo, base, head, RUNNING)
-    assert expander.expand(request).gates == _static(repo, base, head, RELEASED)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, RUNNING)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, RELEASED)
 
 
 @pytest.mark.feature("lab-worker-image-read-live")
@@ -228,7 +225,7 @@ def test_with_no_image_file_the_keys_are_those_of_the_image_setting(
     expander = _expander(tmp_path, monkeypatch, settings)
     request = GradeRequest(f"file://{repo}", head, base, Priority.PULL_REQUEST, ACTOR, False)
 
-    assert expander.expand(request).gates == _static(repo, base, head, image)
+    assert expander.expand(request).gates["lint"] == _static(repo, base, head, image)
 
 
 @pytest.mark.feature("lab-slot-admission")

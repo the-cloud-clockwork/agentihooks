@@ -71,7 +71,7 @@ from scripts.ci_lab import (
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime, posts_gate
-from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
+from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
@@ -97,6 +97,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, HEAD_SUBJECT, PLANT, HeadEvent
+from scripts.ci_lab.worker_image import IMAGE, WorkerImage, keyed
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -222,7 +223,6 @@ MINIO_BUCKET = f"{contract.MINIO_PREFIX}BUCKET"
 MINIO_ACCESS_KEY = f"{contract.MINIO_PREFIX}ACCESS_KEY"
 MINIO_SECRET_KEY = f"{contract.MINIO_PREFIX}SECRET_KEY"
 MIRROR_STORE = "CI_LAB_MIRROR_STORE"
-IMAGE = "CI_LAB_IMAGE"
 REPOSITORY = "CI_LAB_REPOSITORY"
 REINDEX_ON_START = "CI_LAB_REINDEX_ON_START"
 REDIS_GRACE = "CI_LAB_REDIS_GRACE_S"
@@ -2304,6 +2304,7 @@ class MirrorExpander:
         self.node = node
         self.root = root
         self.toolchain = toolchain
+        self.image: Callable[[], str] = lambda: toolchain.image
         self.manifests = manifests
         self.verdicts = verdicts
         self.lab = lab
@@ -2466,12 +2467,11 @@ class MirrorExpander:
         and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
         mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
         framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
-        request head, with the dev commit of the manifest its test units are keyed on. The plan names
-        the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
-        tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
-        first parent instead of the merge base of head and base. A promotion to main builds no mutation unit, since the
-        gate run on dev grades mutation for that tree, and its plan says whether it posts the gate of main.
-        """
+        request head, with the dev commit of the manifest its test units are keyed on. The wanted worker image is read
+        once, so all units carry one. The plan names the merge base when it is not the base itself. A resolved test
+        merge gives the files, tree and unit keys instead of the bare head, its static units diffed against its first
+        parent. A promotion to main builds no mutation unit, since the gate run on dev grades mutation for that tree,
+        and its plan says whether it posts the gate of main."""
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base
         reading = request.graded_commit or request.head
@@ -2487,7 +2487,7 @@ class MirrorExpander:
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
         registry = json.loads(self._git(mirror, "show", f"{grader}:{REGISTRY.as_posix()}"))
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
-        toolchain = replace(self.toolchain, lockfile=head.get(LOCKFILE, ""), pyproject=head.get("pyproject.toml", ""))
+        toolchain = keyed(self.toolchain, self.image(), head)
         gates: dict[str, list[Unit]] = {}
         for gate in discover(workflow, registry, self._workflows(mirror, grader)):
             if gate.missing or gate.name in excluded:
@@ -2797,7 +2797,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
 
     store = verdict_bus.opened(environ, client, objects)
     expander = MirrorExpander(node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth)
-    expander.reader = store.reader
+    expander.reader, expander.image = store.reader, WorkerImage(environ)
     checks: dict[str, Poster] = {}
 
     def poster(repo: str) -> Poster:
@@ -2963,7 +2963,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         LEASE_POLL_MS,
         scheduler.ports.pods,
         manifests,
-        environ.get(IMAGE, ""),
+        WorkerImage(environ),
         pod_images(scheduler.ports.pods),
         scheduler.settings.retention_ms,
     )

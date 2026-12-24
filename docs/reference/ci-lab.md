@@ -276,6 +276,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_SERVED_REPOSITORIES` | yes | no | Repository URLs the scheduler serves, separated by commas or white space; unset or empty, it serves the one repository `CI_LAB_REPOSITORY` names. Intake ignores a head of any other repository |
 | `AGENTIHOOKS_LAB_REMOTE`, `AGENTIHOOKS_LAB_REMOTE_TOKEN` | yes | yes | The lab remote URL a mirror fetches a sha GitHub or the node mirror lacks from, and its token, passed by reference; unset, the mirrors fetch from GitHub and the node mirror only. On a workstation or hive the same pair gives workspaces the `lab` remote; see [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) |
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
+| `CI_LAB_IMAGE_FILE` | yes | no | Path of a file that holds the worker image `CI_LAB_IMAGE` otherwise names, such as a mounted config map key. The scheduler reads it at each use, so a new worker image needs no restart: the next expansion keys its units on it, the next lease call compares workers with it, and an open lease wait ends without a grant. A missing, unreadable or empty file keeps the last value read, then `CI_LAB_IMAGE`, and is logged once. Unset, `CI_LAB_IMAGE` applies as is. A `subPath` mount never receives updates, so mount the whole folder |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
 | `UV_CACHE_DIR` | no | yes | The node's read only uv cache. [Head venv builds](#head-venv-builds) run offline on a writable copy of it, and no ordinary unit receives the variable; unset, builds use the network |
 
@@ -4202,7 +4203,8 @@ scheduler enqueues a grade's misses with its plan's grader revision and with the
 grade's head and base, which is the grade's base whenever that base is an ancestor of the head
 and the head itself when the base descends from it.
 `POST /lease` answers `426` with no grant, and records no offer, for a worker whose pod runs a
-digest other than `CI_LAB_IMAGE` under a floating tag; a pod pinned by digest is never stale, so a
+digest other than the wanted one, `CI_LAB_IMAGE` or the content of the file `CI_LAB_IMAGE_FILE` names,
+under a floating tag; a pod pinned by digest is never stale, so a
 release that leaves the chart's tag pinned changes nothing live. Every other request is answered
 as before.
 
