@@ -454,12 +454,15 @@ class Consumer:
     def resume(self, order: CommandOrder) -> Ack:
         """Reopen a dead agent's own conversation in its seat while its execution still carries the launch and pane the
         hub judged and it still holds its task claim, then record the new pane; the hub checked the ledger claim,
-        generation and seat first."""
+        generation and seat first. Each pod has its own home, so an agent of a pod that is gone is answered failed and
+        the hub hands its task to a fresh agent."""
         runtime: Any = self.runtime
         store: Any = self.store
         held = self._holding(order)
         if held is None:
             return FOREIGN
+        if pod_identity.enabled() and held.member not in ("", pod_identity.name()):
+            return Ack(FAILED, {"host_id": self.hive}, f"pod {held.member} holds its conversation and is gone")
         reaped = runtime.reap(held.name)
         if not reaped.ok:
             return Ack(FAILED, {"host_id": self.hive}, reaped.detail or reaped.status.value)

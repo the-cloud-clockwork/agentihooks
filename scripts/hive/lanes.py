@@ -184,7 +184,8 @@ def stop_once(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, exe
     outcomes: list[str] = []
     for slug in readiness.Source(store).slugs():
         if slug not in held:
-            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime, getattr(store, "redis", None))
+            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime)
+            held[slug].redis = getattr(store, "redis", None)
         outcomes += held[slug].poll()
     return outcomes
 
