@@ -168,7 +168,7 @@ def test_a_pod_without_room_leaves_the_order_to_its_sibling_that_has_it(ordered:
 
 
 @pytest.mark.feature("hive-pod-parts")
-@pytest.mark.parametrize("why", ["both full", "sibling unread", "sibling gone", "switch off"])
+@pytest.mark.parametrize("why", ["both full", "sibling unread", "sibling gone", "sibling draining", "switch off"])
 def test_an_order_no_sibling_can_take_is_answered_as_before(
     ordered: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
@@ -180,6 +180,8 @@ def test_an_order_no_sibling_can_take_is_answered_as_before(
         ordered.hive.lose("pod-0")
         room(ordered.hive, "pod-0", 0)
         room(ordered.hive, "pod-1", 15_000)
+    elif why == "sibling draining":
+        registry.leave(ordered.redis, HIVE, "pod-1", registry.Drain("pod-1", "the hive is stopping"))
     else:
         monkeypatch.setenv(pod_identity.SETTING, "false")
     ordered.orders.send(HIVE, ordered.order)

@@ -611,16 +611,18 @@ class Consumer:
             return bool(pipe.execute()[0])
 
     def _left_to_sibling(self, order: LaunchOrder) -> bool:
-        """Whether a launch stays on the stream for a live sibling pod: this pod holds no login for a master order, or
-        has no room for a worker, and the sibling has it. One no pod can take, or past its answer margin, is answered by
-        the pod that reads it."""
+        """Whether a launch stays on the stream for a live sibling pod that takes agents: this pod holds no login for a
+        master order, or has no room for a worker, and the sibling has it. One no pod can take, or past its answer
+        margin, is answered by the pod that reads it."""
         redis: Any = self.store.redis
         siblings, own = pod_owner.siblings(redis, self.hive), pod_identity.name()
         if not siblings or order.expires_at - ACK_MARGIN_MS <= lease.now_ms(self.store):
             return False
+        record: dict[str, Any] = registry.show(redis, self.hive) or {}
+        members: dict[str, dict[str, Any]] = record.get("members", {})
+        siblings = {pod for pod in siblings if members.get(pod, {}).get("draining") != placement.YES}
         if order.lane != MASTER:
             return self._room(own) == 0 and any(self._room(pod) for pod in siblings)
-        record: dict[str, Any] = registry.show(redis, self.hive) or {}
         key = placement.account_key(order.slot)
         rows: list[dict[str, Any]] = record.get("master_logins", [])
         holding = {row.get(pod_identity.FIELD) for row in rows if placement.account_key(row["account"]) == key}
