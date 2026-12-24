@@ -52,7 +52,7 @@ class _Sub:
 class _Client:
     """Answers every create with reply, and says the stream's leader is "lead" and holds messages up to newest."""
 
-    def __init__(self, reply: dict[str, Any], messages: list[Any], max_payload: int = 1_000_000, newest: int = 0):
+    def __init__(self, reply: dict[str, Any], messages: list[Any], max_payload: int = 1_000_000, newest: int = 99):
         self.reply = {"name": "reader", **reply}
         self.newest = newest
         self.infos: list[str] = []
@@ -343,6 +343,60 @@ def test_the_leader_and_a_server_alone_are_read_with_no_wait(reply: dict[str, An
     client = _Client(reply, [_msg("s.a", b"one", None, 4)], newest=9)
     found = asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a", "s.b"]))
     assert found == {"s.a": nats_batch.Last(b"one", {}, 4)}
+
+
+def _asked_of_leader(client: _Client, subjects: list[str], **how: bool) -> tuple[dict[str, nats_batch.Last], list[str]]:
+    """What a read of subjects answers, and which it asked the leader for, who holds s.c alone."""
+    asked: list[str] = []
+
+    async def get_msg(stream: str, subject: str) -> SimpleNamespace:
+        asked.append(subject)
+        if subject != "s.c":
+            raise NotFoundError(code=404, err_code=10037)
+        return SimpleNamespace(data=b"held", headers={"h": "v"}, seq=12)
+
+    js = _js(client)
+    js.get_msg = get_msg
+    return asyncio.run(nats_batch.last_per_subject(js, "S", subjects, **how)), asked
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(("headers_only", "data"), [(False, b"held"), (True, b"")])
+@pytest.mark.parametrize(
+    ("server", "messages"),
+    [
+        ("lead", [_msg("s.a", None, None, 4), _msg("s.a", None, None, 10)]),
+        ("lead", [_msg("s.a", None, None, 4), _msg("s.b", None, None, 10)]),
+        ("other", [_msg("s.a", None, None, 4), _msg("s.a", None, None, 9)]),
+    ],
+    ids=["a key written again", "a new key", "a server behind"],
+)
+def test_keys_missing_after_a_write_during_the_read_are_asked_of_the_leader(
+    server: str, messages: list[Any], headers_only: bool, data: bytes
+) -> None:
+    client = _Client(_served_by(server, 2), [*messages], newest=9)
+    found, asked = _asked_of_leader(client, ["s.a", "s.b", "s.c", "s.d"], headers_only=headers_only)
+    assert found.pop("s.c") == nats_batch.Last(data, {"h": "v"}, 12)
+    assert found == {
+        message.subject: nats_batch.Last(b"", {}, message.metadata.sequence.stream) for message in messages
+    }
+    assert asked == [subject for subject in ("s.b", "s.c", "s.d") if subject not in found]
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("wildcard", ["s.>", "s.*"])
+def test_a_listing_asks_the_leader_for_no_wildcard(wildcard: str) -> None:
+    client = _Client(_served_by("lead", 1), [_msg("s.a", None, None, 10)], newest=9)
+    assert _asked_of_leader(client, [wildcard]) == ({"s.a": nats_batch.Last(b"", {}, 10)}, [])
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("written", [9, 10])
+def test_missing_keys_are_asked_of_the_leader_only_after_a_write_during_the_read(written: int) -> None:
+    client = _Client(_served_by("lead", 1), [_msg("s.a", None, None, written)], newest=9)
+    found, asked = _asked_of_leader(client, ["s.a", "s.d"])
+    assert found == {"s.a": nats_batch.Last(b"", {}, written)}
+    assert asked == (["s.d"] if written == 10 else [])
 
 
 @pytest.mark.feature("bus-state-batch")

@@ -61,6 +61,39 @@ def test_a_bulk_read_of_the_live_names_store_size_answers_every_key(tmp_path: Pa
             bus.close()
 
 
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("first", ["k0", "new"], ids=["a key sent before", "a key not held before"])
+@pytest.mark.parametrize("held", [40, nats_batch.WIDE + 40], ids=["by name", "by wildcard"])
+def test_a_batch_read_answers_a_key_that_is_written_again_before_it_was_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: int, first: str
+) -> None:
+    """The bucket keeps one message of a key. Flow control stops the server about 2 MiB into the 8 MB it holds, and
+    then first and the last key, which was not sent yet, are written."""
+    keys, bucket = [f"k{number}" for number in range(held)], "hub-timers"
+    create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
+
+    async def meanwhile(js: Any, stream: str, group: list[str], headers_only: bool, _: bool) -> Any:
+        sub, info = await create(js, stream, group, headers_only, True)
+        while sub.pending_msgs < 2:
+            await asyncio.sleep(0.01)
+        for key in (first, keys[-1]):
+            await js.publish(f"$KV.{bucket}.{key}", b"again")
+        return sub, info
+
+    with nats_server.running(tmp_path / "jetstream") as url:
+        bus = nats.open_bus(BusConfig(backend="nats", url=url))
+        try:
+            store = bus.state(bucket)
+            for key in keys:
+                store.create(key, b"x" * (8_000_000 // held))
+            monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
+            entries = dict(zip([*keys, "new"], store.get_many([*keys, "new"])))
+            assert [key for key in keys if entries[key] is None] == []
+            assert [entries[key] and entries[key].value for key in (first, keys[-1])] == [b"again", b"again"]
+        finally:
+            bus.close()
+
+
 def _readers_left(bus: Any) -> list[str]:
     """The consumers the server lists for the batch bucket, once none is left or after LEFT_S."""
     stop = time.monotonic() + LEFT_S
