@@ -1,0 +1,17 @@
+{
+  "id": "lab-unit-crash-reason",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-crash-reason",
+  "behaviour": "When a CI lab unit's worker raises, the worker posts the exception and its last frames under the lease token to the scheduler, which bounds the text and keeps it in that attempt's lease history once the lease reaps, on Redis and on NATS records, and names it in the pass that reaps the lease, so a lost unit shows its cause after its worker pod is gone. A unit that finishes cleanly records none, a token that holds no live lease records none, and a scheduler that refuses the call leaves the worker's own traceback on stderr.",
+  "seam": "scripts.ci_lab.worker.Worker.run_once and drain through scripts.ci_lab.lease_api.serve, observed on scripts.ci_lab.queue.Queue.job lease_history and the actions of scripts.ci_lab.scheduler Scheduler.tick",
+  "tests": [
+    "tests/ci_lab/test_crash_reason.py::test_a_unit_that_raises_shows_its_exception_and_last_frames_after_its_lease_reaps",
+    "tests/ci_lab/test_crash_reason.py::test_a_unit_that_finishes_cleanly_records_no_crash_reason",
+    "tests/ci_lab/test_crash_reason.py::test_a_long_exception_is_cut_to_the_bound_and_keeps_its_type_and_deepest_frame",
+    "tests/ci_lab/test_crash_reason.py::test_the_scheduler_bounds_the_reason_whatever_a_worker_sends",
+    "tests/ci_lab/test_crash_reason.py::test_only_the_live_lease_token_records_a_reason",
+    "tests/ci_lab/test_crash_reason.py::test_each_attempt_keeps_its_own_reason_on_redis_and_on_records",
+    "tests/ci_lab/test_crash_reason.py::test_the_pass_that_loses_a_unit_names_its_crash_reason",
+    "tests/ci_lab/test_crash_reason.py::test_a_scheduler_without_the_route_leaves_the_traceback_on_stderr"
+  ]
+}
