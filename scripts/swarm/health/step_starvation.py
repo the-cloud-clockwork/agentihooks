@@ -5,7 +5,8 @@ A pass record row counts as a completed run when its outcome is ok, or late with
 its interval or a closed gate is not a run. Every other row (abandoned, cut, held, failed or dropped) is a miss: the
 first miss after a completed run starts the starvation clock and each miss counts one pass. A step whose clock passes
 three windows, its interval from budgets.FLOORS at the tick cadence, sends the master seat one urgent inbox item per
-starvation and is listed as a health finding in swarm status.
+starvation and is listed as a health finding in swarm status. The saved state marks each starvation once alarmed, so a
+later pass sends nothing for it; a completion or a new first miss clears the mark.
 """
 
 import hashlib
@@ -84,13 +85,18 @@ def _read_with_rows(store: Any, slug: str, at: int) -> tuple[dict[str, Any], str
 
 def observe(store: Any, slug: str, at: int, windows: Mapping[str, float]) -> dict[str, Any]:
     """Read the pass records journaled since the cursor into each step's last completion or misses, keep ``windows``
-    and save the state; the first read starts at ``at``."""
+    and each alarm mark whose step still has that first miss, and save the state; the first read starts at ``at``."""
     state, cursor, rows = _read_with_rows(store, slug, at)
     steps = dict[str, dict[str, int]](state.get("steps", {}))
     for entry, row in rows:
         note(steps, row, _position(entry)[0])
         cursor = entry
-    state = {"cursor": cursor, "steps": steps, "windows": dict(windows)}
+    alarmed = {
+        name: missed
+        for name, missed in dict[str, int](state.get("alarmed", {})).items()
+        if steps.get(name, {}).get("missed") == missed
+    }
+    state = {"cursor": cursor, "steps": steps, "windows": dict(windows)} | ({"alarmed": alarmed} if alarmed else {})
     _save(store, slug, state)
     return state
 
@@ -147,20 +153,30 @@ def findings(store: Any, slug: str, at: int) -> list[Finding]:
 
 
 def alarm(store: Any, slug: str, state: Mapping[str, Any], at: int) -> list[str]:
-    """Send the master seat one urgent inbox item per starved step and starvation, returning a line per item sent."""
+    """Send the master seat one urgent inbox item per starved step and starvation not yet alarmed, mark each one sent
+    or already sent in the saved state, and return a line per item sent; a send that fails leaves its step unmarked."""
     master = str(seat_address(slug, MASTER))
+    alarmed = dict[str, int](state.get("alarmed", {}))
     lines: list[str] = []
-    for name, entry, window in starved(state, at):
-        summary = _summary(name, entry, at)
-        text = f"URGENT: {summary} on swarm {slug}. Evidence: {'; '.join(_evidence(entry, window))}."
-        item_id = hashlib.sha256(f"{KEY}:{slug}:{name}:{entry['missed']}".encode()).hexdigest()[:12]
-        try:
-            InboxStore(store.redis).send(
-                SENDER, master, text, ref=f"{KEY}:{slug}:{name}:{entry['missed']}", item_id=item_id
-            )
-        except DuplicateItem:
-            continue
-        lines.append(f"step starvation: alarmed {master}: {summary}")
+    try:
+        for name, entry, window in starved(state, at):
+            if alarmed.get(name) == entry["missed"]:
+                continue
+            summary = _summary(name, entry, at)
+            text = f"URGENT: {summary} on swarm {slug}. Evidence: {'; '.join(_evidence(entry, window))}."
+            item_id = hashlib.sha256(f"{KEY}:{slug}:{name}:{entry['missed']}".encode()).hexdigest()[:12]
+            try:
+                InboxStore(store.redis).send(
+                    SENDER, master, text, ref=f"{KEY}:{slug}:{name}:{entry['missed']}", item_id=item_id
+                )
+            except DuplicateItem:
+                pass
+            else:
+                lines.append(f"step starvation: alarmed {master}: {summary}")
+            alarmed[name] = entry["missed"]
+    finally:
+        if alarmed != state.get("alarmed", {}):
+            _save(store, slug, {**state, "alarmed": alarmed})
     return lines
 
 
