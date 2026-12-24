@@ -55,6 +55,7 @@ from scripts.ci_lab import (
     interaction,
     lab_inputs,
     lease_api,
+    loads,
     memory_sink,
     merged_retirement,
     merges,
@@ -477,9 +478,10 @@ class Ports:
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
     service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
     listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
-    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing, and
+    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing,
     the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
-    reconciliation lists to take in a head no webhook event reached the lab with."""
+    reconciliation lists to take in a head no webhook event reached the lab with, and the reader of what the node
+    cache loads for a refused head, when the service holds one."""
 
     inbox: Inbox
     expander: Expander
@@ -491,6 +493,7 @@ class Ports:
     bundle: Callable[[str], bytes | None] | None = None
     ahead: Callable[[str, int, str], None] = unasked
     open_pulls: reconciliation.Reader | None = None
+    packages: Callable[[str, str, str, Sequence[str]], loads.Caches] | None = None
 
 
 @dataclass(frozen=True)
@@ -534,7 +537,7 @@ class State:
     instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
     required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
     promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
-    and the packages the lab's cache lacks when it was refused for them."""
+    the packages the lab's cache lacks when it was refused for them and which try to load them that refusal asked."""
 
     run: str
     repo: str
@@ -568,6 +571,7 @@ class State:
     posts_gate: bool = False
     error: str = ""
     refusal: str = ""
+    loading: int = 0
 
 
 StoredGrade = str | bytes | Mapping[str, str]
@@ -786,6 +790,9 @@ def _scope(state: State) -> str:
     return state.outputs.get("select", {}).get("scope", "none")
 
 
+scope_of = _scope
+
+
 def _concluded(state: State) -> str:
     """Return the required check's conclusion over the grade's gates by its tier's rules: success when they pass,
     neutral when they would pass had each neutral gate passed, and failure otherwise."""
@@ -956,6 +963,7 @@ class Scheduler:
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
+            *loads.due(self, now_ms),
             *self._release(now_ms),
             *merged_retirement.retire(retirement),
             *self._reap(now_ms),
@@ -1196,6 +1204,8 @@ class Scheduler:
         waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": now_ms}
         self.client.hset(WAITING, name, json.dumps(waiting))
         return f"received {request.head} on {lane}"
+
+    hold = _hold
 
     def _unhold_notice(self, request: GradeRequest) -> None:
         """Drop the waiting notice a request's head left in either class once a pull request names it: the fields it
@@ -1902,19 +1912,7 @@ class Scheduler:
         scope = _scope(state)
         if not state.superseded and state.required != list(_frame_required(state.tier, scope)):
             self._keep(state)
-            request = GradeRequest(
-                state.repo,
-                state.head,
-                state.base,
-                Priority(state.tier),
-                "scheduler",
-                False,
-                plant=scope == "full",
-                pull_number=state.pull_number,
-                promotion=state.promotion,
-                gate=state.ref == DEV_REF,
-            )
-            return self._regrade(state, request, now_ms)
+            return self._regrade(state, loads.request(state, scope == "full", False), now_ms)
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
             self._drop(run)
@@ -2056,7 +2054,7 @@ class Scheduler:
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
         title = f"{CLASSES[state.tier]} grade {status}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
-        summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots)
+        summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
@@ -2816,6 +2814,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         expander.bundle,
         ahead=resolve_merges.ask,
         open_pulls=open_pulls.OpenPulls(),
+        packages=loads.Packages(expander.mirror),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
@@ -2906,7 +2905,8 @@ def listen(
     api, steering, exposition = ports
     bundler = scheduler.ports.bundle if scheduler.ports.bundle is not None else lease_api.unbundled
     lease = partial(lease_api.answer, leases, Uploads(scheduler.objects), bundler=bundler)
-    port = service.Routes(lease, capacity, scheduler.grades_of)
+    asked = partial(loads.respond, scheduler.client)
+    port = service.Routes(lease, capacity, scheduler.grades_of, lambda *call: asked(clock(), *call))
     stored = partial(unit_reports.read, scheduler.objects)
     servers = (
         service.serve("", api, port),

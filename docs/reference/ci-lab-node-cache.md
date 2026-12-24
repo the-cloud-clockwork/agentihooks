@@ -124,6 +124,7 @@ refresh starts is the work duration plus this sleep. A failed script prints
 | `/cache/git/.warm.lock` | Exclusive lock held during a refresh pass |
 | `/cache/uv` | uv cache; the script sets `UV_CACHE_DIR` to this directory |
 | `/cache/uv/warmed-lock` | Blob IDs of dev's requirements lock, excludes file and constraints file, in that order and separated by spaces, whose uv installation last succeeded; `none` stands for an absent excludes or constraints file |
+| `/cache/uv/heads/<digest>` | The uv cache of one refused head's lock, with its own `warmed-lock`; see [Loads for refused heads](#loads-for-refused-heads) |
 | `/tmp/warm-uv` | Disposable venv and requirements used for warming; removed after a successful install |
 
 Each pass first takes a nonblocking exclusive `flock` on `git/.warm.lock`. When another
@@ -168,6 +169,34 @@ the lock. A worker image change with the three files unchanged does not trigger 
 provide git, flock, uv and a Python version compatible with the dev lock; the script sets no
 Python version option and does not validate every cached artifact on a marker hit.
 
+## Loads for refused heads
+
+After each refresh the warm loop runs `python -m scripts.ci_lab warm-heads /cache/uv`, which loads the packages of
+heads the lab [refused](ci-lab.md#a-head-whose-packages-the-cache-lacks) because this cache lacks them. It needs
+`CI_LAB_SCHEDULER_URL` and `CI_LAB_NODE_NAME`, and does nothing until `warmed-lock` exists.
+
+| Call to the scheduler port | Meaning |
+|---|---|
+| `GET /loads?node=<node>` | `wanted`: each load this node has not answered, with its lock, excludes and dependency lists. `keep`: the digest of every lock whose folder stays |
+| `POST /loads` with `node`, `load`, `digest` and `loaded` | This node loaded it (`true`) or could not (`false`); `404` when no such load is open |
+
+Each load fills `/cache/uv/heads/<digest>`, where the digest is the sha256 of the lock followed by the excludes, the
+key of the [head's venv](ci-lab.md#head-venv-builds). The folder starts as hard links to dev's cache, so it takes only
+the space of what the head adds, and ends with a `warmed-lock` of its own. Dev's files, its `warmed-lock` and the
+readiness probe do not change. A folder no load keeps is removed on the next pass.
+
+The cache is shared by every worker of the node, so a load takes nothing from a branch but text:
+
+- Only heads of the repository are asked for, never a fork's; the scheduler decides that.
+- The lock may hold only `name==version` lines with a marker, the excludes only names, and a dependency may name no URL
+  or path. Any other line fails the load before uv starts.
+- uv runs with `--no-config`, `--no-sources` and `--only-binary :all:` on a `pyproject.toml` written from the dependency
+  lists alone, so no table, index or build hook of the branch is read and nothing is built.
+
+A load that fails prints `load <head>-<try> failed: <reason>` and leaves no folder. One that ends prints
+`load <head>-<try> done: uv/heads/<digest>`. A package that has no wheel for the worker's Python cannot be loaded, so
+the head stays refused until dev carries it.
+
 ## Verify every node
 
 After CI deploys the chart, compare the eligible node count with the DaemonSet and check
@@ -182,8 +211,9 @@ kubectl -n ci-lab get pods -l app.kubernetes.io/component=node-cache -o wide
 ```
 
 `DESIRED` must match the eligible CI node count. `CURRENT`, `READY`, `UP-TO-DATE` and
-`AVAILABLE` must reach that count for a completed rollout. There is no readiness probe for
-cache contents: a running, Ready pod can repeatedly fail to fetch or install dependencies.
+`AVAILABLE` must reach that count for a completed rollout. The readiness probe compares
+`uv/warmed-lock` with dev's three files in the mirror, so a pod is Ready once dev's packages are warm; it
+says nothing of a later failed fetch or of the loads of refused heads.
 
 Select a cache pod on each eligible node and run these read only checks, replacing the
 example pod name with that pod's name:
@@ -223,7 +253,9 @@ the deployment repository's CI; a green fake-tool run does not establish live ca
 | Pending or init failing | Read pod events, node taints, requests and limits, worker image pull status and hostPath permissions; `prepare` needs its restricted root/CHOWN operation to succeed |
 | `node cache refresh failed` and old or absent fetch stamp | Read the preceding git error; check repository access, DNS, egress and mirror ownership. Repair deployment configuration through its pull request process |
 | `mirror fetched` but no current `warmed-lock` | Read the uv error. For example, Python 3.12 cannot install a lock dependency requiring Python 3.13. Fix the worker image or dev lock through its owning repository and deploy it |
-| Pod is Ready while warming keeps failing | Ready tracks the container, not cache success. Compare the fetch stamp and warmed lock with the checks above |
+| Pod is not Ready | Its `warmed-lock` is not dev's current key. Read the warm container's log for the uv error |
+| `the loads of refused heads were not read` | The scheduler port gave no answer. Check the scheduler pod and that its network policy admits the node cache pods to port 8800; heads stay refused meanwhile |
+| `load <head>-<try> failed` | Read the reason after it: a lock line that is no pinned package, a package with no wheel, or a network error, which the second try may pass |
 | Warmer reports current after an excludes-only change | Compare the second value of `warmed-lock` with dev's excludes blob in the node mirror; an old fetch stamp means the change has not reached the mirror |
 | Errors after changing the UID or cache path | Existing nested files keep their old ownership, and another host path starts another cache; plan the deployment change accordingly |
 | Worker still misses git or no mirror age sample appears | This DaemonSet neither mounts worker volumes nor exports the scheduler series. Check the worker's read only mounts and git hit counter in [Worker Deployment](ci-lab.md#worker-deployment); the scheduler sets the mirror age series only from a whole number `fetched-at` stamp under its own `CI_LAB_GIT_MIRROR`, and a worker sets the node series only with `CI_LAB_NODE_NAME` and the same kind of stamp under its mounted mirror |

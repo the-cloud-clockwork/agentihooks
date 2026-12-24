@@ -1235,8 +1235,10 @@ or from trees they already hold.
   lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
   leaves the unit's lease for the scheduler to reap.
 - A head whose lock and excludes digest differs from the image's baked venv builds
-  its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
-  needs a package dev's lock lacks is refused by name after its first unit. See
+  its venv offline from the node's uv cache, which is warmed from dev's lock. A head that
+  needs a package dev's lock lacks is refused by name after its first unit, and graded again once the
+  node cache loaded its packages, which a fork's head never gets. A package with no wheel for the
+  worker's Python is not loaded. See
   [A head whose packages the cache lacks](#a-head-whose-packages-the-cache-lacks).
 - Seccomp is `Unconfined` for the whole pod; a `Localhost` profile that adds only the namespace
   calls bubblewrap needs is not written.
@@ -3352,10 +3354,32 @@ The lab refused this head: its environment needs packages the lab's package cach
 
 The names are the ones uv printed, at most 50, so a resolve that stops at its first miss names one. The checks
 conclude `neutral` unless a unit already failed, since the head did nothing wrong. The pass prints
-`refused <run>: the package cache lacks <packages>`, and the grade carries them as `refusal`. The node cache holds
-the packages once dev's lock carries them and the node warmed again; then `agentihooks ci lab rerequest`
-or a new push grades the head. A node that never finished warming names no package, so its units still crash and run
-once more. `tests/ci_lab/test_unbuilt_head.py` covers this as `lab-unbuilt-head-refused`.
+`refused <run>: the package cache lacks <packages>`, and the grade carries them as `refusal`. A node that never
+finished warming names no package, so its units still crash and run once more. `tests/ci_lab/test_unbuilt_head.py`
+covers this as `lab-unbuilt-head-refused`.
+
+##### The lab loads the packages and grades the head again
+
+The refusal of a head of the repository also asks the node cache for the packages of that head's lock, and the check
+says so with the try it is. `scripts/ci_lab/loads.py` keeps the ask with the lock, the excludes and the project's
+dependency lists of the head and, for a pull request grade, of the test merge it was graded on. The warmer of each
+node reads the ask on its next pass, loads the packages into a cache folder of that lock's own and answers; see
+[Loads for refused heads](ci-lab-node-cache.md#loads-for-refused-heads). Once every node that asked within the last 5
+minutes answered that it holds them, the pass prints `grading <head> again: the node cache holds its packages` and
+grades each refused grade of the head again as a rerequest does.
+
+| Case | What happens |
+|---|---|
+| The head is a pull request head from a fork, or only a merge queue branch or no ref of the repository names it | Nothing is loaded and the refusal stands. A head counts as the repository's own when it is the tip of one of its branches, merge queue branches left out, or was pushed to a lab grade ref and no GitHub ref names it |
+| Its lock or `pyproject.toml` cannot be read | Nothing is loaded and the refusal stands |
+| A node could not load the packages, or not every node answered within 15 minutes | The try is spent; the pass prints `loading the packages of <head> once more` |
+| The second try failed too | `gave up loading the packages of <head>: its refusal stands`. `agentihooks ci lab rerequest` or a new push grades the head once dev carries the packages |
+| The head is refused again after its packages were loaded | It spends the next try; the third refusal asks nothing |
+| A newer head took the lane, or waits in it | The older head is not graded again |
+| 8 heads are loading at once | A further head is refused with no load |
+
+A head is tried twice (`loads.TRIES`). Its ask and its cache folders are forgotten a day after its last try.
+`tests/ci_lab/test_loads.py` and `tests/ci_lab/test_head_cache.py` cover this as `lab-head-packages-loaded`.
 
 #### How a completed check run names its failed and lost units
 
@@ -4335,6 +4359,9 @@ or a report that breaks the rule.
 | `agentihooks-ci:verdict:<kind>:<key>` | string | The verdict as JSON with sorted keys; a `static` or `test` entry expires seven days after its write (`EXPIRING`, `EXPIRY_S`) and no read renews it, an entry of any other kind has no expiry |
 | `agentihooks-ci:disabled` | set | The kinds `get` never returns a verdict for |
 | `agentihooks-ci:unfiled` | hash | Per kind, the JSON list of the reuse audit's mismatches whose ledger task is not filed yet; see [What a mismatch does](#what-a-mismatch-does) |
+| `agentihooks-ci:loads` | hash | Per repository and refused head, the load asked of the node cache: its try, when it was asked, whether it is open, the grades to run again and the files of each lock |
+| `agentihooks-ci:load-answers` | hash | Per load, lock digest and node, `loaded` or `failed` |
+| `agentihooks-ci:load-nodes` | hash | Per node, when its warmer last asked for loads |
 
 The constants are `PREFIX` (`agentihooks-ci:`), `INDEX` (`agentihooks-ci:verdict:`),
 `DISABLED` and `UNFILED`. Other lab keys share the prefix, so a pattern that targets verdicts is
@@ -5806,6 +5833,10 @@ background child a hook leaves in that group does not outlive the command.
 
 #### Offline builds from the node uv cache
 
+A build whose lock the node loaded for a refused head runs from `heads/<digest>` of the node cache, any other from
+the node cache itself (`uv_cache.lent_for`). The copy of the node cache leaves `heads` out, and the copy of a head's
+cache is kept under `root/heads/uv-cache`, so neither displaces the other.
+
 `uv_cache.cache_for(source, root)` copies the node cache to
 `root/uv-cache/<sha256 of its warmed-lock marker>`: links and execute bits are kept, every file is
 writable by the worker, and entries uv has not finished (`.tmp*`) are left out. The first build
@@ -6016,7 +6047,7 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
 | `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
 | `uv cache miss: the node uv cache <source> holds no warmed-lock marker, so node warming never finished` | The node cache is missing or its first warming has not succeeded | No copy and no venv | Builds once the [node cache](ci-lab-node-cache.md) is warm |
-| `uv cache miss for <tree>: <packages>; its log is <log>` | The offline install needs packages the node cache does not hold | That command's run folder and log, and an unmarked venv | Raises the same until dev's lock carries the packages and the node warms again |
+| `uv cache miss for <tree>: <packages>; its log is <log>` | The offline install needs packages the node cache does not hold | That command's run folder and log, and an unmarked venv | Raises the same until the node loaded the head's packages, or dev's lock carries them and the node warms again |
 | `the node uv cache <source> could not be copied: <reason>` | Two copies in a row failed or were torn by a warming | No copy and no venv | Copies again |
 | Either uv message with `code None` | The command ran past `Build.timeout` and the sandbox killed its process group | The run folder with the output written so far | Builds again |
 

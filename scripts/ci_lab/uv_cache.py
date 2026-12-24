@@ -12,9 +12,10 @@ from pathlib import Path
 
 from scripts.ci_lab.sandbox import CannotRun
 
-__all__ = ["cache_for", "lent"]
+__all__ = ["HEADS", "MARKER", "UNFINISHED", "cache_for", "lent", "lent_for"]
 
 COPIES = "uv-cache"
+HEADS = "heads"
 MARKER = "warmed-lock"
 UNFINISHED = ".tmp"
 ATTEMPTS = 2
@@ -35,9 +36,10 @@ def _stop(error: OSError) -> None:
 
 def _copy(source: Path, target: Path) -> None:
     """Copy source to target, which its owner can write, keeping links and execute bits and leaving out the entries
-    uv has not finished."""
+    uv has not finished and the caches of refused heads."""
     for folder, names, files in source.walk(on_error=_stop):
-        names[:] = [name for name in names if not name.startswith(UNFINISHED)]
+        left_out = {HEADS} if folder == source else set[str]()
+        names[:] = [name for name in names if not (name.startswith(UNFINISHED) or name in left_out)]
         made = target / folder.relative_to(source)
         made.mkdir()
         for name in files:
@@ -103,3 +105,12 @@ def lent(source: Path, root: Path) -> Generator[Path, None, None]:
             if copy.is_dir():
                 yield copy
                 return
+
+
+@contextmanager
+def lent_for(source: Path, digest: str, root: Path) -> Generator[Path, None, None]:
+    """Yield the copy of the cache the node loaded for the lock of this digest, else of the node's own. A head's copy is
+    kept under a folder of its own, so it never displaces the node's."""
+    loaded = source / HEADS / digest
+    with lent(loaded, root / HEADS) if (loaded / MARKER).is_file() else lent(source, root) as copy:
+        yield copy

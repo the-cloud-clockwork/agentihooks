@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
-from scripts.ci_lab.uv_cache import lent
+from scripts.ci_lab.uv_cache import lent_for
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
 __all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "grade", "venv_for", "view"]
@@ -70,12 +70,13 @@ def _misses(log: Path) -> list[str]:
 
 
 @contextmanager
-def _offline(root: Path, build: Build) -> Generator[dict[str, str], None, None]:
-    """Yield the variables that keep uv offline on the worker's copy of the node cache, none without a node cache."""
+def _offline(root: Path, build: Build, digest: str) -> Generator[dict[str, str], None, None]:
+    """Yield the variables that keep uv offline on the worker's copy of the node cache, the one loaded for the lock of
+    this digest when there is one; none without a node cache."""
     if build.node_cache is None:
         yield {}
         return
-    with lent(build.node_cache, root) as cache:
+    with lent_for(build.node_cache, digest, root) as cache:
         yield {
             "UV_CACHE_DIR": str(cache),
             "UV_OFFLINE": "1",
@@ -84,7 +85,7 @@ def _offline(root: Path, build: Build) -> Generator[dict[str, str], None, None]:
         }
 
 
-def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
+def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None:
     """Build venv from tree in the sandbox with the whitelist and PATH: uv venv on the worker's Python, then uv pip
     install of the project's dev and all extras constrained by tree's tracked test lock, less its excluded packages,
     removing each step's run folder. A build with a node cache runs offline without network on a copy of it, any
@@ -105,7 +106,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
         "pip install": [uv, "pip", "install", "--python", str(venv / "bin" / "python"), *constraints, *project],
     }
     networked = build.node_cache is None
-    with _offline(root, build) as offline:
+    with _offline(root, build, digest) as offline:
         whitelist = {"PATH": os.defpath, **build.whitelist, **offline}
         for step, argv in steps.items():
             outcome = Sandbox(runs, tree, build.ports, whitelist).run(argv, build.timeout, net=networked)
@@ -130,7 +131,7 @@ def venv_for(lockfile_digest: str, tree: Path, root: Path, build: Build, baked: 
         fcntl.flock(lock, fcntl.LOCK_EX)
         built = not _marked(venv, lockfile_digest)
         if built:
-            _sync(tree, venv, root, build)
+            _sync(tree, venv, root, build, lockfile_digest)
             (venv / MARKER).write_text(f"{lockfile_digest}\n")
     return venv, built
 

@@ -650,7 +650,7 @@ def lab_unbuilt_head_refused() -> bool:
     slots = [tried, Slot("test", "other", [], job="other", held=True)]
     state = SimpleNamespace(run="probe", repo="probe", head="head", refusal="", superseded=False)
     state.units = {slot.key: slot for slot in slots}
-    replies: dict[str, Any] = {"queue": queue, "grades_of.return_value": []}
+    replies: dict[str, Any] = {"queue": queue, "grades_of.return_value": [], "ports.packages": None}
     unbuilt.end(Mock(**replies), cast(Any, state))
     named = "does not hold: probe-package." in unbuilt.lines(state.refusal, True, slots)
     return ended and named and [slot.outcome for slot in slots] == ["unbuilt", "unbuilt"]
