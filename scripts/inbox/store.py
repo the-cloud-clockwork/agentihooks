@@ -203,6 +203,24 @@ class InboxStore:
         slug = self.names.slug_of(receiver)
         return scope.host(self.redis, slug, receiver) if slug else ""
 
+    def homes(self, addresses: list[str]) -> dict[str, str]:
+        """``home`` of each of ``addresses``, in reads whose number does not grow with them."""
+        from scripts.hive import scope
+
+        if not scope.joined(self.redis):
+            return dict.fromkeys(addresses, "")
+        held = self.seats.occupants(address for address in addresses if is_seat(address))
+        receivers = {address: held[address].occupant if address in held else address for address in addresses}
+        resolved = self.names.resolve_many(sorted(set(receivers.values())))
+        swarms: dict[str, list[str]] = {}
+        for name, slug in self.names.slugs_of(sorted(set(resolved.values()))).items():
+            if slug:
+                swarms.setdefault(slug, []).append(name)
+        placed: dict[str, str] = {}
+        for slug, names in swarms.items():
+            placed.update(scope.hosts(self.redis, slug, names))
+        return {address: placed.get(resolved[receiver], "") for address, receiver in receivers.items()}
+
     def worlds(self) -> list["InboxStore"]:
         """This inbox and, for the controller's, each joined hive member's, which holds the mail of the agents that
         member runs."""
@@ -227,14 +245,8 @@ class InboxStore:
         if not master:
             return ""
         receiver = self.seats.occupant(address).occupant if is_seat(address) else address
-        return next(
-            (
-                agent.task
-                for agent in RedisStore(self.redis).agents(master.split("@", 1)[1])
-                if agent.name == receiver and agent.state != "finished" and agent.task != MASTER
-            ),
-            "",
-        )
+        task = RedisStore(self.redis).execution_registry.current_task(master.split("@", 1)[1], receiver)
+        return task if task and task != MASTER else ""
 
     def send(
         self, sender: str, address: str, text: str, ref: str = "", fyi: bool = False, task: str = "", item_id: str = ""
