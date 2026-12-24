@@ -346,7 +346,7 @@ def test_the_leader_and_a_server_alone_are_read_with_no_wait(reply: dict[str, An
 
 
 def _asked_of_leader(client: _Client, subjects: list[str], **how: bool) -> tuple[dict[str, nats_batch.Last], list[str]]:
-    """What a read of subjects answers, and which it asked the leader for, who holds s.c alone."""
+    """Reads subjects and gives the answer and the subjects the leader was asked for. The leader holds only s.c."""
     asked: list[str] = []
 
     async def get_msg(stream: str, subject: str) -> SimpleNamespace:

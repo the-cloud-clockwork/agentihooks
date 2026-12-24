@@ -114,7 +114,8 @@ async def last_per_subject(
     that server holds what the leader held when the read began, and fails when it stays behind.
 
     A subject that is written again before it was sent may be left out. When a write during the read shows, the named
-    subjects still missing are read from the leader; those a wildcard stands for are not known and stay left out.
+    subjects still missing are read from the leader, one request each, also those that never held a message. Those a
+    wildcard stands for are not known and stay left out.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
