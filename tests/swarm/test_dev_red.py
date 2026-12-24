@@ -9,7 +9,10 @@ from scripts.swarm.store import PREFIX, RedisStore
 from tests.swarm.test_tick import FakeLedger
 
 ENDPOINT = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
-JQ = ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"
+JQ = (
+    '.workflow_runs[] | {id, conclusion, head_sha: (((.display_title // "") '
+    '| capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha), html_url} | @json'
+)
 GREEN = [{"id": 42, "conclusion": "success"}]
 
 
