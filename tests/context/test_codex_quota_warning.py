@@ -1,9 +1,11 @@
 """Codex sessions read their own quota, warn once per account, window and reset, and hand off by resuming."""
 
 import json
+import os
 import shlex
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -67,6 +69,24 @@ def test_a_passed_codex_reset_counts_as_an_empty_window(codex):
     now = time.time()
     _rollout(codex, SID, 97.0, 91.0, int(now - 1), int(now + 86400))
     assert qp._session_windows(SID) == (0.0, 91.0, None, int(now + 86400))
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_refresh_arms_the_warning_again_after_the_warned_session_is_gone(codex: Path) -> None:
+    now = time.time()
+    claim = qp.AGENTIHOOKS_HOME / "quota_policy" / "warned" / "codex-alpha-7-day"
+
+    def warning(session: str, week: float) -> str | None:
+        _rollout(codex, session, 0.0, week, int(now + 3600), int(now + 86400))
+        return qp.early_warning(session)
+
+    assert warning(SID, 91.0)
+    assert warning(PEER, 10.0) is None
+    assert claim.exists()
+    os.utime(claim, (now - qp.QUOTA_USAGE_STALE_SEC - 5,) * 2)
+    assert warning(PEER, 10.0) is None
+    assert not claim.exists()
+    assert warning(BETA, 91.0)
 
 
 def test_controlled_crossings_give_exactly_one_warning_each_and_a_reset_rearms_it(codex):

@@ -2,13 +2,12 @@
   "id": "quota-refreshed-notice",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3063",
-  "behaviour": "A session, in a swarm or outside of one, hears once that its quota was refreshed as soon as a live reading shows the use fell by ten points or more, also when the reset date stayed the same, and is told to ignore every earlier quota warning. A status line that only repaints never makes an old reading new, the usage box shows with the week alone, and a Fable block lifts when a later probe finds room or after a quarter of an hour for one prompt.",
+  "behaviour": "A session, in a swarm or outside of one, hears once that its quota was refreshed as soon as a live reading of the warned account is below the percent and the level of the warning, also when the reset date stayed the same, and is told to ignore every earlier quota warning. A session resumed on another account hears of the move instead. A status line that only repaints never makes an old reading new, for the session and for the hive, the usage box shows with the week alone, and a Fable block lifts when a later probe finds room or after a quarter of an hour for one prompt.",
   "semgrep_rule": "feature-quota-refreshed-notice",
-  "seam": "hooks.context.quota_refresh.notice through hook_manager's prompt and tool call hooks, hooks.context.quota_usage.record_rate_limits, live_reading and guard_model_limit",
+  "seam": "hooks.context.quota_refresh.notice through hook_manager's prompt and tool call hooks, hooks.context.quota_usage.record_rate_limits, live_reading and guard_model_limit, scripts.hive.daemon._claude_snapshots",
   "tests": [
     "tests/context/test_quota_refresh.py::test_a_refresh_by_hand_with_the_same_reset_date_is_told_once",
     "tests/context/test_quota_refresh.py::test_the_next_refresh_is_told_again",
-    "tests/context/test_quota_refresh.py::test_a_small_drop_and_a_session_without_a_reading_say_nothing",
     "tests/context/test_quota_refresh.py::test_an_idle_status_line_never_makes_an_old_reading_new",
     "tests/context/test_quota_refresh.py::test_a_reading_stored_before_the_model_time_keeps_its_time_while_it_repaints",
     "tests/context/test_quota_refresh.py::test_a_newer_probe_of_the_same_account_replaces_the_old_reading_at_the_first_prompt",
@@ -22,6 +21,7 @@
     "tests/context/test_quota_refresh.py::test_a_codex_session_hears_it_and_its_early_warning_is_armed_again",
     "tests/context/test_quota_refresh.py::test_a_later_probe_with_room_lifts_the_fable_block",
     "tests/context/test_quota_refresh.py::test_the_fable_block_lets_one_prompt_measure_again_after_a_quarter_hour",
-    "tests/swarm/test_fresh_checks.py::test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts"
+    "tests/swarm/test_fresh_checks.py::test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts",
+    "tests/hive/test_daemon.py::test_a_repainted_status_line_never_renews_the_reading_the_hive_reports"
   ]
 }

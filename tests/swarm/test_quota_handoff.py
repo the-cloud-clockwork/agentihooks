@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
 from scripts.swarm.runtime import HerdrRuntime
@@ -77,7 +78,7 @@ def test_a_new_agent_gets_its_own_warning_after_a_reset():
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to first"]
     storage.put_agent("sw", AgentRecord("second", "eng", "f", harness="claude", account="spent"))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to second"]
-    assert len(InboxStore(storage.redis).pending_items("first")) == 2
+    assert [item.state for item in InboxStore(storage.redis).inbox("first")] == ["cancelled", "pending"]
     assert len(InboxStore(storage.redis).pending_items("second")) == 1
 
 
@@ -103,7 +104,42 @@ def test_an_operator_quota_refresh_with_the_same_reset_date_rearms_the_warning()
     assert storage.redis.hget(lives_key, "same") is None
     storage.redis.set(key, json.dumps({"accounts": [crossed.__dict__]}))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
-    assert len(InboxStore(storage.redis).pending_items("same")) == 2
+    assert [item.state for item in InboxStore(storage.redis).inbox("same")] == ["cancelled", "pending"]
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_refresh_withdraws_the_early_warning_and_its_health_proof() -> None:
+    from tests.store_double import StoreDouble
+
+    storage = RedisStore(StoreDouble())
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key, inbox = storage.key("sw", "quota-capacity"), InboxStore(storage.redis, session_id="s1")
+    warned, lives = storage.key("sw", "quota-warnings"), storage.key("sw", "quota-warning-lives")
+
+    def pass_with(five: float, week: float, state: str = "OPEN") -> list[str]:
+        storage.redis.set(key, json.dumps({"accounts": [account(five=five, week=week, state=state).__dict__]}))
+        return quota_handoff.warn("sw", storage, {})
+
+    assert pass_with(96, 91)
+    item = inbox.pending_items("same")[0]
+    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90), "five_hour": (96, 95)}
+    pass_with(0, 0, "UNKNOWN")
+    pass_with(96, 8)
+    assert inbox.get(item.id).state == "pending"
+    inbox.deliver(item.id, "same")
+    pass_with(1, 8)
+    assert (inbox.get(item.id).state, storage.redis.hget(lives, "same")) == ("delivered", "1")
+    inbox.confirm(item.id, "same")
+    pass_with(1, 8)
+    assert inbox.get(item.id).state == "cancelled"
+    assert storage.redis.hget(lives, "same") is None and storage.redis.hget(warned, "same") is None
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_warning_on_a_reserved_account_is_about_the_worker_line() -> None:
+    held = replace(account(week=31), reserved="reserved master slot")
+    levels = quota_handoff.levels(held, quota_handoff.Thresholds(), ["week"])
+    assert levels == {"seven_day": (31, 30)}
 
 
 @pytest.mark.feature("quota-warning-rearms-after-refresh")

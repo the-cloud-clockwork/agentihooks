@@ -1879,6 +1879,24 @@ def test_snapshot_missing_windows_bad_records_and_newer_cache(monkeypatch, tmp_p
     assert result.seven_day == balancer.QuotaWindow()
 
 
+@pytest.mark.feature("quota-refreshed-notice")
+def test_a_repainted_status_line_never_renews_the_reading_the_hive_reports(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.setattr(daemon.account_sessions, "live_sessions", lambda: {1: "one"})
+    monkeypatch.setattr(daemon.broadcast, "_load_sessions", lambda: {"idle": {"pid": 1}})
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    for now, api_ms, expected in ((100.0, 5, 100.0), (900.0, 5, 100.0), (950.0, 6, 950.0)):
+        monkeypatch.setattr(quota_usage.time, "time", lambda now=now: now)
+        limits = {"seven_day": {"used_percentage": 57, "resets_at": 9000}}
+        quota_usage.record_rate_limits("idle", limits, {}, api_ms)
+        observed: dict[str, Any] = {}
+        daemon._claude_snapshots(observed)
+        assert observed["one"][0] == expected
+
+
 def test_api_fields_empty_login_and_zero_sessions(observations, monkeypatch):
     from scripts.routing.slots import Slot
 
