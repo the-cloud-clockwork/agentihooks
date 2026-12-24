@@ -1,3 +1,6 @@
+from typing import Any
+
+
 class Hive:
     @property
     def auth(self):
@@ -28,6 +31,12 @@ class Hive:
         from scripts.hive import herdr_stats
 
         return herdr_stats
+
+    @property
+    def hive_names(self) -> Any:
+        from scripts.hive import hive_names
+
+        return hive_names
 
     @property
     def headroom(self):

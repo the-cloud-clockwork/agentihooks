@@ -6270,7 +6270,7 @@ in place and moves the master to another hive.
 
 | Column | Shows |
 |---|---|
-| hive | The hive's name; hovering shows its id. |
+| hive | The hive's name, or `unnamed hive` while it has none. The id shows nowhere: tooltips, control labels and messages name the hive too. |
 | state | `live` while the last heartbeat is under ninety seconds old, else `quiet`. |
 | ui, ephemeral | `yes` or `no`, editable. |
 | excluded | Comma list, editable. |

@@ -41,9 +41,10 @@ def capacity(measured: dict) -> tuple[float, float, int, int]:
 
 def labels(live: list[dict[str, Any]]) -> dict[str, str]:
     """Each live hive's row name by hive id: the name the hive registry holds, the one hive list prints, and its
-    member names instead when another live hive shares that name and it has members."""
+    member names instead when another live hive shares that name and it has members. Hives with no name yet all stay
+    unnamed."""
     base = {hive["id"]: hive["name"] for hive in live}
-    shared = Counter(base.values())
+    shared = Counter(name for name in base.values() if name != ports.hive().hive_names.UNNAMED)
     named = {hive["id"]: ", ".join(sorted(hive.get("members") or {})) for hive in live}
     return {hive: named[hive] if shared[name] > 1 and named[hive] else name for hive, name in base.items()}
 
@@ -54,7 +55,7 @@ def seats(
     """Registered seats of every swarm, masters included and those with no session left out, by the hive each runs on
     and the harness it runs, or NOT_UP while it still starts or has no harness recorded: one entry per live hive, empty
     where no seat runs, then one per other hive a seat names, under its registered name or, when the registry does not
-    know it, its id."""
+    know it, as an unnamed hive."""
     here, host = ports.swarm().commands.hive_id(), ports.hive().reports.host
     names = {hive["id"]: hive["name"] for hive in hives} | labels(live)
     counted: dict[str, dict[str, int]] = {hive["id"]: {} for hive in live}
@@ -65,7 +66,8 @@ def seats(
             counts = counted.setdefault(agent.hive or host(agent) or here, {})
             kind = agent.harness if agent.harness and agent.state not in STARTING else NOT_UP
             counts[kind] = counts.get(kind, 0) + 1
-    return [(hive, names.get(hive, hive), counts) for hive, counts in counted.items()]
+    unnamed = ports.hive().hive_names.UNNAMED
+    return [(hive, names.get(hive, unnamed), counts) for hive, counts in counted.items()]
 
 
 def sessions(counts: dict[str, int]) -> int:
@@ -90,7 +92,8 @@ def tally(machines: list[tuple[str, str, dict[str, int]]]) -> tuple[dict, list[d
 def view(store: object, now_ms: int) -> dict:
     registry, headroom = ports.hive().registry, ports.hive().headroom
     running = sum(store.config(slug).state == "running" for slug in store.slugs())
-    hives = registry.hives(store.redis)
+    called = ports.hive().hive_names.called
+    hives = [{**hive, "name": called(store.redis, hive)} for hive in registry.hives(store.redis)]
     live = [hive for hive in hives if registry.live(hive, now_ms)]
     readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in live}
     measured = [reading for reading in readings.values() if reading is not None]

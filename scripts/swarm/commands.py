@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from scripts.hive import registry
+from scripts.hive import hive_names, registry
 from scripts.swarm import bottleneck_status, execution_card, lease
 from scripts.swarm.store import AUTOMATIC, RedisStore, SwarmConfig
 from scripts.swarm_v2.herdr import visibility
@@ -114,7 +114,10 @@ def answer(
 
 
 def finish(store: RedisStore, slug: str, row: dict[str, Any], error: str) -> str:
-    """Record how a claimed row ended, take it off the queue and say so."""
+    """Record how a claimed row ended, its error with each hive by name for the page, take it off the queue and say
+    so."""
+    if error:
+        error = hive_names.worded(error, hive_names.by_id(store.redis))
     row.update(state="failed" if error else "acknowledged", error=error, acknowledged_at=time.time_ns() // 1_000_000)
     client: Any = store.redis
     with client.pipeline() as pipe:

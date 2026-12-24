@@ -51,6 +51,7 @@ class Hive(Protocol):
     reports: Any
     headroom: Any
     herdr_stats: Any
+    hive_names: Any
 
 
 @runtime_checkable

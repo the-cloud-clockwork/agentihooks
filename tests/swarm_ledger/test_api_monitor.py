@@ -6,6 +6,7 @@ from unittest import mock
 
 import pytest
 
+from scripts.hive import hive_names
 from scripts.swarm_ledger.api import monitor
 from scripts.swarm_ledger.api.errors import APIError
 
@@ -92,6 +93,10 @@ def ports_for(
     )
     herdr_stats = SimpleNamespace(read=lambda redis, hive, now: published, MASTER="master")
     reports = SimpleNamespace(host=lambda agent: agent.runtime_target.get("host_id", ""))
+    named = SimpleNamespace(
+        UNNAMED=hive_names.UNNAMED,
+        called=lambda redis, hive: hive_names.UNNAMED if hive["name"] == hive["id"] else hive["name"],
+    )
     swarm = SimpleNamespace(
         commands=SimpleNamespace(hive_id=lambda: here),
         front_door=SimpleNamespace(quotas=lambda store: list(quotas or []) if isinstance(store, Store) else None),
@@ -101,7 +106,11 @@ def ports_for(
             monitor.ports,
             "hive",
             return_value=SimpleNamespace(
-                registry=registry, headroom=headroom, herdr_stats=herdr_stats, reports=reports
+                registry=registry,
+                headroom=headroom,
+                herdr_stats=herdr_stats,
+                reports=reports,
+                hive_names=named,
             ),
         ),
         mock.patch.object(monitor.ports, "swarm", return_value=swarm),

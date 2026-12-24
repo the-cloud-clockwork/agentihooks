@@ -15,7 +15,7 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, master_hive_findings, placement_waits, registry, reports
+from scripts.hive import admission, hive_names, master_hive_findings, placement_waits, registry, reports
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -435,6 +435,7 @@ def status_report(
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
     read = agent_reads(store, slug, visible)
+    hive_named = hive_names.by_id(store.redis)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
     return {
         "config": {
@@ -444,7 +445,8 @@ def status_report(
         "agents": [
             {
                 **a.__dict__,
-                "hive": agent_hive(a),
+                "hive": (hive := agent_hive(a)),
+                "hive_name": hive_named.get(hive, hive_names.UNNAMED) if hive else "",
                 "status": agent_status(a),
                 "promoted": a.name == promotion.get("promoted"),
                 "state_since": read[a.name]["state_since"],
