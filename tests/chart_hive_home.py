@@ -546,12 +546,23 @@ def two_pod_problems(chart: str) -> list[str]:
         found.append(f"the chart refused two members with emptyDir homes: {floating.stderr.strip()!r}")
     elif "subPathExpr" in floating.stdout:
         found.append("two pods with an emptyDir home each mount a sub folder nobody makes")
+    return found + admission_problems(chart) + two_pod_refusal_problems(chart)
+
+
+def admission_problems(chart: str) -> list[str]:
+    found = []
     megabytes = agent_megabytes()
     memory = {"request": 1, "limit": megabytes}
     if (exact := two_pods(chart, {"memoryPerAgentMi": memory})).returncode != 0:
         found.append(f"the chart refused the memory admission counts per agent: {exact.stderr.strip()!r}")
     if yaml.safe_load((Path(chart) / "values.yaml").read_text())["workers"]["memoryPerAgentMi"]["limit"] < megabytes:
         found.append("the default memory limit per agent is below what admission counts")
+    return found
+
+
+def two_pod_refusal_problems(chart: str) -> list[str]:
+    found = []
+    megabytes = agent_megabytes()
     refusals = {
         f"below the {megabytes} MiB the admission budget counts per agent": {
             "memoryPerAgentMi": {"request": 1, "limit": megabytes - 1}
