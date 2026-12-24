@@ -1712,6 +1712,7 @@ def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(
     assert fresh_proof._observe("warm-writer-loads-first") is not bool(fault)
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.parametrize("fault", ["", "start not kept", "never tried again"])
 def test_the_late_receipt_check_needs_a_kept_start_and_a_later_try(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     from hooks.context import fresh_receipt
