@@ -9,7 +9,7 @@ from scripts.ci_lab import scheduler
 from scripts.ci_lab.digests import GradeInputs, grade_key
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchUnanswered
-from tests.ci_lab.test_scheduler import BASE, HEAD_A, REPO, Run, plan, unit
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, REPO, Run, plan, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
@@ -101,7 +101,7 @@ def test_a_grade_ref_head_with_ten_unanswered_fetches_answers_a_failed_grade_onl
 def test_the_failed_grade_is_left_out_while_the_head_is_held_again_and_once_its_class_graded_it(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=500)
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, quiet_ms=500)
     run.cache(unit(1))
     with monkeypatch.context() as patched:
         patched.setattr(run.lab.expander, "expand", refuse)
@@ -117,11 +117,17 @@ def test_the_failed_grade_is_left_out_while_the_head_is_held_again_and_once_its_
 
 
 @pytest.mark.feature("lab-grade-ref-unexpanded-grade")
-@pytest.mark.parametrize(("event", "name"), [("push", "promotion"), ("notice", "pull_request")])
+@pytest.mark.parametrize(
+    ("event", "name", "planned"), [("push", "promotion", plan), ("notice", "pull_request", pull_plan)]
+)
 def test_a_failed_expansion_shows_beside_the_green_grade_an_earlier_push_of_the_head_got(
-    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, event: str, name: str
+    lab: Callable[..., Run],
+    monkeypatch: pytest.MonkeyPatch,
+    event: str,
+    name: str,
+    planned: Callable[..., scheduler.Plan],
 ) -> None:
-    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run = lab({HEAD_A: planned({"lint": (unit(1),)})})
     run.cache(unit(1))
     run.push(HEAD_A, event=event)
     run.tick(1000)
