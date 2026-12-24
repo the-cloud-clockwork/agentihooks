@@ -1120,10 +1120,7 @@ class Scheduler:
         actions: list[str] = list(lines)
         for head in heads:
             if head.event.action == RECONCILE:
-                actions.append(
-                    f"reconciled {head.event.head} of {head.event.repo}#{head.event.pull_number}: "
-                    "no head event reached the lab"
-                )
+                actions.append(reconciliation.line(head.event))
             if not serves(self.settings.served, head.event.repo):
                 actions.append(f"ignored {head.event.head}: {head.event.repo} is not a served repository")
                 continue
@@ -1136,6 +1133,7 @@ class Scheduler:
                 continue
             request = head_bases.resolved(request, self.ports.expander, actions)
             if request is None:
+                reconciled = [taken for taken in reconciled if taken is not head]
                 continue
             if head.lane in fixes or head.event.head in fixes:
                 request = replace(request, tier=Priority.HOTFIX)
@@ -1150,7 +1148,7 @@ class Scheduler:
         """Remember each head a reconciliation took in, once the pass has put them all through the intake, for as
         long as its commit can stay a candidate, so the lab reconciles a head once whatever becomes of it: a head the
         scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A pass that stops inside
-        the intake remembers none, and its heads are taken in again."""
+        the intake remembers none, and its heads are taken in again, as is a plant whose base could not be resolved."""
         for head in reconciled:
             mark = f"{RECONCILED}{head.event.repo}|{head.event.head}"
             self.client.set(mark, now_ms, px=reconciliation.FRESH_MS)
@@ -1163,7 +1161,7 @@ class Scheduler:
         if reader is None or served is None:
             return [], []
         events, lines = self._reconciliation.run(reader, now_ms, served, self._known)
-        return [Head(event, event.lane) for event in events], lines
+        return [Head(event, event.lane or event.head) for event in events], lines
 
     def _known(self, repo: str, head: str) -> bool:
         """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last

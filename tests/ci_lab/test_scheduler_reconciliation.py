@@ -501,7 +501,7 @@ def test_the_service_scheduler_lists_its_open_pull_requests_through_the_lab_app(
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: Policy())
     monkeypatch.setattr(scheduler, "worker_pods", lambda environ: FakeKube())
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", none_open)
-    monkeypatch.setattr(open_pulls.OpenPulls, "plants", lambda self, repo: {}, raising=False)
+    monkeypatch.setattr(open_pulls.OpenPulls, "plants", lambda self, repo: {})
     environ = {
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),

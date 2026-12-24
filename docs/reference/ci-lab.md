@@ -2211,11 +2211,24 @@ named in one line, `cannot list the open pull requests of <repo>: <error>` or `c
 <head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
 the next reconciliation.
 
+The same reconciliation lists the plant branches of each served repository (`webhooks.PLANT_PREFIX`),
+since a plant has no pull request. A plant head is a candidate when it was pushed within the last day
+and the lab does not know it, by the same rule as above. Its push time and actor come from GitHub's
+activity of the branch, because a plant commit is dated 2000 and a branch names no actor, so the push
+of an actor the lab does not trust is still refused. At most four plant heads are taken in by one
+reconciliation, the newest push first, beside the four pull request heads. A push is read once while
+its head stays listed, at most twenty (`PLANT_READS`) in one reconciliation; the first read that fails
+ends the reads of that reconciliation, prints `cannot read the push of <head> to <ref> of <repo>:
+<error>`, and is tried after the others at the next. The line of a reconciled plant names no pull
+request number, and its lane is the head, as for a delivered plant push. A failed listing prints
+`cannot list the plant branches of <repo>: <error>`.
+
 The lab reconciles a head once. Each head a reconciliation takes in is remembered at
 `agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
 longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
 once the pass has put every reconciled head through the intake, so a pass that stops inside the
-intake remembers none and its heads are taken in again. A head two pull requests carry is taken in
+intake remembers none and its heads are taken in again. A plant head whose dev merge base cannot be
+resolved is not remembered either and is tried again. A head two pull requests carry is taken in
 once, for the more recently updated of them. A head the scheduler then
 refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
 so without that key every reconciliation would take it in and refuse it again, with a new failed

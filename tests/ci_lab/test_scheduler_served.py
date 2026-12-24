@@ -93,7 +93,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., sc
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", _retries)
     monkeypatch.setattr(scheduler, "worker_pods", _pods)
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", _no_pulls)
-    monkeypatch.setattr(open_pulls.OpenPulls, "plants", _no_plants, raising=False)
+    monkeypatch.setattr(open_pulls.OpenPulls, "plants", _no_plants)
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
