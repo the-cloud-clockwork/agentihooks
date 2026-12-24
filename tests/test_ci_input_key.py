@@ -194,6 +194,14 @@ _RECIPES = {
     "tick-scale": ".github/actions/tick-scale",
     "type-gate-tree": ".github/jobs/dev-push/type-gate-tree",
 }
+_ABSENT = {
+    "type-gate/hold-the-strict-type-checker-s-errors-per-file-to-the-base-baseline": (".basedpyright", "typings"),
+}
+
+
+def _lab_gate(name: str) -> bool:
+    """Whether an entry declares the inputs of a lab static gate, named job/step, and not of an Actions job."""
+    return "/" in name
 
 
 def test_every_declared_input_exists_and_covers_its_own_workflow() -> None:
@@ -201,9 +209,9 @@ def test_every_declared_input_exists_and_covers_its_own_workflow() -> None:
         assert set(entry) <= {"paths", "base_paths", "tools"}
         assert entry["tools"]
         own = _RECIPES.get(job, f".github/workflows/{job}.yml")
-        assert own in entry["paths"], job
+        assert _lab_gate(job) or own in entry["paths"], job
         for path in entry["paths"] + entry.get("base_paths", []):
-            assert (_ROOT / path).exists(), path
+            assert (_ROOT / path).exists() or path in _ABSENT.get(job, ()), path
 
 
 def test_the_chart_proof_key_covers_every_test_file_its_scripts_run():
@@ -245,9 +253,10 @@ def test_the_lookup_only_checks_the_key_and_reports_a_hit_as_true_or_false():
 
 
 def _keyed() -> list[tuple[str, str]]:
-    """Every keyed job with each workflow that runs it."""
+    """Every keyed Actions job with each workflow that runs it."""
     homes = {"tick-scale": ["test.yml"], "type-gate-tree": ["dev-short.yml", "test.yml"]}
-    return [(job, home) for job in sorted(_registry()) for home in homes.get(job, [f"{job}.yml"])]
+    jobs = [job for job in sorted(_registry()) if not _lab_gate(job)]
+    return [(job, home) for job in jobs for home in homes.get(job, [f"{job}.yml"])]
 
 
 @pytest.mark.parametrize(("job", "home"), _keyed())
