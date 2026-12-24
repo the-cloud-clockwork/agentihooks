@@ -10,8 +10,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
-import redis
-
 from scripts.events.bus import StateStore
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import registry
@@ -20,6 +18,7 @@ from scripts.packaging.failover_evidence import CRONS
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import InboxSlot
+from scripts.storage.redis_backend import redis
 from scripts.swarm import master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
