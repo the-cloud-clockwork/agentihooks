@@ -13,8 +13,6 @@ from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _write
 from tests.test_profile_render import world as world
 
-pytestmark = pytest.mark.feature("profile-skill-folders")
-
 
 @pytest.fixture
 def source(doctrine_world: dict[str, Path]) -> Path:
@@ -53,6 +51,7 @@ def _whole(folder: Path) -> bool:
 
 
 @pytest.mark.parametrize("kind", ["changed", "missing", "mode", "extra", "gone"])
+@pytest.mark.feature("profile-skill-folders")
 def test_a_damaged_front_door_skill_renders_the_home_anew(source: Path, kind: str) -> None:
     from scripts.profiles import render
 
@@ -67,6 +66,7 @@ def test_a_damaged_front_door_skill_renders_the_home_anew(source: Path, kind: st
     assert source.is_dir() and _whole(source)
 
 
+@pytest.mark.feature("profile-skill-folders")
 def test_the_cache_a_script_leaves_in_its_folder_is_no_damage(source: Path) -> None:
     from scripts.profiles import render
 
@@ -77,6 +77,7 @@ def test_the_cache_a_script_leaves_in_its_folder_is_no_damage(source: Path) -> N
 
 
 @pytest.mark.parametrize("target", ["codex", "copilot"])
+@pytest.mark.feature("profile-skill-folders")
 def test_a_codex_or_copilot_home_reads_the_checked_folder(source: Path, target: str) -> None:
     from scripts.profiles import render
 
@@ -89,6 +90,7 @@ def test_a_codex_or_copilot_home_reads_the_checked_folder(source: Path, target: 
 
 @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 @pytest.mark.parametrize("kind", ["changed", "missing", "mode", "extra", "gone"])
+@pytest.mark.feature("profile-skill-folders")
 def test_a_launch_repairs_a_damaged_folder_of_the_installed_home(
     machine: Any, source: Path, target: str, kind: str
 ) -> None:
@@ -106,6 +108,7 @@ def test_a_launch_repairs_a_damaged_folder_of_the_installed_home(
     assert len(kept) == (0 if kind == "gone" else 1)
 
 
+@pytest.mark.feature("profile-skill-folders")
 def test_a_repair_leaves_a_folder_whose_source_is_gone(machine: Any, source: Path) -> None:
     from scripts import skill_links
 
@@ -117,6 +120,7 @@ def test_a_repair_leaves_a_folder_whose_source_is_gone(machine: Any, source: Pat
     assert (folder / "extra.md").is_file() and (folder / "SKILL.md").is_file()
 
 
+@pytest.mark.feature("profile-skill-folders")
 def test_a_new_source_replaces_the_folder_and_an_unshipped_skill_leaves(
     machine: Any, source: Path, doctrine_world: dict[str, Path]
 ) -> None:
@@ -134,6 +138,7 @@ def test_a_new_source_replaces_the_folder_and_an_unshipped_skill_leaves(
     assert not folder.exists()
 
 
+@pytest.mark.feature("profile-skill-folders")
 def test_a_real_folder_nobody_recorded_stays(machine: Any, source: Path) -> None:
     folder = _skills("claude") / "eng-skill"
     _write(folder / "SKILL.md", "MINE\n")

@@ -8,7 +8,7 @@ import pytest
 
 from hooks.context import enforcement
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("doctrine-trigger-digest")]
+pytestmark = pytest.mark.unit
 
 SECTION = "CI-MANIFESTO#2.1"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}
@@ -43,6 +43,7 @@ def _call(tool: str = "Bash", command: str = "kubectl get pods", session: str = 
     return context
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_the_first_matching_call_gets_the_digest_and_its_read_command_once(home: Path) -> None:
     assert _call(command="ls") == ""
     told = _call()
@@ -53,10 +54,12 @@ def test_the_first_matching_call_gets_the_digest_and_its_read_command_once(home:
 
 
 @pytest.mark.parametrize(("tool", "command"), [("Edit", ""), ("Bash", "helm list"), ("Bash", "cd x && kubectl get po")])
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_every_trigger_of_the_section_matches(tool: str, command: str) -> None:
     assert SECTION in _call(tool, command)
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_a_compaction_tells_the_digest_once_more() -> None:
     from hooks import hook_manager
 
@@ -66,6 +69,7 @@ def test_a_compaction_tells_the_digest_once_more() -> None:
     assert _call() == ""
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_each_session_and_sub_agent_is_told_on_its_own() -> None:
     assert SECTION in _call()
     assert SECTION in _call(session="s2")
@@ -73,6 +77,7 @@ def test_each_session_and_sub_agent_is_told_on_its_own() -> None:
     assert _call(agent="a1") == ""
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_a_digest_the_context_left_out_is_told_on_the_next_call() -> None:
     payload: dict[str, Any] = {"tool_input": {"command": "kubectl get pods"}}
     assert enforcement.pretool_blocks(payload, "s1", "Bash")
@@ -80,6 +85,7 @@ def test_a_digest_the_context_left_out_is_told_on_the_next_call() -> None:
     assert SECTION in _call()
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_codex_gets_the_digest_after_the_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _home(tmp_path / "codex", ["bash.kubectl"], "The Codex home says so.")
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
@@ -96,6 +102,7 @@ def test_codex_gets_the_digest_after_the_call(tmp_path: Path, monkeypatch: pytes
 
 
 @pytest.mark.parametrize("target", sorted(HOMES))
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_each_harness_reads_its_own_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str) -> None:
     from hooks.context import doctrine_triggers
 
@@ -107,12 +114,14 @@ def test_each_harness_reads_its_own_home(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize("content", [None, "{", "[]", '{"docs": []}', '{"sidecar": null}'])
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_a_home_without_a_readable_sidecar_tells_nothing(home: Path, content: str | None) -> None:
     index = home / "doctrine" / "index.json"
     index.unlink() if content is None else index.write_text(content)
     assert _call() == ""
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
 def test_the_digests_stay_out_of_the_enforcement_list() -> None:
     assert enforcement.list_enforcements() == []
     assert enforcement.get_session_start_enforcements("s1") is None

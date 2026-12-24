@@ -23,7 +23,7 @@ from tests.test_profile_render import world as world
 
 __all__ = ["state", "url"]
 
-pytestmark = [pytest.mark.feature("profile-reload-notice"), pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
 
 @pytest.fixture
@@ -61,6 +61,7 @@ def _told(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, h
     return capsys.readouterr().out
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_a_disclosed_home_gets_a_short_notice(disclosed: Path) -> None:
     notice = rules_refresh.home_rules(disclosed)
     assert len(notice) < 1_000
@@ -69,6 +70,7 @@ def test_a_disclosed_home_gets_a_short_notice(disclosed: Path) -> None:
     assert "SECURITY FLOOR MARKER" not in notice
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_an_inline_home_keeps_its_whole_text(doctrine_world: dict[str, Path]) -> None:
     from scripts.profiles import render
 
@@ -79,6 +81,7 @@ def test_an_inline_home_keeps_its_whole_text(doctrine_world: dict[str, Path]) ->
     assert (home / "CLAUDE.md").read_text() in text
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_refresh_rules_renders_the_home_and_tells_each_session_once(
     machine: Any,
     disclosed: Path,
@@ -100,6 +103,7 @@ def test_refresh_rules_renders_the_home_and_tells_each_session_once(
     assert server == [mcp_daemon.RELOAD_PATH]
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_refresh_rules_compiles_an_installed_home_again(
     machine: Any, doctrine_world: dict[str, Path], server: list[str]
 ) -> None:
@@ -115,12 +119,14 @@ def test_refresh_rules_compiles_an_installed_home_again(
     assert server == [mcp_daemon.RELOAD_PATH]
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_no_server_is_no_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MCP_HOST", "127.0.0.1")
     monkeypatch.setenv("MCP_PORT", "1")
     assert mcp_daemon.reload() is False
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_a_server_from_before_the_question_counts_as_not_told(
     server: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -130,6 +136,7 @@ def test_a_server_from_before_the_question_counts_as_not_told(
     assert server == ["/agentihooks/reload", "/agentihooks/unknown"]
 
 
+@pytest.mark.feature("profile-reload-notice")
 def test_the_running_server_answers_a_reload(url: str) -> None:
     asked = urllib.request.Request(url.removesuffix("/mcp") + mcp_daemon.RELOAD_PATH, data=b"", method="POST")
     with urllib.request.urlopen(asked, timeout=30) as reply:
