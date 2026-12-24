@@ -36,7 +36,10 @@ The ingestion API owns record validation, quarantine, contiguous watermarks and 
 The server uses the same bearer token grants and one MiB JSON object limit as search.
 Missing or unknown tokens receive 401 before body parsing or catalog access; malformed JSON receives 400.
 A valid envelope returns 200 with the ingestion result, including `state` and any structured `error.class`.
-A refused corpus or project writes nothing. Repeating an identical batch returns `state: replayed`;
+A refused corpus or project writes nothing. A session that already holds an event of a project outside the
+grant is refused as `evidence_unavailable`, the answer the archive gives for an unknown session, with no
+watermark, count or project; this holds for a repeated batch too. A session whose events name no project
+stays writable. Otherwise, repeating an identical batch returns `state: replayed`;
 reusing its identity for different content returns a revision conflict. Catalog outages return a
 retryable dependency refusal. Successful persistence reports `indexed: false`: it does not acknowledge embeddings.
 

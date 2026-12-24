@@ -468,9 +468,8 @@ def test_the_catalog_creates_its_folder_and_commits_with_full_sync_in_wal_mode(t
 
 def test_a_failure_inside_the_transaction_rolls_back_and_releases_the_lock(tmp_path):
     first = Catalog(tmp_path / "c.sqlite3")
-    batch = BatchCommit(
-        "corpus-a", "b", "d", "s", "g", [StoredEvent("e", 1, 0, 1, None, {"kind": "meta"}, "h")], [], "2.0"
-    )
+    events = [StoredEvent("e", 1, 0, 1, None, {"kind": "meta"}, "h")]
+    batch = BatchCommit("corpus-a", "b", "d", "s", "g", events, [], "2.0", frozenset())
     with pytest.raises(Conflict):
         with first._transaction():
             first._apply(batch)

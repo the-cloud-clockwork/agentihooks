@@ -10,7 +10,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 
-from hooks.memory.catalog import BatchCommit, Catalog, Conflict, StoredEvent
+from hooks.memory.catalog import BatchCommit, Catalog, Conflict, ForeignSession, StoredEvent
 
 SCHEMA_VERSION = "2.0"
 RECORD_KINDS = frozenset(
@@ -21,6 +21,7 @@ REQUEST_FIELDS = frozenset({"schema_version", "events", *TEXT_FIELDS})
 EVENT_FIELDS = frozenset({"sequence", "byte_start", "byte_end", "project_id", "record"})
 SQLITE_MAX_INT = 2**63 - 1
 CATALOG_FAILED = "the catalog failed before acknowledging; retrying the same batch is safe"
+SESSION_UNAVAILABLE = "the session is not available to this grant"
 
 
 @dataclass(frozen=True)
@@ -113,7 +114,7 @@ def _record_error(record: object) -> str:
     return ""
 
 
-def _prepare(request: dict) -> BatchCommit:
+def _prepare(grant: Grant, request: dict) -> BatchCommit:
     events, rejected = [], []
     for event in request["events"]:
         identity = event_identity(request["session_uid"], request["source_generation"], event)
@@ -142,6 +143,7 @@ def _prepare(request: dict) -> BatchCommit:
         events,
         rejected,
         request["schema_version"],
+        grant.projects,
     )
 
 
@@ -159,9 +161,11 @@ def ingest(catalog: Catalog, grant: Grant, request: dict) -> dict:
         _check_envelope(request)
         _check_events(request["events"])
         _authorize(grant, request)
-        result = catalog.commit(_prepare(request))
+        result = catalog.commit(_prepare(grant, request))
     except Conflict as conflict:
         return _refusal(request, Rejected("revision_conflict", str(conflict)))
+    except ForeignSession:
+        return _refusal(request, Rejected("evidence_unavailable", SESSION_UNAVAILABLE))
     except Rejected as error:
         return _refusal(request, error)
     except sqlite3.OperationalError:
