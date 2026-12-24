@@ -418,6 +418,7 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.ledger_decision.STATE_DIR", fake_state_dir / "ledger-decision")
     monkeypatch.setattr("hooks.context.branch_guard.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.prod_lockdown.AGENTIHOOKS_HOME", fake_state_dir)
+    monkeypatch.setattr("hooks.context.claude_md_sanity._LIMIT_DIR", fake_state_dir / "claude_md_limits")
     monkeypatch.setattr("hooks.context.controls_toggle._FLAG_DIR", fake_state_dir / "controls_flags")
     monkeypatch.setattr("hooks.context.controls_toggle._GLOBAL_FLAG", fake_state_dir / "controls_flags" / "active.flag")
     monkeypatch.setattr("hooks.context.voice_output._FLAG_DIR", fake_state_dir / "voice_flags")
