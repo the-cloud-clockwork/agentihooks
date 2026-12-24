@@ -81,5 +81,3 @@ def test_an_urgent_rank_outside_the_focus_lands_because_urgent_tasks_skip_the_fo
     assert rejected == []
     state, rejected = update("t1", {"rank": "urgent"})
     assert (rejected, rank_of(state, "t1")) == ([], "urgent")
-
-

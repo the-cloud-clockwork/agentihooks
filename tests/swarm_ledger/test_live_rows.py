@@ -371,5 +371,3 @@ def test_a_scoped_full_read_builds_the_export_from_the_scope_answer(monkeypatch:
     assert json.loads(text)["data"]["frozen_ids"] == ["c"]
     _, whole = repository.export_since("s", 0, routes.export_text, routes.export_changes, ("tasks",))
     assert [task["id"] for task in json.loads(whole)["data"]["tasks"]] == ["a", "b", "c", "d", "e", "f"]
-
-
