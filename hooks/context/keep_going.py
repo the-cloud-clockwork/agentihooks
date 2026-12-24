@@ -68,7 +68,7 @@ TURNS = re.compile(
 REACH = 5
 OPEN_NOTICE = (
     "Keep going: the operator lifted the context limit for this session and its sub agents and took back a handoff "
-    "that still waits, so you stay the master. No handoff is prepared or asked for its context until this session is compacted once, or until he types continue with handoff, do the "
+    "that still waits, so you stay the master with no command to run, whatever state your seat still reads. No handoff is prepared or asked for its context until this session is compacted once, or until he types continue with handoff, do the "
     "handoff now, handoff on or handoff now. Confirm it to him in one line and keep working."
 )
 BOUNDARY = "compact_boundary"

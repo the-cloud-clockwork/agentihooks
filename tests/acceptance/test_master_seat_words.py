@@ -18,7 +18,7 @@ from hooks.context import context_recycle, context_usage, keep_going, scheduled_
 from hooks.lifecycle import handoff_close
 from scripts import terminate_agent
 from scripts.quick import handoff, member, registry
-from scripts.swarm import idle, master_retire, operator_grace, typed_time
+from scripts.swarm import idle, master_retire, operator_grace, tick_master, typed_time
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import agents as agent_steps
 from scripts.tick.steps import observe
@@ -407,10 +407,11 @@ def test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_su
     assert pane.master.state == "finished"
     pane.types("keep going")
     pane.answers()
+    pane.clock.seconds += 900
     assert pane.reap(judge) == STAYS
-    assert pane.master.state == "working"
     assert pane.store.seats.left(name, launched.seat) is False
-    assert not operator_grace.findings(pane.store, SLUG, pane.now_ms + 900_000)
+    bound = tick_master._bound(pane.store, SLUG, pane.runtime, {}, pane.now_ms)
+    assert bound is not None and bound.name == name
     pane.types("handoff now")
     pane.answers()
     pane.clock.seconds += 301

@@ -4286,6 +4286,13 @@ quick master keeps them in its seat folder.
 hold, the reason for the end and the kind of swarm. `scripts.swarm.operator_grace` is the one place that decides, and a
 Semgrep rule refuses a second.
 
+`agentihooks swarm <id> seat-words-smoke [--kind normal|quick]` plays the chain live, in about fifteen minutes: a message,
+a handoff that is held, keep going, five quiet minutes, the handoff word, five quiet minutes and the successor. It uses a
+throwaway ledger swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store
+and ledger server. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once
+for each new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
+check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
+
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
 inside quotation marks, after an article ("the keep going") or spoken of ("this keep going is") is a mention, and one asked about ("why did you keep

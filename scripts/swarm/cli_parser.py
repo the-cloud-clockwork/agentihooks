@@ -9,6 +9,7 @@ def build_parser() -> argparse.ArgumentParser:
         launch_starts,
         master_drill,
         night_watch_drill,
+        seat_words_smoke,
         tasks_read,
         tick_report,
     )
@@ -48,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     drills = {"night-watch-drill": night_watch_drill.command, "master-drill": master_drill.command}
     for plain in ("start", "pause", "remove", "snapshot", "shutdown", "url", "reopen", "rename", "exit", *drills):
         sub.add_parser(plain).set_defaults(handler=drills.get(plain))
+    smoke = sub.add_parser("seat-words-smoke")
+    smoke.add_argument("--kind", choices=seat_words_smoke.KINDS, action="append")
+    smoke.set_defaults(handler=seat_words_smoke.command)
     sub.add_parser("restore").add_argument("--from", dest="source", default="")
     sub.add_parser("stop").add_argument("--now", action="store_true")
     close = sub.add_parser("close")

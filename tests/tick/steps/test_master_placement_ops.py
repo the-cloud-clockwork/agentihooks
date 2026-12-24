@@ -82,6 +82,7 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
+        get=lambda key: None,
         pexpire=calls.fn("pexpire"),
     )
     seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))

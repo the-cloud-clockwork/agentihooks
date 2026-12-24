@@ -1000,6 +1000,13 @@ def quick_master_grace() -> bool:
     return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
 
 
+def master_seat_words() -> bool:
+    """Whether the last live run of the master's seat words passed for both kinds of swarm on the code loaded here."""
+    from scripts.swarm import seat_words_smoke
+
+    return seat_words_smoke.proven()
+
+
 def progress_email_letter_case() -> bool:
     """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
     while the git remote spells it in capitals, and none for a link to another repository."""

@@ -399,6 +399,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
+    "master-seat-words": fresh_checks.master_seat_words,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "message-step-expiry": fresh_checks.message_step_expiry,
     "nats-member-accounts": fresh_checks.nats_member_accounts,

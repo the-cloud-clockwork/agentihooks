@@ -1,0 +1,23 @@
+{
+  "id": "master-seat-words-smoke",
+  "origin": "operator",
+  "operator_words": "We must get sure the keep going and the timer 5 min all of them can coexist and everything is protected agains regression an properly smoke tested",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "agentihooks swarm SLUG seat-words-smoke plays the master's seat words with a real Claude session on a throwaway ledger swarm and a throwaway quick swarm side by side: a message, a handoff that is held, keep going, still there after five quiet minutes, the handoff word, five quiet minutes, a successor in the seat. Each run has its own home, herdr server, store and ledger server, and ends every process and folder it made. The record with the second of each stage is kept in the swarm, a red run is told to the front door master, a hive starts one run for each new image it runs on, and the fresh session check master-seat-words passes only on a green run of both kinds on the very code the session loaded.",
+  "seam": "scripts.swarm.seat_words_smoke.command, played, report, proven and after_update, called by scripts.hive.daemon.run and scripts.swarm.fresh_checks.master_seat_words",
+  "semgrep_rule": "feature-one-reader-of-his-words",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ],
+  "tests": [
+    "tests/acceptance/test_seat_words_smoke.py::test_the_live_run_passes_every_stage_in_order",
+    "tests/acceptance/test_seat_words_smoke.py::test_the_live_run_is_red_at_the_stage_that_does_not_come",
+    "tests/acceptance/test_seat_words_smoke.py::test_a_red_run_is_told_to_the_front_door_and_a_green_one_is_not",
+    "tests/acceptance/test_seat_words_smoke.py::test_the_fresh_check_passes_only_on_a_green_run_of_both_kinds_on_this_code",
+    "tests/acceptance/test_seat_words_smoke.py::test_a_hive_starts_one_run_per_image_and_none_in_a_checkout",
+    "tests/acceptance/test_seat_words_smoke.py::test_an_image_is_named_by_its_installed_files_and_a_checkout_has_none"
+  ]
+}

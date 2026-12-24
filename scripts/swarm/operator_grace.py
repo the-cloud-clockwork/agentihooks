@@ -175,31 +175,22 @@ def answering(slug: str, name: str, now_ms: int) -> bool:
 
 
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:
-    """``agent``, finished when it is a master whose marked handoff nothing holds or took back any longer, and working
-    again when his keep going came after a handoff that had already finished it."""
+    """``agent``, finished when it is a master whose marked handoff nothing holds or took back any longer."""
     if agent.state == "finished":
-        return _taken_back(store, slug, agent, now_ms) if live else agent
+        if live:
+            _open_seat(store, slug, agent, now_ms)
+        return agent
     marked = _at(store, slug, agent, HANDED)
     if marked is None or keeps(store, slug, agent, live, now_ms) or (live and withdrawn(store, slug, agent)):
         return agent
     return _finish(store, slug, agent, marked)
 
 
-def _taken_back(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> AgentRecord:
-    """``agent`` working again after his keep going took back the handoff that finished it. A record without an
-    execution identity stays finished, and ``keeps`` holds it."""
-    if not withdrawn(store, slug, agent):
-        return agent
-    store.revive_agent(slug, replace(agent, state="working"))
-    listed: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
-    back = next((one for one in listed if one.name == agent.name), agent)
-    if store.seats.left(agent.name, agent.seat):
+def _open_seat(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
+    """Give the seat's mail back to a finished master his keep going took back. The store never lets a finished record
+    work again, so the record stays as it is and ``sits`` holds the seat."""
+    if withdrawn(store, slug, agent) and store.seats.left(agent.name, agent.seat):
         store.seats.occupy(agent.seat, agent.name, now_ms)
-    left = _at(store, slug, agent, LEFT)
-    if back.state != "finished" and left is not None:
-        store.redis.set(_key(store, slug, agent.name, HANDED), left)
-        store.redis.delete(_key(store, slug, agent.name, LEFT))
-    return back
 
 
 def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:

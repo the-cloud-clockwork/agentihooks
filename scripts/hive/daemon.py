@@ -21,7 +21,7 @@ from scripts.hive import bundle_refresh, dispatch, master_login_recovery, master
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
-from scripts.swarm import typed_time
+from scripts.swarm import seat_words_smoke, typed_time
 from scripts.swarm.commands import hive_id
 
 if TYPE_CHECKING:
@@ -439,6 +439,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 HEARTBEAT_WRITTEN.set(False)
                 writes.step("typed time", lambda: typed_time.resend(redis))
+                writes.step("seat words smoke", lambda: seat_words_smoke.after_update(redis, time.time()))
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
