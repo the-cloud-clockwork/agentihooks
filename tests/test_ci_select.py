@@ -59,7 +59,6 @@ def decide(root, changed, durations=None, limit=3):
     return ci_select.decide(root, changed, durations or {}, limit)
 
 
-@pytest.mark.feature("ci-select-dependency-files-run-the-whole-suite")
 @pytest.mark.parametrize(
     "changed",
     [
@@ -75,11 +74,17 @@ def decide(root, changed, durations=None, limit=3):
         ["conftest.py"],
         ["scripts/pkg/conftest.py"],
         ["tests/swarm/conftest.py", "tests/conftest.py"],
-        [".github/test-constraints.txt"],
     ],
 )
 def test_a_change_to_the_test_harness_runs_the_full_suite(repo, changed):
     assert decide(repo, changed) == ("full", [])
+
+
+@pytest.mark.feature("ci-select-dependency-files-run-the-whole-suite")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_a_changed_dependency_file_runs_more_than_the_tests_that_name_it(repo: Path, path: str) -> None:
+    write(repo, {"tests/test_names_it.py": f"PATH = {path!r}\n"})
+    assert decide(repo, [path]) == ("full", [])
 
 
 def test_a_nested_conftest_selects_the_tests_beneath_it(repo: Path) -> None:
