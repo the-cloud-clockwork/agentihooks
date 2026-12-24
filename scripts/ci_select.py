@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
 from scripts import dep_manifest, locked_tests
-from scripts.ci_mutation.scope import select_tests
+from scripts.ci_mutation.scope import held_tests, select_tests
 from scripts.ci_test_plan import find_record
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, assign_work, source_sizes
 
@@ -204,14 +204,15 @@ def selected_tests(
         tests.update(TREE_CHECKS)
     tests.update(conftest_tests(root, changed))
     needles: set[str] = set()
-    for path in changed:
-        needles.add(path)
-        if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
-            needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
-        if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
-            tests.update(select_tests(root, Path(path)))
-        else:
-            needles.add(Path(path).name)
+    with held_tests(root):
+        for path in changed:
+            needles.add(path)
+            if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
+                needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
+            if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
+                tests.update(select_tests(root, Path(path)))
+            else:
+                needles.add(Path(path).name)
     if any(
         path.startswith(".github/workflows/")
         or path in {".github/runner-classes.json", "scripts/ci_runner_classes.py", "scripts/ci_runner_trust.py"}

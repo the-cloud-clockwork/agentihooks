@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from scripts import ci_select, locked_tests
+from scripts.ci_mutation import scope
 from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
 
@@ -206,6 +207,22 @@ def test_a_pyproject_compares_the_pull_request_against_its_merge_base(
 
 def test_a_source_change_selects_the_tests_that_import_it(repo):
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
+
+
+@pytest.mark.feature("ci-select-reads-the-tests-folder-once")
+def test_a_wide_change_reads_the_tests_folder_once(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[Path] = []
+    read = scope.read_tests
+
+    def counted(root: Path) -> dict[Path, str]:
+        reads.append(root)
+        return read(root)
+
+    monkeypatch.setattr(scope, "read_tests", counted)
+    write(repo, {"hooks/second.py": "VALUE = 3\n", "tests/test_second.py": "from hooks import second\n"})
+    changed = ["hooks/sample.py", "hooks/second.py", "scripts/lonely.py"]
+    assert ci_select.selected_tests(repo, changed, False) == {"tests/test_sample.py", "tests/test_second.py"}
+    assert reads == [repo]
 
 
 def test_a_source_change_selects_recorded_runtime_dependents(repo):

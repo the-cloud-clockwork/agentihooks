@@ -1,0 +1,10 @@
+{
+  "id": "ci-select-reads-the-tests-folder-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "Selecting the tests of a change reads the tests folder once, however many files changed, and answers the same tests.",
+  "seam": "scripts.ci_select.selected_tests",
+  "tests": [
+    "tests/test_ci_select.py::test_a_wide_change_reads_the_tests_folder_once"
+  ]
+}
