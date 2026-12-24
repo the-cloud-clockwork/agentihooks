@@ -12,7 +12,7 @@ import pytest
 from nats.js.errors import BucketNotFoundError
 
 from scripts import session_bands, updater
-from scripts.hive import account_slots, daemon, registry
+from scripts.hive import account_slots, daemon, names, registry
 
 pytestmark = pytest.mark.unit
 
@@ -75,7 +75,6 @@ def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch
 def test_a_host_that_joined_no_hub_is_named_at_its_first_beat_and_keeps_the_name(
     redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.hive import names
 
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
@@ -1349,9 +1348,10 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
     ping.assert_called_once_with()
     record = registry.show(redis, "machine")
     assert record is not None
+    assert names.valid(record["name"])
     assert record == {
         "id": "machine",
-        "name": "machine",
+        "name": record["name"],
         "ui": "no",
         "ephemeral": "no",
         "excluded": ["master"],
@@ -1386,7 +1386,7 @@ def test_a_beat_moves_a_legacy_roles_record_and_seeds_its_own_key(redis, monkeyp
     daemon.beat(redis, "machine")
     stored = registry.hive_state.read(registry.hive_state.records(redis, "machine"), "machine")
     assert "roles" not in stored and "max_agents" not in stored
-    assert stored["name"] == "machine"
+    assert names.valid(stored["name"])
     assert "ephemeral" not in stored
 
 

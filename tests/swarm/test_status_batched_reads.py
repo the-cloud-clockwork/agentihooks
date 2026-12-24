@@ -121,7 +121,7 @@ def test_each_agent_row_carries_the_name_of_its_hive_beside_the_id() -> None:
 
     store = opened()
     registry.update(store.redis, "m1", ["name=hive-jr63"])
-    registry.update(store.redis, "m2", ["name=m2"])
+    registry.update(store.redis, "m2", ["max-agents=1"])
     agents = [started(store, number) for number in range(1, 4)]
     rows = shown(store, agents)
     assert [(rows[agent.name]["hive"], rows[agent.name]["hive_name"]) for agent in agents] == [
