@@ -26,9 +26,11 @@ class Herdr:
             return subprocess.CompletedProcess(argv, 0, json.dumps(self.saved), "")
         if self.down:
             return subprocess.CompletedProcess(argv, 1, "", "herdr is away")
+        assert argv[:3] == ["herdr", "machine", "rename"]
+        if len(argv) != 6 or argv[4] != "--label":
+            return subprocess.CompletedProcess(argv, 2, "", "usage: herdr machine rename <profile-id> --label <label>")
         self.changes.append(argv)
-        assert argv[:4] == ["herdr", "machine", "rename", "--label"]
-        next(entry for entry in self.saved if entry["id"] == argv[5])["label"] = argv[4]
+        next(entry for entry in self.saved if entry["id"] == argv[3])["label"] = argv[5]
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     def labels(self) -> dict[str, str]:
