@@ -36,7 +36,7 @@ def resolved(request: GradeRequest, bases: Bases, actions: list[str]) -> GradeRe
     if request.plant:
         try:
             return replace(request, base=bases.merge_base(request.repo, request.head))
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        except (subprocess.SubprocessError, ValueError) as error:
             actions.append(f"cannot resolve the dev merge base of plant head {request.head}: {git_auth.failure(error)}")
             return None
     if request.gate:
