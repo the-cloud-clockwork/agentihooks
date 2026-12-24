@@ -2,7 +2,7 @@
   "id": "waited-run-read-logged",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
-  "behaviour": "A swarm engineer or CI seat that reads the status of an Actions run its own declared checks wait covers, through gh run view or gh api on that run, named directly or through the variable of a for loop, leaves one observe row of gate waited-run-read in the gate log of its swarm, naming the run, the agent and its task. When its own wait cannot be read, each run read leaves one fail-open row instead, naming the error. The read is never refused, a log read, a read of another run and a read with no run wait leave no row, and a gate log that cannot be written leaves one line on stderr.",
+  "behaviour": "A swarm engineer or CI seat that reads the status of an Actions run its own declared checks wait covers, through gh run view or gh api on that run, named directly or through the variable of a for loop, leaves one observe row of gate waited-run-read in the gate log of its swarm, naming the run, the agent and its task. When its own wait cannot be read, each run read leaves one fail-open row instead, naming the error. The read is never refused, a log read, a read of the job numbers a log is fetched with, a status read beside a log read, a read of another run and a read with no run wait leave no row, and a gate log that cannot be written leaves one line on stderr.",
   "seam": "hooks.context.swarm_wait_nudge.check_github_watch",
   "semgrep_rule": "waited-run-read-kept-when-wait-unread",
   "tests": [

@@ -420,6 +420,14 @@ def test_a_monitor_cannot_start_a_full_run_view(worker):
 WAITED = "https://github.com/o/r/actions/runs/123"
 
 
+WANTED = [
+    "gh run view 123 --json jobs --jq '.jobs[]|select(.conclusion==\"failure\")|.databaseId'",
+    "gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[]|[.id,.name]|@tsv'",
+    "gh run view 123 --json status; gh run view 123 --log-failed",
+    "gh run view 123 --json status; gh api repos/o/r/actions/jobs/9/logs | tail -5",
+]
+
+
 @pytest.fixture
 def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """The worker holding a checks wait on run 123 with run 456 next, and a gate log of its own."""
@@ -481,6 +489,7 @@ def test_the_row_of_an_agent_without_a_task_names_no_task(run_waiter: Any, monke
         "for r in 12; do gh run view $r3 --json status; done",
         "echo r in 123; gh run view $r --json status",
         "for 'r(' in 123; do gh run view 789 --json status; done",
+        *WANTED,
     ],
 )
 def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:
@@ -529,3 +538,38 @@ def test_a_gate_log_that_cannot_be_written_never_stops_the_status_read(
     monkeypatch.setattr(log, "append", full)
     nudge.check_github_watch(_bash("gh run view 123 --json status"))
     assert "waited run read not logged: disk full" in capsys.readouterr().err
+
+
+@pytest.mark.feature("waited-run-read-told")
+@pytest.mark.parametrize(
+    ("command", "runs"),
+    [
+        ("gh run view 123 --json status,conclusion", "run 123"),
+        ("sleep 100; gh run view 123 --json databaseId,status", "run 123"),
+        ("for r in 456 789 123; do gh run view $r --json status; done", "run 123, 456"),
+    ],
+)
+def test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itself(
+    run_waiter: Any, capsys: pytest.CaptureFixture[str], command: str, runs: str
+) -> None:
+    told = json.loads(_pre(capsys, _bash(command)))["hookSpecificOutput"]["additionalContext"]
+    assert f"Your open checks wait already covers {runs}." in told
+    assert "end the turn" in told
+
+
+@pytest.mark.feature("waited-run-read-told")
+@pytest.mark.parametrize("command", ["gh run view 789 --json status", "gh run view 123 --log-failed", "ls", *WANTED])
+def test_a_read_the_wait_does_not_answer_is_not_told(run_waiter: Any, command: str) -> None:
+    assert nudge.nudge(_bash(command)) == ""
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_status_read_without_a_run_wait_is_not_told(worker: Any) -> None:
+    assert nudge.nudge(_bash("gh run view 123 --json status")) == ""
+    _declare(worker)
+    assert nudge.nudge(_bash("gh run view 123 --json status")) == ""
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_command_that_cannot_be_split_is_not_told(run_waiter: Any) -> None:
+    assert nudge.nudge(_bash("gh run view 123 --json 'status")) == ""
