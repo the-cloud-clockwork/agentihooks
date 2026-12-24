@@ -1,0 +1,10 @@
+{
+  "id": "hive-compare-required-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-compare-remote-grant",
+  "behaviour": "agentihooks hive compare --required on a machine whose login may not read the hive login records prints one line that says why it is refused and where to run it, and exits 1, whether Redis or the message servers refuse the read. The login boundary itself does not change.",
+  "seam": "agentihooks hive compare --required",
+  "tests": [
+    "tests/hive/test_required_env.py::test_compare_required_names_the_boundary_when_the_login_may_not_read_the_member_records"
+  ]
+}

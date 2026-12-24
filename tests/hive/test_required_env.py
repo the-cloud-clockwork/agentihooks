@@ -264,3 +264,30 @@ def test_compare_required_grades_a_joined_member_against_the_join_keys(
     live(redis, "pod", sections | {"required": openbao})
     assert cli.main(["compare", "--required"]) == 1
     assert capsys.readouterr().out.splitlines() == [f"pod\tmissing {' '.join(NAMES[2:])}", "root\tcomplete"]
+
+
+@pytest.mark.feature("hive-compare-required-refusal")
+@pytest.mark.parametrize("error", ["redis", "bus"])
+def test_compare_required_names_the_boundary_when_the_login_may_not_read_the_member_records(
+    redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
+) -> None:
+    from redis.exceptions import NoPermissionError
+
+    from scripts.events.bus import StateRefused
+    from scripts.hive import auth, cli
+
+    refusal = {"redis": NoPermissionError, "bus": StateRefused}[error]("no permission")
+
+    def refuse(client: object) -> None:
+        raise refusal
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(auth, "members", refuse)
+    live(redis, "pod", published())
+    assert cli.main(["compare", "--required"]) == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.splitlines() == [
+        "hive compare refused: --required reads the login record of every hive, which this machine's login may not "
+        "read; run it on the workstation. Plain hive compare works here"
+    ]
