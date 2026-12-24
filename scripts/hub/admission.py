@@ -330,7 +330,7 @@ class Admission:
         timer.mark("withdrawal")
         row, wait = self._first_refusal(slug, view.rows[task_id], request["hive"])
         if unplaceable := (
-            self._unplaceable(row, request["hive"], pod_identity.named(request))
+            self._unplaceable(row, request["hive"], *filter(None, [pod_identity.named(request)]))
             or self._seatless(slug, request, view.rows[task_id])
             or self._refusal_held(slug, request)
             or self._claim_refused(slug, view.rows[task_id], CLAIM_RETRY_MS)

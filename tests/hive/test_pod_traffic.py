@@ -10,7 +10,7 @@ import pytest
 
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
-from scripts.events.memory import open_bus
+from scripts.events.memory import MemoryBus, open_bus
 from scripts.hive import admission, lanes, pod_identity, presence, registry
 from scripts.hive.spoke import Spoke
 from tests.hive.test_lanes import hub as hub
@@ -28,7 +28,7 @@ def _pod(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def bus() -> Iterator[Bus]:
+def bus() -> Iterator[MemoryBus]:
     opened = open_bus(BusConfig())
     yield opened
     opened.close()
