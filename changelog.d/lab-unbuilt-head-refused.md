@@ -1,0 +1,1 @@
+The CI lab refuses a head whose changed packages its offline cache cannot build. The first unit that hits the miss ends every open unit of the head, none is tried again, and each check carries one line naming the missing packages. Before, every unit crashed twice and ended lost with no reason on the check.
