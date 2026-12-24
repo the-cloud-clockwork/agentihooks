@@ -200,22 +200,46 @@ def test_a_falsy_probe_is_a_miss_without_an_exception():
     assert join_checks.failure(lambda: 1) is None
 
 
-def slow_store(message: str) -> Any:
-    from redis.exceptions import TimeoutError as RedisTimeout
-
+def failing_store(error: Exception, after_s: float = 0.0) -> Any:
+    """A store whose read of the swarm's last tick activity fails with error."""
     from tests.store_double import StoreDouble
 
     store: Any = StoreDouble()
-    read = store.hgetall
+    read = store.get
 
-    def hgetall(name: str) -> Any:
-        if not name.endswith(":agents"):
+    def get(name: str) -> Any:
+        if not name.endswith(":last-tick-activity"):
             return read(name)
-        time.sleep(0.02)
-        raise RedisTimeout(message)
+        time.sleep(after_s)
+        raise error
 
-    store.hgetall = hgetall
+    store.get = get
     return store
+
+
+def slow_store(message: str) -> Any:
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    return failing_store(RedisTimeout(message), after_s=0.02)
+
+
+@pytest.mark.feature("join-check-small-read")
+@pytest.mark.parametrize("error", ["TimeoutError", "ConnectionError", "NoPermissionError"])
+def test_a_store_that_does_not_answer_and_a_login_that_may_not_read_fail_the_status_check(error: str) -> None:
+    from redis import exceptions
+
+    from scripts.hive import join_checks
+
+    checks = join_checks.redis_checks(failing_store(getattr(exceptions, error)("refused")), "sw", "execution")
+
+    assert checks["redis_status"] is False
+    assert set(checks["errors"]) == {"redis_status"}
+    assert {**checks["errors"]["redis_status"], "duration_ms": 0} == {
+        "error": error,
+        "status": None,
+        "message": "refused",
+        "duration_ms": 0,
+    }
 
 
 @pytest.mark.feature("launch-check-store-error")

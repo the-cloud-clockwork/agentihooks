@@ -331,6 +331,23 @@ def test_launch_store_error_check_rejects_lost_details(field: str) -> None:
         assert not check()
 
 
+@pytest.mark.feature("join-check-small-read")
+def test_the_join_check_read_check_fails_once_the_whole_status_is_read_or_a_failed_read_passes() -> None:
+    from scripts.swarm import tick_activity
+
+    def whole_status(store: Any, slug: str) -> int:
+        return len(store.redis.get(store.key(slug, "published")))
+
+    def unread(store: Any, slug: str) -> int:
+        return 0
+
+    check = fresh_proof.CHECKS["join-check-small-read"]
+    assert check()
+    for wrong in (whole_status, unread):
+        with patch.object(tick_activity, "read", wrong):
+            assert not check()
+
+
 @pytest.mark.feature("login-session-quota-reading-account")
 def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_its_shell_carried() -> None:
     from scripts import master_claude_login

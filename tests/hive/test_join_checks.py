@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -129,18 +130,20 @@ def test_a_member_with_a_token_auth_mode_checks_github_as_its_user(monkeypatch: 
     assert calls == [["gh", "api", "user", "--silent"]]
 
 
-def test_status_and_verdict_probe_only_the_engineer_keys():
+@pytest.mark.feature("join-check-small-read")
+def test_the_status_probe_reads_the_last_tick_activity_and_the_verdict_probe_only_its_field() -> None:
     from scripts.hive import join_checks
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
     store = RedisStore(redis)
-    published, agents, findings = (store.key("sw", name) for name in ("published", "agents", "findings"))
-    touched = []
+    activity, findings = store.key("sw", "last-tick-activity"), store.key("sw", "findings")
+    claim = store.key("sw", "claim")
+    touched: list[tuple[object, ...]] = []
 
     def recorded(*command: object) -> None:
-        if len(command) > 1 and command[1] in (published, agents, findings):
+        if len(command) > 1 and str(command[1]).startswith(store.key("sw", "")) and claim not in str(command[1]):
             touched.append(command[:3])
 
     redis.server.on_command = recorded
@@ -149,12 +152,36 @@ def test_status_and_verdict_probe_only_the_engineer_keys():
     assert checks["redis_verdict"] is True
     field = "join-check-execution"
     assert touched == [
-        ("GET", published),
-        ("HGETALL", agents),
+        ("GET", activity),
         ("HSET", findings, field),
         ("HGET", findings, field),
         ("HDEL", findings, field),
     ]
+
+
+@pytest.mark.feature("join-check-small-read")
+def test_the_store_checks_receive_under_ten_kilobytes_of_a_large_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import join_checks
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+
+    redis: Any = StoreDouble()
+    store = RedisStore(redis)
+    redis.set(store.key("sw", "published"), "x" * 4_000_000)
+    redis.hset(store.key("sw", "agents"), mapping={f"agent-{number}": "x" * 1_000 for number in range(50)})
+    redis.set(store.key("sw", "last-tick-activity"), 1_798_133_650_433)
+    answer = redis._one
+    received: list[int] = []
+
+    def sized(call: Any) -> Any:
+        found = answer(call)
+        received.append(len(str(found)))
+        return found
+
+    monkeypatch.setattr(redis, "_one", sized)
+    checks = join_checks.redis_checks(redis, "sw", "execution")
+    assert checks["redis_status"] is True
+    assert 13 <= sum(received) < 10_000
 
 
 def test_claim_probe_takes_a_one_minute_lease(monkeypatch):
