@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
       - name: Restore the runtime images saved on dev
         id: runtime-images
         uses: actions/cache/restore@v4

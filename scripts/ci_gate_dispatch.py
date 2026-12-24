@@ -18,6 +18,7 @@ SHORT_RUN = "dev-push.yml"
 SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
+GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
 CANDIDATES = 100
 TIMEOUT_S = 60
 
@@ -75,16 +76,34 @@ def gate_base(repository: str, head: str) -> str:
     return found[1]
 
 
+def graded_head(run: dict[str, Any]) -> str:
+    """The commit a gate run grades: the one its title names, else the commit it started on."""
+    named = GRADED.match(str(run.get("display_title") or ""))
+    return named[1] if named else str(run["head_sha"])
+
+
+def workflow_files(repository: str, commit: str) -> str:
+    """The tree of the commit's workflow files, which a run always takes from the tip of dev."""
+    entries: list[dict[str, Any]] = _api(f"repos/{repository}/git/trees/{commit}")["tree"]
+    return next(str(entry["sha"]) for entry in entries if entry["path"] == ".github")
+
+
 def start(repository: str, head: str) -> str:
-    """Start the gate on dev, or say why there is nothing to grade."""
+    """Start the gate on dev for the head, or say why there is nothing to grade."""
     base = gate_base(repository, head)
     if base == head:
         return f"{head} is already promoted; no gate run is due"
     tip = str(_api(f"repos/{repository}/commits/{BRANCH}")["sha"])
-    query = f"branch={BRANCH}&event=workflow_dispatch&head_sha={tip}"
+    if tip != head and workflow_files(repository, tip) != workflow_files(repository, head):
+        return (
+            f"{BRANCH} changed its workflow files after {head}, so no run can grade it; the next green push starts one"
+        )
+    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
     runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
-    if any(run["status"] != "completed" or run["conclusion"] == "success" for run in runs):
-        return f"The gate already has a run for {tip}"
+    if any(
+        graded_head(run) == head and (run["status"] != "completed" or run["conclusion"] == "success") for run in runs
+    ):
+        return f"The gate already has a run for {head}"
     _run(
         "gh",
         "workflow",
@@ -98,8 +117,10 @@ def start(repository: str, head: str) -> str:
         "gate_plant=true",
         "-f",
         f"base={base}",
+        "-f",
+        f"head={head}",
     )
-    return f"Started the gate on {BRANCH} for everything since {base}"
+    return f"Started the gate on {head} for everything since {base}"
 
 
 def main(argv: list[str] | None = None) -> int:
