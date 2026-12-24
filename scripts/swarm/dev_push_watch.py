@@ -37,6 +37,8 @@ SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
 FILE = re.compile(r"\S+?\.py\b")
+OUTAGES = (*promotion_watch.OUTAGE_SIGNS, "failed to do request")
+OUTAGE_LINES = 15
 REFRESH_MS = 120_000
 LOGS_A_PASS = 4
 PATHS_A_PASS = 10
@@ -57,9 +59,13 @@ def key(slug: str, part: str) -> str:
 
 
 def errors_of(name: str, log: str) -> set[str]:
-    """The type errors by file and the failed tests a job's log names, else the job itself."""
+    """The type errors by file and the failed tests a job's log names, else the job itself; an outage names nothing."""
     tests = {test.split("[")[0] for test in promotion_watch.FAILED_TEST.findall(log)}
-    return {f"type errors in {path}" for path in TYPE_ERRORS.findall(log)} | tests or {f"the job {name}"}
+    named = {f"type errors in {path}" for path in TYPE_ERRORS.findall(log)} | tests
+    end = "\n".join(log.partition("##[error]")[0].splitlines()[-OUTAGE_LINES:])
+    if named or any(sign in end for sign in OUTAGES):
+        return named
+    return {f"the job {name}"}
 
 
 def _api(repo: str, run: Callable[..., Any], *args: str) -> str:
@@ -152,8 +158,9 @@ def _round(
         actions = _tell(mail, doc, last, _suspects(repo, last["head_sha"], new, landings, run))
     if now:
         redis.sadd(read, *(str(job["id"]) for job in now))
-        redis.sadd(errors, *found)
         redis.expire(read, KEEP_S)
+    if found:
+        redis.sadd(errors, *found)
         redis.expire(errors, KEEP_S)
     if last["status"] != "completed" or len(unread) > len(now):
         return actions, False

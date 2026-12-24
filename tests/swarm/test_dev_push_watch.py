@@ -175,6 +175,19 @@ def test_the_master_hears_of_an_error_beside_the_landers_when_a_landing_names_no
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_job_that_ended_on_a_network_outage_blames_no_landing(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    upload = 'Z failed commit on ref "layer": failed to do request: Put "https://ghcr.io/v2/": net/http: timeout\n'
+    ended = "Z ##[error]Process completed with exit code 1.\n"
+    swarm.github.round(900, {7: upload + ended, 8: upload + "Z built\n" * watch.OUTAGE_LINES + ended})
+    swarm.refresh()
+    (text,) = swarm.mail(seat)
+    assert "the job short / job 8" in text and "job 7" not in text
+    swarm.github.round(901, {9: upload + ended})
+    assert swarm.refresh() == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_a_log_unreadable_three_times_is_told_by_job_name(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
     swarm.github.round(900, {7: ""})
