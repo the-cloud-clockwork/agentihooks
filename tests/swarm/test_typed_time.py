@@ -130,3 +130,44 @@ def test_a_failed_heartbeat_names_its_session(rig: SimpleNamespace, monkeypatch:
     hook_manager._swarm_heartbeat("working", payload={"session_id": "s1"})
     ((message, payload),) = lines
     assert (message, payload["agent"], payload["session_id"]) == ("swarm heartbeat failed", NAME, "s1")
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNamespace) -> None:
+    exceptions: Any = import_module("redis.exceptions")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    rig.server.connected = False
+    _types("where are we?")
+    rig.server.connected = True
+
+    def refuse(*command: Any) -> None:
+        if str(command[0]).upper() == "SET":
+            raise exceptions.NoPermissionError("write refused")
+
+    rig.server.on_command = refuse
+    with pytest.raises(exceptions.NoPermissionError) as refused:
+        typed_time.resend(rig.redis)
+    assert refused.value.__notes__ == [f"the time the operator typed to {NAME} is not in the store"]
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    hook_manager: Any = import_module("hooks.hook_manager")
+    keep_going: Any = import_module("hooks.context.keep_going")
+    idle: Any = import_module("scripts.swarm.idle")
+    idle.prompted(rig.redis, SLUG, NAME, AT - 299_000)
+    monkeypatch.setattr("hooks.common.inject_context", Mock())
+    monkeypatch.setattr(hook_manager, "_prompt_secrets", Mock())
+    monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=True))
+    monkeypatch.setattr(hook_manager.master_checkpoints, "prompt", Mock())
+    hook_manager._prompt_steps(Mock(), {"session_id": "s1", "prompt": "keep going"}, "s1")
+    hook_manager._swarm_heartbeat("working", "keep going")
+    hook_manager._swarm_heartbeat("idle", payload={"session_id": "s1"})
+    assert keep_going.held("s1")
+    assert _held(rig, AT + 299_999)
+    assert not _held(rig, AT + 300_000)
+    assert keep_going.held("s1")

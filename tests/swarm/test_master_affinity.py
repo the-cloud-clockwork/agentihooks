@@ -180,6 +180,37 @@ def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passe
     assert masters(store)[0].name != boss.name
 
 
+@pytest.mark.feature("held-handoff-completes-in-any-state")
+def test_a_starting_master_he_talks_to_hands_off_once_he_is_quiet_and_its_successor_starts(
+    store, tmp_path, monkeypatch
+):
+    from hooks.context import swarm_heartbeat
+    from scripts.swarm import idle, operator_grace
+
+    runtime = AffinityRuntime()
+    boss = _start(store, runtime, "claude")
+    store.put_agent("sw", replace(boss, state="starting"))
+    environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": boss.name}
+    swarm_heartbeat.heard("where are we?", environ=environ, redis=store.redis, now_ms=10_000)
+    monkeypatch.setattr(cli, "now_ms", lambda: 20_000)
+    doc = test_cli._handoff_doc(tmp_path, intent="Continue as master.")
+    cli._hand_off(store, "sw", masters(store)[0], doc.read_text(), "recycle", tasks())
+    assert operator_grace.answer(store, "sw", boss) == operator_grace.HELD
+
+    swarm_heartbeat.heard("and the page?", environ=environ, redis=store.redis, now_ms=100_000)
+    swarm_heartbeat.beat(idle.IDLE, environ=environ, redis=store.redis, now_ms=130_000)
+    tick("sw", store, tasks(), runtime, 399_999)
+    assert [(a.name, a.state) for a in masters(store)] == [(boss.name, "starting")]
+    assert len(runtime.masters) == 1
+
+    tick("sw", store, tasks(), runtime, 400_000)
+    tick("sw", store, tasks(), runtime, 400_001)
+    (successor,) = masters(store)
+    assert successor.name != boss.name
+    assert boss.name in runtime.killed
+    assert "Continue as master." in runtime.masters[-1][1]["handoff"]
+
+
 def test_status_reports_desired_and_live_harness_and_the_order(store):
     runtime = AffinityRuntime()
     _start(store, runtime, "claude")
