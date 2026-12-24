@@ -116,8 +116,7 @@ def test_done_from_the_seat_names_every_open_trigger_one_per_line():
     found = {**doc(priority()), "tasks": [{"id": "t9", "state": "blocked"}]}
     assert dispatch_seat.refusal(SLUG, store.config(SLUG), store, found, NOW).splitlines()[1:] == [
         "- The priority on tasks/t5 is unresolved after 15 minutes: Pick the release day",
-        "- Dev Tests run 77 is red and holds these blocked tasks: t9. Propose a freeze or a focus to the master if one "
-        "would help.",
+        "- Dev Tests run 77 is red and holds these blocked tasks: t9. Propose a focus to the master if one would help.",
     ]
 
 
