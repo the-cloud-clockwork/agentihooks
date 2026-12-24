@@ -1440,7 +1440,7 @@ def push_stop_late_push_mark() -> bool:
     who = Who(name="engineer@abcdef-0001", swarm="probe", lane="eng", task="probe")
 
     def git(path: Path, *args: str) -> CompletedProcess[str]:
-        shown = f"origin/probe@{{{pushes[str(path)]}}}" if args[0] == "reflog" else ""
+        shown = f"origin/probe@{{{pushes[str(path)]}}}" if args[0] == "reflog" else "0"
         return CompletedProcess(args, 0, shown, "")
 
     marked = progress.Mark(9_000, push_stop.PUSHED)

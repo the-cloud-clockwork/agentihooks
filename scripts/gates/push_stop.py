@@ -39,6 +39,7 @@ SETTLED = "a later stop passed with the work committed, on origin and recorded"
 PUSHED = "pushed"
 GITHUB_RE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
 REFLOG_RE = re.compile(r"\{(\d+)\}")
+PUSH_ENTRY = "^update by push"
 GIT_TIMEOUT_S = 60
 # Measured: a GitHub push takes up to 2.3 s, the ledger write after it up to 0.52 s and the hook's startup up to 0.23 s.
 RESERVE_S = 3.5
@@ -159,8 +160,10 @@ def target(tree, task):
 
 
 def pushed_at(path: Path, branch: str) -> int | None:
-    """When the branch last moved on origin by the clone's own reflog, in milliseconds, or None where it keeps none."""
-    shown = git(path, "reflog", "show", "-1", "--date=unix", "--format=%gd", f"refs/remotes/origin/{branch}", "--")
+    """When the clone last pushed the branch to origin by its own reflog, in milliseconds, or None where it holds no
+    push."""
+    pushes = ("reflog", "show", "-1", f"--grep-reflog={PUSH_ENTRY}", "--date=unix", "--format=%gd")
+    shown = git(path, *pushes, f"refs/remotes/origin/{branch}", "--")
     found = REFLOG_RE.search(shown.stdout)
     return int(found[1]) * 1000 if found else None
 
@@ -267,9 +270,8 @@ class PushStop:
             elif tree.unpushed and push(tree, branch := target(tree, task), self.left() + RESERVE_S - FLOOR_S):
                 self.record(store, ledger, who, tree, branch)
             owed = owed or (tree.dirty and not reviewing) or (tree.unpushed and not self.on_origin(tree))
-            progress = progress or (
-                doc and tree.own and not own_pull(tree, task) and self.unrecorded(store, doc, who, tree, task)
-            )
+            pushed = doc and tree.own and not own_pull(tree, task) and self.on_origin(tree)
+            progress = progress or (pushed and self.unrecorded(store, doc, who, tree, task))
         if not (owed or progress):
             self.settle(store, who)
             return Decision(reason=CHECKS.format(url=checks, swarm=who.swarm)) if checks else Decision()
