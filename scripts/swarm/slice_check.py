@@ -46,7 +46,7 @@ def done_when(text: str) -> bool:
     return DONE_WHEN_RE.search(text) is not None
 
 
-def check(phase, doc, limits):
+def check(phase: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
     known = {t["id"]: t for t in doc["tasks"]}
     ids = slice_ids(plan_task(phase, doc))
     problems = _count(ids, limits)
