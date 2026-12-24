@@ -213,6 +213,21 @@ def test_one_expansion_reads_the_wanted_image_once(
 
 
 @pytest.mark.feature("lab-worker-image-read-live")
+def test_the_leases_keep_the_image_the_expander_read_before_the_file_went(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "image"
+    file.write_text(RELEASED)
+    expander = _expander(tmp_path, monkeypatch, {scheduler.IMAGE: RUNNING, "CI_LAB_IMAGE_FILE": str(file)})
+    assert expander.image() == RELEASED
+    file.unlink()
+
+    leases = run_main(tmp_path, monkeypatch, pods.unmanaged, RUNNING, file).leases
+
+    assert leases.image() == expander.image() == RELEASED
+
+
+@pytest.mark.feature("lab-worker-image-read-live")
 @pytest.mark.parametrize(("settings", "image"), [({scheduler.IMAGE: RUNNING}, RUNNING), ({}, "")])
 def test_with_no_image_file_the_keys_are_those_of_the_image_setting(
     tmp_path: Path,

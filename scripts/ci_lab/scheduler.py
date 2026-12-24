@@ -97,7 +97,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, HEAD_SUBJECT, PLANT, HeadEvent
-from scripts.ci_lab.worker_image import IMAGE, WorkerImage, keyed
+from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -2468,10 +2468,10 @@ class MirrorExpander:
         mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
         framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
         request head, with the dev commit of the manifest its test units are keyed on. The wanted worker image is read
-        once, so all units carry one. The plan names the merge base when it is not the base itself. A resolved test
-        merge gives the files, tree and unit keys instead of the bare head, its static units diffed against its first
-        parent. A promotion to main builds no mutation unit, since the gate run on dev grades mutation for that tree,
-        and its plan says whether it posts the gate of main."""
+        once. The plan names the merge base when it is not the base itself. A request with a resolved test merge reads
+        files, tree and unit keys from it, not the bare head, and diffs static units against its first parent, not the
+        merge base of head and base. A promotion to main builds no mutation unit, since the gate run on dev grades
+        mutation for that tree, and its plan says whether it posts the gate of main."""
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base
         reading = request.graded_commit or request.head
@@ -2797,7 +2797,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
 
     store = verdict_bus.opened(environ, client, objects)
     expander = MirrorExpander(node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth)
-    expander.reader, expander.image = store.reader, WorkerImage(environ)
+    expander.reader, expander.image = store.reader, shared(environ)
     checks: dict[str, Poster] = {}
 
     def poster(repo: str) -> Poster:
@@ -2963,7 +2963,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         LEASE_POLL_MS,
         scheduler.ports.pods,
         manifests,
-        WorkerImage(environ),
+        shared(environ),
         pod_images(scheduler.ports.pods),
         scheduler.settings.retention_ms,
     )

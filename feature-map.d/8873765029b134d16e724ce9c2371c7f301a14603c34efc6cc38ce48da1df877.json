@@ -2,7 +2,7 @@
   "id": "lab-worker-image-read-live",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-single-roll",
-  "behaviour": "The lab scheduler follows a new worker image without a restart. When CI_LAB_IMAGE_FILE names a file, the wanted worker image is that file's stripped content at each read; with no such setting it is CI_LAB_IMAGE unchanged, so unit keys stay byte identical. A missing, unreadable or empty file keeps the last value read, then CI_LAB_IMAGE, then empty, and each loss of the file is logged once. The stale answer of a worker lease follows a rewritten file, and a long poll open while the wanted image changes ends without a grant, so a worker on the old image takes no unit keyed on the new one. An expansion reads the image once, so all units of one grade carry one image, and the next expansion carries the new one.",
+  "behaviour": "The lab scheduler follows a new worker image without a restart. When CI_LAB_IMAGE_FILE names a file, the wanted worker image is that file's stripped content at each read; with no such setting it is CI_LAB_IMAGE unchanged, so unit keys stay byte identical. A missing, unreadable or empty file keeps the last value read, then CI_LAB_IMAGE, then empty, and each loss of the file is logged once; the leases and the expander share that last value. The stale answer of a worker lease follows a rewritten file, and a long poll open while the wanted image changes ends without a grant, so a worker on the old image takes no unit keyed on the new one. An expansion reads the image once, so all units of one grade carry one image, and the next expansion carries the new one.",
   "seam": "scripts.ci_lab.worker_image.WorkerImage, scripts.ci_lab.leases.Leases.stale and lease wired by scripts.ci_lab.scheduler.main, scripts.ci_lab.scheduler.MirrorExpander.expand wired by scripts.ci_lab.scheduler.build",
   "tests": [
     "tests/ci_lab/test_worker_image.py::test_a_rewritten_file_changes_the_next_read",
@@ -14,6 +14,7 @@
     "tests/ci_lab/test_scheduler_seat_keeping.py::test_a_running_scheduler_answers_stale_from_the_rewritten_image_file",
     "tests/ci_lab/test_scheduler_seat_keeping.py::test_the_next_expansion_is_keyed_on_the_rewritten_image_file_with_no_rebuild",
     "tests/ci_lab/test_scheduler_seat_keeping.py::test_one_expansion_reads_the_wanted_image_once",
+    "tests/ci_lab/test_scheduler_seat_keeping.py::test_the_leases_keep_the_image_the_expander_read_before_the_file_went",
     "tests/ci_lab/test_scheduler_seat_keeping.py::test_with_no_image_file_the_keys_are_those_of_the_image_setting"
   ]
 }
