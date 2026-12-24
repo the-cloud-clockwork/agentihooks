@@ -75,6 +75,29 @@ def test_listing_names_added_and_edited_functions(tmp_path: Path, shallow: bool)
     assert all(name in result.stdout for name in names)
 
 
+@pytest.mark.feature("changed-tests-run-without-reruns")
+def test_a_clone_without_old_contents_fetches_them_all_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, clone, trace = tmp_path / "source", tmp_path / "clone", tmp_path / "trace.jsonl"
+    (source / "tests").mkdir(parents=True)
+    _git(source, "init", "-b", "dev")
+    _git(source, "config", "uploadpack.allowFilter", "true")
+    _git(source, "config", "uploadpack.allowAnySHA1InWant", "true")
+    commits = []
+    for value in (1, 2):
+        for name in ("one", "two", "three"):
+            (source / f"tests/test_{name}.py").write_text(f"def test_{name}():\n    assert {value}\n")
+        commits.append(_commit(source, f"def test_sample():\n    assert {value}\n"))
+    _git(tmp_path, "clone", "--filter=blob:none", source.as_uri(), str(clone))
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+
+    _, names = _list(clone, commits[0])
+
+    assert names == [f"tests/test_{name}.py::test_{name}" for name in ("one", "sample", "three", "two")]
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    fetches = [event for event in events if event["event"] == "child_start" and "fetch" in event["argv"]]
+    assert len(fetches) == 1
+
+
 @pytest.mark.parametrize("broken", ["base", "syntax"])
 @pytest.mark.feature("changed-tests-run-without-reruns")
 def test_listing_unreadable_input_keeps_all_retries(tmp_path: Path, broken: str) -> None:

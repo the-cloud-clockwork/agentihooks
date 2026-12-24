@@ -8,6 +8,7 @@
     "tests/test_flake_ledger.py::test_changed_failures_run_once_beside_untouched_flakes",
     "tests/test_flake_ledger.py::test_changed_worker_crash_fails_after_one_attempt",
     "tests/test_ci_changed_tests.py::test_listing_names_added_and_edited_functions",
+    "tests/test_ci_changed_tests.py::test_a_clone_without_old_contents_fetches_them_all_at_once",
     "tests/test_ci_changed_tests.py::test_listing_unreadable_input_keeps_all_retries",
     "tests/test_ci_changed_tests.py::test_both_legs_list_changed_tests_before_running_them",
     "tests/test_ci_changed_tests.py::test_the_command_writes_and_prints_the_tests_changed_since_its_base",
