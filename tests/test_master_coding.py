@@ -501,6 +501,77 @@ def test_the_protection_mutation_refusal_binds_the_master_alone(
     judged("gh api graphql -F query=@change.graphql")
 
 
+ESCAPED_CHANGE = r'{"query": "mutation { update\u0052epositoryRuleset(input: {}) { clientMutationId } }"}'
+MENTION = 'mutation { addComment(input: {subjectId: "I_1", body: "never send updateRepositoryRuleset"}) { clientMutationId } }'
+MENTION_BY_VARIABLE = "mutation($b: String!) { addComment(input: {body: $b}) { clientMutationId } }"
+MENTION_BODY = json.dumps({"query": MENTION_BY_VARIABLE, "variables": {"b": "never send updateRepositoryRuleset"}})
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl https://api.github.com/graphql -d '{ESCAPED_CHANGE}'",
+        f"Q='{ESCAPED_CHANGE}'; curl https://api.github.com/graphql -d \"$Q\"",
+        f"echo '{ESCAPED_CHANGE}' | gh api graphql --input -",
+        f"gh api graphql --input - <<'EOF'\n{ESCAPED_CHANGE}\nEOF",
+        "gh api graphql --input escaped.json",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_escapes(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "escaped.json").write_text(ESCAPED_CHANGE)
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl https://api.github.com/graphql -d \'{"query": "mutation { \\u00zz }"}\'',
+        'gh api graphql --input - <<\'EOF\'\n{"query": "{ viewer { login } }"\nEOF',
+        "gh api graphql -f query='mutation { a(b: \"updateRepositoryRuleset) { id } }'",
+        "gh api graphql -f query='mutation { a(b: \"x\") { id } updateRepositoryRuleset(input: {}) { id } }'",
+        "gh api graphql -f query='mutation { # \"\n updateRepositoryRuleset(input: {}) { id } # \"\n }'",
+        'gh api graphql -f query=\'mutation { a(b: """"x""") { id } updateRepositoryRuleset(input: {}) { id } }\'',
+        "gh api graphql -f b=updateRepositoryRuleset -f query='mutation { updateRepositoryRuleset(input: {}) { id } }'",
+        f"gh api graphql -f query='{MENTION}' && gh api graphql -F query=@change.graphql",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_query_that_does_not_decode_or_hides_a_change_beside_text(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"gh api graphql -f query='{MENTION}'",
+        "gh api graphql -f query='{ viewer { login } } # not updateRepositoryRuleset'",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' -f b='never send updateRepositoryRuleset'",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' --raw-field=b=updateRepositoryRuleset",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' -F b=@change.graphql",
+        "gh api graphql -F query=@mention.graphql",
+        f"echo '{MENTION_BODY}' | gh api graphql --input -",
+        f"gh api graphql --input - <<'EOF'\n{MENTION_BODY}\nEOF",
+        f"curl https://api.github.com/graphql -d '{MENTION_BODY}'",
+        "gh api graphql -f query='{ viewer { login } }' --jq '{\"id\": .data.viewer.login}'",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_comment_that_only_mentions_a_protection_mutation(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "mention.graphql").write_text(MENTION)
+    judged(command)
+
+
 GITHUB = "https://api.github.com"
 
 
