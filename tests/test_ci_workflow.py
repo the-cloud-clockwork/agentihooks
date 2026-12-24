@@ -1259,10 +1259,13 @@ def test_promotion_shard_reports_use_the_pushed_grader_and_prs_keep_the_base():
     steps = _workflow()["jobs"]["shard-check"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     ref = checkout["with"]["ref"]
-    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha" in ref
+    assert (
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && (github.event.inputs.head || github.sha)"
+        in ref
+    )
     assert "github.event_name == 'pull_request' && github.base_ref" in ref
     assert ref.index(
-        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && (github.event.inputs.head || github.sha)"
     ) < ref.index("github.event.before")
 
 
@@ -1326,7 +1329,7 @@ def test_unit_shards_check_out_full_history_without_old_file_contents():
             "fetch-depth": 0,
             "filter": "blob:none",
         }
-        assert checkout["with"].get("ref") in (None, "${{ github.sha }}")
+        assert checkout["with"].get("ref") in (None, "${{ github.event.inputs.head || github.sha }}")
 
 
 @pytest.mark.feature("partial-clone-checkout-stall-bound")
@@ -1528,7 +1531,7 @@ def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
-    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.event.inputs.head || github.sha }}"
     restore = next(step for step in steps if step.get("name") == "Restore recent shard durations")
     download = next(step for step in steps if step.get("name") == "Download this run's shard durations")
     refresh = next(step for step in steps if step.get("name") == "Refresh measured durations")
@@ -1537,7 +1540,7 @@ def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     assert restore["uses"].startswith("actions/cache/restore@")
     assert restore["with"] == {
         "path": "~/durations-samples",
-        "key": "durations-samples-${{ github.sha }}",
+        "key": "durations-samples-${{ github.event.inputs.head || github.sha }}",
         "restore-keys": "durations-samples-",
     }
     assert download["uses"].startswith("actions/download-artifact@")
@@ -1548,7 +1551,10 @@ def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     )
     assert "env" not in refresh
     assert save["uses"].startswith("actions/cache/save@")
-    assert save["with"] == {"path": "~/durations-samples", "key": "durations-samples-${{ github.sha }}"}
+    assert save["with"] == {
+        "path": "~/durations-samples",
+        "key": "durations-samples-${{ github.event.inputs.head || github.sha }}",
+    }
 
 
 def _sample(folder: Path, run: str, seconds: float) -> None:
@@ -1761,7 +1767,9 @@ def test_selected_legs_size_workers_by_the_container_cpu_quota():
 def test_selected_legs_check_out_only_the_graded_commit_and_fetch_dev_on_every_leg() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
     checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout")]
-    assert [checkout["with"] for checkout in checkouts] == [{"ref": "${{ github.sha }}", "fetch-depth": 2}]
+    assert [checkout["with"] for checkout in checkouts] == [
+        {"ref": "${{ github.event.inputs.head || github.sha }}", "fetch-depth": 2}
+    ]
     fetch = _selected_step("Fetch the protected grader's dev head")
     assert "if" not in fetch
     names = [step.get("name") for step in steps]
@@ -2207,7 +2215,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"]["fetch-depth"] == 0
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
     run = next(step for step in steps if step.get("name") == "Mutate changed Python files")
     assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
     assert (
@@ -2345,7 +2353,10 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
         assert selection["with"]["name"] == "mutation-selection"
         assert not any(step.get("id") == "selection" for step in job["steps"])
     checkout = next(step for step in plan["steps"] if step.get("uses", "").startswith("actions/checkout"))
-    assert checkout["with"] == {"fetch-depth": 0, "ref": "${{ github.event.pull_request.head.sha }}"}
+    assert checkout["with"] == {
+        "fetch-depth": 0,
+        "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
+    }
     assert mutation["strategy"] == {
         "fail-fast": False,
         "matrix": {
@@ -2727,7 +2738,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
 
 def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revision() -> None:
     jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
-    head = "${{ github.event.pull_request.head.sha }}"
+    head = "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
     local = {
         name: [step for step in job["steps"] if step.get("uses", "").startswith("./.")]
         for name, job in jobs.items()
