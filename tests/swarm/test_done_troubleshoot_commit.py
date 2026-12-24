@@ -7,9 +7,9 @@ import pytest
 
 from scripts.swarm import cli, fresh_proof
 from scripts.swarm.ledger_events import PullRequest
-from scripts.swarm.store import SwarmError
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
+from tests.swarm.test_done_direct_fix import judge, turn
 
 _fixture = env
 COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
@@ -46,14 +46,7 @@ def judged(seated: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     """The seated task marked as a fix, behind the ledger write that refuses a fix without its receipt."""
     store, rows, _ = seated
     rows.rows["t1"][fresh_proof.FIELD] = CHECK
-    written = rows.update_task
-
-    def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
-        if refusal := fresh_proof.require(store.redis, slug, {**rows.rows[task_id], **fields}):
-            raise SwarmError(refusal)
-        return written(slug, task_id, fields, **guards)
-
-    monkeypatch.setattr(rows, "update_task", update_task)
+    judge(store, rows, monkeypatch)
     return seated
 
 
@@ -71,12 +64,12 @@ def test_the_fresh_check_of_a_troubleshoot_fix_waits_under_its_commit(
 ) -> None:
     store, rows, _ = judged
     capsys.readouterr()
-    assert run("sw", "done", *flags) == 1
-    assert "waits for a session started after its release" in capsys.readouterr().err
+    assert run("sw", "done", *flags) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["awaiting"] == fresh_proof.FRESH
     assert json.loads(store.redis.hget(fresh_proof.PENDING, f"{SLUG}/t1"))["pr_url"] == COMMIT
     receipt = {"passed": True, "check": CHECK, "pr_url": COMMIT, "started_ms": 2, "published_ms": 1}
     store.redis.hset(fresh_proof.RECEIPTS, f"{SLUG}/t1", json.dumps(receipt))
-    assert run("sw", "done", *flags) == 0
+    assert "a fresh session showed its fix" in turn(store, rows)[0]
     assert (rows.rows["t1"]["state"], rows.rows["t1"]["pr_url"]) == ("done", COMMIT)
 
 
