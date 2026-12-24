@@ -97,8 +97,11 @@ def warn(slug: str, store: RedisStore, environ: dict) -> list[str]:
     }
     key, actions = store.key(slug, "quota-warnings"), []
     lives_key, periods_key = store.key(slug, "quota-warning-lives"), store.key(slug, "quota-warning-periods")
-    lives, periods = store.redis.hgetall(lives_key), store.redis.hgetall(periods_key)
-    for agent in store.agents(slug):
+    agents = store.agents(slug)
+    lives = quota_notice.marks(store, lives_key, [agent.name for agent in agents])
+    fields = [f"{agent.name}:{window}" for agent in agents for window in ("week", "five hour")]
+    periods = quota_notice.marks(store, periods_key, fields)
+    for agent in agents:
         account = accounts.get((agent.harness, agent.account))
         if agent.state == "finished" or account is None:
             continue

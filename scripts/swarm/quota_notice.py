@@ -42,17 +42,22 @@ def known(row: dict) -> bool:
     return row["state"] != "UNKNOWN" and (five is not None or row["week_left"] is not None)
 
 
+def marks(store: RedisStore, key: str, fields: list[str]) -> dict[str, str]:
+    """The stored marks of ``fields`` alone, read in one request, so the pass never reads rows of agents long gone."""
+    found: list[str | None] = store.redis.hmget(key, fields) if fields else []
+    return {field: mark for field, mark in zip(fields, found, strict=True) if mark is not None}
+
+
 def apply(slug: str, store: RedisStore, decision: dict[str, Any]) -> list[str]:
     """Send each working lane agent the quota notice its account level calls for, fanned out over the pass workers."""
     accounts = {(row["harness"], row["name"]): row for row in decision.get("accounts", [])}
     key = store.key(slug, "quota-notices")
-    notices = store.redis.hgetall(key)
-    warning_lives = store.redis.hgetall(store.key(slug, "quota-warning-lives"))
+    agents = [agent for agent in store.agents(slug) if agent.lane in capacity.LANES and agent.state == "working"]
+    notices = marks(store, key, [f"{agent.name}:{agent.started_at}" for agent in agents])
+    warning_lives = marks(store, store.key(slug, "quota-warning-lives"), [agent.name for agent in agents])
 
     def one(agent: Any) -> list[str]:
         """Return the notice action sent to ``agent``, if any."""
-        if agent.lane not in capacity.LANES or agent.state != "working":
-            return []
         row = accounts.get((agent.harness, agent.account))
         if row is None or row["state"] == "UNKNOWN":
             return []
@@ -70,7 +75,7 @@ def apply(slug: str, store: RedisStore, decision: dict[str, Any]) -> list[str]:
         store.redis.hset(key, life, kind)
         return [f"sent {agent.name} the quota {kind}"]
 
-    return [action for found in pool.fan_out(one, store.agents(slug)) for action in found]
+    return [action for found in pool.fan_out(one, agents) for action in found]
 
 
 def notices(slug: str, store: RedisStore, now_ms: int) -> list[str]:
