@@ -22,7 +22,7 @@ class Receiver:
         self.observations = {}
         self.calls = 0
 
-    def export(self, spans):
+    def export(self, spans) -> SpanExportResult:
         self.calls += 1
         self.observations.update({span.context.span_id: span for span in spans})
         return SpanExportResult.SUCCESS
@@ -245,7 +245,7 @@ class KilledOnSecondBatch(Receiver):
         if self.calls:
             os.kill(os.getpid(), signal.SIGKILL)
         with self.sent.open("a") as handle:
-            handle.writelines(f"{span.context.span_id}\n" for span in spans)
+            handle.writelines(f"{span.context.span_id}\n" for span in spans if span.context)
         return super().export(spans)
 
 
