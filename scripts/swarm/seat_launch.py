@@ -6,18 +6,14 @@ import os
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable
-from contextlib import suppress
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
+from scripts.swarm.launch_lines import results_key
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
 from scripts.swarm.store import DISPATCH, SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
-from scripts.tick.deadline import Deadline
 
-STEP_DEADLINE: ContextVar[Deadline | None] = ContextVar("seat_launch_step_deadline", default=None)
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.seat_launch"
 ENDED = ("stopping", "stopped")
@@ -42,10 +38,6 @@ def index(store: Any, slug: str) -> str:
     return store.key(slug, "seat-launches")
 
 
-def results_key(store: Any, slug: str, lane: str) -> str:
-    return store.key(slug, "seat-launch-results", lane)
-
-
 def reserved(store: Any, slug: str) -> set[str]:
     """The seat addresses whose launch is still in flight. Only release removes an index member, so a reader never
     drops a seat another pass has just reserved again."""
@@ -54,22 +46,6 @@ def reserved(store: Any, slug: str) -> set[str]:
         return set()
     held = store.redis.mget([key(store, slug, seat) for seat in seats])
     return {seat for seat, value in zip(seats, held) if value is not None}
-
-
-def reporting(store: Any, slug: str, lane: str, work: Callable[[], list[str]]) -> list[str]:
-    """The result lines of the lane's ended launches ahead of the actions of ``work``. The lines read leave the store
-    only once ``work`` returned inside its step's deadline, so the next pass reads the lines of a step that failed or
-    was cut. A removal the store does not answer may report a line twice, never lose it."""
-    from scripts.storage.errors import StoreGone, StoreSilent
-
-    queue = results_key(store, slug, lane)
-    entries: list[str] = store.redis.lrange(queue, 0, -1)
-    actions = [*(line for entry in entries for line in json.loads(entry)), *work()]
-    deadline = STEP_DEADLINE.get()
-    if entries and (deadline is None or not deadline.expired):
-        with suppress(StoreGone, StoreSilent):
-            store.redis.ltrim(queue, len(entries), -1)
-    return actions
 
 
 def release(store: Any, slug: str, seat: str, reservation: str, actions: list[str] | None = None) -> None:

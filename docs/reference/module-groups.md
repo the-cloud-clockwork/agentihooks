@@ -217,7 +217,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Agent launch and runtime
 
-- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
+- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_lines`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
 - `scripts/swarm_v2`: `admission`, `hand`, `launch`
 - `scripts/swarm_v2/runtime`: `__init__`, `base`, `codex`, `commands`, `local`, `observe`, `operations`, `pod_gone`, `process`, `routed`
 

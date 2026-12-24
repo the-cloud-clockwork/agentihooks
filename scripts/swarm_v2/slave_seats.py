@@ -16,7 +16,7 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, lease, naming, operator_grace, reaper, seat_spawn
+from scripts.swarm import default_models, effort_range, launch_lines, lease, naming, operator_grace, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -374,11 +374,9 @@ def run(
     """Keep exactly one slave per live master seat: retire a slave whose master seat is no longer live, then launch
     one for every paired master seat still without a slave; resuming a dead slave in its own conversation runs
     through the generic dead agent pass, since a slave counts as owned the same as a master there."""
-    from scripts.swarm import seat_launch
-
     if config.state == ENDED:
         return []
-    return seat_launch.reporting(
+    return launch_lines.reporting(
         store, slug, SLAVE, lambda: _keep_seats(slug, config, store, runtime, doc, now_ms, ledger)
     )
 
