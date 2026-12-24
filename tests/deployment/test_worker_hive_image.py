@@ -719,6 +719,43 @@ def test_an_unpublished_hive_release_builds_proves_and_pushes_release_before_its
     ]
 
 
+@pytest.mark.feature("hive-image-one-version-record")
+@pytest.mark.parametrize("proof", ["kind", "release"])
+@pytest.mark.parametrize(
+    ("records", "accepted"),
+    [(("2.1.7",), True), (("0.0.0", "2.1.7"), False), (("0.0.0",), False), ((), False)],
+)
+def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
+    tmp_path: Path, proof: str, records: tuple[str, ...], accepted: bool
+) -> None:
+    if proof == "release":
+        checks = release_hive(tmp_path, version="not found")[1][3]
+    else:
+        pod = next(line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '"))
+        script = f'in_pod() {{ printf %s "$2"; }}\n{pod}\nwait\n'
+        env = {**os.environ, "AGENTIHOOKS_VERSION": "2.1.7"}
+        checks = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+    packages = "/opt/venv/lib/python3.12/site-packages"
+    check = checks[checks.index(f"cd {packages} ") :]
+    installed = tmp_path / "site-packages"
+    installed.mkdir()
+    for record in records:
+        (installed / f"agentihooks-{record}.dist-info").mkdir()
+    result = subprocess.run(["bash", "-c", check.replace(packages, str(installed))], capture_output=True, text=True)
+    assert (result.returncode == 0) is accepted, result.stderr
+
+
+@pytest.mark.feature("hive-image-one-version-record")
+def test_the_worker_base_removes_its_placeholder_record_in_the_step_that_installs_it() -> None:
+    dockerfile = re.sub(r"\\\n\s*", " ", (ROOT / "docker/swarm-node/Dockerfile").read_text())
+    install = next(line for line in dockerfile.splitlines() if "PRETEND_VERSION_FOR_AGENTIHOOKS=" in line)
+    placeholder = re.search(r"PRETEND_VERSION_FOR_AGENTIHOOKS=(\S+) pip install ", install)
+    assert placeholder is not None
+    record = f"/opt/venv/lib/python3.12/site-packages/agentihooks-{placeholder.group(1)}.dist-info"
+    assert install.endswith(f" && rm -r {record}")
+    assert dockerfile.index(install) < dockerfile.index("worker_image.py manifest ")
+
+
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
 @pytest.mark.parametrize("newest", ["v2.1.8", "v2.1.10", "v3.0.0"])
 @pytest.mark.parametrize("candidate", ["not found", "published"])
