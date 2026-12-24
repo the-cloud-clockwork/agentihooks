@@ -396,6 +396,7 @@ def test_status_report_rows_keep_their_fields_and_add_the_observation(monkeypatc
         "capabilities",
         "route",
         "hive_join",
+        "hive_name",
     }
     assert row["hive_join"] == {}
     assert (row["name"], row["observation"]["sources"]["heartbeat"]["observed_at"]) == (agent.name, NOW - 5.0)

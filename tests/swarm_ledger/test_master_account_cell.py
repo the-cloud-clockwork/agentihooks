@@ -56,6 +56,7 @@ def test_the_master_row_shows_its_route_on_its_own_line_at_1920(account: str, li
         "account": account,
         "route": "claude ai login",
         "hive": "root",
+        "hive_name": "root",
     }
     swarm = {
         "config": {"slug": "sw", "state": "running", "max_eng": 1, "max_ci": 1},
