@@ -1,14 +1,17 @@
 """The GitHub, Langfuse and Grafana reading refreshes as a detached job the tick starts and never waits for."""
 
+import faulthandler
 import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 
 from scripts.swarm import snapshot, snapshot_job
 from scripts.swarm.store import connect
 
 LOCK_MS = 15 * 60_000
+LIMIT_S = LOCK_MS // 1000 - 60
 START_EVERY_MS = 5 * 60_000
 
 
@@ -50,6 +53,16 @@ def start(store, slug):
     return True
 
 
+def _named(slug: str, name: str, refresh: Callable[[], list[str]]) -> Callable[[], list[str]]:
+    """Return ``refresh`` writing its step ``name`` to the job's log as it starts, so a job that hangs names its step."""
+
+    def step() -> list[str]:
+        print(f"{slug}: step {name} started", file=sys.stderr, flush=True)
+        return refresh()
+
+    return step
+
+
 def refreshes(store, slug, ledger, now_ms):
     from scripts.ci_budget import defects, flakes
     from scripts.doctor import cli as doctor
@@ -58,15 +71,17 @@ def refreshes(store, slug, ledger, now_ms):
     config = store.config(slug)
     from scripts.swarm import timing
 
-    doctor_pass = [lambda: timing.call(doctor.timer, store, slug, now_ms, True)] if config.template == "doctor" else []
-    return doctor_pass + [
-        lambda: queue_priority.refresh(store, slug, ledger.state(slug)["tasks"], ledger),
-        lambda: ci_speed.refresh(slug, config, store, now_ms),
-        lambda: defects.refresh(slug, config, store, now_ms),
-        lambda: flakes.refresh(slug, config, store, ledger, now_ms),
-        lambda: langfuse.refresh(store, slug, now_ms),
-        lambda: grafana_alerts.refresh(store.redis, slug, now_ms),
+    steps = [
+        ("queue priority", lambda: queue_priority.refresh(store, slug, ledger.state(slug)["tasks"], ledger)),
+        ("ci speed", lambda: ci_speed.refresh(slug, config, store, now_ms)),
+        ("defects", lambda: defects.refresh(slug, config, store, now_ms)),
+        ("flakes", lambda: flakes.refresh(slug, config, store, ledger, now_ms)),
+        ("langfuse", lambda: langfuse.refresh(store, slug, now_ms)),
+        ("grafana alerts", lambda: grafana_alerts.refresh(store.redis, slug, now_ms)),
     ]
+    if config.template == "doctor":
+        steps.insert(0, ("doctor", lambda: timing.call(doctor.timer, store, slug, now_ms, True)))
+    return [_named(slug, name, refresh) for name, refresh in steps]
 
 
 def run(store, slug, ledger, now_ms):
@@ -92,11 +107,17 @@ def run(store, slug, ledger, now_ms):
         snapshot_job._release(store, key, token)
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
+    """Run the job for the swarm in ``argv``, ending the process with every thread's stack in the job's log once it has
+    run ``LIMIT_S``. The limit counts from before the lock is taken, so the job always ends before its lock expires."""
     from scripts.swarm.ledger_client import LedgerClient
 
-    for action in run(connect(), argv[0], LedgerClient(), now_ms()) or []:
-        print(f"{argv[0]}: {action}")
+    faulthandler.dump_traceback_later(LIMIT_S, exit=True, file=2)
+    try:
+        for action in run(connect(), argv[0], LedgerClient(), now_ms()) or []:
+            print(f"{argv[0]}: {action}")
+    finally:
+        faulthandler.cancel_dump_traceback_later()
     return 0
 
 

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from redis import Redis
 
 TEST = re.compile(
-    r"(?:(PASSED|FAILED|SKIPPED) (tests/\S+::.+?)|(tests/\S+::.+?) (PASSED|FAILED|SKIPPED))(?:\s+\[\s*\d+%\])?\s*$"
+    r"(?:(PASSED|FAILED|SKIPPED) (tests/\S+::.+?)|(tests/\S+::.+?) (PASSED|FAILED|SKIPPED))(?<!\s)(?:\s+\[\s*\d+%\])?\s*$"
 )
 
 RUNS = "repos/{owner}/{repo}/actions"
