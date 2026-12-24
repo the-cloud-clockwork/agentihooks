@@ -3,9 +3,12 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
+
+from tests.test_ci_hosted_lanes import _evaluate
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +94,40 @@ def test_tick_guards_feed_the_required_gate_on_selected_pull_requests() -> None:
     assert caller["if"] == "github.event_name == 'pull_request' && needs.inputs.outputs.tick == 'true'"
     assert caller["uses"] == "./.github/workflows/tick-equivalence.yml"
     assert lock["inputs"]["outputs"]["tick"] == "${{ steps.tick.outputs.due }}"
+
+
+@pytest.mark.parametrize(
+    ("github", "inputs", "head", "base"),
+    [
+        ({"event_name": "schedule", "sha": "main-sha"}, {}, "refs/heads/dev", "main-sha"),
+        ({"event_name": "workflow_dispatch", "sha": "branch-sha"}, {"base": "dev"}, "branch-sha", "dev"),
+        (
+            {
+                "event_name": "pull_request",
+                "sha": "merge-sha",
+                "event": {"pull_request": {"head": {"sha": "head-sha"}, "base": {"sha": "base-sha"}}},
+            },
+            {},
+            "head-sha",
+            "base-sha",
+        ),
+    ],
+    ids=["schedule", "dispatch", "pull-request"],
+)
+def test_tick_equivalence_grades_the_newest_dev_head_against_main_on_a_schedule(
+    github: dict[str, Any], inputs: dict[str, str], head: str, base: str
+) -> None:
+    steps = workflow("tick-equivalence")["jobs"]["tick-equivalence"]["steps"]
+    refs = {step["with"]["path"]: step["with"]["ref"] for step in steps if step.get("uses") == "actions/checkout@v4"}
+    assert _evaluate(refs["head"], inputs, **github) == head
+    assert _evaluate(refs["base"], inputs, **github) == base
+
+
+def test_tick_equivalence_is_scheduled_once_a_day() -> None:
+    [entry] = workflow("tick-equivalence")[True]["schedule"]
+    minute, hour, *days = entry["cron"].split()
+    assert minute.isdecimal() and hour.isdecimal()
+    assert days == ["*", "*", "*"]
 
 
 def test_tick_equivalence_runs_characterisation_equivalence_and_load_budget() -> None:

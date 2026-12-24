@@ -52,7 +52,7 @@ MOVED = {
     ("codex-cache.yml", "seed"): STANDARD,
     ("coverage-stability.yml", "compare"): BATCH,
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
-    ("tick-equivalence.yml", "tick-equivalence"): STANDARD,
+    ("tick-equivalence.yml", "tick-equivalence"): BATCH,
     ("helm-kind.yml", "kind"): QUEUED,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
