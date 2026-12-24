@@ -266,13 +266,15 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on, **github):
+def resolve(runs_on, needs=None, **github):
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
     expression = body.group(1).replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
-    expression = re.sub(r"needs\.[\w-]+\.outputs\.[\w-]+", "''", expression)
+    expression = re.sub(
+        r"needs\.([\w-]+)\.outputs\.([\w-]+)", lambda m: repr((needs or {}).get(f"{m[1]}.{m[2]}", "")), expression
+    )
     names = {
         "github": Context(github),
         "fromJSON": json.loads,
