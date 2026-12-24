@@ -30,7 +30,7 @@ def pending_context(session_id: str, environ: Mapping[str, str] | None = None, c
     return "\n\n".join(messages)
 
 
-def confirm_shown(session_id, environ=None):
+def confirm_shown(session_id: str, environ: Mapping[str, str] | None = None) -> None:
     if worker_mode.active(environ):
         return
     started = now_ms()
