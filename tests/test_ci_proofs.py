@@ -67,7 +67,7 @@ def _lab_plants() -> dict[str, Any]:
 @pytest.mark.feature("lab-plants-proof-job")
 def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
     job = _lab_plants()
-    assert job["if"] == "inputs.proof == 'lab-plants'"
+    assert job["if"] == "inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'"
     assert job["strategy"] == {"fail-fast": False, "matrix": {"plant": ["lint", "gate-script"]}}
     grade = job["steps"][-1]
     assert grade["env"] == {
