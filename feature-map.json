@@ -2575,7 +2575,7 @@
       "id": "hub-admission-narrow-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-admit-narrow-read",
-      "behaviour": "A hub events admission reads only what its own task needs: the task row, the rows it names, the running rows, the overview and its phase, and the claim gate verdict the ledger judges over its stored state, through a narrow tasks selection of ids, states, pins and branches; it never reads the whole ledger export however often the revision moves, and it refuses a frozen, unfocused, phased, waiting or thin task without claiming it.",
+      "behaviour": "A hub events admission reads only what its own task needs: the task row, the rows it names, the running rows, the overview and its phase, and the claim gate verdict the ledger judges over its stored state, through a narrow tasks selection of ids, states, pins and branches; it never reads the whole ledger export however often the revision moves, and it refuses a task an ordered focus elsewhere or an unfinished dependency holds without claiming it.",
       "seam": "Admission.admit over a ledger whose revision moves and whose export is counted, admission_view.Narrow, the ledger API tasks selection and the ledger client where_query function",
       "tests": [
         "tests/hub/test_admission_gates.py::test_an_admission_never_reads_the_full_export_when_the_revision_moves",
@@ -2593,7 +2593,6 @@
         "tests/swarm/test_admission_view.py::test_the_view_counts_an_unfinished_agent_or_a_claimant_as_claimed",
         "tests/swarm/test_admission_view.py::test_the_root_waiting_count_judges_only_open_tasks_pinned_to_the_root_hive",
         "tests/swarm/test_admission_view.py::test_the_branched_rows_carry_only_the_continuation_fields",
-        "tests/swarm/test_admission_view.py::test_a_frozen_root_task_keeps_no_root_slot",
         "tests/swarm_ledger/test_task_list_selecting.py::test_only_a_plain_tasks_read_naming_a_filter_is_a_selection",
         "tests/swarm_ledger/test_task_list_selecting.py::test_the_tasks_route_serves_every_selection_the_client_asks_for",
         "tests/swarm_ledger/test_task_list_selecting.py::test_the_route_refuses_a_selection_outside_a_plain_tasks_read",
@@ -6840,27 +6839,10 @@
     {
       "id": "swarm-freeze",
       "origin": "inventory",
-      "behaviour": "A frozen node or selector holds its tasks from claims, a claimed task keeps its agent, and held work drains with a notice naming the freezes.",
+      "behaviour": "A freeze holds no claim: a claimed task under a new freeze keeps its agent and an open one stays claimable.",
       "seam": "scripts.swarm.freeze and agentihooks swarm freeze",
       "tests": [
-        "tests/swarm/test_freeze.py::test_a_task_under_a_frozen_node_or_matching_a_frozen_selector_is_held",
-        "tests/swarm/test_freeze.py::test_a_claimed_task_under_a_new_freeze_keeps_its_agent",
-        "tests/swarm/test_freeze.py::test_only_held_work_drains_with_a_notice_naming_the_freezes_and_unfreezing_runs_again"
-      ]
-    },
-    {
-      "id": "swarm-enhancement-frozen-target",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-frozen-hold",
-      "behaviour": "The claim gate holds open plan lane enhancements while their target is frozen by its ancestry, a selector or its explicit flag, releases them after thaw, and leaves unfrozen or missing targets claimable. Repeated claims reuse the task index while task list identity and length stay fixed.",
-      "seam": "scripts.swarm.freeze.claim_gate",
-      "rules": [
-        "enhancement-frozen-hold"
-      ],
-      "tests": [
-        "tests/swarm/test_freeze.py::test_claim_gate_holds_a_plan_enhancing_frozen_work",
-        "tests/swarm/test_freeze.py::test_claim_gate_releases_an_enhancement_when_its_target_is_unfrozen",
-        "tests/swarm/test_freeze.py::test_claim_gate_keeps_an_unfrozen_enhancement_claimable"
+        "tests/swarm/test_freeze.py::test_a_claimed_task_under_a_new_freeze_keeps_its_agent"
       ]
     },
     {
@@ -7099,42 +7081,15 @@
       ]
     },
     {
-      "id": "swarm-claim-hold",
-      "origin": "inventory",
-      "behaviour": "A verification hold with no window for over an hour tells the master once, and a skipped hold never hides the eligible task behind it.",
-      "seam": "scripts.swarm.claim_hold in the tick",
-      "tests": [
-        "tests/swarm/test_claim_hold.py::test_tick_tells_the_master_once_when_a_verification_hold_has_no_window_for_over_an_hour",
-        "tests/swarm/test_claim_hold.py::test_a_skipped_hold_does_not_hide_the_eligible_task_behind_it"
-      ]
-    },
-    {
-      "id": "swarm-thin-hold",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-check",
-      "behaviour": "An eng or ci task the thin check marked as needing enhancement is held from its lane claim with a reason naming its enhancement plan task until its enhancement is marked planned, even after it gains a plan slice, while a planned, skipped or unchecked task, a sliced task never marked, and a plan lane task stay claimable and an earlier hold still names itself first.",
-      "seam": "scripts.swarm.claim_hold thin reason in hold, holds and urgent, read by scripts.swarm.readiness.claimable",
-      "tests": [
-        "tests/swarm/test_thin_hold.py::test_a_sliced_planned_skipped_or_unchecked_task_stays_claimable",
-        "tests/swarm/test_thin_hold.py::test_a_plan_lane_task_needing_enhancement_stays_claimable_by_planners",
-        "tests/swarm/test_thin_hold.py::test_a_sliced_task_still_needing_enhancement_stays_held_until_marked_planned",
-        "tests/swarm/test_thin_hold.py::test_an_eng_or_ci_task_needing_enhancement_is_held_from_its_lane_claim",
-        "tests/swarm/test_thin_hold.py::test_a_task_without_a_lane_reads_as_eng_for_the_thin_hold",
-        "tests/swarm/test_thin_hold.py::test_the_thin_hold_names_the_enhancement_task_of_its_own_target",
-        "tests/swarm/test_thin_hold.py::test_an_earlier_hold_still_names_itself_before_the_thin_hold"
-      ]
-    },
-    {
       "id": "thin-skip-open-pr",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-skip-open-pr",
-      "behaviour": "An open eng or ci task that carries a pull request link or a branch is never selected by the thin check, so the thin task pass and the enhance sweep never mark it needing enhancement, and an eng or ci task already marked needed that carries a pull request link is released from the thin hold to its lane claim; empty pull request and branch values keep the thin selection, and a task needing enhancement with no pull request link stays held even when it carries a branch.",
+      "behaviour": "An open eng or ci task that carries a pull request link or a branch is never selected by the thin check, so the thin task pass and the enhance sweep never mark it needing enhancement; empty pull request and branch values keep the thin selection.",
       "seam": "scripts.tick.steps.thin.unchecked and scripts.swarm.claim_hold.thin, read by the thin task pass, the enhance sweep and scripts.swarm.readiness.claimable",
       "tests": [
         "tests/tick/steps/test_thin_task_pass.py::test_only_an_open_task_without_a_pull_request_or_branch_gets_the_thin_mark",
         "tests/swarm/test_enhance_sweep.py::test_the_sweep_skips_a_thin_task_that_carries_a_pull_request_or_a_branch",
-        "tests/swarm/test_thin_hold.py::test_a_task_needing_enhancement_with_a_pull_request_is_released_to_its_lane_claim",
-        "tests/swarm/test_thin_hold.py::test_a_task_needing_enhancement_without_a_pull_request_stays_held"
+        "tests/swarm/test_thin_hold.py::test_a_task_needing_enhancement_with_a_pull_request_is_released_to_its_lane_claim"
       ]
     },
     {
@@ -9597,7 +9552,6 @@
         "tests/swarm_ledger/test_live_rows.py::test_each_scope_keeps_its_own_answer_for_a_generation",
         "tests/swarm_ledger/test_live_rows.py::test_a_scoped_delta_hands_the_scope_answer_to_the_changes",
         "tests/swarm_ledger/test_live_rows.py::test_a_scoped_full_read_builds_the_export_from_the_scope_answer",
-        "tests/swarm_ledger/test_live_rows.py::test_focus_holds_back_work_waiting_on_a_frozen_task_the_view_left_out",
         "tests/tick/test_live_rows_replay.py::test_the_replayed_ledger_holds_far_more_tasks_than_a_pass_may_read",
         "tests/tick/test_live_rows_replay.py::test_a_default_scope_read_holds_only_the_live_unfrozen_tasks_of_the_replayed_ledger",
         "tests/tick/test_live_rows_replay.py::test_a_delta_pass_after_a_task_closes_reads_one_row_fewer",
@@ -15045,28 +14999,6 @@
       ]
     },
     {
-      "id": "swarm-lab-behind-hold",
-      "origin": "inventory",
-      "behaviour": "While a fresh lab reading predicts pull request grading more than AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES behind, the tick and the events readiness hold every eng task outside the fix phase from a claim, the urgent hold names the lab, claim wait in those stretches is lab wait, and the standing finding bottleneck-stage/lab_wait carries the hold until the reading falls back, when claims resume and the finding clears; its remedy proposes one ci task titled Lab capacity.",
-      "seam": "scripts.swarm.claim_hold.ci_behind through the tick claim view and readiness snapshot, scripts.swarm.health.urgent_hold.observe, scripts.swarm.stages.report, scripts.swarm.stage_detector.lab_finding and record, and scripts.swarm.bottleneck_remedy.remedy_pass",
-      "tests": [
-        "tests/swarm/test_claim_hold.py::test_the_lab_holds_eng_claims_outside_the_fix_phase_while_pull_request_grading_runs_behind",
-        "tests/swarm/test_claim_hold.py::test_a_stale_failed_missing_or_unpredicted_lab_reading_never_holds",
-        "tests/swarm/test_claim_hold.py::test_the_lab_threshold_reads_its_environment_variable",
-        "tests/swarm/test_claim_hold.py::test_the_tick_claims_no_eng_task_while_the_lab_is_behind_and_resumes_below_the_threshold",
-        "tests/swarm/test_claim_hold.py::test_a_full_lab_pool_the_swarm_reads_holds_eng_claims_and_the_same_queue_on_an_idle_pool_does_not",
-        "tests/hub/test_readiness.py::test_the_events_snapshot_holds_eng_offers_while_the_lab_is_behind",
-        "tests/swarm/test_urgent_hold.py::test_an_urgent_eng_task_the_lab_holds_names_the_lab_and_raises_no_finding",
-        "tests/swarm/test_stages.py::test_claim_wait_of_an_eng_task_while_the_lab_is_behind_is_lab_wait",
-        "tests/swarm/test_stages.py::test_a_claimed_task_charges_lab_wait_only_before_its_claim",
-        "tests/swarm/test_stages.py::test_the_lab_hold_spares_ci_and_fix_phase_tasks_and_rows_without_lab_samples",
-        "tests/swarm/test_stages.py::test_a_lab_stretch_that_ends_as_the_claim_wait_opens_adds_no_lab_wait",
-        "tests/swarm/test_stage_detector.py::test_the_lab_wait_finding_stands_while_the_lab_is_behind_and_clears_below",
-        "tests/swarm/test_stage_detector.py::test_record_updates_the_lab_wait_finding_from_the_stored_reading_on_every_pass",
-        "tests/swarm/test_bottleneck_remedy.py::test_a_lab_wait_finding_proposes_one_ci_task_for_lab_capacity"
-      ]
-    },
-    {
       "id": "ledger-stats-lab",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/swarm-ledger-stats-lab",
@@ -17062,7 +16994,6 @@
         "tests/swarm/test_order_check.py::test_orders_read_oldest_first_and_an_entry_he_wrote_reads_as_the_request",
         "tests/swarm/test_order_check.py::test_a_done_or_out_of_scope_order_and_a_malformed_mark_are_left_out",
         "tests/swarm/test_order_check.py::test_an_out_of_scope_task_under_an_order_is_not_counted_as_unfinished_work",
-        "tests/swarm/test_order_check.py::test_a_task_whose_phase_waits_for_its_planner_reads_that_reason",
         "tests/swarm/test_order_check.py::test_each_task_under_an_order_reads_the_reason_the_claim_gate_holds_it",
         "tests/swarm/test_order_check.py::test_ledger_get_orders_prints_every_open_order_through_the_ledger_api",
         "tests/swarm_ledger/test_orders_api.py::test_the_orders_read_serves_every_open_order",
@@ -19250,6 +19181,31 @@
       "id": "dev-push-copies-reused-unit-results-in-one-job",
       "reason": "Tests no longer triggers on pushes, so push-only queue result copying and its unused scripts are removed; live requeue provenance remains protected.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers"
+    },
+    {
+      "id": "swarm-enhancement-frozen-target",
+      "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); a freeze no longer holds a claim, so a plan task enhancing frozen work is claimable; covered by swarm-claim-four-holds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-claim-hold",
+      "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); the post merge proof wait and its master notice are deleted; covered by swarm-claim-four-holds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-thin-hold",
+      "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); a thin task needing enhancement is no longer held from its lane claim; covered by swarm-claim-four-holds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-lab-behind-hold",
+      "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); a lab wait no longer holds a claim, and its stage and remedy went with it; the Doctor's lab behind verdict stays.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-enhancement-done-target",
+      "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); a settled enhancement target no longer holds its plan task; covered by swarm-claim-four-holds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     }
   ]
 }
