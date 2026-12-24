@@ -121,7 +121,7 @@ def _workflow_environments(name):
 @pytest.mark.parametrize(
     ("name", "workflow", "policies"),
     [
-        ("release", "release.yml", [{"name": "dev", "type": "branch"}]),
+        ("release", "promote.yml", [{"name": "dev", "type": "branch"}]),
         ("pypi", "publish-pypi.yml", [{"name": "main", "type": "branch"}, {"name": "v*", "type": "tag"}]),
     ],
 )

@@ -96,7 +96,7 @@ workflow pushes its tag with the workflow token, which a ruleset cannot list
 as a bypass actor.
 
 `../environments/*.json` hold the deployment environments. `release` deploys
-only from `dev`, so `release.yml` dispatched from any other ref is refused
+only from `dev`, so a promotion started from any other ref is refused
 before a step runs. `pypi` deploys only from `main` and `v*` tags and keeps
 the operator as required reviewer; `publish-pypi.yml` uses no other
 environment. Apply as the operator:

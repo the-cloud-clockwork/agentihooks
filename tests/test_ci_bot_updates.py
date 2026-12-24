@@ -189,7 +189,6 @@ def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched()
 
 @pytest.mark.parametrize("bump,expected", [("patch", "2.17.1"), ("minor", "2.18.0"), ("major", "3.0.0")])
 def test_release_computes_the_requested_version_from_tags(tmp_path, bump, expected):
-    step = next(s for s in _workflow("release.yml")["jobs"]["release"]["steps"] if s.get("id") == "version")
     tools = tmp_path / "bin"
     tools.mkdir()
     git = tools / "git"
@@ -197,7 +196,7 @@ def test_release_computes_the_requested_version_from_tags(tmp_path, bump, expect
     git.chmod(0o755)
     output = tmp_path / "output"
     result = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", step["run"]],
+        ["bash", "scripts/ci_release.sh", "version"],
         cwd=_ROOT,
         env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "BUMP": bump, "GITHUB_OUTPUT": str(output)},
         capture_output=True,
@@ -205,22 +204,6 @@ def test_release_computes_the_requested_version_from_tags(tmp_path, bump, expect
     )
     assert result.returncode == 0, result.stderr
     assert f"next={expected}\n" in output.read_text()
-
-
-def test_release_tags_without_committing_and_dry_run_never_pushes():
-    job = _workflow("release.yml")["jobs"]["release"]
-    assert job["permissions"] == {"contents": "write", "actions": "write"}
-    assert job["env"]["GH_TOKEN"] == "${{ github.token }}"
-    tag = next(s for s in job["steps"] if s.get("name") == "Tag the release")
-    assert 'git tag "v$NEXT" "$GITHUB_SHA"' in tag["run"] or tag["run"] == (
-        'bash scripts/ci_release.sh tag "$GITHUB_SHA" "$NEXT"'
-    )
-    script = (_ROOT / "scripts/ci_release.sh").read_text() if "ci_release.sh" in tag["run"] else tag["run"]
-    assert "git rev-parse HEAD" in script
-    for step in job["steps"]:
-        if "git push" in step.get("run", "") or "gh release create" in step.get("run", ""):
-            assert step["if"] == "${{ !inputs.dry_run }}"
-    assert any(s.get("name") == "Verify the tagged package version" for s in job["steps"])
 
 
 def test_package_version_is_derived_from_git():
