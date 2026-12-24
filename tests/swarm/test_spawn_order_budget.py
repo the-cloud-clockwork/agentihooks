@@ -78,7 +78,7 @@ def test_the_freeze_index_is_built_once_per_freeze_list() -> None:
 def test_the_readiness_hold_keeps_the_fix_phase_and_open_dependencies() -> None:
     task = {"id": "t1", "state": "open", "lane": "eng", "phase": "fix"}
     other = {"id": "o1", "state": "open", "lane": "eng", "phase": "work"}
-    doc = {"tasks": [task, other], "phases": [], "freezes": [{"verb": "focus", "target": "tasks/o1"}]}
+    doc = {"tasks": [task, other], "phases": [], "freezes": [{"verb": "focus", "target": "tasks/o1", "by": "operator"}]}
     rows = {row["id"]: row for row in doc["tasks"]}
     graph = hierarchy.project(doc)[0]
     assert claim_hold.holds(task, rows, doc, graph, "fix") is False

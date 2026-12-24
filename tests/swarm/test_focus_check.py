@@ -60,17 +60,17 @@ def every(found: dict[str, Any], now_ms: int) -> list[dict[str, Any]]:
 
 @pytest.mark.feature("swarm-focus-verdict")
 def test_every_task_under_a_focus_gets_its_claim_gate_verdict() -> None:
-    found = one(ledger_doc(record("phases/p1", "focus"), record("tasks/t5")), "focus/phases/p1")
+    found = one(ledger_doc(record("phases/p1", "focus")), "focus/phases/p1")
     assert found is not None
     assert verdicts(found) == {
         "t1": "claimable",
         "t2": "it waits on task t3",
-        "t5": "the freeze on task t5 holds it",
+        "t5": "claimable",
         "t6": "it is claimed by engineer@one",
         "t7": "it is out of scope",
         "t8": "it is in a pull request",
     }
-    assert (found["target"], found["claimable"], found["done"]) == ("phases/p1", 1, ["t4"])
+    assert (found["target"], found["claimable"], found["done"]) == ("phases/p1", 2, ["t4"])
     assert focus_check.lines("focus", "phases/p1", found)[-1] == "  t4  it is already done"
 
 

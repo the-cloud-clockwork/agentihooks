@@ -90,7 +90,7 @@ def test_queued_followup_stays_when_no_planned_offer_arrives() -> None:
 def test_focused_followup_with_a_missing_dependency_waits_without_crashing() -> None:
     doc = document(
         task("follow", "urgent", follow_up=True, depends_on=["ghost"]),
-        freezes=[{"verb": "focus", "target": "tasks/follow", "by": "master"}],
+        freezes=[{"verb": "focus", "target": "tasks/follow", "by": "operator"}],
     )
     view = snapshot(doc)
     assert view.admitted == frozenset({"follow", "ghost"})

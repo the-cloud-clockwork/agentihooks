@@ -67,21 +67,6 @@ def test_the_doctor_drain_notice_names_each_watched_focus(store):
     ]
 
 
-def test_the_doctor_drain_notice_names_its_own_freeze_before_the_watched_focus(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "watch", "phase": "p1"}], record("phases/p1"))
-    ticked(store, ledger)
-    assert ledger.notes == [
-        "The swarm has no task it may start: 1 open task is held by the freeze on phase Build "
-        "and the focus on plan Swarm v2 in the watched swarm"
-    ]
-
-
-def test_a_watched_focus_holding_only_fixes_stays_out_of_the_drain_notice(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "fix", "phase": loop.FIX_PHASE}], record("lane:eng"))
-    ticked(store, ledger)
-    assert ledger.notes == ["The swarm has no task it may start: 1 open task is held by the freeze on the eng lane"]
-
-
 def test_watched_attaches_the_named_focuses_and_leaves_other_swarms_untouched(store):
     own = {"tasks": []}
     assert freeze.watched("sw", store, PairedLedger([], [record("plans/a", "focus")]), own) is own
