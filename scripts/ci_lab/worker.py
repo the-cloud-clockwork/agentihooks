@@ -118,9 +118,11 @@ class Lost(RuntimeError):
 
 
 def crash_reason(error: BaseException) -> str:
-    """Return the exception's type and message, then its CRASH_FRAMES last frames, in at most CRASH_CHARS characters.
-    A URL's query is left out of the message, since a presigned URL or a lease token would be in it."""
-    frames = "".join(traceback.format_tb(error.__traceback__, limit=-CRASH_FRAMES))[-CRASH_CHARS // 2 :]
+    """Return the exception's type and message, then the end of its CRASH_FRAMES last frames, in at most CRASH_CHARS
+    characters, half of them for the frames. A URL's query is left out, since a presigned URL or a lease token would be
+    in it."""
+    frames = URL_QUERY.sub("", "".join(traceback.format_tb(error.__traceback__, limit=-CRASH_FRAMES)))
+    frames = frames[-(CRASH_CHARS // 2) :]
     message = URL_QUERY.sub("", "".join(traceback.format_exception_only(error)).strip())
     return f"{message[: CRASH_CHARS - len(frames) - 1]}\n{frames}"
 

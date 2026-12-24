@@ -91,6 +91,13 @@ def test_a_url_query_in_the_message_never_reaches_the_reason() -> None:
 
     assert worker.crash_reason(error) == "OSError: PUT http://store/lab/report refused, why?\n"
 
+    with pytest.raises(ZeroDivisionError) as raised:
+        "http://store/lab/report?X-Amz-Signature=abc" if 1 / 0 else ""
+
+    reason = worker.crash_reason(raised.value)
+    assert "http://store/lab/report" in reason
+    assert "X-Amz-Signature" not in reason
+
 
 @pytest.mark.feature("lab-unit-crash-reason")
 def test_the_scheduler_bounds_the_reason_whatever_a_worker_sends(lab: Counted, jobs: queue.Queue, clock: Clock) -> None:
@@ -114,6 +121,7 @@ def test_only_the_live_lease_token_records_a_reason(lab: Counted, jobs: queue.Qu
     assert report(lab, grant.job, "wrong", "late") == refused
     assert report(lab, grant.job, "", "late") == refused
     assert report(lab, grant.job, grant.token, None) == (400, {"error": "bad request"})
+    assert report(lab, grant.job, grant.token, "") == (400, {"error": "bad request"})
     assert lab.complete(grant.job, grant.token, "passed")
     assert report(lab, grant.job, grant.token, "late") == refused
     assert "crash" not in jobs.client.hgetall(f"{queue.PREFIX}job:{JOB}")

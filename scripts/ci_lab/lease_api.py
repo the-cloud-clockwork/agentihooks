@@ -164,7 +164,10 @@ def _complete(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> R
 
 def _crash(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
     data = _body(raw)
-    if not leases.crash(_text(data, "job"), _text(data, "token"), _text(data, "reason")):
+    reason = _text(data, "reason")
+    if not reason:
+        raise BadRequest
+    if not leases.crash(_text(data, "job"), _text(data, "token"), reason):
         return _refused()
     return 200, {"recorded": True}
 
