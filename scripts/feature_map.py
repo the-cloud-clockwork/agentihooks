@@ -384,12 +384,25 @@ def check_files(root: Path, map_path: Path, names: list[str]) -> int:
     return len(tests)
 
 
+def check_released(map_path: Path, released: Path) -> int:
+    """Give the verdicts ``validate`` gives against the released map, reading the two maps and no test file.
+
+    Return the number of features the map holds.
+    """
+    data = load(map_path)
+    ids = {_require(entry, "id") for entry in data["features"]}
+    _against_base(released, ids, _retired(data, ids))
+    _serialization_churn(map_path, released)
+    return len(ids)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", type=Path)
     parser.add_argument("--record")
     parser.add_argument("--files", nargs="+")
+    parser.add_argument("--released", type=Path)
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
@@ -397,6 +410,10 @@ def main() -> None:
     if args.files:
         count = check_files(args.root, args.root / "feature-map.json", args.files)
         print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
+        return
+    if args.released:
+        count = check_released(args.root / "feature-map.json", args.released / "feature-map.json")
+        print(f"Released feature map: {count} features keep what the release holds")
         return
     base = args.base / "feature-map.json" if args.base else None
     count = validate(args.root, args.root / "feature-map.json", base)

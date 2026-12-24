@@ -160,6 +160,19 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Released feature map stage
+
+When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `released feature map` stage. It compares
+the map with the one of the last release, by the two rules lint of the full gate has: an entry whose data did not change
+keeps its released bytes, and an entry leaves only with a retired record. It reads the two maps and no test file. A
+clone that names no release runs no such stage.
+
+| Refusal | Action |
+|---|---|
+| `feature map serialization churn in unchanged entries: [...]` | Give the named entries back their bytes of `origin/main`; a script that rewrites the whole map changes how characters such as a dash are written. |
+| `removed feature needs a retired record: [...]` | Add a record under `retired`, or bring the entry back. |
+| `retired record removed: [...]` | Bring the record back. |
+
 ## Deleted skills stage
 
 When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate runs a `deleted skills`

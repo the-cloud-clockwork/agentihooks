@@ -25,6 +25,7 @@ ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
 GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
 FEATURE_MAP = "feature-map.json"
+FEATURE_FRAGMENTS = "feature-map.d"
 FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
@@ -358,6 +359,18 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
+def _released_map_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the step that compares the feature map with the released one, or none when the branch leaves the map alone,
+    the repository holds no validator or this clone names no release."""
+    parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
+    touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *parts)
+    if not touched or not (root / FEATURE_GRADER).is_file() or not (release := _release(root)):
+        return []
+    released = _snapshot(root, release, grade / "released-map", *parts)
+    command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--released", str(released)]
+    return [("released feature map", command)]
+
+
 def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file, the
     repository holds no such check or the hold is retired. A renamed file is not an added one. Its number is the red dev
@@ -402,6 +415,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
+    steps.extend(_released_map_step(root, base, grade))
     steps.extend(_size_step(root, merge_base, grade, own))
     if moved is None or not _comments_stand(root, moved, own):
         steps.extend(_comment_step(root, merge_base, grade))
