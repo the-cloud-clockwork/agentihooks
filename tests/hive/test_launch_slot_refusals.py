@@ -18,7 +18,6 @@ from scripts.profiles import binding
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
 
-pytestmark = pytest.mark.feature("launch-slot-refusals")
 REFUSALS = ["No account slot available", "Account slot admission failed"]
 
 
@@ -45,12 +44,14 @@ def member(bus: Any, hive: str, reading: dict[str, Any], **options: Any) -> acco
 
 
 @pytest.mark.parametrize("kind", ["subscription", "interactive"])
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_hive_with_a_smaller_ceiling_leaves_every_hive_the_ceiling_of_the_hub(hub: Any, kind: str) -> None:
     old, new = member(hub, "old", report(1, kind=kind)), member(hub, "new", report(20, kind=kind))
     assert [old.take("one", "claude"), new.take("two", "claude"), old.take("three", "claude")] == ["a", "a", "a"]
     assert new.take("four", "claude") is None
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_hive_that_reports_the_account_spent_still_closes_it_for_every_hive(hub: Any) -> None:
     spent, new = member(hub, "old", report(0)), member(hub, "new", report(20))
     assert spent.take("one", "claude") is None
@@ -58,12 +59,14 @@ def test_a_hive_that_reports_the_account_spent_still_closes_it_for_every_hive(hu
 
 
 @pytest.mark.parametrize(("kind", "harness"), [("api", "claude"), ("subscription", "codex")])
+@pytest.mark.feature("launch-slot-refusals")
 def test_an_account_outside_the_claude_logins_keeps_its_own_cap(hub: Any, kind: str, harness: str) -> None:
     hive = member(hub, "one", report(1, kind=kind, harness=harness))
     assert hive.take("one", harness) == "a"
     assert hive.take("two", harness) is None
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_hive_takes_over_the_ceiling_the_hub_answers_its_heartbeat_with(hub: Any) -> None:
     answer = member(hub, "one", report(1)).heartbeat(report(1), {})
     environ = {session_bands.HIVE_CEILING_ENV: "12"}
@@ -72,12 +75,14 @@ def test_a_hive_takes_over_the_ceiling_the_hub_answers_its_heartbeat_with(hub: A
 
 
 @pytest.mark.parametrize("answer", [None, {}, {session_bands.HIVE_CEILING_ENV: "many"}])
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_heartbeat_answer_without_a_ceiling_leaves_the_hive_its_own(answer: object) -> None:
     environ = {session_bands.HIVE_CEILING_ENV: "12"}
     session_bands.adopt_ceiling(environ, answer)
     assert environ == {session_bands.HIVE_CEILING_ENV: "12"}
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_published_heartbeat_hands_its_answer_back(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import factory
 
@@ -87,6 +92,7 @@ def test_the_published_heartbeat_hands_its_answer_back(hub: Any, monkeypatch: py
     assert account_slots.publish("one", report(1), {"executions": {}}) == {session_bands.HIVE_CEILING_ENV: 3}
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_launching_pane_reports_the_newest_cap_another_hive_published(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import account_sessions
     from scripts.swarm import store
@@ -105,6 +111,7 @@ def test_a_launching_pane_reports_the_newest_cap_another_hive_published(monkeypa
 
 
 @pytest.mark.parametrize(("sessions", "free"), [(2, True), (3, False)])
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_hub_offers_a_hive_only_the_account_seat_its_slot_would_grant(hub: Any, sessions: int, free: bool) -> None:
     busy = member(hub, "busy", report(20, sessions=sessions))
     busy.heartbeat(report(20, sessions=sessions), {})
@@ -131,6 +138,7 @@ def patient(asked: Mock, clock: list[int], until_ms: int) -> account_slots.Remot
     return account_slots.Remote(asked, "one", lambda: report(1), until_ms, lambda: clock[0], sleep)
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_launch_asks_again_after_an_unanswered_request_until_the_hub_answers() -> None:
     clock = [0]
     asked = unanswered(3, clock)
@@ -139,6 +147,7 @@ def test_a_launch_asks_again_after_an_unanswered_request_until_the_hub_answers()
     assert len({json.dumps(call.args[0], sort_keys=True) for call in asked.call_args_list}) == 1
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_launch_gives_up_only_once_its_own_deadline_has_passed() -> None:
     clock = [0]
     asked = unanswered(1_000, clock)
@@ -147,6 +156,7 @@ def test_a_launch_gives_up_only_once_its_own_deadline_has_passed() -> None:
     assert 60_000 - account_slots.RETRY_MS <= clock[0] <= 60_000 + account_slots.REQUEST_TIMEOUT_MS
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_launch_without_a_deadline_asks_once_and_a_refusal_is_never_asked_again() -> None:
     clock = [0]
     asked = unanswered(1, clock)
@@ -158,6 +168,7 @@ def test_a_launch_without_a_deadline_asks_once_and_a_refusal_is_never_asked_agai
     assert (asked.call_count, refused.call_count) == (1, 1)
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_never_sees_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -184,6 +195,7 @@ def test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_n
     assert account_slots.execute("claude", "a", {account_slots.UNTIL_ENV: "1"}, lambda child: child) == {}
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_pane_gets_the_launch_deadline_and_the_ceiling_of_its_hive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(init_agent.time, "monotonic", lambda: 5.0)
     monkeypatch.setattr(init_agent.time, "time", lambda: 100.0)
@@ -211,6 +223,7 @@ ROUTES = {
 
 @pytest.mark.parametrize("reason", REFUSALS)
 @pytest.mark.parametrize("route", [*ROUTES, "named"])
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_refused_slot_ends_every_claude_launch_as_a_routing_refusal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -242,6 +255,7 @@ def test_a_refused_slot_ends_every_claude_launch_as_a_routing_refusal(
         binding.wait(profile, 1)
 
 
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_exit_of_the_pane_keeps_the_slot_refusal_its_launch_named(tmp_path: Path) -> None:
     from scripts import session_exit
 
@@ -255,6 +269,7 @@ def test_the_exit_of_the_pane_keeps_the_slot_refusal_its_launch_named(tmp_path: 
 
 
 @pytest.mark.parametrize("reason", REFUSALS)
+@pytest.mark.feature("launch-slot-refusals")
 def test_a_refused_slot_ends_a_codex_launch_as_a_routing_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reason: str
 ) -> None:
@@ -277,6 +292,7 @@ def test_a_refused_slot_ends_a_codex_launch_as_a_routing_refusal(
 
 
 @pytest.mark.parametrize("reason", REFUSALS)
+@pytest.mark.feature("launch-slot-refusals")
 def test_neither_slot_refusal_steers_the_task_off_its_harness(rig: SimpleNamespace, reason: str) -> None:
     said = f"agentihooks init-agent: {reason}"
     rig.admitter.admit(SLUG, ask())
