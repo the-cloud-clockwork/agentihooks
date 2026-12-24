@@ -1,3 +1,4 @@
+import ast
 import fcntl
 import json
 import os
@@ -8,12 +9,14 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
 
 from scripts.ci_lab import sandbox, uv_cache, venvs
 
+DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
 DIGEST = "a" * 64
 OTHER = "b" * 64
 LOCK = ".github/test-requirements.lock"
@@ -306,3 +309,81 @@ def test_a_worker_without_a_node_cache_builds_as_before(tmp_path: Path, uv: Uv) 
     venvs.venv_for(DIGEST, _tree(tmp_path), root, _build(), _baked(tmp_path, None))
     assert uv.isolations() == []
     assert not (root / "uv-cache").exists()
+
+
+def _section(heading: str) -> str:
+    return DOC.read_text().split(f"\n{heading}\n", 1)[1].split("\n#", 1)[0]
+
+
+def _spans(row: str) -> list[str]:
+    (line,) = [line for line in _section("### Head venv builds").splitlines() if line.startswith(f"| {row} |")]
+    return re.findall(r"`([^`]+)`", line)
+
+
+def _raised(module: ModuleType, step: str) -> set[str]:
+    """Every message module's CannotRun raises can give for step, its values written the way the page writes them,
+    leaving out the copies a mutation run adds."""
+    words = {
+        "MARKER": module.MARKER,
+        "step": step,
+        "tree": "<tree>",
+        "source": "<source>",
+        "reason": "<reason>",
+        "outcome.code": "<n>",
+        "outcome.log": "<log>",
+        "', '.join(misses)": "<packages>",
+    }
+    messages = set()
+    for owner in ast.parse(Path(str(module.__file__)).read_text()).body:
+        if re.search(r"__mutmut_\d+$", getattr(owner, "name", "")):
+            continue
+        for node in ast.walk(owner):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "CannotRun":
+                (message,) = node.args
+                parts = message.values if isinstance(message, ast.JoinedStr) else [message]
+                messages.add(
+                    "".join(
+                        words[ast.unparse(part.value)]
+                        if isinstance(part, ast.FormattedValue)
+                        else ast.literal_eval(part)
+                        for part in parts
+                    )
+                )
+    return messages
+
+
+@pytest.mark.feature("lab-venv-doc-drift")
+def test_the_reference_page_gives_the_commands_and_offline_variables_of_a_build(tmp_path: Path, uv: Uv) -> None:
+    tree, root = _tree(tmp_path), tmp_path / "venvs"
+    venvs.venv_for(DIGEST, tree, root, _cached_build(tmp_path), _baked(tmp_path, None))
+    names = {
+        str(root / DIGEST): "root/<digest>",
+        str(tree): "<tree>",
+        sys.executable: "<worker python>",
+        str(uv_cache.cache_for(tmp_path / "node", root)): "<copy>",
+    }
+
+    def written(text: str) -> str:
+        for value, name in names.items():
+            text = text.replace(value, name)
+        return text
+
+    calls = uv.seen()
+    assert _spans("Commands") == ["uv", *(written(" ".join(call["argv"])) for call in calls)]
+    documented = {span for span in _spans("Environment") if span.startswith("UV_")}
+    for call in calls:
+        offline = {f"{name}={value}" for name, value in call["env"].items() if name.startswith("UV_")}
+        assert {written(variable) for variable in offline} == documented
+
+
+@pytest.mark.feature("lab-venv-doc-drift")
+def test_the_reference_page_lists_every_message_a_failed_build_raises(tmp_path: Path, uv: Uv) -> None:
+    baked, tree, root = _baked(tmp_path, None), _tree(tmp_path), tmp_path / "venvs"
+    raised = _raised(uv_cache, "")
+    for command in ("venv", "pip"):
+        uv.answer(code=1, step=command)
+        with pytest.raises(sandbox.CannotRun, match="^uv .+ for ") as failure:
+            venvs.venv_for(DIGEST, tree, root, _build(), baked)
+        raised |= _raised(venvs, str(failure.value).removeprefix("uv ").partition(" for ")[0])
+    documented = re.findall(r"^\| `([^`]+)` \|", _section("#### Build failures"), re.MULTILINE)
+    assert sorted(documented) == sorted(raised)
