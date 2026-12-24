@@ -30,7 +30,9 @@ class Server:
         self.url, self.pid = url, pid
 
     def stall(self) -> None:
+        """Return once every thread has stopped; the stop stays readable for a second stall before an answer."""
         os.kill(self.pid, signal.SIGSTOP)
+        os.waitid(os.P_PID, self.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
 
     def answer(self) -> None:
         os.kill(self.pid, signal.SIGCONT)
