@@ -1,0 +1,10 @@
+{
+  "id": "prepush-module-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The local check before a push refuses a push that adds or changes a module with functions no test module names or imports, with the function the mutation plan of the release gate uses.",
+  "seam": "scripts.ci_prepush.reached.main",
+  "tests": [
+    "tests/test_ci_prepush.py::test_a_pushed_module_no_test_names_or_imports_is_refused_as_the_mutation_plan_refuses_it"
+  ]
+}

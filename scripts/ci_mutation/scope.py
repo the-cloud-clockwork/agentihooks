@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -21,6 +21,9 @@ SHARDS = (
     ' | if $job == "success" then .conclusion else $job end)'
     " else empty end"
 )
+
+
+UNREACHED = "{path}: not mutated, no matching or importing test modules"
 
 
 def changed_lines(diff: str) -> set[int]:
@@ -335,6 +338,17 @@ def select_tests(root: Path, source: Path, helpers: bool = True) -> list[str]:
     if (source, helpers) not in chosen:
         chosen[source, helpers] = reaching_tests(root, source, helpers, texts)
     return list(chosen[source, helpers])
+
+
+def defines_functions(path: Path) -> bool:
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(ast.parse(path.read_text()))
+    )
+
+
+def unreached(root: Path, names: Iterable[str]) -> list[str]:
+    """Name the modules with functions that no test module names or imports, which the mutation plan refuses."""
+    return [name for name in names if not select_tests(root, Path(name)) and defines_functions(root / name)]
 
 
 def read_tests(root: Path) -> dict[Path, str]:

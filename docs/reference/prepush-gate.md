@@ -9,7 +9,7 @@ nav_order: 44
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
-check and the gate lint stage. The strict type gate and the touched tests run only with
+check, the gate lint stage and the module tests stage. The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
@@ -277,6 +277,21 @@ through. The stage is left out silently for a push without Python files and in a
 repository without these graders, and with
 `ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.`
 where no release can be read, as in the lint job of a dev push.
+
+## Module tests stage
+
+The mutation plan of the gate to `main` refuses a changed module with functions
+that no test reaches, and with it the release. This stage refuses the push first,
+with the same selection, `scripts.ci_mutation.scope.unreached`, and runs no test:
+
+```bash
+python -m scripts.ci_prepush.reached --root <repo root> --base origin/dev
+```
+
+It prints `<module>: not mutated, no matching or importing test modules` for each
+module no test module names or imports; add a test that imports it. The plan also
+counts tests the last recorded dev coverage saw run a module, which this stage
+does not read. The stage is left out for a push that changes no module.
 
 ## Troubleshooting
 
