@@ -92,6 +92,8 @@ def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, 
     tasks = [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
     before = redis.hgetall(f"{INBOX}:item:mail-one")
     commands: list[str] = []
+    records = redis.store.records if isinstance(redis, StoreClient) else None
+    held = records.under() if records else {}
     if isinstance(redis, StoreClient):
         observed = patch.object(redis.store, "transact", side_effect=AssertionError("wrote records"))
     else:
@@ -111,6 +113,11 @@ def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, 
     assert "private payload" not in json.dumps(result)
     assert set(commands) <= {"scan", "get", "hget", "hgetall", "smembers", "ping", "type"}
     assert redis.hgetall(f"{INBOX}:item:mail-one") == before
+    if records:
+        assert held
+        assert records.under() == held
+        for captured in (result, again):
+            del captured["streams"]["KV_drill-records"]
     assert again["streams"] == result["streams"]
     assert compare(result, again)["lost"] == []
 
