@@ -50,6 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LAST: 47dfe22480b6e2c115781b3ca395c5ecf26a2f7c
+          GRADER: 4f007b194dde555091e7eed8a7de7b35c134736b
         run: |
           if ! releases=$(gh api "repos/$GITHUB_REPOSITORY/compare/$LAST...main" --jq .ahead_by) || [[ ! "$releases" =~ ^[0-9]+$ ]]; then
             echo "::error::The releases on main since $LAST cannot be counted, so none may go out beside a red Gate Required."
@@ -58,6 +59,16 @@ jobs:
           if (( releases >= 2 )); then
             echo "::error::$releases releases went out since $LAST. The operator allowed two beside a red Gate Required, so this one is held."
             exit 1
+          fi
+          if (( releases == 1 )); then
+            if ! held=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/gate_protected.py?ref=$GITHUB_SHA" --jq .sha) || [[ ! "$held" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::The protected grader of this head cannot be read, so the second release beside a red Gate Required is held."
+              exit 1
+            fi
+            if [[ "$held" != "$GRADER" ]]; then
+              echo "::error::No fault of this head: one release went out since $LAST, and the second and last one beside a red Gate Required waits for the head that holds the new protected grader."
+              exit 1
+            fi
           fi
           echo "Releases on main since $LAST: $releases of the two the operator allowed beside a red Gate Required."
 
