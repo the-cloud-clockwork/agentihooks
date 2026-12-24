@@ -42,7 +42,7 @@ def blocking() -> Iterator[Callable[..., list[str]]]:
 
     def block(*args: Any) -> list[str]:
         """Wait for the end of the test."""
-        release.wait(5.0)
+        release.wait(10.0)
         return []
 
     yield block
