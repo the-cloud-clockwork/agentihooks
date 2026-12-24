@@ -147,7 +147,7 @@ NESTED: ContextVar[Nested | None] = ContextVar("tick_nested_records", default=No
 
 
 @contextmanager
-def _nesting(nested: Nested) -> Iterator[None]:
+def _nesting(nested: Nested) -> Generator[None, None, None]:
     token = NESTED.set(nested)
     try:
         yield
