@@ -98,7 +98,9 @@ def test_a_unit_that_runs_while_the_scheduler_is_replaced_ends_with_one_verdict_
         ending.set()
         assert pod.drain() == []
     finally:
+        pod.abandoned.set()
         ending.set()
+        pod.pool.shutdown()
         port.close()
     for name in ("report", "log"):
         second.lab.objects.write_once(upload_path(lease.job, name), sink.bodies[f"/{lease.job}/{name}"])
