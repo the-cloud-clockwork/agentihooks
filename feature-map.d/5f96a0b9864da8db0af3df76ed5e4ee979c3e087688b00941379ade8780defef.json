@@ -2,7 +2,7 @@
   "id": "direct-landing-closes-its-task",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "swarm done takes the GitHub link of a commit instead of a pull request for a code, ci or ops task that is not split, and closes the task only when dev contains that commit and its message names the task or the task's issue; any other commit or link is refused, and a GitHub that does not answer refuses with a retry.",
+  "behaviour": "swarm done takes the GitHub link of a commit instead of a pull request for a code, ci, ops or troubleshoot task that is not split, and closes the task only when dev contains that commit and its message names the task or the task's issue; any other commit or link is refused, and a GitHub that does not answer refuses with a retry.",
   "seam": "scripts.swarm.cli.cmd_done through done_gate.off_dev and ledger_events.landed",
   "tests": [
     "tests/swarm/test_done_gate.py::test_a_direct_landing_is_proven_only_by_a_commit_dev_contains",

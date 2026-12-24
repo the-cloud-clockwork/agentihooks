@@ -1103,6 +1103,24 @@ def ops_commit_close() -> bool:
     return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")
 
 
+def troubleshoot_commit_close() -> bool:
+    """Whether a troubleshoot fix closes on the commit it landed by, given as the commit or as its fix, only once dev
+    holds it, and keeps the evidence of its cause."""
+    from scripts.swarm import done_gate
+
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    proof = {"root_cause": "probe", "evidence": "a log line", "fix": commit}
+    task = {"id": "probe", "kind": "troubleshoot", "change": "fix", "proof": proof}
+
+    def refused(given: str, message: str) -> str:
+        url, judged = done_gate.landing(task, task, None, given)
+        return done_gate.refuse(task, task, url, judged, lambda _: None, lambda _: message)
+
+    found = [done_gate.landing(task, task, None, given) for given in ("", commit)]
+    closes = found == [("", commit)] * 2 and not refused(commit, "task probe")
+    return closes and "is not on dev" in refused(commit, "") and done_gate.evidenced(task, {}, commit) == proof
+
+
 def host_copy_in_pieces() -> bool:
     """Whether the saved copy of a ledger reads back equal and its save never holds half of its text in memory."""
     import tracemalloc

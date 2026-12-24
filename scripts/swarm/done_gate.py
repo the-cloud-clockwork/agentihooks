@@ -1,5 +1,5 @@
 """Done on a code or ci task needs its commit on dev or its pull request merged; on any other kind, its recorded pull
-request merged, or on an ops task its recorded commit on dev, unless the proof files the fix instead.
+request merged, or on an ops or troubleshoot task its commit on dev, unless the proof files the fix instead.
 
 `swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
 the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
@@ -17,6 +17,7 @@ from scripts.swarm_ledger import ledger_kinds
 
 GATED = ("code", "ci")
 COMMITTED = (*GATED, "ops")
+DIRECT = (*COMMITTED, "troubleshoot")
 DONE = MappingProxyType({"state": "done", "awaiting": ""})
 WORKERS = ("eng", "ci")
 MERGED = "MERGED"
@@ -115,8 +116,10 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     """Why a direct landing's commit link is no proof for this task, or '' when dev contains the commit and its message
     names the task or the task's issue. ``landed`` returns the message, '' off dev and None without an answer."""
     kind = ledger_kinds.kind(task)
-    if kind not in COMMITTED or task.get("split"):
-        return "--commit closes only a code, ci or ops task that is not split; give the proof its kind needs"
+    if kind not in DIRECT or task.get("split"):
+        return (
+            "--commit closes only a code, ci, ops or troubleshoot task that is not split; give the proof its kind needs"
+        )
     message = landed(commit)
     if message is None:
         return f"could not read commit {commit} from GitHub; run swarm done again when it answers"
@@ -133,22 +136,34 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
 
 
 def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
-    """The pull request and the commit a close is judged by. An ops task is also judged by the link it records: a pull
-    request beside the commit given, or the commit itself when no link is given and its proof files no fix."""
+    """The pull request and the commit a close is judged by. An ops or troubleshoot task is also judged by the link it
+    records: a pull request beside the commit given, or the commit itself when no link is given and its proof files no
+    fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the fix."""
     recorded = str(task.get("pr_url") or "")
-    ops = ledger_kinds.kind(task) == "ops"
+    linked = ledger_kinds.kind(task) in DIRECT and ledger_kinds.kind(task) not in GATED
     direct = bool(COMMIT_LINK.fullmatch(recorded))
     if commit:
-        return (recorded if ops and not direct else ""), commit
-    if ops and direct and not pull and gated(proven):
+        return (recorded if linked and not direct else ""), commit
+    if linked and direct and not pull and gated(proven):
         return "", recorded
-    return pull or recorded, ""
+    return pull or recorded, "" if pull or recorded else _fixing_commit(proven)
+
+
+def _fixing_commit(proven: dict[str, Any]) -> str:
+    from scripts.swarm import fresh_proof
+
+    fix = str((proven.get("proof") or {}).get("fix", "")).strip()
+    marked = ledger_kinds.kind(proven) == "troubleshoot" and fresh_proof.marked(proven)
+    return fix if marked and COMMIT_LINK.fullmatch(fix) else ""
 
 
 def evidenced(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
-    """The proof a close writes: a commit is its evidence, beside what an ops task's proof already holds."""
+    """The proof a close writes: a commit is its evidence, beside what an ops task's proof already holds. A troubleshoot
+    task keeps its whole proof, whose evidence shows the cause."""
     if not commit:
         return proof
+    if ledger_kinds.kind(proven) == "troubleshoot":
+        return proven["proof"]
     kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) == "ops" else proof
     return {**kept, "evidence": proof.get("evidence", commit)}
 
