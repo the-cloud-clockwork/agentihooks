@@ -51,6 +51,15 @@ def test_a_named_file_that_is_gone_must_have_left_the_list(tmp_path: Path, capsy
     assert "differs from the head's measurement" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
+def test_a_listed_unit_in_a_named_file_with_colons_in_its_path_is_recorded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = _recorded(tmp_path / "head", {"odd::far.py": EIGHT_PARAMETERS})
+
+    assert _graded(head, head, capsys, "odd::far.py")[0] == 0
+
+
 @pytest.mark.feature("landing-checks-what-dev-moved")
 @pytest.mark.parametrize("names", [[], ["notes.md"]])
 def test_no_named_python_file_grades_nothing(
