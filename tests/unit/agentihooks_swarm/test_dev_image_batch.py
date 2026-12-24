@@ -135,6 +135,46 @@ def test_a_hive_batch_takes_the_newest_green_commit_with_its_own_hive_image(monk
     assert images.newest_hive("o/r", history, images.HiveBatch(NEW, ONE, NOW)) is None
 
 
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_the_lab_takes_the_newest_image_a_green_commit_covers(monkeypatch: pytest.MonkeyPatch) -> None:
+    red, green = "c" * 40, "d" * 40
+    monkeypatch.setattr(images, "tags", {images.LAB: {f"dev-{commit[:7]}" for commit in (red, NEW, OLD)}}.__getitem__)
+    monkeypatch.setattr(images, "graded", lambda repository, commit: commit == green)
+    history = [red, green, NEW, OLD]
+    assert images.newest_lab("o/r", history, None) == NEW
+    assert images.newest_lab("o/r", history, images.LabMove(OLD, NOW)) == NEW
+    assert images.newest_lab("o/r", history, images.LabMove(NEW, NOW)) is None
+    assert images.newest_lab("o/r", [red, OLD], None) is None
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+@pytest.mark.parametrize(
+    ("age", "moved"),
+    [(timedelta(minutes=29), False), (images.WINDOW, True), (None, True)],
+    ids=["held", "open", "first"],
+)
+def test_the_lab_tag_moves_at_most_every_thirty_minutes_and_records_its_move(
+    monkeypatch: pytest.MonkeyPatch, age: timedelta | None, moved: bool
+) -> None:
+    asked: list[tuple[str, ...]] = []
+    notes = None if age is None else {"agentihooks/commit": OLD, "agentihooks/moved-at": (NOW - age).isoformat()}
+    monkeypatch.setattr(images, "tags", lambda name: {"lab", f"dev-{NEW[:7]}", f"dev-{OLD[:7]}"})
+    monkeypatch.setattr(images, "_ask", lambda name, path: ({"annotations": notes}, {}))
+    monkeypatch.setattr(images, "graded", lambda repository, commit: True)
+    monkeypatch.setattr(images, "_history", lambda: [NEW, OLD])
+    monkeypatch.setattr(images, "_run", lambda *command: asked.append(command) or "")
+    images.move_lab("o/r", NOW)
+    assert bool(asked) is moved
+    if moved:
+        [command] = asked
+        image = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
+        assert command[:4] == ("docker", "buildx", "imagetools", "create")
+        assert command[-3:] == ("--tag", f"{image}:lab", f"{image}:dev-{NEW[:7]}")
+        written = dict(part.removeprefix("index:").split("=", 1) for part in command if part.startswith("index:"))
+        monkeypatch.setattr(images, "_ask", lambda name, path: ({"annotations": written}, {}))
+        assert images.last_lab_move() == images.LabMove(NEW, NOW)
+
+
 @pytest.mark.feature("hives-follow-one-dev-chart")
 def test_the_hive_chart_carries_its_image_and_stays_out_of_the_services_range(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

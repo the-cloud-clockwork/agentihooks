@@ -44,3 +44,10 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images publish-hive
+      - name: Move the lab tag to the newest lab worker image a green commit covers
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python -m scripts.swarm_dev_images move-lab

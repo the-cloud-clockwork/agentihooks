@@ -51,25 +51,6 @@ runs:
           docker tag "$CANDIDATE" "$tag"
           docker push "$tag"
         done
-    - name: Move the lab tag at most every thirty minutes
-      if: github.ref == 'refs/heads/dev'
-      shell: bash -e {0}
-      run: |
-        if held="$(docker buildx imagetools inspect --format '{{json .Image}}' "$IMAGE:lab" 2>lab-tag.err)"; then
-          held_at="$(jq -r '[.. | .created? // empty] | max' <<<"$held")"
-          built_at="$(docker image inspect --format '{{.Created}}' "$CANDIDATE")"
-          held_s="$(date -d "$held_at" +%s)"
-          built_s="$(date -d "$built_at" +%s)"
-          if ((built_s - held_s < 1800)); then
-            echo "the lab tag holds an image built at $held_at, less than thirty minutes before this one"
-            exit 0
-          fi
-        elif ! grep -q 'not found' lab-tag.err; then
-          cat lab-tag.err >&2
-          exit 1
-        fi
-        docker tag "$CANDIDATE" "$IMAGE:lab"
-        docker push "$IMAGE:lab"
     - name: Publish the release tags unless a newer release already published
       if: github.event_name == 'release'
       shell: bash -e {0}

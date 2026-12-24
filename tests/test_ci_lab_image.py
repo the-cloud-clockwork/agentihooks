@@ -26,15 +26,6 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case " $* " in *" -i "*) cat >> "$DOCKER_STDIN" ;; esac
 exit "${DOCKER_EXIT:-0}"
 """
-FAKE_REGISTRY = """#!/usr/bin/env bash
-case "$*" in
-  "buildx imagetools inspect "*)
-    if [[ -n "$HELD_ERROR" ]]; then echo "$HELD_ERROR" >&2; exit 1; fi
-    printf '%s\\n' "$HELD" ;;
-  "image inspect "*) echo 2026-12-24T09:00:00.9Z ;;
-  *) printf '%s\\n' "$*" >> "$DOCKER_LOG" ;;
-esac
-"""
 START_RUN = (
     "run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges "
     "--memory 8g --tmpfs /work:mode=0777 --tmpfs /tmp:mode=1777 "
@@ -361,7 +352,7 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     job = _workflow()["jobs"]["image"]
     assert job["if"] == "github.event_name != 'schedule'"
     assert job["permissions"] == {"contents": "read", "packages": "write"}
-    checkout, export, guard, login, build, smoke, publish, _, release = job["steps"]
+    checkout, export, guard, login, build, smoke, publish, release = job["steps"]
     exported = tmp_path / "env"
     environ = {**os.environ, "GITHUB_ENV": str(exported), "GITHUB_SHA": "123456789abcdef"}
     subprocess.run(["bash", "-e", "-c", export["run"]], env=environ, check=True)
@@ -387,66 +378,6 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
         f"tag candidate {IMAGE}:dev",
         f"push {IMAGE}:dev",
     ]
-
-
-def _move_lab_tag(tmp_path: Path, held: str, error: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """Run the step that moves the lab tag for a candidate built at 09:00, against a registry that answers held for the
-    image of the lab tag, or fails with error; return its result and the docker calls that change the registry."""
-    step = _workflow()["jobs"]["image"]["steps"][7]
-    assert step["name"] == "Move the lab tag at most every thirty minutes"
-    assert step["if"] == "github.ref == 'refs/heads/dev'"
-    env = {
-        **_fake_docker(tmp_path),
-        "IMAGE": IMAGE,
-        "CANDIDATE": "candidate",
-        "HELD": held,
-        "HELD_ERROR": error,
-    }
-    (tmp_path / "bin/docker").write_text(FAKE_REGISTRY)
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"]], env=env, cwd=tmp_path, capture_output=True, text=True, check=False
-    )
-    log = tmp_path / "docker.log"
-    return result, log.read_text().splitlines() if log.exists() else []
-
-
-def _held(created: str) -> dict[str, Any]:
-    """Return the image config of the lab tag as buildx prints it, whose base layers are older than the image."""
-    return {"created": created, "history": [{"created": "2026-12-01T00:00:00Z"}, {"created": created}]}
-
-
-@pytest.mark.feature("lab-image-tag-thirty-minutes")
-@pytest.mark.parametrize(
-    "held",
-    [_held("2026-12-24T08:30:00.5Z"), {"linux/amd64": _held("2026-12-24T08:29:59Z")}],
-    ids=["one platform", "platform map"],
-)
-def test_the_lab_tag_moves_to_an_image_built_thirty_minutes_after_the_one_it_holds(
-    tmp_path: Path, held: dict[str, Any]
-) -> None:
-    result, calls = _move_lab_tag(tmp_path, json.dumps(held))
-    assert result.returncode == 0, result.stderr
-    assert calls == [f"tag candidate {IMAGE}:lab", f"push {IMAGE}:lab"]
-
-
-@pytest.mark.feature("lab-image-tag-thirty-minutes")
-def test_the_lab_tag_stays_when_its_image_is_less_than_thirty_minutes_older(tmp_path: Path) -> None:
-    result, calls = _move_lab_tag(tmp_path, json.dumps(_held("2026-12-24T08:30:01Z")))
-    assert result.returncode == 0, result.stderr
-    assert calls == []
-
-
-@pytest.mark.feature("lab-image-tag-thirty-minutes")
-def test_the_first_lab_tag_is_made_and_an_unreadable_registry_moves_nothing(tmp_path: Path) -> None:
-    (tmp_path / "first").mkdir()
-    (tmp_path / "down").mkdir()
-    first, made = _move_lab_tag(tmp_path / "first", "", f"ERROR: {IMAGE}:lab: not found")
-    assert first.returncode == 0, first.stderr
-    assert made == [f"tag candidate {IMAGE}:lab", f"push {IMAGE}:lab"]
-    down, moved = _move_lab_tag(tmp_path / "down", "", "ERROR: 503 Service Unavailable")
-    assert down.returncode != 0
-    assert "503 Service Unavailable" in down.stderr
-    assert moved == []
 
 
 def test_a_release_publishes_the_qualified_candidate_before_the_release_script_moves_its_tags(tmp_path: Path) -> None:

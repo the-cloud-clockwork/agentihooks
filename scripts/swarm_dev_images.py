@@ -6,7 +6,10 @@ minutes apart.
 
 The worker hives follow a chart of their own, 0.2.0-dev.BATCHTIME, which carries the newest green hive image and is
 published at most once in three hours, since each one drains and restarts every hive. Its base version keeps it out of
-the range the services follow."""
+the range the services follow.
+
+The CI lab follows the lab tag of its worker image, which moves by the services' window to the newest image a green
+commit covers and names its commit and time in its own annotations."""
 
 import argparse
 import json
@@ -28,6 +31,7 @@ OWNER = "the-cloud-clockwork"
 SWARM = "agentihooks-swarm"
 WORKER = "agentihooks-worker"
 HIVE = "agentihooks-hive-worker"
+LAB = "agentihooks-ci-lab-worker"
 CHART = "charts/agentihooks-swarm"
 SOURCE = "deploy/helm/agentihooks-swarm"
 CHECKSUMS = "deploy/helm/agentihooks-swarm-deps.sha256"
@@ -72,6 +76,12 @@ class HiveBatch:
     @property
     def digests(self) -> tuple[str, ...]:
         return (self.image,)
+
+
+@dataclass(frozen=True)
+class LabMove:
+    commit: str
+    time: datetime
 
 
 def _run(*command: str) -> str:
@@ -239,17 +249,60 @@ def publish_hive(repository: str, now: datetime) -> str:
     return f"Published hive chart {batch.version} from {commit}: hive {batch.image}"
 
 
+def last_lab_move() -> LabMove | None:
+    """What the lab tag's own annotations say of its last move, or None when no move wrote them."""
+    if "lab" not in tags(LAB):
+        return None
+    body, _ = _ask(LAB, f"/v2/{OWNER}/{LAB}/manifests/lab")
+    notes = body.get("annotations") or {}
+    if "agentihooks/commit" not in notes:
+        return None
+    return LabMove(notes["agentihooks/commit"], datetime.fromisoformat(notes["agentihooks/moved-at"]))
+
+
+def newest_lab(repository: str, history: list[str], last: LabMove | None) -> str | None:
+    """The newest commit with a lab worker image at or before the newest green commit, when it is newer than the last
+    move's own. A lab image is built only when its inputs change, so a later green commit covers it."""
+    built = tags(LAB)
+    green = False
+    for commit in history:
+        if last and commit == last.commit:
+            return None
+        green = green or graded(repository, commit)
+        if green and f"dev-{commit[:7]}" in built:
+            return commit
+    return None
+
+
+def move_lab(repository: str, now: datetime) -> str:
+    """Point the lab tag, which the CI lab's scheduler and workers follow, at the newest green lab worker image."""
+    last = last_lab_move()
+    if last and now - last.time < WINDOW:
+        return f"Lab tag kept: it moved less than {int(WINDOW.total_seconds() // 60)} minutes ago"
+    commit = newest_lab(repository, _history(), last)
+    if commit is None:
+        return "Lab tag kept: no newer lab worker image is covered by a green short set"
+    image = f"{HOST}/{OWNER}/{LAB}"
+    notes = {"commit": commit, "moved-at": now.isoformat()}
+    annotations = [
+        part for key, value in notes.items() for part in ("--annotation", f"index:agentihooks/{key}={value}")
+    ]
+    _run("docker", "buildx", "imagetools", "create", *annotations, "--tag", f"{image}:lab", f"{image}:dev-{commit[:7]}")
+    return f"Lab tag moved to the worker image of {commit}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("publish")
     actions.add_parser("publish-hive")
+    actions.add_parser("move-lab")
     actions.add_parser("release-tags").add_argument("version")
     args = parser.parse_args(argv)
     if args.action == "release-tags":
         write_tags(Path(SOURCE), args.version, args.version)
         return 0
-    send = publish_hive if args.action == "publish-hive" else publish
+    send = {"publish": publish, "publish-hive": publish_hive, "move-lab": move_lab}[args.action]
     outcome = send(os.environ["GITHUB_REPOSITORY"], datetime.now(UTC))
     print(outcome)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
