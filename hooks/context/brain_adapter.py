@@ -542,7 +542,8 @@ def _bound_task(env: Mapping[str, str]) -> dict[str, Any]:
     folder = Path(env.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
     ledger: dict[str, Any] | None = read_ledger(folder, slug, f"tasks/{task_id}")  # pyright: ignore[reportUnknownVariableType]
     tasks: list[dict[str, Any]] = (ledger or {}).get("tasks", [])
-    return next((t for t in tasks if t.get("id") == task_id), {})
+    bound = [t for t in tasks if t.get("id") == task_id]
+    return bound[0] if bound else {}
 
 
 def _task_projects(task: dict[str, Any], session: ProjectIdentity | None) -> str:
