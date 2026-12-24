@@ -1,7 +1,7 @@
 import json
 import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import PropertyMock, patch
@@ -506,3 +506,22 @@ def test_the_unread_unit_log_check_fails_once_the_watch_files_before_or_after_th
     assert check()
     with patch.object(promotion_watch, "UNREAD_PASSES", passes):
         assert not check()
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_its_place() -> None:
+    from scripts.inbox import record_sweep
+
+    def listing(self: Any) -> Iterator[list[Any]]:
+        self.records.names(record_sweep.PARTS)
+        yield from pages(self)
+
+    def restarting(self: Any) -> Iterator[list[Any]]:
+        self._from = 0
+        yield from pages(self)
+
+    check, pages = fresh_proof.CHECKS["record-sweep-pages"], record_sweep.Sweeper._pages
+    assert check()
+    for broken in (listing, restarting):
+        with patch.object(record_sweep.Sweeper, "_pages", broken):
+            assert not check()

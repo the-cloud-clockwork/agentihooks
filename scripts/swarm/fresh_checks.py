@@ -868,3 +868,19 @@ def promotion_unread_unit_log() -> bool:
         return False
     alert = ledger.raise_alert.call_args.args[2]
     return ledger.add_task.call_args.args[1]["title"] == watch.title(shard) and "run 900 " in alert and shard in alert
+
+
+def record_sweep_pages() -> bool:
+    """Whether the sweep of unused records reads page after page from its kept place and never lists every part."""
+    from scripts.inbox.record_client import GATE, ON_RECORDS
+    from scripts.inbox.record_sweep import PARTS, Sweeper
+    from scripts.inbox.records import Record
+
+    records = MagicMock()
+    records.get.side_effect = lambda key: Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
+    records.many.side_effect = lambda keys: dict.fromkeys(keys, Record(None, 0))
+    records.stored.side_effect = [({f"{PARTS}.probe.0a.f": 5}, 6), ({}, 0)]
+    records.names.return_value = []
+    swept = Sweeper(records).sweep()
+    listed = call(PARTS) in records.names.call_args_list
+    return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
