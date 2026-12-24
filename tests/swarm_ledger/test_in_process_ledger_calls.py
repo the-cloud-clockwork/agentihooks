@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 
+from scripts.inbox import outbox
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import authority_context, chat_ledger, ledger, ledger_hook
@@ -74,8 +75,8 @@ def test_a_queued_write_says_so_on_standard_error_only(
     def holds(operation: str) -> bool:
         return False
 
-    monkeypatch.setattr(ledger.outbox, "holds", holds)
-    monkeypatch.setattr(ledger.outbox, "append", appended.append)
+    monkeypatch.setattr(outbox, "holds", holds)
+    monkeypatch.setattr(outbox, "append", appended.append)
     assert ledger.queue(SLUG, [{"op": "add", "id": "o-1"}], True) == {"queued": "o-1"}
     assert len(appended) == 1
     captured = capsys.readouterr()

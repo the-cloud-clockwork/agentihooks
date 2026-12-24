@@ -54,7 +54,7 @@ def test_each_write_is_a_fresh_agent_comment_process_with_its_own_timing_file(
     children = Children([(0, [line(1.0, {})]), (0, [line(1.0, {})])])
     monkeypatch.setattr(write_timing, "spawned", children)
     write_timing.main([*AGENT, "--count", "2", "t1"])
-    agent = [sys.executable, "-m", "scripts.install", "api", *AGENT, "comment", "tasks/t1", write_timing.TEXT]
+    agent = [sys.executable, "-m", "scripts.entry", "api", *AGENT, "comment", "tasks/t1", write_timing.TEXT]
     assert [argv for argv, _ in children.calls] == [agent, agent]
     assert len({timing for _, timing in children.calls}) == 2
     assert reported(capsys)["count"] == 2

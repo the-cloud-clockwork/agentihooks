@@ -1,0 +1,14 @@
+{
+  "id": "ledger-command-light-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-command-light-imports",
+  "behaviour": "An agentihooks ledger or api command reads the settings files, then loads only its own code: before its first request the installer, the JSON schema checker, the token library, the inbox outbox, the swarm store and the ledger route code stay out. Every other command goes to the installer's command line.",
+  "seam": "scripts.entry.main, the console script of pyproject.toml, scripts.swarm_ledger.run and scripts.swarm_ledger.ledger.main",
+  "tests": [
+    "tests/test_entry_light_imports.py::test_a_ledger_command_loads_no_heavy_module_before_its_first_request",
+    "tests/test_entry_light_imports.py::test_a_ledger_command_reads_the_settings_files_before_its_own_code",
+    "tests/test_entry_light_imports.py::test_the_entry_runs_ledger_and_api_by_their_own_invoked_name",
+    "tests/test_entry_light_imports.py::test_the_entry_hands_every_other_command_to_the_installer",
+    "tests/test_entry_light_imports.py::test_the_console_script_starts_at_the_entry"
+  ]
+}

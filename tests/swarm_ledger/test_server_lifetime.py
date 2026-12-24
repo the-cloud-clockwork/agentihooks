@@ -421,6 +421,7 @@ def test_hook_pins_the_run_before_detaching_the_ensure_process(tmp_path, monkeyp
         (b"python", b"/code/ledger_server.py"),
         (b"python", b"-m", b"hooks", b"extra"),
         (b"python", b"-m", b"scripts.install", b"extra"),
+        (b"python", b"-m", b"scripts.entry", b"extra"),
     ],
 )
 def test_each_launcher_keeps_the_original_run_owner(tmp_path, monkeypatch, argv):
