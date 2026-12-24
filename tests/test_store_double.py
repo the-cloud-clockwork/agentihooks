@@ -384,7 +384,8 @@ def test_the_double_can_be_subclassed_flushed_and_filled_and_answers_in_text_onl
 
         def get(self, name: str) -> Any:
             self.reads += 1
-            return super().get(name)
+            store: Any = super()
+            return store.get(name)
 
     counting = Counting(double.server)
     assert double.mset({"a": 1, "b": 2}) and counting.get("a") == "1" and counting.reads == 1

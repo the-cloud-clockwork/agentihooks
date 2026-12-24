@@ -15,7 +15,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 LIST = "tests/redis_double_allowed.txt"
 FAKE = "fakeredis"
-MARK = "xdist_group"
 IN_A_SCRIPT = re.compile(rf"\b(?:import|from)\s+{FAKE}\b")
 LUA = "redis.call("
 NEVER_ON_REDIS = frozenset({"scripts/swarm/redis_wire.py"})
@@ -24,14 +23,14 @@ LISTED = """tests/test_kept.py: proves the backend
 
 
 def _imports(node: ast.AST) -> list[str]:
-    """The modules a node names to load: any call handed a module's name first loads it, but for the group of a test."""
+    """The modules a node loads, by a statement or by a call such as import_module."""
     if isinstance(node, ast.Import):
         return [name.name for name in node.names]
     if isinstance(node, ast.ImportFrom):
         return [node.module or ""]
     if isinstance(node, ast.Call):
         called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-        return [str(arg.value) for arg in node.args[:1] if called != MARK and isinstance(arg, ast.Constant)]
+        return [str(arg.value) for arg in node.args[:1] if "import" in called and isinstance(arg, ast.Constant)]
     return []
 
 
@@ -48,7 +47,7 @@ def loads_the_fake(source: str) -> bool:
 
 
 def entries(text: str) -> dict[str, str]:
-    lines = [line.partition(": ") for line in text.splitlines() if line]
+    lines = [line.partition(":") for line in text.splitlines() if line]
     return {path: reason.strip() for path, _, reason in lines}
 
 

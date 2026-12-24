@@ -239,7 +239,7 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 | `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
 
-The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis`:
+The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis` or `store_double`:
 
 - `test_fakeredis_test_modules_import_without_loading_redis`: importing those modules loads neither `redis` nor `fakeredis`. Import `fakeredis` inside the test or fixture that uses it, not at module level. On failure the assertion names the first module that loaded each package.
 - `test_fakeredis_test_modules_run_on_every_worker`: no such module carries an `xdist_group` mark, so the fakeredis modules spread across every pytest worker.
@@ -252,9 +252,11 @@ Before pull request 4220 these checks ran only in full suite runs, so a pull req
 
 1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, no tests.
 2. `tests/test_suite_speed.py` exists in the pull request checkout.
-3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis`.
+3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis` or `store_double`.
 
-The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The `fakeredis` text match covers a source change in `hooks/` or `scripts/` whose selected tests use fakeredis, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
+The same rule adds `tests/test_redis_double_gate.py`, the check of [the store double](#the-store-double-and-the-redis-fake).
+
+The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use either double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
 
 | Change | Suite speed checks |
 |---|---|
@@ -267,7 +269,9 @@ The changed file list comes from `git diff --name-only --no-renames`, so a renam
 
 There is no setting to configure. The `select` step runs the selector from the base branch copy checked out under `$RUNNER_TEMP/grader`, so a pull request that changes `scripts/ci_select.py` is still graded by the rule already on `dev`. The rule applied to pull requests whose runs started after pull request 4220 merged.
 
-### Writing a fakeredis test module that passes
+### The store double and the Redis fake
+
+A test that needs the swarm's store takes `StoreDouble` of `tests/store_double.py`: the production `StoreClient` over records held in memory. Doubles of one `StoreServer` share their keys.
 
 ```python
 import pytest
@@ -276,15 +280,23 @@ pytestmark = pytest.mark.unit
 
 
 def test_store_round_trip():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ...
 ```
 
-Keep the `fakeredis` import and any import that loads `redis` inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
+Keep the import of the double, and any other import that loads `redis`, inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
+
+| A test wants | It does |
+|---|---|
+| Two clients of one store | `server = StoreServer()`, then `StoreDouble(server)` twice |
+| Time to pass | patches `time.time`; the life of a key follows it |
+| The store gone | `server.connected = False`: each command raises `StoreGone` |
+| To count, read or fail commands | `server.on_command = seen`; `seen("HGET", key, field)` runs before each command and may raise |
+
+`tests/redis_double_allowed.txt` names the files that may still load `fakeredis`, each with its reason. `tests/test_redis_double_gate.py` fails and prints the path when another file loads it, when a listed file no longer does, when the list is longer than at its base, and when a module with a Lua script has no listed proof.
 
 ### Checking a run
 
