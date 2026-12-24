@@ -852,7 +852,7 @@ def promotion_unread_unit_log() -> bool:
     redis.hgetall.return_value = {}
     config, store, ledger = MagicMock(repo="/repo"), MagicMock(redis=redis), MagicMock()
     with (
-        patch.object(github_reads, "rest", side_effect=subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404")),
+        patch.object(github_reads, "rest", side_effect=subprocess.CalledProcessError(1, "gh", stderr="HTTP 404")),
         patch.object(watch.dev_red, "latest", return_value=last),
         patch.object(watch, "jobs", return_value=[job]),
         patch.object(watch, "repaired", return_value=set()),
