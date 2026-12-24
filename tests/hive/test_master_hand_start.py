@@ -154,3 +154,22 @@ def test_a_record_its_launch_finished_is_not_rewritten(rig: SimpleNamespace) -> 
     _beat(rig, STARTED + 6)
     _report(rig)
     assert _record(rig) == placed
+
+
+@pytest.mark.feature("hand-started-master-record-completed")
+def test_a_master_finished_while_its_record_is_read_is_not_revived(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    live_binding: Any = import_module("scripts.swarm.live_binding")
+    finished = replace(rig.master, state="finished")
+
+    def read(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        rig.store.put_agent("fixture", finished)
+        return dict(FACTS)
+
+    monkeypatch.setattr(live_binding, "read", read)
+    _beat(rig)
+    _report(rig)
+    assert _record(rig) == finished

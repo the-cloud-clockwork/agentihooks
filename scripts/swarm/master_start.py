@@ -131,7 +131,7 @@ def _bind(store: RedisStore, slug: str, agent: AgentRecord, runtime: Any, hive: 
     )
     pid = session.process.pid
     facts = live_binding.read(agent, pid)
-    if not pane or not facts.get("harness"):
+    if not pane or not facts.get("harness") or agent not in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
         return False
     found = replace(
         live_binding.fill(replace(agent, harness=""), facts),

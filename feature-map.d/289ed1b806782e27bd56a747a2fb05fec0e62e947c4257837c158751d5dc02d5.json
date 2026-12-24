@@ -12,6 +12,7 @@
     "tests/hive/test_master_hand_start.py::test_a_launch_still_running_keeps_its_own_record",
     "tests/hive/test_master_hand_start.py::test_a_master_not_proven_live_in_its_seat_is_left_alone",
     "tests/hive/test_master_hand_start.py::test_a_refused_binding_never_stops_the_heartbeat",
-    "tests/hive/test_master_hand_start.py::test_a_record_its_launch_finished_is_not_rewritten"
+    "tests/hive/test_master_hand_start.py::test_a_record_its_launch_finished_is_not_rewritten",
+    "tests/hive/test_master_hand_start.py::test_a_master_finished_while_its_record_is_read_is_not_revived"
   ]
 }
