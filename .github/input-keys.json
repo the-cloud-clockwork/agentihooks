@@ -25,7 +25,7 @@
     "tools": ["python 3.12", "uv 0.12.23", "redis from the runner image"]
   },
   "type-gate-tree": {
-    "paths": [".github/workflows/dev-push.yml", "hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", ".github/actions/setup-uv"],
+    "paths": [".github/jobs/dev-push/type-gate-tree", "hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", ".github/actions/setup-uv"],
     "tools": ["python 3.12", "uv from the runner image"]
   }
 }

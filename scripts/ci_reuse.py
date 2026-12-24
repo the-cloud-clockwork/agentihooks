@@ -159,9 +159,9 @@ QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
     'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
 )
 
-GATE_LAB_VERDICT = LAB_VERDICT.replace(
-    'if $event != "pull_request" then . else with_entries(', "with_entries("
-).replace("else . end) end", "else . end)")
+GATE_LAB_VERDICT = QUEUE_LAB_VERDICT.replace(
+    ' and $event != "merge_group" then .', ' and $event != "merge_group" and $event != "workflow_dispatch" then .'
+)
 
 
 def gate_steps(

@@ -87,4 +87,4 @@ def test_hive_join_mode_preserves_promotion_scenarios() -> None:
     assert "scripts/packaging/hive-join-smoke.sh" in full["run"]
     caller = workflow("test")["jobs"]["swarm-image"]
     assert caller["uses"] == "./.github/workflows/swarm-smoke.yml"
-    assert "github.event_name == 'push'" in caller["if"]
+    assert "github.event_name == 'workflow_dispatch'" in caller["if"]

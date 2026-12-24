@@ -178,8 +178,12 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "hierarchy-cpu",
         "tick-scale",
         "tick-pattern-tree",
-        "type-gate-tree",
         "launch-hotfix",
+        "mutation",
+        "mutation-plan",
+        "mutation-refine",
+        "mutation-shard",
+        "mutation-stats",
     }
     if (_ROOT / ".github/workflows/count-record.yml").exists():
         expected.remove("count-record")

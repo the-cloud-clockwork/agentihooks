@@ -191,7 +191,7 @@ def test_the_lookup_asks_for_successful_dev_push_runs_of_the_tests_workflow(look
     assert "37847322607" in result.stdout
     assert args[:2] == [
         "api",
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=1",
+        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=100",
     ]
     assert "repos/the-cloud-clockwork/agentihooks/actions/runs/37847322607/artifacts?name=durations-merged" in args
     assert '[.artifacts[] | select(.expired | not) | .name] | join(" ")' in args
@@ -344,7 +344,7 @@ def dispatch_lookup(tmp_path):
         '  */jobs*) jq -nc \'[range(1;13) | {name: ("unit (3.12, " + tostring + ")"), conclusion: "success"}] + [range(1;7) | {name: ("unit (3.11, " + tostring + ")"), conclusion: "success"}] + [{name: "coverage-baseline", conclusion: "success", steps: [{name: "Compute the coverage baseline", conclusion: "success"}, {name: "Publish the passed dev coverage baseline", conclusion: "success"}]}]\' | jq -c \'.[]\'; exit 0 ;;\n'
         '  */commits/*) [[ -z "$FAIL_COMMIT" ]] || exit 1; body="{\\"sha\\": \\"$FAKE_SHA\\"}" ;;\n'
         '  */runs\\?*) body=$(printf "%s\\n" $FAKE_RUNS | grep . | jq -R --arg sha "$FAKE_SHA" "$RUN_OF"'
-        ' | jq -s --arg q "&${2#*\\?}&" "$LISTED" | jq --arg q "&${2#*\\?}&" \'.workflow_runs |= map(. + {event: "push", head_branch: "dev"} | select(($q | contains("&status=completed&") | not) or (.conclusion != "" and .conclusion != null)))\') ;;\n'
+        ' | jq -s --arg q "&${2#*\\?}&" "$LISTED" | jq --arg q "&${2#*\\?}&" \'.workflow_runs |= map(. + {event: "push", head_branch: "dev", head_repository: {full_name: env.GITHUB_REPOSITORY}} | select(($q | contains("&status=completed&") | not) or (.conclusion != "" and .conclusion != null)))\') ;;\n'
         '  */runs/*/artifacts*) run="${2#*/runs/}"; run="${run%%/*}"; v="KEPT_$run"; body="${!v:-[]}"'
         '; body="{\\"artifacts\\": $body}" ;;\n'
         "esac\n"
@@ -393,7 +393,7 @@ def test_dispatch_on_dev_restores_the_newest_passed_dev_push_run(dispatch_lookup
     assert output == f"id=222\nsha={'b' * 40}\n"
     assert not [arg for arg in args if "/commits/" in arg]
     assert (
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=completed&per_page=20"
+        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=completed&per_page=100"
     ) in args
     assert "from measured dev push run 222" in result.stdout
 
@@ -413,7 +413,7 @@ def test_dispatch_on_a_pinned_commit_restores_its_passed_dev_push_run(dispatch_l
     assert "repos/the-cloud-clockwork/agentihooks/commits/" + pinned in args
     assert (
         "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs"
-        "?branch=dev&status=completed&head_sha=" + pinned + "&per_page=20"
+        "?branch=dev&status=completed&head_sha=" + pinned + "&per_page=100"
     ) in args
 
 

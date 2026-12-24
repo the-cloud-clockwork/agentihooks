@@ -41,7 +41,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     assert "gate plant proofs must use the full Tests dispatch" in inputs["proof"]["description"]
     assert all(job.get("name", key) != "Gate — Required" for key, job in workflow["jobs"].items())
     required = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
-    assert {"pull_request", "push", "merge_group", "workflow_dispatch"} <= set(required[True])
+    assert set(required[True]) == {"pull_request", "merge_group", "workflow_dispatch"}
     from scripts import ci_gate_queue
 
     required = ci_gate_queue.normalize({"test.yml": required})["test.yml"]
@@ -548,7 +548,7 @@ def test_focused_proofs_upload_every_nested_report() -> None:
     assert steps.index(upload) == steps.index(run) + 1
     assert run["env"]["PROOF_REPORT_DIR"] == "${{ runner.temp }}/proof-reports"
     assert upload["if"] == "always()"
-    assert upload["uses"] == "actions/upload-artifact@v4"
+    assert upload["uses"] == "./.github/actions/retry-upload"
     assert upload["with"]["name"].endswith(f" || '{REPORT_ARTIFACT}' }}}}")
     assert upload["with"]["path"] == run["env"]["PROOF_REPORT_DIR"]
 
@@ -598,7 +598,7 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
         '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}'
         in (leg["with"]["command"])
     )
-    uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "upload-artifact" in step.get("uses", "")}
+    uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "retry-upload" in step.get("uses", "")}
     held = "fromJSON(inputs.context).leg"
     assert uploads == {
         "Retain nested proof reports": (

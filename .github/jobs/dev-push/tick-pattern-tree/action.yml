@@ -1,0 +1,17 @@
+name: Carried job dev-push/tick-pattern-tree
+description: The steps of dev-push.yml/tick-pattern-tree that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Compare the whole tree tick pattern with its allowlist
+      shell: bash -e {0}
+      run: python -m scripts.tick_pattern --tree

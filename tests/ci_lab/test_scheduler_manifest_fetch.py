@@ -18,7 +18,7 @@ from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
-from tests.ci_lab.test_manifests import Clock, Held, finished
+from tests.ci_lab.test_manifests import DEV_RUN, Clock, Held, finished
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     DELIVERY,
@@ -129,7 +129,7 @@ def test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_
     get = Mock(
         side_effect=[
             requests.ReadTimeout("read timed out"),
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{**DEV_RUN, "id": 1}]})),
             Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
             Mock(status_code=200, content=archive.getvalue()),
         ]
@@ -146,7 +146,7 @@ def test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_
     event = HeadEvent("push", suite.remote, suite.head, suite.base, ACTOR, "pushed")
     run.lab.inbox.pending.append(scheduler.Head(event, "dev"))
     assert run.tick(1000) == [f"received {suite.head} on dev"]
-    runs = f"actions/workflows/test.yml/runs?event=push&branch=dev&head_sha={suite.base}"
+    runs = f"actions/workflows/test.yml/runs?branch=dev&head_sha={suite.base}"
     assert run.tick(31_000) == [f"holding {suite.head}: GET {runs} failed: read timed out"]
     assert run.tick(60_999) == []
     assert get.call_count == 1
@@ -170,7 +170,7 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
         written.writestr("packed.json", packed)
     get = Mock(
         side_effect=[
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{**DEV_RUN, "id": 1}]})),
             Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
             Mock(status_code=200, content=archive.getvalue()),
         ]
@@ -206,7 +206,7 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
     run.lab.inbox.pending.append(scheduler.Head(event, "dev"))
     assert run.tick(1000) == [f"received {suite.head} on dev"]
     original = {name: json.loads(raw) for name, raw in run.lab.client.hgetall(scheduler.WAITING).items()}
-    runs = f"actions/workflows/test.yml/runs?event=push&branch=dev&head_sha={suite.base}"
+    runs = f"actions/workflows/test.yml/runs?branch=dev&head_sha={suite.base}"
     refusal = f"GitHub App cannot supply scoped actions read credentials: GitHub answered {status}"
     failure = "failed: mint timed out" if status is None else f"token mint failed: {refusal}"
     verb = "holding" if held else "cannot expand"

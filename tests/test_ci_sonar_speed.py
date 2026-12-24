@@ -66,7 +66,7 @@ def _gate(
     statuses: list[str],
     gate: str = "OK",
     message: str = "",
-    event: str = "push",
+    event: str = "workflow_dispatch",
     dashboard: str = "http://sonar/dash",
     **searches: dict[str, object] | int | list[dict[str, object] | int],
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -104,6 +104,7 @@ def _gate(
         SONAR_TOKEN="t",
         SONAR_READ_TOKEN="r",
         GITHUB_EVENT_NAME=event,
+        SONAR_HAND_OFF=str(event == "workflow_dispatch").lower(),
         GITHUB_OUTPUT=str(output),
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
@@ -128,11 +129,11 @@ _OLDER = (
 @pytest.mark.parametrize(
     ("statuses", "gate", "message", "event"),
     [
-        (["SUCCESS"], "ERROR", "", "push"),
-        (["FAILED"], "OK", "", "push"),
-        (["CANCELED"], "OK", "", "push"),
-        (["FAILED"], "OK", "Unrecoverable indexing failure", "push"),
-        (["CANCELED"], "OK", _OLDER, "push"),
+        (["SUCCESS"], "ERROR", "", "workflow_dispatch"),
+        (["FAILED"], "OK", "", "workflow_dispatch"),
+        (["CANCELED"], "OK", "", "workflow_dispatch"),
+        (["FAILED"], "OK", "Unrecoverable indexing failure", "workflow_dispatch"),
+        (["CANCELED"], "OK", _OLDER, "workflow_dispatch"),
         (["FAILED"], "OK", _OLDER, "pull_request"),
     ],
 )

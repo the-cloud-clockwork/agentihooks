@@ -20,6 +20,8 @@ from scripts.ci_lab.manifests import Actions, Fetcher, FetchRefused, FetchUnansw
 COMMIT = "c" * 40
 OTHER = "d" * 40
 COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?branch=dev&head_sha={COMMIT}"
+OWN: dict[str, Any] = {"full_name": "example/repo"}
+DEV_RUN: dict[str, Any] = {"event": "workflow_dispatch", "head_repository": OWN, "repository": OWN}
 URL = "https://api.github.com/repos/example/repo/"
 HEADERS = {
     "Authorization": "Bearer fixture",
@@ -82,7 +84,7 @@ def github(
 ) -> FakeGitHub:
     """Return a fake API whose commit has the dev push runs, each with its artifacts and their archives."""
     fake = FakeGitHub()
-    fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{"id": run} for run in runs]}
+    fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{**DEV_RUN, "id": run} for run in runs]}
     for run, found in artifacts.items():
         fake.listings[listed(run)] = {"artifacts": found}
     for number, data in archives.items():
@@ -130,6 +132,24 @@ def test_fetch_answers_none_for_a_commit_whose_dev_push_run_kept_no_manifest(
     fake = github(runs, artifacts, {})
     assert manifests.fetch(fake, COMMIT) is None
     assert fake.asked == [COMMIT_RUNS_PATH, *map(listed, runs)]
+
+
+@pytest.mark.feature("lab-dev-manifest-fetch")
+@pytest.mark.parametrize(
+    ("change", "found"),
+    [
+        ({"event": "push"}, True),
+        ({"event": "pull_request"}, False),
+        ({"event": "schedule"}, False),
+        ({"head_repository": {"full_name": "stranger/repo"}}, False),
+        ({"head_repository": None}, False),
+    ],
+    ids=["push", "pull-request", "schedule", "foreign-repository", "deleted-fork"],
+)
+def test_fetch_reads_only_the_repositorys_own_push_and_gate_runs(change: dict[str, Any], found: bool) -> None:
+    fake = github([7], {7: [artifact(9)]}, {9: archive({"packed.json": packed(COMMIT)})})
+    fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{**DEV_RUN, "id": 7, **change}]}
+    assert manifests.fetch(fake, COMMIT) == (packed(COMMIT) if found else None)
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")

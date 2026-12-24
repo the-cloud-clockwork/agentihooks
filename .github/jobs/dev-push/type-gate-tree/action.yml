@@ -1,0 +1,58 @@
+name: Carried job dev-push/type-gate-tree
+description: The steps of dev-push.yml/type-gate-tree that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      env:
+        UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in UV_CONSTRAINT; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+    - name: Key the declared inputs
+      id: key
+      uses: ./.github/actions/input-key
+      with:
+        job: type-gate-tree
+    - name: Set up Python
+      if: steps.key.outputs.hit != 'true'
+      id: python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: ./.github/actions/setup-uv
+      if: steps.key.outputs.hit != 'true'
+    - name: Install dependencies
+      if: steps.key.outputs.hit != 'true'
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        PYTHON_PATH: ${{ steps.python.outputs.python-path }}
+        BAKED_VENV: /opt/agentihooks-venv
+      shell: bash -e {0}
+      run: |
+        if [[ -x "$BAKED_VENV/bin/python" && "$("$BAKED_VENV/bin/python" -c 'import sys; print(sys.base_prefix)')" == "$pythonLocation" ]]; then ln -s "$BAKED_VENV" "$HOME/venv"; else uv venv --python "$PYTHON_PATH" "$HOME/venv"; fi
+        uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
+        echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"
+        bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"
+    - name: Use the test environment
+      if: steps.key.outputs.hit != 'true'
+      shell: bash -e {0}
+      run: echo "$(readlink -f "$HOME/venv")/bin" >> "$GITHUB_PATH"
+    - name: Hold the strict type checker's whole tree errors to its own baseline
+      if: steps.key.outputs.hit != 'true'
+      shell: bash -e {0}
+      run: python -m scripts.type_gate --tree
+    - name: Save the passed input key
+      if: steps.key.outputs.hit == 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      uses: ./.github/actions/input-key/save
+      with:
+        key: ${{ steps.key.outputs.key }}

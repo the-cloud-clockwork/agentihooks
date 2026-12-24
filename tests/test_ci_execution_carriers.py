@@ -24,6 +24,13 @@ CONTEXT = json.dumps({"job": "test/unit", "minutes": 30, "matrix": {"shard": 1}}
 OBJECT = "A carried job context is a JSON object"
 NAMED = "A carried job context names its workflow and job"
 BOUNDED = "A carried job runs from 1 to 120 minutes"
+BORROWED = {
+    ("dev-push", "tests"): "proofs/focused-tests",
+    ("dev-push", "swarm-image"): "swarm-image/publish",
+    ("dev-push", "worker-image"): "swarm-node-image/image",
+    ("dev-push", "hive-worker-image"): "hive-worker/kind",
+    ("dev-push", "hive-worker-contracts"): "hive-worker/contracts",
+}
 LABELS = frozenset({"anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue"})
 
 
@@ -398,7 +405,7 @@ def test_every_carried_call_names_a_composite_its_context_and_secrets_feed() -> 
     }
     for (workflow, name), job in calls.items():
         given = context(job)
-        assert given["job"].split("/")[0] == workflow, name
+        assert given["job"].split("/")[0] == workflow or given["job"] == BORROWED.get((workflow, name)), name
         assert carriers.minutes(json.dumps(given)) == given["minutes"], (workflow, name)
         action = composites[given["job"]]
         held = ci_executor.CARRIERS[job["with"]["recipe"]].secrets

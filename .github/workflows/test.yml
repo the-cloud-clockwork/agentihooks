@@ -763,7 +763,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           read_api() { if [[ -f scripts/ci_budget/rate_limit.py ]]; then python -m scripts.ci_budget.rate_limit "$@"; else gh api "$@"; fi; }
-          run=$(read_api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          run=$(read_api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=100" --jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .head_repository.full_name == env.GITHUB_REPOSITORY) | .id][0] // empty')
           if [[ -z "$run" ]]; then
             echo "::error::No dev push Tests run passed, so the queue run has no dev durations."
             exit 1
@@ -793,7 +793,7 @@ jobs:
             fi
             filter+="&head_sha=$sha"
           fi
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&$filter&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&$filter&per_page=100" --jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .head_repository.full_name == env.GITHUB_REPOSITORY)][:20][] | "\(.id) \(.head_sha)"')
           while read -r run head; do
             [[ -n "$run" ]] || continue
             kept=" "
@@ -1628,7 +1628,7 @@ jobs:
           destination="queue-input/$PYTHON_VERSION"
           mkdir -p "$destination"
           history="$(mktemp -d "$RUNNER_TEMP/queue-durations.XXXXXX")"
-          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=3" --jq '.workflow_runs[].id')"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=100" --jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .head_repository.full_name == env.GITHUB_REPOSITORY) | .id][:3][]')"
           [[ -n "$runs" ]] || { echo '::error::No passed dev push run supplied queue durations.'; exit 1; }
           pids=()
           while read -r run; do
@@ -4025,7 +4025,7 @@ jobs:
           retention-days: 7
 
   type-gate-tree:
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.admission.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.admission.result == 'success' }}
     needs: [admission]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -4184,7 +4184,7 @@ jobs:
           }
           ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...${TIP:-dev}" --jq .status)
           [[ "$ancestry" == ahead || "$ancestry" == identical ]] || { echo "::error::Base $BASE is outside dev history."; exit 1; }
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$BASE&per_page=20" --jq '.workflow_runs[] | select(((.event == "push" or .event == "workflow_dispatch") and .head_branch == "dev") or (.event == "merge_group" and (.head_branch | startswith("gh-readonly-queue/dev/")))) | "\(.id) \(.event)"')
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$BASE&per_page=20" --jq '.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY) | select(((.event == "push" or .event == "workflow_dispatch") and .head_branch == "dev") or (.event == "merge_group" and (.head_branch | startswith("gh-readonly-queue/dev/")))) | "\(.id) \(.event)"')
           while read -r run event; do
             [[ -n "$run" ]] || continue
             kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=coverage-baseline" --jq '[.artifacts[] | select(.expired | not)] | length')
@@ -4449,9 +4449,9 @@ jobs:
               elif $verdict.result != "success" and ($event == "pull_request" or $verdict.result != "skipped")
               then error("the lab verdict job ended \($verdict.result)")
               else del(."lab-verdict") end
-            | with_entries(
+            | if $event != "pull_request" and $event != "merge_group" and $event != "workflow_dispatch" then . else with_entries(
                 if $authoritative[.key] == true and ($verdict.outputs["lab_" + .key] // "") != ""
-                then .value.result = $verdict.outputs["lab_" + .key] else . end)
+                then .value.result = $verdict.outputs["lab_" + .key] else . end) end
           ' <<< "$NEEDS"); then
             echo "::error::The lab verdict job must succeed, or be skipped off pull requests, and publish its authoritative gates as one JSON object."
             exit 1

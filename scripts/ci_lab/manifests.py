@@ -43,6 +43,7 @@ OK = 200
 GONE = 410
 SERVER_ERROR = 500
 DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&head_sha="
+DEV_EVENTS = ("push", "workflow_dispatch")
 ARTIFACT = "dep-manifest-packed"
 ARTIFACTS_BY_NAME_QUERY = f"artifacts?name={ARTIFACT}"
 PACKED = "packed.json"
@@ -131,9 +132,15 @@ def _read_packed(data: bytes, path: str) -> tuple[bytes, Any]:
         raise FetchRefused(f"{path} holds no readable {PACKED}") from error
 
 
+def _of_dev(run: dict[str, Any]) -> bool:
+    """Whether a run on a branch named dev is a push or gate run of the repository itself, not a pull request's."""
+    source: dict[str, Any] = run.get("head_repository") or {}
+    return run["event"] in DEV_EVENTS and source.get("full_name") == run["repository"]["full_name"]
+
+
 def fetch(github: GitHub, commit: str) -> bytes | None:
-    """Return the packed manifest file the dev push Tests run of a commit kept, None when no run kept a live one."""
-    for run in github.json(f"{DEV_PUSH_RUNS_PATH}{commit}")["workflow_runs"]:
+    """Return the packed manifest file the dev Tests run of a commit kept, None when no run kept a live one."""
+    for run in filter(_of_dev, github.json(f"{DEV_PUSH_RUNS_PATH}{commit}")["workflow_runs"]):
         for artifact in github.json(f"actions/runs/{run['id']}/{ARTIFACTS_BY_NAME_QUERY}")["artifacts"]:
             path = f"actions/artifacts/{artifact['id']}/zip"
             data = None if artifact["expired"] else github.archive(path)

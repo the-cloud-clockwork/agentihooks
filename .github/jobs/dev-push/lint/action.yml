@@ -1,0 +1,27 @@
+name: Carried job dev-push/lint
+description: The steps of dev-push.yml/lint that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install the cheap gate tools
+      shell: bash -e {0}
+      run: |
+        python -m pip install --constraint .github/ci-tools/lint-tools.lock ruff==0.15.12
+        python -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+        python -m pip install --constraint .github/test-requirements.lock tree-sitter==0.26.0 tree-sitter-bash==0.25.1 tree-sitter-javascript==0.25.0 tree-sitter-css==0.25.0
+    - name: Run the gate every push passes locally
+      env:
+        BASE: ${{ fromJSON(inputs.context).base }}
+      shell: bash -e {0}
+      run: python -m scripts.ci_prepush --base "$BASE"

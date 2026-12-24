@@ -752,7 +752,11 @@ def test_tests_keep_dev_pull_request_and_integration_triggers():
 
 def test_ruff_runs_in_the_gate_and_the_short_run_only() -> None:
     workflows = sorted((_ROOT / ".github/workflows").glob("*.yml"))
-    assert [w.name for w in workflows if "ruff" in w.read_text()] == ["dev-push.yml", "test.yml"]
+    assert [w.name for w in workflows if "ruff" in w.read_text()] == ["test.yml"]
+    composites = sorted((_ROOT / ".github/jobs").glob("*/*/action.yml"))
+    assert [str(c.parent.relative_to(_ROOT)) for c in composites if "ruff" in c.read_text()] == [
+        ".github/jobs/dev-push/lint"
+    ]
 
 
 def _browser_install(steps):

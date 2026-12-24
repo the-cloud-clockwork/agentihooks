@@ -1113,7 +1113,7 @@ def test_the_repository_aggregator_rendered_for_the_lab_grades_green() -> None:
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
-    assert step["run"].count(ci_reuse.QUEUE_LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
+    assert step["run"].count(ci_reuse.GATE_LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
     assert gate_protected.grade(workflows, config, workflows, config, actors) == []
 
 
@@ -1174,7 +1174,7 @@ def test_a_head_dropping_the_lab_verdict_job_is_red() -> None:
         ("lint", lambda condition: gate_protected.lab_clause(condition, "lint")),
         ("lint", lambda condition: condition.replace(f" && {gate_protected.LAB_CLAUSE_PREFIX}['lint'] != true", "")),
         ("lint", lambda condition: condition.replace("['lint'] != true", "['docs'] != true")),
-        ("lint", lambda condition: condition.replace("github.event_name != 'push'", "github.event_name != 'schedule'")),
+        ("lint", lambda condition: condition.replace("!= 'merge_group'", "!= 'schedule'")),
         ("lint", lambda _: gate_protected.lab_clause("${{ github.event_name != 'pull_request' || false }}", "lint")),
         ("select", lambda condition: gate_protected.lab_clause(condition, "select").replace("!= true", "!= false")),
         (

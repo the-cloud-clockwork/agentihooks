@@ -17,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _REFUSED = "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
 _STEPS = f"The head's {gate_protected.GATE} changes its steps; the protected branch grades with its own."
 _EVENTS = "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+_GATE_EVENT = " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 _BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
 _HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
 _PINNED = (
@@ -30,6 +31,11 @@ Workflows = dict[str, dict[str, Any]]
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     workflows = copy.deepcopy(ci_wiring.load(_ROOT))
     job = _lab(workflows)
+    summary = _summary(workflows)
+    if job["if"] == _EVENTS + _GATE_EVENT:
+        _drop_gate(job)
+        assert summary["run"].count(ci_reuse.GATE_LAB_VERDICT) == 1
+        summary["run"] = summary["run"].replace(ci_reuse.GATE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
     if job["if"] == _EVENTS:
         queued = copy.deepcopy(job)
         job["if"] = "github.event_name == 'pull_request'"
@@ -51,12 +57,22 @@ def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     install = _step(job, "Install the lab verdict dependencies")
     if install["run"] == _PINNED:
         install["run"] = gate_protected.LAB_INSTALL["run"]
-    summary = _summary(workflows)
     summary["run"] = summary["run"].replace(ci_reuse.QUEUE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     legacy_lab_wiring(workflows, config)
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     return workflows, copy.deepcopy(workflows), config, actors
+
+
+def _drop_gate(job: dict[str, Any]) -> None:
+    """Take the gate run of dev back out of the lab verdict job; it reads its own commit where the queue reads a base."""
+    job["if"] = _EVENTS
+    for held, key, queued in (
+        (_step(job, "actions/checkout@v4")["with"], "ref", _BASE),
+        (_step(job, "verdict")["env"], "HEAD", _HEAD),
+    ):
+        assert held[key] == queued.removesuffix(" }}") + " || github.sha }}"
+        held[key] = queued
 
 
 def _step(job: dict[str, Any], key: str) -> dict[str, Any]:
@@ -237,6 +253,14 @@ def test_a_hand_edited_queue_lab_aggregation_is_red(edit: tuple[str, str]) -> No
 def test_the_queue_lab_verdict_widens_only_the_substitution_event() -> None:
     assert ci_reuse.LAB_VERDICT.count(_WIDENED[0]) == 1
     assert getattr(ci_reuse, "QUEUE_LAB_VERDICT") == ci_reuse.LAB_VERDICT.replace(*_WIDENED)
+
+
+@pytest.mark.feature("gate-required-split-jobs")
+def test_the_gate_lab_verdict_adds_only_the_dispatched_run_to_the_substitution_events() -> None:
+    queue = _WIDENED[1]
+    assert ci_reuse.QUEUE_LAB_VERDICT.count(queue) == 1
+    gate = queue.replace(" then .", ' and $event != "workflow_dispatch" then .')
+    assert ci_reuse.GATE_LAB_VERDICT == ci_reuse.QUEUE_LAB_VERDICT.replace(queue, gate)
 
 
 @pytest.mark.feature("gate-required-split-jobs")

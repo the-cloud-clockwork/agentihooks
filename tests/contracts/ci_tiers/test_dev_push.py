@@ -7,10 +7,14 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts.ci_runner_trust import CLASS_POOLS
+from tests.carried_jobs import is_carried, view
+
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
 ON_DEV = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
-SHORT = {"lint", "tick-pattern-tree", "type-gate-tree", "docs", "select", "tests"}
+CHECKS = {"lint", "tick-pattern-tree", "type-gate-tree", "docs", "select", "tests"}
+SHORT = {"base", *CHECKS}
 IMAGES = {
     "swarm-image": "swarm-image/publish",
     "worker-image": "swarm-node-image/image",
@@ -56,6 +60,10 @@ def test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite() -> None:
     assert _needs(jobs["short-set"]) == SHORT
     assert jobs["short-set"]["if"] == "always()"
     assert set(jobs) == {*SHORT, "short-set", "gate", "hive-worker-contracts", *IMAGES}
+    assert all(is_carried(jobs[name]) for name in {*CHECKS, "hive-worker-contracts", *IMAGES})
+    for name in ("lint", "docs", "select"):
+        assert _needs(jobs[name]) == {"base"}, name
+        assert '"base": ${{ toJSON(needs.base.outputs.base) }}' in jobs[name]["with"]["command"], name
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
@@ -130,7 +138,10 @@ def test_the_gate_refuses_a_base_that_compares_nothing() -> None:
 
 @pytest.mark.feature("gate-reuses-the-short-runs-type-gate")
 def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
-    short, gate = (_workflow(name)["jobs"]["type-gate-tree"] for name in ("dev-push.yml", "test.yml"))
-    assert short["steps"] == gate["steps"]
-    assert short["runs-on"] == gate["runs-on"]
+    called = _workflow("dev-push.yml")["jobs"]["type-gate-tree"]
+    short, gate = view(called), _workflow("test.yml")["jobs"]["type-gate-tree"]
+    assert [{key: value for key, value in step.items() if key != "shell"} for step in short["steps"]] == gate["steps"]
+    assert short["env"] == gate["env"]
+    assert CLASS_POOLS[called["with"]["pool"]] == "anton-oss"
+    assert "|| 'anton-oss') || 'ubuntu-latest'" in gate["runs-on"]
     assert any(step.get("uses") == "./.github/actions/input-key" for step in gate["steps"])
