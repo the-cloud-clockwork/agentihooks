@@ -1790,8 +1790,8 @@
       "id": "doctor-lab-health",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/swarm-doctor-lab-detector",
-      "behaviour": "The Doctor reports lab health as findings: the last capacity read failed (lab unreachable, measured from the last good read), a fresh reading predicts pull request grading more than the claim hold limit AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES behind (lab behind), a class of a fresh reading has a verdict cache hit ratio below AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR, default 0.6 (lab cache hit ratio), and a gate the swarm checkout's delivery.yaml makes authoritative disagrees with GitHub Actions on any of the newest ten pull request heads, the lab verdict being the newest lab/<gate> or lab-shadow/<gate> check run of the App AGENTIHOOKS_LAB_APP names and a head whose Actions job of the gate was skipped counting none, the detector failing while no App is named (lab gate mismatch); one pass reads those ten heads and each head's check runs once for every listed gate together and makes no GitHub read while no gate is listed; agentihooks doctor <slug> findings --json prints the findings the detectors find now.",
-      "seam": "scripts.doctor.lab findings, gate_findings, mismatches, read and read_gates, registered as the lab and lab gate readers of scripts.doctor.detect.readers, through agentihooks doctor <slug> findings",
+      "behaviour": "The Doctor reports lab health as findings: the last capacity read failed (lab unreachable, measured from the last good read), a fresh reading predicts pull request grading more than the claim hold limit AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES behind (lab behind), a class of a fresh reading has a verdict cache hit ratio below AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR, default 0.6 (lab cache hit ratio), and a gate the delivery.yaml of the swarm repository's dev branch makes authoritative disagrees with GitHub Actions on any of the newest ten pull request heads, the lab verdict being the newest lab/<gate> or lab-shadow/<gate> check run of the App AGENTIHOOKS_LAB_APP names and a head whose Actions job of the gate was skipped counting none, the detector failing while no App is named (lab gate mismatch); the delivery.yaml, workflows and static gate exclusions of that branch come from one GitHub call and never from a checkout, and a repository that cannot be named or read is a finding (lab gates unreadable); one pass reads those ten heads and each head's check runs once for every listed gate together and reads no head while no gate is listed; agentihooks doctor <slug> findings --json prints the findings the detectors find now.",
+      "seam": "scripts.doctor.lab findings, gate_findings, mismatches, base_files, read and read_gates, registered as the lab and lab gate readers of scripts.doctor.detect.readers, through agentihooks doctor <slug> findings",
       "rules": [
         "doctor-reader-walks-the-acceptance-report"
       ],
@@ -1803,6 +1803,9 @@
         "tests/doctor/test_lab.py::test_an_authoritative_gate_with_a_mismatch_is_a_finding",
         "tests/doctor/test_lab.py::test_mismatches_count_a_listed_gate_over_the_newest_heads_reading_each_head_once",
         "tests/doctor/test_lab.py::test_the_gate_reader_asks_github_only_for_authoritative_gates",
+        "tests/doctor/test_lab.py::test_the_gates_are_read_at_dev_in_one_github_call_with_no_checkout",
+        "tests/doctor/test_lab.py::test_an_unreadable_repository_is_a_finding_and_not_an_exception",
+        "tests/doctor/test_lab.py::test_a_delivery_file_that_breaks_its_schema_still_fails_the_detector",
         "tests/doctor/test_lab.py::test_a_pass_reads_the_newest_ten_heads_once_for_every_listed_gate",
         "tests/doctor/test_lab.py::test_a_listed_gate_is_compared_under_the_name_the_lab_posts",
         "tests/doctor/test_lab.py::test_the_doctor_reads_the_stored_lab_block_and_registers_both_readers",
