@@ -4,10 +4,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from nats.errors import ConnectionClosedError
 from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError
 
-from scripts.events import nats_batch
+from scripts.events import nats_batch, nkey
 from scripts.events.bus import PayloadTooLarge, StateEntry
 from scripts.events.nats import NatsStateStore
 from scripts.events.nats_state import ScopedStateStore
@@ -49,7 +50,7 @@ class _Sub:
 
 class _Client:
     def __init__(self, reply: dict[str, Any], messages: list[Any], max_payload: int = 1_000_000):
-        self.reply = reply
+        self.reply = {"name": "reader", **reply}
         self.sub = _Sub(messages)
         self.max_payload = max_payload
         self.requests: list[tuple[str, dict[str, Any], float]] = []
@@ -92,7 +93,7 @@ def test_last_per_subject_creates_one_last_per_subject_consumer_and_reads_what_i
                     "ack_policy": "none",
                     "filter_subjects": ["s.a", "s.b"],
                     "deliver_subject": "_INBOX.batch",
-                    "inactive_threshold": 5_000_000_000,
+                    "inactive_threshold": 1_000_000_000,
                     "mem_storage": True,
                     "num_replicas": 1,
                 },
@@ -117,6 +118,44 @@ def test_last_per_subject_raises_the_create_error_and_unsubscribes() -> None:
     client = _Client({"error": {"code": 400, "err_code": 10003, "description": "bad"}}, [])
     with pytest.raises(APIError):
         asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a"]))
+    assert client.sub.unsubscribed
+
+
+def _one_message() -> _Client:
+    return _Client({"num_pending": 1, "delivered": {"consumer_seq": 0}}, [_msg("s.a", b"one", None, 4)])
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_removal_of_the_reader_that_cannot_be_sent_does_not_fail_the_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, asked = _one_message(), list[str]()
+
+    async def refuse(subject: str, payload: bytes) -> None:
+        asked.append(subject)
+        raise ConnectionClosedError
+
+    monkeypatch.setattr(client, "publish", refuse)
+    found = asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a"]))
+    assert found == {"s.a": nats_batch.Last(b"one", {}, 4)}
+    assert asked == ["$JS.API.CONSUMER.DELETE.S.reader"]
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(
+    ("allow", "asked"),
+    [
+        (["$JS.API.CONSUMER.CREATE.>"], []),
+        (["$JS.API.CONSUMER.CREATE.>", "$JS.API.CONSUMER.DELETE.S.*"], ["$JS.API.CONSUMER.DELETE.S.reader"]),
+    ],
+    ids=["may not", "may"],
+)
+def test_a_read_removes_its_reader_only_with_a_login_that_may(
+    monkeypatch: pytest.MonkeyPatch, allow: list[str], asked: list[str]
+) -> None:
+    jwt = nkey.encode_jwt(nkey.create(nkey.ACCOUNT), "U", "reader", {"pub": {"allow": allow}})
+    client = _one_message()
+    monkeypatch.setattr(client, "_user_jwt_cb", jwt.encode, raising=False)
+    assert list(asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a"]))) == ["s.a"]
+    assert client.published == asked
     assert client.sub.unsubscribed
 
 
@@ -204,7 +243,7 @@ def test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_hea
     client = _Client({"num_pending": 1, "delivered": {"consumer_seq": 0}}, messages)
     found = asyncio.run(nats_batch.last_per_subject(_js(client), "KV_S", ["s.a"], paced=True))
     assert found == {"s.a": nats_batch.Last(b"one", {}, 4)}
-    assert client.published == ["$JS.FC.KV_S.c.1", "$JS.FC.KV_S.c.2"]
+    assert client.published == ["$JS.FC.KV_S.c.1", "$JS.FC.KV_S.c.2", "$JS.API.CONSUMER.DELETE.KV_S.reader"]
     assert client.sub.timeouts == [5.0, 4.0, 2.0, 0.001]
     config = client.requests[0][1]["config"]
     assert config["flow_control"] and config["idle_heartbeat"] == 1_000_000_000

@@ -50,8 +50,8 @@ def test_name_lookup_uses_one_bus_request(tmp_path: Path, monkeypatch: pytest.Mo
                     "first": "one",
                     "removed": "removed",
                 }
-            requests = [call for call in publish.call_args_list if call.args[0].startswith("$JS.")]
-            assert len(requests) == 1
+            asked = [call.args[0].split(".")[3] for call in publish.call_args_list if call.args[0].startswith("$JS.")]
+            assert asked == ["CREATE", "DELETE"]
             with patch.object(bus._nc, "publish", AsyncMock(wraps=bus._nc.publish)) as empty:
                 assert store.get_many([]) == []
                 empty.assert_not_called()

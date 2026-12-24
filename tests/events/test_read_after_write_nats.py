@@ -116,7 +116,6 @@ def test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_
                     server = "not named" if path == DIRECT else leader
                     for info in consumers:
                         server = info["cluster"]["leader"]
-                        bus._loop.run(bus._js.delete_consumer(STREAM, info["name"]))
                     rows.append(
                         {
                             "round": number,
