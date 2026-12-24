@@ -1449,7 +1449,8 @@ def hand_started_master_record() -> bool:
 
     facts = {"harness": "claude", "model": "probe", "effort": "high"}
     bare = AgentRecord("probe", MASTER, MASTER, state="starting", started_at=1, seat=seat_address("probe", MASTER))
-    session = SimpleNamespace(name=bare.name, session_id="talk", status="alive", process=Mock(pid=1, start_time=1))
+    process = Mock(pid=1, start_time=1)
+    session = terminate_agent.Session("talk", "claude", bare.name, process, "/probe", "alive")
 
     def completed(beat: dict[str, int] | None, launch: str | None = None) -> AgentRecord | None:
         store, runtime = MagicMock(), Mock()
