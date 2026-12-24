@@ -2,6 +2,7 @@ import hashlib
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -26,6 +27,7 @@ def setup():
         slots=[{"harness": "claude", "account": "account", "kind": "subscription"}],
         repos=[config.repo],
         heartbeat_at=lease.now_ms(store),
+        starts_claimed_at=lease.now_ms(store),
         max_agents=3,
     )
     store.redis.hset(registry.key("remote"), mapping={k: registry._encode(k, v) for k, v in hive.items()})
@@ -42,6 +44,21 @@ def setup():
     launcher.opening = lambda request: f"opening for {request.name}"
     launcher.sleep = Mock(side_effect=AssertionError("a test launch must not wait for a hive"))
     return SimpleNamespace(store=store, config=config, held=held, hive=hive, herdr=herdr, launcher=launcher)
+
+
+def begin_placed(consumer: Any) -> int:
+    """Begins every unanswered start placed on the consumer's hive, as the hive does once it claimed them."""
+    from scripts.hive import starts
+
+    begun = [
+        start
+        for slug in consumer.store.slugs()
+        for start in starts.placed(consumer.store, slug).values()
+        if start.hive == consumer.hive and consumer.orders.ack(start) is None
+    ]
+    for start in begun:
+        consumer.begin(start)
+    return len(begun)
 
 
 def test_resolves_profile_before_hive_selection(setup):
@@ -232,7 +249,7 @@ def test_publishes_fenced_order_after_host_admission(setup, monkeypatch):
     monkeypatch.setattr(launch_check, "declared", lambda profile, worn=(): [f"{profile}-host"])
 
     def consume(_):
-        assert consumer.poll() == 1
+        assert begin_placed(consumer) == 1
 
     setup.launcher.sleep = consume
     outcome = setup.launcher.spawn(SpawnRequest(setup.config, "eng", name, task))
@@ -242,7 +259,7 @@ def test_publishes_fenced_order_after_host_admission(setup, monkeypatch):
     assert outcome.value.execution.generation == 1
     assert outcome.value.execution.state == "working"
     assert runtime.spawn.call_count == 1
-    order = setup.launcher.orders_for(task["id"])
+    order = setup.launcher.start_for(task["id"])
     assert orders.ack(order) == Ack(
         "live",
         outcome.value.execution.runtime_target,
@@ -300,106 +317,64 @@ def test_placement_carries_the_hive_checkout_path_into_launch(setup: SimpleNames
     setup.launcher.opening = Mock(return_value="opening")
     assert setup.launcher.spawn(request).status == Status.PENDING
     assert setup.launcher.opening.call_args.args[0].config.repo == "/home/worker/dev/agentihooks"
-    order = setup.launcher.orders_for(request.task["id"])
+    order = setup.launcher.start_for(request.task["id"])
     assert json.loads(setup.store.redis.get(order.prompt_ref))[ORIGIN] == "/home/worker/dev/agentihooks"
 
 
-def test_refuses_an_order_the_hive_queue_cannot_serve_before_its_deadline(setup):
-    from scripts.hive import admission, launch, placement_waits
-    from scripts.hive.orders import Orders
-    from scripts.swarm.store import AgentRecord
-    from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("lane", ["master", "slave", "dispatch", "expert", "eng"])
+def test_every_lane_starts_by_a_placed_start_and_sends_no_order(setup: SimpleNamespace, lane: str) -> None:
+    from scripts.hive import registry, starts
 
-    store, slug = setup.store, setup.config.slug
-    name = store.next_name(slug, "eng")
-    record = AgentRecord(name, "eng", "task", seat=f"eng-1@{slug}", state="starting")
-    store.put_agent(slug, record)
-    store.seats.occupy(record.seat, name, 0)
-    stream = Orders(store.redis).stream("remote")
-    for _ in range(4):
-        store.redis.xadd(stream, {"order": "{}"})
-    task = {"id": "task", "seat": record.seat, "controller_epoch": setup.held.epoch}
-    outcome = setup.launcher.spawn(SpawnRequest(setup.config, "eng", name, task))
-    refused = (
-        "no hive for eng has room: remote holds 4 queued launches, "
-        "the most its 300 second launch deadline serves at 75 seconds each"
-    )
-    assert outcome == Outcome("spawn", Status.UNAVAILABLE, launch.HIVE, detail=refused)
-    row = placement_waits.read(store, slug)["task"]
-    assert (row["lane"], row["reason"]) == ("eng", refused)
-    assert store.redis.xlen(stream) == 4
-    assert setup.launcher.orders_for("task") is None
-    assert admission.reserve(store.redis, "remote", f"{slug}/{name}", 1) == (True, 0)
+    setup.launcher.wait = Mock(return_value="placed")
+    request = request_for(setup)
+    selected = setup.launcher.select(setup.config, "eng", request.task)
+    assert setup.launcher.start(replace(request, lane=lane), selected, request.task) == "placed"
+    placed = starts.placed(setup.store, "fixture")["task"]
+    assert (placed.lane, placed.hive, placed.slot, placed.epoch) == (lane, "remote", "account", setup.held.epoch)
+    assert json.loads(setup.store.redis.get(placed.prompt_ref))["id"] == "task"
+    assert not setup.store.redis.exists(f"{registry.key('remote')}:orders")
 
 
-def test_a_queue_below_the_deadline_budget_is_not_refused(setup):
-    from scripts.hive.orders import Orders
-    from scripts.swarm_v2.runtime.base import SpawnRequest
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("silent_ms", [None, 90_001], ids=["never-looked", "stopped-looking"])
+def test_a_hive_that_does_not_look_for_starts_gets_none(setup: SimpleNamespace, silent_ms: int | None) -> None:
+    from scripts.hive import admission
+    from scripts.swarm_v2.runtime.base import Status
 
-    stream = Orders(setup.store.redis).stream("remote")
-    for _ in range(3):
-        setup.store.redis.xadd(stream, {"order": "{}"})
-    selected = setup.launcher.select(setup.config, "eng", {"id": "task"})
-    request = SpawnRequest(setup.config, "eng", "eng-name", {"id": "task"})
-    assert setup.launcher.queue_refusal(request, selected, 3) == ""
-
-
-def test_a_master_login_order_is_held_to_its_own_launch_deadline(setup):
-    from scripts.hive import placement
-    from scripts.master_login_chain import BUDGET
-    from scripts.swarm_v2.runtime.base import SpawnRequest
-
-    selected = replace(setup.launcher.select(setup.config, "eng", {"id": "task"}), route_kind=placement.MASTER_LOGIN)
-    request = SpawnRequest(setup.config, "master", "master-name", {"id": "task"})
-    fits = BUDGET.order_ttl_ms // 75000
-    assert fits > 4
-    assert setup.launcher.queue_refusal(request, selected, fits - 1) == ""
-    assert setup.launcher.queue_refusal(request, selected, fits) == (
-        f"no hive for master has room: remote holds {fits} queued launches, "
-        f"the most its {BUDGET.order_ttl_ms // 1000} second launch deadline serves at 75 seconds each"
-    )
+    looked = setup.hive["starts_claimed_at"] - silent_ms if silent_ms else 0
+    write_hive(setup, starts_claimed_at=looked, prefer={"engineer": 0})
+    refused = setup.launcher.spawn(request_for(setup))
+    assert (refused.status, refused.detail) == (Status.UNAVAILABLE, "hive remote does not claim starts")
+    assert setup.launcher.start_for("task") is None
+    assert admission.pending(setup.store.redis, "remote") == 0
+    write_hive(setup, id="spare", prefer={"engineer": 1})
+    setup.launcher.wait = Mock(return_value="placed")
+    assert setup.launcher.spawn(request_for(setup)) == "placed"
+    assert setup.launcher.start_for("task").hive == "spare"
 
 
-def test_an_order_racing_another_controller_into_a_full_queue_is_refused(setup):
-    from scripts.hive import launch, placement_waits
-    from scripts.hive.orders import Orders
-    from scripts.swarm.store import AgentRecord
-    from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
+@pytest.mark.feature("controller-ends-a-launch-left-half-way")
+def test_a_launch_no_placed_start_stands_for_is_ended_at_its_deadline_and_its_seat_starts_again(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import launch
+    from scripts.swarm.store import SwarmError
 
-    store, slug = setup.store, setup.config.slug
-    name = store.next_name(slug, "eng")
-    record = AgentRecord(name, "eng", "task", seat=f"eng-1@{slug}", state="starting")
-    store.put_agent(slug, record)
-    store.seats.occupy(record.seat, name, 0)
-    stream = Orders(store.redis).stream("remote")
-    for _ in range(3):
-        store.redis.xadd(stream, {"order": "{}"})
-    checked = setup.launcher.queue_refusal
-    calls = []
-
-    def racing(request, selected, queued):
-        calls.append(queued)
-        if len(calls) == 2:
-            store.redis.xadd(stream, {"order": "{}"})
-        return checked(request, selected, queued)
-
-    setup.launcher.queue_refusal = racing
-    task = {"id": "task", "seat": record.seat, "controller_epoch": setup.held.epoch}
-    outcome = setup.launcher.spawn(SpawnRequest(setup.config, "eng", name, task))
-    assert outcome == Outcome(
-        "spawn",
-        Status.UNAVAILABLE,
-        launch.HIVE,
-        detail="no hive for eng has room: remote holds 4 queued launches, "
-        "the most its 300 second launch deadline serves at 75 seconds each",
-    )
-    assert calls == [3, 3, 4]
-    row = placement_waits.read(store, slug)["task"]
-    assert (row["lane"], row["reason"]) == ("eng", outcome.detail)
-    assert store.redis.xlen(stream) == 4
-    assert setup.launcher.orders_for("task") is None
-    endings = [json.loads(raw)["reason"] for raw in store.redis.hvals(store.key(slug, launch.ENDINGS))]
-    assert endings == [outcome.detail]
+    request = request_for(setup)
+    left = setup.launcher.admit(request, setup.launcher.select(setup.config, "eng", request.task))
+    assert setup.launcher.start_for("task") is None
+    setup.launcher.wait = Mock(return_value="placed")
+    monkeypatch.setattr(launch.lease, "now_ms", lambda store: left.started_at + launch.TTL_MS - 1)
+    write_hive(setup, heartbeat_at=launch.lease.now_ms(setup.store), starts_claimed_at=launch.lease.now_ms(setup.store))
+    with pytest.raises(SwarmError, match="replacement does not match the current execution"):
+        setup.launcher.spawn(request)
+    monkeypatch.setattr(launch.lease, "now_ms", lambda store: left.started_at + launch.TTL_MS)
+    assert setup.launcher.spawn(request) == "placed"
+    assert setup.store.execution_registry.get("fixture", left.execution_id).state == "ended"
+    commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
+    assert [json.loads(fields["order"])["id"] for _, fields in commands] == [f"reap:{left.name}:{left.execution_id}"]
+    assert setup.launcher.start_for("task").execution_id != left.execution_id
 
 
 def test_local_mode_keeps_the_original_spawn_call(setup):
@@ -503,10 +478,10 @@ def request_for(setup, name=None, lane="eng", route="subscription"):
 
 
 def order_for(setup, request, selected):
-    from scripts.hive.orders import LaunchOrder
+    from scripts.hive.orders import Start
 
     admitted = setup.launcher.admit(request, selected)
-    return LaunchOrder(
+    return Start(
         setup.config.slug,
         admitted.execution_id,
         admitted.generation,
@@ -580,7 +555,7 @@ def test_expired_order_honors_a_definitive_receipt(setup):
     selected = setup.launcher.select(setup.config, "eng", request.task)
     order = order_for(setup, request, selected)
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "expired"))
     result = setup.launcher.wait(order)
     assert result.status is Status.REFUSED
@@ -591,7 +566,7 @@ def test_expired_order_honors_a_definitive_receipt(setup):
         "reason": "expired",
         "generation": order.generation,
     }
-    assert setup.launcher.orders_for("task") is None
+    assert setup.launcher.start_for("task") is None
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "ended"
     commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
     assert [(json.loads(fields["order"])["action"], json.loads(fields["order"])["name"]) for _, fields in commands] == [
@@ -658,19 +633,19 @@ def test_replay_refuses_another_claimant(setup):
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="working"))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.orders.finish("remote", "0-0", order, Ack("live", agent.runtime_target))
     other = replace(request, name=setup.store.next_name("fixture", "eng"))
     result = setup.launcher.spawn(other)
     assert result.status is Status.REFUSED
-    assert result.detail == "another claimant owns the hive launch order"
+    assert result.detail == "another claimant owns the hive start"
     assert result.operation == "spawn"
     assert result.backend == "hive"
     assert len(setup.store.execution_registry.records("fixture")) == 1
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "working"
     assert setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), order.execution_id) is None
     assert setup.store.redis.xrange(setup.launcher.orders.commands("remote")) == []
-    assert setup.launcher.orders_for("task") == order
+    assert setup.launcher.start_for("task") == order
 
 
 def test_expired_order_of_a_retired_claimant_is_ended_and_replaced(setup):
@@ -678,7 +653,7 @@ def test_expired_order_of_a_retired_claimant_is_ended_and_replaced(setup):
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="working"))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.store.drop_agent("fixture", request.name)
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "ended"
     other = request_for(setup)
@@ -686,7 +661,7 @@ def test_expired_order_of_a_retired_claimant_is_ended_and_replaced(setup):
     assert setup.launcher.spawn(other) == "pending"
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "ended"
     assert setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), order.execution_id) is None
-    replacement = setup.launcher.orders_for("task")
+    replacement = setup.launcher.start_for("task")
     assert replacement.execution_id != order.execution_id
     assert setup.store.execution_registry.get("fixture", replacement.execution_id).name == other.name
 
@@ -696,21 +671,21 @@ def test_expired_order_of_a_departed_claimant_left_working_is_abandoned(setup):
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="working"))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.store.redis.hdel(setup.store.key("fixture", "agents"), request.name)
     other = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(other) == "pending"
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "ended"
     assert json.loads(setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), order.execution_id)) == {
-        "reason": "hive launch order abandoned",
+        "reason": "hive start abandoned",
         "generation": order.generation,
     }
     commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
     assert [(json.loads(fields["order"])["action"], json.loads(fields["order"])["name"]) for _, fields in commands] == [
         ("reap", request.name)
     ]
-    replacement = setup.launcher.orders_for("task")
+    replacement = setup.launcher.start_for("task")
     assert replacement.execution_id != order.execution_id
 
 
@@ -731,13 +706,13 @@ def test_an_order_is_abandoned_from_its_expiry_instant_only_without_its_claimant
 def test_expired_unacknowledged_order_is_retired_and_its_seat_relaunched(setup):
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     other = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(other) == "pending"
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "ended"
     assert json.loads(setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), order.execution_id)) == {
-        "reason": "hive launch order expired without an acknowledgement",
+        "reason": "hive start expired without an acknowledgement",
         "generation": order.generation,
     }
     commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
@@ -752,7 +727,7 @@ def test_expired_unacknowledged_order_is_retired_and_its_seat_relaunched(setup):
             "text": "",
         }
     ]
-    replacement = setup.launcher.orders_for("task")
+    replacement = setup.launcher.start_for("task")
     assert replacement.execution_id != order.execution_id
     launched = setup.store.execution_registry.get("fixture", replacement.execution_id)
     assert (launched.name, launched.seat) == (other.name, request.task["seat"])
@@ -765,12 +740,12 @@ def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(
 
     request = request_for(setup)
     first = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(first.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(first.__dict__))
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(request) == "pending"
-    later = replace(setup.launcher.orders_for("task"), expires_at=0)
+    later = replace(setup.launcher.start_for("task"), expires_at=0)
     assert later.execution_id != first.execution_id
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(later.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(later.__dict__))
     assert setup.launcher.spawn(request) == "pending"
     assert setup.store.execution_registry.get("fixture", later.execution_id).state == "ended"
     commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
@@ -778,7 +753,7 @@ def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(
         f"reap:{request.name}:{first.execution_id}",
         f"reap:{request.name}:{later.execution_id}",
     ]
-    current = setup.launcher.orders_for("task")
+    current = setup.launcher.start_for("task")
     assert current.execution_id not in {first.execution_id, later.execution_id}
     for pid, previous in enumerate((first, later), 21):
         target = {"host_id": "remote", "pid": pid, "pid_start": 100 + pid, "process_namespace": "host"}
@@ -806,15 +781,15 @@ def test_unexpired_unacknowledged_order_is_never_retired(setup):
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     order = replace(order, expires_at=lease.now_ms(setup.store) + 60000)
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     other = replace(request, name=setup.store.next_name("fixture", "eng"))
     result = setup.launcher.spawn(other)
     assert result.status is Status.REFUSED
-    assert result.detail == "another claimant owns the hive launch order"
+    assert result.detail == "another claimant owns the hive start"
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "launching"
     assert setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), order.execution_id) is None
     assert setup.store.redis.xrange(setup.launcher.orders.commands("remote")) == []
-    assert setup.launcher.orders_for("task") == order
+    assert setup.launcher.start_for("task") == order
 
 
 def test_an_order_is_unacknowledged_from_its_expiry_instant_until_a_receipt_lands(setup, monkeypatch):
@@ -852,10 +827,9 @@ def test_publication_uses_one_redis_transaction(setup):
 
     with patch.object(setup.store.redis, "pipeline", side_effect=pipeline):
         assert setup.launcher.spawn(request) == "pending"
-    queued = setup.store.redis.xrange(setup.launcher.orders.stream("remote"))
-    assert len(queued) == 1
-    assert json.loads(queued[0][1]["order"])["prompt_ref"] == setup.launcher.orders_for("task").prompt_ref
-    assert ["SET", "HSET", "XADD"] in batches
+    placed = setup.launcher.start_for("task")
+    assert json.loads(setup.store.redis.get(placed.prompt_ref))["id"] == "task"
+    assert ["SET", "HSET"] in batches
 
 
 def test_terminal_order_allows_a_new_claimant_and_generation(setup):
@@ -864,11 +838,11 @@ def test_terminal_order_allows_a_new_claimant_and_generation(setup):
     order = order_for(setup, request, selected)
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="finished"))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     next_request = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(next_request) == "pending"
-    replacement = setup.store.execution_registry.get("fixture", setup.launcher.orders_for("task").execution_id)
+    replacement = setup.store.execution_registry.get("fixture", setup.launcher.start_for("task").execution_id)
     assert replacement.execution_id != agent.execution_id
     assert replacement.generation == agent.generation + 1
     assert replacement.name == next_request.name
@@ -895,8 +869,7 @@ def test_reservation_contention_ends_the_unlaunched_execution(setup):
         "reason": refused,
         "generation": ended.generation,
     }
-    assert setup.store.redis.xrange(setup.launcher.orders.stream("remote")) == []
-    assert setup.launcher.orders_for("task") is None
+    assert setup.launcher.start_for("task") is None
 
 
 def test_failed_order_can_retry_with_a_new_generation(setup):
@@ -904,13 +877,13 @@ def test_failed_order_can_retry_with_a_new_generation(setup):
 
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
     assert not setup.launcher.wait(order).ok
     next_request = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(next_request) == "pending"
-    assert setup.launcher.orders_for("task").generation == order.generation + 1
+    assert setup.launcher.start_for("task").generation == order.generation + 1
 
 
 @pytest.mark.parametrize(
@@ -932,11 +905,11 @@ def test_an_order_refused_for_a_stale_epoch_is_reissued_under_the_live_epoch_in_
         epoch=setup.held.epoch - behind,
         expires_at=lease.now_ms(setup.store) + 60000,
     )
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(stale.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(stale.__dict__))
     if ack is not None:
         setup.launcher.orders.finish("remote", "0-0", stale, Ack(ack[0], {"host_id": "remote"}, ack[1]))
     assert setup.launcher.spawn(request).status == Status.PENDING
-    reissued = setup.launcher.orders_for("task")
+    reissued = setup.launcher.start_for("task")
     assert reissued.epoch == setup.held.epoch
     assert reissued.generation == stale.generation + 1
     assert reissued.execution_id != stale.execution_id
@@ -963,7 +936,7 @@ def test_an_ended_launch_releases_its_admission_reservation(setup):
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(request) == "pending"
     assert admission.pending(setup.store.redis, "remote") == 1
-    order = setup.launcher.orders_for("task")
+    order = setup.launcher.start_for("task")
     setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
     assert not wait(order).ok
     assert admission.pending(setup.store.redis, "remote") == 0
@@ -975,7 +948,7 @@ def test_an_expired_acknowledgement_releases_its_admission_and_launch_slot(setup
     request = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(request) == "pending"
-    order = setup.launcher.orders_for("task")
+    order = setup.launcher.start_for("task")
     assert admission.pending(setup.store.redis, "remote") == 1
     assert setup.launcher.slots.counts() == {"claude:account": 1}
     assert setup.launcher.poll(replace(order, expires_at=0)).detail == launch.EXPIRED
@@ -1028,7 +1001,7 @@ def live_order(setup, route="subscription"):
     selected = setup.launcher.select(setup.config, "eng", request.task)
     order = replace(order_for(setup, request, selected), expires_at=lease.now_ms(setup.store) + 60000)
     setup.store.redis.set("prompt", json.dumps(carried("fixture", request.task, "opening")))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     runtime = Mock()
     runtime.spawn.return_value = Outcome(
@@ -1311,7 +1284,7 @@ def test_live_acknowledgement_after_its_reservation_expired_ends_the_execution_a
         "reason": "hive launch reservation expired",
         "generation": order.generation,
     }
-    assert setup.launcher.orders_for("task") is None
+    assert setup.launcher.start_for("task") is None
     commands = setup.store.redis.xrange(setup.launcher.orders.commands("remote"))
     assert [(json.loads(fields["order"])["action"], json.loads(fields["order"])["name"]) for _, fields in commands] == [
         ("reap", request.name)
@@ -1368,12 +1341,12 @@ def test_ambiguous_receipt_keeps_the_slot_and_order(setup):
 
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     assert setup.launcher.complete(order, Ack("failed", {}, "ambiguous")) == Outcome(
         "spawn", Status.AMBIGUOUS, "hive", detail="hive launch failed: ambiguous"
     )
-    assert setup.launcher.orders_for("task") == order
+    assert setup.launcher.start_for("task") == order
     assert setup.launcher.slots.counts() == {"claude:account": 1}
     assert setup.store.execution_registry.get("fixture", order.execution_id).state == "launching"
 
@@ -1392,7 +1365,7 @@ def test_same_name_with_a_different_seat_cannot_replay_an_order(setup):
     request, _, _ = live_order(setup)
     request = replace(request, task={**request.task, "seat": "eng-2@fixture"})
     assert setup.launcher.spawn(request) == Outcome(
-        "spawn", Status.REFUSED, "hive", detail="another claimant owns the hive launch order"
+        "spawn", Status.REFUSED, "hive", detail="another claimant owns the hive start"
     )
 
 
@@ -1402,11 +1375,11 @@ def test_terminal_execution_order_is_removed_before_later_admission(setup, state
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state=state))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     request = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
     assert setup.launcher.spawn(request) == "pending"
-    replacement = setup.launcher.orders_for("task")
+    replacement = setup.launcher.start_for("task")
     assert replacement.generation == order.generation + 1
     setup.launcher.wait.assert_called_once_with(replacement)
 
@@ -1862,7 +1835,7 @@ def test_a_replay_records_the_acknowledgement_of_each_launch_left_pending(
         requests.append(SpawnRequest(setup.config, "eng", name, task))
     pending = [setup.launcher.spawn(request) for request in requests]
     assert pending == [Outcome("spawn", Status.PENDING, "hive", detail=launch.PENDING)] * 3
-    assert all(setup.launcher.orders_for(request.task["id"]) for request in requests)
+    assert all(setup.launcher.start_for(request.task["id"]) for request in requests)
     assert setup.launcher.spawn(requests[0]) == pending[0]
     runtime = Mock()
     runtime.spawn.side_effect = [
@@ -1878,7 +1851,7 @@ def test_a_replay_records_the_acknowledgement_of_each_launch_left_pending(
     runtime.table.return_value = {i: SimpleNamespace(start_time=30 + i) for i in (1, 2, 3)}
     monkeypatch.setattr(launch_check, "declared", lambda profile, worn=(): [])
     consumer = Consumer(store.redis, "remote", runtime)
-    assert sum(consumer.poll() for _ in range(3)) == 3
+    assert sum(begin_placed(consumer) for _ in range(3)) == 3
     replayed = [setup.launcher.spawn(request) for request in requests]
     assert all(outcome.ok for outcome in replayed)
     assert [outcome.value.execution.state for outcome in replayed] == ["working"] * 3
@@ -1955,7 +1928,7 @@ def test_controller_spawn_uses_the_remote_backend_for_worker_profiles(setup, lan
     consumer = Consumer(setup.store.redis, "remote", worker)
 
     def consume(_):
-        assert consumer.poll() == 1
+        assert begin_placed(consumer) == 1
 
     fenced.runtime.hive_launch.sleep = consume
     assert fenced.placement_refusal(lane, request.task) == ""
@@ -2177,12 +2150,12 @@ def test_terminal_order_is_cleared_even_when_replacement_has_no_account_room(set
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     previous = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(previous, state="finished"))
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.herdr._quota_accounts = []
     assert setup.launcher.spawn(request_for(setup)) == Outcome(
         "spawn", Status.UNAVAILABLE, "hive", detail="no Claude account has room after hive sessions: "
     )
-    assert setup.launcher.orders_for("task") is None
+    assert setup.launcher.start_for("task") is None
 
 
 def test_placement_wait_records_original_start_and_clears_on_selection(setup):
@@ -2360,7 +2333,7 @@ def test_controller_records_the_execution_a_joined_hive_acknowledged(setup):
     request = request_for(setup)
     selected = setup.launcher.select(setup.config, "eng", request.task)
     order = replace(order_for(setup, request, selected), expires_at=lease.now_ms(setup.store) + 60000)
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     metadata = {"pane_id": "pane", "model": "selected-model", "effort": "high", "profile_decision": {"pid": 12}}
@@ -2383,7 +2356,7 @@ def test_controller_records_the_remote_control_a_joined_hive_acknowledged(setup)
     request = request_for(setup)
     selected = setup.launcher.select(setup.config, "eng", request.task)
     order = replace(order_for(setup, request, selected), expires_at=lease.now_ms(setup.store) + 60000)
-    setup.store.redis.hset(setup.store.key("fixture", "controller-launch-orders"), "task", json.dumps(order.__dict__))
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     off = {"state": "off", "detail": "subscription token fallback"}
