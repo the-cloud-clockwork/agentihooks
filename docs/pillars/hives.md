@@ -1873,7 +1873,7 @@ account reservation is full: account=<harness>:<account> sessions=<count> cap=<c
 2. It selects again with that set. Selection drops the refused accounts' quota rows, and `_master_selection` adds
    each refused key to the closed accounts it passes to `placement.place_master`. A closed account is offered neither
    as the native interactive login nor as a subscription or api slot.
-3. When placement finds another account, the launch orders it there. Another full reservation repeats from step 1
+3. When placement finds another account, the launch places its start there. Another full reservation repeats from step 1
    with one more refused account.
 4. When no account is left, selection returns a wait and the launch ends with the last `account reservation is full`
    refusal. The tick's actions then read `master spawn failed in seat <seat>: account reservation is full: ...`;
@@ -3809,11 +3809,11 @@ below whichever home the hive runs the agent in.
 ### What the hive does with it
 
 A start the hive begins after its 300 seconds is acknowledged as failed with the reason `expired` before the
-payload is read. Otherwise the hive checks the payload and acknowledges the order as failed with the reason `prompt`
+payload is read. Otherwise the hive checks the payload and acknowledges the start as failed with the reason `prompt`
 when:
 
 - the payload key is missing;
-- the payload is not JSON, or its task id differs from the order's;
+- the payload is not JSON, or its task id differs from the start's;
 - `hive_opening` is missing or not text, or `hive_opening_digest` does not match it.
 
 The controller ends the execution, drops the start and reports the spawn refused with
@@ -4212,12 +4212,12 @@ failed with "hive launch failed: `<cause>`".
 
 | Cause | Meaning |
 |---|---|
-| `identity` | The order does not match the admitted execution: generation, lane, task, harness, profile, account slot, route, target hive or state differ, the seat holds a newer execution, or the started agent reported a different harness, profile or account. |
-| `prompt` | The payload is missing, is not the order's task, or carries no opening prompt or a digest that does not match it. |
-| `stale_epoch` | The order's controller epoch is older than the current controller lease when the hive takes it. |
-| `refused` | The controller epoch moved on between the order check and the launch or right after it, or the launch raised a swarm error. |
-| `expired` | The order expired before the hive took it, or the agent started after the expiry; the hive stops such an agent. |
-| `ambiguous` | The agent may have started but its process could not be identified, or the order was taken 300 seconds ago with no result. |
+| `identity` | The start does not match the admitted execution: generation, lane, task, harness, profile, account slot, route, target hive or state differ, the seat holds a newer execution, or the started agent reported a different harness, profile or account. |
+| `prompt` | The payload is missing, is not the start's task, or carries no opening prompt or a digest that does not match it. |
+| `stale_epoch` | The start's controller epoch is older than the current controller lease when the hive claims it. |
+| `refused` | The controller epoch moved on between the start check and the launch or right after it, or the launch raised a swarm error. |
+| `expired` | The start expired before the hive claimed it, or the agent started after the expiry; the hive stops such an agent. |
+| `ambiguous` | The agent may have started but its process could not be identified, or the hive began the start 300 seconds ago with no result. |
 | `<status>: <detail>` | The local runtime refused the spawn, such as `refused: <why>` or `unavailable: <why>`, with the runtime's own reason. |
 
 ### Launch check on a hive
@@ -4229,7 +4229,7 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 
 | Field | Value |
 |---|---|
-| `profile_decision.host_overlays` | The overlays the hive can render for the order's profile: every overlay the profile chain declares that resolves on the hive, then the worn overlays of the launch, without duplicates. |
+| `profile_decision.host_overlays` | The overlays the hive can render for the start's profile: every overlay the profile chain declares that resolves on the hive, then the worn overlays of the launch, without duplicates. |
 | `launched_at` | The session start time the hive recorded, in milliseconds. |
 | `launch_timings` | The launch timings the hive recorded for the session. |
 | `overlays` | The worn overlays of the launch. |
@@ -4514,7 +4514,7 @@ pane, the launch time and the launch timings arrive with the acknowledgement.
 
 A short task can finish between the hive's acknowledgement and the next tick. The tick then collects the
 acknowledgement of an execution already marked `finished`. It checks that the controller epoch, claimant, seat,
-generation and acknowledging hive match the order, and copies the acknowledged runtime target, pane, launch time
+generation and acknowledging hive match the start, and copies the acknowledged runtime target, pane, launch time
 and timings into the execution record. The record stays `finished`, the agent is not revived, the launch is
 recorded as started, and the tick reports the action:
 
@@ -4527,7 +4527,7 @@ not `live` refuses the spawn and leaves the record `finished`. The refusal reaso
 
 | Receipt | Spawn refused with |
 |---|---|
-| No acknowledgement | `the hive launch order ended before its acknowledgement` |
+| No acknowledgement at the start's deadline | `hive launch acknowledgement expired` |
 | An acknowledgement with status `failed` | `hive launch failed: <cause>`, the hive's own cause from [Refusal causes](#refusal-causes) |
 
 A failed acknowledgement reads the same here as on a launch the tick collects while the execution still runs, so
@@ -4803,7 +4803,7 @@ pull request #11279, or the daemon cannot read its own epoch because `/proc/sys/
 | A `retire failed` finding shows `refusal: hive <host> refused retire: runtime target names no process` | The agent's execution record: does its runtime target carry `process_namespace`, `pid` and `pid_start`, or only `host_id`? | A record collected by a current controller carries the identity, and its retire ends. A record left with only `host_id` by an older controller keeps failing until the tick drops the agent from the swarm, which clears its retire count and the finding. |
 | The tick printed "finished … before the tick collected its hive acknowledgement" | The execution record's state | Expected for a task that finished within one tick; the record stays `finished` and the launch is counted as started. |
 | A spawn failed with `hive launch failed: <cause>` for an execution already `finished` | The cause, against [Refusal causes](#refusal-causes) | The hive acknowledged the launch as failed. Fix the cause on the hive; for a canary timeout see [Profile launch home](../reference/profile-launch-home.md). |
-| A spawn failed with `the hive launch order ended before its acknowledgement` | `agentihooks hive list` for the order's hive | The order's receipt holds no acknowledgement, so the hive never answered it. Check that the hive beats and its `agentihooks-hive` service runs. |
+| A spawn failed with `hive launch acknowledgement expired` | `agentihooks hive list` for the start's hive | The start's receipt holds no acknowledgement, so the hive never answered it. Check that the hive beats and its `agentihooks-hive` service runs. |
 | A hive worker whose pane closed stays `suspect` and holds its seat | The hive's report, as in [A hive worker whose pane is gone](#a-hive-worker-whose-pane-is-gone) | `pane_ids` `null` or missing: herdr refused the listing, or the hive daemon predates pull request #5387; fix herdr on the hive or upgrade it. `observed_at` older than the launch: the hive's snapshot is stale; check that it beats. A fresh heartbeat from the worker keeps the claim until it ages past ten minutes. |
 | The tick printed `retired <agent>: its hive pane is gone` for a worker that was running | The report's `process_namespace` and `started_at` against the worker's launch | The hive pod restarted after the launch, which ends every process it ran. The task reopens for a successor. |
 | After a hive pod restart, `hive list` still shows agents with fresh heartbeats whose processes are gone, and `hive drain` waits on them | Each running join report's `member` and `epoch` against the hive's own, with the commands in [Join reports after a hive restart](#join-reports-after-a-hive-restart) | No `member` or `epoch`: the report predates pull request #11279 and ends when its agent record ends. A `member` naming another pod: the pod was replaced, not restarted, so the report ends only when its agent record ends. The same member with an earlier epoch: the hive daemon runs an older release, so upgrade the hive; or the daemon cannot read its own epoch, so check that the two `/proc` files the epoch comes from are readable in the pod. The same member and epoch: the agent should still run, so look for its process in the pod. |
