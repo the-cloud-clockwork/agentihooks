@@ -860,14 +860,16 @@ def _done_refusal(doc, op, after, slug=""):
 
 
 def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
-    """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release."""
+    """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release. It
+    runs while the ledger is locked, so it reuses the answer ask_checks got however long the write waited."""
     from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
     if not swarm.fresh_proof.marked(task):
         return ""
     try:
-        return swarm.fresh_proof.require(swarm.store.connect().redis, slug, task)
+        proof = swarm.fresh_proof
+        return proof.require(swarm.store.connect().redis, slug, task, proof.SERVED_LOCKED_S)
     except (swarm.store.SwarmError, StoreError) as exc:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 

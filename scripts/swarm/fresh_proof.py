@@ -43,7 +43,7 @@ UNANSWERED = (
     "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
     "try again in a minute"
 )
-SERVED_S, SERVED_TTL_S = 3, 30
+SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
 Runner = Callable[..., Any]
 
@@ -583,36 +583,38 @@ def _listed(url: str) -> frozenset[str] | None:
     from scripts.swarm_ledger import ledger_link
 
     try:
-        with ledger_link.urlopen(urllib.request.Request(f"{url}/api/v1/fresh-checks"), SERVED_S) as response:
-            return frozenset(json.loads(response.read())["data"])
+        with cast(Any, ledger_link).urlopen(urllib.request.Request(f"{url}/api/v1/fresh-checks"), SERVED_S) as response:
+            names: Any = json.loads(response.read())["data"]
+            return frozenset(cast(list[str], names)) if isinstance(names, list) else None
     except urllib.error.HTTPError as exc:
         return frozenset() if exc.code == 404 else None
     except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, SystemExit):
         return None
 
 
-def served() -> frozenset[str] | None:
+def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
     """The check names the hosted ledger service lists, whose package may be newer than this host's: none without a
-    service or from one too old to list them, None when it did not answer. An answer is kept for SERVED_TTL_S."""
+    service or from one too old to list them, None when it did not answer. An answer younger than kept_s is reused."""
     from scripts.swarm_ledger import hosted_probe
 
-    url = hosted_probe.address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    url: str = cast(Any, hosted_probe).address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
     if not url:
         return frozenset()
     kept = SERVED.get(url)
-    if kept is None or time.monotonic() - kept[0] >= SERVED_TTL_S:
+    if kept is None or time.monotonic() - kept[0] >= kept_s:
         names = _listed(url)
         kept = SERVED[url] = (time.monotonic(), names)
     return kept[1]
 
 
-def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
-    """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed."""
+def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
+    """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed. An
+    answer of the hosted ledger service younger than kept_s is reused."""
     if not marked(task):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:
-        names = served() if check else frozenset[str]()
+        names = served(kept_s) if check else frozenset[str]()
         if names is None:
             return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
         if check not in names:

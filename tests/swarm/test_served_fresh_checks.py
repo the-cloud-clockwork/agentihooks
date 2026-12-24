@@ -103,7 +103,7 @@ def test_a_known_or_missing_check_asks_nobody(service: Service) -> None:
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
-@pytest.mark.parametrize(("status", "body"), [(503, {}), (200, {"error": "x"}), (200, {"data": None})])
+@pytest.mark.parametrize(("status", "body"), [(503, {}), (200, {"error": "x"}), (200, {"data": NEWER})])
 def test_an_unanswered_ask_registers_nothing_and_says_so(service: Service, status: int, body: Any) -> None:
     service.status, service.body = status, body
     store = redis()
@@ -122,12 +122,16 @@ def test_a_ledger_close_asks_the_service_before_it_takes_the_ledger_lock(
     document = repository.export_document(LARGE)
     next(task for task in document["tasks"] if task["id"] == "t2").update(change="fix", repairs="x", fresh_check=NEWER)
     repository.import_document(LARGE, document, replace=True)
-    before: list[list[str]] = []
+    asked: list[tuple[int, int]] = []
     write = SQLiteLedgerRepository.apply_ops
 
     def locked(self: SQLiteLedgerRepository, *args: Any, **kwargs: Any) -> Any:
-        before.append(list(service.asked))
-        return write(self, *args, **kwargs)
+        before = len(service.asked)
+        at, names = fresh_proof.SERVED[service.url]
+        fresh_proof.SERVED[service.url] = (at - 45, names)
+        written = write(self, *args, **kwargs)
+        asked.append((before, len(service.asked)))
+        return written
 
     monkeypatch.setattr(SQLiteLedgerRepository, "apply_ops", locked)
 
@@ -139,11 +143,11 @@ def test_a_ledger_close_asks_the_service_before_it_takes_the_ledger_lock(
         return mutations.apply(services(repository, []), LARGE, "", payload)
 
     assert any(WAITING in warning for warning in close()["_meta"]["warnings"])
-    assert before == [["/api/v1/fresh-checks"]]
+    assert asked == [(1, 1)]
     good = {"passed": True, "check": NEWER, "pr_url": PR, "started_ms": 2, "published_ms": 1}
     store.hset(fresh_proof.RECEIPTS, f"{LARGE}/t2", json.dumps(good))
     assert close()["rejected"] == []
-    assert service.asked == ["/api/v1/fresh-checks"]
+    assert asked == [(1, 1), (2, 2)]
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
