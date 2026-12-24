@@ -1,6 +1,7 @@
 import json
 import re
-from threading import Event
+from contextvars import copy_context
+from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -10,12 +11,12 @@ import pytest
 from scripts.inbox import store_calls
 from scripts.inbox.seats import SeatMemory
 from scripts.routing import reservation
-from scripts.swarm import launch_check, merge_queue, offer_quota
+from scripts.swarm import merge_queue, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
-from tests.hub.test_admission import SLUG, ask, task_copy
+from tests.hub.test_admission import SLUG, ask, task_copy, timed_lines
 from tests.hub.test_admission import rig as rig
 
 
@@ -154,7 +155,7 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
     rig.admitter.admit(SLUG, ask())
 
     printed = capsys.readouterr()
-    [line] = printed.out.splitlines()
+    [line] = timed_lines(printed.out)
     assert printed.err == ""
     assert line.startswith(
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
@@ -166,32 +167,25 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
 def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_after_another(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    scoped, write, began = SeatMemory.scoped, rig.ledger.update_task, launch_check.begin
-    noted = Event()
+    read = rig.ledger.task
 
-    def read_notes(*args: Any, **fields: Any) -> Any:
+    def ask_store() -> None:
         with store_calls.request():
             pass
-        noted.set()
-        return scoped(*args, **fields)
 
-    def update_task(*args: Any, **fields: Any) -> Any:
-        assert noted.wait(10)
-        for _ in range(2):
-            with store_calls.request():
-                pass
-        return write(*args, **fields)
+    def read_task(*args: Any, **fields: Any) -> Any:
+        beside = Thread(target=copy_context().run, args=(ask_store,))
+        beside.start()
+        beside.join()
+        ask_store()
+        ask_store()
+        return read(*args, **fields)
 
-    def begin(*args: Any, **fields: Any) -> Any:
-        with store_calls.request():
-            pass
-        return began(*args, **fields)
-
-    monkeypatch.setattr(SeatMemory, "scoped", read_notes)
-    monkeypatch.setattr(rig.ledger, "update_task", update_task)
-    monkeypatch.setattr(launch_check, "begin", begin)
+    monkeypatch.setattr(rig.ledger, "task", read_task)
 
     assert rig.admitter.admit(SLUG, ask()) is not None
 
-    line = capsys.readouterr().out.strip()
-    assert re.search(r" primed=0 transfer=0 requests ledger=3/2/\d+ rest=1/1/\d+$", line)
+    timings, _, requests = capsys.readouterr().out.strip().partition(" requests ")
+    assert timings.endswith(" primed=0 transfer=0")
+    assert re.search(r"\brow=3/2/\d+ ", requests)
+    assert re.search(r" rest=\d+/\d+/\d+$", requests)

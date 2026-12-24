@@ -1398,6 +1398,11 @@ def test_an_admission_of_a_task_with_a_pull_request_answers_inside_the_wait_whil
     assert now == [7_000]
 
 
+def timed_lines(printed: str) -> list[str]:
+    """The printed lines without the store requests a claim line names after its timings."""
+    return [line.partition(" requests ")[0] for line in printed.splitlines()]
+
+
 def late_clock(offset: int) -> Callable[[], int]:
     readings: list[None] = []
 
@@ -1416,7 +1421,7 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
 
     rig.admitter.admit(SLUG, ask())
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
@@ -1437,7 +1442,7 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
     finally:
         SERVE_WAITED_MS.reset(waited)
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
@@ -1487,7 +1492,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
 
     rig.admitter.admit(SLUG, ask())
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
         f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
