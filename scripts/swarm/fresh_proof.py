@@ -128,7 +128,7 @@ def _status_mail_open_pulls() -> bool:
     from os import environ
     from unittest.mock import Mock, patch
 
-    collect = fresh_checks._progress_email_collect()
+    collect = cast(Any, fresh_checks)._progress_email_collect()
     if collect is None:
         return False
     link = "https://github.com/probe/probe/pull/"
