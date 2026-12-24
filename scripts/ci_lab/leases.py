@@ -4,17 +4,19 @@ import hmac
 import json
 import secrets
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from threading import Lock
 
 from scripts.ci_lab import requirements
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
-from scripts.ci_lab.queue import RETENTION_MS, Queue
+from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "Room", "release", "solo", "unstored"]
 
 REQUEUES = 1
+ROOM_MS = 15_000
 
 Manifests = Callable[[Unit], str]
 
@@ -53,6 +55,30 @@ class Grant:
 
 
 @dataclass
+class Room:
+    """The one worker that takes no unit queued behind a heavy one until its memory can hold that one; its room lapses
+    ROOM_MS after the last lease poll that kept it."""
+
+    worker: str = ""
+    until_ms: int = 0
+    lock: Lock = field(default_factory=Lock)
+
+    def keep(self, worker: str, now_ms: int) -> bool:
+        """Keep room on the worker, or renew it, unless another worker's room has not lapsed."""
+        with self.lock:
+            if worker != self.worker and now_ms < self.until_ms:
+                return False
+            self.worker, self.until_ms = worker, now_ms + ROOM_MS
+            return True
+
+    def leave(self, worker: str) -> None:
+        """End the worker's room, if it is the one that keeps it."""
+        with self.lock:
+            if worker == self.worker:
+                self.until_ms = 0
+
+
+@dataclass
 class Leases:
     queue: Queue
     ttl_ms: int
@@ -64,6 +90,7 @@ class Leases:
     image: Callable[[], str] = unwanted
     images: PodImages = unread
     retention_ms: int = RETENTION_MS
+    room: Room = field(default_factory=Room)
 
     def stale(self, worker: str) -> bool:
         """Whether the worker's pod runs a floating image other than the one the lab wants."""
@@ -131,6 +158,8 @@ class Leases:
         memory_bytes: int = requirements.UNBOUNDED,
         deadline: int | None = None,
     ) -> list[Grant]:
+        """Claim fitting pending jobs in lease order. The walk stops at a job the worker keeps room for, and only a walk
+        that met none to its end gives the room up."""
         grants: list[Grant] = []
         if free_slots <= 0:
             return grants
@@ -139,17 +168,17 @@ class Leases:
             if deadline is not None and self.clock() >= deadline:
                 break
             job = read()
-            if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
+            if job is None or job.requirement.slots > free_slots or not job.requirement.capabilities <= capabilities:
+                continue
+            if job.requirement.memory_bytes > free_memory_bytes:
+                if self._keeps_room(job, worker, free_memory_bytes, memory_bytes):
+                    break
                 continue
             token = secrets.token_hex(16)
             now = self.clock()
             expires_ms = now + self.ttl_ms
-            if not job.requirement.capabilities <= capabilities:
+            if solo(job.unit) and (held := self._holds_solo(worker) if held is None else held):
                 continue
-            if solo(job.unit):
-                held = self._holds_solo(worker) if held is None else held
-                if held:
-                    continue
             if deadline is not None and self.clock() >= deadline:
                 break
             unit = replace(job.unit, manifest=self.manifests(job.unit))
@@ -176,7 +205,18 @@ class Leases:
             free_memory_bytes -= job.requirement.memory_bytes
             if free_slots <= 0:
                 break
+        else:
+            self.room.leave(worker)
         return grants
+
+    def _keeps_room(self, job: Job, worker: str, free_memory_bytes: int, memory_bytes: int) -> bool:
+        """Whether the worker keeps room for a job its free memory cannot hold: its whole memory could, it has memory a
+        small unit would take, it runs no solo unit beside a solo job, and no other worker keeps room."""
+        if job.requirement.memory_bytes > memory_bytes or free_memory_bytes < requirements.LEAST:
+            return False
+        if solo(job.unit) and self._holds_solo(worker):
+            return False
+        return self.room.keep(worker, self.clock())
 
     def _holds_solo(self, worker: str) -> bool:
         """Whether the worker holds a live lease on a solo unit, read from the records of every leased job."""

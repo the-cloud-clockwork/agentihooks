@@ -2647,7 +2647,12 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    suite and `test-count`, since the queue rules require lint, type-gate and semgrep to be skipped. The
    remaining units enter ordered admission.
 5. Held units are enqueued, the most urgent grade first. Workers lease fitting units from every
-   class according to available slots and capabilities. A newer head of the lane drops the older
+   class according to available slots, free memory and capabilities. One worker at a time keeps room for
+   the oldest waiting unit that its whole memory budget could hold but its free memory cannot, such as a
+   type check beside running lint units: it takes no unit queued behind that one until the unit is leased
+   or dropped, while the other workers go on taking small units. The scheduler holds this in memory
+   (`leases.Room`), and it lapses `leases.ROOM_MS` (15 seconds, three lease waits) after the worker's last
+   poll that kept it. A newer head of the lane drops the older
    head's held units. The
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
