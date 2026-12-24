@@ -666,9 +666,9 @@ class Admission:
         started = {"seat": agent.seat, "execution_id": agent.execution_id, "execution_generation": agent.generation}
         unreleased = {"hive": request["hive"], "name": name, "task": {**row, **started}}
         try:
-            beside = heads.result(), seeds.result(), memory.result()
+            beside = timer, heads.result(), seeds.result(), memory.result()
             placed.result()
-            handed = partial(self._handed, slug, request, agent, now, {**row, **live}, rows, doc, timer, beside)
+            handed = partial(self._handed, slug, request, agent, {**row, **live}, rows, doc, beside)
             admitted = as_one(
                 redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
             )
@@ -684,21 +684,19 @@ class Admission:
         slug: str,
         request: dict[str, Any],
         agent: AgentRecord,
-        now: int,
         claimed: dict[str, Any],
         rows: dict[str, Any],
         doc: dict[str, Any],
-        timer: _StepTimer,
-        beside: tuple[dict[str, str], dict[str, str], dict[str, Any]],
+        beside: tuple[_StepTimer, dict[str, str], dict[str, str], dict[str, Any]],
     ) -> dict[str, Any]:
         """The admission of a claimed agent: its spawn task primed and its seat, pending life and transfer written with
-        the kept admission. beside holds the branch heads, the claim seeds and the seat notes read ahead."""
+        the kept admission. beside holds the admission's timer, the branch heads, the claim seeds and the seat notes read ahead."""
         from scripts.hive import orders
         from scripts.swarm import preempt, profile_choice, prompt, tick
         from scripts.swarm_ledger import ledger_workspace
 
-        task_id, name, offer = request["task"], agent.name, self._key(slug, request)
-        heads, seeds, memory = beside
+        task_id, name, now, offer = agent.task, agent.name, agent.started_at, self._key(slug, request)
+        timer, heads, seeds, memory = beside
         redis = cast(Any, self.store).redis
         self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
         self.store.seats.occupy(agent.seat, name, now)

@@ -130,9 +130,6 @@
  "scripts/doctor/traces_read.py::record": {
   "PLR0913": 8
  },
- "scripts/hub/admission.py::Admission._handed": {
-  "PLR0913": 9
- },
  "scripts/inbox/wake.py::wake_pass": {
   "PLR0913": 8
  },
