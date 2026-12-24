@@ -164,6 +164,33 @@ def test_a_read_that_saw_an_older_head_gets_nothing_of_a_newer_copy(held: Held, 
 
 
 @pytest.mark.feature("record-list-copies")
+def test_a_hash_read_whole_is_read_again_by_its_head_alone_until_it_changes(held: Held, store: RecordStore) -> None:
+    key, rows = f"{KEY}-agents", {f"agent-{number}": f"row {number}" for number in range(500)}
+    store.transact([("hset", (key,), {"mapping": rows})])
+
+    def read() -> tuple[dict[str, str], int]:
+        held.asked.clear()
+        [found] = store.read([("hgetall", (key,), {})])
+        return found, len(held.asked)
+
+    first, whole = read()
+    assert first == rows and whole > len(rows)
+    first.clear()
+    assert read() == (rows, 1)
+    store.transact([("hset", (key, "agent-7", "changed"), {}), ("hdel", (key, "agent-8"), {})])
+    rows["agent-7"] = "changed"
+    del rows["agent-8"]
+    changed, again = read()
+    assert changed == rows and again > 1
+    assert read() == (rows, 1)
+    watched = store.step()
+    store.watch(watched, [key])
+    held.asked.clear()
+    assert store.read([("hgetall", (key,), {})], watched) == [rows]
+    assert len(held.asked) >= len(rows)
+
+
+@pytest.mark.feature("record-list-copies")
 def test_the_end_of_a_list_is_no_copy_of_it(held: Held, store: RecordStore) -> None:
     assert _rows(store, -3) == ROWS[-3:]
     assert _rows(store) == ROWS
