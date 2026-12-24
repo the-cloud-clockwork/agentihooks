@@ -2721,8 +2721,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and
-   keeps its demote mark, so a merged head's job goes back behind every live merge group's. A job
+   default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
+   sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
+   that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
+   behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
    hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
@@ -5303,8 +5306,8 @@ retry path.
 
 `queue.Queue.retry` moves only a job whose state is `done`: it adds one to `attempts`, clears the
 job's worker and outcome and adds it back to the pending set under the same job id with a new
-sequence number in the class it was enqueued under, as `queue.Queue.reap` does for an expired
-lease, and removes the expiry its finish set, so a job running again never expires mid run; a job in
+sequence number at the back of the class it was enqueued under, while `queue.Queue.reap` puts an
+expired lease's job at the front, and removes the expiry its finish set, so a job running again never expires mid run; a job in
 any other state is left as it is and the call returns `False`. A job
 reaping marked `lost` never reaches it, since reaping marks a job `lost` only once its `attempts`
 reached `lab.retry.lost`, where `decide` is `final`.

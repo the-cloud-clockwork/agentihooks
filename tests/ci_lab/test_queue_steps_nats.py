@@ -192,7 +192,7 @@ def test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_re
     assert jobs.claim(found(jobs, b), "w", "tok", 100, 50)
     assert [name for name, _ in offered] == ([] if on_records(client) else [b])
     assert jobs.reap(found(jobs, b), 100, 1) == "pending"
-    assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (a, b)]
+    assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (b, a)]
 
 
 @pytest.mark.feature("lab-queue-on-records")

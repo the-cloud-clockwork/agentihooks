@@ -750,8 +750,8 @@ def test_a_reaped_type_gate_lease_frees_its_worker_for_one_more(jobs: queue.Queu
     lab.lease("w1", 1, frozenset(), 0)
     assert lab.reap(1500) == [(f"h1:{TYPE_JOB}", "pending")]
 
-    assert [grant.job for grant in lab.lease("w1", 5, frozenset(), 0)] == [f"h2:{TYPE_JOB}"]
-    assert jobs.pending() == [f"h1:{TYPE_JOB}"]
+    assert [grant.job for grant in lab.lease("w1", 5, frozenset(), 0)] == [f"h1:{TYPE_JOB}"]
+    assert jobs.pending() == [f"h2:{TYPE_JOB}"]
 
 
 @pytest.mark.feature("lab-type-gate-one-per-worker")
