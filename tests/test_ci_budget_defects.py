@@ -2,6 +2,7 @@ import json
 import subprocess
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -521,6 +522,23 @@ def test_a_failed_job_log_is_read_from_the_repository(swarm, sink):
             {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60},
         )
     ]
+
+
+@pytest.mark.feature("refresh-job-no-checkout")
+def test_every_read_of_a_repository_given_by_name_names_it_and_enters_no_folder(
+    swarm: tuple[SimpleNamespace, SimpleNamespace], sink: object
+) -> None:
+    store, _ = swarm
+    calls: list[dict[str, Any]] = []
+    healthy = _metered_gh([])
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(kwargs)
+        return healthy(command, **kwargs)
+
+    defects.refresh("sw", cast(Any, SimpleNamespace(repo="o/r")), cast(Any, store), NOW_MS, run=run, environ=SINK)
+    assert calls
+    assert all("cwd" not in kwargs and kwargs["env"]["GH_REPO"] == "o/r" for kwargs in calls)
 
 
 def test_dev_push_runs_that_cannot_be_read_leave_pull_request_runs_metered(swarm, sink, capsys):

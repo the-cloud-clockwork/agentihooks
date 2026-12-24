@@ -2590,6 +2590,32 @@ def refresh_job_ends_itself() -> bool:
     return job.returncode == 1 and bool(ended) and named and read
 
 
+def refresh_job_no_checkout() -> bool:
+    """Whether the refresh job hands the test speed, overrun and flaky test steps the repository name its swarm's
+    settings hold, and their GitHub reads use that name and no missing checkout folder."""
+    from scripts.ci_budget import defects, flakes
+    from scripts.swarm import ci_speed, refresh_job, stack
+    from scripts.swarm.store import SwarmConfig
+
+    config = SwarmConfig("probe", "/gone", 1, 0, repo_origin="github.com/o/r")
+    store: Any = SimpleNamespace(config=lambda slug: config)
+    steps = [Mock(return_value=[]) for _ in range(3)]
+    with (
+        patch.object(ci_speed, "refresh", steps[0]),
+        patch.object(defects, "refresh", steps[1]),
+        patch.object(flakes, "refresh", steps[2]),
+    ):
+        for refresh in refresh_job.refreshes(store, "probe", Mock(), 0)[1:4]:
+            refresh()
+    repos = [step.call_args.args[1].repo for step in steps]
+    port: Any = stack.located_source_control(repos[0])
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+    cast(Any, defects)._log(repos[1], 1, run)
+    flakes.read_budget(repos[2], "dev", run)
+    named = all("cwd" not in made.kwargs and made.kwargs["env"]["GH_REPO"] == "o/r" for made in run.call_args_list)
+    return repos == ["o/r"] * 3 and port.repository == "o/r" and port.root.is_dir() and named
+
+
 def work_sources_read() -> bool:
     """Whether a work snapshot joins the pages of a subject listing, refuses an answer that names no total, and reads
     one inbox entry as the pending work of its owner."""

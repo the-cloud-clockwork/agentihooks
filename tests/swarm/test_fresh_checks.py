@@ -1495,6 +1495,30 @@ def test_the_refresh_job_check_fails_once_the_job_hangs_or_logs_too_little_or_bl
         assert fresh_proof.CHECKS["refresh-job-ends-itself"]() is not bool(fault)
 
 
+@pytest.mark.feature("refresh-job-no-checkout")
+@pytest.mark.parametrize("fault", ["", "settings unread", "gh in a folder", "port in a folder"])
+def test_the_no_checkout_check_fails_once_a_step_reads_through_a_folder(fault: str) -> None:
+    from scripts.swarm import github_reads, release_wait, stack
+
+    def unread(config: object) -> str:
+        return ""
+
+    def folder(repo: str) -> dict[str, str]:
+        return {"cwd": repo}
+
+    def checkout(repo: str) -> Any:
+        return SimpleNamespace(repository=repo, root=Path("/gone"))
+
+    with (
+        patch.object(release_wait, "repository", unread if fault == "settings unread" else release_wait.repository),
+        patch.object(github_reads, "location", folder if fault == "gh in a folder" else github_reads.location),
+        patch.object(
+            stack, "located_source_control", checkout if fault == "port in a folder" else stack.located_source_control
+        ),
+    ):
+        assert fresh_proof.CHECKS["refresh-job-no-checkout"]() is not bool(fault)
+
+
 @pytest.mark.feature("drill-work-ledger")
 @pytest.mark.parametrize("fault", ["", "one page", "no total", "no entry"])
 def test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missing_total_passes(fault: str) -> None:

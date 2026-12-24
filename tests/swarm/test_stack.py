@@ -601,6 +601,20 @@ def test_origin_source_control_is_the_github_port_of_a_checkout_origin(
     assert calls == [["git", "-C", str(tmp_path), "remote", "get-url", "origin"]]
 
 
+@pytest.mark.feature("refresh-job-no-checkout")
+def test_located_source_control_reads_a_named_repository_from_here_and_a_path_from_its_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.tick.adapters.github import GitHubSourceControl
+
+    monkeypatch.setattr(stack, "origin_key", {str(tmp_path / "checkout"): "github.com/o/checkout"}.__getitem__)
+    monkeypatch.chdir(tmp_path)
+    assert stack.located_source_control("o/r") == GitHubSourceControl("o/r", tmp_path, "dev")
+    assert stack.located_source_control(str(tmp_path / "checkout")) == GitHubSourceControl(
+        "o/checkout", tmp_path / "checkout", "dev"
+    )
+
+
 def test_a_port_refusal_reports_the_provider_output_else_the_exception_text() -> None:
     assert stack.refusal(subprocess.CalledProcessError(1, [], stderr=" no such issue\n")) == "no such issue"
     assert stack.refusal(subprocess.CalledProcessError(1, [])) == ""
