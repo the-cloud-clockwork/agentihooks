@@ -1,6 +1,6 @@
 ---
 name: create-html-artifact
-description: Create and recover permanent HTML pages with tables or charts, kept by repository and listed at one fixed local address. Use for create HTML artifact, visualize data, show it in the browser, or finding an earlier page.
+description: "Creates and recovers permanent HTML pages with tables or charts. Use for create HTML artifact, visualize data, or show it in the browser."
 argument-hint: "--spec FILE --repository PATH"
 ---
 

@@ -61,9 +61,9 @@ Every agent harness (Claude Code, Codex, Copilot), every repo.
 - First act, before any edit: `wt.sh new` (`worktree` skill) → `~/dev/worktrees/<repo>/<name>` on branch `<name>`, cut from `origin/<integration branch>`.
 - Session + children share it; second worktree only on file overlap.
 - Land: **agentihooks and agentihooks-bundle** — commit touched files only, pass prepush check, rebase `origin/dev`, `git push origin HEAD:dev`, then `wt.sh done <name> --pushed`; no PR, no sibling-branch merge (§4). Any other repository keeps its own way in.
-- `wt.sh done` lands same turn (throwaway: `wt.sh tmp`→`wt.sh done`; also syncs the primary checkout or names the blocker). `wt.sh new` refuses below `WT_MIN_FREE_GB` free or `WT_MAX_PER_REPO`/repo — fix: `done`+`agentihooks gc`, never raise the limit. Sweep: clean+pushed cleared at 2h idle, unique work at 24h via `wip/`.
-- Never edit/commit/sub-agent in the repo's own integration checkout, except an operator-asked task: pull `--ff-only`, commit touched files, push — no worktree, no PR; harness worktree isolation off (it places worktrees outside `~/dev/worktrees`).
-- Unexpected checkout changes belong to another session until proven — inspect, preserve, coordinate via messaging or `channel_publish`.
+- `wt.sh done` same turn (throwaway: `wt.sh tmp`→`wt.sh done`; syncs the primary checkout or names the blocker). `wt.sh new` refuses below `WT_MIN_FREE_GB` free or at `WT_MAX_PER_REPO`: `done`+`agentihooks gc`, never a raised limit. Sweep: clean+pushed at 2h idle, unique work at 24h via `wip/`.
+- Never edit/commit/sub-agent in the repo's own integration checkout, except an operator-asked task: pull `--ff-only`, commit touched files, push; no worktree, no PR; harness worktree isolation stays off.
+- Unexpected checkout changes are another session's until proven: inspect, preserve, coordinate via messaging or `channel_publish`.
 
 ## 4. PR Discipline
 

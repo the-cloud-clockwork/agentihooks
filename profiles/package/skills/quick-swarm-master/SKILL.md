@@ -1,6 +1,6 @@
 ---
 name: quick-swarm-master
-description: "The quick swarm master's operating manual: seat launches, inter-seat messages, troubleshooting, and forcing a handoff. Use when a master starts, hands off, or the operator says \"how does the quick swarm work\"."
+description: "The quick swarm master's operating manual: seat launches, messages, handoff. Use when a master starts, or the operator says \"how does the quick swarm work\"."
 ---
 
 # Quick Swarm Master Manual

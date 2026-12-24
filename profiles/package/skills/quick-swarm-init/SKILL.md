@@ -1,6 +1,6 @@
 ---
 name: quick-swarm-init
-description: "Starts a quick swarm in the current herdr tab: this session becomes master, up to four engineers open beside it, state in one scratchpad folder. Use when the operator says \"start a quick swarm\" or \"quick swarm\"."
+description: "Starts a quick swarm in the current herdr tab, this session as master. Use when the operator says \"start a quick swarm\" or \"quick swarm\"."
 argument-hint: "[--agents N] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON]"
 ---
 

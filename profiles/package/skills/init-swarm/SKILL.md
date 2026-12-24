@@ -1,6 +1,6 @@
 ---
 name: init-swarm
-description: "Turns an accepted plan into a running swarm: a ledger with phases and PR-sized tasks, then start. Covers code, ops and research. Use when the operator says \"init swarm\", \"init-swarm\", or \"start a swarm for this plan\"."
+description: "Turns an accepted plan into a running swarm with phases and tasks. Use when the operator says \"init swarm\", \"init-swarm\", or \"start a swarm for this plan\"."
 argument-hint: "<plan-file> --repo DIR [--template NAME]"
 ---
 

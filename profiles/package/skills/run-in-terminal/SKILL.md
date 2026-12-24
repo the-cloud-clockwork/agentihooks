@@ -1,6 +1,6 @@
 ---
 name: run-in-terminal
-description: "Runs any command in any directory in a new herdr tab or native terminal tab, defaulting to the home directory. Use when the user says \"run in terminal\", \"run-in-terminal\", or \"run terminal\", or asks to open a shell."
+description: "Runs any command in any directory in a new herdr tab or terminal. Use when the user says \"run in terminal\", \"run-in-terminal\", or \"run terminal\"."
 argument-hint: "[command] [--dir <directory>] [--title <tab-title>]"
 ---
 

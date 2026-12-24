@@ -1,6 +1,6 @@
 ---
 name: read-docs
-description: "Answers what AgentiHooks terms mean and how the swarm behaves, from the published docs site. Use when the operator asks \"what does this mean\", \"how does the swarm work\", or about a gate, ledger section or swarm control."
+description: "Answers what AgentiHooks terms mean and how the swarm behaves. Use when the operator asks \"what does this mean\" or \"how does the swarm work\"."
 argument-hint: "QUESTION"
 ---
 

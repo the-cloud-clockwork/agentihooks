@@ -1,6 +1,6 @@
 ---
 name: swarm-maker
-description: "Guides building bundle overlays and purpose-built swarms: interviews for capabilities, scaffolds and validates overlays. Use for custom profiles or domain experts; init-swarm covers an already accepted plan."
+description: "Guides building bundle overlays and purpose-built swarms. Use for custom profiles or domain experts; init-swarm covers an accepted plan."
 ---
 
 # Swarm Maker

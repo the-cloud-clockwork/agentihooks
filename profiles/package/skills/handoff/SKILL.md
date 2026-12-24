@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: "Writes and reads Handoff v2 Markdown: envelope, seat recap, continuity and binding outcomes. Use when preparing a handoff, on HANDOFF PREPARATION or a recycle directive, or when a seat awaits resume or fresh."
+description: "Writes and reads Handoff v2 Markdown. Use when preparing a handoff, on HANDOFF PREPARATION, or when a seat awaits resume or fresh."
 argument-hint: "SLUG DOC"
 ---
 

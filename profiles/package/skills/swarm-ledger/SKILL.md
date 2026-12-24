@@ -1,6 +1,6 @@
 ---
 name: swarm-ledger
-description: "Turns a plan and its documents into one ledger page kept open in a browser: overview, checkboxes, questions and follow-ups. Use when the operator says \"swarm ledger\", \"make a ledger for this plan\", or \"ledger this plan\"."
+description: "Turns a plan and its documents into one ledger page in a browser. Use when the operator says \"swarm ledger\" or \"make a ledger for this plan\"."
 argument-hint: "<plan-file> [other development documents ...]"
 ---
 

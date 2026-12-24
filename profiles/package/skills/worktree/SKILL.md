@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: "Creates, lists and removes the git worktree a session works in, cut from origin/BASE. Run first in any cycle. Use when the operator says \"worktree\", \"new worktree\", \"wt new\", \"list worktrees\", or \"clean up the worktree\"."
+description: "Creates, lists and removes the git worktree a session works in. Use when the operator says \"worktree\", \"new worktree\", or \"wt new\"."
 argument-hint: "new [--from REF] | tmp [--from REF] | ls [--all] | done <name> [--force | --pushed]"
 ---
 

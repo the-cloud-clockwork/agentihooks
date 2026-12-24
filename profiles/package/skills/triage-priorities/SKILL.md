@@ -1,6 +1,6 @@
 ---
 name: triage-priorities
-description: "Triages a swarm ledger's Priorities with the operator: lists each state, clears resolved ones, then puts the rest in rounds of four. Use when the operator says \"triage priorities\" or \"what is waiting on me\"."
+description: "Triages a swarm ledger's Priorities with the operator, in rounds. Use when the operator says \"triage priorities\" or \"what is waiting on me\"."
 ---
 
 # Triage Priorities

@@ -1,16 +1,16 @@
 {
-  "manifestos/CI-MANIFESTO.md": 11034,
+  "manifestos/CI-MANIFESTO.md": 10958,
   "manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md": 18430,
-  "manifestos/DEVELOPMENT-MANIFESTO.md": 22038,
+  "manifestos/DEVELOPMENT-MANIFESTO.md": 21847,
   "rules/agentihooks-toolbelt.md": 1448,
   "rules/code-intelligence.md": 1100,
   "rules/cron-words.md": 902,
   "rules/delivery-tiers.md": 1198,
   "rules/instructions-register-engine.md": 390,
-  "rules/planners-first.md": 1242,
+  "rules/planners-first.md": 1237,
   "rules/read-docs.md": 295,
-  "rules/recon-before-edit.md": 949,
+  "rules/recon-before-edit.md": 948,
   "rules/swarm-maker.md": 151,
-  "rules/tick-pattern.md": 887,
+  "rules/tick-pattern.md": 885,
   "rules/worktrees.md": 924
 }

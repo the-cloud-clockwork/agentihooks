@@ -1,6 +1,6 @@
 ---
 name: take-master
-description: "Makes this session the master of a swarm ledger, Claude or Codex, opened by hand. Use when the operator says \"you are the master of ledger SLUG\", \"you are the master now\", \"take the master seat\", or \"take master of SLUG\"."
+description: "Makes this session the master of a swarm ledger. Use when the operator says \"you are the master of ledger SLUG\" or \"take the master seat\"."
 argument-hint: "<slug> [--replace]"
 ---
 

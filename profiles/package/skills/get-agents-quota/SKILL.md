@@ -1,6 +1,6 @@
 ---
 name: get-agents-quota
-description: "Shows quota left for every agent harness and the account the session is routed to. Use when the operator says \"get agents quota\", \"get-agents-quota\", \"which account am I on\", or asks about remaining quota."
+description: "Shows quota left for every agent harness and account. Use when the operator says \"get agents quota\", \"get-agents-quota\", or \"which account am I on\"."
 ---
 
 # Get Agents Quota

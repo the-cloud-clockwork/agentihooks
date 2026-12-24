@@ -1,6 +1,6 @@
 ---
 name: agentihooks-toolbelt
-description: "Trigger-to-command reference for AgentiHooks: brain, Serena, swarms, handoff. Use for any uncovered command, or when the operator says \"toolbelt\", \"which agentihooks command\", or \"how do I do this with agentihooks\"."
+description: "Trigger-to-command reference for AgentiHooks. Use for \"toolbelt\", \"which agentihooks command\", or \"how do I do this with agentihooks\"."
 ---
 # AgentiHooks Toolbelt
 

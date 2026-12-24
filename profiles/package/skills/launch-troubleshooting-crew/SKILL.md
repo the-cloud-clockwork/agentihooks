@@ -1,6 +1,6 @@
 ---
 name: launch-troubleshooting-crew
-description: "Launches the troubleshooting crew: scouts, fixers, critics, then hardening. Use after two hours stuck, or when the operator says \"launch the troubleshooting crew\", \"brute force this\", or \"launch-troubleshooting-crew\"."
+description: "Launches the troubleshooting crew: scouts, fixers, critics. Use when the operator says \"launch the troubleshooting crew\" or \"brute force this\"."
 argument-hint: "<slug> [--scouts N] [--fixers N] [--critics N] [--<role>-model M] [--<role>-effort E] [--effort-words W]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: init-agent
-description: "Opens a Claude Code or Codex agent in a new herdr tab or terminal, quota-routed. Use when the operator says \"init agent\", \"init-agent\", \"run claude terminal\", or \"open a routed Claude session\"."
+description: "Opens a Claude Code or Codex agent in a new herdr tab, quota-routed. Use when the operator says \"init agent\", \"init-agent\", or \"run claude terminal\"."
 argument-hint: "[--dir PATH] [--name NAME] [--prompt-file PATH] [-- <claude flags>]"
 ---
 

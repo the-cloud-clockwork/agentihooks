@@ -1,6 +1,6 @@
 ---
 name: quick-swarm-handoff
-description: "Hands a quick swarm seat to its successor in the same pane: writes its Handoff v2, runs the quick handoff command. Use when the operator says \"hand off this quick seat\", or on HANDOFF PREPARATION or CONTEXT RECYCLE."
+description: "Hands a quick swarm seat to its successor in the same pane. Use when the operator says \"hand off this quick seat\", or on HANDOFF PREPARATION or CONTEXT RECYCLE."
 ---
 
 # Quick Swarm Handoff
