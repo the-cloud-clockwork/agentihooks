@@ -1623,7 +1623,7 @@ Each unit the killed worker held goes through these steps:
    (`worker.HEARTBEAT_SECONDS`), and each heartbeat moves the lease's expiry 120 seconds ahead
    (`scheduler.LEASE_TTL_MS`), so the lease expires between 110 and 120 seconds after the kill.
 2. The first scheduler pass after the expiry, at most 2 seconds later, reaps it in
-   `Scheduler._reap`. `queue.Queue.reap` moves the job back to pending with one more attempt while
+   `Scheduler._reap`; a scheduler that started less than 120 seconds ago waits until that time is over. `queue.Queue.reap` moves the job back to pending with one more attempt while
    its attempts are below `lab.retry.lost`, one by default (see
    [Configure the counts](#configure-the-counts)). The pass counts the job in
    `ci_lab_units_redelivered_total` and the service prints `reaped <job> pending`. A job that
@@ -1797,7 +1797,7 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `Forbidden` and `the chaos account deletes only lab worker pods` | The pod the Job chose lacks a worker selector label, or one differs | `kubectl -n ci-lab get pod <pod> --show-labels` against the three worker labels |
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
-| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes; then the `reaped` lines in the scheduler log |
+| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes, or four and a half when the scheduler restarted meanwhile; then the `reaped` lines in the scheduler log |
 | `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
 | The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
@@ -2720,7 +2720,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    that has one. A lease poll reads the pending order
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
-6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
+6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
    that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
@@ -4583,9 +4583,12 @@ An upload URL, upload or completion call that gets no answer (refused, reset, cl
 error, is tried again. The worker prints `ci-lab worker: delivery call failed, retrying in <n>s`, waits 1 second,
 doubling up to 10, and keeps the lease's heartbeat going until the delivery ends. It starts no new try that could
 still run 300 seconds after the delivery began (`worker.DELIVERY_SECONDS`, less the client's 60 second timeout), so
-the delivery fits the termination grace; the unit then crashes with the last error and its lease reaps. A refused lease token or the end of the termination grace stops the delivery with no crash. The retry
-cannot save a lease the scheduler reaps before it answers again: a scheduler that starts reaps every lease that
-expired while none ran, 120 seconds after its last heartbeat.
+the delivery fits the termination grace; the unit then crashes with the last error and its lease reaps. A refused lease token or the end of the termination grace stops the delivery with no crash.
+
+A scheduler that starts reaps no lease for one lease life, 120 seconds (`leases.Hold` over
+`scheduler.LEASE_TTL_MS`), counted from its first pass. A lease that expired while no scheduler ran is still its
+worker's: the next heartbeat the new scheduler answers renews it, so a unit in flight during a roll is delivered once
+and is neither requeued nor lost. A lease no worker renews is reaped by the first pass after that time.
 
 Workers ask the scheduler's lease API on port `8800`:
 
@@ -5338,7 +5341,7 @@ verdict, and both attempts count when both uploaded a report.
 | A failed test, gate or mutant is never rerun | `failed` defaults to `0`: a graded failure is final | Read `lab.retry.failed` in `delivery.yaml`; the flake rule reruns a failed test batch once on its own |
 | A lost unit ends without a verdict after one rerun | `lost` defaults to `1`, so the second loss is final | Read `lab.retry.lost`; search the worker's standard error for `crashed` |
 | A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; grade them again with `agentihooks ci lab rerequest` on the check run url; search the worker's standard error for `crashed` |
-| An expired lease stays leased and is never rerun | No scheduler pass ran since it expired | Check the scheduler service is running; each pass reaps expired leases |
+| An expired lease stays leased and is never rerun | No scheduler pass ran since it expired, or the scheduler restarts more often than every 120 seconds, and each start holds reaping that long | Check the scheduler service is running and its pod's restart count; each pass after the first 120 seconds reaps expired leases |
 | An outcome that should retry is final | The outcome text is not exactly `lost` or `crash`, so it counts as a failure | Compare the outcome the worker sent with the strings `lost` and `crash` |
 | `DeliveryError` naming `lab.retry` | A count is negative, not an integer, a boolean, or the block holds another key or is not a mapping | Match the message to the error table in [Configure the counts](#configure-the-counts) |
 | `TypeError` from `retry.policy` | The block was not validated and holds an unknown key | Read the block with `delivery.lab(root)` first |
