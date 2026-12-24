@@ -1,11 +1,16 @@
+import importlib.util
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from scripts.events.config import BusConfig
+from scripts.events.memory import open_bus
 from scripts.packaging.failover_evidence import EvidenceError, grade, inventory, main
+from scripts.scheduler import lease
 
 
 def transcript() -> dict[str, Any]:
@@ -462,3 +467,28 @@ def test_the_command_prints_the_grade_and_honours_live(
     monkeypatch.setattr("sys.argv", ["failover_evidence", str(path)])
     main()
     assert json.loads(capsys.readouterr().out)["accepted"] is False
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lease, "LEASE_SECONDS", lease.LEASE_SECONDS)
+    spec = importlib.util.spec_from_file_location(
+        "failover_host", Path(__file__).with_name("workstation_failover") / "host.py"
+    )
+    assert spec is not None and spec.loader is not None
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    now = [1000.0]
+    clock = SimpleNamespace(time=lambda: now[0], sleep=lambda seconds: now.append(now.pop() + seconds))
+    monkeypatch.setattr(host, "time", clock)
+    monkeypatch.setattr(lease, "time", clock)
+    bus = open_bus(BusConfig())
+    try:
+        state = bus.state("scheduler")
+        held = lease.acquire(state, "entries")
+        host.wait_until_due(state, held, 1060.0)
+        assert 1060.0 < now[0] < 1061.0
+        lease.verify_lease(state, held)
+        assert lease.LEASE_SECONDS == 30
+    finally:
+        bus.close()

@@ -61,7 +61,8 @@
     "tests/integration/test_failover_drill.py::test_the_command_runs_the_drill_then_its_interruption_proof",
     "tests/integration/test_failover_drill.py::test_a_failed_suite_is_cleaned_and_skips_the_interruption_proof",
     "tests/integration/test_failover_drill.py::test_the_interrupted_command_starts_one_host_and_signals_itself",
-    "tests/integration/test_failover_drill.py::test_the_command_requires_an_output_folder"
+    "tests/integration/test_failover_drill.py::test_the_command_requires_an_output_folder",
+    "tests/integration/test_workstation_failover.py::test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute"
   ],
   "semgrep_rule": "feature-workstation-failover-bounded-host"
 }

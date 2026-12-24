@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import redis
 
+from scripts.events.bus import StateStore
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import registry
 from scripts.inbox.store import CLOSED, InboxStore
@@ -30,6 +31,12 @@ def live_names() -> set[str]:
     return set()
 
 
+def wait_until_due(state: StateStore, held: lease.Lease, due: float) -> None:
+    while (left := due - time.time()) > 0:
+        time.sleep(min(left + 0.1, lease.RENEW_SECONDS))
+        lease.renew(state, held)
+
+
 def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -> dict[str, Any]:
     records = cast(Callable[[], list[dict[str, Any]]], scheduler.records)
     change = cast(Callable[..., int], scheduler.change)
@@ -40,8 +47,7 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
         if stale is not None:
             lease.verify_lease(scheduler.state, stale)
         next_due = min(float(entry["due"]) for entry in records())
-        if next_due > time.time():
-            time.sleep(next_due - time.time() + 0.1)
+        wait_until_due(scheduler.state, held, next_due)
         lease.verify_lease(scheduler.state, held)
 
         def claim_due(entry: dict[str, Any]) -> int:
