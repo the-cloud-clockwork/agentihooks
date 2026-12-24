@@ -123,7 +123,6 @@ def test_a_database_drop_on_the_remote_read_keeps_the_watch_and_prints_each_even
 
     repository = types.SimpleNamespace(exists=lambda slug: True, generation=lambda slug: len(reads), read=read)
     monkeypatch.setattr(storage, "default", lambda: repository)
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
     monkeypatch.setattr(watch_ledger, "remote", lambda slug: True)
     with pytest.raises(SystemExit):
         watch_ledger.main()

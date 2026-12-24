@@ -56,7 +56,6 @@ READS = (
     "_meta.warnings",
     "chat_instructions",
 )
-GENERATIONS: dict[str, int] = {}
 BACKOFF_CAP_S = 30.0
 REFUSALS = {401: None, 403: "forbidden", 404: "ledger_missing"}
 PROC = Path("/proc")
@@ -100,17 +99,10 @@ def request(slug, cursor, headers):
 
 
 def polled(slug: str) -> Iterator[tuple[str, dict[str, Any], None]]:
-    """Yield once the parts of the ledger a watch prints from, read in process over the shared database, or a heartbeat
-    while the ledger is at the generation last taken; GENERATIONS keeps a generation only once its parts were taken."""
+    """Yield once the ledger's stored generation, read in process over the shared database."""
     from scripts.swarm_ledger import storage
 
-    repository = storage.default()
-    generation = repository.generation(slug)
-    if GENERATIONS.get(slug) == generation:
-        yield "heartbeat", {}, None
-        return
-    yield "parts", {"ledger": repository.read(slug, *READS)}, None
-    GENERATIONS[slug] = generation
+    yield "generation", {"generation": storage.default().generation(slug)}, None
 
 
 def remote(slug: str) -> bool:
@@ -125,9 +117,10 @@ def say(text):
 class Watch:
     """What one watcher has printed so far, so a reconnect or reset never prints an event twice."""
 
-    def __init__(self, args, source, marks):
+    def __init__(self, args: Any, source: str, marks: Any) -> None:
         self.args, self.source, self.marks = args, source, marks
         self.state, self.since = None, args.since_rev
+        self.generation: int | None = None
         self.seed_error, self.warned = None, []
 
     def live(self, meta: dict[str, Any]) -> frozenset[str] | None:
@@ -142,12 +135,20 @@ class Watch:
         fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > since and e.get("by") == "operator")
         return sorted({target for e in fresh if (target := str(e.get("target"))).startswith("tasks/")})
 
-    def tasks(self, meta: dict[str, Any]) -> list[dict[str, Any]]:
-        """The rows of the tasks new operator writes sit on, the only tasks whose claimant the watcher looks up."""
+    def read(self, name: str, data: dict[str, Any]) -> None:
+        """Show a snapshot, or once the stored generation moved since the last showing, the parts this watcher prints
+        from with the rows of the tasks new operator writes sit on."""
         from scripts.swarm_ledger import storage
 
-        targets = self.targets(meta)
-        return storage.default().read(self.args.slug, *targets).get("tasks", []) if targets else []
+        if name == "snapshot":
+            self.show(data["ledger"])
+        elif data["generation"] != self.generation:
+            repository = storage.default()
+            state = repository.read(self.args.slug, *READS)
+            targets = self.targets(state["_meta"])
+            tasks = repository.read(self.args.slug, *targets).get("tasks", []) if targets else []
+            self.show({**state, "tasks": tasks})
+            self.generation = data["generation"]
 
     def show(self, state: dict[str, Any]) -> None:
         if self.state is None:
@@ -183,15 +184,13 @@ class Watch:
         self.warned = meta.get("warnings") or []
 
     def take(self, name: str, data: dict[str, Any]) -> None:
-        if name == "snapshot":
-            self.show(data["ledger"])
-        elif name == "parts":
-            self.show({**data["ledger"], "tasks": self.tasks(data["ledger"]["_meta"])})
+        if name in ("snapshot", "generation"):
+            self.read(name, data)
         elif name == "ledger" and "from" not in data:
             self.show(patch.apply(self.state, data["patch"]))
         elif name in ("open", "ledger") and self.behind(data.get("rev")):
-            for read, parts, _ in polled(self.args.slug):
-                self.take(read, parts)
+            for found, stored, _ in polled(self.args.slug):
+                self.read(found, stored)
 
     def behind(self, rev: int | None) -> bool:
         return self.state is None or rev is None or rev > self.state["_meta"]["rev"]

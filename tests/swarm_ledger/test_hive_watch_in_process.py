@@ -18,6 +18,10 @@ from scripts.swarm_ledger import storage, watch_ledger
 NAME = "engineer@323133-0901"
 OTHER = "engineer@323133-0902"
 MASTER = "master@323133-0001"
+PARTS = {
+    *("_meta.rev", "_meta.events", "_meta.events_trimmed", "_meta.members", "_meta.seed_error", "_meta.warnings"),
+    "chat_instructions",
+}
 CONTENT = {
     "title": "Hive watch",
     "overview": "o",
@@ -122,7 +126,6 @@ def watched(
         "argv",
         ["watch_ledger.py", slug, "--since-rev", "0", "--interval", "7", *(flags or ("--as", NAME, "--all"))],
     )
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
     capsys.readouterr()
     with pytest.raises(Stopped):
         watch_ledger.main()
@@ -207,50 +210,60 @@ def test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledge
     assert fetched == ["near"]
 
 
+def polls(count: int, watch: watch_ledger.Watch) -> None:
+    """Hand the watch the frames of count in process polls."""
+    for _ in range(count):
+        for name, data, _ in watch_ledger.polled(watch.args.slug):
+            watch.take(name, data)
+
+
+def unnamed() -> watch_ledger.Watch:
+    """A watch of every operator event of a ledger, from its revision at the start."""
+    args = types.SimpleNamespace(slug="far", name=None, all=False, since_rev=None)
+    return watch_ledger.Watch(args, "ledger far", None)
+
+
 @pytest.mark.feature("ledger-watch-reads-named-parts")
 def test_a_remote_poll_reads_only_named_parts_and_only_after_the_ledger_changed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     generations = iter([4, 4, 5, 5])
-    reads: list[tuple[str, ...]] = []
+    reads: list[set[str]] = []
 
     def read(slug: str, *keys: str) -> dict[str, Any]:
-        reads.append(keys)
+        reads.append(set(keys))
         return {"_meta": {"rev": len(reads)}}
 
     repository = types.SimpleNamespace(generation=lambda slug: next(generations), read=read)
     monkeypatch.setattr(storage, "default", lambda: repository)
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
 
-    frames = [list(watch_ledger.polled("far")) for _ in range(4)]
+    watch = unnamed()
+    polls(4, watch)
 
-    assert frames == [
-        [("parts", {"ledger": {"_meta": {"rev": 1}}}, None)],
-        [("heartbeat", {}, None)],
-        [("parts", {"ledger": {"_meta": {"rev": 2}}}, None)],
-        [("heartbeat", {}, None)],
-    ]
-    assert reads == [watch_ledger.READS] * 2
-    assert not [key for key in watch_ledger.READS if key in ("tasks", "_meta") or key.startswith("tasks/")]
+    assert reads == [PARTS, PARTS]
+    assert watch.since == 2
 
 
 @pytest.mark.feature("ledger-watch-reads-named-parts")
-def test_a_poll_whose_parts_were_not_shown_reads_them_again(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parts_the_watch_failed_to_show_are_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
     reads: list[str] = []
 
     def read(slug: str, *keys: str) -> dict[str, Any]:
         reads.append(slug)
         return {"_meta": {"rev": 1}}
 
-    repository = types.SimpleNamespace(generation=lambda slug: 4, read=read)
-    monkeypatch.setattr(storage, "default", lambda: repository)
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
+    def fail(state: dict[str, Any]) -> None:
+        raise OSError("not shown")
 
-    failed = watch_ledger.polled("far")
-    next(failed)
-    failed.close()
+    monkeypatch.setattr(storage, "default", lambda: types.SimpleNamespace(generation=lambda slug: 4, read=read))
+    watch = unnamed()
+    with monkeypatch.context() as broken:
+        broken.setattr(watch, "show", fail)
+        with pytest.raises(OSError, match="not shown"):
+            polls(1, watch)
 
-    assert [name for name, _, _ in watch_ledger.polled("far")] == ["parts"]
+    polls(2, watch)
+
     assert reads == ["far", "far"]
 
 
@@ -329,7 +342,6 @@ def test_a_watch_of_a_deleted_ledger_prints_why_and_exits_non_zero(
         with storage.default().transaction() as stored:
             stored.purge(slug)
 
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
     monkeypatch.setattr(watch_ledger, "time", types.SimpleNamespace(sleep=purge))
     monkeypatch.setattr(sys, "argv", ["watch_ledger.py", slug, "--as", NAME])
 
