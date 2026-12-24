@@ -1,0 +1,14 @@
+{
+  "id": "quota-warning-rearms-after-refresh",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3063",
+  "behaviour": "An operator's manual quota refresh drops an account's usage but keeps its reset date. The swarm clears an agent's hurry or handoff notice mark and its early quota handoff warning's period and life mark once a known reading (state not UNKNOWN, the window's left value not None) shows the account back below the warning level, so the next real crossing, even with the same reset date and the same agent life, is told again. An unknown or valueless reading in between clears no mark.",
+  "seam": "scripts.swarm.quota_notice.apply over the quota-notices hash and scripts.swarm.quota_handoff.warn over the quota-warning-periods and quota-warning-lives hashes",
+  "tests": [
+    "tests/swarm/test_quota_notice.py::test_a_known_healthy_reading_clears_the_mark_so_the_same_life_is_told_again",
+    "tests/swarm/test_quota_notice.py::test_an_unknown_reading_in_between_clears_no_mark",
+    "tests/swarm/test_quota_notice.py::test_a_reading_with_no_window_values_clears_no_mark",
+    "tests/swarm/test_quota_handoff.py::test_an_operator_quota_refresh_with_the_same_reset_date_rearms_the_warning",
+    "tests/swarm/test_quota_handoff.py::test_an_unknown_reading_between_crossings_clears_no_quota_handoff_mark"
+  ]
+}

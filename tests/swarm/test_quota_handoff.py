@@ -74,11 +74,56 @@ def test_a_new_agent_gets_its_own_warning_after_a_reset():
     storage.redis.set(key, json.dumps({"accounts": [account(week=0).__dict__]}))
     assert quota_handoff.warn("sw", storage, {}) == []
     storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
-    assert quota_handoff.warn("sw", storage, {}) == []
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to first"]
     storage.put_agent("sw", AgentRecord("second", "eng", "f", harness="claude", account="spent"))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to second"]
-    assert len(InboxStore(storage.redis).pending_items("first")) == 1
+    assert len(InboxStore(storage.redis).pending_items("first")) == 2
     assert len(InboxStore(storage.redis).pending_items("second")) == 1
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_operator_quota_refresh_with_the_same_reset_date_rearms_the_warning():
+    import fakeredis
+
+    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key = storage.key("sw", "quota-capacity")
+    reset = 9_000
+    crossed = replace(account(week=91), week_resets_at=reset)
+    healthy = replace(account(week=10), week_resets_at=reset)
+    storage.redis.set(key, json.dumps({"accounts": [crossed.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    periods_key = storage.key("sw", "quota-warning-periods")
+    lives_key = storage.key("sw", "quota-warning-lives")
+    assert storage.redis.hget(periods_key, "same:week") == f"1:{reset}"
+    assert storage.redis.hget(lives_key, "same") == "1"
+    storage.redis.set(key, json.dumps({"accounts": [healthy.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    assert storage.redis.hget(periods_key, "same:week") is None
+    assert storage.redis.hget(lives_key, "same") is None
+    storage.redis.set(key, json.dumps({"accounts": [crossed.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    assert len(InboxStore(storage.redis).pending_items("same")) == 2
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_unknown_reading_between_crossings_clears_no_quota_handoff_mark():
+    import fakeredis
+
+    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key = storage.key("sw", "quota-capacity")
+    storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    storage.redis.set(key, json.dumps({"accounts": [account(state="UNKNOWN").__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    periods_key = storage.key("sw", "quota-warning-periods")
+    lives_key = storage.key("sw", "quota-warning-lives")
+    assert storage.redis.hget(periods_key, "same:week") == "1:None"
+    assert storage.redis.hget(lives_key, "same") == "1"
+    storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    assert len(InboxStore(storage.redis).pending_items("same")) == 1
 
 
 def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
