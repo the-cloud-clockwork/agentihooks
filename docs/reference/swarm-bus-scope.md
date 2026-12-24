@@ -512,6 +512,11 @@ Unscoped credentials and scoped credentials work against the same server at once
 - **State.** Before a hub handles an event for a swarm, it creates that swarm's state streams. A scoped state stream
   is not created over a legacy `KV_<bucket>` that still holds entries: it fails with `legacy state requires explicit
   key ownership` until that bucket is migrated.
+- **Inbox state.** Entries in the legacy `inbox` bucket name their owner, so there a swarm is refused only when it has a
+  live message in the bucket. A swarm with none, such as a new one, gets its own empty inbox state with no command.
+  Every swarm is still refused while the bucket holds an entry whose owner cannot be told or cannot be read. A
+  delivery record belongs to the swarm of its message; one whose message is gone refuses nobody, because only
+  `--purge-envelopes` removes messages, of a swarm that has its own state by then. The legacy bucket is only read.
 - **Work queues and dead letters.** Retained legacy work is moved by the migration calls below. A member binding a
   scoped queue or state stream whose import is still marked pending fails with `scoped queue migration is
   incomplete` or `scoped state migration is incomplete`.
@@ -551,7 +556,8 @@ scoping (`scoped migration is not enabled`).
 `python -m scripts.events.migrate_state` runs `migrate_state` for one swarm and bucket from the hub's environment,
 the same way `python -m scripts.events.migrate_ready` moves ready offers. Ownership is always explicit: name each
 owned key with `--key`, or claim none with `--no-keys`, which creates the scoped stream empty and clears the hub's
-`legacy state requires explicit key ownership` skip for that swarm.
+`legacy state requires explicit key ownership` skip for that swarm. A swarm that owns nothing in the legacy `inbox`
+bucket needs no such claim.
 
 ```bash
 python -m scripts.events.migrate_state --swarm rig --bucket spoke-work --key claim-1 --key claim-2
