@@ -35,6 +35,7 @@ GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
+REPEATS = 5
 LAGS = 64
 LAG_S = 0.01
 UP_TO, SEQUENCE, SUBJECT, LEFT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject", "Nats-Num-Pending"
@@ -257,11 +258,13 @@ class Records:
         if len(keys) <= 1 or not self._direct:
             return await self._from_leader(keys), len(keys) <= 1
 
+        leader = asyncio.ensure_future(self._newest())
+
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-            return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
+            return await self._caught_up([*{self._prefix + key: None for key in (*page, GATE)}], leader)
 
         pages = [[*page] for page in batched(keys, TOGETHER)]
-        newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*map(answer, pages)))
+        newest, answers = await asyncio.gather(leader, asyncio.gather(*map(answer, pages)))
         found: dict[str, Any] = {}
         one = len(pages) == 1
         for page, (held, upto, left) in zip(pages, answers):
@@ -292,6 +295,21 @@ class Records:
     async def _newest(self) -> int:
         """The sequence of the last message the stream's leader stored."""
         return int((await self._info())["state"]["last_seq"])
+
+    async def _caught_up(
+        self, subjects: list[str], leader: asyncio.Future[int]
+    ) -> tuple[dict[str, nats_batch.Last], int, int]:
+        """The last messages of subjects in one answer, asked for again, at most REPEATS times, while the server that
+        answers holds less than leader names, the sequence the leader had when the read began. An answer that had no
+        room for all of them is not asked for again."""
+        found = await self._together(subjects)
+        for _ in range(REPEATS):
+            _, upto, left = found
+            if left or not 0 <= upto < await leader:
+                break
+            await asyncio.sleep(LAG_S)
+            found = await self._together(subjects)
+        return found
 
     async def _together(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
         """The last messages of subjects in one answer, the last sequence its server had stored then, and how many more
@@ -347,7 +365,8 @@ class Records:
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
         if self._direct:
-            (found, upto, left), newest = await asyncio.gather(self._together(subjects), self._newest())
+            leader = asyncio.ensure_future(self._newest())
+            (found, upto, left), newest = await asyncio.gather(self._caught_up(subjects, leader), leader)
             if upto >= newest and not left:
                 found.pop(self._prefix + beside, None)
                 return found
