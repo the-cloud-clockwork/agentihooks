@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -58,7 +59,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.hive import join_report
+    from scripts.hive import hive_state, join_report, registry
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
@@ -71,6 +72,8 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
     rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
+    registry.beat(rounds, "hive-ab23", {"heartbeat_at": int(time.time() * 1000), "version": "2.17.1582"})
+    hive_state.indexed(rounds, "hive-ab23", True)
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
