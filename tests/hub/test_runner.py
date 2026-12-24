@@ -951,7 +951,7 @@ def test_sigterm_ends_the_hub_with_143_and_releases_its_leases(monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         runner.main(["run"])
     assert stopped.value.code == 143
-    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("hub-1", 0)
+    assert lease.read(leases, "reactor.timers") == lease.LeaseState("hub-1", 0)
 
 
 class Stop(BaseException):
@@ -991,7 +991,7 @@ def test_sigint_during_a_pass_ends_the_hub_with_0_and_releases_its_leases(
     finally:
         signal.signal(signal.SIGINT, previous)
     assert code == 0
-    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("hub-1", 0)
+    assert lease.read(leases, "reactor.timers") == lease.LeaseState("hub-1", 0)
     assert "Traceback" not in capsys.readouterr().err
     assert interrupted is signal.default_int_handler
     assert signal.getsignal(signal.SIGTERM) is terminate
