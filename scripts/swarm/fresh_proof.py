@@ -379,6 +379,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
+    "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "hold-expiry-verdict": _hold_expiry,

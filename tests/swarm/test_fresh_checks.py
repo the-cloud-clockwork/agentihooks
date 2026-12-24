@@ -678,7 +678,7 @@ def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_s
 
 
 @pytest.mark.feature("master-graphql-protection-refused")
-@pytest.mark.parametrize("pattern", ["(?!)", "", "mutation"])
+@pytest.mark.parametrize("pattern", ["(?!)", "", "(?i:BranchProtectionRule)"])
 def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused(pattern: str) -> None:
     from hooks.context import master_coding
 
