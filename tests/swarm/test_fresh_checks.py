@@ -898,3 +898,20 @@ def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_an
 ) -> None:
     with patch.object(stores, "connect", return_value=starvation_store(calls, **layout)):
         assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected
+
+
+@pytest.mark.feature("login-folder-current")
+def test_the_login_folder_check_fails_once_the_session_reads_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config
+
+    check = fresh_proof.CHECKS["login-folder-current"]
+    assert check()
+    home = tmp_path / "claude-ai" / "s_1" / "claude"
+    home.mkdir(parents=True)
+    (home / "CLAUDE.md").write_text("old text")
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "s-1")
+    assert not check()

@@ -2065,3 +2065,27 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
     )
     login.prepare(_environ(rendered), tmp_path)
     assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 9, "holders": {}}
+
+
+@pytest.mark.feature("login-folder-current")
+@pytest.mark.parametrize("inside", ["claude-ai/quick_master/claude", "master-login-4/claude", "master-token/m/claude"])
+@pytest.mark.parametrize("built", ["prepare", "browser_home", "token_home"])
+def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home(
+    ah: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str, built: str
+) -> None:
+    operator, environ = _plain_shell(tmp_path, monkeypatch)
+    held = ah / inside
+    held.mkdir(parents=True)
+    (held / "CLAUDE.md").write_text("four days old")
+    (held / "settings.json").write_text("{}")
+    (held / login.CONFIG).write_text(json.dumps({"stale": True}))
+    environ = {**environ, "CLAUDE_CONFIG_DIR": str(held)}
+    if built == "prepare":
+        monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
+        monkeypatch.setattr(login, "keep", lambda *_: True)
+        _login(login.build(operator / ".claude"))
+        target, _ = login.prepare(environ, tmp_path)
+    else:
+        target = getattr(login, built)(environ)
+    assert (target / "CLAUDE.md").read_text() == "operator persona"
+    assert "stale" not in json.loads((target / login.CONFIG).read_text())
