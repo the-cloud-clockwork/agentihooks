@@ -3380,9 +3380,10 @@ This detector exists because the Worker hive pod workflow failed 93 of its last 
 ### What the detector reads
 
 The detector runs with the other detectors on every Doctor detection pass, against the watched swarm's repository.
-It calls `gh api` with the repository name from that swarm's settings, so it needs no checkout folder and also runs in
-the deployed controller. A swarm with no stored origin takes the name from its checkout's remote, and one whose remote
-is not on GitHub is read from the checkout itself. Each call has a 60 second timeout. A pass makes these reads:
+When that swarm's settings store a GitHub origin, it calls `gh api` with that repository name and needs no checkout
+folder, so it also runs in the deployed controller. A swarm with no stored origin needs its checkout: the name comes
+from the checkout's remote, and `gh` runs inside the checkout when that remote is not on GitHub. Each call has a
+60 second timeout. A pass makes these reads:
 
 1. The newest 100 completed `dev` push runs of every workflow:
    `repos/{owner}/{repo}/actions/runs?branch=dev&event=push&status=completed&per_page=100`.
