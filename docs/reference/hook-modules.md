@@ -58,6 +58,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | None seen. Proof: one lifted gate after the typed words | unknown |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
 | `hooks/context/delivery_requirements.py` | Injects only: the delivery line at session start | Seen in 1174 sessions, last on 24 December. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | works |
+| `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | None seen: it is new on 24 December. Proof: one `=== DOCTRINE ===` text in the transcript of a session with a disclosed home. Kept by the operator's order of 2 December for progressive disclosure | unknown |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
