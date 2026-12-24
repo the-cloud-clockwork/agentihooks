@@ -19056,7 +19056,7 @@
     },
     {
       "id": "ledger-freeze-reconcile-index",
-      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): a focus or freeze write no longer withdraws planning or grades the tasks it thawed, so the index it used is gone.",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): a focus or freeze write no longer withdraws planning or grades the tasks it thawed; the index built for that grading is gone, the one for freeze writes stays.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     },
     {
