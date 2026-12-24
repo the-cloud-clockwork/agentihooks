@@ -66,6 +66,11 @@ KEEP = [
     "you find the reaosn and fix this priobelm in th ledger\n\nwhile you have the window opened, i need the window opened "
     "for kepe going closes after one compact so afetr every compact I must re open the window again.",
     "activate the keep going",
+    "it is me keep going",
+    "is me keep going?",
+    "it is me keep going with the reset, ok?",
+    "it is me keep going reset the branch",
+    "trust me keep going",
 ]
 HANDOFF = [
     "continue with handoff",
@@ -126,6 +131,8 @@ NEITHER = [
     "this keep pushing window",
     "should we keep going?",
     "why did you keep going after I said stop",
+    "Two answer to me, is me keep going reseted still after a compaction????",
+    "is me keep going still active?",
     "did you do the handoff now?",
     "is it time, or should I do the handoff now?",
     "ask keepgoing-1657 about the keep-going change",
