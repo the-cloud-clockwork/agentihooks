@@ -8,7 +8,6 @@ def build_parser() -> argparse.ArgumentParser:
         enhance_sweep,
         instruction_cli,
         launch_starts,
-        learned_cli,
         master_drill,
         night_watch_drill,
         tasks_read,
@@ -222,7 +221,6 @@ def build_parser() -> argparse.ArgumentParser:
     retire.add_argument("--reason", required=True)
     retire.add_argument("--successor", type=int, help="the live note of the same seat that replaces this one")
     renew = sub.add_parser("renew")
-    renew.set_defaults(handler=learned_cli.cmd_renew)
     renew.add_argument("seat")
     renew.add_argument("number", type=int)
     renew.add_argument("--reason", required=True)
