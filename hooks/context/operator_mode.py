@@ -183,7 +183,7 @@ def present(session_id, environ=None, now=None):
     return name.startswith("master@") and at is not None and 0 <= (now - at) * 1000 < quiet_ms(env)
 
 
-def _attached(env, session_id):
+def _attached(env: Mapping[str, str], session_id: str | None) -> bool:
     from hooks.context import master_coding
 
     return bool(
@@ -191,13 +191,13 @@ def _attached(env, session_id):
     )
 
 
-def _session_file(env: Mapping[str, str], session_id: str) -> Path:
+def _session_file(env: Mapping[str, str], session_id: str | None) -> Path:
     """Name the file that binds a session to a ledger."""
     ledgers = Path(env.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
     return ledgers / ".sessions" / f"{session_id}.json"
 
 
-def _binding(env, session_id):
+def _binding(env: Mapping[str, str], session_id: str | None) -> tuple[str, str]:
     try:
         bound = json.loads(_session_file(env, session_id).read_text())
     except (OSError, ValueError):

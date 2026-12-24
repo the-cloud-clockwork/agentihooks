@@ -49,8 +49,8 @@
   "PLR0912": 17
  },
  "hooks/hook_manager.py::on_session_start": {
-  "C901": 19,
-  "PLR0912": 18
+  "C901": 17,
+  "PLR0912": 16
  },
  "hooks/hook_manager.py::on_stop": {
   "C901": 23,
@@ -107,8 +107,8 @@
   "PLR0912": 14
  },
  "hooks/statusline.py::main": {
-  "C901": 36,
-  "PLR0912": 37
+  "C901": 34,
+  "PLR0912": 34
  },
  "hooks/targets/normalizer.py::_normalize_copilot": {
   "C901": 18,
