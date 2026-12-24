@@ -1,61 +1,15 @@
 from copy import deepcopy
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import delivery_batching, delivery_scope
-from scripts.swarm_ledger import ledger_core, ledger_splits
+from scripts.swarm import delivery_scope
+from scripts.swarm_ledger import ledger_core
 
-pytestmark = pytest.mark.feature("fold-scope-in-flight")
-
-
-@pytest.mark.parametrize("kind", ["review", "plan"])
-@pytest.mark.feature("fold-scope-in-flight")
-def test_exemption_uses_kind_even_in_the_engineering_lane(kind: str) -> None:
-    assert delivery_batching.exempt({"lane": "eng", "kind": kind}) is True
+pytestmark = pytest.mark.feature("hold-scope-pending-pull-request-checks")
 
 
-@pytest.mark.feature("fold-scope-in-flight")
-def test_closed_subject_has_no_fold_target() -> None:
-    task = {"id": "closed", "state": "done", "phase": "p1", "territory": ["same"]}
-    rows = {"closed": task, "active": {"id": "active", "state": "claimed", "phase": "p1", "territory": ["same"]}}
-    assert delivery_batching.fold_target(task, rows) == ""
-
-
-@pytest.mark.parametrize("state", ["claimed", "pr"])
-@pytest.mark.feature("fold-scope-in-flight")
-def test_split_refusal_uses_the_related_target_and_exact_message(state: str) -> None:
-    task = {"id": "subject", "kind": "code", "phase": "p1", "territory": ["same"]}
-    other = {"id": "active", "state": state, "phase": "p1", "territory": ["same"]}
-    rows = [{"id": "unrelated", "state": "open", "territory": ["elsewhere"]}, task, other]
-    with patch.object(ledger_splits.ports, "swarm", return_value=SimpleNamespace(delivery_batching=delivery_batching)):
-        assert ledger_splits.fold_refusal("tasks/subject", task, rows) == (
-            f"tasks/subject is related to tasks/active, which is {state}: add this scope to tasks/active "
-            "with an in scope comment instead of a split"
-        )
-
-
-@pytest.mark.feature("fold-scope-in-flight")
-def test_split_application_refuses_without_changing_the_task() -> None:
-    task = {"id": "subject", "kind": "code", "phase": "p1", "territory": ["same"]}
-    doc = {"tasks": [task, {"id": "active", "state": "claimed", "phase": "p1", "territory": ["same"]}]}
-    before = deepcopy(doc)
-    ctx = Mock(refused=[])
-    port = SimpleNamespace(delivery_batching=delivery_batching, naming=SimpleNamespace(lane_of=lambda by: "master"))
-    op = {"by": "master", "item": "tasks/subject", "halves": ["first", "second"]}
-    with patch.object(ledger_splits.ports, "swarm", return_value=port):
-        assert ledger_splits.apply(doc, op, ctx) is False
-    assert ctx.refused == [
-        "tasks/subject is related to tasks/active, which is claimed: add this scope to tasks/active "
-        "with an in scope comment instead of a split"
-    ]
-    assert doc == before
-    ctx.stamp.assert_not_called()
-    ctx.record.assert_not_called()
-
-
-@pytest.mark.feature("fold-scope-in-flight")
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_missing_tasks_leaves_a_comment_unheld() -> None:
     ctx = Mock()
     authorizes = Mock(return_value=True)
@@ -64,7 +18,7 @@ def test_missing_tasks_leaves_a_comment_unheld() -> None:
     authorizes.assert_not_called()
 
 
-@pytest.mark.feature("fold-scope-in-flight")
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_missing_comment_text_passes_empty_text_to_authorization() -> None:
     doc = {"tasks": [{"id": "t1", "state": "pr"}]}
     authorizes = Mock(return_value=False)
@@ -73,7 +27,7 @@ def test_missing_comment_text_passes_empty_text_to_authorization() -> None:
     authorizes.assert_called_once_with({"by": "operator", "text": ""})
 
 
-@pytest.mark.feature("fold-scope-in-flight")
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_duplicate_held_comment_does_not_skip_the_next_comment() -> None:
     existing = {"id": "first", "by": "operator", "at": 1, "text": "one"}
     task = {
@@ -88,7 +42,7 @@ def test_duplicate_held_comment_does_not_skip_the_next_comment() -> None:
 
 
 @pytest.mark.parametrize("operation", ["edit", "delete"])
-@pytest.mark.feature("fold-scope-in-flight")
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_deleted_entries_cannot_be_edited_or_deleted_again(operation: str) -> None:
     thread = [{"id": "c1", "by": "operator", "text": "", "deleted": True}]
     before = deepcopy(thread)

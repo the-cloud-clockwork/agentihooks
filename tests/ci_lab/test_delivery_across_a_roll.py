@@ -6,15 +6,17 @@ import threading
 import time
 import urllib.error
 from dataclasses import dataclass, field
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import queue, worker, worktrees
+from scripts.ci_lab import lease_api, queue, worker, worktrees
 from tests.ci_lab.test_worker import (
     UNIT_A,
     Calls,
     Counted,
+    Signer,
     Sink,
     beating,
     clock,
@@ -131,6 +133,84 @@ def test_an_unanswered_delivery_call_is_retried_while_the_lease_heartbeats(
     assert pause.waits == [1.0, 2.0, 4.0]
     assert pause.beaten == [True, True, True]
     assert "crashed" not in capsys.readouterr().err
+
+
+@dataclass
+class Port:
+    """The lease API on one port that a scheduler roll closes and opens again."""
+
+    lab: Counted
+    sink: Sink
+    number: int = 0
+    server: ThreadingHTTPServer | None = None
+
+    def open(self) -> None:
+        self.server = lease_api.serve("127.0.0.1", self.number, self.lab, Signer(self.sink.url))
+        self.number = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+
+class Rolled(threading.Event):
+    """An abandoned event whose second backoff ends with the scheduler's port open again."""
+
+    def __init__(self, port: Port) -> None:
+        super().__init__()
+        self.port = port
+        self.waits: list[float | None] = []
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waits.append(timeout)
+        if len(self.waits) == 2:
+            self.port.open()
+        return self.is_set()
+
+
+@pytest.mark.feature("lab-delivery-across-a-scheduler-roll")
+@pytest.mark.parametrize("call", ["upload_url", "complete"])
+def test_a_unit_is_delivered_though_the_scheduler_s_port_closes_during_its_delivery(
+    lab: Counted, jobs: queue.Queue, sink: Sink, tmp_path: Path, capsys: pytest.CaptureFixture[str], call: str
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+    port = Port(lab, sink)
+    port.open()
+    closed: list[str] = []
+
+    @dataclass(frozen=True)
+    class Closing(worker.Client):
+        def _close(self, name: str) -> None:
+            if name == call and not closed:
+                closed.append(name)
+                port.close()
+
+        def upload_url(self, job: str, token: str, name: str) -> str | None:
+            self._close("upload_url")
+            return super().upload_url(job, token, name)
+
+        def complete(self, job: str, token: str, outcome: str) -> bool:
+            self._close("complete")
+            return super().complete(job, token, outcome)
+
+    roll = Rolled(port)
+    client = Closing(f"http://127.0.0.1:{port.number}")
+    pod = rolled(client, lambda lease, _root: finished(tmp_path, lease), tmp_path, roll)
+    try:
+        pod.run_once()
+
+        assert pod.drain() == []
+    finally:
+        port.close()
+    printed = capsys.readouterr().err
+    assert "crashed" not in printed
+    assert "delivery call failed, retrying in 1s: URLError(ConnectionRefusedError(111" in printed
+    assert roll.waits == [1.0, 2.0]
+    assert found(jobs, "h1:test:a").outcome == "passed"
+    assert sink.bodies == DELIVERED
 
 
 @pytest.mark.feature("lab-delivery-across-a-scheduler-roll")

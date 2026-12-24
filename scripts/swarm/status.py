@@ -33,6 +33,7 @@ from scripts.swarm import (
     lifecycle,
     live_binding,
     master_critical,
+    operator_grace,
     outage,
     overlays,
     plan_cap_floor,
@@ -205,6 +206,7 @@ def gather_findings(
         + quiet_hives.findings(store.redis, now_ms(), hives)
         + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
+        + operator_grace.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
     return Gathered(health_compute.compact(snapshot), agents)

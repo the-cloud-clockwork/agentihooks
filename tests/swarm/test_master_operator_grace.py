@@ -1,5 +1,7 @@
 import json
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -94,6 +96,47 @@ def test_a_message_after_a_held_handoff_restarts_the_counter(env, tmp_path, monk
 def test_a_dead_master_with_a_held_handoff_is_ended_at_once(env, tmp_path, monkeypatch):
     store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
     assert _due(store, name, False, 299_001).state == "finished"
+
+
+@pytest.mark.feature("held-handoff-completes-in-any-state")
+def test_a_handoff_still_held_two_minutes_after_it_came_due_is_a_health_finding(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    store.put_agent("sw", replace(store.agents("sw")[0], state="starting"))
+    assert operator_grace.findings(store, "sw", 419_999) == []
+    (found,) = operator_grace.findings(store, "sw", 420_000)
+    assert (found.kind, found.subject, found.measure) == ("held handoff", name, 2)
+    assert "record state starting" in found.evidence
+    idle.prompted(store.redis, "sw", name, 410_000)
+    assert operator_grace.findings(store, "sw", 420_000) == []
+
+
+@pytest.mark.feature("held-handoff-completes-in-any-state")
+def test_a_handoff_held_for_its_unfinished_answer_is_no_finding(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    idle.beat(store.redis, "sw", name, idle.WORKING, 500_000)
+    assert operator_grace.findings(store, "sw", 600_000) == []
+    idle.answered(store.redis, "sw", name, 600_000)
+    assert operator_grace.findings(store, "sw", 719_999) == []
+    assert [f.subject for f in operator_grace.findings(store, "sw", 720_000)] == [name]
+
+
+@pytest.mark.feature("held-handoff-completes-in-any-state")
+def test_swarm_status_shows_a_handoff_held_past_its_time(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import status
+
+    _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    monkeypatch.setattr(cli, "now_ms", lambda: 480_000)
+    monkeypatch.setattr(status, "now_ms", lambda: 480_000)
+    monkeypatch.setattr(cli.activity, "default_root", lambda: tmp_path)
+    capsys.readouterr()
+    run("sw", "status")
+    assert "held handoff 1" in capsys.readouterr().out
 
 
 @pytest.mark.feature("master-operator-grace-window")

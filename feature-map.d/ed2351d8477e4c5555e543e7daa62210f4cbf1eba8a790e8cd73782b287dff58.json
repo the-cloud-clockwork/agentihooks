@@ -16,6 +16,7 @@
     "tests/hooks/test_conditions_masters_only.py::test_a_master_and_its_sub_agent_write_conditions_with_no_operator_words",
     "tests/hooks/test_conditions_masters_only.py::test_a_master_creates_changes_and_removes_a_condition_through_the_tools",
     "tests/hooks/test_conditions_masters_only.py::test_the_tools_refuse_a_caller_without_the_master_seat",
-    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_because_it_cannot_tell_who_calls"
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_because_it_cannot_tell_who_calls",
+    "tests/hooks/test_conditions_masters_only.py::test_a_quick_swarm_master_sets_conditions_and_its_members_do_not"
   ]
 }

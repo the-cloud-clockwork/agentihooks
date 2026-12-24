@@ -1,7 +1,8 @@
 import json
+from collections.abc import Iterable
 from typing import cast
 
-from .fragments import Fragment, encoded
+from .fragments import Fragment, encoded, pieces
 from .rows import encode
 from .tracked import DICTS, LISTS, SCALARS, copied
 
@@ -38,6 +39,11 @@ class Entry:
     @property
     def text(self) -> str:
         return encoded(self.fragments) if self._text is None else self._text
+
+    @property
+    def pieces(self) -> Iterable[str]:
+        """The canonical text in pieces: one per stored part, or the one text the entry was made with."""
+        return pieces(self.fragments) if self._text is None else (self._text,)
 
     def mutable(self) -> dict:
         return thawed(self.state)

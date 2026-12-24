@@ -5,10 +5,9 @@ rules:
     message: >-
       A release step moves a release tag from a newest release flag that an earlier step read at checkout. Releases
       overlap by minutes, so an older release whose job finishes after a newer one moves the tag back to itself; on 18
-      November two overlapping releases both read the worker image flag as newest. Decide at move time instead: walk the
-      remote stable tags newest first, move the tag only when no newer release has already published its image, push
-      the release tag before the version tag, and run the move in a job that queues every release in one concurrency
-      group, as docker/swarm-node/release.sh in the hive job does.
+      November two overlapping releases both read the worker image flag as newest. Decide at move time instead: push the
+      version tag first, walk the remote stable tags newest first, copy the newest published version onto the release
+      tag, then read both again and move until the release tag holds it, as docker/swarm-node/release.sh does.
     patterns:
       - pattern: |
           env:

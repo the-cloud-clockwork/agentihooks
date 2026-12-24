@@ -32,9 +32,24 @@ jobs:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
-  hive:
+  release:
     if: github.event_name == 'release'
     needs: image
+    permissions:
+      contents: read
+      packages: write
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "swarm-node-image/release", "minutes": 10}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  hive:
+    if: github.event_name == 'release'
+    needs: release
     concurrency:
       group: hive-worker-release
       queue: max

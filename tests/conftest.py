@@ -31,6 +31,7 @@ database_guard.install()
 from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
+from tests.browser_marker import pytest_runtest_makereport as pytest_runtest_makereport
 from tests.flake_ledger import WORKER_FILES
 from tests.records_limit import RECORDS_LIMIT_S, on_records
 from tests.shards import (
@@ -45,7 +46,7 @@ from tests.shards import (
 )
 from tests.workflow_commands import refuse_commands
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
 REDIS_PORT = 6379
 _real_connect = socket.socket.connect

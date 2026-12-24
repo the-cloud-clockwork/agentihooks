@@ -252,13 +252,13 @@ def _pending(redis: Any, key: str, now_ms: int) -> bool:
 
 def reserved_lanes(store: RedisStore, slug: str, now_ms: int) -> frozenset[str]:
     """Each lane holding a seat for a waiting urgent or focused task until it is claimed or its episode expires."""
-    redis = store.redis
-    waiting = redis.smembers(store.key(slug, WAITING))
+    waiting = list(store.redis.smembers(store.key(slug, WAITING)))
+    if not waiting:
+        return frozenset()
+    found = store.redis.mget([store.key(slug, field, task_id) for field in (EPISODE, LANE) for task_id in waiting])
+    asked, lanes = found[: len(waiting)], found[len(waiting) :]
     return frozenset(
-        lane
-        for task_id in waiting
-        if _pending(redis, store.key(slug, EPISODE, task_id), now_ms)
-        and (lane := redis.get(store.key(slug, LANE, task_id)))
+        lane for at, lane in zip(asked, lanes, strict=True) if lane and at is not None and now_ms - int(at) < ANSWER_MS
     )
 
 

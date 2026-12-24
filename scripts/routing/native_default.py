@@ -9,6 +9,7 @@ import tomlkit
 from tomlkit.container import Container
 from tomlkit.items import InlineTable, Item, SingleKey, Table
 
+from scripts.claude_config import outside_login
 from scripts.profiles import binding, homes
 from scripts.routing import envs, native_login
 from scripts.targets.codex_hook_trust import rebase_state
@@ -107,7 +108,7 @@ def prepare(agent: str, environ: Mapping[str, str]) -> dict[str, str]:
     login = ordinary / credential
     if not login.is_file():
         raise ValueError("native default login is unavailable")
-    source = Path(environ.get(variable) or ordinary)
+    source = Path(outside_login(environ).get(variable) or ordinary)
     base = Path(environ.get("AGENTIHOOKS_HOME") or ordinary.parent / ".agentihooks") / "profiles"
     key = f"native-default-{agent}"
     root = homes.fresh(base, key, {})

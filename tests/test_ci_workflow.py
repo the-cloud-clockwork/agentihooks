@@ -2373,6 +2373,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     )
     assert stats["strategy"] == {
         "fail-fast": False,
+        "max-parallel": 12,
         "matrix": {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"},
     }
     setup = [step for step in mutation["steps"] if not str(step.get("name", "")).startswith(("Mutate", "Upload"))]

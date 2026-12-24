@@ -1,9 +1,11 @@
 import errno
 import json
 import threading
+import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,11 +18,15 @@ SLUG = "writer-burst"
 
 
 @pytest.fixture
-def listening(monkeypatch, ledger_port, tmp_path):
+def listening(
+    monkeypatch: pytest.MonkeyPatch, ledger_port: int, memory_path: Path
+) -> Iterator[tuple[Any, Any, threading.Event, str | None]]:
+    monkeypatch.setattr(server.core, "LEDGER_DIR", memory_path)
+    monkeypatch.setenv("LEDGER_DIR", str(memory_path))
     admitted = threading.Event()
     admitted.set()
 
-    class ObservedServer(ThreadingHTTPServer):
+    class ObservedServer(server.ThreadingHTTPServer):
         def __init__(self, server_address: tuple[str, int], handler: type) -> None:
             super().__init__(server_address, handler, bind_and_activate=False)
             self.request_queue_size = 128
@@ -41,7 +47,7 @@ def listening(monkeypatch, ledger_port, tmp_path):
     html.write_text(page)
     server.core.sync(SLUG, ops=[])
     token = server.core.read_token(page)
-    read_httpd = ThreadingHTTPServer(("127.0.0.1", read_port), server.Handler)
+    read_httpd = server.ThreadingHTTPServer(("127.0.0.1", read_port), server.Handler)
     read_worker = threading.Thread(target=read_httpd.serve_forever, args=(0.01,), daemon=True)
     write_worker = threading.Thread(target=write_httpd.serve_forever, args=(0.01,), daemon=True)
     read_worker.start()
@@ -78,6 +84,31 @@ def request(port, token, method, resource, body=None):
 def test_production_listen_backlog_is_above_five(listening):
     _, write_httpd, _, _ = listening
     assert write_httpd.request_queue_size > 5
+
+
+@pytest.mark.feature("ledger-burst-off-the-runner-disk")
+def test_the_burst_ledger_commits_without_the_runner_disk(listening: Any) -> None:
+    assert server.repository.path.stat().st_dev == Path("/dev/shm").stat().st_dev
+
+
+@pytest.mark.feature("ledger-burst-leaves-no-request-behind")
+def test_a_closed_server_leaves_no_request_running(listening: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, write_httpd, _, _ = listening
+    arrived, answered = threading.Event(), threading.Event()
+
+    def answer_late(handler: Any) -> None:
+        arrived.set()
+        time.sleep(0.3)
+        answered.set()
+
+    monkeypatch.setattr(api_service.WriteHandler, "do_GET", answer_late)
+    connection = HTTPConnection("127.0.0.1", write_httpd.server_port, timeout=10)
+    connection.request("GET", "/healthz")
+    assert arrived.wait(10)
+    connection.close()
+    write_httpd.shutdown()
+    write_httpd.server_close()
+    assert answered.is_set()
 
 
 def burst_request(read_port, write_port, token, index, guard, start, connected):
@@ -120,7 +151,8 @@ def burst_request(read_port, write_port, token, index, guard, start, connected):
         connection.close()
 
 
-def test_sixteen_writers_during_mixed_reads_complete_without_resets(listening):
+@pytest.mark.feature("ledger-burst-off-the-runner-disk")
+def test_sixteen_writers_during_mixed_reads_complete_without_resets(listening: Any) -> None:
     read_httpd, write_httpd, admitted, token = listening
     read_port, write_port = read_httpd.server_port, write_httpd.server_port
     guards = [request(read_port, token, "GET", f"phases/p{index + 1}/comments")[1]["revision"] for index in range(16)]

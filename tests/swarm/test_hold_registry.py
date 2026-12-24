@@ -1,7 +1,9 @@
 """Every hold found in the source is registered with the number it moves, or sits on the list of holds that predate
 the 48 hour rule, which may only shrink. The one other list, ``STANDING_ORDERS``, names the holds of a standing order of
 the operator, which never end by themselves: the swarm's max agents at hub admission, ordered on 6 December 2026, as
-its refusal and as the claim it undoes when its lock lapsed. It grows for such an order alone.
+its refusal and as the claim it undoes when its lock lapsed, and the refusal to close a landing no fresh session showed,
+by his reply of 14 December 2026 accepting "Count a fix as done only when a session started after it shows the new
+behaviour"; it refuses only landings that change more than text or tests. It grows for such an order alone.
 
 Holds are discovered, never listed by hand: the reasons the claim hold chain calls, every swarm gate by name, and what
 the entry functions of the claim, stop, push and close paths refuse. A new hold is its own function, named as its
@@ -44,9 +46,9 @@ PREDATES_RULE = frozenset(
 )
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
-STANDING_ORDERS = frozenset({"swarm.full", "_claim"})
+STANDING_ORDERS = {"claim": frozenset({"swarm.full", "_claim"}), "close": frozenset({"_require_shown"})}
 PATHS_PREDATE_RULE = {
-    "claim": STANDING_ORDERS
+    "claim": STANDING_ORDERS["claim"]
     | frozenset(
         {
             "released",
@@ -122,7 +124,8 @@ PATHS_PREDATE_RULE = {
             "through_lab",
         }
     ),
-    "close": frozenset(
+    "close": STANDING_ORDERS["close"]
+    | frozenset(
         {
             "cmd_done",
             "cmd_done 2",
@@ -132,8 +135,6 @@ PATHS_PREDATE_RULE = {
             "_dispatcher_done",
             "done_gate.require_local",
             "review.require_done",
-            "enhance_review.close",
-            "enhance_review.close 2",
             "idle.declare_wait",
             "waits.on",
             "cmd_ready",
@@ -327,7 +328,7 @@ def test_an_entry_without_its_number_direction_or_reader_registers_nothing(
 def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch: pytest.MonkeyPatch, path: str, after: float, verdict: str
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     def reader(repo_dir: str) -> hold_expiry.Measure:
         return lambda metric, since_ms, until_ms: 10.0 if since_ms < 0 else after
@@ -336,7 +337,7 @@ def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
     monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
     assert unregistered_on(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     hold_expiry.evaluate_registered(redis, 0, "")
     assert hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS - 1, "") == []
     hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS, "")

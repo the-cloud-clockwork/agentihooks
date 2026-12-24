@@ -82,6 +82,7 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
+        get=lambda key: None,
         pexpire=calls.fn("pexpire"),
     )
     seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))
@@ -95,7 +96,7 @@ def _store(
         clear_handoff=calls.fn("clear_handoff"),
         handoff=_given(lambda slug, task: "handoff text"),
         peer=_given(lambda slug: "peer"),
-        key=lambda slug, kind: f"{slug}/{kind}",
+        key=lambda *parts: "/".join(parts),
         names=SimpleNamespace(note=lambda name, **fields: None),
     )
 

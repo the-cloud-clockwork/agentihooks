@@ -31,9 +31,6 @@ WAITING_FIELDS = (
     "claimed_by",
     "contract",
     "depends_on",
-    "enhancement",
-    "enhances",
-    "frozen",
     "group_members",
     "hive",
     "kind",
@@ -60,9 +57,6 @@ RELATED_FIELDS = (
     "depends_on",
     "description",
     "done",
-    "enhancement",
-    "enhances",
-    "frozen",
     "group_members",
     "hive",
     "kind",
@@ -131,13 +125,13 @@ class Recording(DocLedger):
 
 @pytest.fixture
 def narrow() -> Iterator[SimpleNamespace]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc(
         [
-            task("t1", depends_on=["t2"], parked_on=["t3"], group_members=["t4"], enhances="t5"),
+            task("t1", depends_on=["t2"], parked_on=["t3"], group_members=["t4"], merged_into="t5"),
             task("t2", state="done"),
             task("t3", state="done"),
             task("t4"),
@@ -311,11 +305,11 @@ def test_the_verdict_names_the_ledgers_hold_reason(found: dict[str, Any] | None,
 
 def test_named_collects_every_listed_and_linked_id() -> None:
     rows = [
-        {"id": "a", "depends_on": ["b"], "parked_on": ["c"], "group_members": ["d"], "enhances": "e"},
+        {"id": "a", "depends_on": ["b"], "parked_on": ["c"], "group_members": ["d"]},
         {"id": "f", "merged_into": "g", "depends_on": None},
     ]
 
-    assert admission_view.named(rows) == {"b", "c", "d", "e", "g"}
+    assert admission_view.named(rows) == {"b", "c", "d", "g"}
 
 
 @pytest.mark.feature("hub-admission-narrow-read")

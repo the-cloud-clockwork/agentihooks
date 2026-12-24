@@ -19,9 +19,9 @@ def _read(account: dict, at: float = 100.0) -> dict:
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def _drain_swarm(

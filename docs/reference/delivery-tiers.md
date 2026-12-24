@@ -65,9 +65,9 @@ its last promoted tree while ordinary pull requests keep merging into `dev`.
 The Tests workflow runs the `tick-scale` job on the gate's dispatched run on
 `dev`, and `promotion-ready` and `promote` require it to succeed. The job runs the
 `.github/actions/tick-scale` composite action. The action seeds a real Redis
-store at production size: 20 thousand archived executions, 2 thousand freeze
-records, a ledger view of 6 thousand tasks and 30 live Kubernetes executions
-holding claimed tasks. It then runs three scheduled passes of the tick
+store at production size: 20 thousand archived executions, a ledger view of 6
+thousand tasks, 2,060 of them open and 60 of those each under a focus record,
+and 30 live Kubernetes executions holding claimed tasks. It then runs three scheduled passes of the tick
 command against it. The ledger view is served from memory, so the gate
 measures the tick's cost of using the view, not the ledger server's read. Every step on the spawn chain (the steps `SPAWN_NEEDS`
 names) and the `tick view` must end ok within its
@@ -239,7 +239,7 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 | `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
 
-The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis`:
+The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis` or `store_double`:
 
 - `test_fakeredis_test_modules_import_without_loading_redis`: importing those modules loads neither `redis` nor `fakeredis`. Import `fakeredis` inside the test or fixture that uses it, not at module level. On failure the assertion names the first module that loaded each package.
 - `test_fakeredis_test_modules_run_on_every_worker`: no such module carries an `xdist_group` mark, so the fakeredis modules spread across every pytest worker.
@@ -252,9 +252,11 @@ Before pull request 4220 these checks ran only in full suite runs, so a pull req
 
 1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, no tests.
 2. `tests/test_suite_speed.py` exists in the pull request checkout.
-3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis`.
+3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis` or `store_double`.
 
-The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The `fakeredis` text match covers a source change in `hooks/` or `scripts/` whose selected tests use fakeredis, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
+The same rule adds `tests/test_redis_double_gate.py`, the check of [the store double](#the-store-double-and-the-redis-fake).
+
+The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use either double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
 
 | Change | Suite speed checks |
 |---|---|
@@ -267,7 +269,9 @@ The changed file list comes from `git diff --name-only --no-renames`, so a renam
 
 There is no setting to configure. The `select` step runs the selector from the base branch copy checked out under `$RUNNER_TEMP/grader`, so a pull request that changes `scripts/ci_select.py` is still graded by the rule already on `dev`. The rule applied to pull requests whose runs started after pull request 4220 merged.
 
-### Writing a fakeredis test module that passes
+### The store double and the Redis fake
+
+A test that needs the swarm's store takes `StoreDouble` of `tests/store_double.py`: the production `StoreClient` over records held in memory. Doubles of one `StoreServer` share their keys.
 
 ```python
 import pytest
@@ -276,15 +280,23 @@ pytestmark = pytest.mark.unit
 
 
 def test_store_round_trip():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ...
 ```
 
-Keep the `fakeredis` import and any import that loads `redis` inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
+Keep the import of the double, and any other import that loads `redis`, inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
+
+| A test wants | It does |
+|---|---|
+| Two clients of one store | `server = StoreServer()`, then `StoreDouble(server)` twice |
+| Time to pass | patches `time.time`; the life of a key follows it |
+| The store gone | `server.connected = False`: each command raises `StoreGone` |
+| To count, read or fail commands | `server.on_command = seen`; `seen("HGET", key, field)` runs before each command and may raise |
+
+`tests/redis_double_allowed.txt` names the files that may still load `fakeredis`, each with its reason. `tests/test_redis_double_gate.py` fails and prints the path when another file loads it, when a listed file no longer does, when the list is longer than at its base, and when a module with a Lua script has no listed proof.
 
 ### Checking a run
 
@@ -326,7 +338,7 @@ Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentiho
 
 ## Entering the merge queue
 
-This applies to a repository that takes pull requests through a merge queue; agentihooks and agentihooks-bundle take direct pushes. A pull request enters the `dev` merge queue at the head its pull request checks passed on. It is not brought up to date with `dev` first. The `dev` ruleset does not require an up to date branch (`strict_required_status_checks_policy` is `false` in `.github/rulesets/dev-no-delete.json`, see the [rulesets README](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/.github/rulesets/README.md)), and the merge group runs the unit suite on that head merged with the newest `dev` and the entries ahead of it. Merging `dev` into a green branch only creates a new head, which needs a second full pull request run before it can be queued. In agentihooks this relies on an active merge queue on `dev` and on the Tests workflow running on `merge_group`; the command takes only the swarm slug, the agent identity (`--as` or `AGENTIHOOKS_AGENT_NAME`) and the pull request URL.
+This applies to a repository that takes pull requests through a merge queue; agentihooks and agentihooks-bundle take direct pushes. A pull request enters the `dev` merge queue at the head its pull request checks passed on. It is not brought up to date with `dev` first. The merge group runs the unit suite on that head merged with the newest `dev` and the entries ahead of it. Merging `dev` into a green branch only creates a new head, which needs a second full pull request run before it can be queued. The repository needs an active merge queue on `dev` and a test workflow that runs on `merge_group`; the [dev rules of agentihooks](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/.github/rulesets/README.md) hold no merge queue. The command takes only the swarm slug, the agent identity (`--as` or `AGENTIHOOKS_AGENT_NAME`) and the pull request URL.
 
 In a swarm, an engineer queues its own pull request once its checks pass and its review closes:
 
@@ -423,8 +435,8 @@ It runs only after a new enqueue into a repository with a `dev` merge queue. A p
 
 The swarm reads the tasks that name the pull request and applies the priority when one of them:
 
-- has rank `urgent`, whether or not it is frozen, or
-- sits under a focus record, unless a freeze on a node nearer the task holds it, the same precedence claims follow ([Freeze and focus](../pillars/swarm.md#freeze-and-focus)).
+- has rank `urgent`, or
+- sits under a focus record, for a follow up task one the operator wrote or that carries his words ([Focus](../pillars/swarm.md#focus)).
 
 Any other pull request keeps its first in, first out place.
 
@@ -449,7 +461,7 @@ The merge watcher does not read that outcome and never retries a refused priorit
 
 | Symptom | Check and response |
 |---|---|
-| A focused task's pull request entered the queue and did not move | Read `priority` in the `merge queue` output, or the last `priority` journal record for the pull request. `null` means no task naming it was urgent or focused, or a nearer freeze holds it |
+| A focused task's pull request entered the queue and did not move | Read `priority` in the `merge queue` output, or the last `priority` journal record for the pull request. `null` means no task naming it was urgent or focused |
 | `priority.errors` names the busy lock | Another priority held the lock. Run `merge priority <url>` once it ends |
 | Groups under test were cancelled | Only `--lift` dequeues them. Look for a `priority-lift` record in the queue journal |
 
@@ -618,7 +630,7 @@ Take the split job ID from the same jobs response and read its `Python 3.12: N q
 
 ### Concurrent merge groups on one pool
 
-The shard cap keeps one merge group inside one wave, but the queue then built up to three entries at a time (`max_entries_to_build` 3; `.github/rulesets/dev-no-delete.json` now sets 5) and every group sent its shards to the same `anton-oss-queue` pool. Two groups that reach their unit stage together ask for up to 60 runners, so the later group's shards wait for the earlier group's shards to finish. That wait, not the shard plan, is what pushed merge group tiers over 15 minutes on the night of 19 to 20 October.
+The shard cap keeps one merge group inside one wave, but the queue then built up to three entries at a time (`max_entries_to_build` 3) and every group sent its shards to the same `anton-oss-queue` pool. Two groups that reach their unit stage together ask for up to 60 runners, so the later group's shards wait for the earlier group's shards to finish. That wait, not the shard plan, is what pushed merge group tiers over 15 minutes on the night of 19 to 20 October.
 
 Doctor finding `ci-tier-wall-time/39346819295-1` fired on merge group run [39346819295](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39346819295), which took 911 s: 201 s before the unit stage, 599 s in it and 111 s after it. Its 30 shards were created while 27 shards of merge group run 39346300411 were still waiting or running, a demand of 57 on the 30 runners the pool held then. Its shards waited a median 128 s and up to 293 s for a runner.
 
@@ -1165,7 +1177,7 @@ Issue 5456 also records two diagnostic gaps: the rebuild cause reader reported `
 
 ## Protected grading of the early gate pair
 
-`Gate — Protected` (`.github/workflows/gate-protected.yml`) grades every pull request into `dev` with the base branch's own `scripts.gate_protected`. It checks out the base branch, fetches the head only as git data, and runs `python -m scripts.gate_protected --head "$HEAD_SHA"` followed by `python -m scripts.ci_tests_start` in one step. It posts that step's outcome as the `Gate — Required` commit status on the head. The `dev` ruleset requires the `Gate — Required` context (see `.github/rulesets/README.md`), so a refused head cannot merge. Part of that grade covers the early queue gate pair described in [Lost unit shard rerun](#lost-unit-shard-rerun) and [Lost fail fast watcher](#lost-fail-fast-watcher). The grader pins the names of both jobs, then checks the required gate's needs against the reviewed inventory. A head therefore cannot change what the required gate depends on by rewriting the job names. [Pull request 11446](https://github.com/the-cloud-clockwork/agentihooks/pull/11446) delivered the name pin.
+`Gate — Protected` (`.github/workflows/gate-protected.yml`) grades every pull request into `dev` with the base branch's own `scripts.gate_protected`. It checks out the base branch, fetches the head only as git data, and runs `python -m scripts.gate_protected --head "$HEAD_SHA"` followed by `python -m scripts.ci_tests_start` in one step. It posts that step's outcome as the `Gate — Required` commit status on the head. The `dev` rules require no check (see `.github/rulesets/README.md`), so the status reports a refused head and does not block a direct push. Part of that grade covers the early queue gate pair described in [Lost unit shard rerun](#lost-unit-shard-rerun) and [Lost fail fast watcher](#lost-fail-fast-watcher). The grader pins the names of both jobs, then checks the required gate's needs against the reviewed inventory. A head therefore cannot change what the required gate depends on by rewriting the job names. [Pull request 11446](https://github.com/the-cloud-clockwork/agentihooks/pull/11446) delivered the name pin.
 
 ### The pinned names
 
@@ -1538,7 +1550,7 @@ Each record carries:
 | `steps` | `priority` only: each `["dequeue", url]`, `["queue", url]` and `["restore", url]` in the order sent |
 | `lab` | `priority` only: the [CI lab](ci-lab.md#control-routes) reply to the hotfix mark on the pull request head, or `{"error": why}` when the lab could not be told |
 
-Each queue group lists `pull`, `pull_head`, `position`, `state`, `jump`, `enqueued_at`, `enqueuer`, `head` (the merge group commit) and `base`. An entry still waiting for its group has a `null` head. `rebuilt`, `removed` and `added` appear only when both reads succeeded. Records from the `ready` merge pass also carry `swarm`, `task`, `timer` (the tick process ID) and `by: "merge watcher"`. A `queue` the master seat makes carries `route` and `task`: `spawn stall` while a spawn stall finding is open for a focused urgent task, or `master freeze` for a pull request whose head branch starts with `master-`, the worktree name code gives a master session's sub agents, and whose task, not done, a master seat froze by name; without either route the master is refused. `priority-requeue-skipped` carries `reason`.
+Each queue group lists `pull`, `pull_head`, `position`, `state`, `jump`, `enqueued_at`, `enqueuer`, `head` (the merge group commit) and `base`. An entry still waiting for its group has a `null` head. `rebuilt`, `removed` and `added` appear only when both reads succeeded. Records from the `ready` merge pass also carry `swarm`, `task`, `timer` (the tick process ID) and `by: "merge watcher"`. A `queue` the master seat makes carries `route` and `task`: `spawn stall` while a spawn stall finding is open for a focused urgent task, or `focused urgent` for a pull request whose open, urgent task sits inside the open focus; without either route the master is refused. `priority-requeue-skipped` carries `reason`.
 
 `rebuilt` shows only what changed between two reads taken seconds apart. GitHub rebuilds groups after the mutation returns, so most records show no rebuild, and an entry that gained its first group head counts as rebuilt from `null`. To find the mutation behind a rebuild, search by time, as below.
 

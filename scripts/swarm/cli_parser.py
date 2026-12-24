@@ -5,11 +5,11 @@ def build_parser() -> argparse.ArgumentParser:
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
-        enhance_sweep,
         instruction_cli,
         launch_starts,
         master_drill,
         night_watch_drill,
+        seat_words_smoke,
         tasks_read,
         tick_report,
     )
@@ -27,7 +27,6 @@ def build_parser() -> argparse.ArgumentParser:
         handoff_envelope,
         ledger_kinds,
         master_launch,
-        plan_review,
         prerequisite_wait,
     )
 
@@ -50,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     drills = {"night-watch-drill": night_watch_drill.command, "master-drill": master_drill.command}
     for plain in ("start", "pause", "remove", "snapshot", "shutdown", "url", "reopen", "rename", "exit", *drills):
         sub.add_parser(plain).set_defaults(handler=drills.get(plain))
+    smoke = sub.add_parser("seat-words-smoke")
+    smoke.add_argument("--kind", choices=seat_words_smoke.KINDS, action="append")
+    smoke.set_defaults(handler=seat_words_smoke.command)
     sub.add_parser("restore").add_argument("--from", dest="source", default="")
     sub.add_parser("stop").add_argument("--now", action="store_true")
     close = sub.add_parser("close")
@@ -71,28 +73,23 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("save-template").add_argument("template_name", metavar="name")
     sub.add_parser("status").add_argument("--json", action="store_true")
     sub.add_parser("tasks").set_defaults(handler=tasks_read.command)
-    enhance = sub.add_parser("enhance").add_subparsers(dest="action", required=True).add_parser("sweep")
-    enhance.add_argument("--dry-run", action="store_true")
-    enhance.set_defaults(handler=enhance_sweep.command)
     sub.add_parser("launches").set_defaults(handler=launch_starts.command)
     sub.add_parser("probe").set_defaults(handler=probe_command)
     sub.add_parser("tick").set_defaults(handler=cmd_swarm_tick)
     report = sub.add_parser("tick-report")
     report.add_argument("--passes", type=tick_report.pass_count, default=100)
     report.set_defaults(handler=tick_report.command)
-    for verb in ("freeze", "focus", "unfreeze"):
-        frozen = sub.add_parser(verb)
-        frozen.add_argument("target")
-        frozen.add_argument("--reason", default="")
-        frozen.add_argument("--quote", default="")
-        if verb != "unfreeze":
-            frozen.add_argument("--lock", choices=("on", "off"), default="")
-            frozen.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
-        if verb == "focus":
-            frozen.add_argument("--only", action="store_true")
-            place = frozen.add_mutually_exclusive_group()
-            place.add_argument("--top", dest="position", action="store_const", const="top")
-            place.add_argument("--bottom", dest="position", action="store_const", const="bottom")
+    focus, unfreeze = sub.add_parser("focus"), sub.add_parser("unfreeze")
+    for verb in (focus, unfreeze):
+        verb.add_argument("target")
+        verb.add_argument("--reason", default="")
+        verb.add_argument("--quote", default="")
+    focus.add_argument("--lock", choices=("on", "off"), default="")
+    focus.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
+    focus.add_argument("--only", action="store_true")
+    place = focus.add_mutually_exclusive_group()
+    place.add_argument("--top", dest="position", action="store_const", const="top")
+    place.add_argument("--bottom", dest="position", action="store_const", const="bottom")
     scale = sub.add_parser("autoscale")
     scale.add_argument("--fixture", default="")
     scale.add_argument("--json", action="store_true")
@@ -146,6 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--via", choices=["lab"], default="", help="grade HEAD on the lab remote before origin")
     publish.add_argument("--direct", action="store_true", help="with --via lab, push origin without the lab grade")
     publish.add_argument("files", nargs="*")
+    sub.add_parser("land")
     sub.add_parser("branch")
     sub.add_parser("review")
     resolve_cmd = sub.add_parser("resolve")
@@ -164,16 +162,6 @@ def build_parser() -> argparse.ArgumentParser:
     block.add_argument("note")
     block.add_argument("--dev-red", action="store_true")
     sub.add_parser("trace-plan")
-    plan = sub.add_parser("plan").add_subparsers(dest="action", required=True)
-    for action in plan_review.DECISIONS:
-        decision = plan.add_parser(action)
-        decision.add_argument("phase", nargs="?")
-        decision.add_argument("--task")
-        decision.add_argument("--note", required=action == "send-back")
-        if action == "approve":
-            decision.add_argument("--override", default="")
-        else:
-            decision.set_defaults(override="")
     wait = sub.add_parser("wait")
     wait.add_argument("minutes", type=int, nargs="?")
     prerequisite_wait.arguments(wait)

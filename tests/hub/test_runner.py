@@ -13,7 +13,7 @@ import pytest
 
 from scripts import cli_delegates
 from scripts.events import memory
-from scripts.events.bus import Bus, StateEntry
+from scripts.events.bus import Bus, StateEntry, StateStore
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.hub import lease, registry, runner
@@ -642,6 +642,165 @@ def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeyp
         assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
     finally:
         held.set()
+
+
+class StalledLeases:
+    """The lease store, holding the first ``call`` on ``key`` made after it is armed until it is opened."""
+
+    def __init__(self, store: StateStore, key: str) -> None:
+        self.store = store
+        self.key = key
+        self.call = ""
+        self.entered, self.opened = threading.Event(), threading.Event()
+
+    def _stall(self, call: str, key: str) -> None:
+        if (call, key) == (self.call, self.key) and not self.entered.is_set():
+            self.entered.set()
+            self.opened.wait(60)
+
+    def get(self, key: str) -> StateEntry | None:
+        self._stall("get", key)
+        return self.store.get(key)
+
+    def create(self, key: str, value: bytes) -> int:
+        return self.store.create(key, value)
+
+    def update(self, key: str, value: bytes, revision: int) -> int:
+        self._stall("update", key)
+        return self.store.update(key, value, revision)
+
+
+def _stalled_leases(bus: Bus, monkeypatch: pytest.MonkeyPatch, name: str) -> StalledLeases:
+    state = bus.state
+    leases = StalledLeases(state(lease.BUCKET), f"reactor.{name}")
+    monkeypatch.setattr(bus, "state", lambda bucket: leases if bucket == lease.BUCKET else state(bucket))
+    return leases
+
+
+def _started(call: Callable[[], object]) -> threading.Thread:
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    return thread
+
+
+def _ended(thread: threading.Thread) -> bool:
+    thread.join(10)
+    return not thread.is_alive()
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-lease-lock-bookkeeping")
+def test_a_stalled_lease_acquire_never_holds_another_loops_guard(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    leases = _stalled_leases(bus, monkeypatch, "reconciler")
+    leases.call = "get"
+    timers = registry.Reactor("timers", "swarm.*.task.>", lambda _: None, singleton=True)
+    reconciler = registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True)
+    hosted = runner.HubRunner(
+        bus, registry.Registry([timers], detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100
+    )
+    try:
+        _bounded_pass(hosted)
+        assert leases.entered.wait(10)
+        bus.events.publish(SUBJECT, event("e1", 1))
+        started = time.monotonic()
+        assert _bounded_pass(hosted)["timers"] == ["handled"]
+        assert time.monotonic() - started < runner.LEASE_RENEW_S
+    finally:
+        leases.opened.set()
+        hosted.stop()
+
+
+@pytest.mark.feature("hub-lease-lock-bookkeeping")
+def test_a_stalled_guard_never_holds_the_renewal_of_another_lease(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    leases = _stalled_leases(bus, monkeypatch, "reconciler")
+    polled, clock = threading.Event(), Clock()
+    timers = registry.Reactor("timers", "swarm.*.task.>", lambda _: None, singleton=True)
+    reconciler = registry.Reactor(
+        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=lambda _: polled.set()
+    )
+    hosted = runner.HubRunner(
+        bus, registry.Registry([timers], detached=[reconciler]), "a", clock=clock, lease_ttl_ms=100
+    )
+    try:
+        assert _bounded_pass(hosted)["timers"] == []
+        assert polled.wait(10)
+        leases.call = "get"
+        assert leases.entered.wait(10)
+        clock.now += 50
+        assert _ended(_started(hosted.renew))
+        assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", clock.now + 100)
+    finally:
+        leases.opened.set()
+        hosted.stop()
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
+
+
+@pytest.mark.feature("hub-lease-lock-bookkeeping")
+def test_a_guard_waits_for_a_renewal_of_its_own_lease_and_loses_nothing(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leases = _stalled_leases(bus, monkeypatch, "timers")
+    hosted = hub(bus, [registry.Reactor("timers", "swarm.*.task.>", lambda _: None, singleton=True)])
+    assert hosted.run_once(timeout_ms=0) == {"timers": []}
+    bus.events.publish(SUBJECT, event("e1", 1))
+    leases.call = "update"
+    passes: list[dict[str, list[str]]] = []
+    try:
+        renewing = _started(hosted.renew)
+        assert leases.entered.wait(10)
+        serving = _started(lambda: passes.append(hosted.run_once(timeout_ms=0)))
+        serving.join(0.5)
+        assert serving.is_alive()
+    finally:
+        leases.opened.set()
+    assert _ended(renewing) and _ended(serving)
+    assert passes == [{"timers": ["handled"]}]
+    assert capsys.readouterr().out == "timers: lease taken by a\n"
+    hosted.stop()
+
+
+@pytest.mark.feature("hub-lease-lock-bookkeeping")
+def test_stop_during_a_renewal_leaves_the_lease_released(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leases = _stalled_leases(bus, monkeypatch, "timers")
+    hosted = hub(bus, [registry.Reactor("timers", "swarm.*.task.>", lambda _: None, singleton=True)])
+    hosted.run_once(timeout_ms=0)
+    leases.call = "get"
+    try:
+        renewing = _started(hosted.renew)
+        assert leases.entered.wait(10)
+        stopping = _started(hosted.stop)
+        stopping.join(0.5)
+        assert stopping.is_alive()
+    finally:
+        leases.opened.set()
+    assert _ended(renewing) and _ended(stopping)
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
+    assert capsys.readouterr().out == "timers: lease taken by a\n"
+
+
+@pytest.mark.feature("hub-lease-lock-bookkeeping")
+def test_stop_never_waits_for_a_stalled_detached_acquire_and_its_poll_never_runs(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.01)
+    leases = _stalled_leases(bus, monkeypatch, "reconciler")
+    leases.call = "get"
+    polled = threading.Event()
+    reconciler = registry.Reactor(
+        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=lambda _: polled.set()
+    )
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        hosted.run_once(timeout_ms=0)
+        assert leases.entered.wait(10)
+        assert _ended(_started(hosted.stop))
+    finally:
+        leases.opened.set()
+    assert all(_ended(thread) for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
+    assert not polled.is_set()
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
@@ -1401,6 +1560,35 @@ def test_a_hub_reads_the_notes_and_ended_agents_of_every_swarm_before_it_answers
     ledger.reads.clear()
     keeper.callback()
     assert lists <= set(ledger.reads)
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_a_hub_checks_the_account_seats_of_a_claim_over_its_own_open_connection(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    from scripts.events import factory
+    from scripts.hive import registry as hives
+    from scripts.hub.admission import Admission
+
+    built: list[Admission] = []
+
+    def kept(**given: Any) -> Admission:
+        built.append(Admission(**given))
+        return built[-1]
+
+    def another(config: BusConfig) -> Bus:
+        raise AssertionError("the claim opened a connection of its own")
+
+    own = memory.open_bus(BusConfig())
+    monkeypatch.setattr(own, "close", lambda: None)
+    monkeypatch.setattr(runner, "open_bus", lambda config: own)
+    monkeypatch.setattr(runner, "Admission", kept)
+    monkeypatch.setattr(factory, "open_bus", another)
+    _copied_hub(monkeypatch, hive, ReadLedger())
+    slots = [{"harness": "claude", "account": "a", "cap": 1}]
+    hives.beat(hive, "hive-a", {"heartbeat_at": 6_000, "slots": slots})
+
+    assert built[0]._seatless("one", {"hive": "hive-a", "lane": "eng"}, {"id": "t1", "lane": "eng"}) == ""
 
 
 class StoredLedger:

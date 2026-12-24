@@ -11,6 +11,7 @@
     "tests/storage/test_errors.py::test_every_error_the_client_defines_is_one_of_ours_and_adopting_twice_changes_nothing",
     "tests/storage/test_errors.py::test_our_classes_load_no_redis_client",
     "tests/storage/test_errors.py::test_the_nats_records_raise_ours_in_a_process_that_made_no_redis_client",
-    "tests/storage/test_errors.py::test_every_module_that_makes_a_redis_client_loads_the_backend"
+    "tests/storage/test_errors.py::test_every_module_that_makes_a_redis_client_loads_the_backend",
+    "tests/swarm/test_fresh_checks.py::test_the_storage_errors_check_fails_once_either_store_raises_another_class"
   ]
 }

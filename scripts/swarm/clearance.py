@@ -3,9 +3,20 @@
 import os
 from typing import Any
 
+from scripts.swarm import naming, seat_fence
 from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SLAVE, SwarmError
 
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
+
+
+def admitted(store: Any, name: str, leaving: bool) -> Any:
+    """The store a swarm command opened, refused to a master that another one replaced while it was silent; only its
+    exit command passes."""
+    if store is None or leaving or naming.lane_of(name) != MASTER:
+        return store
+    if text := seat_fence.refusal(store.redis, name):
+        raise SwarmError(text)
+    return store
 
 
 def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
@@ -41,13 +52,13 @@ def _seated(store, slug, who, lane):
     return here and any(a.lane == lane and a.state != "finished" and a.name == name for a in store.agents(slug))
 
 
-def freezer(store, slug, who):
+def freezer(store: Any, slug: str, who: Any) -> str:
     if not _seated(store, slug, who, DISPATCH):
         return holder(store, slug, who)
     autonomy = store.config(slug).autonomy
     if autonomy != FULL:
         raise SwarmError(
-            f"the dispatcher of swarm {slug} writes freezes only at full autonomy, and its autonomy is {autonomy}"
+            f"the dispatcher of swarm {slug} writes a focus only at full autonomy, and its autonomy is {autonomy}"
         )
     return store.names.resolve(who.name)
 

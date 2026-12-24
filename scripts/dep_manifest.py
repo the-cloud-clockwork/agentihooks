@@ -22,7 +22,12 @@ import yaml
 
 MODULE = "<module>"
 MEASURED = ("hooks/", "scripts/")
-GLOBAL_FILES = {"pyproject.toml", ".github/test-requirements.lock"}
+GLOBAL_FILES = {
+    "pyproject.toml",
+    ".github/test-requirements.lock",
+    ".github/test-excludes.txt",
+    ".github/test-constraints.txt",
+}
 GLOBAL_PREFIXES = (".github/", ".test_durations")
 
 

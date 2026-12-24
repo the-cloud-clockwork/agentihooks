@@ -49,7 +49,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "_link_codex_rollout",
     ):
         monkeypatch.setattr(hook_manager, name, nothing)
-    monkeypatch.setattr(hook_manager.seat_notes, "inject", nothing)
     monkeypatch.setattr(hook_manager, "_stop_block_for", lambda _: None)
 
     def reached(_: str) -> dict[str, Any]:

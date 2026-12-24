@@ -193,7 +193,7 @@ def _bound(store: RedisStore, slug: str, runtime: Any, doc: dict, now_ms: int) -
     found = [a for a in store.agents(slug) if a.lane == MASTER]
     seated = next((a for a in found if master_start.seated(a, live, doc)), None)
     ended = (a for a in found if a.state == "finished")
-    return seated or next((a for a in ended if operator_grace.keeps(store, slug, a, a.name in live, now_ms)), None)
+    return seated or next((a for a in ended if operator_grace.sits(store, slug, a, a.name in live, now_ms)), None)
 
 
 def _engineer(store, slug, name):

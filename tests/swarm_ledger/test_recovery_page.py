@@ -44,6 +44,7 @@ def payload(*cards):
 
 
 @pytest.mark.feature("ledger-restore-choice")
+@pytest.mark.browser
 def test_a_seat_with_a_recovery_card_decides_from_its_handoff_row(open_page: Callable[..., Any]) -> None:
     page = open_page(payload(card()))
     assert page.tab.locator("#swarm-handoffs a").count() == 0
@@ -53,12 +54,14 @@ def test_a_seat_with_a_recovery_card_decides_from_its_handoff_row(open_page: Cal
     assert page.puts == [{"action": "restore-decision", "agent": "eng-7", "choice": "resume"}]
 
 
+@pytest.mark.browser
 def test_a_recovery_card_adds_no_panel_or_recovery_choice_button(open_page: Callable[..., Any]) -> None:
     page = open_page(payload(card()))
     assert page.tab.locator("#recovery-box, #swarm-recovery").count() == 0
     assert page.table("swarm-handoffs")[0][4].lower() == "awaiting decision"
 
 
+@pytest.mark.browser
 def test_an_accepted_or_requested_decision_replaces_the_handoff_choices(open_page: Callable[..., Any]) -> None:
     decision = {"mode": "context", "replacement": "exe-4"}
     page = open_page(payload(card(decision=decision, decided_at_ms=layout.NOW_MS)))
@@ -70,6 +73,7 @@ def test_an_accepted_or_requested_decision_replaces_the_handoff_choices(open_pag
     assert "REQUESTED: FRESH START" in page.text("#swarm-handoffs")
 
 
+@pytest.mark.browser
 def test_rollback_without_recovery_material_leaves_the_seat_waiting_with_its_handoff_choices(open_page):
     page = open_page(payload())
     assert page.table("swarm-handoffs")[0][4].lower() == "awaiting decision"

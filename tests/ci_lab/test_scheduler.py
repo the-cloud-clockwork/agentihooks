@@ -255,9 +255,10 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
         plans: dict[str, scheduler.Plan],
         quiet_ms: int = 0,
         retries: Policy = Policy(),
+        durable: bool = True,
     ) -> Run:
         client = fake_redis()
-        state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans))
+        state = Lab(client, LocalObjects(tmp_path / "objects", durable=durable), Inbox(), Expander(plans))
         return Run(state, state.build(quiet_ms, retries))
 
     return make
@@ -1763,7 +1764,7 @@ def _gate(name: str, job: str, paths: tuple[str, ...], base_paths: tuple[str, ..
 
 
 def _no_tests(repo: str, commits: Sequence[str]) -> dict[str, Any]:
-    return {"commit": "dev", "units": [], "tests": {}}
+    return {"commit": commits[-1], "units": [], "tests": {}}
 
 
 def _unknown(kind: str, key: str) -> Verdict | None:
@@ -1869,16 +1870,12 @@ def test_a_head_without_a_lockfile_or_pyproject_keys_its_units_with_neither(
     assert found.gates == {"lint": (Unit("static", static_key(inputs), ("format",)),), "unit": ()}
 
 
-def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path, origin: tuple[Path, str, str]) -> None:
-    repo, base, _ = origin
-    unregistered = _drop(repo, ".github/input-keys.json")
+def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path) -> None:
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     expander = scheduler.MirrorExpander(
         node, tmp_path / "stores", Toolchain("3.12", {}, "", "", "", {}), _no_tests, _unknown
     )
-    with pytest.raises(subprocess.CalledProcessError):
-        expander.expand(GradeRequest(f"file://{repo}", unregistered, base, Priority.PROMOTION, ACTOR, False))
     with pytest.raises(subprocess.CalledProcessError):
         expander.trusted(f"file://{tmp_path / 'missing'}")
 
@@ -1939,6 +1936,7 @@ PINNED = '[project]\nname = "suite"\n\n[project.optional-dependencies]\ndev = ["
 FIRST = "scripts.alpha.x_first"
 SECOND = "scripts.alpha.x_second"
 GAMMA = "tests/test_gamma.py"
+EVERY_PAGE = tuple(f"tests/test_pages.py::test_page_{index}" for index in range(4))
 
 
 @dataclass(frozen=True)
@@ -1965,7 +1963,10 @@ class Port:
 
     def manifests(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         self.asked.append((repo, list(commits)))
-        return copy.deepcopy(self.manifest)
+        found = copy.deepcopy(self.manifest)
+        if found is not None and found["commit"] == "dev":
+            found["commit"] = commits[-1]
+        return found
 
     def verdicts(self, kind: str, key: str) -> Verdict | None:
         self.looked.append((kind, key))
@@ -2014,7 +2015,8 @@ def _suite_units(suite: Suite, head: str, durations: dict[str, float]) -> tuple[
     paths = filter(None, _git(suite.repo, "ls-tree", "-r", "-z", "--name-only", head).split("\0"))
     blobs = {path: _blob(suite.repo, head, path) for path in paths}
     chain = Toolchain("3.12", {}, blobs[LOCK], blobs["pyproject.toml"], "image", {})
-    return expand_tests.units(SUITE_MANIFEST, _contents(suite, head), blobs, durations, chain)
+    former = {path: _blob(suite.repo, suite.seed, path) for path in ("tests/test_alpha.py", "tests/test_beta.py")}
+    return expand_tests.units(SUITE_MANIFEST, _contents(suite, head), blobs, durations, chain, former)
 
 
 def _contents(suite: Suite, head: str) -> dict[str, bytes]:
@@ -2069,9 +2071,25 @@ def test_a_merge_group_head_runs_only_the_batches_its_entries_invalidate(tmp_pat
     every = _suite_units(suite, suite.head, SUITE_DURATIONS)
     assert [batch.members for batch in every] == [(FIRST_TEST,), (OTHER_TEST,), (SECOND_TEST,)]
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, suite.head), suite.base, {"unit": every[2:]})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
     assert port.looked == [(batch.kind, batch.key) for batch in every]
+
+
+@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.usefixtures("staticless")
+def test_browser_tests_do_not_count_as_uncached_when_a_merge_group_chooses_its_batches(tmp_path: Path) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    pages = "".join(
+        f"@pytest.mark.browser\ndef test_page_{index}(browser):\n    pass\n\n\n" for index in range(len(EVERY_PAGE))
+    )
+    _git(suite.repo, "switch", "-q", "-c", "pages", suite.base)
+    base = _commit(suite.repo, {"tests/test_pages.py": f"import pytest\n\n\n{pages}"})
+    head = _commit(suite.repo, {"scripts/alpha.py": ALPHA.replace("return 2", "return 3")})
+    tests = {**SUITE_MANIFEST["tests"], **{test: {"units": [1], "files": [], "escapes": False} for test in EVERY_PAGE}}
+    port = Port({**SUITE_MANIFEST, "tests": tests})
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.QUEUE, head), base=base))
+    assert [unit.members for unit in found.gates["unit"]] == [(SECOND_TEST,)]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2083,7 +2101,7 @@ def test_a_merge_group_head_whose_entries_invalidate_no_test_runs_no_batch(tmp_p
     port = Port(SUITE_MANIFEST)
     found = port.expander(tmp_path).expand(suite.request(Priority.QUEUE, head))
     assert found == replace(
-        scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": ()}), manifest="dev"
+        scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": ()}), manifest=suite.seed
     )
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
     assert port.looked == [(batch.kind, batch.key) for batch in _suite_units(suite, head, SUITE_DURATIONS)]
@@ -2102,7 +2120,7 @@ def test_a_merge_group_head_runs_every_batch_when_an_interaction_clause_holds(
     found = port.expander(tmp_path).expand(suite.request(Priority.QUEUE))
     every = _suite_units(suite, suite.head, SUITE_DURATIONS)
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, suite.head), suite.base, {"unit": every})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2123,7 +2141,7 @@ def test_a_merge_group_entry_that_adds_a_test_file_the_manifest_lacks_runs_its_u
     added = expand_tests.unlisted_units(SUITE_MANIFEST, _contents(suite, head), [GAMMA], chain)
     assert [unit.members for unit in added] == [(GAMMA,)]
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": (*every[picked], *added)})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2140,7 +2158,7 @@ def test_a_promotion_or_backfill_head_runs_every_batch_without_reading_the_cache
         suite, suite.head, {"scripts/alpha.py": [6]}, ["tests/test_beta.py"], {SECOND: [SECOND_TEST]}
     )
     expected = scheduler.frame(tier, _tree(suite, suite.head), suite.head, {"unit": every, **mutation})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
     assert (port.asked, port.looked) == ([(suite.remote, [suite.base, suite.seed])], [])
 
 

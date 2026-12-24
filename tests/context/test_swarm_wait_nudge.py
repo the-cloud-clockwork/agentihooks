@@ -293,6 +293,7 @@ CHECK_LOOPS = [
     ("Bash", "while :; do gh api repos/o/r/commits/abc/check-runs; sleep 30; done"),
     ("Bash", "while true; do\n  gh pr checks 15184\n  sleep 30\ndone"),
     ("Monitor", "bash -lc 'while true; do gh pr view 1 --json statusCheckRollup; sleep 60; done'"),
+    ("Monitor", "until gh pr view --json=statusCheckRollup | grep -q SUCCESS; do sleep 45; done"),
     ("Monitor", "until [ \"$(gh run list -L 1 --json status --jq '.[0].status')\" = completed ]; do sleep 30; done"),
     ("Bash", "while true; do agentihooks swarm rig merge state https://github.com/o/r/pull/1; sleep 60; done"),
 ]
@@ -307,7 +308,12 @@ def test_a_worker_cannot_loop_over_check_status(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on") as blocked:
         nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
-    assert "agentihooks swarm rig wait --on checks <pr url>" in str(blocked.value)
+    assert str(blocked.value) == (
+        "A loop over GitHub check status polls what the swarm already waits on. "
+        "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
+        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+    )
 
 
 @pytest.mark.feature("swarm-worker-check-polling-refused")
@@ -334,6 +340,10 @@ def test_the_master_and_sessions_outside_the_swarm_can_loop_over_check_status(
         "gh run view 1 --json status,conclusion,jobs",
         "gh pr checks 15184 | while read name state rest; do echo $name; done",
         "while true; do gh run view 1 --log-failed; sleep 60; done",
+        "while true; do gh run view --log-failed 1; sleep 60; done",
+        "while true; do gh run view 1 --log=true; sleep 60; done",
+        "while true; do gh pr view 1 --json state; sleep 60; done",
+        "while true; do gh api repos/o/r/pulls/1; sleep 60; done",
         "while pgrep -f build; do sleep 30; done",
         "while true; do agentihooks swarm rig merge queue https://github.com/o/r/pull/1; sleep 60; done",
         'git commit -m "until the run\'s done"',
@@ -449,6 +459,13 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
 
 
 @pytest.mark.feature("waited-run-read-logged")
+def test_the_row_of_an_agent_without_a_task_names_no_task(run_waiter: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_TASK")
+    nudge.check_github_watch(_bash("gh run view 123 --json status"))
+    assert [row["task"] for row in log.recent("rig")] == [""]
+
+
+@pytest.mark.feature("waited-run-read-logged")
 @pytest.mark.parametrize(
     "command",
     [
@@ -462,6 +479,7 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
         "for r in 123 456; do gh run view $r --log-failed; done",
         "for r in 123 456; do echo $r; done; gh run view 789 --json status",
         "for r in 12; do gh run view $r3 --json status; done",
+        "echo r in 123; gh run view $r --json status",
         "for 'r(' in 123; do gh run view 789 --json status; done",
     ],
 )

@@ -209,6 +209,7 @@ def run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def api(endpoint: str, caller: str) -> dict[str, Any]:
         state["reads"] += 1
+        assert state["reads"] < 20, "the wait never moves past its finished runs"
         return dict(state["run"])
 
     monkeypatch.setattr(waits.run_wait, "_api", api)
@@ -248,13 +249,16 @@ def test_a_suite_of_another_run_reads_nothing_and_leaves_the_wait(
 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
 def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it_is_fresh(
-    rig: SimpleNamespace, run: dict[str, Any]
+    rig: SimpleNamespace, run: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
     rig.react.clock = lambda: 5_000 + wait_ends.SUITE_RETRY_MS
-    with pytest.raises(wait_ends.RunPending):
+    with pytest.raises(wait_ends.RunPending) as pending:
         rig.react.handle(_suite(at=5_001))
+    assert str(pending.value) == f"{RUN} still reads as running after its check suite completed"
     rig.react.handle(_suite(at=5_000))
+    line = "hub: finished suite 9: 1 waits held, 0 ended, 120.0 s old"
+    assert [out for out in capsys.readouterr().err.splitlines() if out.startswith("hub: finished")] == [line, line]
     assert idle.wait(rig.store.redis, "sw", ME) is not None
     assert rig.told() == []
 
@@ -272,6 +276,18 @@ def test_every_finished_suite_leaves_one_hub_line_with_its_waits_and_age(
         "hub: finished suite 10: 0 waits held, 0 ended, 2.5 s old",
         "hub: finished suite 9: 1 waits held, 1 ended, 2.5 s old",
     ]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_finished_suite_reads_the_task_of_each_holder_in_the_swarm_of_the_event(
+    rig: SimpleNamespace, run: dict[str, Any]
+) -> None:
+    asked: list[tuple[str, str]] = []
+    rig.ledger.task = lambda slug, task_id: asked.append((slug, task_id))
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.clock = lambda: 5_000 + wait_ends.SUITE_RETRY_MS
+    rig.react.handle(_suite())
+    assert asked == [("sw", "t1")]
 
 
 @pytest.fixture

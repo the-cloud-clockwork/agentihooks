@@ -268,6 +268,7 @@ def test_the_coverage_shards_capture_node_runs_and_sonar_imports_the_report():
     assert "sonar.javascript.lcov.reportPaths=lcov.info" in properties
 
 
+@pytest.mark.browser
 def test_a_browser_page_leaves_the_scripts_it_ran_and_their_lines_count(tmp_path, monkeypatch):
     from tests import browser_coverage
     from tests.swarm_ledger.ledger_page import chromium

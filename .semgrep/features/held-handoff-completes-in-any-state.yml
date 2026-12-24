@@ -1,0 +1,41 @@
+rules:
+  - id: feature-held-handoff-completes-in-any-state
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, the tick never leaves a master out for its state before operator_grace.due has judged its
+      held handoff: both reap paths ask due first, and no return on an agent's state stands above that call.
+    pattern-either:
+      - pattern: |
+          if <... $AGENT.state ...>:
+            ...
+            return ...
+          ...
+          $AGENT = operator_grace.due(...)
+      - pattern: |
+          if <... $AGENT.state ...>:
+            ...
+            return ...
+          ...
+          with $READS:
+            ...
+            $AGENT = operator_grace.due(...)
+            ...
+      - patterns:
+          - pattern: |
+              def $REAP(...):
+                ...
+          - metavariable-regex:
+              metavariable: $REAP
+              regex: ^_reap_(agent|admitted)$
+          - pattern-not: |
+              def $REAP(...):
+                ...
+                with agent_reads.live():
+                  $AGENT = operator_grace.due(...)
+                ...
+    paths:
+      include:
+        - /scripts/tick
+        - /scripts/swarm
+        - '*.test.py'

@@ -104,11 +104,10 @@ def test_a_swarm_stored_at_max_reads_at_xhigh_and_still_takes_lane_changes() -> 
     import json
     from unittest.mock import patch
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(CONFIG)
     stored = {"effort_min": "max", "effort_max": "max", "lanes": json.dumps({"eng": {"effort": "max"}})}
     store.redis.hset(store.key("sw", "config"), mapping=stored)

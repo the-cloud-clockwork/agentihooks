@@ -15,7 +15,7 @@ from hooks import config as hooks_config
 from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
-from scripts.claude_config import claude_home, claude_json
+from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding
 from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
@@ -654,7 +654,8 @@ def _take(
 
 
 def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozenset()) -> tuple[Path, str]:
-    rendered = claude_home(environ)
+    source = outside_login(environ)
+    rendered = claude_home(source)
     refused = refusal(rendered, cwd)
     if refused:
         raise LoginRefused(refused)
@@ -665,7 +666,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
         target = home(number)
         shared = any(owner != name for owner in holders(folder)) and (target / binding.FILE).is_file()
         if not shared:
-            target = _rebuild(folder, rendered, config=claude_json(environ))
+            target = _rebuild(folder, rendered, config=claude_json(source))
         renders = folder / f".{RENDERS}.tmp"
         _write(
             renders,
@@ -764,12 +765,13 @@ def rendered_chain(home: Path, name: str | None) -> list[str]:
 
 
 def browser_home(environ: Mapping[str, str]) -> Path:
+    source = outside_login(environ)
     for number in numbers():
         with _locked(root(number)) as folder:
             if _private(home(number)) or holders(folder):
                 continue
             _claim(folder, environ["AGENTIHOOKS_AGENT_NAME"], os.getpid(), _alive, 0, True)
-            return _rebuild(folder, claude_home(environ), config=claude_json(environ))
+            return _rebuild(folder, claude_home(source), config=claude_json(source))
     raise LoginRefused(FULL.format(cap=MAX_SLOTS))
 
 
@@ -851,9 +853,9 @@ def _token_folder(environ: Mapping[str, str]) -> Path:
 
 
 def token_home(environ: Mapping[str, str]) -> Path:
-    folder = _token_folder(environ)
+    folder, source = _token_folder(environ), outside_login(environ)
     with _locked(folder):
-        target = _rebuild(folder, claude_home(environ), config=claude_json(environ))
+        target = _rebuild(folder, claude_home(source), config=claude_json(source))
         (target / CREDENTIALS).unlink(missing_ok=True)
         path = target / "settings.json"
         settings = _read(path)

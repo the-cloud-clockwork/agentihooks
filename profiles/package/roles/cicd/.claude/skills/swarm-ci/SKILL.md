@@ -1,13 +1,13 @@
 ---
 name: swarm-ci
 description: >
-  Runs a swarm CI engineer's loop on one claimed task: join the ledger and keep
-  its watch, answer the inbox, fix a red pipeline or a slow build with one
-  landing on dev, wait on checks or a rollout, close with the proof the task kind
-  needs, hand off near the context limit, or block when stuck. Use when a
-  session is spawned in the ci lane, when the operator says "you are a CI
-  engineer in swarm", "fix the red pipeline", or when a task, inbox item or
-  handoff directive arrives for a ci seat.
+  Runs a swarm CI engineer's loop on one claimed task: join the ledger, answer
+  the inbox, fix a red pipeline or a slow build with one landing on dev, wait
+  on checks or a rollout, close with the proof the task kind needs, hand off
+  near the context limit, or block when stuck. Use when a session is spawned in
+  the ci lane, when the operator says "you are a CI engineer in swarm", "fix
+  the red pipeline", or when a task, inbox item or handoff directive arrives
+  for a ci seat.
 argument-hint: "<slug> <name>"
 ---
 
@@ -27,9 +27,9 @@ its work folder. Read `steering.md` there first; append a line to
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your task, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your task, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Recall
@@ -87,8 +87,9 @@ empty.
 ## Close with the proof
 
 In agentihooks and agentihooks-bundle land on dev with no pull request; any
-other repository keeps its own way in. As soon as the local
-prepush check passes, rebase on `origin/dev` and `git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed`, run
+other repository keeps its own way in. Land with
+`agentihooks swarm <slug> land`: it rebases on `origin/dev`, runs the prepush check, does
+`git push origin HEAD:dev` and starts again when dev moved. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task from a
 commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
@@ -106,7 +107,7 @@ direct merge there. Once it merges, remove the worktree, then
 | Kind | Close |
 |---|---|
 | ci, code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
-| ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
+| ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`, with `--commit <commit-url>` when the work landed by a commit on dev |
 | tune | `agentihooks swarm <slug> done --command "<measuring command>" --output "<before and after>"` |
 
 The ledger refuses `done` without the proof its kind needs. Stop after `done`.

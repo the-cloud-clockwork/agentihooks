@@ -95,6 +95,7 @@ STATS_FILES = {
 }
 LOCKFILE = ".github/test-requirements.lock"
 EXCLUDES = ".github/test-excludes.txt"
+CONSTRAINTS = ".github/test-constraints.txt"
 
 
 def repository(root: Path, files: dict[str, str]) -> Path:
@@ -318,6 +319,29 @@ def test_a_test_requirements_lock_change_rekeys_every_stats_unit(tmp_path: Path)
     files = ["tests/test_a.py", "tests/test_b.py"]
     before = expand_mutation.stats_units(root, files)
     edit(root, lock, "pytest==8.4.2", "pytest==8.4.3")
+    after = expand_mutation.stats_units(root, files)
+    assert [unit.members for unit in after] == [unit.members for unit in before]
+    assert {unit.key for unit in after}.isdisjoint(unit.key for unit in before)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [EXCLUDES, CONSTRAINTS])
+def test_a_test_excludes_or_constraints_change_rekeys_every_mutant_unit(tmp_path: Path, path: str) -> None:
+    root = repository(tmp_path, {**MUTANT_FILES, path: "old\n"})
+    before = keys(root)
+    edit(root, path, "old", "new")
+    after = keys(root)
+    assert before.keys() == after.keys()
+    assert all(before[name] != after[name] for name in before)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [EXCLUDES, CONSTRAINTS])
+def test_a_test_excludes_or_constraints_change_rekeys_every_stats_unit(tmp_path: Path, path: str) -> None:
+    root = repository(tmp_path, {**STATS_FILES, path: "old\n"})
+    files = ["tests/test_a.py", "tests/test_b.py"]
+    before = expand_mutation.stats_units(root, files)
+    edit(root, path, "old", "new")
     after = expand_mutation.stats_units(root, files)
     assert [unit.members for unit in after] == [unit.members for unit in before]
     assert {unit.key for unit in after}.isdisjoint(unit.key for unit in before)

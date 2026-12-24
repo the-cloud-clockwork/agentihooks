@@ -261,7 +261,7 @@ def submit(
     return {"id": entry["item"], "op": entry["op"], "state": "queued"}
 
 
-def flush(store: InboxStore | None) -> Report:
+def flush(store: Any) -> Report:
     """Replay every queued record in order; a failing destination keeps that record and its later ones for later, and a
     resource still in revision conflict keeps only the later records that write it or a resource a kept record writes."""
     report = Report()

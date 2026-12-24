@@ -14,6 +14,7 @@ from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
 
 STAMP = "ci_prepush"
+GRADED = "ci_prepush.graded"
 BASE = "origin/dev"
 WORKERS = "2"
 LINTED = ("hooks/", "scripts/", "tests/")
@@ -28,6 +29,10 @@ FRAGMENT_STEP = "changelog fragments"
 PULL_READ_TIMEOUT = 3
 RELEASED = "origin/main"
 EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
+COMMENT_GRADER = "scripts/no_comments.py"
+COMMENT_FREE = "tests/COMMENT_FREE_PATHS.json"
+PACKAGE = "scripts/ci_prepush/"
+WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
 
 
@@ -233,7 +238,7 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
             target.write_text(shown.stdout)
 
 
-def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _size_step(root: Path, revision: str, grade: Path, moved: set[str] | None = None) -> list[tuple[str, list[str]]]:
     for name in (ALLOWLIST, GRADER):
         if not _git(root, "ls-tree", revision, name):
             print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {name} to grade against.")
@@ -243,7 +248,10 @@ def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[s
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(_git(root, "show", f"{revision}:{name}") + "\n")
     _snapshot_sources(root, revision, grade)
-    return [("size limits", [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)])]
+    command = [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]
+    if moved is not None and "--files" in (grade / GRADER).read_text():
+        command += ["--files", *sorted(moved)]
+    return [("size limits", command)]
 
 
 def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
@@ -303,13 +311,42 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
-def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
+def _differing(root: Path, older: str, newer: str) -> set[str]:
+    return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
+
+
+def _moved(root: Path, merge_base: str) -> set[str] | None:
+    """Return the files that can grade differently than at the last green head, or None when everything can.
+
+    They differ between the two heads or between the bases the heads are graded against. Everything can grade differently
+    when no green head is recorded or when the check itself, a grader or its list is among them.
+    """
+    record = stamp_path(root).with_name(GRADED)
+    if not record.is_file():
+        return None
+    head, base = record.read_text().split()
+    moved = _differing(root, head, "HEAD") | _differing(root, base, merge_base)
+    if any(name in WHOLE or name.startswith(PACKAGE) for name in moved):
+        return None
+    return moved
+
+
+def _comments_stand(root: Path, moved: set[str], own: set[str]) -> bool:
+    """Whether the comment grade of the last green head holds: no moved file is one the branch changes, none is gone,
+    and the branch leaves the comment free list alone."""
+    return not moved & own and COMMENT_FREE not in own and all((root / name).exists() for name in moved)
+
+
+def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = False) -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
+    moved = _moved(root, merge_base) if landing else None
+    own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_size_step(root, merge_base, grade))
-    steps.extend(_comment_step(root, merge_base, grade))
+    steps.extend(_size_step(root, merge_base, grade, None if ALLOWLIST in own else moved))
+    if moved is None or not _comments_stand(root, moved, own):
+        steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
@@ -332,6 +369,7 @@ def run(
     execute: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     branch: str = "",
     required: bool = False,
+    landing: bool = False,
 ) -> int:
     began = time.monotonic()
     stamp = stamp_path(root)
@@ -339,13 +377,14 @@ def run(
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         print("ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.")
         return 1
-    if base == BASE:
+    if base == BASE and not landing:
         _fetch(root)
+    merge_base = _git(root, "merge-base", base, "HEAD")
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
     pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"}
     failed = []
     with tempfile.TemporaryDirectory() as grade:
-        for name, command in plan(root, base, Path(grade), branch):
+        for name, command in plan(root, base, Path(grade), branch, landing):
             started = time.monotonic()
             requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
             print(f"ci_prepush: {name}")
@@ -362,6 +401,7 @@ def run(
         return 1
     head = _git(root, "rev-parse", "HEAD")
     stamp.write_text(head)
+    stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
     return 0
 
@@ -400,8 +440,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--refresh-types", action="store_true")
     parser.add_argument("--branch", default="")
     parser.add_argument("--require-fragment", action="store_true")
+    parser.add_argument("--landing", action="store_true")
     args = parser.parse_args(argv)
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
     if args.refresh_types:
         return refresh_types(root, args.base)
-    return run(root, args.base, branch=args.branch, required=args.require_fragment)
+    return run(root, args.base, branch=args.branch, required=args.require_fragment, landing=args.landing)

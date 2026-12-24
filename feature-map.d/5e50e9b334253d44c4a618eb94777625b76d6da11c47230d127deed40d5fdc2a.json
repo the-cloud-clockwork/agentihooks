@@ -1,0 +1,15 @@
+{
+  "id": "claude-ai-slot-live-smoke",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-slot-only-login",
+  "behaviour": "scripts/claude_slot_smoke.sh starts real claude ai sessions on a stored login in a throwaway home and fails when a slot, a restart from inside it or a quick engineer of a slot master reads anything but the main folder, when a setting saved in a slot stays there, when two slots share an account, or when an old copied folder is not set aside with its conversation resumable. With AGENTIHOOKS_SLOT_SMOKE_NOTIFY set, the reinstall sweep runs it once for each new commit on the watched launch files and each new Claude Code version; a red run sends one inbox item to that address.",
+  "seam": "scripts.claude_slot_smoke.main and watch through scripts.reinstall_cli.main",
+  "tests": [
+    "tests/test_claude_slot_smoke.py::test_the_sweep_runs_the_smoke_once_for_each_change_and_a_red_run_sends_one_item",
+    "tests/test_claude_slot_smoke.py::test_a_smoke_that_never_ends_is_red",
+    "tests/test_claude_slot_smoke.py::test_no_live_session_starts_by_itself_without_an_address",
+    "tests/test_claude_slot_smoke.py::test_the_tested_name_changes_with_the_watched_files_and_the_claude_version",
+    "tests/test_claude_slot_smoke.py::test_an_answer_with_an_old_word_or_without_a_new_one_is_wrong",
+    "tests/test_claude_slot_smoke.py::test_a_report_line_hides_the_account"
+  ]
+}

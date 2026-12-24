@@ -66,11 +66,13 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_the_header_shows_no_warning_text(tab):
     assert tab.locator("#banner").inner_text() == ""
     assert WARNING not in tab.locator("header").inner_text()
 
 
+@pytest.mark.browser
 def test_the_alert_icon_sits_directly_under_the_bell_with_a_count(tab):
     rail = tab.locator("#icon-strip > *").evaluate_all("els => els.map((el) => el.id)")
     assert rail[rail.index("bell") + 1] == "alert-fab"
@@ -80,6 +82,7 @@ def test_the_alert_icon_sits_directly_under_the_bell_with_a_count(tab):
 
 
 @pytest.mark.feature("ledger-alerts-panel")
+@pytest.mark.browser
 def test_the_panel_lists_open_alerts_and_who_holds_a_claimed_one(tab):
     tab.locator("#alert-fab").click()
     assert tab.locator("#alert-panel").is_visible()
@@ -90,6 +93,7 @@ def test_the_panel_lists_open_alerts_and_who_holds_a_claimed_one(tab):
 
 
 @pytest.mark.feature("ledger-alerts-panel")
+@pytest.mark.browser
 def test_claim_and_close_from_the_panel_send_their_ops(tab):
     tab.locator("#alert-fab").click()
     row = tab.locator("#alert-al-3-0")
@@ -107,6 +111,7 @@ def test_claim_and_close_from_the_panel_send_their_ops(tab):
     assert kinds == [("alert_claim", "al-3-0", None), ("alert_close", "al-3-0", "Trimmed the phase")]
 
 
+@pytest.mark.browser
 def test_the_panel_header_does_not_fold_it(tab):
     tab.locator("#alert-fab").click()
     assert tab.locator("#alert-fold").evaluate("el => el.querySelector('summary')") is None

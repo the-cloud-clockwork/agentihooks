@@ -10,7 +10,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import prompt
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import masters, slave_seats
+from scripts.swarm_v2 import master_scale, masters, slave_seats
 from scripts.tick.steps import masters as master_steps
 
 pytestmark = pytest.mark.unit
@@ -209,6 +209,69 @@ def test_the_tick_revives_a_numbered_master_seat(swarm: RedisStore, respawns: li
     _pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS)
     assert respawns == [("master-2", START_MS + slave_seats.REVIVE_GRACE_MS)]
     assert "sw-slave-2" in _names(swarm)
+
+
+def _second_seat(swarm: RedisStore) -> Runtime:
+    """A swarm of two master seats, both held by live masters with their slaves beside them."""
+    masters.MasterSeats(swarm.redis).set_count(SLUG, 2)
+    _hold_front(swarm)
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", SLAVE, SLAVE, seat=SLAVE_SECOND, state="working"))
+    swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working"))
+    swarm.seats.occupy(SECOND, "sw-master-2", at=1)
+    return Runtime({"sw-slave-1", "sw-slave-2", "sw-master-1", "sw-master-2"})
+
+
+def _ask_to_retire(swarm: RedisStore, asks: dict[str, list[Any]]) -> None:
+    client: Any = swarm.redis
+    client.hset(masters.MasterSeats(client).key(SLUG), master_scale.RETIRING, json.dumps(asks))
+
+
+def _second_master_leaves(swarm: RedisStore, runtime: Runtime) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="finished"))
+    runtime.live.discard("sw-master-2")
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+@pytest.mark.parametrize("spent", [[], [START_MS, START_MS + 1, START_MS + 2]])
+def test_a_retiring_seat_whose_master_left_gives_no_wake_no_revive_and_no_alert(
+    swarm: RedisStore, respawns: list[tuple[str, int]], spent: list[int]
+) -> None:
+    runtime, ledger = _second_seat(swarm), Ledger()
+    _spend(swarm, "master-2", spent)
+    _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+    _second_master_leaves(swarm, runtime)
+    actions = _pass(swarm, runtime, START_MS, ledger)
+    actions += _pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS, ledger)
+    assert slave_seats.WOKEN.format(master=SECOND, slave=SLAVE_SECOND) not in actions
+    assert slave_seats.down_records(swarm, SLUG) == {}
+    assert InboxStore(swarm.redis).inbox(SLAVE_SECOND) == []
+    assert respawns == [] and ledger.raised == []
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_master_that_dies_with_no_open_retire_ask_is_woken_for_and_revived(
+    swarm: RedisStore, respawns: list[tuple[str, int]], asked: bool
+) -> None:
+    runtime = _second_seat(swarm)
+    if asked:
+        _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+        _pass(swarm, runtime, START_MS)
+        _ask_to_retire(swarm, {})
+    _second_master_leaves(swarm, runtime)
+    died = START_MS + MINUTE_MS
+    assert slave_seats.WOKEN.format(master=SECOND, slave=SLAVE_SECOND) in _pass(swarm, runtime, died)
+    _pass(swarm, runtime, died + slave_seats.REVIVE_GRACE_MS)
+    assert respawns == [("master-2", died + slave_seats.REVIVE_GRACE_MS)]
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+def test_a_revive_asked_for_a_retiring_seat_answers_so_and_spends_no_respawn(swarm: RedisStore) -> None:
+    _second_seat(swarm)
+    _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+    answer = slave_seats.revive(swarm, SLUG, "master-2", START_MS, lambda: ["respawned"])
+    assert answer == [f"master seat {SECOND} is retiring as the swarm shrinks, so it is not revived"]
+    assert night_watch.read(swarm, SLUG) == {}
 
 
 @pytest.mark.feature("slave-revives-master")

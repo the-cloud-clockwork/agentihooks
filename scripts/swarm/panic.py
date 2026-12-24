@@ -56,6 +56,7 @@ FIX_LINK = re.compile(
     r"https://github\.com/([^/]+/[^/]+)/(?:pull/([0-9]+)|tree/(?!refs/)([A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*))"
 )
 ACTIVE = frozenset({"queued", "in_progress", "waiting", "pending", "requested"})
+FINISHED_RUN = "Cannot cancel a workflow run that is completed"
 TOOL_SECONDS = 60.0
 RUN_READ_SECONDS = 10.0
 MERGED_FIXES = "merged-fixes"
@@ -432,8 +433,9 @@ def cancel_runs(
     workflow run event runs a fix's run triggered and the runs on a fix's merge queue commit, merge commit or merged
     integration branch head; a fix pull request spares its head branch and a fix branch link its branch only in its
     own repository, and a branch link is never read as a pull request. With ``cache``, the store and the swarm's
-    slug, a merged fix pull request is read once and kept, so each sweep reads only the open ones."""
-    from scripts.swarm.stack import GITHUB, repo_key
+    slug, a merged fix pull request is read once and kept, so each sweep reads only the open ones. A run GitHub
+    refuses to cancel because it is completed counts as cancelled and its line says so; any other refusal raises."""
+    from scripts.swarm.stack import GITHUB, refusal, repo_key
 
     named = [(fix, *branch_fix(fix)) for fix in fixes]
     changes = [fix_state(cache, fix) for fix, _, branch in named if not branch]
@@ -449,8 +451,14 @@ def cancel_runs(
         for row in rows:
             if not _owned(row, owns) or _spared(row, kept, spared):
                 continue
-            provider.cancel_run(row.id, deadline=Deadline.after(TOOL_SECONDS))
-            cancelled.append(f"{repo} run {row.id} on {row.branch}")
+            line = f"{repo} run {row.id} on {row.branch}"
+            try:
+                provider.cancel_run(row.id, deadline=Deadline.after(TOOL_SECONDS))
+            except subprocess.CalledProcessError as error:
+                if FINISHED_RUN not in refusal(error):
+                    raise
+                line = f"{line}, already finished"
+            cancelled.append(line)
     return cancelled
 
 

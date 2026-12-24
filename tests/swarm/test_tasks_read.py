@@ -12,7 +12,7 @@ TASKS = [
     {"id": "t1", "state": "open", "lane": "eng", "kind": "code", "rank": "high", "depends_on": []},
     {"id": "t2", "state": "claimed", "lane": "ci", "awaiting": "merge", "pr_url": "https://example.test/pull/2"},
 ]
-FREEZES = [{"target": "lane:ci", "verb": "freeze"}, {"target": "tasks/t1", "verb": "focus"}]
+FREEZES = [{"target": "lane:ci", "verb": "focus"}, {"target": "tasks/t1", "verb": "focus"}]
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
 
 @pytest.mark.feature("swarm-tasks-read-command")
-def test_swarm_tasks_prints_every_task_row_and_freeze_of_the_swarm_as_one_json_document(
+def test_swarm_tasks_prints_every_task_row_and_focus_of_the_swarm_as_one_json_document(
     reads: list[tuple[str, str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["sw", "tasks"]) == 0

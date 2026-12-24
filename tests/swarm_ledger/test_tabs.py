@@ -58,6 +58,7 @@ def tab(browser):
 
 
 @pytest.mark.feature("ledger-tabs")
+@pytest.mark.browser
 def test_tabs_keep_the_shell_fixed_and_scroll_only_the_active_body(tab):
     assert tab.get_by_role("tab", name="Ledger").count() == 1
     assert tab.get_by_role("tab", name="Swarm").count() == 1
@@ -73,6 +74,7 @@ def test_tabs_keep_the_shell_fixed_and_scroll_only_the_active_body(tab):
 
 
 @pytest.mark.feature("ledger-tabs")
+@pytest.mark.browser
 def test_tab_choice_hash_keyboard_and_scroll_positions_survive_switches(tab):
     tab.get_by_role("tab", name="Swarm").click()
     assert tab.locator("#swarm").is_visible()
@@ -101,6 +103,7 @@ def test_tab_choice_hash_keyboard_and_scroll_positions_survive_switches(tab):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.browser
 def test_swarm_contains_the_operational_blocks_and_nothing_overflows(tab, width):
     tab.set_viewport_size({"width": width, "height": 844})
     tab.get_by_role("tab", name="Swarm").click()
@@ -123,12 +126,14 @@ def test_swarm_contains_the_operational_blocks_and_nothing_overflows(tab, width)
         assert tab.locator("#bell").evaluate("el => !!el.closest('#icon-strip')")
 
 
+@pytest.mark.browser
 def test_an_agent_row_links_its_task_id_to_the_task_in_the_ledger(tab):
     tab.get_by_role("tab", name="Swarm").click()
     link = tab.locator("#swarm-agents a", has_text="one")
     assert link.get_attribute("href") == "#item-tasks-one"
 
 
+@pytest.mark.browser
 def test_global_comment_choice_survives_reload_and_the_next_click_collapses(tab):
     doc = {
         **DOC,
@@ -149,6 +154,7 @@ def test_global_comment_choice_survives_reload_and_the_next_click_collapses(tab)
     assert tab.locator("#sec-phases details[data-key]").get_attribute("open") is None
 
 
+@pytest.mark.browser
 def test_failed_status_read_keeps_the_observed_state_and_reports_the_failure(tab):
     tab.get_by_role("tab", name="Swarm").click()
     assert tab.locator("#swarm-state").text_content() == "running"

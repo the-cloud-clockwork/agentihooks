@@ -29,9 +29,11 @@ ROUTING = (
     "small in context, vague, or wider than one delivery",
     "before any engineer or ci agent claims it",
     "description has 40 words or more, a stated proof, a territory and, for code and ci work, a named seam is build ready",
-    "It skips the planner, the plan pass and the slice check",
+    "It skips the planner",
     "The master may write such a spec itself, operator orders and follow ups included",
-    '`agentihooks api --slug <slug> --as <name> phase add <id> "<title>" --planning auto`',
+    '`agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane plan --kind plan --phase <phase> '
+    '--description "<work to slice>"`',
+    "The swarm queues no planner on its own",
     "`max-plan-agents` above zero while plan work is open",
     "`agentihooks swarm <slug> focus phases/<id> --bottom`",
     "publishes it with slice markers",
@@ -97,7 +99,8 @@ def test_task_writers_mark_a_fix_with_the_task_add_flags_and_a_registered_check(
     assert (args.change, args.repairs, args.fresh_check) == ("fix", "cause", "check")
     assert '`--change fix --repairs "<proven cause>" --fresh-check <check>` to `task add`' in text
     assert "`--change feature`" in text and "`--change diagnostic`" in text
-    assert [name for name in fresh_proof.CHECKS if f"`{name}`" not in text] == []
+    assert "`agentihooks api --slug <slug> --as <name> fresh-checks`" in text
+    assert [name for name in fresh_proof.CHECKS if f"`{name}`" in text] == []
 
 
 @pytest.mark.feature("planners-first-rule")
@@ -109,14 +112,3 @@ def test_no_package_file_keeps_the_standalone_line() -> None:
     ]
 
     assert held == []
-
-
-@pytest.mark.feature("planners-first-rule")
-def test_planner_skill_plans_one_thin_task_as_well_as_a_phase() -> None:
-    raw = PLANNER_SKILL.read_text()
-    description = _flat(raw.split("---")[1])
-    slice_section = _flat(raw.split("\n## Slice\n", 1)[1].split("\n## ", 1)[0])
-
-    assert "one thin or vague task" in description
-    assert "names a single thin or vague task" in slice_section
-    assert [part for part in PLAN_PARTS if part not in slice_section] == []

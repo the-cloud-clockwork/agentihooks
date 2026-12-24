@@ -1,0 +1,18 @@
+rules:
+  - id: lab-reap-requeues-at-class-back
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The reap of an expired lab lease requeues its job at the back of its class. On 9 December a type unit lost twice
+      held its check for over forty minutes, and on 24 December requeued static units waited up to 18 minutes and
+      release test units over two hours for their one recovery. Requeue with ahead=FRONT so the job leases next.
+    paths:
+      include:
+        - /scripts/ci_lab/queue_steps.py
+        - lab-reap-requeues-at-class-back.py
+    patterns:
+      - pattern: _again(...)
+      - pattern-inside: |
+          def reap(...):
+              ...
+      - pattern-not: _again(..., ahead=FRONT)

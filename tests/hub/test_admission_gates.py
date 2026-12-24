@@ -107,7 +107,8 @@ def test_an_admission_claims_the_task_its_dependency_left_open_once_the_dependen
 
 @pytest.mark.feature("swarm-claim-four-holds")
 def test_an_admission_claims_a_task_every_cut_hold_stopped(gates: SimpleNamespace) -> None:
-    gates.found["freezes"] = [{"verb": "freeze", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"}]
+    stored_freeze, focus = {"verb": "freeze", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"}
+    gates.found["freezes"] = [stored_freeze, focus]
     gates.rows["t1"].update(
         phase="p2", enhancement="needed", awaiting="verify", contract={"after_at": "99999999999999"}
     )

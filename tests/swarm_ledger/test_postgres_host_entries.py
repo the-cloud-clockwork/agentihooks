@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +18,7 @@ STATE = {"title": "copy", "tasks": [], "_meta": {"rev": 1, "events": []}}
 @dataclass(frozen=True)
 class Copy:
     generation: int
-    text: str
+    pieces: Iterable[str]
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def connected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Any, Any
     pool.take.return_value = raw
     monkeypatch.setattr(postgres, "pool", lambda address: pool)
     monkeypatch.setattr(sqlite, "load", lambda connection, slug: deepcopy(STATE))
-    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug: [])
+    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug, held: [])
     copies = host_entries.Copies(tmp_path / "entries", "database")
     repository = postgres.PostgresLedgerRepository("database", copies=copies)
     return repository, postgres.Connection("database"), raw
@@ -140,8 +141,8 @@ def test_a_purge_drops_the_copy_after_its_queued_save(
 @pytest.mark.feature("ledger-copy-after-commit")
 def test_a_deferred_older_copy_never_replaces_a_newer_generation(tmp_path: Path) -> None:
     copies = host_entries.Copies(tmp_path / "entries", "database")
-    copies.keep("copy", Copy(generation=200, text='{"new":true}'), True)
-    copies.keep("copy", Copy(generation=100, text='{"old":true}'), True)
+    copies.keep("copy", Copy(generation=200, pieces='{"new":true}'), True)
+    copies.keep("copy", Copy(generation=100, pieces='{"old":true}'), True)
     assert copies.generations == {"copy": 200}
     stored = host_entries.read(host_entries.path(copies.held, ("database", "copy")), 200)
     assert stored is not None
@@ -212,7 +213,7 @@ def test_adoption_during_a_save_preserves_the_newer_host_generation(
     copies.keep("copy", Copy(100, '{"old":true}'), True)
     write = host_entries.write
 
-    def write_then_adopt(file: Path, generation: int, text: str) -> None:
+    def write_then_adopt(file: Path, generation: int, text: Iterable[str]) -> None:
         write(file, generation, text)
         if generation == 200:
             write(file, 300, '{"external":true}')

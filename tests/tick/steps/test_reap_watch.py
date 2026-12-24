@@ -595,7 +595,8 @@ def test_an_agent_awaiting_a_decision_or_a_starting_master_is_not_judged(
     agent = _agent(state=state, lane=lane)
     monkeypatch.setattr(agents.operator_grace, "due", calls.fn("due", agent))
     assert agents._reap_agent(judging, agent) == []
-    assert calls[:1] == ([] if skipped else [("due", (judging.store, "sw", agent, False, NOW))])
+    assert calls[0] == ("due", (judging.store, "sw", agent, False, NOW))
+    assert (len(calls) == 1) is skipped
 
 
 @pytest.mark.feature("swarm-tick-agents-reap")

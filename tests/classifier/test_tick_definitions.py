@@ -36,20 +36,6 @@ RESPONSIBILITY = {
 }
 CASES = [
     (
-        "task-grouping",
-        {"groups": ["t1 titled One, t2 titled Two", "t3 titled Three, t4 titled Four"]},
-        {"confidence": 0.6},
-        {
-            f"group_{index}": YesNo(
-                f"Tasks {named}: is this one change surface that one pull request, one review and one browser check "
-                "cover?",
-                "one change surface, one review and one browser check cover every task",
-                "the tasks need separate changes, reviews or browser checks",
-            )
-            for index, named in enumerate(["t1 titled One, t2 titled Two", "t3 titled Three, t4 titled Four"])
-        },
-    ),
-    (
         "task-difficulty",
         {"id": "t2", "title": 'Fix {the} "page"'},
         {"confidence": 0.6},

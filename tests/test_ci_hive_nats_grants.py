@@ -22,25 +22,31 @@ LAB_STREAM = "AGENTIHOOKS-CI-LAB-HEADS"
 LAB_DURABLE = "ci-lab-scheduler"
 LAB_HEADS = f"{LAB_STREAM}.{LAB_DURABLE}"
 LAB_LEAF = "scripts/events/lab_names.py"
-LEAF_VALUES = {"LAB_STREAM": LAB_STREAM, "LAB_CONSUMER": LAB_DURABLE}
-LAB_FROM = f"the agentihooks lab scheduler ({LAB_LEAF} LAB_STREAM, {LAB_LEAF} LAB_CONSUMER)"
+LAB_RELAY = "ci-lab-relay"
+LEAF_VALUES = {"LAB_STREAM": LAB_STREAM, "LAB_CONSUMER": LAB_DURABLE, "RELAY_CONSUMER": LAB_RELAY}
+LAB_FROM = f"the agentihooks lab scheduler ({LAB_LEAF} LAB_STREAM, {LAB_LEAF} LAB_CONSUMER, {LAB_LEAF} RELAY_CONSUMER)"
 
 
-def _lab_publish(stream: str = LAB_STREAM, durable: str = LAB_DURABLE) -> list[str]:
+def _lab_publish(stream: str = LAB_STREAM, durable: str = LAB_DURABLE, relay: str = LAB_RELAY) -> list[str]:
     return [
-        f"$JS.API.CONSUMER.INFO.{stream}.{durable}",
-        f"$JS.API.CONSUMER.MSG.NEXT.{stream}.{durable}",
-        f"$JS.ACK.{stream}.{durable}.>",
+        subject
+        for name in (durable, relay)
+        for subject in (
+            f"$JS.API.CONSUMER.INFO.{stream}.{name}",
+            f"$JS.API.CONSUMER.MSG.NEXT.{stream}.{name}",
+            f"$JS.ACK.{stream}.{name}.>",
+        )
     ]
 
 
 LAB = {"publish": {"allow": _lab_publish()}, "subscribe": {"allow": SUBSCRIBE}}
 
 
-def _lab_sources(root: Path, stream: str = LAB_STREAM, durable: str = LAB_DURABLE) -> None:
+def _lab_sources(root: Path, stream: str = LAB_STREAM, durable: str = LAB_DURABLE, relay: str = LAB_RELAY) -> None:
     path = root / LAB_LEAF
     path.parent.mkdir(parents=True, exist_ok=True)
-    names = "".join(f"{name} = {value!r}\n" for name, value in zip(LEAF_VALUES, (stream, durable), strict=True))
+    values = zip(LEAF_VALUES, (stream, durable, relay), strict=True)
+    names = "".join(f"{name} = {value!r}\n" for name, value in values)
     path.write_text(f"{names}raise RuntimeError('the grant check ran {LAB_LEAF}')\n")
 
 
@@ -95,7 +101,7 @@ MATCH = [
     "The hive member NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
     "The controller NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
     "The ledger NATS grants match antoncore: 28 publish and 3 subscribe subjects.",
-    "The antoncore swarm-ci-lab-scheduler user grants the lab scheduler's 3 publish and 1 subscribe subjects.",
+    "The antoncore swarm-ci-lab-scheduler user grants the lab scheduler's 6 publish and 1 subscribe subjects.",
 ]
 
 
@@ -623,14 +629,14 @@ def test_the_lab_scheduler_grant_passes_beside_other_subjects_without_running_th
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     agentihooks, _ = _matching(tmp_path)
-    publish = ["ci.lab.>", *_lab_publish(durable="ci-lab-relay"), *_lab_publish()]
+    publish = ["ci.lab.>", *_lab_publish(relay="other"), *_lab_publish()]
     antoncore = _lab_antoncore(tmp_path, {"publish": {"allow": publish}, "subscribe": {"allow": SUBSCRIBE}})
     assert _run(capsys, agentihooks, antoncore) == (0, MATCH)
 
 
 @pytest.mark.feature("lab-scheduler-nats-grants")
 @pytest.mark.parametrize("cover", [[], ["$JS.>"]], ids=["absent", "wildcard"])
-@pytest.mark.parametrize("lacked", range(3), ids=["info", "next", "ack"])
+@pytest.mark.parametrize("lacked", range(6), ids=["info", "next", "ack", "relay-info", "relay-next", "relay-ack"])
 def test_each_lab_consumer_subject_the_antoncore_user_lacks_is_red(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], lacked: int, cover: list[str]
 ) -> None:
@@ -661,7 +667,7 @@ def test_a_lab_scheduler_user_of_a_listed_account_is_graded_under_that_accounts_
     assert _run(capsys, agentihooks, _account_lab(tmp_path / "named", named, accounts)) == (0, MATCH)
     assert _run(capsys, agentihooks, _account_lab(tmp_path / "default", _lab_publish(), accounts)) == (
         1,
-        [_unnamed("publish", subject) for subject in named[:2]],
+        [_unnamed("publish", subject) for subject in sorted(set(named) - set(_lab_publish()))],
     )
 
 
@@ -688,16 +694,23 @@ def test_a_lab_scheduler_user_without_the_reply_inbox_is_red(
 
 @pytest.mark.feature("lab-scheduler-nats-grants")
 @pytest.mark.parametrize(
-    "stream,durable", [("CI-LAB-HEADS-2", LAB_DURABLE), (LAB_STREAM, "ci-lab-scheduler-2")], ids=["stream", "durable"]
+    "stream,durable,relay",
+    [
+        ("CI-LAB-HEADS-2", LAB_DURABLE, LAB_RELAY),
+        (LAB_STREAM, "ci-lab-scheduler-2", LAB_RELAY),
+        (LAB_STREAM, LAB_DURABLE, "ci-lab-relay-2"),
+    ],
+    ids=["stream", "durable", "relay"],
 )
 def test_a_renamed_lab_stream_or_durable_is_red_until_antoncore_grants_the_new_name(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], stream: str, durable: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stream: str, durable: str, relay: str
 ) -> None:
     agentihooks, _ = _matching(tmp_path)
-    _lab_sources(agentihooks, stream, durable)
-    renamed = _lab_publish(stream, durable)
+    _lab_sources(agentihooks, stream, durable, relay)
+    renamed = _lab_publish(stream, durable, relay)
     stale = _lab_antoncore(tmp_path / "stale", LAB)
-    assert _run(capsys, agentihooks, stale) == (1, [_unnamed("publish", subject) for subject in sorted(renamed)])
+    lacking = sorted(set(renamed) - set(_lab_publish()))
+    assert _run(capsys, agentihooks, stale) == (1, [_unnamed("publish", subject) for subject in lacking])
     granted = _lab_antoncore(tmp_path / "granted", {"publish": {"allow": renamed}, "subscribe": {"allow": SUBSCRIBE}})
     assert _run(capsys, agentihooks, granted) == (0, MATCH)
 
@@ -790,22 +803,30 @@ def test_an_unreadable_lab_source_fails_closed(
 
 @pytest.mark.feature("lab-scheduler-nats-grants")
 @pytest.mark.parametrize(
-    "name,kept,stream,durable",
+    "name,kept,stream,durable,relay",
     [
-        ("LAB_STREAM", LAB_STREAM, "renamed", LAB_DURABLE),
-        ("LAB_CONSUMER", LAB_DURABLE, LAB_STREAM, "renamed"),
+        ("LAB_STREAM", LAB_STREAM, "renamed", LAB_DURABLE, LAB_RELAY),
+        ("LAB_CONSUMER", LAB_DURABLE, LAB_STREAM, "renamed", LAB_RELAY),
+        ("RELAY_CONSUMER", LAB_RELAY, LAB_STREAM, LAB_DURABLE, "renamed"),
     ],
-    ids=["stream", "durable"],
+    ids=["stream", "durable", "relay"],
 )
 def test_the_last_assignment_of_a_lab_name_is_the_one_graded(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, kept: str, stream: str, durable: str
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    kept: str,
+    stream: str,
+    durable: str,
+    relay: str,
 ) -> None:
     agentihooks, antoncore = _matching(tmp_path)
     path = agentihooks / LAB_LEAF
     path.write_text(_leaf_with(name, f"{name} = 'renamed'\n{name}: str = {kept!r}\n"))
     assert _run(capsys, agentihooks, antoncore) == (0, MATCH)
     path.write_text(_leaf_with(name, f"{name}: str = {kept!r}\nOTHER = 1\n{name} = 'renamed'\n"))
-    expected = [_unnamed("publish", subject) for subject in sorted(_lab_publish(stream, durable))]
+    lacking = sorted(set(_lab_publish(stream, durable, relay)) - set(_lab_publish()))
+    expected = [_unnamed("publish", subject) for subject in lacking]
     assert _run(capsys, agentihooks, antoncore) == (1, expected)
 
 
@@ -824,7 +845,7 @@ def test_an_unrestricted_lab_scheduler_user_is_red(tmp_path: Path, capsys: pytes
     "direction,denied,blocked",
     [
         ("publish", ">", sorted(_lab_publish())),
-        ("publish", "$JS.ACK.>", [f"$JS.ACK.{LAB_HEADS}.>"]),
+        ("publish", "$JS.ACK.>", [f"$JS.ACK.{LAB_STREAM}.{LAB_RELAY}.>", f"$JS.ACK.{LAB_HEADS}.>"]),
         ("publish", f"$JS.API.CONSUMER.INFO.{LAB_HEADS}", [f"$JS.API.CONSUMER.INFO.{LAB_HEADS}"]),
         ("publish", f"$JS.API.CONSUMER.*.{LAB_HEADS}", [f"$JS.API.CONSUMER.INFO.{LAB_HEADS}"]),
         ("publish", f"$JS.API.CONSUMER.*.{LAB_STREAM}.other", []),
@@ -862,7 +883,7 @@ def test_a_deny_on_the_lab_scheduler_user_is_red_where_it_overlaps_a_lab_subject
 def test_the_grant_check_reads_from_this_repository_the_names_the_scheduler_binds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.ci_lab import scheduler
+    from scripts.ci_lab import relay, scheduler
     from scripts.events import nats
 
     claims = nats_grant.controller_claims()
@@ -871,7 +892,7 @@ def test_the_grant_check_reads_from_this_repository_the_names_the_scheduler_bind
     path = root / grants.SERVICE_USERS
     users = yaml.safe_load(path.read_text())["users"]
     users[3]["permissions"] = {
-        "publish": {"allow": _lab_publish(nats.LAB_STREAM, scheduler.DURABLE)},
+        "publish": {"allow": _lab_publish(nats.LAB_STREAM, scheduler.DURABLE, relay.DURABLE)},
         "subscribe": {"allow": SUBSCRIBE},
     }
     path.write_text(yaml.safe_dump({"users": users}))

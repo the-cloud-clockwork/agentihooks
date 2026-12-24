@@ -1,6 +1,5 @@
 import { LS_KEY } from "./config.js";
 import { checks, doc, ops } from "./sync.js";
-import { clearFreeze, setFreeze } from "./freezes.js";
 import { PAGE_SIZE } from "./pages.js";
 
 export const tips = {};
@@ -21,7 +20,7 @@ function entries(list) {
 }
 
 function rowMarks(d) {
-  return Object.fromEntries(["frozen", "held"].map((name) => {
+  return Object.fromEntries(["held"].map((name) => {
     const previous = d.marks?.[name];
     const marked = new Set((Array.isArray(previous) ? previous : []).filter((key) => typeof key === "string"));
     for (const kind of ["plans", "phases", "slices", "tasks"]) for (const row of entries(d[kind])) {
@@ -36,7 +35,7 @@ export function withDefaults(d) {
   const sources = (withDefaults.sources ||= new WeakMap());
   const list = (name, fields, threads) => (Array.isArray(d[name]) ? d[name] : []).map((i) => {
     const item = { ...i };
-    for (const f of fields) if (item[f] === undefined && !["depends_on", "planning", "release"].includes(f)) item[f] = f === "done" || f === "out_of_scope" ? false : "";
+    for (const f of fields) if (item[f] === undefined && !["depends_on", "release"].includes(f)) item[f] = f === "done" || f === "out_of_scope" ? false : "";
     for (const t of threads) item[t] = entries(item[t]);
     sources.set(item, i);
     return item;
@@ -54,10 +53,10 @@ export function withDefaults(d) {
     artifacts: (Array.isArray(d.artifacts) ? d.artifacts : []).filter((a) => a && typeof a.id === "string" && a.file && typeof a.file.id === "string"),
     artifact_trash: (Array.isArray(d.artifact_trash) ? d.artifact_trash : []).filter((a) => a && typeof a.id === "string" && a.file && typeof a.file.id === "string"),
     plans: entries(d.plans), slices: entries(d.slices), closed: (d._meta && d._meta.closed) || d.closed || {},
-    freezes: entries(d.freezes).filter((r) => ["freeze", "focus"].includes(r.verb) && typeof r.target === "string"),
+    freezes: entries(d.freezes).filter((r) => r.verb === "focus" && typeof r.target === "string"),
     phase_status: d.phase_status && typeof d.phase_status === "object" ? d.phase_status : {}, pending: {},
     marks: rowMarks(d),
-    phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "planning", "release"], ["comments"]),
+    phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "release"], ["comments"]),
     questions: list("questions", ["text", "out_of_scope"], ["answers", "comments"]),
     followups: list("followups", ["text", "done", "out_of_scope"], ["comments"]),
     tasks: list("tasks", ["title", "description", "phase", "lane", "state", "claimed_by", "issue_url", "pr_url", "plan_url", "done", "out_of_scope", "rank"], ["comments"]),
@@ -74,7 +73,7 @@ function threadOf(d, path) {
 }
 
 function pendingKey(op) {
-  if (["verdict", "phase_review", "task_rank"].includes(op.op)) return op.item;
+  if (["verdict", "task_rank"].includes(op.op)) return op.item;
   if (["alert_claim", "alert_close"].includes(op.op)) return `alerts/${op.target}`;
   if (["artifact_delete", "artifact_restore"].includes(op.op)) return `artifacts/${op.target}`;
   if (op.op === "priority_clear") return `priorities/${op.target}`;
@@ -102,8 +101,6 @@ export function applyOp(d, op) {
     return;
   }
   if (key) return;
-  if (op.op === "freeze_set") return setFreeze(d, op, Date.now());
-  if (op.op === "freeze_clear") return clearFreeze(d, op);
   if (op.op === "title_set") {
     d.title = op.text.trim();
     return;

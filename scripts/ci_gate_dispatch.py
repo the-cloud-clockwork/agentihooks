@@ -9,6 +9,8 @@ import json
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -18,7 +20,8 @@ SHORT_RUN = "dev-push.yml"
 SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
-CANDIDATES = 20
+CANDIDATES = 100
+READERS = 16
 TIMEOUT_S = 60
 
 
@@ -50,10 +53,14 @@ def graded(repository: str, commit: str) -> bool:
 
 def selection_base(repository: str, before: str, head: str) -> str:
     """The newest commit in the head's history whose short set was green, else the commit before the push."""
-    for run in short_runs(repository):
-        commit = str(run["head_sha"])
-        if commit != head and contains(head, commit) and graded(repository, commit):
-            return commit
+    heads = dict.fromkeys(str(run["head_sha"]) for run in short_runs(repository))
+    held = [commit for commit in heads if commit != head and contains(head, commit)]
+    with ThreadPoolExecutor(READERS) as pool:
+        for start_at in range(0, len(held), READERS):
+            batch = held[start_at : start_at + READERS]
+            for commit, green in zip(batch, pool.map(partial(graded, repository), batch), strict=True):
+                if green:
+                    return commit
     return before if contains(head, before) else f"{head}^"
 
 

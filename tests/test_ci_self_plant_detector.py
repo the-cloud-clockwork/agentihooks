@@ -19,7 +19,8 @@ def _self_plant_changed(tmp_path: Path, edited: str) -> str:
     (repo / "docs").mkdir()
     (repo / "docs/guide.md").write_text("old\n")
     (repo / ".github").mkdir()
-    (repo / ".github/test-requirements.lock").write_text("old\n")
+    for name in ("test-requirements.lock", "test-excludes.txt", "test-constraints.txt"):
+        (repo / ".github" / name).write_text("old\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run([*git, "add", "."], check=True)
@@ -46,3 +47,9 @@ def test_a_mutation_gate_source_change_still_plants(tmp_path: Path) -> None:
 @pytest.mark.feature("tracked-test-lock-cache-keys")
 def test_a_test_requirements_lock_change_still_plants(tmp_path: Path) -> None:
     assert _self_plant_changed(tmp_path, ".github/test-requirements.lock") == "changed=true\n"
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_a_test_excludes_or_constraints_change_plants(tmp_path: Path, path: str) -> None:
+    assert _self_plant_changed(tmp_path, path) == "changed=true\n"

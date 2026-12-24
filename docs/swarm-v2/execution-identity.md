@@ -14,6 +14,8 @@ Rollback: stop distributed launches before reverting the writer. Keep executions
 
 The agents hash remains a projection with the preceding record shape. New readers obtain additive identity from the executions hash in a consistent read transaction. This preserves the preceding strict dataclass decoder without requiring an old binary to understand the four added fields. Local writes watch both projection and execution history, so concurrent admission cannot be overwritten by an unadmitted legacy write.
 
+AgentRecord.member names the hive pod that runs the agent, while hive names the hive itself. Nothing sets it yet. AgentRecord.row() encodes a record for storage or a message and leaves an empty member out, because a release that predates the field refuses a row that carries it. A set member lives in the executions hash, like hive, and never in the agents hash.
+
 ## Parallel launches in one process
 
 The swarm tick launches the seats of a pass in batches sized by the runtime's launch room, one thread per launch in a batch. Each launch admits its execution through `RedisStore.start_execution`, then binds its pane and updates its record. Each of these writes watches the swarm's `executions` hash and retries when another writer changes it first. A write gives up after five watched attempts (`WRITE_ATTEMPTS`).

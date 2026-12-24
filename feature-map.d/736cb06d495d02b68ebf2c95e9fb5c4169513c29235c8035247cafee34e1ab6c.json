@@ -1,0 +1,35 @@
+{
+  "id": "master-seat-words",
+  "origin": "operator",
+  "operator_words": "We must get sure the keep going and the timer 5 min all of them can coexist and everything is protected agains regression an properly smoke tested",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "Keep going, the 300 second hold and every handoff work together, for the master of a ledger swarm and of a quick one. His last word wins: keep going lifts the context limit and takes back an accepted handoff, also one that had already finished the master's record while no successor sits, and his handoff word after it ends keep going and makes the same handoff count again. A handoff given after keep going counts. Keep going ends at the first compaction or at his handoff word, never by the hold. The hold lies on top of the handoff, the context limit, an account move, scaling down, a recycle, a hive drain, the stray reaper and terminate-agent; terminate-agent --now and the page's own Terminate act at once. A master he still talks to keeps its tools past the context limit once it handed off. The word stop ends no seat, a dead master is replaced at once, and a cron, a delivery, a notification and a launch opening are nobody's words. A master seated by hand is held by the same rule.",
+  "seam": "scripts.swarm.operator_grace, scripts.swarm.typed_time and scripts.quick.grace, written by hooks.context.keep_going.notice and hooks.context.swarm_heartbeat.keep_typed, asked by hooks.context.context_recycle.gate, hooks.lifecycle.handoff_close.on_stop, scripts.terminate_agent.talked_to, scripts.tick.steps.agents._strays and scripts.hive.remove._unhanded",
+  "semgrep_rule": "feature-one-reader-of-his-typed-time",
+  "rules": [
+    "feature-one-reader-of-his-words"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.operator_grace"
+  ],
+  "tests": [
+    "tests/acceptance/test_master_seat_words.py::test_a_master_leaves_only_when_his_words_and_the_hold_let_it_go",
+    "tests/acceptance/test_master_seat_words.py::test_a_handoff_word_after_keep_going_makes_the_same_handoff_count_again",
+    "tests/acceptance/test_master_seat_words.py::test_a_handoff_given_after_keep_going_counts",
+    "tests/acceptance/test_master_seat_words.py::test_keep_going_ends_at_the_first_compaction_and_never_by_the_hold",
+    "tests/acceptance/test_master_seat_words.py::test_a_cron_a_delivery_and_a_notification_never_restart_the_hold",
+    "tests/acceptance/test_master_seat_words.py::test_the_opening_of_a_launched_master_is_not_his_word",
+    "tests/acceptance/test_master_seat_words.py::test_an_end_ordered_with_now_acts_at_once",
+    "tests/acceptance/test_master_seat_words.py::test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_successor_sits",
+    "tests/acceptance/test_master_seat_words.py::test_keep_going_never_takes_back_a_seat_its_successor_already_holds",
+    "tests/acceptance/test_master_seat_words.py::test_his_word_reaches_the_store_once_it_answers_and_the_newer_one_counts",
+    "tests/acceptance/test_master_seat_words.py::test_a_master_seated_by_hand_is_held_by_the_same_rule",
+    "tests/acceptance/test_master_seat_words.py::test_a_stray_master_he_talks_to_is_held_and_reaped_once_he_is_quiet",
+    "tests/acceptance/test_master_seat_words.py::test_a_handoff_word_that_could_not_be_kept_leaves_keep_going_open",
+    "tests/acceptance/test_master_seat_words.py::test_a_handoff_whose_time_could_not_be_kept_still_counts",
+    "tests/acceptance/test_master_seat_words.py::test_with_no_store_the_hold_lasts_until_his_message_is_answered"
+  ]
+}

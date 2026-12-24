@@ -43,6 +43,7 @@ def browser():
         yield launched
 
 
+@pytest.mark.browser
 def test_home_reads_logo_agentihooks_home_without_a_ledger_count(browser):
     with patch.object(server, "home_summaries", return_value=summaries("a")):
         page = rendered_home(server, browser)
@@ -53,6 +54,7 @@ def test_home_reads_logo_agentihooks_home_without_a_ledger_count(browser):
 
 
 @pytest.mark.parametrize(("slugs", "total"), [(("a",), "1 ledger"), (("a", "b"), "2 ledgers")])
+@pytest.mark.browser
 def test_the_bin_keeps_its_count_and_has_no_watermark(browser, slugs, total):
     with patch.object(server, "bin_summaries", return_value=summaries(*slugs)):
         page = rendered_home(server, browser, "bin")

@@ -3,16 +3,14 @@ import re
 from scripts.swarm_ledger import ledger_plans
 from scripts.swarm_ledger.op_context import OpContext
 
-OPS = ("phase_add", "phase_update", "phase_review", "phase_append")
-FIELDS = ("title", "description", "depends_on", "planning", "release", "plan_url", "plan_ref", "plan")
+OPS = ("phase_add", "phase_update", "phase_append")
+FIELDS = ("title", "description", "depends_on", "release", "plan_url", "plan_ref", "plan")
 STORED = (*FIELDS, "not_duplicate")
+DROPPED = "planning"
 URL_RE = re.compile(r"^https?://[^\s]+$")
 ID_RE = re.compile(r"^[A-Za-z][\w.-]{0,63}$")
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 ITEM_RE = re.compile(r"^phases/[A-Za-z][\w.-]{0,63}$")
-REVIEW_STATES = ("pending", "approved", "sent_back")
-ROUND_CAP = 3
-PLANNING_DEFAULT = "auto"
 
 
 def check_fields(fields: dict) -> None:
@@ -28,8 +26,6 @@ def check_fields(fields: dict) -> None:
         or not all(isinstance(value, str) and value for value in fields["depends_on"])
     ):
         raise ValueError("depends_on must be a list of nonempty phase ids")
-    if "planning" in fields and fields["planning"] not in ("manual", "auto"):
-        raise ValueError("planning must be manual or auto")
     if "release" in fields and type(fields["release"]) is not bool:
         raise ValueError("release must be a boolean")
     if "plan_url" in fields and not (isinstance(fields["plan_url"], str) and URL_RE.match(fields["plan_url"])):
@@ -59,6 +55,7 @@ def _visit(phase: str, graph: dict, chain: list[str], visited: set) -> None:
 
 
 def check(op: dict) -> None:
+    """Refuse a malformed phase op; ``planning`` passes and is dropped, because an older client still sends it."""
     by = op.get("by")
     if not isinstance(by, str) or not AUTHOR_RE.fullmatch(by):
         raise ValueError("phase ops need by, an agent name or operator")
@@ -74,10 +71,8 @@ def check(op: dict) -> None:
     else:
         if not ITEM_RE.fullmatch(str(op.get("item"))):
             raise ValueError("phase ops need item phases/<id>")
-        if op["op"] == "phase_review":
-            return check_review(op)
         fields = op.get("fields")
-    if not isinstance(fields, dict) or not fields or set(fields) - set(FIELDS):
+    if not isinstance(fields, dict) or not fields or set(fields) - {*FIELDS, DROPPED}:
         raise ValueError(f"phase fields may set only {FIELDS}")
     check_fields(fields)
 
@@ -85,39 +80,6 @@ def check(op: dict) -> None:
 def check_reason(op: dict) -> None:
     if "not_duplicate" in op and not (isinstance(op["not_duplicate"], str) and op["not_duplicate"].strip()):
         raise ValueError("not_duplicate must say in plain words why the phase differs from the one it resembles")
-
-
-def check_review(op: dict) -> None:
-    if set(op) - {"op", "id", "by", "item", "state", "rounds", "note", "escalated", "override"}:
-        raise ValueError("phase_review writes only the review record")
-    if op.get("state") not in REVIEW_STATES:
-        raise ValueError(f"review state must be one of {REVIEW_STATES}")
-    if type(op.get("rounds", 0)) is not int or op.get("rounds", 0) < 0:
-        raise ValueError("review rounds must be a nonnegative integer")
-    if not isinstance(op.get("note", ""), str):
-        raise ValueError("review note must be a string")
-    if "escalated" in op and type(op["escalated"]) is not bool:
-        raise ValueError("review escalated must be a boolean")
-    if op["state"] == "sent_back" and not op.get("note", "").strip():
-        raise ValueError("a send back needs a note")
-    if op["state"] == "sent_back" and ("rounds" in op or "escalated" in op):
-        raise ValueError("a send back counts its own rounds")
-    if "override" in op:
-        check_override(op)
-
-
-def check_override(op: dict) -> None:
-    if op["state"] != "approved":
-        raise ValueError("only an approval carries an override")
-    override = op["override"]
-    malformed = ValueError("an override needs a reason and the problems it overrode")
-    if not isinstance(override, dict) or set(override) != {"reason", "problems"}:
-        raise malformed
-    reason, problems = override["reason"], override["problems"]
-    if not isinstance(reason, str) or not reason.strip() or not isinstance(problems, list) or not problems:
-        raise malformed
-    if not all(isinstance(problem, str) for problem in problems):
-        raise malformed
 
 
 def check_append(op: dict) -> None:
@@ -140,16 +102,13 @@ def append(doc: dict, op: dict, ctx: OpContext) -> bool:
     if taken:
         ctx.refused.extend(taken)
         return False
-    review = {"state": "pending", "by": op["by"], "at": ctx.at, "rounds": 0, "note": ""}
     added = [
         {
             "id": entry["phase"],
             "description": "",
             "done": False,
             **{k: entry[k] for k in STORED if k in entry},
-            "planning": entry.get("planning", PLANNING_DEFAULT),
             "added_by": op["by"],
-            **({"review": dict(review)} if entry.get("planning") == "manual" else {}),
         }
         for entry in op["phases"]
     ]
@@ -181,12 +140,7 @@ def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
         return True
     if op["op"] != "phase_add" and phase is None:
         return False
-    if op["op"] == "phase_review":
-        fields = {"review": review_record(phase, op, ctx.at)}
-    else:
-        fields = (
-            {"planning": PLANNING_DEFAULT, **{k: op[k] for k in STORED if k in op}} if phase is None else op["fields"]
-        )
+    fields = {k: v for k, v in (op if phase is None else op["fields"]).items() if k in STORED}
     after = {**(phase or {"id": phase_id, "description": "", "done": False, "comments": []}), **fields}
     try:
         validate([after if p["id"] == phase_id else p for p in phases] + ([after] if phase is None else []))
@@ -212,39 +166,4 @@ def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
         for key in changed:
             ctx.stamp(f"{target}/{key}", op["by"])
             ctx.record(op["by"], f"{key} changed", target)
-    if op["op"] == "phase_review":
-        decided(doc, phase_id, fields["review"], op["by"], ctx)
     return True
-
-
-def review_record(phase: dict, op: dict, at: int) -> dict:
-    prev = phase.get("review") or {}
-    record = {"state": op["state"], "by": op["by"], "at": at, "rounds": op.get("rounds", prev.get("rounds", 0))}
-    record["note"] = op.get("note", "")
-    if prev.get("notes"):
-        record["notes"] = prev["notes"]
-    if "escalated" in op:
-        record["escalated"] = op["escalated"]
-    if "override" in op:
-        record["override"] = op["override"]
-    if op["state"] == "sent_back":
-        record["rounds"] = prev.get("rounds", 0) + 1
-        record["notes"] = [*prev.get("notes", []), op["note"]]
-        record["escalated"] = not prev.get("escalated") and record["rounds"] >= ROUND_CAP
-    return record
-
-
-def decided(doc: dict, phase_id: str, review: dict, by: str, ctx: OpContext) -> None:
-    if review["state"] == "pending":
-        return
-    item = f"phases/{phase_id}"
-    doc["priorities"] = [row for row in doc["priorities"] if row["item"] != item]
-    if review["state"] != "sent_back" or review["escalated"]:
-        return
-    owned = (t for t in doc["tasks"] if t.get("phase") == phase_id and t.get("kind") == "plan")
-    plan = next((t for t in owned if not t.get("enhances")), None)
-    if plan is None or plan.get("state") == "open":
-        return
-    plan.update(state="open", claimed_by="", done=False)
-    ctx.stamp(f"tasks/{plan['id']}/state", by)
-    ctx.record(by, "task open", f"tasks/{plan['id']}")

@@ -185,7 +185,7 @@ def test_publish_refreshes_quota_metadata_without_a_new_claim_generation(bus: Bu
     delivery.ack()
 
 
-def test_offers_cover_every_ready_task_in_its_own_lane_and_skip_waiting_claimed_and_laneless():
+def test_offers_cover_every_ready_task_in_its_own_lane_and_skip_waiting_claimed_and_laneless() -> None:
     found = doc(
         [
             task("a"),
@@ -251,7 +251,9 @@ def test_an_offer_still_queued_past_the_dedupe_window_is_not_offered_again(bus: 
     assert queued(bus, "eng", view) == ["a"]
 
 
-def test_a_released_task_is_offered_again_once_the_dedupe_window_from_its_first_offer_passes(bus, clock):
+def test_a_released_task_is_offered_again_once_the_dedupe_window_from_its_first_offer_passes(
+    bus: Any, clock: Any
+) -> None:
     found = doc([task("a")])
     readiness.publish(bus, snapshot(found), NOW)
     waiting = snapshot(doc([task("a", depends_on=["x"]), task("x", state="claimed")]))
@@ -731,7 +733,7 @@ def test_a_live_offer_has_no_withdrawal():
     assert readiness.withdrawal(readiness.offer(view.rows["a"], view, NOW), view) == ""
 
 
-def test_an_offer_is_withdrawn_once_its_task_is_waiting_claimed_moved_or_gone():
+def test_an_offer_is_withdrawn_once_its_task_is_waiting_claimed_moved_or_gone() -> None:
     offered = snapshot(doc([task("a")]))
     event = readiness.offer(offered.rows["a"], offered, NOW)
     waiting = doc([task("a", depends_on=["x"]), task("x", state="claimed")])
@@ -762,7 +764,7 @@ def test_withdrawal_judges_readiness_holds_and_admission_on_the_snapshot(monkeyp
     assert seen == [("admits", view.rows["a"])]
 
 
-def test_take_terminates_withdrawn_offers_and_returns_the_first_live_one(bus, clock):
+def test_take_terminates_withdrawn_offers_and_returns_the_first_live_one(bus: Any, clock: Any) -> None:
     found = doc([task("a"), task("b"), task("c")])
     readiness.publish(bus, snapshot(found), NOW)
     now = snapshot(doc([task("a", state="claimed"), task("b", depends_on=["a"]), task("c")]))

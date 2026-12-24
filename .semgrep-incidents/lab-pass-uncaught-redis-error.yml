@@ -6,7 +6,7 @@ rules:
       A Redis error raised by one lab scheduler pass leaves serve and ends the scheduler process. On 21 November the
       scheduler container restarted five times between 10:39 and 12:03 UTC, and both tracebacks captured, at 11:24 and
       12:03 UTC, were one read timeout in the per slot job read of a pass. Run each pass, the scheduler tick and the
-      relay tick, inside try with except StoreError or RedisError, print the skipped pass and the error, and run the next pass on
+      relay tick, inside try with except RedisError, print the skipped pass and the error, and run the next pass on
       schedule.
     paths:
       include:
@@ -17,11 +17,6 @@ rules:
           while $CONDITION:
               ...
       - pattern: $TICKER.tick(...)
-      - pattern-not-inside: |
-          try:
-              ...
-          except StoreError as $ERROR:
-              ...
       - pattern-not-inside: |
           try:
               ...

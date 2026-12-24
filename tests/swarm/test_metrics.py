@@ -80,11 +80,10 @@ def test_record_pass_collects_ledger_rows_before_flushing(spool, monkeypatch, re
 def test_record_pass_uses_its_tick_document_and_client_without_reading_a_new_revision(
     spool, sent, monkeypatch, real_ledger_record
 ):
-    import fakeredis
-
+    from tests.store_double import StoreDouble
     from tests.swarm.test_metrics_ledger import Ledger
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     ledger = Ledger()
     ledger.move("claimed", 1, NOW - 1)
@@ -173,9 +172,9 @@ def test_an_unwritable_swarm_home_is_reported_and_never_stops_the_tick(tmp_path,
 
 
 def test_run_tick_records_metrics_after_the_priority_pass(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", ".", 0, 0, state="paused"))
     order = []
     monkeypatch.setattr(dispatcher.priority_sweep, "priority_pass", lambda *args: order.append("priority") or [])
@@ -188,11 +187,10 @@ def test_run_tick_records_metrics_after_the_priority_pass(monkeypatch):
 
 
 def test_a_swarm_pass_names_the_bottleneck_after_its_rows_and_ships_it(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import bottleneck
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     order = []
     monkeypatch.setattr(metrics.metrics_swarm, "pull_rows", lambda box, now_ms, swarm: {})
@@ -222,9 +220,9 @@ def test_ledger_rows_are_collected_before_a_failing_swarm_collector(spool, sent,
 
     monkeypatch.setattr(metrics.metrics_ledger, "record", lambda box, slug, now_ms, ledger: order.append("ledger"))
     monkeypatch.setattr(metrics.metrics_swarm, "pull_rows", broken)
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     swarm = metrics.metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
     assert metrics.record_pass("sw", NOW, 0, ON, swarm) == ["metrics outbox failed: bad swarm row"]
@@ -232,9 +230,9 @@ def test_ledger_rows_are_collected_before_a_failing_swarm_collector(spool, sent,
 
 
 def test_a_failing_collector_pass_leaves_the_interval_open_for_the_next_pass(spool, sent, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     runs = []
 
@@ -251,9 +249,9 @@ def test_a_failing_collector_pass_leaves_the_interval_open_for_the_next_pass(spo
 
 
 def test_a_reported_ledger_failure_leaves_the_interval_open_for_the_next_pass(spool, sent, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     calls = []
 
@@ -271,11 +269,10 @@ def test_a_reported_ledger_failure_leaves_the_interval_open_for_the_next_pass(sp
 
 
 def test_a_ledger_without_tasks_still_names_the_bottleneck(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import bottleneck
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     monkeypatch.setattr(metrics.metrics_swarm, "pull_rows", lambda box, now_ms, swarm: {})
     monkeypatch.setattr(metrics.metrics_swarm, "record_pass", lambda *args: None)
@@ -285,11 +282,10 @@ def test_a_ledger_without_tasks_still_names_the_bottleneck(spool, sent, monkeypa
 
 
 def test_a_swarm_pass_ships_the_worker_pool_reading_of_its_environment_to_the_sink(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.swarm_v2 import deployed
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     seen = []
     reading = [{"pool": "swarm-workers", "configured_maximum": 4, "nodes": 3}]
@@ -314,11 +310,10 @@ def test_a_swarm_pass_ships_the_worker_pool_reading_of_its_environment_to_the_si
 
 
 def test_a_swarm_pass_ships_the_newest_checkpoint_of_an_active_execution_to_the_sink(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     agent = AgentRecord(store.next_name("sw", "eng"), "eng", "t1", seat="eng-1@sw")
     execution = store.execution_registry.start("sw", agent, "").execution_id
@@ -339,9 +334,9 @@ def test_a_swarm_pass_ships_the_newest_checkpoint_of_an_active_execution_to_the_
 
 
 def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_fleet_failure(spool, sent, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0, template="doctor"))
     seen = []
 
@@ -374,9 +369,9 @@ def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_flee
 def test_a_manual_swarm_measures_its_seat_waits_against_the_configured_caps(
     spool: Any, sent: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 30, 20, max_plan=0, scaling="manual"))
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps({"effective": {"eng": 2}, "autoscale": {}}))
     seen: list[Any] = []
@@ -397,15 +392,14 @@ def test_a_manual_swarm_measures_its_seat_waits_against_the_configured_caps(
 def test_a_bus_checkpoint_outage_is_reported_as_a_fleet_failure_and_service_metrics_still_run(
     spool, sent, monkeypatch, failure
 ):
-    import fakeredis
-
     from scripts.events import memory, state
     from scripts.events.bus import StateConflict
     from scripts.events.config import BusConfig
+    from tests.store_double import StoreDouble
 
     saved = memory.open_bus(BusConfig()).state(metrics.BUCKET)
     monkeypatch.setattr(state, "for_store", lambda *args: saved)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     errors = {"RuntimeError": RuntimeError, "StateConflict": StateConflict}
     service = []
@@ -427,9 +421,9 @@ def test_a_bus_checkpoint_outage_is_reported_as_a_fleet_failure_and_service_metr
 def test_ledger_and_swarm_collectors_run_once_per_interval_while_every_pass_writes_its_tick_row(
     spool, sent, monkeypatch, minutes, collected
 ):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     seen = []
     monkeypatch.setattr(metrics, "_ledger", lambda slug, now_ms, errors, box, swarm=None: seen.append(now_ms))
@@ -467,9 +461,9 @@ def _expiring(redis, clock):
 
 
 def test_a_one_millisecond_metrics_interval_is_accepted(spool, sent):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     swarm = metrics.metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
     environ = {**ON, "AGENTIHOOKS_METRICS_EVERY_MINUTES": repr(1 / 60_000)}
@@ -478,9 +472,9 @@ def test_a_one_millisecond_metrics_interval_is_accepted(spool, sent):
 
 @pytest.mark.parametrize("minutes", ["0", "-1", "0.00001", "inf", "nan"])
 def test_a_metrics_interval_outside_positive_finite_minutes_is_reported(spool, sent, minutes):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     swarm = metrics.metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
     environ = {**ON, "AGENTIHOOKS_METRICS_EVERY_MINUTES": minutes}
@@ -490,14 +484,13 @@ def test_a_metrics_interval_outside_positive_finite_minutes_is_reported(spool, s
 
 
 def test_the_metrics_interval_is_claimed_on_the_bus_state_store(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.events import factory, memory
     from scripts.events.config import BusConfig
+    from tests.store_double import StoreDouble
 
     bus = memory.open_bus(BusConfig())
     monkeypatch.setattr(factory, "open_bus", lambda config: bus)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     before = set(store.redis.keys("*"))
     runs = []
@@ -513,14 +506,13 @@ def test_the_metrics_interval_is_claimed_on_the_bus_state_store(spool, sent, mon
 
 
 def test_a_failed_bus_pass_reopens_the_interval(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.events import factory, memory
     from scripts.events.config import BusConfig
+    from tests.store_double import StoreDouble
 
     bus = memory.open_bus(BusConfig())
     monkeypatch.setattr(factory, "open_bus", lambda config: bus)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     runs = []
 
@@ -538,12 +530,11 @@ def test_a_failed_bus_pass_reopens_the_interval(spool, sent, monkeypatch):
 
 
 def test_a_metrics_interval_raced_by_another_controller_is_skipped(spool, sent, monkeypatch):
-    import fakeredis
-
     from scripts.events.bus import StateConflict
     from scripts.events.redis_state import RedisStateStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
 
     def raced(self, key, value):
@@ -560,13 +551,12 @@ def test_a_metrics_interval_raced_by_another_controller_is_skipped(spool, sent, 
 @pytest.mark.parametrize("operation", ["get", "create", "update", "reopen"])
 @pytest.mark.parametrize("failure", [RuntimeError, OSError])
 def test_bus_interval_outages_do_not_escape_metrics(spool, sent, monkeypatch, operation, failure):
-    import fakeredis
-
     from scripts.events import memory, state
     from scripts.events.config import BusConfig
+    from tests.store_double import StoreDouble
 
     saved = memory.open_bus(BusConfig()).state(metrics.BUCKET)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     monkeypatch.setattr(state, "for_store", lambda *args: saved)
     if operation == "update":

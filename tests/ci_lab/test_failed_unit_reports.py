@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import pytest
 
-from scripts.ci_lab import checks, outcomes, scheduler
+from scripts.ci_lab import checks, failure_logs, outcomes, scheduler
 from scripts.ci_lab.checks import Output
 from scripts.ci_lab.objects import unit_path, upload_path
 from scripts.ci_lab.retry import Policy
@@ -107,6 +107,7 @@ def test_logs_past_the_bound_are_not_read_and_the_check_counts_them(
     shown: int,
     fitted: tuple[int, bool],
 ) -> None:
+    assert failure_logs.READS == 50
     units = tuple(unit(number, "test") for number in range(count))
     run = opened(lab, *units)
     for item in units:

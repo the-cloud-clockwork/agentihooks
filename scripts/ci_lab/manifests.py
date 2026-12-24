@@ -32,7 +32,10 @@ __all__ = [
     "FetchUnanswered",
     "Fetcher",
     "GitHub",
+    "Packed",
     "fetch",
+    "load",
+    "parsed",
 ]
 
 API = "https://api.github.com"
@@ -120,13 +123,45 @@ class Actions:
             raise refused(f"GET {path} token mint failed: {error}") from error
 
 
+class Packed(bytes):
+    """A packed manifest file with the parse that read its commit, held until `parsed` hands it over."""
+
+    parse: dict[str, Any] | None = None
+
+
+class Integers(dict[str, int]):
+    """The integers one JSON document names, each made once, since json makes a new object per mention."""
+
+    def __missing__(self, text: str) -> int:
+        self[text] = found = int(text)
+        return found
+
+
+def load(data: str | bytes) -> dict[str, Any]:
+    """Return a packed manifest file parsed, every mention of a number sharing one object."""
+    found: dict[str, Any] = json.loads(data, parse_int=Integers().__getitem__)
+    return found
+
+
+def parsed(packed: bytes) -> dict[str, Any]:
+    """Return a packed manifest file parsed: the parse its fetch made, handed over once since unpacking consumes it,
+    or a new one."""
+    if isinstance(packed, Packed):
+        held, packed.parse = packed.parse, None
+        if held is not None:
+            return held
+    return load(packed)
+
+
 def _read_packed(data: bytes, path: str) -> tuple[bytes, Any]:
-    """Return the packed manifest file of an artifact archive and the commit it records, or raise FetchRefused naming
-    the archive."""
+    """Return the packed manifest file of an artifact archive, holding its parse, and the commit it records, or raise
+    FetchRefused naming the archive."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            packed = archive.read(PACKED)
-        return packed, json.loads(packed)["commit"]
+            packed = Packed(archive.read(PACKED))
+        found = load(packed)
+        packed.parse = found
+        return packed, found["commit"]
     except (zipfile.BadZipFile, KeyError, TypeError, ValueError) as error:
         raise FetchRefused(f"{path} holds no readable {PACKED}") from error
 

@@ -13,9 +13,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-import fakeredis
 import pytest
-import redis
 
 from scripts.hive import daemon
 from scripts.inbox import outbox
@@ -38,6 +36,9 @@ for text in sys.argv[2:]:
 
 @pytest.fixture
 def bus() -> Iterator[tuple[str, InboxStore]]:
+    import fakeredis
+    import redis
+
     server = fakeredis.TcpFakeServer(("127.0.0.1", 0), server_type="redis")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host, port = server.server_address[:2]

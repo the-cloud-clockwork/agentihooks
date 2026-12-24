@@ -326,6 +326,15 @@ def _opening(name, session):
     return True
 
 
+def nobodys(prompt: str, name: str, session: str) -> bool:
+    """Whether a prompt with no delivery mark is still not the operator's: one the session scheduled for itself, or
+    the first of a session the swarm launched. It is asked before ``typed`` records the session."""
+    if scheduled_prompts.fired(session, prompt):
+        return True
+    launched = bool(session) and not master_coding.seat(session)
+    return launched and session not in _load(name)["sessions"]
+
+
 def _speaker(env, session):
     seat = master_coding.seat(session)
     if seat:

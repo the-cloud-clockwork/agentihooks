@@ -361,8 +361,14 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 ```bash
 agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--home <home>]
+agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
+agentihooks doctrine check [--home <home>]
 agentihooks profile measure --static <name>
 ```
+
+`lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
+size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
+not change the exit code.
 
 `measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
 
@@ -761,6 +767,7 @@ PID, or stand down one managed Codex conversation without ending its process.
 agentihooks terminate-agent --list --type any        # TYPE NAME SESSION_ID PID PGID STATUS CWD
 agentihooks terminate-agent eng@abc-0042 --dry-run   # resolve and validate, send nothing
 agentihooks terminate-agent eng@abc-0042             # SIGTERM the process group, SIGKILL if it survives
+agentihooks terminate-agent master@abc-0007 --now    # also while the operator talks to this master
 agentihooks terminate-agent ci@abc-0815 --stand-down --dry-run
 agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 ```
@@ -775,6 +782,7 @@ agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 | `--swarm <slug>` | Swarm whose Codex records the stand-down reads; without it, the swarm the agent name belongs to |
 | `--term-timeout` | Seconds to wait after SIGTERM, and again after SIGKILL (default 3) |
 | `--keep-pane` | Leave the agent's herdr pane open after it exits |
+| `--now` | End a master the operator typed to inside the last 300 seconds, or whose answer to him still runs. Without it the command refuses, prints that the master stays in its seat and exits 2, with `--dry-run` too. The ledger page's Terminate passes it |
 | `--json` | Print the resolution report as one JSON object |
 
 ### Which processes the list shows
@@ -977,7 +985,7 @@ agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this 
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
-agentihooks quick stop                    # remove the room and the registry; seat folders stay
+agentihooks quick stop [--now]            # remove the room and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```
 
 Authentication applies to native engineers; the calling session remains master
@@ -1180,6 +1188,7 @@ A path is actionable only when it is **unused** and **removing it loses nothing*
 - Removals are journaled in `~/.agentihooks/gc-journal.json`; the next sweep finishes any removal a crash interrupted.
 - Herdr panes: `init-agent` (every swarm, resume and proof launch) and `run-in-terminal` with a command record each pane they open in `~/.agentihooks/herdr/panes/` (pane id, terminal id, tab, workspace, owner swarm and session, launch time, route status). `gc` lists, and `gc --enforce` and every `swarm tick` close, a recorded pane whose agent is gone: it sits at a bare shell (the agent or command exited, or the launch failed), its swarm agent was retired, or its swarm stopped or was removed. Never inside `AGENTIHOOKS_HERDR_GC_GRACE_MINUTES` (default 5) of launch, while its input line holds text, or while its screen changed or its agent was prompted inside `AGENTIHOOKS_INBOX_QUIET_S`; a pane whose terminal id changed, or a swarm store that cannot be read, keeps the pane. A pane agentihooks never recorded, such as a plain `run-in-terminal` shell, is never touched. A tab or workspace the sweep empties is closed. Each close prints with its reason, `herdr: closed pane …` in the tick journal (`TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-1h" --until now`). The tick judges only panes a swarm opened; `gc` judges every recorded pane. Decision order, idle clock and log lines: [Idle swarm pane sweep](../pillars/swarm.md#idle-swarm-pane-sweep).
 - Codex execution homes (`$XDG_RUNTIME_DIR/cx` and `~/.agentihooks/cx`): a home no live process owns, by working folder, argument, open file or an answering server socket, and unchanged for ten minutes is listed under `codex_homes` in the JSON report and removed by `--enforce` on first sight, after its rollouts are appended to the canonical Codex home. Removals are logged to `~/.agentihooks/gc-codex-homes.jsonl`. See [Reclaim orphan execution homes](codex-managed-terminal.md#reclaim-orphan-execution-homes).
+- Claude ai login folders (`~/.agentihooks/claude-ai/<name>/`): the folder of an ended session, and a `copy-<time>` set aside beside a live one, is listed under `login_folders` in the JSON report once no live process runs on it or names it and nothing in it changed for ten minutes. `--enforce` removes it on first sight, after its conversations are in the main Claude folder; the newer file wins, and a folder whose conversation is longer than the newer one there is kept and reported as an error. Removals are logged to `~/.agentihooks/gc-login-folders.jsonl`.
 - Launch run folder (`$XDG_RUNTIME_DIR/agentihooks-claude-terminal`): launch scripts, route reports, prompts, start markers and profile reports older than a day are removed, and closing markers whose launcher has exited.
 
 Triggers: an `agentihooks-gc` cron on the agentihooks scheduler (`0 * * * *`) starts `gc --enforce` at the top of every hour; install and upgrade remove the older `agentihooks-gc.timer` systemd unit. Every PreToolUse call that names a path inside a managed worktree or scratch task dir records the session as a lease holder; while gc is removing that path the call is blocked with a retry message. When free space (the smaller of `$HOME` and, on WSL, `/mnt/c`) drops below `AGENTIHOOKS_DISK_WARN_GB`, tool calls get a warning (at most every 10 min) and a sweep starts at once. SessionStart and SessionEnd start a sweep at most every `AGENTIHOOKS_GC_INTERVAL_MIN`, as a detached hook task.
@@ -1963,3 +1972,7 @@ tick reopens the matching blocked task after the prerequisite merges. An open,
 closed unmerged or unreadable prerequisite leaves it blocked. A subsequent
 checked wait invalidates the earlier continuation offer; unrelated block notes
 do not consume it.
+
+To block behind another task, name it in the note by its task id or its full
+title. It must be a dependency of the blocked task that is not done. The tick
+reopens the task in the pass after every dependency the note names is done.

@@ -349,6 +349,7 @@ class LandingBays(unittest.TestCase):
         )
 
 
+@pytest.mark.browser
 def test_every_overflowing_agent_cell_ellipsizes_and_exposes_its_full_text(open_page):  # noqa: F811
     payload = status()
     agent = payload["agents"][1]
@@ -428,6 +429,7 @@ def test_every_overflowing_agent_cell_ellipsizes_and_exposes_its_full_text(open_
     assert page.tab.locator(".ledger-tip:popover-open").inner_text() == execution.get_attribute("data-tip")
 
 
+@pytest.mark.browser
 def test_the_home_script_scopes_home_and_bin_on_main(browser):  # noqa: F811
     for view in ("home", "bin"):
         with mock.patch.object(server, f"{view}_summaries", return_value=[{"slug": "a", "closed_at": 0}]):

@@ -45,6 +45,7 @@ def page(browser):
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_approved_columns_overview_tabs_and_stats(page: Any) -> None:
     assert page.locator(".workspace").evaluate("el => getComputedStyle(el).display") == "flex"
     assert page.locator(".workspace > *").evaluate_all("els => els.map(el => el.id)") == [
@@ -76,6 +77,7 @@ def test_approved_columns_overview_tabs_and_stats(page: Any) -> None:
     assert overview["y"] + overview["height"] <= tabs["y"]
 
 
+@pytest.mark.browser
 def test_columns_scroll_independently(page):
     ids = ["icon-strip", "outline", "main-content", "stats-column"]
     for item in ids:
@@ -97,6 +99,7 @@ def test_columns_scroll_independently(page):
         page.locator(f"#{item}").evaluate("el => el.scrollTop = 0")
 
 
+@pytest.mark.browser
 def test_icon_strip_keeps_home_first_and_all_counts(page):
     ids = ["home", "art-fab", "bell", "alert-fab", "to-top", "sync"]
     assert page.locator("#icon-strip > *").evaluate_all("els => els.map(el => el.id)") == ids
@@ -108,6 +111,7 @@ def test_icon_strip_keeps_home_first_and_all_counts(page):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.browser
 def test_chat_bubble_floats_bottom_right_and_opens_chat_with_its_unread_count(browser, width):
     doc = {**DOC, "chat": [{"id": f"m{i}", "by": "boss", "at": 10 + i, "text": f"note {i}"} for i in range(3)]}
     context = browser.new_context(viewport={"width": width, "height": 844})

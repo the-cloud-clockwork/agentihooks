@@ -7,6 +7,7 @@ from typing import Any, Unpack, cast
 from scripts.swarm import (
     autoscaler_watch,
     capacity,
+    dev_push_watch,
     dev_red,
     dispatcher,
     fleet_red,
@@ -143,7 +144,9 @@ def _prerequisite_reopen(tick: Any, get: Get) -> Any:
 
 def _promotion_refresh(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "doc", "now_ms")
-    return tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    actions = tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    keys = ("slug", "config", "store", "doc", "now_ms")
+    return actions + tick.skip_refused(dev_push_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
 
 
 def _release_alert(tick: Any, get: Get) -> Any:
@@ -506,12 +509,6 @@ def _release_group(slug: str, ledger: Any, read: Callable[[str], dict[str, Any] 
         raise RevisionConflict(f"the ledger refused the release of the group under task {write.key}") from exc
 
 
-def _dispatcher_group(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(
-        tick.dispatcher.group, get("slug"), get("config"), get("store"), get("ledger"), get("doc"), get("now_ms")
-    )
-
-
 def _settle(tick: Any, get: Get) -> Any:
     return tick.skip_refused(
         tick._settle, get("slug"), get("config"), get("store"), get("ledger"), get("rows"), get("doc")
@@ -567,7 +564,6 @@ STEPS = (
     WriteStep(
         "grouping release", TASK_PASSES, held(_grouping_release), writes=frozenset({GROUPS}), needs=LISTED, reads=DOC
     ),
-    CallStep("dispatcher group", TASK_PASSES, held(_dispatcher_group), RESUMED, CONFIG_DOC),
     CallStep(
         "settle",
         CLOSE,

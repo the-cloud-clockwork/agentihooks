@@ -50,13 +50,13 @@ class Ledger:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
     for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM"):
         monkeypatch.delenv(name, raising=False)
-    found = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", state="running", max_eng=1, max_ci=0))
     lineage = expert_lineage.start(found, "sw", GOOD, "/missions/batch.md", "xhigh", "operator", 1_000)
     found.put_agent("sw", AgentRecord(EXPERT, "expert", lineage.id, seat=lineage.seat, state="working"))

@@ -1,0 +1,16 @@
+{
+  "id": "agent-record-member-read-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-02-member-field",
+  "behaviour": "An agent record can name the hive pod it runs on: a stored record that carries a member keeps it through every read and update, one without it decodes to an empty member, and a record written while the member is empty holds no member key in the executions, the agents hash, a rename, a parked stop or a failed launch cleanup, so a strict reader on an older release accepts it.",
+  "seam": "scripts.swarm.store.AgentRecord and its row, scripts.swarm.execution.ExecutionRegistry, scripts.swarm.rename, scripts.hub.reconciler and scripts.hive.orders where a record is encoded",
+  "tests": [
+    "tests/swarm/test_execution_identity.py::test_a_stored_member_is_kept_by_every_registry_read_and_update",
+    "tests/swarm/test_execution_identity.py::test_a_stored_record_without_a_member_decodes_to_an_empty_member",
+    "tests/swarm/test_execution_identity.py::test_the_claim_authority_and_the_retired_master_row_accept_a_member",
+    "tests/swarm/test_execution_identity.py::test_an_execution_written_now_holds_no_member_key_for_an_older_strict_reader",
+    "tests/swarm/test_execution_identity.py::test_a_renamed_agent_row_holds_no_member_key",
+    "tests/swarm/test_execution_identity.py::test_a_parked_stop_holds_no_member_key",
+    "tests/swarm/test_execution_identity.py::test_a_failed_launch_cleanup_holds_no_member_key"
+  ]
+}

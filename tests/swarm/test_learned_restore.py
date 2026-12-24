@@ -73,9 +73,9 @@ def embedder(monkeypatch: pytest.MonkeyPatch) -> Embedder:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch, embedder: Embedder) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    connected = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    connected = RedisStore(StoreDouble())
     monkeypatch.setattr(learned_restore.store, "connect", lambda: connected)
     monkeypatch.setattr(learned_restore, "Who", SimpleNamespace(from_env=lambda: Who()))
     monkeypatch.setattr(learned_restore, "time", lambda: 9.0)

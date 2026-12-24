@@ -5,6 +5,7 @@ import multiprocessing
 import re
 import subprocess
 import sys
+from collections.abc import Collection
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -42,13 +43,14 @@ def _python(path: Path) -> bool:
     return first.startswith(b"#!") and (b"python" in first or b"pypy" in first)
 
 
-def files(tree: Path) -> list[Path]:
+def files(tree: Path, names: Collection[str] | None = None) -> list[Path]:
     result = subprocess.run(["git", "-C", str(tree), "ls-files", "-z"], capture_output=True)
     if result.returncode != 0:
         raise GradeError(f"git ls-files failed in {tree}: {result.stderr.decode().strip()}")
-    tracked = (tree / name for name in result.stdout.decode().split("\0") if name)
+    listed = (name for name in result.stdout.decode().split("\0") if name)
+    tracked = (tree / name for name in listed if names is None or name in names)
     found = sorted(path for path in tracked if _python(path))
-    if not found:
+    if not found and names is None:
         raise GradeError(f"no tracked Python files under {tree}")
     return found
 
@@ -107,10 +109,13 @@ def _ruff_hits(tree: Path, defs: dict[Path, dict[int, tuple[str, int]]], measure
         _record(measured, f"{path.relative_to(tree).as_posix()}::{defs[path][row][0]}", hit["code"], int(value[1]))
 
 
-def measure(tree: Path) -> dict[str, dict[str, int]]:
-    """Measure every tracked Python file, parsing only files that can hold a long function or carry a ruff hit."""
+def measure(tree: Path, names: Collection[str] | None = None) -> dict[str, dict[str, int]]:
+    """Measure every tracked Python file, or those among names, parsing only files that can hold a long function or
+    carry a ruff hit."""
     tree = tree.resolve()
-    sources = {path: path.read_text() for path in files(tree)}
+    sources = {path: path.read_text() for path in files(tree, names)}
+    if not sources:
+        return {}
     hits = _ruff(list(sources))
     reported = {Path(hit["filename"]) for hit in hits}
     needed = [path for path, text in sources.items() if path in reported or len(text.splitlines()) > FUNCTION_LINES]
@@ -207,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base")
     parser.add_argument("--head", type=Path, default=Path.cwd())
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--files", nargs="*", help="grade only these repository relative files")
     args = parser.parse_args(argv)
     if not (args.write or args.base):
         parser.error("grading needs --base")
@@ -217,8 +223,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.write:
             write(args.head)
             return 0
-        head = measure(args.head)
+        names = None if args.files is None else frozenset(args.files)
+        head = measure(args.head, names)
         recorded = load(args.head)
+        if recorded is not None and names is not None:
+            recorded = {unit: rules for unit, rules in recorded.items() if unit.partition("::")[0] in names}
         base = _base(args)
     except (GradeError, SyntaxError, ValueError, OSError) as exc:
         print(f"::error::{exc}")

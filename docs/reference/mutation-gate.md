@@ -27,8 +27,8 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
-in Tests, and `Gate — Required` is the required status check of both dev
-rulesets (`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
+in Tests. The dev rules require no status check
+(`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
 request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
 unless the plan forwards its result; `mutation` must succeed unless the
 plan grades inline in `mutation-stats`.
@@ -828,6 +828,7 @@ described under
 
 ### Inspect a plan
 
+At most twelve statistics parts run at once, so a gate leaves main pool runners to pushes to dev.
 The plan step prints `Mutation shards: N` and `Stats parts: P`; the
 `mutation-refine` job prints `Measured mutation worker seconds` and `Measured mutation shards`.
 The measured plan carries the worker count it was sized with:
@@ -1291,8 +1292,8 @@ rest of the unit suite in CI:
 | Test | Contract |
 |---|---|
 | `test_suite_never_runs_the_real_deps_preflight` | Under the suite, the dependency preflight finds no manifest even when the linked bundle holds `deps.json` |
-| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` loads neither `fakeredis` nor `redis` |
-| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` carries an `xdist_group` mark in its module `pytestmark` |
+| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` or `store_double` loads neither `fakeredis` nor `redis` |
+| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` or `store_double` carries an `xdist_group` mark in its module `pytestmark` |
 
 A broken contract fails the unit suite with the test name above. Move the
 `fakeredis` or `redis` import into a fixture or test, or remove the module's
@@ -1386,7 +1387,7 @@ There is no setting for the ratio, and no log line prints it. Compare `Measured 
 
 ### Early stage and shards sized after it
 
-A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
+A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. A mutant no selected test covers (`no tests`) goes whole to one shard, which grades it like a survivor: a failure on a changed line unless it is cleared; a timeout or any other ungraded result still fails the early stage. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
 
 | Stage | Job count | Work priced |
 |---|---|---|

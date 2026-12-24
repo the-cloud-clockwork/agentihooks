@@ -205,6 +205,14 @@ def test_intent_carries_the_scope_authorizations_the_master_or_operator_recorded
     ]
 
 
+@pytest.mark.feature("intent-check-scope-ruling")
+@pytest.mark.parametrize("by", ["slave@a1b2c3-0002", "slave-2@a1b2c3-0002", "master-2@a1b2c3-0003"])
+def test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat(by: str) -> None:
+    said = {"id": "c-1", "by": by, "text": "In scope: a water bowl"}
+    doc = {"tasks": [{"id": "t1", "comments": [said, {**said, "id": "c-2", "by": f"x{by}"}]}]}
+    assert trace_plan.intent(doc, "t1")["scope authorizations"] == [said]
+
+
 def test_intent_keeps_the_latest_five_scope_authorizations():
     comments = [{"id": f"c-{n}", "by": "operator", "text": f"In scope: piece {n}"} for n in range(7)]
     doc = {"tasks": [{"id": "t1", "comments": comments}]}

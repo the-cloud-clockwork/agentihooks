@@ -1,0 +1,34 @@
+rules:
+  - id: feature-login-folder-source
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A login folder takes its instructions from the main folder or the launch's profile render. The caller's config
+      folder can itself be a login folder, so a folder built from it serves stale text. Take the source from the
+      one resolver, outside_login in scripts/claude_config.py.
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: claude_home($E)
+              - pattern: claude_json($E)
+              - pattern: $E.get("CLAUDE_CONFIG_DIR", ...)
+              - pattern: $E["CLAUDE_CONFIG_DIR"]
+          - pattern-not: claude_home(outside_login(...))
+          - pattern-not: claude_json(outside_login(...))
+          - pattern-not: outside_login(...).get("CLAUDE_CONFIG_DIR", ...)
+          - pattern-not-inside: |
+              $E = outside_login(...)
+              ...
+    pattern-sinks:
+      - pattern: _rebuild(...)
+      - pattern: $M._rebuild(...)
+      - pattern: shutil.copytree(...)
+      - pattern: slot_links.build(...)
+      - pattern: $P.symlink_to(...)
+    paths:
+      include:
+        - /scripts/master_claude_login.py
+        - /scripts/routing/*.py
+        - /scripts/quick/*.py
+        - '*.test.py'

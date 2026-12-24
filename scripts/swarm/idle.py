@@ -7,12 +7,17 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 import json
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
 
 WORKING, WAITING, IDLE = "working", "waiting", "idle"
 STALE_MS = 20 * 60_000
 BEAT_TTL_S = 24 * 3600
+WORD_TTL_S = 30 * BEAT_TTL_S
+Word = tuple[int, str]
+NO_WORD: Word = (0, "")
+KEEP, HANDOFF = "keep", "handoff"
 
 
 def key(slug: str, kind: str, name: str, prefix: str = PREFIX) -> str:
@@ -24,6 +29,8 @@ def _resolved(redis: Any, slug: str, name: str) -> tuple[str, str]:
     from scripts.swarm import timing
     from scripts.swarm.naming import NameRegistry
 
+    if found := agent_reads.resolution(redis, slug, name):
+        return found
     name = timing.timed(NameRegistry(redis).resolve, name)
     return name, timing.timed(scope.readings, redis, slug, name)
 
@@ -35,7 +42,7 @@ def beat(redis, slug, name, state, at):
 
 def heartbeat(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "heartbeat", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
 
 
@@ -46,7 +53,7 @@ def prompted(redis, slug, name, at):
 
 def last_prompt(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "prompt", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "prompt", name, prefix))
     return int(raw) if raw else None
 
 
@@ -59,6 +66,22 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "answered", name, prefix))
     return int(raw) if raw else None
+
+
+def said(text: str | None) -> Word:
+    """A kept word as its time and what it was; no word when there is none or it cannot be read."""
+    at, _, word = (text or "").partition(" ")
+    return (int(at), word) if at.isdigit() else NO_WORD
+
+
+def order(redis: Any, slug: str, name: str, word: Word) -> None:
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "word", name, prefix), f"{word[0]} {word[1]}", ex=WORD_TTL_S)
+
+
+def last_order(redis: Any, slug: str, name: str) -> Word:
+    name, prefix = _resolved(redis, slug, name)
+    return said(redis.get(key(slug, "word", name, prefix)))
 
 
 def begin_turn(redis: Any, slug: str, name: str, at: int = 0) -> None:
@@ -124,9 +147,9 @@ def named(entry):
     return bool(entry.get("on") or entry.get("reason", "").strip())
 
 
-def wait(redis, slug, name):
+def wait(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "wait", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "wait", name, prefix))
     return json.loads(raw) if raw else None
 
 

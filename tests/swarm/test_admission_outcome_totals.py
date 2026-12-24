@@ -17,9 +17,9 @@ CPU_REFUSAL = f"no hive has room: h1 {admission.CPU}: load 3.9 of 4 cpus"
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return store
 

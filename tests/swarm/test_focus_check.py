@@ -126,19 +126,6 @@ def test_focus_and_unfreeze_print_the_verdict_after_the_write(
 
 
 @pytest.mark.feature("swarm-focus-verdict")
-def test_freeze_prints_no_verdict(
-    swarm: tuple[RedisStore, Any],  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _, fake = swarm
-    acting(monkeypatch)
-    fake.focus_verdicts = lambda slug, target: pytest.fail("freeze asked for a verdict")
-    assert cli.main(["demo", "freeze", "tasks/t2"]) == 0
-    assert capsys.readouterr().err == ""
-
-
-@pytest.mark.feature("swarm-focus-verdict")
 @pytest.mark.parametrize("failure", ["offline", "server error"])
 def test_a_written_focus_says_so_when_the_ledger_gives_no_verdict(
     swarm: tuple[RedisStore, Any],  # noqa: F811
@@ -227,7 +214,7 @@ def test_unfreeze_of_a_target_that_does_not_exist_is_refused() -> None:
 def test_the_focus_read_lists_every_focus_with_verdicts_and_unclaimed_minutes() -> None:
     found = ledger_doc(
         {**record("tasks/t1", "focus"), "at": MINUTE, "reason": "ship it"},
-        record("tasks/t5"),
+        record("tasks/t5", "freeze"),
         record("tasks/t4", "focus"),
         record("tasks/t6", "focus"),
     )

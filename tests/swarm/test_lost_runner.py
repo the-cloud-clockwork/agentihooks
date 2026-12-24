@@ -12,14 +12,14 @@ NOW_MS = 1_792_430_000_000
 
 @pytest.fixture
 def swarm(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
     repo = tmp_path / "repo"
     (repo / ".github/workflows").mkdir(parents=True)
     (repo / ".github/workflows/test.yml").write_text("name: Tests\n")
-    return SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True)), SimpleNamespace(repo=str(repo))
+    return SimpleNamespace(redis=StoreDouble()), SimpleNamespace(repo=str(repo))
 
 
 def spawned():
@@ -97,9 +97,9 @@ def test_the_home_defaults_to_the_agentihooks_folder_in_the_user_home(monkeypatc
 
 
 def test_every_tick_runs_the_sweep_with_its_swarm_config(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     calls = []
     monkeypatch.setattr(lost_runner, "sweep", lambda *args: calls.append(args) or [])

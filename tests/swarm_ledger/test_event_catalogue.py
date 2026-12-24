@@ -72,7 +72,7 @@ def test_the_catalogue_names_the_entities_the_outbox_writes_with_a_changed_and_r
 
 
 def test_refusal_passes_an_event_carrying_every_catalogued_field_and_more():
-    phase = {"id": "p1", "title": "One", "description": "", "done": False, "planning": "auto"}
+    phase = {"id": "p1", "title": "One", "description": "", "done": False}
     assert catalogue.refusal(event("phase.changed", "phase", phase)) is None
     assert catalogue.refusal(event("task.removed", "task", {})) is None
 
@@ -88,7 +88,7 @@ def test_refusal_names_an_unknown_type_a_wrong_entity_missing_fields_and_data_on
 
 LEGACY = {
     "title": "Old",
-    "phases": [{"id": "p1", "title": "One", "planning": "auto"}],
+    "phases": [{"id": "p1", "title": "One"}],
     "tasks": [{"id": "t1", "title": "first", "state": "claimed", "kind": "ops"}, {"id": "t2"}],
     "_meta": {"rev": 3},
 }

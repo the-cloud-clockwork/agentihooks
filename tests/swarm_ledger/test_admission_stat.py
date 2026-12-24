@@ -25,6 +25,7 @@ def bottleneck_lines(browser, swarm):
         tab.close()
 
 
+@pytest.mark.browser
 def test_top_bottleneck_lists_admission_refusals_counted_by_reason(browser):
     swarm = {**STATUS, "top_bottleneck": TOP, "admission": {"cpu": 2, "ram": 1, "missing telemetry": 1}}
     assert bottleneck_lines(browser, swarm)[-2:] == [
@@ -33,10 +34,12 @@ def test_top_bottleneck_lists_admission_refusals_counted_by_reason(browser):
     ]
 
 
+@pytest.mark.browser
 def test_refusals_show_without_a_measured_bottleneck(browser):
     assert bottleneck_lines(browser, {**STATUS, "admission": {"ram": 3}})[-1] == "Admission refusals ram 3"
 
 
+@pytest.mark.browser
 def test_no_refusal_adds_no_line(browser):
     lines = bottleneck_lines(browser, {**STATUS, "top_bottleneck": TOP, "admission": {}})
     assert lines[-1] == "Seat wait 2.0 task hours"

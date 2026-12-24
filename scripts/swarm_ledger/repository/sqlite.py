@@ -627,7 +627,8 @@ class SQLiteLedgerRepository:
                     state = load(connection, slug)
             with request_metrics.step("copy_document"):
                 if "events" in state["_meta"]:
-                    state["_meta"] = {**state["_meta"], "events": read_events(connection, slug)}
+                    held = None if whole else state["_meta"]["events"]
+                    state["_meta"] = {**state["_meta"], "events": read_events(connection, slug, held)}
                 fragments = document(state, None if whole else cached.fragments)
                 entry = Entry(row[0], None, fragments.value, fragments, writer)
                 self._remember(slug, entry)

@@ -28,6 +28,7 @@ ORDER = [
 
 
 @pytest.mark.feature("log-only-gates-removed")
+@pytest.mark.browser
 def test_gates_sit_five_per_row_with_choices_in_fixed_columns_at_1920(open_page: Callable[..., Any]) -> None:
     page = open_page(status(gate_modes=defaults()), width=1920)
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
@@ -69,6 +70,7 @@ def test_gates_sit_five_per_row_with_choices_in_fixed_columns_at_1920(open_page:
     assert grid["x"] + grid["width"] <= page.box("capacity-box")["x"] + page.box("capacity-box")["width"]
 
 
+@pytest.mark.browser
 def test_every_gate_name_has_a_short_shared_tooltip(open_page):
     page = open_page(status(gate_modes=defaults()))
     tips = page.tab.eval_on_selector_all(
@@ -84,6 +86,7 @@ def test_every_gate_name_has_a_short_shared_tooltip(open_page):
     assert page.tab.locator(".ledger-tip").inner_text() == tips[0][1]
 
 
+@pytest.mark.browser
 def test_labels_are_bright_and_flat_while_only_the_selected_mode_takes_its_colour(open_page):
     page = open_page(status(gate_modes=defaults()))
     styles = page.tab.eval_on_selector_all(

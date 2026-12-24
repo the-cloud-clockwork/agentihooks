@@ -2,7 +2,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any
 
 from scripts.events.bus import Bus, StateEntry
@@ -13,7 +13,7 @@ from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
-from scripts.swarm import restore_parts
+from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
@@ -27,7 +27,11 @@ HOLDING = ("claimed", "pr")
 
 def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
     key = execution_events.identity(slug, agent.name, agent.generation)
-    entry = bus.for_swarm(slug).state(execution_events.STARTS).get(key)
+    return _started(slug, agent, bus.for_swarm(slug).state(execution_events.STARTS).get(key))
+
+
+def _started(slug: str, agent: AgentRecord, entry: StateEntry | None) -> Envelope | None:
+    """The start ``entry`` records for ``agent``, or None when it records none or another execution's."""
     raw = json.loads(entry.value) if entry else None
     if raw is None:
         return None
@@ -46,20 +50,24 @@ def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
 
 
 def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
-    """The names among ``agents`` of those the hub admitted, whose hive recorded their start on a real bus; none on the
-    memory bus, where no start counts as recorded."""
+    """The names among ``agents`` of those the hub admitted, whose hive recorded their start on a real bus, read in
+    one call; none on the memory bus, where no start counts as recorded."""
     config = BusConfig.from_environ()
     if config.backend == "memory" or not agents:
         return frozenset()
+    keys = [execution_events.identity(slug, agent.name, agent.generation) for agent in agents]
     bus = open_bus(config)
     try:
-        return frozenset(agent.name for agent in agents if _start(bus, slug, agent) is not None)
+        entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
     finally:
         bus.close()
+    return frozenset(
+        agent.name for agent, entry in zip(agents, entries, strict=True) if _started(slug, agent, entry) is not None
+    )
 
 
 def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
-    agents = store.agents(slug)
+    agents = agent_reads.listed(store, slug)
     started = hub_started(slug, agents)
     return [agent for agent in agents if agent.name not in started]
 
@@ -70,7 +78,7 @@ def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[Ag
     if BusConfig.from_environ().backend == "memory":
         return []
     kept = {agent.name for agent in legacy}
-    return [agent for agent in store.agents(slug) if agent.name not in kept]
+    return [agent for agent in agent_reads.listed(store, slug) if agent.name not in kept]
 
 
 def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = None, bus: Bus | None = None) -> str:
@@ -79,7 +87,7 @@ def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = No
     if bus is None and config.backend == "memory":
         return execution_stop.UNKNOWN
     if bus is None and store is not None and os.environ.get(BIND_ENV) == "1" and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason, "forward": True})
+        held = json.dumps({"agent": agent.row(), "reason": reason, "forward": True})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
         return execution_stop.PENDING
     try:
@@ -124,7 +132,7 @@ def stop_dropped(store: Any, slug: str, agent: AgentRecord, reason: str) -> str:
     a stop to reach."""
     outcome = stop_admitted(slug, agent, reason, store=store)
     if outcome.startswith(execution_stop.FAILED) and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason})
+        held = json.dumps({"agent": agent.row(), "reason": reason})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
     return outcome
 

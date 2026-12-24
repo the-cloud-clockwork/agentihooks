@@ -64,16 +64,6 @@ def _covers(whole, ranges):
     return all(before == after for before, after in zip(edges[::2], edges[1::2]))
 
 
-def fold_refusal(item: str, task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
-    """Refuse a split whose task relates to a task already claimed or in pull request, naming it to fold into."""
-    delivery_batching = ports.swarm().delivery_batching
-    fold = delivery_batching.fold_target(task, {t["id"]: t for t in tasks})
-    if not fold:
-        return ""
-    other = next(t for t in tasks if t["id"] == fold)
-    return delivery_batching.fold_message(item, fold, other.get("state", "open"), "a split")
-
-
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     lane_of = ports.swarm().naming.lane_of
 
@@ -85,9 +75,6 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     if reason := refusal(task, op["halves"]):
         ctx.refused.append(f"{op['item']}: {reason}")
-        return False
-    if reason := fold_refusal(op["item"], task, doc["tasks"]):
-        ctx.refused.append(reason)
         return False
     task["split"] = list(op["halves"])
     ctx.stamp(f"{op['item']}/split", op["by"])

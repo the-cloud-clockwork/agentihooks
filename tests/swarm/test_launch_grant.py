@@ -41,9 +41,9 @@ class Clock:
 
 
 def world(audience=FIXTURE["audience"]):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(FIXTURE["swarm"], "agentihooks", 1, 0))
     clock = Clock()
     return store, clock, LaunchAuthority(store, KEY, FIXTURE["issuer"], audience, clock, FIXTURE["ttl"])

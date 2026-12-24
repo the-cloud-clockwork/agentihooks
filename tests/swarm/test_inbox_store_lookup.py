@@ -32,9 +32,9 @@ def test_a_first_import_under_a_patched_inbox_store_keeps_no_fake(name: str, mon
 def test_the_run_window_sends_through_the_real_store_after_a_patched_first_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(scripts.swarm, "run_window", run_window)
     monkeypatch.delitem(sys.modules, run_window.__name__)
     with patch("scripts.inbox.store.InboxStore"):

@@ -46,7 +46,10 @@ def take_peak() -> int:
 
 
 class CannotRun(RuntimeError):
-    """The unit cannot run on this worker, so its verdict is red."""
+    """The unit cannot run on this worker, so its verdict is red. missing names the packages the lab's cache lacks when
+    that is why, which holds for every unit of the head on every worker."""
+
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

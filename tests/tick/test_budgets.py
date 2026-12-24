@@ -147,7 +147,7 @@ def test_spawn_starts_on_floors_by_forty_seconds_whatever_the_live_budgets() -> 
 
     start = copy_context().run(run)
     assert start == 22.0
-    assert start <= budgets.SPAWN_START_S
+    assert start <= 40.0
 
 
 @pytest.mark.feature("swarm-tick-live-budgets")

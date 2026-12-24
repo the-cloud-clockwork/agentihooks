@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events.
+"""Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events."""
+
+import argparse
+import collections
+import functools
+import itertools
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+USAGE = """Agent CLI for a ledger: join the crew, talk in chat, record progress, acknowledge operator events.
 
 Usage: ledger.py --slug SLUG --as NAME <command> [args]
 
@@ -20,8 +38,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       ledger artifact; links it on each phase, comments the phase, and every task
                                       added to those phases carries the link
   plan phases PATH                    append a plan's phases (JSON, the init-swarm content phases shape) to the
-                                      ledger, planned automatically unless a phase names manual, which waits in
-                                      review; a taken phase id refuses them all
+                                      ledger; a taken phase id refuses them all
   phase ID done|open [--status T]     set a phase state, T becomes your status comment
   followup add TEXT | done|open ID    add a follow-up, close one, or reopen one
   followup add TEXT --needs-operator  operator and swarm only: agents are refused, they never ask the operator first
@@ -49,8 +66,6 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       prompt or AskUserQuestion answer any master or planner of this swarm recorded
   answer ITEM TEXT                    the master answers questions/<id> as itself at delegate or full autonomy,
                                       which clears it from Priorities; members other than a master seat cannot answer
-  fold candidates | check PLAN | apply PLAN
-                                      fold open tasks that change the same code into one grouped task (fold-tasks skill)
   time-left DURATION                 record remaining time, e.g. "3h 20m"
   claim ITEM                          take ownership of an item's operator events
   task add ID TITLE --lane eng|ci [--phase P] [--description D] [--depends-on IDS] [--territory AREAS] [--gain N] [--profile NAME]
@@ -83,6 +98,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       proof.command=C proof.output=O; contract pairs update only the keys they
                                       name, e.g. contract.push=yes; --quote with rank=R relays the
                                       operator's words so the rank stays his and the dispatcher keeps it
+  fresh-checks                        print every registered fresh session check a fix can name, one per line
   plan-backfill                       compute missing plan lines for linked unfinished tasks; list missing slices
   prompt                              print the join paragraph for a launch prompt
   url                                 print the ledger page link for the operator (no --as needed)
@@ -94,22 +110,6 @@ AI phrasing, more than one parenthesis or semicolon, and comments over 50 words 
 Env: LEDGER_DIR, LEDGER_HOST (127.0.0.1), LEDGER_PORT (8765),
 LEDGER_AUTOSTART=0 (never start a server on a failed request).
 """
-
-import argparse
-import collections
-import functools
-import itertools
-import json
-import os
-import re
-import sys
-import time
-import urllib.error
-import urllib.request
-import uuid
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -127,7 +127,6 @@ import watch_ledger  # noqa: E402
 from scripts.gates.base import Who
 from scripts.inbox import outbox
 from scripts.swarm_ledger import (
-    ledger_phases,
     ledger_plans,
     ledger_task_duplicates,
     ports,
@@ -145,7 +144,6 @@ REMOTE_READ_PAUSE = 0.5
 REQUEST_TIMEOUT = 10
 WRITE_TIMEOUT = postgres.LOCK_TRIES * postgres.LOCK_WAIT + REQUEST_TIMEOUT
 EXPORT_TIMEOUT = 30
-TASK_LISTS = {"group": ("task_group", "members", "group_members"), "split": ("task_split", "halves", "split")}
 CREDENTIAL_REFUSED = '"Missing or wrong ledger credential"'
 NOT_HIS = "refused: the quote is not in an operator prompt or answer any master or planner of this swarm recorded"
 ORDER_USAGE = "order takes ITEM with --quote WORDS or --request ENTRY, and --clear only with --quote WORDS"
@@ -684,7 +682,7 @@ def publish_task_plan(args: argparse.Namespace) -> None:
     print(json.dumps({"plan_url": url, "published_to": where, "task": args.task, "plan_slice": anchors[0]}))
 
 
-def cmd_plan(args):
+def cmd_plan(args: argparse.Namespace) -> None:
     from scripts.swarm_ledger import ledger_phase_cli
 
     plan = json.loads(Path(args.path).read_bytes())
@@ -695,14 +693,7 @@ def cmd_plan(args):
     repeats = ledger_phase_cli.repeats(state.get("_meta", {}).get("warnings", []), phases)
     for warning in repeats.values():
         print(warning, file=sys.stderr)
-    print(
-        json.dumps(
-            {
-                "appended": [phase["phase"] for phase in phases if phase["phase"] not in repeats],
-                "planning": {p["phase"]: p["planning"] for p in phases if p["phase"] not in repeats},
-            }
-        )
-    )
+    print(json.dumps({"appended": [phase["phase"] for phase in phases if phase["phase"] not in repeats]}))
 
 
 def cmd_artifact_purge(args):
@@ -829,6 +820,10 @@ def order_command(args: argparse.Namespace) -> None:
     print(json.dumps({"cleared" if args.clear else "ordered": args.item, **held(state)}))
 
 
+def fresh_checks_command(args: argparse.Namespace) -> None:
+    print("\n".join(sorted(ports.swarm().fresh_proof.CHECKS)))
+
+
 def cmd_relay(args: argparse.Namespace) -> None:
     his_words(args, "relay")
     queued = held(send(args, "relay", item=args.item, text=args.text, quote=args.quote))
@@ -906,12 +901,6 @@ def _ledger_item(value: str) -> str:
     if not LEDGER_ITEM.fullmatch(value):
         raise argparse.ArgumentTypeError(f"name {ITEM_FORMS}")
     return value
-
-
-def cmd_fold(args):
-    from scripts.swarm_ledger import ledger_fold
-
-    ledger_fold.run(args)
 
 
 def cmd_time_left(args):
@@ -1062,6 +1051,27 @@ def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict
     return {**fields, "repository_branches": branches}
 
 
+def refuse_unmarked_landing(args: argparse.Namespace, fields: dict[str, Any]) -> None:
+    """Exit when the write closes an unmarked task whose landing needs a fresh session check. GitHub is read here,
+    before the write is sent, so the ledger never waits for it while it writes. The write refuses an unknown task."""
+    if fields.get("state") != "done":
+        return
+    swarm = ports.swarm()
+    try:
+        row = cast("dict[str, Any]", resource(args.slug, f"tasks/{args.id}"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return
+        raise
+    task = {**row, **fields}
+    try:
+        refused = swarm.fresh_proof.unmarked(task)
+    except swarm.store.SwarmError as exc:
+        refused = str(exc)
+    if refused:
+        sys.exit(f"task {args.id} was not changed: {refused}")
+
+
 def cmd_task(args: Any) -> None:
     refuse_unset_quote(args)
     if args.action == "add":
@@ -1071,15 +1081,15 @@ def cmd_task(args: Any) -> None:
         lists = _task_add_fields(args)
         print(json.dumps({"task": args.id, "added": title, **_add_task(args, title, lists)}))
         return
-    if args.action in TASK_LISTS:
-        kind, field, shown = TASK_LISTS[args.action]
-        send(args, kind, item=f"tasks/{args.id}", **{field: args.values})
-        print(json.dumps({"task": args.id, shown: args.values}))
+    if args.action == "split":
+        send(args, "task_split", item=f"tasks/{args.id}", halves=args.values)
+        print(json.dumps({"task": args.id, "split": args.values}))
         return
     refuse_set_add_flags(args)
     fields = _task_set_fields(args.values)
     refuse_plain_objects(fields)
     fields = task_branch_fields(args, fields)
+    refuse_unmarked_landing(args, fields)
     quote = vars(args).get("quote")
     send(args, "task_update", item=f"tasks/{args.id}", fields=fields, **({"quote": quote} if quote else {}))
     print(json.dumps({"task": args.id, **fields}))
@@ -1139,7 +1149,7 @@ def cmd_url(args):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--slug")
     parser.add_argument("--as", dest="name")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1175,7 +1185,6 @@ def build_parser() -> argparse.ArgumentParser:
     phase.add_argument("--status")
     phase.add_argument("--description", default="")
     phase.add_argument("--depends-on", default="")
-    phase.add_argument("--planning", choices=["manual", "auto"], default=ledger_phases.PLANNING_DEFAULT)
     phase.add_argument("--release", action="store_true")
     phase.add_argument(
         "--not-duplicate", default="", help="why the phase differs from the one it resembles; skips the duplicate check"
@@ -1187,6 +1196,8 @@ def build_parser() -> argparse.ArgumentParser:
     order.add_argument("--request", help="id of the operator chat line or comment that ordered the work")
     order.add_argument("--clear", action="store_true", help="remove the mark, with --quote")
     order.set_defaults(handler=order_command)
+    checks = sub.add_parser("fresh-checks", help="print the registered checks --fresh-check takes, one per line")
+    checks.set_defaults(handler=fresh_checks_command)
     followup = sub.add_parser("followup")
     followup.add_argument("action", choices=["add", "done", "open", "flag", "unflag"])
     followup.add_argument("value")
@@ -1243,13 +1254,10 @@ def build_parser() -> argparse.ArgumentParser:
     answer = sub.add_parser("answer")
     answer.add_argument("item")
     answer.add_argument("text")
-    fold = sub.add_parser("fold")
-    fold.add_argument("action", choices=["candidates", "check", "apply"])
-    fold.add_argument("plan", nargs="?")
     sub.add_parser("time-left").add_argument("minutes", type=_duration)
     sub.add_parser("claim").add_argument("item")
     task = sub.add_parser("task")
-    task.add_argument("action", choices=["add", "set", "group", "split"])
+    task.add_argument("action", choices=["add", "set", "split"])
     task.add_argument("id", help="task id; task add - mints the next free t<n>")
     task.add_argument("values", nargs="+")
     task.add_argument("--lane", choices=ledger_tasks.LANES, default="eng")
@@ -1286,7 +1294,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"
     )
     task.add_argument("--artifact", action="store_true", help="the operator asked this task for a file to review")
-    task.add_argument("--critical", action="store_true", help="file a critical follow up task without a freeze")
+    task.add_argument("--critical", action="store_true", help="mark the follow up task critical")
     task.add_argument(
         "--workstation",
         action="store_true",
@@ -1322,7 +1330,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     task.add_argument("--change", choices=("fix", "feature", "diagnostic"), help="the task's class, set by planners")
     task.add_argument("--repairs", help="for a fix: the proven cause or failing behaviour it repairs")
-    task.add_argument("--fresh-check", help="for a fix: the registered check a fresh session runs to show it")
+    task.add_argument("--fresh-check", help="for a fix: a registered check, listed by the fresh-checks command")
     task.add_argument(
         "--quote",
         help="task set rank=...: the operator's words, so the rank stays his, "
@@ -1344,13 +1352,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     from scripts.gates import Who
     from scripts.gates.identity import refusal
-
-    resolve_name = ports.swarm().naming.resolve_name
+    from scripts.tick.adapters import writer_client
 
     args = build_parser().parse_args()
     if text := refusal(args.name, Who.from_env()):
         sys.exit(f"agentihooks ledger: {text}")
-    args.name = resolve_name(args.name) if args.name else args.name
+    args.name = writer_client.resolved(args.name) if args.name else args.name
     if not args.slug or not (args.name or args.command in ("url", "show", "tree", "hierarchy", "get", "tasks")):
         sys.exit("--slug and --as are required")
     handler = vars(args).get("handler") or globals()[f"cmd_{args.command.replace('-', '_')}"]

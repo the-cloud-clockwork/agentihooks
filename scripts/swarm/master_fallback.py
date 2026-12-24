@@ -19,7 +19,7 @@ from typing import Any, TypeGuard
 from scripts.hive import registry
 from scripts.hive.reports import key
 from scripts.storage.errors import StoreError
-from scripts.swarm import master_critical
+from scripts.swarm import master_critical, master_move
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
@@ -211,13 +211,17 @@ def check(
     down_since: dict[str, int],
     launch: Callable[[str], int] = start,
 ) -> list[str]:
-    """One fallback pass over every watched swarm; returns one line per master it started."""
+    """One fallback pass over every watched swarm; returns one line per master it started. The window runs from the later
+    of the last live sighting and the last beat of the front door master's own hooks, so a slow master that still
+    reports keeps its seat, and the start itself takes the seat from the silent master before it places another."""
     limit_ms, live = int(minutes(environ) * 60 * 1000), live_names()
     lines: list[str] = []
     for slug in swarms(environ):
         if store.config(slug).state in QUIET or master_critical.active(store, slug):
             down_since.pop(slug, None)
             continue
+        if slug in down_since:
+            down_since[slug] = max(down_since[slug], min(master_move.reported_at(store, slug), now_ms))
         if step(slug, master_live(store, slug, live), now_ms, down_since, limit_ms):
             code = launch(slug)
             lines.append(json.dumps({"swarm": slug, "master_up": code, "at": now_ms}))

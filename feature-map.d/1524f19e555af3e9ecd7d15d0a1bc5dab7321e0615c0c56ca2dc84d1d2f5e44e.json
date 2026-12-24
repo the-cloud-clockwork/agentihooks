@@ -1,0 +1,14 @@
+{
+  "id": "intent-check-task-without-phase",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-intent-check-no-phase",
+  "behaviour": "A task whose phase is empty or names no phase in the ledger is judged by the intent check against its own title and text, for its plan and its pull request, so a finished plan is no longer scored against an empty phase text and refused. A plan that does not serve its task is still refused, and a fail stored on the empty text is judged again.",
+  "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.state_of",
+  "tests": [
+    "tests/gates/test_intent_plan.py::test_a_plan_of_a_task_without_a_phase_is_judged_on_the_task_text",
+    "tests/gates/test_intent_plan.py::test_a_plan_that_does_not_serve_its_task_without_a_phase_is_refused",
+    "tests/gates/test_intent_plan.py::test_a_fail_stored_on_an_empty_phase_text_is_judged_again",
+    "tests/gates/test_intent.py::TestState::test_a_task_with_no_phase_is_judged_on_its_own_text",
+    "tests/swarm/test_fresh_checks.py::test_the_intent_own_text_check_fails_once_a_phase_text_is_empty_or_ignored"
+  ]
+}

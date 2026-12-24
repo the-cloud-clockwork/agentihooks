@@ -19,10 +19,10 @@ from typing import Any, Callable
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from hooks.classifier.questions import MAX_QUESTIONS
 from scripts.gates import intent_history, lift, log
-from scripts.gates.base import Decision, Who
+from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
-from scripts.swarm import tick_activity
+from scripts.swarm import tick_activity, trace_plan
 from scripts.swarm_ledger import ledger_splits, plan_read
 
 NAME = "intent"
@@ -58,8 +58,19 @@ TESTS_FIRST = f"{PURPOSE}-tests-first"
 PLAN = f"{PURPOSE}-plan"
 BASE_QUESTIONS = ("usable", "aligned", "delivers", "reachable", "weakens")
 PLAN_QUESTIONS = ("aligned", "covers", "weakens")
+PLAN_CRITERIA = {
+    "aligned": "phase",
+    "covers": "coverage",
+    "weakens": "weakens",
+    "underdelivers": "chunk",
+    "overdelivers": "chunk",
+}
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
+RETRACE = (
+    "If a master has put the work in scope on the task since, run agentihooks swarm {slug} trace-plan "
+    "to have the plan judged again on that ruling."
+)
 TESTS_FIRST_GUIDANCE = (
     "What would meet intent: Accept both old and new gate states in the preparatory tests "
     "without changing gate behaviour. Deliver the gate implementation in the later pull request."
@@ -472,14 +483,16 @@ def _foreign_slice(doc, task, text):
     )
 
 
-def _parent(doc, task):
-    phase = _phase(doc, task)
+def _parent(doc: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+    """Return the intent a change is judged on; a task without a phase stands in for it with its own title and text."""
+    text = _task_text(task)
+    phase = _phase(doc, task) or {"title": task["title"], "description": text}
     return {
         "overview": doc["overview"],
         "phase": phase.get("title", ""),
         "phase_intent": phase.get("description", ""),
         "task": task["title"],
-        "task_text": _task_text(task),
+        "task_text": text,
     }
 
 
@@ -520,14 +533,16 @@ def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
     }
 
 
-def plan_state(doc, task, kept):
+def plan_state(doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, Any]]) -> dict[str, Any]:
     task = _task_contract(doc, task)
+    rulings = [c["text"] for c in trace_plan.rulings(task)]
     return {
         "stage": "plan",
         **_parent(doc, task),
         "planned_pieces": [f"{row['what']} | {', '.join(row['areas'])} | {row['why']}" for row in kept],
         "planned_areas": sorted({area for row in kept for area in row["areas"]}),
         **_plan_chunk(doc, task),
+        **({"scope_rulings": rulings} if rulings else {}),
     }
 
 
@@ -604,16 +619,21 @@ def _quoted(rows):
     return ", ".join(f'line {number} "{row}"' for number, row in rows)
 
 
-def _chunk_reasons(state, answers, thresholds, subject="the change"):
+def _chunk_faults(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float], subject: str = "the change"
+) -> list[tuple[str, str]]:
+    """Return each fault against the plan lines as its question's name and its reason."""
     if not _rows(state):
         return []
     lines, under, over = state["plan_lines"], answers["underdelivers"].noul, answers["overdelivers"].noul
-    reasons = []
+    faults = []
     if under >= thresholds["chunk"]:
-        reasons.append(f"{subject} may leave out something plan lines {lines} ask for, at probability {under:.2f}")
+        text = f"{subject} may leave out something plan lines {lines} ask for, at probability {under:.2f}"
+        faults.append(("underdelivers", text))
     if over >= thresholds["chunk"]:
-        reasons.append(f"{subject} may add scope plan lines {lines} do not ask for, at probability {over:.2f}")
-    return reasons
+        text = f"{subject} may add scope plan lines {lines} do not ask for, at probability {over:.2f}"
+        faults.append(("overdelivers", text))
+    return faults
 
 
 def _chunk_steps(state, answers, thresholds, subject="the change"):
@@ -655,7 +675,9 @@ def remediation(state: dict, answers: dict, thresholds: dict) -> str:
     return "What would meet intent: " + " ".join(steps) if steps else ""
 
 
-def _verdict(state, answers, thresholds):
+def _verdict(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]
+) -> tuple[str, str, str | None]:
     if state.get("task_part") == "tests-first":
         faults = []
         if answers["accepts_both_states"].noul < thresholds["reason"]:
@@ -667,7 +689,7 @@ def _verdict(state, answers, thresholds):
     if state.get("stage") == "plan":
         return _plan_verdict(state, answers, thresholds)
     usable, weakens, fail = answers["usable"].noul, answers["weakens"].noul, thresholds["fail"]
-    chunk = _chunk_reasons(state, answers, thresholds)
+    chunk = [text for _, text in _chunk_faults(state, answers, thresholds)]
     if usable >= fail and weakens < thresholds["weaken"] and not chunk:
         cited = f", judged against plan lines {state['plan_lines']}" if _rows(state) else ""
         return PASS, f"the phase can use it as delivered at probability {usable:.2f}{cited}", None
@@ -703,41 +725,65 @@ def _delivered_lead(answers, thresholds):
     )
 
 
-def _plan_verdict(state, answers, thresholds):
+def _plan_faults(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> list[tuple[str, str]]:
+    """Return each fault of a plan as its question's name and its reason."""
     aligned, covers, weakens = (answers[key].noul for key in PLAN_QUESTIONS)
     fail = thresholds["fail"]
     faults = []
     if aligned < fail:
         faults.append(
-            ("phase", f"the plan may not serve the phase: it serves it at probability {aligned:.2f}, under {fail}")
+            ("aligned", f"the plan may not serve the phase: it serves it at probability {aligned:.2f}, under {fail}")
         )
     if covers < fail:
         faults.append(
             (
-                "coverage",
+                "covers",
                 f"the plan may leave out what the task asks: it covers it at probability {covers:.2f}, under {fail}",
             )
         )
     if weakens >= thresholds["weaken"]:
         faults.append(("weakens", f"the planned work may weaken what the phase builds, at probability {weakens:.2f}"))
-    faults += [("chunk", text) for text in _chunk_reasons(state, answers, thresholds, "the plan")]
+    return faults + _chunk_faults(state, answers, thresholds, "the plan")
+
+
+def _plan_verdict(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]
+) -> tuple[str, str, str | None]:
+    faults = _plan_faults(state, answers, thresholds)
     if not faults:
         cited = f", judged against plan lines {state['plan_lines']}" if _rows(state) else ""
-        served = f"the plan serves the phase at probability {aligned:.2f}"
-        return PASS, f"{served} and covers the task at probability {covers:.2f}{cited}", None
+        served = f"the plan serves the phase at probability {answers['aligned'].noul:.2f}"
+        return PASS, f"{served} and covers the task at probability {answers['covers'].noul:.2f}{cited}", None
     task, phase = f"{state['task']}: {state['task_text']}", f"{state['phase']}: {state['phase_intent']}"
     steps = [
         f"Plan work that serves {phase}, and covers {task}.",
         *_chunk_steps(state, answers, thresholds, "the plan"),
     ]
-    return FAIL, "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)]), faults[0][0]
+    reason = "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)])
+    return FAIL, reason, PLAN_CRITERIA[faults[0][0]]
 
 
-def _verdicts(definition, state, params, answers):
+def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
+    """Return which faults of a plan no scope ruling clears: work it leaves out, and a phase it weakens."""
+    if _stage(state) != "plan":
+        return {}
+    faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
+    found = {"missing_work": bool(faults & {"covers", "underdelivers"}), "weakened": "weakens" in faults}
+    return {name: True for name, held in found.items() if held}
+
+
+def _verdicts(
+    definition: definitions.Definition, state: dict[str, Any], params: dict[str, Any], answers: dict[str, Any]
+) -> dict[str, Any]:
     thresholds = definition.thresholds if definition.name == PURPOSE else definitions.load(PURPOSE).thresholds
     verdict, reason, criterion = _verdict(state, answers, thresholds)
     shared = f"; {state['shared_slice']}" if state.get("shared_slice") else ""
-    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion}
+    return {
+        "verdict": verdict,
+        "reason": reason + _judged_on(state) + shared,
+        "criterion": criterion,
+        **_beyond_ruling(state, answers, thresholds),
+    }
 
 
 RULE = code_rules.CodeRule(_questions, _verdicts, {"verdict": (PASS, FAIL, UNCHECKED)}, {"verdict": FAIL})
@@ -809,40 +855,75 @@ def _remember(slug, task, now_ms, state, answer, home):
     intent_history.append(slug, record, home)
 
 
-def plan_check(slug, doc, task_id, traced, mode, now_ms, home=None):
+def _ruled(task: dict[str, Any]) -> int | None:
+    """Return when the newest scope ruling on ``task`` was made or amended, None without one."""
+    return max((max(c.get("at") or 0, c.get("edited_at") or 0) for c in trace_plan.rulings(task)), default=None)
+
+
+def _stands(record: dict[str, Any], ruled: int | None, pieces: list[str]) -> bool:
+    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, so does
+    a fail on a weakened phase, and one on missing work while the plan keeps the same ``pieces``."""
+    if record["verdict"] == PASS or record.get("weakened"):
+        return True
+    return record.get("ruled") == ruled or record.get("missing_work") == pieces
+
+
+def plan_check(
+    slug: str,
+    doc: dict[str, Any],
+    task_id: str,
+    traced: dict[str, Any],
+    mode: str,
+    now_ms: int,
+    home: Path | None = None,
+) -> dict[str, str] | None:
+    """Judge a traced plan once, and a failed one again on a scope ruling it was not judged on."""
     task = next((t for t in doc["tasks"] if t.get("id") == task_id), None)
     if mode == "off" or task is None or task.get("pr_url"):
         return None
     verdicts = Verdicts(slug, NAME, home)
     previous = verdicts.read(task_id)
-    inputs = _fingerprint(doc, task)
-    if (
-        previous
-        and previous.get("planned") == traced["plan_hash"]
-        and previous.get("inputs") == inputs
-        and _same_phase(previous, task)
-    ):
-        return {"verdict": previous["verdict"], "reason": previous["reason"]}
+    inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
+    pieces = [row["what"] for row in kept]
+    if previous and (
+        previous.get("planned") != traced["plan_hash"]
+        or previous.get("inputs") != inputs
+        or not _same_phase(previous, task)
+    ):
+        previous = None
+    if previous and _stands(previous, ruled, pieces):
+        return {"verdict": previous["verdict"], "reason": previous["reason"]}
     state = intent_history.prepare(plan_state(doc, task, kept))
     answer = judged(state)
     verdict, reason = answer["verdict"], answer["reason"]
     _remember(slug, task, now_ms, state, answer, home)
-    fields = {"phase": task.get("phase"), "planned": traced["plan_hash"], "inputs": inputs, **_detail(answer)}
-    verdicts.write(task_id, verdict, reason, now_ms, **fields)
     who = Who(name=task.get("claimed_by", ""), task=task_id)
     if verdict == UNCHECKED:
         log.append(slug, log.Row.of(NAME, "count", who, reason=reason), home)
+        if previous and previous["verdict"] == FAIL:
+            return {"verdict": FAIL, "reason": previous["reason"]}
     elif verdict == FAIL:
         log.append(slug, log.Row.of(NAME, _fail_kind(mode), who, reason=reason), home)
+    fields = {
+        "phase": task.get("phase"),
+        "planned": traced["plan_hash"],
+        "inputs": inputs,
+        **_detail(answer),
+        **({"ruled": ruled} if ruled is not None else {}),
+        **({"missing_work": pieces} if answer.get("missing_work") else {}),
+        **({"weakened": True} if answer.get("weakened") else {}),
+    }
+    verdicts.write(task_id, verdict, reason, now_ms, **fields)
     return {"verdict": verdict, "reason": reason}
 
 
-def _fingerprint(doc, task):
+def _fingerprint(doc: dict[str, Any], task: dict[str, Any]) -> str:
+    own = [task.get("title"), task.get("description")]
     phase = _phase(doc, task)
-    parent = [task.get("title"), task.get("description"), phase.get("title"), phase.get("description")]
+    served = [phase.get("title"), phase.get("description")] if phase else own
     declared = _declared(task)
-    inputs = [*parent, _plan_chunk(doc, task), *([declared] if declared else [])]
+    inputs = [*own, *served, _plan_chunk(doc, task), *([declared] if declared else [])]
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
@@ -1408,7 +1489,15 @@ class IntentGate:
             return None
         return _with_pull(words, number, url) if number else [*words, url]
 
-    def _decide_record(self, call, who, state, mode, record, bound=False):
+    def _decide_record(
+        self,
+        call: Call,
+        who: Who,
+        state: Verdicts,
+        mode: str,
+        record: dict[str, Any] | None,
+        bound: bool = False,
+    ) -> Decision:
         if not bound and _other_half(call.command, record):
             return Decision.deny(
                 f"intent for task {who.task} was judged on {record['url']}, not this pull request. Record this half "
@@ -1417,13 +1506,13 @@ class IntentGate:
         queued = _queue_target(call.command)
         if queued:
             return queue_decision(who, state, queued, mode)
-        verdict = record and record["verdict"]
+        verdict = record["verdict"] if record else None
         if mode == "coach" and record and record.get("head"):
             head = pr_head(record["url"])
             if head and head != record["head"]:
                 state.write(who.task, PENDING, RUNNING, int(self.clock() * 1000))
                 return Decision.deny("Intent must be checked on the new head. Wait for the tick to rerun the check.")
-        if verdict == FAIL:
+        if record and verdict == FAIL:
             rounds = record.get("coach_rounds", 0)
             merged = mode == "coach" and bool(record.get("url")) and pr_merged(record["url"])
             if mode == "coach" and (rounds >= 2 or merged):
@@ -1433,6 +1522,8 @@ class IntentGate:
                 log.append(state.slug, log.Row.of(NAME, "count", who, call.tool, reason), state.home)
                 return Decision()
             text = f"intent check failed for task {who.task}: {record['reason']}. {fix_steps(who.swarm)}"
+            if record.get("planned"):
+                text += f" {RETRACE.format(slug=who.swarm)}"
             if mode == "coach":
                 text += f" Run fix round {rounds + 1} of 2."
             return Decision.deny(text)

@@ -1,0 +1,10 @@
+{
+  "id": "worker-release-retag-runs-on-the-light-pool",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-worker-retag-light-job",
+  "behaviour": "The Swarm worker image release job, a registry only retag by docker/swarm-node/release.sh, runs on the light pool after the image job and before the hive job, and the hive job holds no retag of the worker image, so a full standard pool never holds the worker release tags the hives roll to.",
+  "seam": "Swarm worker image workflow job graph",
+  "tests": [
+    "tests/contracts/promotion/test_release_images.py::test_the_worker_retag_runs_on_the_light_pool_between_the_image_and_hive_jobs"
+  ]
+}

@@ -18,7 +18,8 @@ KEY_FIELDS = ("path", "tests")
 DYNAMIC_IMPORTS = ("import_module", "__import__", "spec_from_file_location", "module_from_spec")
 LOCKFILE = ".github/test-requirements.lock"
 EXCLUDES = ".github/test-excludes.txt"
-CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFILE, ".coveragerc", EXCLUDES}
+CONSTRAINTS = ".github/test-constraints.txt"
+CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFILE, ".coveragerc", EXCLUDES, CONSTRAINTS}
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
@@ -208,10 +209,11 @@ def current_input(root: Path, changes: dict, digests: dict[str, str | None], nam
     return [digests[name], changes.get(name)]
 
 
-def runtime_digest(root: Path) -> str | None:
-    """Return the sha256 of root's dependency lockfile, the runtime a stats record is keyed on, or None without one."""
-    lockfile = root / LOCKFILE
-    return hashlib.sha256(lockfile.read_bytes()).hexdigest() if lockfile.is_file() else None
+def runtime_digest(root: Path, name: str = LOCKFILE) -> str | None:
+    """Return the sha256 of the named install input of root, by default the dependency lockfile a stats record's
+    runtime is keyed on, or None without one."""
+    file = root / name
+    return hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else None
 
 
 def loaded_inputs(

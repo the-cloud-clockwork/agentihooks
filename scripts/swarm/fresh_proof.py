@@ -20,8 +20,9 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.swarm import fresh_checks, hash_pages
-from scripts.swarm.store import ROOT
+from scripts.swarm.store import ROOT, SwarmError
 
+PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
 RECEIPTS = f"{ROOT}:fresh-proof:receipts"
@@ -177,7 +178,7 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     title = "Fast to dev, gate at main"
     model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
     tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
-    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+    return f"\n**{title}**" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
 def _branch_lanes_checkout() -> bool:
@@ -370,33 +371,82 @@ def _fable_swarm_launch() -> bool:
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
+    "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
+    "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
+    "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
+    "codex-ended-rows": fresh_checks.codex_ended_rows,
+    "commit-close-outcome": fresh_checks.commit_close_outcome,
+    "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
+    "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
+    "documentation-own-evidence": fresh_checks.documentation_own_evidence,
+    "exits-batched-reads": fresh_checks.exits_batched_reads,
+    "expert-room-hold": fresh_checks.expert_room_hold,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
+    "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
+    "graphql-protection-refused": fresh_checks.graphql_protection_refused,
+    "hand-started-master-record": fresh_checks.hand_started_master_record,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "hold-expiry-verdict": _hold_expiry,
+    "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
+    "inbox-every-hive": fresh_checks.inbox_every_hive,
+    "intent-own-text": fresh_checks.intent_own_text,
+    "join-reports-open-only": fresh_checks.join_reports_open_only,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
+    "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
+    "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
+    "master-seat-words": fresh_checks.master_seat_words,
+    "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "message-step-expiry": fresh_checks.message_step_expiry,
+    "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
+    "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
+    "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-stale-test-names": fresh_checks.lab_stale_test_names,
+    "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
+    "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
+    "live-agents-sampled": fresh_checks.live_agents_sampled,
+    "landing-tries-again": fresh_checks.landing_tries_again,
     "login-quota-account": fresh_checks.login_quota_account,
+    "plan-own-document": fresh_checks.plan_own_document,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "prepush-line-limit": fresh_checks.prepush_line_limit,
+    "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
+    "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
+    "dev-push-red-told": fresh_checks.dev_push_red_told,
+    "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
+    "progress-email-letter-case": fresh_checks.progress_email_letter_case,
+    "quick-master-grace": fresh_checks.quick_master_grace,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
+    "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
     "slave-placement-refusal": _slave_placement_refusal,
     "load-shard-median-ratio": _load_shard_median_ratio,
+    "reap-batched-reads": fresh_checks.reap_batched_reads,
+    "refused-token-unshown": fresh_checks.openbao_header_refusal,
+    "login-folder-current": fresh_checks.login_folder_current,
+    "ops-commit-close": fresh_checks.ops_commit_close,
+    "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "status-batched-reads": fresh_checks.status_batched_reads,
+    "step-starvation-rounds": fresh_checks.step_starvation_rounds,
+    "storage-own-errors": fresh_checks.storage_own_errors,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
+    "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
+    "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
+    "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "worker-question-route": fresh_checks.worker_question_route,
 }
 
@@ -461,11 +511,63 @@ def passed(redis: Any, slug: str, task: dict[str, Any]) -> bool:
     )
 
 
-def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
-    """Why the fix may not close yet, registering it as pending; empty when it is not a fix or its receipt passed."""
+def marked(task: dict[str, Any]) -> bool:
+    """Whether the task itself says it needs a receipt: a fix, a task naming a check or one already waiting for it."""
     from scripts.swarm import change_class
 
-    if change_class.classify(task) != change_class.FIX:
+    return change_class.classify(task) == change_class.FIX or bool(task.get(FIELD)) or task.get("awaiting") == FRESH
+
+
+def _loaded(repo: str) -> bool:
+    """Whether sessions load the repository: agentihooks itself or a bundle of this machine."""
+    if repo == PACKAGE:
+        return True
+    roots = profile_chain.bundle_roots(cast(Any, profile_chain).read_state())
+    return any(found.repo == repo for _, root in roots if (found := runtime(root)) is not None)
+
+
+def _read(path: str) -> Any:
+    from scripts.swarm import github_reads, merge_queue
+
+    with github_reads.calling("swarm.fresh_proof"):
+        return merge_queue.rest(path, subprocess.run)
+
+
+def unmarked(task: dict[str, Any]) -> str:
+    """Why a task nobody marked may not close: its landing, the link in pr_url, changed what an agent or the operator
+    sees and no check is named. Empty when it is marked, landed nothing or landed where no session loads it."""
+    from scripts.swarm import done_gate
+
+    url = task.get("pr_url") or ""
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    if marked(task) or link is None or not _loaded(link.group(1).lower()):
+        return ""
+    try:
+        path = done_gate.visible_change(task, link.group(1), link.group(2), _read)
+    except (SwarmError, KeyError, TypeError) as exc:
+        raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
+    if not path:
+        return ""
+    return (
+        f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
+        f"sees, so it closes only on a registered fresh session check: send the front door master {url} to set "
+        f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
+    )
+
+
+def unmarked_landing(task: dict[str, Any], *links: str) -> str:
+    """As ``unmarked``, for the first of the task's landing links that refuses."""
+    return next(filter(None, (unmarked({**task, "pr_url": link}) for link in links if link)), "")
+
+
+def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """As ``require``, and also why an unmarked task may not close, judged by what it landed."""
+    return unmarked(task) or require(redis, slug, task)
+
+
+def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed."""
+    if not marked(task):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:

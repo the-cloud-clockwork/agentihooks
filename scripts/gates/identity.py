@@ -4,7 +4,7 @@ import re
 import shlex
 from pathlib import PurePosixPath
 
-from scripts.gates.base import Decision
+from scripts.gates.base import Decision, Who
 
 PINNED_CLIS = frozenset({"ledger", "swarm", "msg"})
 PINNED_VARS = frozenset({"AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM"})
@@ -26,8 +26,8 @@ def _canonical(name):
     return resolve_name(name)
 
 
-def refusal(name, who):
-    if not (name and who.pinned) or _canonical(name) == _canonical(who.name):
+def refusal(name: str | None, who: Who) -> str:
+    if not (name and who.pinned) or name == who.name or _canonical(name) == _canonical(who.name):
         return ""
     return f"this session is {who.name} in swarm {who.swarm} and cannot act as {name}: run the command with --as {who.name}"
 

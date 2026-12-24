@@ -59,41 +59,71 @@ def test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite() -> None:
     dev = _workflow("dev-push.yml")
     assert _events(dev) == {"push": {"branches": ["dev"]}}
     jobs = dev["jobs"]
-    assert _needs(jobs["short-set"]) == SHORT
-    assert jobs["short-set"]["if"] == "always()"
-    assert set(jobs) == {*SHORT, "short-set", "gate", "hive-worker-contracts", *IMAGES}
+    assert jobs["short"]["uses"] == "./.github/workflows/dev-short.yml"
+    assert set(_events(_workflow("dev-short.yml"))) == {"workflow_call"}
+    assert set(_workflow("dev-short.yml")["jobs"]) == SHORT
+    assert _needs(jobs["short-set"]) == {"short"}
+    assert jobs["short-set"]["if"] == "${{ always() && needs.short.result != 'cancelled' }}"
+    assert set(jobs) == {"short", "short-set", "gate", "hive-worker-contracts", *IMAGES}
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-def test_no_push_waits_for_or_cancels_the_run_of_another() -> None:
-    assert _workflow("dev-push.yml")["concurrency"] == {
-        "group": "dev-push-${{ github.run_id }}",
+def test_one_short_run_tests_at_a_time_and_only_the_newest_push_waits() -> None:
+    dev = _workflow("dev-push.yml")
+    assert dev["jobs"]["short"]["concurrency"] == {
+        "group": "dev-push-short-${{ github.ref }}",
         "queue": "single",
         "cancel-in-progress": False,
     }
+    assert dev["concurrency"]["group"] == "dev-push-${{ github.run_id }}"
+    assert [name for name, job in _workflow("dev-short.yml")["jobs"].items() if "concurrency" in job] == []
+
+
+@pytest.mark.feature("dev-push-runs-the-short-set")
+@pytest.mark.parametrize(("event", "retries"), [("push", ["--reruns", "2"]), ("workflow_dispatch", [])])
+def test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never(
+    tmp_path: Path, event: str, retries: list[str]
+) -> None:
+    steps = view(_workflow("dev-short.yml")["jobs"]["tests"])["steps"]
+    [run] = [step["run"] for step in steps if step.get("name") == "Run selected tests"]
+    [unit] = [
+        step["run"] for step in _workflow("test.yml")["jobs"]["unit"]["steps"] if "--reruns" in step.get("run", "")
+    ]
+    assert " --reruns 2 " in unit
+    stub = tmp_path / "python"
+    stub.write_text(f'#!/usr/bin/env bash\n[[ "$2" != pytest ]] || echo "$@" > "{tmp_path}/asked"\necho 2\n')
+    stub.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_EVENT_NAME": event}
+    subprocess.run(["bash", "-e", "-c", run], env={**env, "TEST_PATHS": "tests/test_a.py"}, check=True)
+    asked = (tmp_path / "asked").read_text().split()
+    assert asked[: 3 + len(retries)] == ["-m", "pytest", "tests/test_a.py", *retries]
+    assert ("--reruns" in asked) is bool(retries)
 
 
 @pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
 @pytest.mark.parametrize(
-    ("scope", "tests", "green"),
+    ("short", "scope", "tests", "green"),
     [
-        ("selected", "success", True),
-        ("none", "skipped", True),
-        ("full", "skipped", False),
-        ("", "skipped", False),
-        ("selected", "skipped", False),
-        ("selected", "failure", False),
+        ("success", "selected", "success", True),
+        ("success", "none", "skipped", True),
+        ("success", "full", "skipped", False),
+        ("success", "", "skipped", False),
+        ("success", "selected", "skipped", False),
+        ("success", "none", "", False),
+        ("failure", "selected", "failure", False),
+        ("failure", "selected", "success", False),
+        ("failure", "none", "skipped", False),
     ],
 )
-def test_only_a_documentation_change_passes_the_short_set_without_a_test(scope: str, tests: str, green: bool) -> None:
+def test_only_a_documentation_change_passes_the_short_set_without_a_test(
+    short: str, scope: str, tests: str, green: bool
+) -> None:
     [step] = [
         step
         for step in _workflow("dev-push.yml")["jobs"]["short-set"]["steps"]
         if step.get("name") == "Require every short check"
     ]
-    needs: dict[str, Any] = {name: {"result": "success", "outputs": {}} for name in SHORT}
-    needs["select"]["outputs"] = {"scope": scope}
-    needs["tests"]["result"] = tests
+    needs = {"short": {"result": short, "outputs": {"scope": scope, "tests": tests}}}
     ran = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env={**os.environ, "NEEDS": json.dumps(needs)},
@@ -101,6 +131,11 @@ def test_only_a_documentation_change_passes_the_short_set_without_a_test(scope: 
         text=True,
     )
     assert (ran.returncode == 0) is green, ran.stderr
+    outputs = _events(_workflow("dev-short.yml"))["workflow_call"]["outputs"]
+    assert {name: output["value"] for name, output in outputs.items()} == {
+        "scope": "${{ jobs.select.outputs.scope }}",
+        "tests": "${{ jobs.tests.result }}",
+    }
 
 
 @pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
@@ -134,12 +169,12 @@ def test_only_a_green_short_set_publishes_the_dev_images() -> None:
 @pytest.mark.feature("dev-images-follow-the-short-set")
 def test_a_push_that_selects_no_test_still_publishes_and_starts_the_gate() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
-    after = {"tests"}
+    after = {"short"}
     while found := {name for name, job in jobs.items() if name not in after and _needs(job) & after}:
         after |= found
-    assert after - {"tests"} == {"short-set", "gate", "hive-worker-contracts", *IMAGES}
-    for name in after - {"tests"}:
-        assert jobs[name]["if"].startswith(("always()", "${{ !cancelled() && ")), name
+    assert after - {"short"} == {"short-set", "gate", "hive-worker-contracts", *IMAGES}
+    for name in after - {"short"}:
+        assert jobs[name]["if"].startswith(("${{ always() && ", "${{ !cancelled() && ")), name
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
@@ -164,6 +199,13 @@ def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
 
 
+@pytest.mark.feature("gate-statistics-leave-runners-to-dev-pushes")
+def test_the_gates_statistics_parts_take_at_most_twelve_runners_at_once() -> None:
+    strategy = _workflow("test.yml")["jobs"]["mutation-stats"]["strategy"]
+    assert strategy["max-parallel"] == 12
+    assert strategy["matrix"] == {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"}
+
+
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 def test_every_job_the_dev_push_had_runs_on_the_gate() -> None:
     jobs = _workflow("test.yml")["jobs"]
@@ -186,7 +228,7 @@ def test_the_gate_refuses_a_base_that_compares_nothing() -> None:
 
 @pytest.mark.feature("gate-reuses-the-short-runs-type-gate")
 def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
-    short = view(_workflow("dev-push.yml")["jobs"]["type-gate-tree"])
+    short = view(_workflow("dev-short.yml")["jobs"]["type-gate-tree"])
     gate = _workflow("test.yml")["jobs"]["type-gate-tree"]
     steps = [{key: value for key, value in step.items() if key != "shell"} for step in short["steps"]]
     assert steps == gate["steps"]
@@ -195,12 +237,12 @@ def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
 def test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor() -> None:
-    jobs = _workflow("dev-push.yml")["jobs"]
+    dev, checks = _workflow("dev-push.yml"), _workflow("dev-short.yml")
     for name in SHORT - {"base"}:
-        assert is_carried(jobs[name]), name
-    assert {name for name, job in jobs.items() if "runs-on" in job} == {"base", "short-set", "gate"}
-    assert {jobs[name]["runs-on"] for name in ("base", "short-set", "gate")} == {"ubuntu-latest"}
-    assert lanes.problems(_workflow("dev-push.yml")) == []
+        assert is_carried(checks["jobs"][name]), name
+    hosted = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
+    assert hosted == dict.fromkeys(("base", "short-set", "gate"), "ubuntu-latest")
+    assert lanes.problems(dev) == lanes.problems(checks) == []
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")

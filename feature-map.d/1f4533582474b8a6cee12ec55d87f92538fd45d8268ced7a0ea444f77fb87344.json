@@ -1,0 +1,10 @@
+{
+  "id": "lab-leaves-docker-and-network-tests-out",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
+  "behaviour": "A CI lab unit has no Docker daemon and no network, so the lab leaves every test marked docker or network out of its test units, as it does browser tests; GitHub Actions runs them.",
+  "seam": "scripts.ci_lab.expand_tests.units and PYTEST_INVOCATION through scripts.ci_lab.run_tests.run",
+  "tests": [
+    "tests/ci_lab/test_stale_selection.py::test_docker_and_network_marked_tests_leave_the_units_and_the_run"
+  ]
+}

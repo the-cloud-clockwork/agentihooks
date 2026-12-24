@@ -7,7 +7,6 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scripts.swarm.timing import WALLS, WINDOW
-from scripts.tick.pool import SPAWN_RESERVE_S
 
 __all__ = [
     "CRITICAL_S",
@@ -17,7 +16,6 @@ __all__ = [
     "OBSERVED",
     "SLOW_S",
     "SPAWN_NEEDS",
-    "SPAWN_START_S",
     "WIDE_S",
     "WINDOW",
     "Timing",
@@ -33,7 +31,6 @@ CRITICAL_S = 60.0
 WIDE_S = 120.0
 SLOW_S = 600.0
 HEADROOM = 1.5
-SPAWN_START_S = CRITICAL_S - SPAWN_RESERVE_S
 LIGHT_S = 2.0
 REBUILT = "tick:walls-rebuilt"
 _LEDGER_READ_S = 3.0
@@ -98,7 +95,6 @@ FLOORS: dict[str, Timing] = {
     "run window": Timing(LIGHT_S, CRITICAL_S),
     "size pass": Timing(LIGHT_S, CRITICAL_S),
     "grouping release": Timing(LIGHT_S, CRITICAL_S),
-    "dispatcher group": Timing(LIGHT_S, CRITICAL_S),
     "settle": Timing(LIGHT_S, CRITICAL_S),
     "close space": Timing(LIGHT_S, CRITICAL_S),
     "codex hook order": Timing(LIGHT_S, CRITICAL_S),
@@ -156,7 +152,7 @@ FLOORS: dict[str, Timing] = {
     "order waiting": Timing(LIGHT_S, SLOW_S),
     "expert seats": Timing(LIGHT_S, CRITICAL_S),
     "review pass": Timing(LIGHT_S, CRITICAL_S),
-    "thin task pass": Timing(LIGHT_S, WIDE_S),
+    "generated task cleanup": Timing(LIGHT_S, WIDE_S),
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
     "master loop": Timing(LIGHT_S, WIDE_S),

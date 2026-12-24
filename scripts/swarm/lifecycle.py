@@ -10,6 +10,7 @@ import re
 import traceback
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
+from typing import Any
 
 from scripts.swarm import commands, lease, live_binding
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -285,7 +286,9 @@ def _retire_managed(agent: AgentRecord) -> str:
     return "" if herdr.retire(agent) else herdr.refusal(agent)["refusal"]
 
 
-def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: Callable[[list[str]], str]):
+def _apply(
+    store: RedisStore, slug: str, agent: AgentRecord, record: dict[str, Any], run: Callable[[list[str]], str]
+) -> tuple[str, dict[str, Any]]:
     from scripts.swarm_v2.api.commands import CommandQueue
     from scripts.swarm_v2.auth_context import GrantRefused
 
@@ -302,7 +305,7 @@ def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: 
         return "", {"worker_command": issued["command_id"]}
     if live_binding.managed(agent):
         return _retire_managed(agent), {}
-    target = ["terminate-agent", agent.name, "--type", "any"]
+    target = ["terminate-agent", agent.name, "--type", "any", "--now"]
     return run([*target, "--dry-run"]) or run(target), {}
 
 

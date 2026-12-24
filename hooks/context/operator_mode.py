@@ -45,6 +45,18 @@ PROMPT_REFUSAL = (
     "Denied {tool}: the operator is not present in this pane, and only his typed operator on opens this prompt. "
     "Keep working without it."
 )
+UNATTENDED_REFUSAL = (
+    "Denied {tool}: this session runs with permissions skipped and nobody answers a question on its screen. The "
+    "harness asks for this call in every mode, so give it a form it does not ask about: for a removal one literal "
+    "absolute path a call, or agentihooks scratch rm <dir>, and keep the text of such a command in a file. Only the "
+    "operator's typed operator on opens this prompt."
+)
+
+
+def typed_on(session_id: str | None) -> bool:
+    """Whether the operator typed operator on in this session, which alone opens a permission prompt in it."""
+    state: dict[str, Any] = _load(session_id) if session_id else {}
+    return bool(state.get("on"))
 
 
 def _path(session_id):

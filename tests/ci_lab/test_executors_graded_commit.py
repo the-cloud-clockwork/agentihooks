@@ -163,7 +163,7 @@ def test_tests_runs_its_batch_on_the_graded_commit_when_the_lease_names_one(
 
     assert ("lease", MERGE) in trees.calls
     assert ("lease", "h1") not in trees.calls
-    assert trees.mirror.fetched == [MERGE]
+    assert trees.mirror.fetched == [MERGE, "b1"]
 
 
 @pytest.mark.feature("lab-grades-the-pull-request-merge")

@@ -2,7 +2,7 @@
   "id": "swarm-fix-hold-metric-expiry",
   "origin": "inventory",
   "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live and the metric over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. A retired lab hold stops holding claims.",
-  "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.swarm.claim_hold.lab_reason; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
+  "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
   "tests": [
     "tests/swarm/test_hold_expiry.py::test_every_registered_hold_names_a_known_metric_and_direction",
     "tests/swarm/test_hold_expiry.py::test_each_registered_hold_is_measured_by_the_reader_its_entry_names",

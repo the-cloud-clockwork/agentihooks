@@ -3,16 +3,16 @@
 import hmac
 import json
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "release", "solo", "unstored"]
 
 REQUEUES = 1
 
@@ -193,18 +193,23 @@ class Leases:
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports."""
-        if outcome not in COMPLETED:
-            return False
+        return outcome in COMPLETED and self._end(job, token, outcome)
+
+    def _end(self, job: str, token: str, outcome: str) -> bool:
         record = self.queue.job(job)
         if record is None or not self.queue.finish(record, token, outcome, self.retention_ms):
             return False
         release(self.queue, self.pods, record.worker)
         return True
 
-    def crash(self, job: str, token: str, reason: str) -> bool:
+    def crash(self, job: str, token: str, reason: str, missing: Sequence[str] = ()) -> bool:
         """Keep why the worker of a live lease raised, cut to CRASH_CHARS whatever its worker sent; the lease stays and
-        still reaps."""
-        return self.queue.crash(job, token, reason.encode(errors="replace").decode()[:CRASH_CHARS])
+        still reaps. A worker that names the packages the lab's cache lacks ends the lease at once as unbuilt instead,
+        with their names kept as the reason."""
+        kept = key_list(missing) if missing else reason
+        if not self.queue.crash(job, token, kept.encode(errors="replace").decode()[:CRASH_CHARS]):
+            return False
+        return not missing or self._end(job, token, UNBUILT)
 
     def reap(self, now_ms: int) -> list[tuple[str, str]]:
         """Requeue each expired lease once; a job that expires again is lost."""
@@ -226,3 +231,21 @@ def release(queue: Queue, pods: Pods, worker: str) -> None:
         pods(worker, False)
         if queue.holds(worker):
             pods(worker, True)
+
+
+@dataclass
+class ReapHold:
+    """The time from a scheduler's first pass in which it reaps nothing, so a worker whose heartbeats no scheduler
+    answered renews its expired lease first; no time at all unless one is given."""
+
+    ms: int = 0
+    until_ms: int | None = None
+    ended: bool = False
+
+    def over(self, now_ms: int) -> bool:
+        """Whether the hold, which starts at the first call, has ended; an ended hold stays so if the clock steps
+        back."""
+        if self.until_ms is None:
+            self.until_ms = now_ms + self.ms
+        self.ended = self.ended or now_ms >= self.until_ms
+        return self.ended

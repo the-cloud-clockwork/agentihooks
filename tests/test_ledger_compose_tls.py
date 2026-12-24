@@ -184,6 +184,7 @@ def front_stack(tmp_path: Path, certificate_pair: tuple[bool, bool], ca_source: 
 
 
 @pytest.mark.feature("local-front-tls-listener")
+@pytest.mark.docker
 @pytest.mark.parametrize(
     "certificate_pair",
     [(False, False), (True, False), (False, True), (True, True)],
@@ -206,6 +207,7 @@ def test_local_front_renders_listener_for_certificate_pair(tmp_path: Path, certi
 
 
 @pytest.mark.feature("local-compose-front-service-tls")
+@pytest.mark.docker
 @pytest.mark.parametrize(
     "certificate_pair,ca_source",
     [((False, False), ""), ((True, True), "file"), ((True, True), "pem")],

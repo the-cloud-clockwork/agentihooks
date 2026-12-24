@@ -1,14 +1,6 @@
 ---
 name: agentihooks-toolbelt
-description: >
-  The full trigger to command reference for AgentiHooks: brain, channels,
-  enforcements, conditions, trace and corrections, Serena, dependencies, recall,
-  specialist agents and workflows, swarms and ledgers, the inbox between sessions,
-  quota routing and handoff directives, broadcasts and health thresholds. Use when
-  a session needs an agentihooks tool, CLI command or swarm control the
-  agentihooks-toolbelt rule does not spell out, when a ledger, swarm or inbox step
-  is unclear, or when the operator says "toolbelt", "which agentihooks command" or
-  "how do I do this with agentihooks".
+description: "Trigger-to-command reference for AgentiHooks. Use for \"toolbelt\", \"which agentihooks command\", or \"how do I do this with agentihooks\"."
 ---
 # AgentiHooks Toolbelt
 
@@ -414,7 +406,6 @@ fleet. Never acknowledge merely to suppress reinjection.
 
 ## Other injected context
 
-- Tool memory: change the next attempt when prior evidence matches the failure.
 - Rule refresh: after changing installed Claude rules, run
   `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
   load current rules at startup.

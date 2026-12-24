@@ -1906,6 +1906,66 @@ selection, repeated-run stability, sample expiry and isolation from the Doctor
 ledger. These are reporting checks, not evidence that every CI run meets the
 fifteen minute target.
 
+## Workflow inventory
+
+Every workflow file, what triggers it, who calls or starts it, the verdict of the review of 24 December 2026 and one run. A workflow that only others call has no run of its own, so its link is a run of its caller. `tests/contracts/ci_tiers/test_side_workflows.py` fails when a workflow file has no row here, or when a workflow that only others call has no caller.
+
+| Workflow file | Trigger | Caller or starter | Verdict | Run |
+|---|---|---|---|---|
+| `access-audit.yml` | push to `dev`, weekly, dispatch | own events | keep: alerts on unapproved access | [51533548718](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533548718) |
+| `actions-storage.yml` | hourly, dispatch | own events | keep: deletes old artifacts | [51502681415](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51502681415) |
+| `brain-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `branch-lanes.yml` | push to a task branch that changes a workflow | own events | keep: grades the lanes of the branch | [51533169112](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533169112) |
+| `changelog.yml` | release, dispatch | the release `promote.yml` publishes | keep: blocks neither `dev` nor `main` | [51379489195](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489195) |
+| `chaos.yml` | dispatch | a person or agent | keep: blocks neither `dev` nor `main` | [51417131798](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51417131798) |
+| `ci-lab-image.yml` | push to `dev`, release, daily, dispatch | own events, its daily job dispatches it | keep: publishes the lab image | [51526677325](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51526677325) |
+| `ci-templates.yml` | push to a task branch that changes the templates, dispatch | own events | keep: checks the packaged CI templates | [51249722309](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51249722309) |
+| `codex-cache.yml` | push to `main`, every six hours, dispatch | own events | keep: seeds the caches the unit jobs restore | [51525946539](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51525946539) |
+| `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
+| `coverage-stability.yml` | push to `dev` that changes it, every six hours, dispatch | own events | keep: blocks neither `dev` nor `main`; its last run failed | [51528555119](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51528555119) |
+| `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
+| `equivalence.yml` | pull request into `dev` that touches the ledger | own events | keep: replays ledger storage and pages | [50953033339](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953033339) |
+| `events-smoke.yml` | push to a proof branch, call, dispatch | `writer-lock.yml` | keep: launch smoke of a pull request into `dev` | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
+| `executor-recipes-proof.yml` | call | `proofs.yml` | keep: proof of the protected executor recipes | none in December |
+| `feature-suite.yml` | call, dispatch | `test.yml`, `writer-lock.yml` | keep: gate job by the order of 22 December; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51183158504](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51183158504) |
+| `gate-protected.yml` | pull request into `dev`, run from the base copy | own events | keep: protected grader | [51006244228](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51006244228) |
+| `gate-required.yml` | end of a Tests run | own events | keep: posts the required status | [51531323885](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531323885) |
+| `github-access-audit.yml` | push to `dev`, weekly, call | own events, `proofs.yml` | keep: reads back the access controls | [51533721867](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533721867) |
+| `helm-kind.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `hierarchy-cpu.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `hive-join.yml` | call | `writer-lock.yml` | keep: join smoke of a pull request into `dev` | [50978203301](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50978203301) |
+| `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
+| `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
+| `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `lost-runner.yml` | every ten minutes, dispatch | own events | keep: reruns a job whose runner was lost | [51523207148](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523207148) |
+| `pages.yml` | push to `main` or `dev`, dispatch | own events | keep: publishes the docs site | [51533189406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533189406) |
+| `promote.yml` | call | `test.yml` | keep: the only way into `main` | [51371893487](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51371893487) |
+| `proofs.yml` | dispatch | a person or agent | keep: focused tests and mutation on a branch | [51531793778](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531793778) |
+| `protected-execution.yml` | call | `dev-push.yml` and others, at `main` | keep: protects the runners | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `protected-execution-fixture.yml` | call | `protected-execution-proof.yml` | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
+| `protected-execution-proof.yml` | push to a proof branch, dispatch | own events | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
+| `publish-pypi.yml` | dispatch | the operator, in the release dance | keep: the only way to PyPI; last run in October | [37838630178](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37838630178) |
+| `queue-retry.yml` | end of a merge queue run, pull request leaving the queue | own events | keep: runs only while a merge queue is used | [49324221462](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/49324221462) |
+| `runner-reachability.yml` | push to `dev` that changes it, dispatch | own events | keep: probes what a public runner can reach | [51460656520](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51460656520) |
+| `runner-trust.yml` | call | none; `scripts/ci_runner_trust.py` grades its content | keep: protects the runners | none |
+| `semgrep.yml` | call | `test.yml`, `proofs.yml` | keep: gate job that protects the repository | [51529735302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51529735302) |
+| `startup-stages.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the stages of an agent launch | [50953841232](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953841232) |
+| `swarm-dev-images.yml` | push to `dev` | own events | keep: publishes the newest green dev image pair as one dev chart, at most once in thirty minutes | none yet, new on 24 December |
+| `swarm-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released swarm image | [51379489243](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489243) |
+| `swarm-node-base.yml` | push to `dev` that changes the base | own events | keep: copies the locked worker base | [50976478765](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50976478765) |
+| `swarm-node-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released worker image | [51379489126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489126) |
+| `swarm-node-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `swarm-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `test.yml` | pull request into `dev`, merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `test-leaks.yml` | every six hours, dispatch | own events | keep: blocks neither `dev` nor `main` | [51461439394](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51461439394) |
+| `tick-equivalence.yml` | call, dispatch | a person or agent, `writer-lock.yml` | keep: holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
+| `vm-release.yml` | push to `dev`, release, twice an hour, dispatch | own events | keep: raises the automation machine to the release | [51533786954](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533786954) |
+| `worker-resources.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the resources of a worker | [51372148406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372148406) |
+| `writer-lock.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+
+Removed on 24 December 2026, because nothing on `dev` started or called them and neither ran in December: the manual release, last run on 8 October ([37801978712](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37801978712)), since promotion cuts every release, and the reusable docs sanity workflow, which never ran; its scanner still runs in the lint job of the Tests workflow. Nine more went on 15 December.
+
 ## Proof dispatch lanes
 
 Browser jobs share the [verified Chromium cache](reference/browser-cache.md): restore is attempted on every ref when no verified baked browser is available, while only `dev` pushes save after a miss and successful installation. The guide covers workflow setup, GitHub cache scope, recovery and cache inventory checks.
@@ -2048,7 +2108,7 @@ The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch
 gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 ```
 
-Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first.
+Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
 ### Automatic worker selection
 

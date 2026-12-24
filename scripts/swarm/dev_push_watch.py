@@ -1,0 +1,204 @@
+"""Dev push watch: tells the agents whose landings are in a red Dev push round about each error the round added.
+
+The promotion refresh of the tick calls it. It reads the failed jobs of a round while the round still runs, so a repair
+can join the next one. An error the last finished round already held is not told again. An error in a file that landings
+of the round changed goes to those landings, any other to every landing of the round; the master hears of an error when
+one of its landings has no live agent.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterable
+from hashlib import sha256
+from typing import TYPE_CHECKING, Any, cast
+
+from scripts.ci_gate_dispatch import SHORT_RUN, SHORT_SET
+from scripts.inbox.store import InboxStore
+from scripts.swarm import dev_red, github_reads, naming, promotion_owner, promotion_watch, release_wait
+from scripts.swarm.ledger_events import Mail
+from scripts.swarm.store import PREFIX
+
+if TYPE_CHECKING:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+
+CALLER = "swarm.dev_push_watch"
+RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{SHORT_RUN}/runs?branch=dev&event=push&per_page=100"
+RUNS_JQ = (
+    '.workflow_runs[] | select(.status == "in_progress" or .conclusion == "success" or .conclusion == "failure")'
+    " | {id, status, conclusion, head_sha, html_url} | @json"
+)
+FAILED_JQ = '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | {id, name} | @json'
+LANDED_JQ = ".commits[] | {sha, message: .commit.message} | @json"
+SHA_JQ = ".[] | {sha} | @json"
+TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
+TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
+FILE = re.compile(r"\S+?\.py\b")
+REFRESH_MS = 120_000
+LOGS_A_PASS = 4
+PATHS_A_PASS = 10
+NAMED = 10
+LOG_TRIES = 3
+KEEP_S = 86_400
+TEXT = (
+    "Dev push round {url} is red on errors it added: {errors}. {why} Repair yours on dev now: no image and no full "
+    "gate comes out until a round is green."
+)
+YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
+GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
+
+
+def key(slug: str, part: str) -> str:
+    return ":".join((PREFIX, slug, "dev-push", part))
+
+
+def errors_of(name: str, log: str) -> set[str]:
+    """The type errors by file and the failed tests a job's log names, else the job itself."""
+    tests = {test.split("[")[0] for test in promotion_watch.FAILED_TEST.findall(log)}
+    return {f"type errors in {path}" for path in TYPE_ERRORS.findall(log)} | tests or {f"the job {name}"}
+
+
+def _api(repo: str, run: Callable[..., Any], *args: str) -> str:
+    reads = cast(Any, github_reads)
+    return reads.rest(
+        CALLER, ["api", *args], run, **reads.location(repo), capture_output=True, text=True, check=True, timeout=60
+    ).stdout
+
+
+def _read(repo: str, endpoint: str, jq: str, run: Callable[..., Any], pages: tuple[str, ...] = ()) -> list[Any]:
+    return [json.loads(line) for line in _api(repo, run, endpoint, *pages, "--jq", jq).splitlines() if line]
+
+
+def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Callable[..., Any]) -> set[str]:
+    try:
+        log = _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
+    except dev_red.READ_ERRORS:
+        tries = key(slug, f"tries:{job['id']}")
+        count = redis.incr(tries)
+        redis.expire(tries, KEEP_S)
+        if count < LOG_TRIES:
+            raise
+        log = ""
+    return errors_of(job["name"].split(" / execute")[0], log)
+
+
+def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> dict[str, set[str]]:
+    """The tasks each commit of the round names, by commit; a commit that names none is left out."""
+    found = _read(repo, f"repos/{{owner}}/{{repo}}/compare/{before}...{head}", LANDED_JQ, run)
+    named = {commit["sha"]: set(TASK.findall(commit["message"])) for commit in found}
+    return {sha: tasks for sha, tasks in named.items() if tasks}
+
+
+def _suspects(
+    repo: str, head: str, errors: Iterable[str], landings: dict[str, set[str]], run: Callable[..., Any]
+) -> dict[str, set[str]]:
+    """The tasks that can have caused each error: those that changed its file, else every task of the round."""
+    changed: dict[str, set[str]] = {}
+    suspects: dict[str, set[str]] = {}
+    for error in errors:
+        path = found[0] if (found := FILE.search(error.removeprefix("type errors in "))) else ""
+        if path and path not in changed and len(changed) < PATHS_A_PASS:
+            commits = _read(repo, f"repos/{{owner}}/{{repo}}/commits?sha={head}&path={path}&per_page=30", SHA_JQ, run)
+            changed[path] = {task for commit in commits for task in landings.get(commit["sha"], ())}
+        suspects[error] = changed.get(path) or {task for tasks in landings.values() for task in tasks}
+    return suspects
+
+
+def _tell(mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]]) -> list[str]:
+    rows = {task["id"]: task for task in doc.get("tasks", [])}
+    told: dict[tuple[str, frozenset[str], int], set[str]] = {}
+    for error, tasks in suspects.items():
+        holders = {task: mail.seats.get(rows.get(task, {}).get("claimed_by")) for task in tasks}
+        for address in {seat for seat in holders.values() if seat}:
+            mine = frozenset(task for task, seat in holders.items() if seat == address)
+            told.setdefault((address, mine, len(tasks)), set()).add(error)
+        gone = frozenset(task for task, seat in holders.items() if not seat)
+        if gone or not tasks:
+            told.setdefault((mail.master, gone, 0), set()).add(error)
+    actions: list[str] = []
+    for (address, tasks, count), errors in told.items():
+        listed = sorted(errors)
+        more = f" and {len(listed) - NAMED} more" if len(listed) > NAMED else ""
+        names = ", ".join(sorted(tasks)) or "a task"
+        why = YOURS.format(tasks=names, count=count) if count else GONE.format(tasks=names)
+        text = TEXT.format(url=last["html_url"], errors=", ".join(listed[:NAMED]) + more, why=why)
+        digest = sha256("\n".join([*listed, *sorted(tasks)]).encode()).hexdigest()[:16]
+        actions += mail.send(f"dev-push-{last['id']}-{address}-{digest}", address, text)
+    return actions
+
+
+def _round(
+    slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], before: str, run: Any
+) -> tuple[list[str], bool]:
+    """Tell the new errors of a round and say whether the round is finished with every failed job read."""
+    redis = store.redis
+    read, errors = key(slug, f"read:{last['id']}"), key(slug, f"errors:{last['id']}")
+    listed = f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100"
+    failed = [job for job in _read(repo, listed, FAILED_JQ, run, ("--paginate",)) if job["name"] != SHORT_SET]
+    done: set[str] = redis.smembers(read)
+    unread = [job for job in failed if str(job["id"]) not in done]
+    now = unread[:LOGS_A_PASS]
+    found: set[str] = set()
+    for job in now:
+        found |= _job_errors(redis, slug, repo, job, run)
+    new = sorted(found - redis.smembers(key(slug, "open")) - redis.smembers(errors))
+    actions: list[str] = []
+    if new:
+        landings = _landings(repo, before, last["head_sha"], run)
+        mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
+        actions = _tell(mail, doc, last, _suspects(repo, last["head_sha"], new, landings, run))
+    if now:
+        redis.sadd(read, *(str(job["id"]) for job in now))
+        redis.sadd(errors, *found)
+        redis.expire(read, KEEP_S)
+        redis.expire(errors, KEEP_S)
+    if last["status"] != "completed" or len(unread) > len(now):
+        return actions, False
+    held: set[str] = redis.smembers(errors)
+    redis.delete(key(slug, "open"))
+    if held:
+        redis.sadd(key(slug, "open"), *held)
+        redis.expire(key(slug, "open"), KEEP_S)
+    redis.set(key(slug, "done"), last["id"])
+    return actions, True
+
+
+def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, Any], run: Any) -> list[str]:
+    repo = cast(Any, release_wait).repository(config) or config.repo
+    actions: list[str] = []
+    try:
+        rounds = sorted(_read(repo, RUNS, RUNS_JQ, run), key=lambda found: found["id"])
+        done = int(store.redis.get(key(slug, "done")) or 0)
+        for at, last in enumerate(rounds):
+            if last["id"] <= done or (not done and at < len(rounds) - 1):
+                continue
+            before = rounds[at - 1]["head_sha"] if at else f"{last['head_sha']}^"
+            told, finished = _round(slug, store, doc, repo, last, before, run)
+            actions += told
+            if not finished:
+                break
+    except dev_red.READ_ERRORS as exc:
+        error = getattr(exc, "stderr", None) or str(exc)
+        print(f"dev push watch skipped, reading Dev push runs failed: {error}", file=sys.stderr)
+    return actions
+
+
+def refresh(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    doc: dict[str, Any],
+    now_ms: int,
+    run: Callable[..., Any] = subprocess.run,
+) -> list[str]:
+    redis = store.redis
+    if naming.PROOF_RE.fullmatch(slug) or now_ms - int(redis.get(key(slug, "checked")) or 0) < REFRESH_MS:
+        return []
+    with promotion_owner.intake(slug, config.repo, store) as owner:
+        if owner != slug:
+            return []
+        redis.set(key(slug, "checked"), now_ms)
+        return _refresh(slug, config, store, doc, run)

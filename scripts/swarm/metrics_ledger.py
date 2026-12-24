@@ -155,9 +155,8 @@ def snapshot_rows(slug: str, now_ms: int, doc: dict, nodes: list, known: dict, b
     rows += age_rows(slug, now_ms, doc, known, births)
     minutes = doc.get("time_left_minutes")
     rows.append(snapshot_row(slug, now_ms, "time_left", "", {}, -1.0 if minutes is None else minutes))
-    for freeze in doc.get("freezes", []):
-        target = freeze["target"]
-        path = {**known.get(target, {}), "state": freeze["verb"]}
+    for target in [row["target"] for row in doc.get("freezes", []) if row["verb"] == "focus"]:
+        path = {**known.get(target, {}), "state": "focus"}
         if target.startswith("lane:"):
             path["lane"] = target.removeprefix("lane:")
         rows.append(snapshot_row(slug, now_ms, "freeze", target, path, 1))

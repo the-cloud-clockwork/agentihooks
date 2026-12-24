@@ -35,6 +35,7 @@ GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
+PAGE = 10_000
 REPEATS = 5
 REPEAT_S = 0.3
 LAGS = 64
@@ -445,6 +446,21 @@ class Records:
         if error := found.get("error"):
             raise APIError.from_error(error)
         return found
+
+    def stored(self, begin: int) -> tuple[dict[str, int], int]:
+        """The names of at most PAGE records with their sequences, in the order they were stored from the sequence begin
+        on, and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
+
+        It asks for every name of the bucket, because for a narrower wildcard the server matches the names of a block
+        again for each message."""
+        read = nats_batch.page_from(self._bus._js, self._stream, f"{self._prefix}>", max(begin, 1), PAGE)
+        found, after = self._run(read)
+        names = {
+            subject.removeprefix(self._prefix): last.seq
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None
+        }
+        return names, after
 
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""

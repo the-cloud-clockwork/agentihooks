@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from scripts.handoff import transfers
 from scripts.swarm import master_alarm, reaper
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import masters as master_seats
 
 if TYPE_CHECKING:
@@ -86,6 +87,73 @@ def hooked(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     read = idle.heartbeat  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     beat: dict[str, int] | None = read(store.redis, slug, agent.name)  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
     return beat is not None and beat["at"] >= (agent.launched_at or agent.started_at)
+
+
+def beat_at(store: RedisStore, slug: str, agent: AgentRecord) -> int:
+    """When the master's own hooks last beat, 0 for never, read from the hive its record names and from the root, so a
+    reader on another hive sees it too."""
+    from scripts.hive import scope
+    from scripts.swarm import idle
+
+    keys = [idle.key(slug, "heartbeat", agent.name, f"{scope.root(hive)}:swarm") for hive in {"", agent.hive}]
+    raws: list[str | None] = store.redis.mget(keys)
+    return max((json.loads(raw)["at"] for raw in raws if raw), default=0)
+
+
+def unfinished(slug: str, agent: AgentRecord) -> bool:
+    """A front door master whose launch never wrote the last part of its record: no execution and no launch time."""
+    return (
+        bool(agent.seat)
+        and master_seats.is_lead(slug, agent)  # pyright: ignore[reportUnknownMemberType]
+        and agent.state in ("starting", "working")
+        and not (agent.execution_id or agent.launched_at)
+    )
+
+
+def complete(store: RedisStore, slug: str, agents: list[AgentRecord], runtime: Any, hive: str) -> bool:
+    """Finish the record of a live front door master that runs on this host, whoever started it; True once written.
+
+    Only the host of a session sees its process and pane, and a record that names a hive needs an execution, so the
+    master's own hive binds it. A launch that holds the master launch lock still writes its own record."""
+    from scripts.swarm import master_lock
+
+    agent = next((a for a in agents if unfinished(slug, a)), None)
+    if agent is None or store.redis.get(master_lock.key(store, slug)):
+        return False
+    try:
+        return _bind(store, slug, agent, runtime, hive)
+    except SwarmError as refused:
+        print(f"could not complete the record of {agent.name}: {refused}", file=sys.stderr)
+        return False
+
+
+def _bind(store: RedisStore, slug: str, agent: AgentRecord, runtime: Any, hive: str) -> bool:
+    from scripts import terminate_agent
+    from scripts.swarm import live_binding, take_master
+
+    session = live_binding.bound_session(agent, terminate_agent.sessions())
+    if session is None or not session.session_id or session.status != "alive" or not hooked(store, slug, agent):
+        return False
+    if store.seats.occupant(agent.seat).occupant != agent.name:  # pyright: ignore[reportUnknownMemberType]
+        return False
+    panes: dict[str, str] = runtime.conversations() or {}
+    pane = (
+        next((p for p, held in panes.items() if held == session.session_id), "") or runtime.recover(agent.name).pane_id
+    )
+    pid = session.process.pid
+    facts = live_binding.read(agent, pid)
+    if not pane or not facts.get("harness") or agent not in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
+        return False
+    found = replace(
+        live_binding.fill(replace(agent, harness=""), facts),
+        state="working",
+        pane_id=pane,
+        conversation_id=session.session_id,
+        launched_at=agent.started_at,
+        route_kind=take_master.pid_route(pid, take_master.PROC),
+    )
+    take_master.placed(store, slug, found, hive, pid)  # pyright: ignore[reportUnknownMemberType]
+    return True
 
 
 def failed(store: RedisStore, slug: str, error: str, at: int) -> list[str]:

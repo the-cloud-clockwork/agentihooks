@@ -399,13 +399,14 @@ class InboxStore:
                 return item
         raise Gone(f"no message {item_id}")
 
-    def find(self, item_id, by):
-        """The item a tick pass stored the id of, or None once its record is gone; by names the pass in the log."""
-        raw = self.redis.hgetall(self.key("item", item_id))
-        if not raw:
+    def find(self, item_id: str, by: str) -> Item | None:
+        """The item a tick pass stored the id of, read with ``receiving``, or None once its record is gone from every
+        world; by names the pass in the log."""
+        try:
+            return self.receiving(item_id)
+        except Gone:
             print(f"agentihooks inbox: {by} holds message {item_id} whose record is gone; skipped it", file=sys.stderr)
             return None
-        return _parsed(raw)
 
     def inbox(self, address: str) -> list[Item]:
         item_ids = []
@@ -846,6 +847,11 @@ class InboxStore:
         except Gone:
             return None
 
+    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        """``settle`` the item in whichever of worlds() holds it."""
+        for world in self.worlds():
+            world.settle(item_id, closer, kind, detail)
+
     def withdraw(
         self, item_id: str, by: str, reason: str, expected_address: str = "", expected_receiver: str | None = ""
     ) -> Item | None:
@@ -943,10 +949,14 @@ class InboxStore:
         history, entry = self.key("history", item.id), self.key("entry", item.id)
         pipe.watch(history, entry)
         entries, about = pipe.lrange(history, 0, -1), pipe.get(entry)
+        unsent = pipe.sismember(self.key("wake-outbox"), item.id)
         moved = replace(moved, sequence=pipe.incr(dest.key("sequence", moved.address)))
         pipe.multi()
         if pooled:
             self.pool.stage_remove(pipe, item)
+        if unsent:
+            pipe.srem(self.key("wake-outbox"), item.id)
+            pipe.sadd(dest.key("wake-outbox"), item.id)
         pipe.delete(self.key("item", item.id), history, entry)
         for index in ("address", "open", "pending"):
             pipe.zrem(self.key(index, item.address), item.id)

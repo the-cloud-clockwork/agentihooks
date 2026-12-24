@@ -1,4 +1,4 @@
-"""Focus is an exclusive ordered queue: focused work runs first, free work waits for it, frozen work never runs."""
+"""Focus is an exclusive ordered queue: focused work runs first, free work waits for it."""
 
 import json
 from collections.abc import Sequence
@@ -18,9 +18,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-focus")]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -150,21 +150,18 @@ def test_the_reversed_focus_queue_claims_the_other_task_first(store: RedisStore)
     assert spawned(runtime) == ["bottom"]
 
 
-def test_an_unfrozen_task_is_free_and_claimed_only_after_the_focus_queue_is_empty(store: RedisStore) -> None:
+def test_a_task_beside_the_focus_is_claimed_only_after_the_focus_queue_is_empty(store: RedisStore) -> None:
     ledger = FrozenLedger(
-        [{"id": "focused", "phase": "p1"}, {"id": "thawed", "phase": "p2"}],
-        record("tasks/focused", "focus"),
-        record("tasks/thawed"),
+        [{"id": "focused", "phase": "p1"}, {"id": "beside", "phase": "p2"}], record("tasks/focused", "focus")
     )
     runtime = FakeRuntime()
     launch(store, ledger, runtime, now_ms=1_000)
     assert spawned(runtime) == ["focused"]
-    ledger.freezes = [record("tasks/focused", "focus")]
     launch(store, ledger, runtime, now_ms=2_000)
     assert spawned(runtime) == ["focused"]
     ledger.rows["focused"]["state"] = "done"
     launch(store, ledger, runtime, now_ms=3_000)
-    assert spawned(runtime) == ["focused", "thawed"]
+    assert spawned(runtime) == ["focused", "beside"]
 
 
 def test_urgent_rank_never_bypasses_the_focus_queue(store: RedisStore) -> None:

@@ -1,0 +1,11 @@
+{
+  "id": "lab-unit-coverage-stays-its-own",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
+  "behaviour": "The coverage data file of a CI lab test unit is named in the unit's own coverage configuration and not in the environment its tests inherit, so a test that runs a coverage session of its own writes its own data and never combines or deletes the unit's.",
+  "seam": "scripts.ci_lab.run_tests.run over a batch whose tests start a nested pytest with coverage",
+  "tests": [
+    "tests/ci_lab/test_graded_project.py::test_a_test_that_runs_its_own_coverage_session_leaves_the_unit_its_coverage_data",
+    "tests/ci_lab/test_graded_project.py::test_a_head_without_its_coverage_configuration_fails_and_names_the_file"
+  ]
+}

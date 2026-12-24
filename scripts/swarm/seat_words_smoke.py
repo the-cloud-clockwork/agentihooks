@@ -1,0 +1,564 @@
+"""The master's seat words, played live on a throwaway swarm with a real Claude session: a message, a handoff that is
+held, keep going, still there after five quiet minutes, the handoff word, five quiet minutes, a successor in the seat.
+
+One run plays the master of a ledger swarm and of a quick swarm side by side, each in a folder of its own with its own
+home, herdr server, store and ledger server, so no live swarm, pane or setting is touched. A stage that does not come
+in its time makes the run red.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from scripts.quick import paths, registry
+from scripts.quick.layout import MASTER
+from scripts.swarm import idle, operator_grace
+
+KINDS = ("normal", "quick")
+KEY = "seat-words-smoke"
+SENDER = "swarm"
+CHECK_S, CLAIM_S = 600, 30 * 24 * 3600
+CHAIN = (
+    "hooks/context/context_recycle.py",
+    "hooks/context/keep_going.py",
+    "hooks/context/operator_words.py",
+    "hooks/context/swarm_heartbeat.py",
+    "hooks/lifecycle/handoff_close.py",
+    "scripts/quick/grace.py",
+    "scripts/quick/handoff.py",
+    "scripts/swarm/idle.py",
+    "scripts/swarm/operator_grace.py",
+    "scripts/swarm/seat_words_smoke.py",
+    "scripts/swarm/typed_time.py",
+)
+RED = (
+    "The live run of the master's seat words is red: {said}. Keep going, the 300 second hold or a handoff does not do "
+    "what the operator ordered on the image that runs now. Play it again with agentihooks swarm {slug} "
+    "seat-words-smoke and have the cause repaired first."
+)
+checked_at = 0.0
+ROOT = Path(__file__).resolve().parents[2]
+HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+DROPPED = ("AGENTIHOOKS_", "CLAUDE", "HERDR", "ANTHROPIC", "XDG_", "HIVE_", "GITHUB_", "GH_", "LEDGER_", "SWARM_")
+MODEL, MASTER_MODEL = "haiku", "sonnet"
+STORE = """
+import sys
+from fakeredis import TcpFakeServer
+TcpFakeServer(("127.0.0.1", int(sys.argv[1])), server_type="redis").serve_forever()
+"""
+STORE_PACKAGE = "fakeredis[lua]>=2.30"
+FOUND = """
+import sys
+from scripts.swarm.store import SwarmConfig, connect
+from scripts.swarm_ledger.new_ledger import create
+slug, project = sys.argv[1:]
+create(slug, {"title": "Seat words", "phases": [{"title": "Hold the seat"}], "tasks": []}, "swarm")
+store = connect()
+store.create(SwarmConfig(slug, project, max_eng=0, max_ci=0, max_plan=0, scratch=True))
+store.update(slug, state="running")
+"""
+SEATED = """
+import sys
+from scripts.swarm.store import MASTER, connect
+slug, first = sys.argv[1:]
+masters = [one for one in connect().agents(slug) if one.lane == MASTER and one.name != first]
+print(next((one.name for one in masters if one.state == "working"), ""))
+"""
+START_S, SEAT_S, TURN_S, TICK_S = 90, 300, 420, 20
+SETTLE_S = 60
+LATE_S = 300
+SUCCESSOR_S = 300
+ASKED = "What is 17 plus 25? Answer with the number only."
+ANSWER = "42"
+HANDS_OFF = "Run exactly this one command, change nothing else, then stop: {command}"
+GOING, HANDOFF = "keep going", "handoff now"
+DOCUMENT = """# Handoff v2
+## Intent
+Prove that the seat passes on.
+## Done
+None
+## Stopped at
+The handoff itself.
+## Decisions and promises
+None
+## Next
+Nothing: answer with the word ready and stop.
+## Read first
+None
+<!-- handoff complete -->
+"""
+
+
+class Red(Exception):
+    """A stage of the live run that did not come, or came when it must not."""
+
+
+@dataclass
+class Rig:
+    """One throwaway computer: its folder, the environment of everything that runs in it and what it started."""
+
+    folder: Path
+    environ: dict[str, str]
+    pane: str = ""
+    started: list["subprocess.Popen[bytes]"] = field(default_factory=list["subprocess.Popen[bytes]"])
+
+    def run(self, *command: str, timeout: float = 120) -> str:
+        """What the command printed; Red when it failed."""
+        done = subprocess.run(
+            command, env=self.environ, cwd=self.folder / "project", capture_output=True, text=True, timeout=timeout
+        )
+        if done.returncode:
+            raise Red(f"{' '.join(command)[:120]} ended with {done.returncode}: {(done.stderr or done.stdout)[-600:]}")
+        return done.stdout
+
+    def cli(self, *arguments: str, timeout: float = 180) -> str:
+        """What the agentihooks command printed."""
+        return self.run(str(self.folder / "bin" / "agentihooks"), *arguments, timeout=timeout)
+
+    def serve(self, name: str, *command: str, environ: Mapping[str, str] | None = None) -> None:
+        """Start a server of this computer in a session of its own, its output in the folder."""
+        with (self.folder / f"{name}.log").open("ab") as log:
+            self.started.append(
+                subprocess.Popen(
+                    command,
+                    env=dict(self.environ if environ is None else environ),
+                    cwd=self.folder / "project",
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    start_new_session=True,
+                )
+            )
+
+    def types(self, words: str) -> float:
+        """Type the words into the pane as a person does, and return when."""
+        self.run("herdr", "pane", "send-text", self.pane, words)
+        time.sleep(1)
+        typed = time.time()
+        self.run("herdr", "pane", "send-keys", self.pane, "Enter")
+        return typed
+
+    def screen(self) -> str:
+        """What the pane shows."""
+        return self.run("herdr", "pane", "read", self.pane, "--source", "visible")
+
+    def end(self) -> None:
+        """End every process of this computer: what was started here and what still names its home."""
+        for process in reversed(self.started):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+        for pid in self.leftovers():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def leftovers(self) -> list[int]:
+        """The live processes whose home is this computer's."""
+        from scripts.terminate_agent import agent_environ
+
+        numbers = (int(entry.name) for entry in Path("/proc").iterdir() if entry.name.isdigit())
+        return [pid for pid in numbers if agent_environ(pid, ("HOME",)) == (self.environ["HOME"],)]
+
+
+def wait(what: str, seconds: float, found: Callable[[], Any], every: float = 1) -> Any:
+    """The first true answer of ``found`` within the time; Red when none came."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if answer := found():
+            return answer
+        time.sleep(every)
+    raise Red(f"not within {seconds:g} s: {what}")
+
+
+def free_port() -> int:
+    """A port nothing listens on now."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def listening(port: int) -> bool:
+    """Whether something answers on the port."""
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _environ(folder: Path, base: Mapping[str, str]) -> dict[str, str]:
+    kept = {key: value for key, value in base.items() if not key.startswith(DROPPED)}
+    home = folder / "home"
+    return {
+        **kept,
+        "HOME": str(home),
+        "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
+        "GH_CONFIG_DIR": str(home / ".config" / "gh"),
+        "AGENTIHOOKS_DEPLOYMENT": "local",
+        "AGENTIHOOKS_SWARM_REDIS_URL": f"redis://127.0.0.1:{free_port()}/0",
+        "LEDGER_DIR": str(home / "ledgers"),
+        "LEDGER_PORT": str(free_port()),
+        "HERDR_SOCKET_PATH": str(folder / "h.sock"),
+        "ANTHROPIC_MODEL": MODEL,
+        "PYTHONPATH": str(ROOT),
+        "SHELL": "/bin/bash",
+        "TERM": "xterm-256color",
+        "PATH": f"{folder / 'bin'}:{Path(sys.executable).parent}:{base.get('PATH', '')}",
+    }
+
+
+def _furnish(rig: Rig) -> None:
+    """The home a session of this computer starts in: the hooks of this code, a repository and the two commands."""
+    home = Path(rig.environ["HOME"])
+    for path in (home / ".claude", home / ".agentihooks", rig.folder / "bin", rig.folder / "project"):
+        path.mkdir(parents=True)
+    hook = f"cd {ROOT} && AGENTIHOOKS_TARGET=claude {sys.executable} -m hooks"
+    entry = [{"hooks": [{"type": "command", "command": hook}]}]
+    settings = {"skipDangerousModePermissionPrompt": True, "hooks": dict.fromkeys(HOOK_EVENTS, entry)}
+    (home / ".claude" / "settings.json").write_text(json.dumps(settings))
+    trusted = {str(rig.folder / "project"): {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}
+    (home / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True, "projects": trusted}))
+    program = rig.folder / "bin" / "agentihooks"
+    program.write_text(f'#!/usr/bin/env bash\nexec {sys.executable} -m scripts.install "$@"\n')
+    program.chmod(0o755)
+    if claude := shutil.which("claude"):
+        (rig.folder / "bin" / "claude").symlink_to(Path(claude).resolve())
+    rig.run("git", "init", "--quiet", ".")
+    author = ("-c", "user.name=smoke", "-c", "user.email=smoke@localhost")
+    rig.run("git", *author, "commit", "--quiet", "--allow-empty", "-m", "Start")
+
+
+@contextlib.contextmanager
+def computer(kind: str, base: Mapping[str, str]) -> Generator[Rig]:
+    """A throwaway computer with a herdr server and one pane, ended and removed at the end."""
+    parent = Path(base.get("HOME") or Path.home()) / "scratchpad"
+    parent.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=f"words-{kind[0]}-", dir=parent))
+    rig = Rig(folder, _environ(folder, base))
+    try:
+        _furnish(rig)
+        rig.serve("herdr", "herdr", "server")
+        listing = ["herdr", "workspace", "list"]
+        wait(
+            "a herdr server",
+            START_S,
+            lambda: subprocess.run(listing, env=rig.environ, capture_output=True, check=False).returncode == 0,
+        )
+        made = rig.run("herdr", "workspace", "create", "--label", "project", "--cwd", str(folder / "project"))
+        rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
+        yield rig
+    finally:
+        rig.end()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+class Master(ABC):
+    """The master seat of one throwaway swarm: how it is seated, what the hooks kept of his words and who sits there."""
+
+    handoff = ""
+
+    def __init__(self, rig: Rig) -> None:
+        self.rig = rig
+        self.document = rig.folder / "handoff.md"
+        self.document.write_text(DOCUMENT)
+
+    @abstractmethod
+    def seat(self) -> None:
+        """Start the first master and point the computer at its pane."""
+
+    @abstractmethod
+    def kept(self, moment: str) -> str:
+        """What the hooks kept of the moment in its file; empty when they kept nothing."""
+
+    @abstractmethod
+    def successor(self) -> str:
+        """The name or session of a master that took the seat after the first one; empty while none sits."""
+
+    def at(self, moment: str) -> float:
+        """The moment in seconds; 0 when it never came."""
+        first = self.kept(moment).partition(" ")[0]
+        return int(first) / 1000 if first.isdigit() else 0.0
+
+    def released(self) -> float:
+        """When his last message stops holding the master: 300 seconds after it, and not before its answer ended."""
+        typed, answered = self.at("typed"), self.at("answered")
+        return max(typed + operator_grace.GRACE_S, answered if answered >= typed else time.time())
+
+
+class Ledger(Master):
+    """The front door master of a throwaway ledger swarm, driven by its own tick."""
+
+    slug = "proof-5ea700-words-1"
+    name = ""
+
+    def seat(self) -> None:
+        port = self.rig.environ["AGENTIHOOKS_SWARM_REDIS_URL"].split(":")[2].split("/")[0]
+        program = self.rig.folder / "store.py"
+        program.write_text(STORE)
+        served = ("uv", "run", "--no-project", "--with", STORE_PACKAGE, "python", str(program), port)
+        self.rig.serve("store", *served, environ=os.environ)
+        wait("the throwaway store", START_S, lambda: listening(int(port)))
+        self.rig.cli("ledger", "serve", "--ensure")
+        self.rig.run(sys.executable, "-c", FOUND, self.slug, str(self.rig.folder / "project"))
+        self.rig.cli(
+            "swarm", self.slug, "set", f"master-model={MASTER_MODEL}", "master-effort=medium", "slave-effort=medium"
+        )
+        launched = self.rig.cli("swarm", self.slug, "master", "up", "--new", timeout=SEAT_S)
+        first = json.loads(launched[launched.index("{") :].splitlines()[0])
+        self.name, self.rig.pane = first["master"], first["pane"]
+        self.handoff = f"agentihooks swarm {self.slug} handoff {self.document}"
+        ticking = f"while sleep {TICK_S}; do {self.rig.folder / 'bin' / 'agentihooks'} swarm {self.slug} tick; done"
+        self.rig.serve("tick", "bash", "-c", ticking)
+
+    def kept(self, moment: str) -> str:
+        home = Path(self.rig.environ["AGENTIHOOKS_HOME"]) / "swarm" / self.slug / "typed"
+        return paths.read_text(home / f"{self.name}.{moment}")
+
+    def successor(self) -> str:
+        return self.rig.run(sys.executable, "-c", SEATED, self.slug, self.name).strip()
+
+
+class Quick(Master):
+    """The master of a throwaway quick swarm, which has no store."""
+
+    name = "words-master"
+    handoff = "agentihooks quick handoff"
+
+    def seat(self) -> None:
+        self.folder = Path(self.rig.environ["HOME"]) / "quick-words"
+        project = str(self.rig.folder / "project")
+        seat = registry.Seat(1, MASTER, self.rig.pane, "claude", self.name, state=registry.PENDING)
+        registry.save(self.folder, registry.Swarm("quick-words", project, (seat,)))
+        paths.create(self.folder, [MASTER])
+        paths.register(self.rig.environ, "quick-words", self.folder)
+        self.rig.cli("quick", "relaunch", MASTER, "--folder", str(self.folder), timeout=SEAT_S)
+        paths.handoff(self.folder, MASTER).write_text(DOCUMENT)
+        self.first = self._seat().session_id
+
+    def _seat(self) -> registry.Seat:
+        swarm = registry.load(self.folder)
+        seat = swarm.seat(MASTER) if swarm else None
+        if seat is None:
+            raise Red("the quick swarm lost its master seat")
+        return seat
+
+    def kept(self, moment: str) -> str:
+        return paths.read_text(paths.seat_dir(self.folder, MASTER) / f"{moment}.at")
+
+    def successor(self) -> str:
+        seat = self._seat()
+        return seat.session_id if seat.state == registry.READY and seat.session_id != self.first else ""
+
+
+MASTERS: dict[str, type[Master]] = {"normal": Ledger, "quick": Quick}
+
+
+class Play:
+    """One run through the stages on one master, with the second each stage came at."""
+
+    def __init__(self, master: Master, say: Callable[[str], None]) -> None:
+        self.master, self.say = master, say
+        self.began, self.stage, self.times = time.time(), "first master seated", dict[str, int]()
+
+    def came(self, stage: str, coming: str) -> None:
+        """Note that the stage came and which one comes next."""
+        self.times[stage] = round(time.time() - self.began)
+        self.stage = coming
+        self.say(f"{self.times[stage]:5} s {stage}")
+
+    def process(self) -> int:
+        """The process of the agent in the pane; 0 while none runs there."""
+        answer = json.loads(self.master.rig.run("herdr", "pane", "process-info", "--pane", self.master.rig.pane))
+        running: list[dict[str, Any]] = answer["result"]["process_info"].get("foreground_processes") or []
+        return next((int(one["pid"]) for one in running if "claude" in json.dumps(one)), 0)
+
+    def tells(self, words: str) -> None:
+        """Type the words and wait until the hooks kept their time and the turn they started ended."""
+        typed = self.master.rig.types(words)
+        wait(f"the time of {words[:20]!r}", TURN_S, lambda: self.master.at("typed") >= typed)
+        kept = self.master.at("typed")
+        wait(f"the end of the answer to {words[:20]!r}", TURN_S, lambda: self.master.at("answered") >= kept)
+
+    def word(self, words: str, word: str) -> None:
+        """Type one of his two words and wait until it is kept as that word."""
+        self.tells(words)
+        wait(f"{words!r} kept as his word", SETTLE_S, lambda: self.master.kept("word").endswith(f" {word}"))
+
+    def stays(self, pid: int) -> None:
+        """Red when the first master left its seat."""
+        if not alive(pid) or self.master.successor():
+            raise Red("the master left its seat")
+
+    def run(self) -> None:
+        """Every stage in order; Red at the first that does not come."""
+        self.master.seat()
+        pid = int(wait("the first master's process", START_S, self.process))
+        self.came("first master seated", "message answered")
+        self.tells(ASKED)
+        wait("the answer on the screen", SETTLE_S, lambda: ANSWER in self.master.rig.screen())
+        self.came("message answered", "handoff held")
+        self.tells(HANDS_OFF.format(command=self.master.handoff))
+        wait("the accepted handoff", SETTLE_S, lambda: self.master.at("handed"))
+        self.stays(pid)
+        self.came("handoff held", "keep going kept")
+        self.word(GOING, idle.KEEP)
+        self.came("keep going kept", "still there after five quiet minutes")
+        while time.time() < self.master.released() + SETTLE_S:
+            self.stays(pid)
+            time.sleep(5)
+        self.stays(pid)
+        self.came("still there after five quiet minutes", "handoff word kept")
+        self.word(HANDOFF, idle.HANDOFF)
+        self.came("handoff word kept", "left after five quiet minutes")
+        while alive(pid):
+            if time.time() > self.master.released() + LATE_S:
+                raise Red(f"the master still sits {LATE_S} s after nothing holds it")
+            time.sleep(1)
+        if (quiet := time.time() - self.master.at("typed")) < operator_grace.GRACE_S - 1:
+            raise Red(f"the master left {quiet:.0f} s after his last message")
+        self.came("left after five quiet minutes", "successor seated")
+        wait("a successor in the seat", SUCCESSOR_S, self.master.successor, every=5)
+        self.came("successor seated", "")
+
+
+def alive(pid: int) -> bool:
+    """Whether the process still runs."""
+    return Path("/proc", str(pid)).exists()
+
+
+BROKEN = (Red, OSError, ValueError, LookupError, subprocess.SubprocessError)
+
+
+def play(kind: str, base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
+    """The record of one live run: whether it passed, the second each stage came at, and for a red one the stage that
+    did not come, why, and what the pane showed."""
+    record: dict[str, Any] = {"kind": kind, "passed": False, "stage": "throwaway computer", "times": {}}
+    try:
+        with computer(kind, base) as rig:
+            run = Play(MASTERS[kind](rig), lambda text: say(f"{kind:6} {text}"))
+            try:
+                run.run()
+                record["passed"] = True
+            except BROKEN as error:
+                record |= {"why": str(error)[:900], **_scene(rig)}
+                say(f"{kind:6} red at {run.stage}: {str(error)[:300]}")
+            record |= {"stage": run.stage, "times": run.times}
+    except BROKEN as error:
+        record["why"] = str(error)[:900]
+    return record
+
+
+def _scene(rig: Rig) -> dict[str, Any]:
+    """What the pane and the servers of a red run showed last."""
+    from hooks.secrets import redact
+
+    logs = {
+        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
+        for log in sorted(rig.folder.glob("*.log"))
+    }
+    try:
+        screen = redact(rig.screen(), mode="strict")
+        shown = "\n".join(line for line in screen.splitlines() if line.strip())[-1500:]
+    except BROKEN as error:
+        shown = f"the pane could not be read: {error}"[:300]
+    return {"screen": shown, "logs": logs}
+
+
+def played(kinds: Sequence[str]) -> dict[str, Any]:
+    """One live run of each kind side by side, with the code it proved and when it ended."""
+
+    def say(text: str) -> None:
+        print(text, file=sys.stderr, flush=True)
+
+    def one(kind: str) -> dict[str, Any]:
+        return play(kind, os.environ, say)
+
+    proved = digest()
+    with ThreadPoolExecutor(len(kinds)) as pool:
+        runs = list(pool.map(one, kinds))
+    return {"code": proved, "at": int(time.time() * 1000), "passed": all(run["passed"] for run in runs), "runs": runs}
+
+
+def digest(root: Path = ROOT) -> str:
+    """What the code of the chain is: a run proves these files, on an image or in a checkout alike."""
+    return hashlib.sha256(b"\0".join((root / name).read_bytes() for name in CHAIN)).hexdigest()
+
+
+def image(root: Path = ROOT) -> str:
+    """Which image this code came with; empty in a checkout, where every landing would start a run."""
+    if (root / ".git").exists():
+        return ""
+    installed = sorted(root.glob("agentihooks-*.dist-info/RECORD"))
+    return hashlib.sha256(b"\0".join(path.read_bytes() for path in installed)).hexdigest() if installed else ""
+
+
+def report(store: Any, slug: str, record: dict[str, Any]) -> None:
+    """Keep the record for the fresh session check and tell the front door master of a red run."""
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm_v2 import front_door
+
+    store.redis.set(store.key(slug, KEY), json.dumps(record))
+    if record["passed"]:
+        return
+    red = [run for run in record["runs"] if not run["passed"]]
+    said = "; ".join(f"{run['kind']} master, {run['stage']}: {run.get('why', '')[:300]}" for run in red)
+    InboxStore(store.redis).send(SENDER, front_door.seat(slug), RED.format(said=said, slug=slug))
+
+
+def proven() -> bool:
+    """Whether the newest live run of the very code loaded here, in any swarm, passed for both kinds of master."""
+    from scripts.swarm.store import connect
+
+    store: Any = connect()
+    raw: list[str | None] = [store.redis.get(store.key(slug, KEY)) for slug in store.slugs()]
+    records: list[dict[str, Any]] = [json.loads(one) for one in raw if one]
+    here = digest()
+    ours = sorted((record for record in records if record["code"] == here), key=lambda record: record["at"])
+    return bool(ours) and ours[-1]["passed"] and {run["kind"] for run in ours[-1]["runs"]} == set(KINDS)
+
+
+def command(store: Any, args: argparse.Namespace) -> None:
+    """agentihooks swarm SLUG seat-words-smoke: play the live run, keep its record in the swarm and tell its front
+    door master when it is red."""
+    from scripts.swarm.store import SwarmError
+
+    record = played(args.kind or KINDS)
+    print(json.dumps(record, indent=1))
+    report(store, args.slug, record)
+    if not record["passed"]:
+        raise SwarmError("the live run of the master's seat words is red")
+
+
+def after_update(redis: Any, now: float) -> bool:
+    """Start one live run, apart from this process, the first time a hive runs on a new image; whether it started."""
+    global checked_at
+    if now - checked_at < CHECK_S:
+        return False
+    checked_at = now
+    here = image()
+    if not here or not all(shutil.which(program) for program in ("claude", "herdr", "uv")):
+        return False
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(redis)
+    slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
+    running = [slug for slug in slugs if store.config(slug).state == "running"]
+    if not running or not redis.set(store.key(running[0], KEY, here), int(now), nx=True, ex=CLAIM_S):
+        return False
+    log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    argv = [sys.executable, "-P", "-m", "scripts.install", "swarm", running[0], "seat-words-smoke"]
+    with log.open("ab") as out:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+    return True

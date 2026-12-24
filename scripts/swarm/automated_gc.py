@@ -44,11 +44,29 @@ def _save(store, slug, agent, record):
     store.redis.set(_key(store, slug, agent), json.dumps(record))
 
 
+_ITEM_FIELDS = ("id", "sender", "text", "state", "reason", "ref")
+
+
+def _lean(row: list[str | None]) -> inbox_store.Item:
+    id_, sender, text, item_state, reason, ref = (value or "" for value in row)
+    return inbox_store.Item(
+        id=id_,
+        sender=sender,
+        address="",
+        text=text,
+        state=item_state,
+        created_at=0,
+        updated_at=0,
+        reason=reason,
+        ref=ref,
+    )
+
+
 def _held(
     inbox: inbox_store.InboxStore, worlds: list[inbox_store.InboxStore], item_ids: list[str]
 ) -> dict[str, tuple[inbox_store.InboxStore, inbox_store.Item | None]]:
-    """Each of item_ids with the first of worlds that holds it, read in one call per world; an id no world holds
-    is looked up with ``find``, which logs it as gone."""
+    """Each of item_ids with the first of worlds that holds it, read by its ``_ITEM_FIELDS`` in one call per world;
+    an id no world holds is looked up with ``find``, which logs it as gone."""
     found: dict[str, tuple[inbox_store.InboxStore, inbox_store.Item | None]] = {}
     left = list(dict.fromkeys(item_ids))
     for world in worlds:
@@ -56,11 +74,9 @@ def _held(
             break
         with world.redis.pipeline(transaction=False) as pipe:
             for item_id in left:
-                pipe.hgetall(world.key("item", item_id))
+                pipe.hmget(world.key("item", item_id), *_ITEM_FIELDS)
             rows = pipe.execute()
-        found |= {
-            item_id: (world, inbox_store._item(row, item_id)) for item_id, row in zip(left, rows, strict=True) if row
-        }
+        found |= {item_id: (world, _lean(row)) for item_id, row in zip(left, rows, strict=True) if row[0] is not None}
         left = [item_id for item_id in left if item_id not in found]
     return found | {item_id: (inbox, inbox.find(item_id, "automated-gc")) for item_id in left}
 
@@ -140,8 +156,8 @@ def _still_idle(store: "RedisStore", slug: str, agent: "AgentRecord", observed: 
     """Whether agent, read alone again, still counts idle with the pane it showed."""
     if outage.held(store, slug, agent.name):
         return False
-    beat, wait = idle.heartbeat(store.redis, slug, agent.name), idle.wait(store.redis, slug, agent.name)
-    return idle.verdict(observed.state, beat, wait, now_ms) == idle.IDLE
+    beats, waits = (read(store.redis, slug, [agent.name]) for read in (idle.heartbeats, idle.waits))
+    return idle.verdict(observed.state, beats[agent.name], waits[agent.name], now_ms) == idle.IDLE
 
 
 def _deliver(inbox, runtime, agent, record):
@@ -221,6 +237,11 @@ def run(
                     release(agent)
                 actions.append(f"collected automated agent {agent.name} after three idle answers")
             continue
-        if record["request"] or _due(agent, record, beats[agent.name], prompts[agent.name], now_ms):
+        asks = (
+            not record.get("delivered")
+            if record["request"]
+            else _due(agent, record, beats[agent.name], prompts[agent.name], now_ms)
+        )
+        if asks and _still_idle(store, slug, agent, observed, now_ms):
             actions += _probe(inbox, store, slug, runtime, agent, record, now_ms)
     return actions

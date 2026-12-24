@@ -402,20 +402,22 @@ def test_a_rate_limited_post_waits_like_the_ci_budget_then_posts(
 
 
 @pytest.mark.parametrize(
-    "refused",
+    ("refused", "said"),
     [
-        answer(422, text="Invalid request"),
-        answer(403, text="Resource not accessible by integration"),
-        answer(500, text=LIMITED),
-        answer(404),
+        (answer(422, text="Invalid request"), "422: Invalid request"),
+        (answer(403, text="Resource not accessible by integration"), "403"),
+        (answer(500, text=LIMITED), "500"),
+        (answer(404), "404"),
     ],
 )
 @pytest.mark.feature("lab-check-run-rate-limits")
-def test_a_refusal_outside_a_rate_limit_raises_without_waiting(monkeypatch: pytest.MonkeyPatch, refused: Mock) -> None:
+def test_a_refusal_outside_a_rate_limit_raises_without_waiting(
+    monkeypatch: pytest.MonkeyPatch, refused: Mock, said: str
+) -> None:
     poster, _, sleep = lab(monkeypatch, refused)
     with pytest.raises(PostRefused) as error:
         poster.post(HEAD, "lint", "queued", None, OUTPUT, False)
-    assert str(error.value) == f"POST check-runs answered {refused.status_code}"
+    assert str(error.value) == f"POST check-runs answered {said}"
     sleep.assert_not_called()
 
 
@@ -712,14 +714,22 @@ def test_a_seeded_dispatch_is_not_sent_again(
 
 
 @pytest.mark.feature("lab-check-dispatch")
-@pytest.mark.parametrize("refused", [answer(200), answer(201), answer(422, text="Invalid request"), answer(404)])
+@pytest.mark.parametrize(
+    ("refused", "said"),
+    [
+        (answer(200), "200"),
+        (answer(201), "201"),
+        (answer(422, text="Invalid request"), "422: Invalid request"),
+        (answer(404), "404"),
+    ],
+)
 def test_a_dispatch_github_does_not_accept_raises_and_records_no_status(
-    monkeypatch: pytest.MonkeyPatch, refused: Mock
+    monkeypatch: pytest.MonkeyPatch, refused: Mock, said: str
 ) -> None:
     poster, _, _ = dispatcher(monkeypatch, refused)
     with pytest.raises(PostRefused) as error:
         poster.post(HEAD, "lint", "completed", "success", OUTPUT, False)
-    assert str(error.value) == f"POST dispatches answered {refused.status_code}"
+    assert str(error.value) == f"POST dispatches answered {said}"
     assert poster.status((HEAD, "lab/lint", "run-7")) is None
 
 

@@ -47,22 +47,24 @@ def _guarded(name: Any) -> bool:
 
 
 def _refusing() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    class Refusing(FakeRedis):
-        """A Redis double whose whole read of a launch path hash fails the test."""
+    class Refusing(StoreDouble):
+        """A store double whose whole read of a launch path hash fails the test."""
 
         def hgetall(self, name: Any) -> Any:
             """Refuse a whole read of a launch path hash."""
             assert not _guarded(name), f"whole hash read of {name}"
-            return super().hgetall(name)
+            store: Any = super()
+            return store.hgetall(name)
 
         def hkeys(self, name: Any) -> Any:
             """Refuse a whole field listing of a launch path hash."""
             assert not _guarded(name), f"whole hash field listing of {name}"
-            return super().hkeys(name)
+            store: Any = super()
+            return store.hkeys(name)
 
-    return Refusing(decode_responses=True)
+    return Refusing()
 
 
 @pytest.fixture
@@ -181,9 +183,7 @@ def test_remote_control_failures_reads_every_master(store: RedisStore) -> None:
 def test_dispatch_seat_red_dev_reads_only_blocked_tasks(store: RedisStore) -> None:
     store.redis.hset(dev_red.key(SLUG), mapping={"t1": "5", "t2": "9", "t3": "11"})
     doc = {"tasks": [{"id": "t1", "state": "blocked"}, {"id": "t2", "state": "blocked"}, {"id": "t3", "state": "open"}]}
-    assert dispatch_seat.red_dev(store, SLUG, doc) == [
-        {"id": "dev-red:9", "kind": "freeze", "run": 9, "text": "t1, t2"}
-    ]
+    assert dispatch_seat.red_dev(store, SLUG, doc) == [{"id": "dev-red:9", "kind": "focus", "run": 9, "text": "t1, t2"}]
     assert dispatch_seat.red_dev(store, SLUG, {"tasks": [{"id": "t3", "state": "open"}]}) == []
 
 
@@ -220,7 +220,7 @@ def test_dispatch_seat_departed_seat_holds_only_sent_triggers(
 ) -> None:
     store.redis.hset(store.key(SLUG, dispatch_seat.SENT), mapping={"t1": "{}", "old": "{}"})
     store.put_agent(SLUG, replace(_agent("dispatcher@1-1", ""), lane=dispatch_seat.LANE))
-    found = [{"id": "t1", "kind": "freeze"}, {"id": "t2", "kind": "freeze"}, {"id": "i1", "kind": "inbox"}]
+    found = [{"id": "t1", "kind": "focus"}, {"id": "t2", "kind": "focus"}, {"id": "i1", "kind": "inbox"}]
     monkeypatch.setattr(dispatch_seat, "open_triggers", lambda *args, **kwargs: found)
     monkeypatch.setattr(dispatch_seat, "left", lambda seat, doc: True)
     assert dispatch_seat.run(SLUG, store.config(SLUG), store, None, {}, 1) == [

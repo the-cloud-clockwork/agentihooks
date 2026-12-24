@@ -134,7 +134,7 @@ A marked phase:
 
 ```markdown
 ## Agent cards from profiles
-<!-- phase: id=cards depends=runner planning=auto -->
+<!-- phase: id=cards depends=runner -->
 
 The phase description is the prose up to the first slice or heading.
 
@@ -143,8 +143,8 @@ The phase description is the prose up to the first slice or heading.
 ```
 
 - Marker keys: `id`, `depends` (comma separated phase ids or positions),
-  `planning` (`manual` or `auto`) and `not_duplicate` (a plain words reason).
-  Any other key is refused.
+  `planning` (`manual` or `auto`, read from older plans and without effect) and
+  `not_duplicate` (a plain words reason). Any other key is refused.
 - Every phase heading sits at one heading level.
 - A file with slice markers needs at least one phase marker, and each slice
   name appears once in the file.
@@ -158,12 +158,11 @@ The marker field checks list every field error at once.
 ### Ingest command
 
 ```bash
-agentihooks plan ingest plan.md --ledger <slug> [--planning auto|manual] [--dry-run] [--repo OWNER/NAME]
+agentihooks plan ingest plan.md --ledger <slug> [--dry-run] [--repo OWNER/NAME]
 ```
 
 `path` is the plan file, or `-` for standard input. `--ledger` names the
-target ledger. `--planning` sets planning for every phase. `--dry-run` prints
-what would be written and writes nothing. `--repo` names the repository for
+target ledger. `--dry-run` prints what would be written and writes nothing. `--repo` names the repository for
 the plan issue, by default the current one.
 
 ## Troubleshooting

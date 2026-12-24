@@ -1,0 +1,186 @@
+"""The agents whose landings are in a red Dev push round hear once of each error the round added."""
+
+import json
+import subprocess
+from typing import Any
+
+import pytest
+
+from scripts.inbox.store import InboxStore
+from scripts.swarm import dev_push_watch as watch
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+
+SLUG = "sw"
+URL = "https://github.com/o/r/actions/runs/{}"
+NOW = 1_800_000_000_000
+TYPE_LOG = "2026-12-24T12:00:00Z ##[error]scripts/one.py has 1 type errors, more than the 0 the base allows\n"
+TEST_LOG = "2026-12-24T12:00:00Z FAILED tests/test_two.py::test_it[a] - AssertionError: no\n"
+TYPE_ERROR, TEST_ERROR = "type errors in scripts/one.py", "tests/test_two.py::test_it"
+
+
+class GitHub:
+    """The answers of gh api for one repository."""
+
+    def __init__(self) -> None:
+        self.runs: list[dict[str, Any]] = []
+        self.failed: dict[int, list[dict[str, Any]]] = {}
+        self.logs: dict[int, str | None] = {}
+        self.commits: list[dict[str, str]] = []
+        self.touching: dict[str, list[str]] = {}
+        self.asked: list[str] = []
+
+    def round(self, run_id: int, jobs: dict[int, str], status: str = "completed") -> None:
+        conclusion = ("failure" if jobs else "success") if status == "completed" else None
+        self.runs.append(
+            {
+                "id": run_id,
+                "status": status,
+                "conclusion": conclusion,
+                "head_sha": f"head{run_id}",
+                "html_url": URL.format(run_id),
+            }
+        )
+        self.failed[run_id] = [{"id": 1, "name": "Short set"}] + [
+            {"id": job, "name": f"short / job {job} / execute_job"} for job in jobs
+        ]
+        self.logs.update(jobs)
+
+    def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        path = argv[2]
+        self.asked.append(path)
+        rows: list[Any] = []
+        if path.endswith("/logs"):
+            log = self.logs[int(path.split("/")[-2])]
+            if log is None:
+                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
+            return subprocess.CompletedProcess(argv, 0, log, "")
+        if "/jobs?" in path:
+            rows = self.failed[int(path.split("/")[-2])]
+        elif "/runs?" in path:
+            rows = self.runs
+        elif "/compare/" in path:
+            rows = self.commits
+        else:
+            rows = [{"sha": sha} for sha in self.touching.get(path.split("path=")[1].split("&")[0], [])]
+        return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(row) for row in rows), "")
+
+
+class Swarm:
+    def __init__(self) -> None:
+        from tests.store_double import StoreDouble
+
+        self.store = RedisStore(StoreDouble())
+        self.store.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
+        self.store.update(SLUG, state="running", autonomy="full")
+        self.github = GitHub()
+        self.tasks: list[dict[str, Any]] = []
+        self.passes = 0
+
+    def lander(self, sha: str, task: str, live: bool = True) -> str:
+        """An agent whose commit of the round names its task; one that is not live left before the round ended."""
+        name, seat = self.store.next_name(SLUG, "ci"), f"ci-{len(self.tasks) + 1}@{SLUG}"
+        if live:
+            self.store.start_execution(SLUG, AgentRecord(name, "ci", task, seat=seat, state="working"))
+        self.tasks.append({"id": task, "state": "claimed" if live else "done", "claimed_by": name})
+        self.github.commits.append({"sha": sha, "message": f"Change it; task {task}, refs #1"})
+        return seat
+
+    def refresh(self) -> list[str]:
+        self.passes += 1
+        now = NOW + self.passes * watch.REFRESH_MS
+        return watch.refresh(SLUG, self.store.config(SLUG), self.store, {"tasks": self.tasks}, now, self.github)
+
+    def mail(self, address: str) -> list[str]:
+        return [item.text for item in InboxStore(self.store.redis).inbox(address)]
+
+
+def _no_repository(_: SwarmConfig) -> str:
+    return ""
+
+
+@pytest.fixture
+def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
+    monkeypatch.setattr(watch.release_wait, "repository", _no_repository)
+    return Swarm()
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_the_lander_of_the_file_hears_of_a_type_error_while_the_round_still_runs(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching["scripts/one.py"] = ["a", "older"]
+    swarm.github.round(900, {7: TYPE_LOG}, status="in_progress")
+    swarm.refresh()
+    swarm.refresh()
+    (text,) = swarm.mail(mine)
+    assert TYPE_ERROR in text and "t-one" in text and URL.format(900) in text
+    assert swarm.mail(other) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_every_lander_of_the_round_hears_of_an_error_no_landing_changed_the_file_of(swarm: Swarm) -> None:
+    seats = [swarm.lander("a", "t-one"), swarm.lander("b", "t-two")]
+    swarm.github.round(900, {7: TEST_LOG})
+    swarm.refresh()
+    for seat in seats:
+        (text,) = swarm.mail(seat)
+        assert TEST_ERROR in text and "one of the 2" in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_an_error_the_last_finished_round_held_is_not_told_again_until_it_was_repaired(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: TYPE_LOG})
+    swarm.refresh()
+    swarm.github.round(901, {8: TYPE_LOG, 9: TEST_LOG})
+    swarm.refresh()
+    first, second = sorted(swarm.mail(seat), key=lambda text: URL.format(901) in text)
+    assert TYPE_ERROR in first and TYPE_ERROR not in second and TEST_ERROR in second
+    swarm.github.round(902, {})
+    swarm.github.round(903, {10: TYPE_LOG})
+    swarm.refresh()
+    assert len(swarm.mail(seat)) == 3
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_commit_that_names_two_tasks_reaches_the_landers_of_both(swarm: Swarm) -> None:
+    seats = [swarm.lander("a", "t-one"), swarm.lander("a", "t-two")]
+    swarm.github.commits = [{"sha": "a", "message": "Change it; task t-one, refs #1; task t-two, refs #2"}]
+    swarm.github.round(900, {7: TEST_LOG})
+    swarm.refresh()
+    assert [len(swarm.mail(seat)) for seat in seats] == [1, 1]
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_the_master_hears_of_an_error_whose_lander_has_left(swarm: Swarm) -> None:
+    swarm.lander("a", "t-one", live=False)
+    swarm.github.round(900, {7: TEST_LOG})
+    actions = swarm.refresh()
+    (address,) = [action.split()[1].rstrip(":") for action in actions]
+    assert address.startswith("master")
+    (text,) = swarm.mail(address)
+    assert "No live agent holds t-one" in text and TEST_ERROR in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_log_unreadable_three_times_is_told_by_job_name(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: ""})
+    swarm.github.logs[7] = None
+    for _ in range(watch.LOG_TRIES - 1):
+        assert swarm.refresh() == []
+    swarm.refresh()
+    (text,) = swarm.mail(seat)
+    assert "the job short / job 7" in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_round_with_many_failed_jobs_is_read_over_several_passes(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    logs = {n: TEST_LOG.replace("test_it", f"test_{n}") for n in range(10, 11 + watch.LOGS_A_PASS)}
+    swarm.github.round(900, logs)
+    swarm.refresh()
+    assert sum(path.endswith("/logs") for path in swarm.github.asked) == watch.LOGS_A_PASS
+    swarm.refresh()
+    swarm.refresh()
+    assert sum(path.endswith("/logs") for path in swarm.github.asked) == len(logs)
+    assert all(f"::test_{n}" in "".join(swarm.mail(seat)) for n in logs)

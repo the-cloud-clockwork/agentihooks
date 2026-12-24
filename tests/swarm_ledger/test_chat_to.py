@@ -126,6 +126,7 @@ def compose(page):
     return page.tab.locator("#chat-to-pick"), page.tab.locator("#chat-to-menu")
 
 
+@pytest.mark.browser
 def test_the_picker_opens_on_click_above_the_message_box_and_closes_on_a_pick(open_page):
     page = open_page(status())
     pick, menu = compose(page)
@@ -146,6 +147,7 @@ def test_the_picker_opens_on_click_above_the_message_box_and_closes_on_a_pick(op
     assert page.tab.locator("#chat-to").input_value() == "swarm"
 
 
+@pytest.mark.browser
 def test_the_list_answers_arrows_and_escape_without_closing_the_chat(open_page):
     page = open_page(status())
     pick, menu = compose(page)
@@ -158,6 +160,7 @@ def test_the_list_answers_arrows_and_escape_without_closing_the_chat(open_page):
     assert menu.is_hidden() and page.tab.locator("#chat-panel").is_visible()
 
 
+@pytest.mark.browser
 def test_a_click_outside_closes_the_list(open_page):
     page = open_page(status())
     pick, menu = compose(page)

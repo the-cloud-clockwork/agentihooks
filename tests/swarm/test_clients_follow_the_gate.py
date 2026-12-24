@@ -16,6 +16,7 @@ FOLLOWS = {
 }
 OTHER_DATA = {
     "hooks/_redis.py": "the client shared_client takes at REDIS_URL while the records are off",
+    "scripts/swarm/fresh_checks.py": "fails a call on purpose at an address where no Redis is, and reads no key",
     "scripts/swarm_v2/api/readiness.py": "asks whether the Redis server answers, and reads no key",
 }
 

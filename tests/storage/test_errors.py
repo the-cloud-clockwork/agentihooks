@@ -129,7 +129,8 @@ def _loads_the_backend(tree: ast.AST) -> bool:
 @pytest.mark.feature("storage-own-errors")
 def test_every_module_that_makes_a_redis_client_loads_the_backend() -> None:
     makers: dict[str, bool] = {}
-    for path in [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "hooks").rglob("*.py")]:
+    drill = ROOT / "tests" / "integration" / "workstation_failover"
+    for path in [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "hooks").rglob("*.py"), *drill.glob("*.py")]:
         source = path.read_text(encoding="utf-8")
         if not any(name in source for name in (*MAKES_A_CLIENT, "Redis(")):
             continue
@@ -139,5 +140,6 @@ def test_every_module_that_makes_a_redis_client_loads_the_backend() -> None:
         called = {ast.unparse(node.func).rpartition(".")[2] for node in ast.walk(tree) if isinstance(node, ast.Call)}
         if named & MAKES_A_CLIENT or called & {"Redis", "StrictRedis"}:
             makers[str(path.relative_to(ROOT))] = _loads_the_backend(tree)
-    assert {"hooks/_redis.py", "scripts/swarm/store.py", "scripts/hive/daemon.py"} <= makers.keys()
+    host = str((drill / "host.py").relative_to(ROOT))
+    assert {"hooks/_redis.py", "scripts/swarm/store.py", "scripts/hive/daemon.py", host} <= makers.keys()
     assert [name for name, loads in makers.items() if not loads] == []

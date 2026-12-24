@@ -631,6 +631,150 @@ def test_conversations_copied_into_an_older_route_home_move_to_the_default_folde
     assert (operator / ".claude" / "sessions" / "1.json").read_text() == "{}"
 
 
+def _slot_home(name: str) -> Path:
+    return login.root(1).parent / "claude-ai" / name / "claude"
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
+@pytest.mark.parametrize("inside", ["slot", "master login"])
+def test_a_launch_from_inside_a_login_folder_links_to_the_main_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    inside: str,
+) -> None:
+    main = _plain_shell(tmp_path, monkeypatch) / ".claude"
+    (main / "rules").mkdir()
+    (main / "rules" / "one.md").write_text("old rule")
+    (main / "settings.json").write_text("{}")
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    environ = {"HOME": str(main.parent), "AGENTIHOOKS_AGENT_NAME": "quick"}
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    target = _slot_home("quick")
+    for name in ("CLAUDE.md", "rules", "settings.json"):
+        assert (target / name).readlink() == main / name
+    (main / "CLAUDE.md").write_text("new persona")
+    (main / "rules" / "one.md").write_text("new rule")
+    assert (target / "CLAUDE.md").read_text() == "new persona"
+    assert (target / "rules" / "one.md").read_text() == "new rule"
+    caller = target if inside == "slot" else login.home(1)
+    within = {**environ, "CLAUDE_CONFIG_DIR": str(caller), claude_ai.STORE: str(login.home(1))}
+    claude_ai.launch_claude("/opt/claude", [], within, "")
+    assert executed[1][2]["CLAUDE_CONFIG_DIR"] == str(target)
+    assert executed[1][2][claude_ai.STORE] == str(login.home(1))
+    for name in ("CLAUDE.md", "rules", "settings.json"):
+        assert (target / name).readlink() == main / name
+    assert (target / "CLAUDE.md").read_text() == "new persona"
+    assert sorted(path.name for path in target.parent.iterdir()) == ["claude", login.LOCK]
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
+def test_two_slots_on_one_main_folder_keep_their_own_account(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    operator = _plain_shell(tmp_path, monkeypatch)
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    (operator / ".claude" / login.CREDENTIALS).write_text("{}")
+    before = (operator / ".claude.json").read_text()
+    for number in ("1", "2"):
+        environ = {"HOME": str(operator), "AGENTIHOOKS_AGENT_NAME": f"seat{number}"}
+        claude_ai.launch_claude("/opt/claude", ["--slot", number], environ, "")
+    for number, account in ((1, PREFERRED), (2, SECOND)):
+        target = _slot_home(f"seat{number}")
+        assert json.loads((target / login.CONFIG).read_text())[login.ACCOUNT] == account
+        assert not (target / login.CONFIG).is_symlink()
+        assert not (target / login.CREDENTIALS).exists()
+        assert executed[number - 1][2][claude_ai.STORE] == str(login.home(number))
+    assert (operator / ".claude.json").read_text() == before
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
+def test_an_old_copied_slot_folder_is_set_aside_and_its_session_files_survive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    main = _plain_shell(tmp_path, monkeypatch) / ".claude"
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    older = login._rebuild(_slot_home("quick").parent, main)
+    (older / "CLAUDE.md").write_text("four days old")
+    (older / login.CREDENTIALS).write_text("private")
+    for name in ("projects/repo", "session-env/s1", "shell-snapshots"):
+        (older / name).mkdir(parents=True)
+        (older / name / "kept").write_text(name)
+    (main / "CLAUDE.md").write_text("today")
+    environ = {"HOME": str(main.parent), "AGENTIHOOKS_AGENT_NAME": "quick", "CLAUDE_CONFIG_DIR": str(older)}
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    assert (older / "CLAUDE.md").readlink() == main / "CLAUDE.md"
+    assert (older / "CLAUDE.md").read_text() == "today"
+    assert (older / login.CREDENTIALS).read_text() == "private"
+    for name in ("projects/repo", "session-env/s1", "shell-snapshots"):
+        assert (main / name / "kept").read_text() == name
+        assert (older / name / "kept").read_text() == name
+    [aside] = older.parent.glob("copy-*")
+    assert (aside / "CLAUDE.md").read_text() == "four days old"
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
+def test_a_slot_keeps_a_real_plans_folder_and_no_file_fetched_for_another_account(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    main = _plain_shell(tmp_path, monkeypatch) / ".claude"
+    (main / "plans").mkdir()
+    (main / "plans" / "main.md").write_text("main plan")
+    fetched = ("policy-limits.json", "policy-limits.json.stamp.json", "remote-settings.json.synced-at")
+    for name in fetched:
+        (main / name).write_text("main account")
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    environ = {"HOME": str(main.parent), "AGENTIHOOKS_AGENT_NAME": "quick"}
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    plans = _slot_home("quick") / "plans"
+    assert not plans.is_symlink()
+    assert not [name for name in fetched if (plans.parent / name).exists()]
+    (plans / "slot.md").write_text("slot plan")
+    (plans.parent / "remote-settings.json").write_text("slot account")
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    assert (plans / "slot.md").read_text() == "slot plan" and not (plans / "slot.md").is_symlink()
+    assert (plans / "main.md").readlink() == main / "plans" / "main.md"
+    assert not (main / "remote-settings.json").exists()
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
+def test_a_file_a_slot_session_made_moves_to_the_main_folder_at_the_next_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    main = _plain_shell(tmp_path, monkeypatch) / ".claude"
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    environ = {"HOME": str(main.parent), "AGENTIHOOKS_AGENT_NAME": "quick"}
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    target = _slot_home("quick")
+    (target / "keybindings.json").write_text("made in the slot")
+    (target / "backups").mkdir()
+    (target / "CLAUDE.md").unlink()
+    (target / "CLAUDE.md").write_text("replaced in the slot")
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    assert (main / "keybindings.json").read_text() == "made in the slot"
+    assert (target / "keybindings.json").readlink() == main / "keybindings.json"
+    assert (target / "CLAUDE.md").read_text() == (main / "CLAUDE.md").read_text() == "operator persona"
+    assert not (main / "backups").exists()
+
+
 def _front_door(rendered):
     return _environ(rendered, AGENTIHOOKS_PROFILE="master")
 

@@ -1,0 +1,13 @@
+{
+  "id": "ledger-watch-reads-named-parts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-watch-memory",
+  "behaviour": "A ledger watch reads only the parts it prints from (revision, events, members, warnings, seed error, chat instructions), and only when the ledger's stored generation moved since the parts it last took; parts it failed to show are read again. When new operator writes sit on tasks it may own, it reads the rows of those tasks alone to find their claimants. It never asks for the whole ledger, with or without the host's warm writer. A ledger the database no longer holds stops the watch with its reason and exit 1.",
+  "seam": "scripts.swarm_ledger.watch_ledger.polled and Watch.read, driven by scripts.swarm_ledger.watch_ledger.main",
+  "tests": [
+    "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_poll_reads_only_named_parts_and_only_after_the_ledger_changed",
+    "tests/swarm_ledger/test_hive_watch_in_process.py::test_parts_the_watch_failed_to_show_are_read_again",
+    "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_comment_on_a_claimed_task_reaches_its_claimant_with_no_other_task_read",
+    "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_watch_of_a_deleted_ledger_prints_why_and_exits_non_zero"
+  ]
+}

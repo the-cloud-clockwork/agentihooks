@@ -425,7 +425,11 @@ def _close_merged(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, 
         return []
     if (intent.Verdicts(run.slug, intent.NAME).read(task_id) or {}).get("verdict") == intent.FAIL:
         return []
-    if waiting := fresh_proof.require(run.store.redis, run.slug, row):
+    try:
+        waiting = fresh_proof.require_landed(run.store.redis, run.slug, row)
+    except SwarmError as exc:
+        return [f"task {task_id} stays open, {exc}"]
+    if waiting:
         run.ledger.update_task(
             run.slug, task_id, {"awaiting": fresh_proof.FRESH}, if_state=("pr",), if_match={"pr_url": url}
         )
@@ -631,7 +635,11 @@ def _finish(
         return [f"task {task_id} awaits its proof, {url} merged", *_remove(found)]
     if row.get("split") and done_gate.refusal(row, url, run.github):
         return _hold(run, row, url, SPLIT)
-    if waiting := fresh_proof.require(run.store.redis, run.slug, {**row, "pr_url": url}):
+    try:
+        waiting = fresh_proof.require_landed(run.store.redis, run.slug, {**row, "pr_url": url})
+    except SwarmError as exc:
+        return [f"task {task_id} stays open, {exc}"]
+    if waiting:
         if not _release(run, row, found, fresh_proof.FRESH):
             return []
         return [f"{waiting}, {url} merged", *_remove(found)]

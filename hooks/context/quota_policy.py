@@ -358,8 +358,11 @@ def record_push_signal(session_id: str, prompt: str) -> bool:
 
 
 def clear_session_state(session_id: str) -> None:
+    from hooks.context import quota_refresh
+
     if session_id:
         _push_path(session_id).unlink(missing_ok=True)
+    quota_refresh.sweep(time.time())
 
 
 def _pct(value: float) -> str:

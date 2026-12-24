@@ -1066,8 +1066,8 @@ first focus record that covers it; `focus_budget.ordered` then sorts the hub's r
 by class (urgent or focused, under an operator order, the rest) and ledger rank band, then by that rank (see
 [Offer order](../pillars/hives.md#offer-order)). The legacy tick spawn
 sorted its launch queue the same way until pull request
-[#11141](https://github.com/the-cloud-clockwork/agentihooks/pull/11141) removed it. Only `focus` records count:
-freeze records in the same `freezes` collection take no position.
+[#11141](https://github.com/the-cloud-clockwork/agentihooks/pull/11141) removed it. The
+records are read from the ledger's `freezes` collection.
 
 | Focus record target | Covers a task when | Example |
 |---|---|---|
@@ -1083,7 +1083,6 @@ task.
 With these records, in order, on a ledger whose phase `p1` holds task `inside` and whose task `hot` has kind `hot`:
 
 ```text
-freeze  phases/p1     no position
 focus   kind:hot      position 0   covers hot
 focus   phases/p1     position 1   covers inside
 focus   lane:ci       position 2   covers every ci lane task
@@ -1091,7 +1090,7 @@ focus   lane:ci       position 2   covers every ci lane task
 
 `hot` ranks 0, `inside` ranks 1, a ci lane task ranks 2 and every other task ranks 3. A task in `p1` with kind `hot`
 ranks 0. Write the records with `agentihooks swarm <swarm slug> focus TARGET`; see
-[Freeze and focus](../pillars/swarm.md#freeze-and-focus).
+[Focus](../pillars/swarm.md#focus).
 
 `ranks` reads the focus records once per call: node addresses go into one lookup from address to first position and
 selectors into one ordered list. Each task then costs one lookup per node of its ancestry, at most the hierarchy depth
@@ -1499,5 +1498,5 @@ and call the port from the step.
 | Semgrep `swarm-source-control-port` finding in a file under `scripts/swarm` or `scripts/tick` | The file builds a `gh` command, as a list or through `github.command`. | Call the matching port operation instead; add one to the port as described under [The gate on gh commands](#the-gate-on-gh-commands) when none fits. |
 | `source control exceptions grew: [<paths>]` from the Semgrep workflow | The pull request added a path to `.semgrep/source-control-allowlist.json`. | Remove it and move that file's calls onto the port. |
 | `SwarmError: cannot tell whether the repo has issues: <detail>` from `swarm park` | The `issues_enabled` read failed, timed out, or GitHub answered without `has_issues`. | Check `gh api repos/<owner>/<name>` from the worktree, then park again. |
-| `panic cancel failed: <error>` in the tick output | A fix pull request or a fleet repository's run list could not be read, or a cancel was refused. | Check the `--fix` address and the login's access to each fleet repository; the tick retries a minute later. |
+| `panic cancel failed: <error>` in the tick output | A fix pull request or a fleet repository's run list could not be read, or a cancel was refused for a run that is not completed; a completed one is reported as `already finished`. | Check the `--fix` address and the login's access to each fleet repository; the tick retries a minute later. |
 | `test_no_tick_step_module_imports_an_adapted_implementation` fails | A tick module imports one of the adapted implementations. | Route the call through the matching adapter. |

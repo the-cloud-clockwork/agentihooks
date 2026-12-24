@@ -24,9 +24,9 @@ def isolated_accounts(monkeypatch):
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def account(name="a", cap=3, sessions=0, left=90, harness="claude"):
@@ -830,14 +830,12 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     registry.register(store.redis, "other", "other", [])
     monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
-    allowed = store.redis.execute_command
 
-    def refused(*args: Any, **options: Any) -> Any:
-        if any(str(arg) == headroom.key("other") for arg in args[1:]):
+    def refused(*command: Any) -> None:
+        if any(str(part) == headroom.key("other") for part in command[1:]):
             raise NoPermissionError("No permissions to access a key")
-        return allowed(*args, **options)
 
-    monkeypatch.setattr(store.redis, "execute_command", refused)
+    store.redis.server.on_command = refused
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out.splitlines()
     assert "hive admission unreadable: No permissions to access a key" in out

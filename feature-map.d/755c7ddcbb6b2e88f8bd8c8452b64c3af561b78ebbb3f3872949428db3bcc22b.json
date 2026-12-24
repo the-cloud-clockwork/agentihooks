@@ -1,0 +1,20 @@
+{
+  "id": "swarm-groups-only-released",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "Nothing makes a task group. The tick groups no open tasks that change the same files, the ledger command has no fold and no task group, and the ledger refuses the group op of an earlier release by name while the rest of its batch lands. A group still stored keeps its members out of the claim queue until no agent delivers its lead: a lead that is open with no handoff, blocked and let go, out of scope or closed without a pull request releases its members, and each is then claimable on its own.",
+  "seam": "scripts.swarm.grouping.releases through the grouping release step, scripts.swarm_ledger.ledger_groups, the parser of scripts.swarm_ledger.ledger and scripts.swarm.readiness.ready",
+  "tests": [
+    "tests/swarm/test_delivery_batching.py::test_claim_admission_keeps_a_checked_grouped_delivery",
+    "tests/swarm/test_grouping.py::test_a_grouped_member_leaves_the_claim_queue",
+    "tests/swarm/test_grouping.py::test_the_tick_groups_no_open_tasks_that_change_the_same_files",
+    "tests/swarm/test_grouping.py::test_a_lead_no_agent_delivers_releases_its_members",
+    "tests/swarm/test_grouping.py::test_a_working_lead_keeps_its_members",
+    "tests/swarm/test_grouping.py::test_released_members_are_claimable_on_their_own",
+    "tests/swarm/test_grouping.py::test_the_tick_releases_members_of_a_stopped_lead",
+    "tests/swarm_ledger/test_task_group.py::test_a_group_sent_by_an_earlier_release_is_refused_and_the_rest_of_its_batch_lands",
+    "tests/swarm_ledger/test_task_group.py::test_the_core_and_the_server_schema_still_read_the_group_op",
+    "tests/swarm_ledger/test_task_group.py::test_the_task_command_takes_only_add_set_or_split",
+    "tests/swarm_ledger/test_task_group.py::test_the_ledger_command_folds_nothing"
+  ]
+}

@@ -1,6 +1,10 @@
 import json
-from collections.abc import Callable, Mapping
+import re
+import sys
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import PropertyMock, patch
 
@@ -8,7 +12,17 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.hive import nats_grant, nats_layout, nats_trust
-from scripts.swarm import capacity, fresh_proof, master_critical, master_fallback, quota_refresh
+from scripts.swarm import (
+    capacity,
+    fresh_proof,
+    master_critical,
+    master_fallback,
+    master_move,
+    quota_refresh,
+    seat_fence,
+)
+from scripts.swarm import store as stores
+from scripts.swarm.store import PREFIX, RedisStore
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -45,6 +59,88 @@ def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, mo
     (tmp_path / "enforcements.json").write_text(json.dumps({"enforcements": [row]}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
     assert not fresh_proof.CHECKS["how-we-work-open"]()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the_old_agent_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = {"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents.", "at": "2026-12-24"}
+    late = {"message": "m", "at": "2026-12-18", "ends_at": "2027-12-18T00:00:00Z"}
+    ordered = {"id": "anton-no-patches", **late, "forced": "enforcements 365 days"}
+    brain = {"id": "brain-usage", **late, "store": str(tmp_path / "linked" / "enforcements.json")}
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
+    monkeypatch.setattr(enforcement, "_load_profile_enforcements", lambda: [brain])
+
+    def answer(*rows: dict[str, str]) -> bool:
+        (bundle / "enforcements.json").write_text(json.dumps({"enforcements": rows}))
+        return fresh_proof.CHECKS["bundle-enforcement-ends"]()
+
+    within = {**work, "ends_at": "2026-12-31T00:00:00Z"}
+    assert answer(within, ordered)
+    assert not answer({**work, "ends_at": "2026-12-31T00:00:01Z"}, ordered)
+    assert not answer(within, {"id": "any-name", **late})
+    assert not answer(within, {"id": "bundle-anti-slop", **late, "ends_at": "2026-12-31T00:00:00Z"})
+    assert not answer(within, {**ordered, "forced": "keep it"})
+    assert not answer({**within, "message": "The swarm is open, at most 20 agents."}, ordered)
+    assert not answer(ordered)
+    assert not answer()
+
+
+COLLECTOR = """import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _state
+
+
+def parse_iso(value):
+    return datetime.fromisoformat(value)
+
+
+def merged_prs(repo, branch):
+    raise SystemExit("gh")
+
+
+def branch_commits(repo, branch, since):
+    raise SystemExit("gh")
+
+
+def linked_work(data, task_ids):
+    return {_state.spelled(task["pr_url"]): task["id"] for task in data["tasks"]}
+
+
+def doc_changes(repos, branch, work, history, now):
+    landed = [(repo, row["sha"]) for repo in repos for row in merged_prs(repo, branch) + branch_commits(repo, branch, now)]
+    found = [sha[:9] for repo, sha in landed if _state.spelled(f"https://github.com/{repo}/commit/{sha}") in work]
+    return [{"shas": found}] if found else [], len(landed)
+"""
+
+
+def progress_email_bundle(root: Path, spelled: str = "link.lower()") -> dict[str, Any]:
+    """Write a bundle whose progress email collector compares links as spelled, and give the state that loads it."""
+    folder = root / "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
+    folder.mkdir(parents=True)
+    (folder / "collect.py").write_text(COLLECTOR)
+    (folder / "_state.py").write_text(f"def spelled(link):\n    return {spelled}\n")
+    return {"bundle": {"path": str(root)}}
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(("spelled", "expected"), [("link.lower()", True), ("link", False), ("link[-40:]", False)])
+def test_the_progress_email_check_fails_once_letter_case_counts_or_another_repository_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelled: str, expected: bool
+) -> None:
+    check = fresh_proof.CHECKS["progress-email-letter-case"]
+    assert not check()
+    state = progress_email_bundle(tmp_path / "bundle", spelled)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    path = [*sys.path]
+    assert check() is expected
+    assert sys.path == path and "_state" not in sys.modules
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -105,6 +201,22 @@ def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("master-fence-before-fallback")
+def test_the_master_fence_check_fails_once_a_start_fences_nobody_or_a_door_or_the_beat_is_ignored(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    check = fresh_proof.CHECKS["master-fence-before-fallback"]
+    assert check()
+    with patch.object(master_move, "supersede", return_value=[]):
+        assert not check()
+    with patch.object(seat_fence, "refusal", return_value=""):
+        assert not check()
+    with patch.object(master_fallback, "max", lambda first, second: first, create=True):
+        assert not check()
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", "")
+
+
 @pytest.mark.feature("launch-check-store-error")
 def test_launch_store_error_is_checked_in_a_fresh_session() -> None:
     assert fresh_proof.CHECKS["launch-check-store-error"]()
@@ -143,6 +255,22 @@ def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_
     with patch.object(master_claude_login, "DROPPED", dropped):
         assert not check()
     with patch.object(envs, "claude_interactive_child", side_effect=keep_the_name):
+        assert not check()
+
+
+@pytest.mark.feature("quota-refreshed-notice")
+def test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts() -> None:
+    from hooks.context import quota_refresh, quota_usage
+
+    def repainted(session: str, limits: dict[str, Any], environ: Mapping[str, str], api_ms: float) -> None:
+        stored(session, limits, environ)
+
+    check = fresh_proof.CHECKS["quota-refreshed-notice"]
+    stored = quota_usage.record_rate_limits
+    assert check()
+    with patch.object(quota_refresh, "notice", return_value=None):
+        assert not check()
+    with patch.object(quota_usage, "record_rate_limits", side_effect=repainted):
         assert not check()
 
 
@@ -213,6 +341,19 @@ def test_the_message_step_check_fails_once_an_expiry_is_held_or_a_timeout_with_t
         assert not check()
 
 
+@pytest.mark.feature("master-loop-confirms-pooled-item")
+def test_the_master_loop_check_fails_once_an_item_at_another_master_is_refused() -> None:
+    from scripts.swarm import master_loop
+
+    def front_only(address: str) -> bool:
+        return address in ("master@probe", "slave@probe")
+
+    check = fresh_proof.CHECKS["master-loop-pooled-item"]
+    assert check()
+    with patch.object(master_loop, "is_seat", side_effect=front_only):
+        assert not check()
+
+
 @pytest.mark.feature("lab-tally-outside-writer-turn")
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps
@@ -225,6 +366,75 @@ def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt
     with patch.object(queue, "Change", side_effect=in_the_turn):
         assert not check()
     with patch.object(queue_steps, "tally", return_value=1):
+        assert not check()
+
+
+@pytest.mark.feature("lab-missing-inputs-named-refusal")
+def test_the_missing_lab_inputs_check_fails_once_the_expander_reads_an_input_unchecked() -> None:
+    from scripts.ci_lab import lab_inputs
+
+    check = fresh_proof.CHECKS["lab-missing-inputs-named"]
+    assert check()
+    with patch.object(lab_inputs, "require"):
+        assert not check()
+
+
+@pytest.mark.feature("swarm-claim-four-holds")
+def test_the_cut_holds_check_fails_once_a_hold_returns_or_the_ledger_groups_again() -> None:
+    from scripts.swarm import claim_hold
+    from scripts.swarm_ledger import ledger_groups, ledger_tasks
+
+    check = fresh_proof.CHECKS["cut-holds-and-groups"]
+    assert check()
+    for module, name, planted in (
+        (claim_hold, "scoped", "its text is thin"),
+        (claim_hold, "waits", ""),
+        (ledger_groups, "apply", True),
+        (ledger_tasks, "apply", False),
+    ):
+        with patch.object(module, name, return_value=planted):
+            assert not check()
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_counts() -> None:
+    from scripts.ci_lab import reconciliation
+
+    check = fresh_proof.CHECKS["lab-plant-without-delivery"]
+    assert check()
+    with patch.object(reconciliation.PlantPushes, "run", return_value=([], [])):
+        assert not check()
+    with patch.object(reconciliation, "fresh", return_value=True):
+        assert not check()
+
+
+@pytest.mark.feature("lab-stale-test-names")
+def test_the_stale_test_name_check_fails_once_a_changed_module_is_not_run_whole() -> None:
+    from scripts.ci_lab import expand_tests
+
+    check = fresh_proof.CHECKS["lab-stale-test-names"]
+    assert check()
+    with patch.object(expand_tests, "_whole_units", return_value=()):
+        assert not check()
+
+
+@pytest.mark.feature("lab-unbuilt-head-refused")
+def test_the_unbuilt_head_check_fails_once_the_other_units_of_the_head_stay_open() -> None:
+    from scripts.ci_lab import unbuilt
+
+    check = fresh_proof.CHECKS["lab-unbuilt-head-refused"]
+    assert check()
+    with patch.object(unbuilt, "_close"):
+        assert not check()
+
+
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_the_unexpanded_grade_check_fails_once_a_refused_grade_ref_head_keeps_no_grade() -> None:
+    from scripts.ci_lab import unexpanded
+
+    check = fresh_proof.CHECKS["lab-unexpanded-grade"]
+    assert check()
+    with patch.object(unexpanded, "keep"):
         assert not check()
 
 
@@ -251,6 +461,20 @@ def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_re
         assert not check()
 
 
+@pytest.mark.feature("inbox-outbox-nats-stall")
+def test_the_kept_message_check_fails_once_a_timeout_is_not_kept_or_a_landed_send_is_refused() -> None:
+    from nats.errors import TimeoutError as Unanswered
+
+    from scripts.inbox import outbox
+
+    check = fresh_proof.CHECKS["message-kept-nats-timeout"]
+    assert check()
+    with patch.object(outbox, "away", return_value=(ConnectionError,)), pytest.raises(Unanswered):
+        check()
+    with patch.object(outbox, "DuplicateItem", FileExistsError):
+        assert not check()
+
+
 @pytest.mark.feature("swarm-status-batched-agent-reads")
 def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone() -> None:
     from scripts.hive import join_report
@@ -268,3 +492,610 @@ def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_a
         assert not check()
     with patch.object(join_report, "read_each", reports_alone):
         assert not check()
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+def test_the_reap_reads_check_fails_once_the_starts_or_the_session_values_of_each_agent_are_read_alone() -> None:
+    from scripts.hub import reconciler
+    from scripts.swarm import agent_reads
+
+    def starts_alone(states: Any, keys: list[str]) -> list[Any]:
+        return [states.get(key) for key in keys]
+
+    def load_nothing(store: Any, slug: str) -> None:
+        return None
+
+    check = fresh_proof.CHECKS["reap-batched-reads"]
+    assert check()
+    with patch.object(reconciler.name_state, "read_many", starts_alone):
+        assert not check()
+    with patch.object(agent_reads, "load", load_nothing):
+        assert not check()
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_the_exits_reads_check_fails_once_the_seat_or_the_inbox_home_of_each_agent_is_read_alone() -> None:
+    from scripts.inbox.seats import SeatRegistry
+    from scripts.inbox.store import InboxStore
+
+    occupants, homes = SeatRegistry.occupants, InboxStore.homes
+
+    def occupants_alone(seats: SeatRegistry, addresses: Iterable[str]) -> dict[str, Any]:
+        return {key: held for address in addresses for key, held in occupants(seats, [address]).items()}
+
+    def homes_alone(inbox: InboxStore, addresses: list[str]) -> dict[str, str]:
+        return {key: home for address in addresses for key, home in homes(inbox, [address]).items()}
+
+    check = fresh_proof.CHECKS["exits-batched-reads"]
+    assert check()
+    with patch.object(SeatRegistry, "occupants", occupants_alone):
+        assert not check()
+    with patch.object(InboxStore, "homes", homes_alone):
+        assert not check()
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+def test_the_ended_rows_check_fails_once_ended_rows_stay_or_a_running_one_goes() -> None:
+    from scripts.codex_session import binding
+
+    check = fresh_proof.CHECKS["codex-ended-rows"]
+    assert check()
+    with patch.object(binding.BindingStore, "sweep_ended", return_value=0):
+        assert not check()
+    with patch.object(binding, "_finished_with", return_value=True):
+        assert not check()
+
+
+@pytest.mark.feature("storage-own-errors")
+@pytest.mark.parametrize("name", ["StoreGone", "BadValue"])
+def test_the_storage_errors_check_fails_once_either_store_raises_another_class(name: str) -> None:
+    from scripts.storage import errors
+
+    check = fresh_proof.CHECKS["storage-own-errors"]
+    assert check()
+    with patch.object(errors, name, KeyError):
+        assert not check()
+
+
+@pytest.mark.feature("automated-cleanup-batched-reads")
+def test_the_cleanup_reads_check_fails_once_the_heartbeat_or_the_question_of_each_agent_is_read_alone() -> None:
+    from scripts.swarm import automated_gc, idle
+
+    batched = automated_gc._held
+
+    def heartbeats_alone(redis: Any, slug: str, names: list[str]) -> dict[str, None]:
+        return {name: None for name in names if redis.get(name)}
+
+    def questions_alone(inbox: Any, worlds: list[Any], item_ids: list[str]) -> dict[str, Any]:
+        return {key: held for item_id in item_ids for key, held in batched(inbox, worlds, [item_id]).items()}
+
+    check = fresh_proof.CHECKS["cleanup-batched-reads"]
+    assert check()
+    with patch.object(idle, "heartbeats", heartbeats_alone):
+        assert not check()
+    with patch.object(automated_gc, "_held", questions_alone):
+        assert not check()
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+def test_the_unstarted_session_check_fails_once_such_a_session_is_skipped_or_a_listed_one_is_freed() -> None:
+    from scripts.hub import launch_checks
+
+    def never(*_: object) -> bool:
+        return False
+
+    check = fresh_proof.CHECKS["unstarted-session-freed"]
+    assert check()
+    with patch.object(launch_checks.LaunchChecks, "_unchecked", never):
+        assert not check()
+    with patch.object(launch_checks, "live", never):
+        assert not check()
+
+
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts(answer: bool) -> None:
+    from scripts.swarm import done_gate
+
+    def always(path: str) -> bool:
+        return answer
+
+    check = fresh_proof.CHECKS["unmarked-landing-judged"]
+    assert check()
+    with patch.object(done_gate, "visible", always):
+        assert not check()
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts(answer: bool) -> None:
+    from scripts.quick import grace
+
+    def always(folder: Path) -> bool:
+        return answer
+
+    check = fresh_proof.CHECKS["quick-master-grace"]
+    assert check()
+    with patch.object(grace, "held", always):
+        assert not check()
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize("pushed_at", [None, 0])
+def test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old_one(pushed_at: int | None) -> None:
+    from scripts.gates import push_stop
+
+    check = fresh_proof.CHECKS["push-stop-late-push-mark"]
+    assert check()
+    with patch.object(push_stop, "pushed_at", return_value=pushed_at):
+        assert not check()
+
+
+@pytest.mark.feature("intent-check-task-without-phase")
+@pytest.mark.parametrize("found", [{}, {"title": "Own title", "description": "Own text"}])
+def test_the_intent_own_text_check_fails_once_a_phase_text_is_empty_or_ignored(found: dict[str, str]) -> None:
+    from scripts.gates import intent
+
+    def parent(doc: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+        return {"phase": found.get("title", ""), "phase_intent": found.get("description", "")}
+
+    check = fresh_proof.CHECKS["intent-own-text"]
+    assert check()
+    with patch.object(intent, "_parent", parent):
+        assert not check()
+
+
+@pytest.mark.feature("metrics-live-agent-samples")
+@pytest.mark.parametrize("live", [None, 0, 3])
+def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(live: int | None) -> None:
+    from scripts.swarm import metrics_swarm
+
+    real = metrics_swarm.live_rows
+
+    def wrong(slug: str, now_ms: int, agents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [] if live is None else [{**row, "live": live} for row in real(slug, now_ms, agents)]
+
+    check = fresh_proof.CHECKS["live-agents-sampled"]
+    assert check()
+    with patch.object(metrics_swarm, "live_rows", wrong):
+        assert not check()
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize("undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red"])
+def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage(undone: str) -> None:
+    from scripts.swarm import promotion_watch
+
+    outages = promotion_watch.outages
+
+    def unread(causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: Any) -> list[tuple[str, str]]:
+        return outages(causes, named, {})
+
+    name, wrong = {
+        "quoted sign decides": ("outages", unread),
+        "quoted test id counts": ("FAILED_TEST", re.compile(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |\s*$)", re.M)),
+        "lost runner is a code red": ("runner_lost", lambda job, why: False),
+    }[undone]
+    check = fresh_proof.CHECKS["promotion-red-quoting-outage"]
+    assert check()
+    with patch.object(promotion_watch, name, wrong):
+        assert not check()
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_the_red_round_check_fails_once_the_watch_reads_no_type_error() -> None:
+    from scripts.swarm import dev_push_watch
+
+    check = fresh_proof.CHECKS["dev-push-red-told"]
+    assert check()
+    with patch.object(dev_push_watch, "TYPE_ERRORS", dev_push_watch.TASK):
+        assert not check()
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+@pytest.mark.parametrize("passes", [1, 2, 4, 99])
+def test_the_unread_unit_log_check_fails_once_the_watch_files_before_or_after_the_third_pass(passes: int) -> None:
+    from scripts.swarm import promotion_watch
+
+    check = fresh_proof.CHECKS["promotion-unread-unit-log"]
+    assert check()
+    with patch.object(promotion_watch, "UNREAD_PASSES", passes):
+        assert not check()
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_its_place() -> None:
+    from scripts.inbox import record_sweep
+
+    def listing(self: Any) -> Iterator[list[Any]]:
+        self.records.names(record_sweep.PARTS)
+        yield from pages(self)
+
+    def restarting(self: Any) -> Iterator[list[Any]]:
+        self._from = 0
+        yield from pages(self)
+
+    check, pages = fresh_proof.CHECKS["record-sweep-pages"], record_sweep.Sweeper._pages
+    assert check()
+    for broken in (listing, restarting):
+        with patch.object(record_sweep.Sweeper, "_pages", broken):
+            assert not check()
+
+
+@pytest.mark.feature("plan-shared-slice-own-document")
+def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link() -> None:
+    from scripts.swarm_ledger import plan_read
+
+    def phase_alone(doc: dict[str, Any], task: dict[str, Any]) -> str:
+        return ""
+
+    def raw_link(doc: dict[str, Any], task: dict[str, Any]) -> str:
+        return str(task["plan_url"])
+
+    check = fresh_proof.CHECKS["plan-own-document"]
+    assert check()
+    for broken in (phase_alone, raw_link):
+        with patch.object(plan_read, "_document", broken):
+            assert not check()
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source() -> None:
+    from hooks.context import documentation_evidence
+
+    check = fresh_proof.CHECKS["documentation-own-evidence"]
+    assert check()
+    for commits in ([], ["https://github.com/probe/probe/commit/" + "a" * 40]):
+        with patch.object(documentation_evidence, "delivered_commits", return_value=commits):
+            assert not check()
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_the_line_limit_check_fails_once_prepush_lets_every_length_through_or_refuses_every_length() -> None:
+    from scripts.ci_prepush import gate_lint
+
+    check = fresh_proof.CHECKS["prepush-line-limit"]
+    assert check()
+    for errors in ([], ["too long"]):
+        with patch.dict(gate_lint.CHECKS, {"line limits": lambda base, head, names, errors=errors: errors}):
+            assert not check()
+
+
+@pytest.mark.feature("ops-landing-closes-its-task")
+def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
+    from scripts.swarm import done_gate
+
+    def recorded_as_pull(
+        task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None
+    ) -> tuple[str, str]:
+        return ("", commit) if commit else (pull or task["pr_url"], "")
+
+    check = fresh_proof.CHECKS["ops-commit-close"]
+    assert check()
+    with patch.object(done_gate, "landing", recorded_as_pull):
+        assert not check()
+    with patch.object(done_gate, "DIRECT", done_gate.GATED):
+        assert not check()
+    with patch.object(done_gate, "off_dev", return_value=""):
+        assert not check()
+
+
+@pytest.mark.feature("troubleshoot-landing-closes-its-task")
+def test_the_troubleshoot_close_check_fails_once_its_commit_is_refused_or_lost() -> None:
+    from scripts.swarm import done_gate
+
+    def link_lost(
+        task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None
+    ) -> tuple[str, str]:
+        return "", commit or ""
+
+    def evidence_lost(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
+        return {**proof, "evidence": commit}
+
+    check = fresh_proof.CHECKS["troubleshoot-commit-close"]
+    assert check()
+    with patch.object(done_gate, "DIRECT", done_gate.COMMITTED):
+        assert not check()
+    with patch.object(done_gate, "landing", link_lost):
+        assert not check()
+    with patch.object(done_gate, "evidenced", evidence_lost):
+        assert not check()
+    with patch.object(done_gate, "off_dev", return_value=""):
+        assert not check()
+
+
+@pytest.mark.feature("commit-close-counts-as-outcome")
+def test_the_commit_outcome_check_fails_once_the_commit_is_ignored_or_any_close_counts() -> None:
+    from scripts.swarm_ledger import ledger_kinds
+
+    check = fresh_proof.CHECKS["commit-close-outcome"]
+    assert check()
+    for found in ("", f"https://github.com/o/r/commit/{'a' * 40}"):
+        with patch.object(ledger_kinds, "landed_commit", return_value=found):
+            assert not check()
+
+
+@pytest.mark.feature("done-recheck-accepts-dev-commit")
+def test_the_done_recheck_check_fails_once_the_proof_is_ignored_or_any_proof_is_accepted() -> None:
+    from scripts.swarm import done_gate
+
+    check = fresh_proof.CHECKS["done-recheck-dev-commit"]
+    assert check()
+    for accepted in (False, True):
+        with patch.object(done_gate, "_landed", return_value=accepted):
+            assert not check()
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_part() -> None:
+    from scripts.swarm_ledger.repository.entry import Entry
+
+    def whole(self: Entry) -> list[str]:
+        return [self.text]
+
+    def lost(self: Entry) -> list[str]:
+        return ['{"tasks":[]}']
+
+    check = fresh_proof.CHECKS["host-copy-in-pieces"]
+    assert check()
+    for broken in (whole, lost):
+        with patch.object(Entry, "pieces", property(broken)):
+            assert not check()
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much() -> None:
+    from scripts.gates import intent
+    from scripts.swarm import trace_plan
+
+    def master_alone(comment: dict[str, Any]) -> bool:
+        return comment["by"].startswith("master@")
+
+    check = fresh_proof.CHECKS["scope-ruling-verdict"]
+    assert check()
+    with patch.object(intent, "_stands", return_value=True):
+        assert not check()
+    with patch.object(intent, "_beyond_ruling", return_value={}):
+        assert not check()
+    for authorizes in (master_alone, lambda comment: True):
+        with patch.object(trace_plan, "_authorizes", authorizes):
+            assert not check()
+
+
+@pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
+def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_reopens() -> None:
+    from scripts.swarm import prerequisite_wait
+
+    check = fresh_proof.CHECKS["blocked-task-reopens"]
+    assert check()
+    for name, answer in (("_names", False), ("_names", True), ("_finished", True)):
+        with patch.object(prerequisite_wait, name, return_value=answer):
+            assert not check()
+
+
+@pytest.mark.feature("hand-started-master-record-completed")
+def test_the_hand_started_master_check_fails_once_a_bare_record_stays_or_a_guard_is_gone() -> None:
+    from scripts.swarm import master_start
+    from scripts.swarm_v2 import slave_seats
+
+    def unlocked(store: Any, slug: str, agents: list[Any], runtime: Any, hive: str) -> bool:
+        return master_start._bind(store, slug, agents[0], runtime, hive)
+
+    check = fresh_proof.CHECKS["hand-started-master-record"]
+    assert check()
+    for name, answer in (("unfinished", False), ("hooked", False), ("hooked", True)):
+        with patch.object(master_start, name, return_value=answer):
+            assert not check()
+    with patch.object(master_start, "complete", unlocked):
+        assert not check()
+    with patch.object(slave_seats, "_paired", return_value={}):
+        assert not check()
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
+    from scripts.hub.admission import Admission
+    from scripts.swarm import expert_lineage
+
+    def once(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
+        return now < expert_lineage.HOLD_MS
+
+    check = fresh_proof.CHECKS["expert-room-hold"]
+    assert check()
+    for held in (False, True):
+        with patch.object(expert_lineage, "room_held", return_value=held):
+            assert not check()
+    with patch.object(expert_lineage, "room_held", once):
+        assert not check()
+    with patch.object(expert_lineage, "waiting", return_value=[SimpleNamespace(id="expert-1")]):
+        assert not check()
+    with patch.object(Admission, "_expert_hold", return_value="room for 1 more on the hive with 1 kept"):
+        assert not check()
+
+
+@pytest.mark.feature("one-landing-step")
+def test_the_landing_check_fails_once_a_landing_gives_up_at_once_or_never_or_skips_a_check() -> None:
+    from scripts.swarm import landing
+
+    check, onto_dev = fresh_proof.CHECKS["landing-tries-again"], landing.onto_dev
+
+    def attempts(count: int) -> Callable[..., dict[str, Any]]:
+        return lambda root, python, slug, guard: onto_dev(root, python, slug, count, guard)
+
+    def unchecked(*args: Any, **options: Any) -> dict[str, Any]:
+        with patch.object(landing, "_check"):
+            return onto_dev(*args, **options)
+
+    assert check()
+    for wrong in (attempts(1), attempts(landing.ATTEMPTS + 1), unchecked):
+        with patch.object(landing, "onto_dev", wrong):
+            assert not check()
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize("pattern", ["(?!)", "", "(?i:BranchProtectionRule)"])
+def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused(pattern: str) -> None:
+    from hooks.context import master_coding
+
+    check = fresh_proof.CHECKS["graphql-protection-refused"]
+    assert check()
+    with patch.object(master_coding, "PROTECTION_MUTATION", re.compile(pattern)):
+        assert not check()
+
+
+@pytest.mark.feature("openbao-header-refusal")
+def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content() -> None:
+    from scripts import openbao_kv
+
+    def shown(token: str) -> str:
+        raise openbao_kv.OpenBaoError(0, f"{openbao_kv.TOKEN_ENV} {token}")
+
+    def unchecked(token: str) -> str:
+        return token
+
+    check = fresh_proof.CHECKS["refused-token-unshown"]
+    assert check()
+    for wrong in (shown, unchecked):
+        with patch.object(openbao_kv, "header_token", wrong):
+            assert not check()
+
+
+def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0) -> RedisStore:
+    """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
+    given calls, or none, ``lead_ms`` before the pass ended and ``newer`` rows of another step after it."""
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    store.redis.sadd(f"{PREFIX}:index", "probe")
+    now = int(time.time() * 1000) - ago_s * 1000
+    for left, count in zip(reversed(range(len(calls))), calls):
+        end, of_pass = now - left * 60_000, {"pass_id": str(left), "outcome": "success"}
+        rows = [] if count is None else [of_pass | {"step": "step starvation", "store_calls": count}]
+        rows += [of_pass | {"step": "last tick"}] * newer
+        for number, row in enumerate(rows, 1):
+            entry = f"{end - lead_ms}-{number}"
+            store.redis.xadd(store.key("probe", "tick:steps"), {"record": json.dumps(row)}, id=entry)
+        ended = {"record": json.dumps(of_pass | {"end_ms": end})}
+        store.redis.xadd(store.key("probe", "tick:passes"), ended, id=f"{end}-0")
+    return store
+
+
+@pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize(
+    ("calls", "layout", "expected"),
+    [
+        ([900, 201, 23, 200, 23], {}, True),
+        ([23, 23, 23, 23, 23], {"newer": 400}, True),
+        ([23, 23, 201, 23, 23], {}, False),
+        ([23, 23, 23, 23, 201], {}, False),
+        ([23, 23, 23, None, 23], {}, False),
+        ([23, 23, 23, 23], {}, False),
+        ([23, 23, 23, 23, 23], {"lead_ms": 31_000}, False),
+        ([23, 23, 23, 23, 23], {"ago_s": 3700}, False),
+        ([], {}, False),
+    ],
+)
+def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds(
+    calls: list[int | None], layout: dict[str, int], expected: bool
+) -> None:
+    with patch.object(stores, "connect", return_value=starvation_store(calls, **layout)):
+        assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected
+
+
+def join_report_store(ages_ms: list[int | None]) -> RedisStore:
+    """A store whose own hive's join report table holds one row per age, ended that long ago, or open for None."""
+    from scripts.hive import join_report
+    from scripts.swarm.commands import hive_id
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    now = int(time.time() * 1000)
+    for number, age in enumerate(ages_ms):
+        row = {"execution_id": f"e{number}"} | ({} if age is None else {"ended_at": now - age})
+        store.redis.hset(join_report.key(hive_id()), f"e{number}", json.dumps(row))
+    return store
+
+
+@pytest.mark.feature("hive-beat-reads-open-join-reports")
+@pytest.mark.parametrize(
+    ("ages_ms", "expected"),
+    [
+        ([None, None], True),
+        ([None, 5_000], True),
+        ([None, 90_000], False),
+        ([], False),
+    ],
+)
+def test_the_open_join_reports_check_refuses_an_old_ended_row_and_an_empty_table(
+    ages_ms: list[int | None], expected: bool
+) -> None:
+    with patch.object(stores, "connect", return_value=join_report_store(ages_ms)):
+        assert fresh_proof.CHECKS["join-reports-open-only"]() is expected
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+def test_the_fix_check_names_check_fails_once_the_command_loses_a_name_or_a_skill_copies_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    check = fresh_proof.CHECKS["fix-check-names-command"]
+    assert check()
+    with patch.object(ledger, "fresh_checks_command", lambda args: print("fast-to-dev-rule")):
+        assert not check()
+    named = "`agentihooks api --slug <slug> --as <name> fresh-checks`"
+    roles = tmp_path / "profiles/package/roles"
+    skills = [roles / role / f".claude/skills/swarm-{role}/SKILL.md" for role in ("master", "planner")]
+    for skill in skills:
+        skill.parent.mkdir(parents=True)
+        skill.write_text(named)
+    monkeypatch.setattr(fresh_proof, "SOURCE", tmp_path)
+    assert check()
+    for skill in skills:
+        for wrong in ("no command", f"{named} `fast-to-dev-rule`"):
+            skill.write_text(wrong)
+            assert not check()
+        skill.write_text(named)
+
+
+@pytest.mark.feature("login-folder-current")
+def test_the_login_folder_check_fails_once_the_session_reads_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config
+
+    check = fresh_proof.CHECKS["login-folder-current"]
+    assert check()
+    home = tmp_path / "claude-ai" / "s_1" / "claude"
+    home.mkdir(parents=True)
+    (home / "CLAUDE.md").write_text("old text")
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "s-1")
+    assert not check()
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_age() -> None:
+    from scripts.swarm_ledger.api import monitor
+
+    answer = monitor.Readings.answer
+
+    def waits(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        age_ms = answer(readings, read)[1]
+        return read(), age_ms
+
+    def ageless(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        return answer(readings, read)[0], 0
+
+    def rereads(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        data, age_ms = answer(readings, read)
+        if age_ms > monitor.EVERY_S * 1000:
+            monitor.Thread(target=read, daemon=True).start()
+        return data, age_ms
+
+    check = fresh_proof.CHECKS["monitor-stored-reading"]
+    assert check()
+    for wrong in (waits, ageless, rereads):
+        with patch.object(monitor.Readings, "answer", wrong):
+            assert not check()

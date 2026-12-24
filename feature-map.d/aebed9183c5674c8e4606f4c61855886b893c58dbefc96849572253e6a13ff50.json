@@ -1,0 +1,15 @@
+{
+  "id": "dev-images-reach-services-as-one-batch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-service-image-batch",
+  "behaviour": "The newest dev commit with a green short set and both images is published as one dev chart that carries both digests, its commit and its time. Unchanged digests or a batch younger than the window publish nothing, and the release chart names the release images.",
+  "seam": "scripts/swarm_dev_images.py",
+  "tests": [
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_batch_needs_a_changed_digest_and_an_open_window",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_only_a_green_commit_with_both_images_is_picked",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_every_page_of_registry_tags_is_read",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failed_registry_read_publishes_nothing",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_chart_carries_both_digests_the_commit_and_the_time",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_release_chart_names_the_release_images"
+  ]
+}

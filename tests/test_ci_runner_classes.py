@@ -166,7 +166,6 @@ def test_pinned_hosted_jobs_cover_every_named_release_path():
         "publish-pypi.yml/verify",
         "pages.yml/build",
         "pages.yml/deploy",
-        "release.yml/release",
         "gate-protected.yml/grade",
         "runner-trust.yml/actors",
     } <= ci_runner_classes.PINNED_HOSTED

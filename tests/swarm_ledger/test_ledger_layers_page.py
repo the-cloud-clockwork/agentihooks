@@ -112,6 +112,7 @@ def open_home(browser: Any) -> Iterator[Callable[..., Home]]:
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays(open_home: Callable[..., Home]) -> None:
     home = open_home()
     shown = {"test": "archive in 5 h", "last": "archive in 41 min", "work": "stays: active", "rest": "archive in 22 d"}
@@ -124,6 +125,7 @@ def test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays(open_hom
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home: Callable[..., Home]) -> None:
     home = open_home("archive")
     expect(home.page.get_by_role("heading", name="ARCHIVE")).to_be_visible()
@@ -143,6 +145,7 @@ def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_bin_says_it_deletes_for_good(open_home: Callable[..., Home]) -> None:
     home = open_home("bin")
     expect(home.page.locator("#life-rule")).to_have_count(0)
@@ -151,6 +154,7 @@ def test_the_bin_says_it_deletes_for_good(open_home: Callable[..., Home]) -> Non
 
 @pytest.mark.feature("ledger-layers-page")
 @pytest.mark.parametrize("view", VIEWS)
+@pytest.mark.browser
 def test_the_archive_button_sits_directly_above_the_bin_with_its_count(
     open_home: Callable[..., Home], view: str
 ) -> None:
@@ -171,6 +175,7 @@ def test_the_archive_button_sits_directly_above_the_bin_with_its_count(
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_ways_between_the_three_views(open_home: Callable[..., Home]) -> None:
     page = open_home().page
     for link, heading in (("Archive", "ARCHIVE"), ("Bin", "BIN"), ("Archive", "ARCHIVE")):
@@ -181,6 +186,7 @@ def test_the_ways_between_the_three_views(open_home: Callable[..., Home]) -> Non
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_keyboard_sets_and_clears_the_check_and_keeps_its_place(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.check("test").focus()
@@ -196,6 +202,7 @@ def test_the_keyboard_sets_and_clears_the_check_and_keeps_its_place(open_home: C
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_a_refused_check_goes_back_and_offers_a_retry(open_home: Callable[..., Home]) -> None:
     home = open_home("archive")
     home.fails = True
@@ -212,6 +219,7 @@ def test_a_refused_check_goes_back_and_offers_a_retry(open_home: Callable[..., H
     assert home.sent == [("activate", "old")] * 2
 
 
+@pytest.mark.browser
 def test_a_list_that_changed_between_two_pages_is_read_again_from_its_start(open_home: Callable[..., Home]) -> None:
     home = open_home()
     replies = [(200, "r1:1"), (400, None), (200, "r2:1"), (409, None), (200, None)]
@@ -228,6 +236,7 @@ def test_a_list_that_changed_between_two_pages_is_read_again_from_its_start(open
     assert asked == [False, True, False, True, False]
 
 
+@pytest.mark.browser
 def test_a_set_check_whose_list_cannot_be_read_again_says_so(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.page.route("**/api/v1/ledgers?*", lambda route: route.abort())
@@ -240,6 +249,7 @@ def test_a_set_check_whose_list_cannot_be_read_again_says_so(open_home: Callable
     expect(home.row("work").locator(".leaves")).to_have_text("archive in 8 h", use_inner_text=True)
 
 
+@pytest.mark.browser
 def test_home_still_lists_its_ledgers_when_the_archive_cannot_be_counted(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.page.route("**/api/v1/archive?*", lambda route: route.fulfill(status=500, body="no"))
@@ -249,6 +259,7 @@ def test_home_still_lists_its_ledgers_when_the_archive_cannot_be_counted(open_ho
     expect(home.page.locator("#bin-fab .count")).to_have_text("1")
 
 
+@pytest.mark.browser
 def test_a_restore_names_no_hours_an_older_server_does_not_tell(open_home: Callable[..., Home]) -> None:
     home = open_home("archive")
     home.page.route("**/api/v1/tips", lambda route: route.fulfill(json={"data": {"bin_days": 30}}))
@@ -257,6 +268,7 @@ def test_a_restore_names_no_hours_an_older_server_does_not_tell(open_home: Calla
     expect(home.page.get_by_role("status")).to_have_text("Ledger restored to HOME. Its swarm remains stopped.")
 
 
+@pytest.mark.browser
 def test_an_empty_archive_says_what_comes_here(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.lists["archive"] = []
@@ -269,6 +281,7 @@ def test_an_empty_archive_says_what_comes_here(open_home: Callable[..., Home]) -
 
 @pytest.mark.feature("ledger-layers-page")
 @pytest.mark.parametrize("view", VIEWS)
+@pytest.mark.browser
 def test_a_phone_shows_every_row_whole_with_controls_a_finger_can_hit(
     open_home: Callable[..., Home], view: str
 ) -> None:
@@ -342,6 +355,7 @@ EDGE_CONTRAST = """(box) => {
 
 @pytest.mark.feature("ledger-layers-page")
 @pytest.mark.parametrize("options", [WIDE, PHONE], ids=["wide", "phone"])
+@pytest.mark.browser
 def test_the_empty_check_stands_out_from_the_page(
     open_home: Callable[..., Home], open_life: Callable[..., LifePage], options: dict[str, Any]
 ) -> None:
@@ -357,6 +371,7 @@ def test_the_empty_check_stands_out_from_the_page(
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callable[..., LifePage]) -> None:
     page = open_life(life_of(leaves_at=NOW_MS + 5 * HOUR))
     check, leaves = page.tab.get_by_role("checkbox", name="Active", exact=True), page.tab.locator("#life-when")
@@ -378,6 +393,7 @@ def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callabl
 
 
 @pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
 def test_the_swarm_tab_puts_a_refused_check_back_and_says_why(open_life: Callable[..., LifePage]) -> None:
     page = open_life(life_of(leaves_at=NOW_MS + 30 * MINUTE))
     expect(page.tab.locator("#life-when")).to_have_class("soon")
@@ -392,6 +408,7 @@ def test_the_swarm_tab_puts_a_refused_check_back_and_says_why(open_life: Callabl
     expect(page.tab.locator("#life-when")).to_have_text("stays: active")
 
 
+@pytest.mark.browser
 def test_the_swarm_tab_names_an_unreachable_server(open_life: Callable[..., LifePage]) -> None:
     page = open_life(life_of())
     page.tab.route("**/api/v1/bin/actions", lambda route: route.abort())
@@ -407,6 +424,7 @@ def test_the_swarm_tab_names_an_unreachable_server(open_life: Callable[..., Life
         (life_of("trash", False, NOW_MS + 29 * DAY), "deleted in 29 d", False),
     ],
 )
+@pytest.mark.browser
 def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
     open_life: Callable[..., LifePage], life: dict[str, Any], leaves: str, enabled: bool
 ) -> None:
@@ -416,6 +434,7 @@ def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
     expect(page.tab.locator("#life-active")).to_be_enabled(enabled=enabled)
 
 
+@pytest.mark.browser
 def test_the_swarm_tab_reads_the_state_again_every_minute(browser: Any) -> None:
     page = LifePage(browser, life_of(leaves_at=NOW_MS + 5 * HOUR), clock=True)
     try:
@@ -428,10 +447,12 @@ def test_the_swarm_tab_reads_the_state_again_every_minute(browser: Any) -> None:
         page.context.close()
 
 
+@pytest.mark.browser
 def test_the_swarm_tab_shows_no_check_before_the_server_tells_its_state(open_life: Callable[..., LifePage]) -> None:
     expect(open_life(None).tab.locator("#swarm-life")).to_be_hidden()
 
 
+@pytest.mark.browser
 def test_the_check_row_stays_inside_the_swarm_box_on_a_phone(open_life: Callable[..., LifePage]) -> None:
     page = open_life(life_of(leaves_at=NOW_MS + 5 * HOUR), 390)
     assert page.tab.evaluate("document.documentElement.scrollWidth <= innerWidth")

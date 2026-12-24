@@ -20,7 +20,7 @@ PHASES = [
 SLICES = [{"id": "a.first", "phase": "phases/p1"}]
 
 
-def record(target, verb="freeze"):
+def record(target: str, verb: str = "focus") -> dict[str, Any]:
     return {"id": f"{verb}-{target}", "verb": verb, "target": target, "by": "operator", "at": 1, "reason": ""}
 
 
@@ -38,11 +38,6 @@ ELSEWHERE = {"id": "t9", "lane": "ci", "state": "open", "phase": "p2", "kind": "
 def held(row, *freezes, fix_phase="", tasks=()):
     found = doc(*freezes, tasks=[row, *tasks])
     return freeze.held(row, found, hierarchy.project(found)[0], fix_phase)
-
-
-@pytest.mark.parametrize("target", ["plans/b", "phases/p2", "tasks/t2", "lane:ci", "kind:code"])
-def test_a_freeze_elsewhere_leaves_the_task_free(target):
-    assert not held(task(slice="slices/a.first", kind="troubleshoot"), record(target))
 
 
 def test_no_freezes_hold_nothing():
@@ -73,8 +68,7 @@ def test_only_a_doctor_fix_passes_a_focus_and_an_urgent_task_waits_for_it():
 
 @pytest.mark.parametrize("state", ["claimed", "pr", "blocked", "done"])
 def test_claimed_pull_request_and_blocked_work_is_never_held(state):
-    assert not held(task(state=state), record("tasks/t1"))
-    assert not held(task(state=state), record("plans/b", "focus"))
+    assert not held(task(state=state), record("plans/b", "focus"), tasks=[ELSEWHERE])
 
 
 @pytest.mark.parametrize("target", ["plans/b", "phases/p2", "lane:ci", "kind:research"])
@@ -86,10 +80,10 @@ def test_claim_gate_holds_an_unfocused_task_only_while_the_focus_has_open_work(t
     assert not freeze.claim_gate(row, finished, hierarchy.project(finished)[0], "")
 
 
-def test_claim_gate_still_holds_a_watched_task():
+def test_claim_gate_still_holds_a_watched_task() -> None:
     row = task()
-    frozen_doc = doc(record("plans/a"), tasks=[row])
-    assert not freeze.claim_gate(row, frozen_doc, hierarchy.project(frozen_doc)[0], "")
+    plain_doc = doc(tasks=[row])
+    assert not freeze.claim_gate(row, plain_doc, hierarchy.project(plain_doc)[0], "")
     watched_doc = {**doc(tasks=[row]), freeze.WATCHED: ["the focus elsewhere"]}
     assert freeze.claim_gate(row, watched_doc, hierarchy.project(watched_doc)[0], "")
 
@@ -102,14 +96,6 @@ def test_a_plan_task_of_a_phase_holding_focused_work_passes_the_focus(target: st
     assert not held(plan, record(target, "focus"), tasks=[task("t2"), ELSEWHERE])
 
 
-@pytest.mark.parametrize("target", ["tasks/t3", "tasks/t2"])
-@pytest.mark.feature("swarm-focus-plan-work")
-def test_an_enhancement_task_passes_the_focus_when_its_target_is_admitted(target: str) -> None:
-    work = [task("t2", phase="p2", depends_on=["t3"]), task("t3")]
-    enhancement = task("enhance-t3", lane="plan", kind="plan", enhances="t3")
-    assert not held(enhancement, record(target, "focus"), tasks=work)
-
-
 @pytest.mark.feature("swarm-focus-plan-work")
 def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     focus, focused = record("tasks/t2", "focus"), task("t2")
@@ -117,9 +103,6 @@ def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     assert held(task("t4"), focus, tasks=[focused])
     assert held(task("t7", kind="plan"), focus, tasks=[focused])
     assert held(task("plan-p2", lane="plan", kind="plan", phase="p2"), focus, tasks=[focused])
-    assert held(
-        task("enhance-t5", lane="plan", phase="p2", enhances="t5"), focus, tasks=[focused, task("t5", phase="p2")]
-    )
     assert held(ELSEWHERE, focus, tasks=[focused, plan])
     phaseless = {"id": "plan-x", "lane": "plan", "state": "open"}
     assert held(phaseless, record("tasks/t6", "focus"), tasks=[{"id": "t6", "lane": "eng", "state": "open"}])
@@ -127,7 +110,7 @@ def test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits() -> None:
     assert freeze.admitted(admits, hierarchy.project(admits)[0]) == {"t2", "plan-p1"}
 
 
-def test_a_cycle_in_the_parent_links_ends_the_walk():
+def test_a_cycle_in_the_parent_links_ends_the_walk() -> None:
     row = task()
     graph = {
         "tasks/t1": ("task", "phases/p1", 0),
@@ -152,38 +135,34 @@ def test_the_walk_climbs_to_the_root_and_stops_at_the_chain_bound():
     assert chain[-1] == f"phases/n{hierarchy.CHAIN - 1}"
 
 
-def test_names_say_each_freeze_in_plain_words():
-    found = doc(
-        record("plans/a"),
-        record("phases/p2", "focus"),
-        record("slices/a.first"),
-        record("tasks/t9"),
-        record("tasks/t8", "focus"),
-        record("lane:ci", "focus"),
-        record("kind:research"),
-        tasks=[task("t9", title="Wire the page")],
-    )
-    assert freeze.names(found) == [
-        "the freeze on plan Swarm v2",
-        "the focus on phase Ship",
-        "the freeze on slice a.first",
-        "the freeze on task Wire the page",
-        "the focus on task t8",
-        "the focus on the ci lane",
-        "the freeze on research tasks",
-    ]
+@pytest.mark.feature("swarm-focus")
+def test_each_focus_target_is_named_in_plain_words() -> None:
+    named = {
+        "plans/a": "plan Swarm v2",
+        "phases/p2": "phase Ship",
+        "slices/a.first": "slice a.first",
+        "tasks/t9": "task Wire the page",
+        "tasks/t8": "task t8",
+        "lane:ci": "the ci lane",
+        "kind:research": "research tasks",
+    }
+    found = doc(tasks=[task("t9", title="Wire the page")])
+    assert {target: freeze._named(found, target) for target in named} == named
 
 
-def test_selector_values_and_node_ids_keep_every_later_separator():
+@pytest.mark.feature("swarm-focus")
+def test_selector_values_and_node_ids_keep_every_later_separator() -> None:
     assert freeze.covers("lane:x:y", {"lane": "x:y"}, [])
     assert freeze.covers("tasks/a:b", {"id": "a:b"}, ["tasks/a:b"])
     assert not freeze.covers("lane:", {}, [])
-    found = doc(record("lane:x:y"), record("tasks/x/y"), record("groups/g1"))
-    assert freeze.names(found) == [
-        "the freeze on the x:y lane",
-        "the freeze on task x/y",
-        "the freeze on groups g1",
-    ]
+    row = task()
+    found = doc(
+        record("lane:x:y"), record("tasks/x/y"), record("groups/g1"), tasks=[row, task("t2", phase="p2", lane="x:y")]
+    )
+    assert freeze.unfocused(row, found, hierarchy.project(found)[0], "")
+    assert freeze._named(found, "lane:x:y") == "the x:y lane"
+    assert freeze._named(found, "tasks/x/y") == "task x/y"
+    assert freeze._named(found, "groups/g1") == "groups g1"
 
 
 def test_only_a_doctor_swarm_has_a_fix_phase():
@@ -193,7 +172,7 @@ def test_only_a_doctor_swarm_has_a_fix_phase():
     )
 
 
-def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_holding_it():
+def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_holding_it() -> None:
     elsewhere = task("t2", phase="p2")
     one = doc(record("plans/b", "focus"), tasks=[task(), elsewhere])
     assert freeze.notice(one, one["tasks"], "") == (
@@ -214,7 +193,7 @@ def test_the_drain_notice_counts_held_work_and_names_only_the_ordered_focuses_ho
     )
 
 
-def test_the_drain_notice_names_a_lane_focus_holding_work():
+def test_the_drain_notice_names_a_lane_focus_holding_work() -> None:
     row, ci = task(), task("t2", lane="ci")
     assert freeze.notice(doc(record("lane:ci", "focus"), tasks=[row, ci]), [row], "") == (
         "The swarm has no task it may start: 1 open task is held by the focus on the ci lane"
@@ -232,9 +211,9 @@ class FrozenLedger(FakeLedger):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -269,12 +248,13 @@ def test_a_focused_plan_without_open_work_leaves_an_urgent_task_and_a_normal_one
     assert ledger.rows["normal"]["state"] != "open"
 
 
-@pytest.mark.feature("swarm-freeze")
-def test_a_claimed_task_under_a_new_freeze_keeps_its_agent(store):
-    ledger, runtime = FrozenLedger([{"id": "t1", "phase": "p1"}]), FakeRuntime()
+@pytest.mark.feature("swarm-focus")
+def test_a_claimed_task_outside_a_new_focus_keeps_its_agent(store: RedisStore) -> None:
+    ledger = FrozenLedger([{"id": "t1", "phase": "p1"}, {"id": "t2", "phase": "p2", "state": "blocked"}])
+    runtime = FakeRuntime()
     launch(store, ledger, runtime, now_ms=1_000)
     agent = workers(store)[0]
-    ledger.freezes = [record("phases/p1")]
+    ledger.freezes = [record("phases/p2")]
     launch(store, ledger, runtime, now_ms=2_000)
     assert runtime.killed == []
     assert [a.name for a in workers(store)] == [agent.name]
@@ -301,10 +281,9 @@ def test_a_doctor_swarm_claims_its_fix_task_under_a_focus(store):
     assert [t["id"] for t in ready["eng"]] == ["fix"]
 
 
-def test_a_frozen_task_is_never_ready_and_an_unfocused_task_waits_for_the_focused_one(store):
+def test_an_unfocused_task_waits_for_the_focused_one(store: RedisStore) -> None:
     ledger = FrozenLedger(
         [{"id": "cold", "phase": "p2"}, {"id": "hot", "phase": "p1"}, {"id": "plain", "phase": "p1"}],
-        record("plans/b"),
         record("tasks/hot", "focus"),
     )
     _, ready = capacity.ready_work("sw", store, ledger.state("sw"))
@@ -372,7 +351,7 @@ def test_marks_derives_the_admitted_queue_once_whatever_the_open_task_count(
     monkeypatch.setattr(freeze, "admitted", counting)
     marked = freeze.marks(found, graph, "", False)
     assert sorted(marked["held"]) == sorted(f"tasks/t{index}" for index in range(open_tasks) if index % 3)
-    assert marked["frozen"] == []
+    assert set(marked) == {"held"}
     assert calls == [1]
 
 

@@ -233,9 +233,9 @@ def test_only_operator_backed_focus_exempts_followups(path: str, quoted: bool) -
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
 def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     doc = document(
         task("first", "urgent"),
         task("second", "urgent"),
@@ -262,9 +262,9 @@ def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.Monke
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
 def test_preemption_asks_a_deferred_followup_holder_before_planned_work() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     doc = document(
         task("first", "urgent"),
         task("planned", "low", state="claimed"),

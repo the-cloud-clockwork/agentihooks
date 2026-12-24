@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from datetime import datetime, timezone
@@ -15,7 +16,9 @@ from scripts.swarm import (
     capacity,
     effort_range,
     launch_check,
+    master_fallback,
     master_lock,
+    master_move,
     master_start,
     model_pick,
     operator_grace,
@@ -214,7 +217,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         affinity.handed_off(store, slug)
         capacity.feed_spent(runtime, store, at)
         if reader := getattr(runtime, "quota_capacity", None):
-            reader(config, store.agents(slug), at / 1000, store=store)
+            reader(config, store.agents(slug), at / 1000)
         placed = runtime.spawn(config, MASTER, name, task)
     except Exception as exc:
         transfers.failed(store, slug, record)
@@ -248,6 +251,15 @@ def _front_doors(store: RedisStore, slug: str, live: set[str]) -> list[AgentReco
 
 def _starting_leads(store, slug):
     return [a for a in store.agents(slug) if master_seats.is_lead(slug, a) and a.state in LEAD_STARTING]
+
+
+def _long_silent(store: RedisStore, slug: str, agent: AgentRecord, live: set[str], at: int) -> bool:
+    """Whether a suspect front door master is not live and its own hooks last beat before the master fallback's window,
+    so it no longer holds its seat against a new master."""
+    if agent.state != SUSPECT or agent.name in live:
+        return False
+    beat = master_start.beat_at(store, slug, agent)
+    return 0 < beat <= at - master_fallback.minutes(os.environ) * 60_000
 
 
 def _free_seat(store, slug, live):
@@ -298,7 +310,7 @@ def _start_fresh(
 
     tick_master.finish_dead_starting(store, slug, runtime, at)
     front = _front_doors(store, slug, live)
-    starting = _starting_leads(store, slug)
+    starting = [a for a in _starting_leads(store, slug) if not _long_silent(store, slug, a, live, at)]
     leads = front or starting
     if leads and not replace_live:
         count = master_seats.MasterSeats(store.redis).count(slug)
@@ -310,6 +322,8 @@ def _start_fresh(
     seat = seat_address(slug, MASTER)
     if (occupant := _seat_occupant(store, seat)) in runtime.live_names():
         raise SwarmError(OCCUPIED.format(seat=seat, name=occupant))
+    for name in master_move.supersede(store, slug, live, at):
+        print(f"took the front door seat from silent master {name}", file=sys.stderr)
     return _new(store, slug, runtime, at, forced)
 
 
@@ -360,7 +374,8 @@ def up(
     why = _why(previous, store.config(slug), live) or (front and f"the front door master {front[0].name} is live")
     if not why:
         try:
-            return _resume(store, slug, runtime, at, previous)
+            with master_move.restored(store, slug, previous.agent, at):
+                return _resume(store, slug, runtime, at, previous)
         except Exception as exc:
             why = f"resume did not start: {exc}"
     if not asked:

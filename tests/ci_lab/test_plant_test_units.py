@@ -73,12 +73,12 @@ def test_a_pull_request_plant_grades_only_its_added_and_changed_test_modules(
     port = fixtures.Port(fixtures.SUITE_MANIFEST)
     request = replace(suite.request(Priority.PULL_REQUEST, commit), plant=True)
     found = port.expander(tmp_path).expand(request)
-    expected = [(fixtures.FIRST_TEST,), (fixtures.OTHER_TEST,)] if listed else []
+    expected = [("tests/test_alpha.py",)] if listed else []
     if added:
         expected.append((fixtures.GAMMA,))
     assert [unit.members for unit in found.gates["unit"]] == expected
     assert port.looked == []
-    assert found.manifest == "dev"
+    assert found.manifest == suite.seed
     assert found.grader == suite.base
     assert found.tree == fixtures._tree(suite, commit)
     assert set(found.gates) == {*scheduler.PULL_REQUIRED, "split", "unit", "shard-check", *MUTATION}
@@ -140,7 +140,7 @@ def test_a_plant_selects_changed_test_modules_whose_tests_are_class_methods(tmp_
     }
     request = replace(suite.request(Priority.PULL_REQUEST, commit), plant=True)
     found = fixtures.Port(manifest).expander(tmp_path).expand(request)
-    assert [unit.members for unit in found.gates["unit"]] == [(method,)]
+    assert [unit.members for unit in found.gates["unit"]] == [("tests/test_alpha.py",)]
 
 
 @pytest.mark.feature("lab-plant-required-verdict")

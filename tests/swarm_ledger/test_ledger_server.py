@@ -120,6 +120,7 @@ def test_home_spans_the_full_window_width():
 
 
 @pytest.mark.feature("ledger-home")
+@pytest.mark.browser
 def test_each_row_carries_title_kind_counts_swarm_state_and_last_activity(browser, updated_at):
     found = row(home(browser, now=updated_at + 5 * MINUTE), SLUG)
     assert (
@@ -154,6 +155,7 @@ def test_a_ledger_without_tasks_counts_its_phases():
     assert (found["open"], found["done"], found["size"]) == (1, 1, "small")
 
 
+@pytest.mark.browser
 def test_a_ledger_without_a_swarm_says_so_in_its_row(browser, updated_at):
     make("no-swarm")
     found = row(home(browser), "no-swarm")
@@ -161,6 +163,7 @@ def test_a_ledger_without_a_swarm_says_so_in_its_row(browser, updated_at):
 
 
 @pytest.mark.feature("ledger-home")
+@pytest.mark.browser
 def test_a_closed_ledger_shows_closed_and_a_reopen_button(browser, updated_at):
     make("closed-row")
     storage.apply_ops("closed-row", ops=[{"op": "close", "id": "c1", "by": "swarm"}])
@@ -183,6 +186,7 @@ def test_buttons_and_the_floating_bin_entry_are_flat_at_rest():
         assert "border:0" in rule(selector)
 
 
+@pytest.mark.browser
 def test_the_header_brands_home_without_a_ledger_count_and_names_each_column(browser, updated_at):
     make("header-a")
     make("header-b")
@@ -212,6 +216,7 @@ def test_the_header_brands_home_without_a_ledger_count_and_names_each_column(bro
 
 
 @pytest.mark.feature("ledger-home")
+@pytest.mark.browser
 def test_the_bin_lists_days_left_and_a_restore_button(browser, updated_at):
     ledger_bin.delete(SLUG, now=updated_at)
     assert f'href="/{SLUG}"' not in home(browser)
@@ -239,6 +244,7 @@ def test_the_bin_lists_days_left_and_a_restore_button(browser, updated_at):
         assert '<span class="left" role="cell">30 days left</span>' in row(home(browser, "bin"), SLUG)
 
 
+@pytest.mark.browser
 def test_the_bin_entry_carries_the_bin_count_and_an_empty_bin_says_so(browser, updated_at):
     assert '<span class="count">' not in home(browser)
     assert '<li class="empty" role="row"><span role="cell" aria-colspan="6">The bin is empty.' in home(browser, "bin")
@@ -251,10 +257,12 @@ def test_the_bin_entry_carries_the_bin_count_and_an_empty_bin_says_so(browser, u
     [(0, "just now"), (0.9, "just now"), (1, "1m ago"), (59, "59m ago"), (60, "1h ago"), (1439, "23h ago")]
     + [(1440, "1d ago"), (3000, "2d ago")],
 )
+@pytest.mark.browser
 def test_last_activity_reads_in_the_largest_whole_unit(browser, minutes, text):
     assert f">{text}</time>" in one_row(browser, 1000 + int(minutes * MINUTE), updated_at=1000)
 
 
+@pytest.mark.browser
 def test_activity_in_the_future_reads_just_now_and_unknown_when_missing(browser):
     assert ">just now</time>" in one_row(browser, 0, updated_at=5 * MINUTE)
     assert '<span class="when" role="cell">unknown</span>' in one_row(browser, 0, updated_at=None)
@@ -289,6 +297,7 @@ def test_the_swarm_state_comes_from_the_swarm_config():
     err.write.assert_called_once_with("swarm state sw: refused\n")
 
 
+@pytest.mark.browser
 def test_home_cells_escape_an_unknown_state(browser):
     with patch.object(server, "swarm_state", return_value="<b>"):
         page = one_row(browser, 0, updated_at=None)

@@ -698,6 +698,15 @@ def test_closed_grades_of_a_head_are_the_runs_its_evidence_markers_name(tmp_path
     assert [state.run for state in relay.closed(scheduler, HEAD)] == ["run-1", "run-2"]
 
 
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_the_failed_grade_of_a_head_that_could_not_expand_answers_no_relay(tmp_path: Path) -> None:
+    objects = LocalObjects(tmp_path)
+    objects.write_once(f"{head_prefix(HEAD)}run-1", b"")
+    refused = replace(grade("failure", run="run-1"), error="KeyError: 'x'")
+    scheduler = cast(Scheduler, Mock(objects=objects, grade=Mock(return_value=refused)))
+    assert relay.closed(scheduler, HEAD) == []
+
+
 def mint(monkeypatch: pytest.MonkeyPatch, permissions: Mapping[str, str]) -> Mock:
     """Answer the App token request with a token holding the permissions on example/repo; return its mock."""
     monkeypatch.setenv("GITHUB_APP_ID", "123")

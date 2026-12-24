@@ -98,6 +98,21 @@ def test_a_stored_origin_reclaims_an_earlier_life_branch_through_github(monkeypa
     assert asked[0][1] == {"owner": "acme", "name": "app", "b0": "refs/heads/engineer-a1-0001"}
 
 
+@pytest.mark.feature("claim-waits-side-by-side")
+@pytest.mark.parametrize(
+    "ahead, reads", [({"engineer-a1-0001": "abc", "other": "none"}, 0), ({"other": "none"}, 1), ({}, 1)]
+)
+def test_heads_read_ahead_answer_only_when_they_cover_every_branch_asked_for(
+    monkeypatch: pytest.MonkeyPatch, ahead: dict[str, str], reads: int
+) -> None:
+    asked = _graphql(monkeypatch, {"b0": {"target": {"oid": "abc"}}})
+    config = SwarmConfig("sw", "/repo", 1, 1, repo_origin=ORIGIN)
+    reclaim, _ = branch_heads.reclaimer(config, lambda: ahead)
+
+    assert reclaim(ORIGIN, ["engineer@a1-0001"], "")["remote_head"] == "abc"
+    assert len(asked) == reads
+
+
 def test_a_stored_origin_skips_a_forbidden_recorded_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     _graphql(monkeypatch, {"b0": {"target": {"oid": "abc"}}})
     reclaim, _ = branch_heads.reclaimer(SwarmConfig("sw", "/repo", 1, 1, repo_origin=ORIGIN))

@@ -20,7 +20,7 @@ from scripts.swarm import default_models, effort_range, lease, naming, operator_
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
-from scripts.swarm_v2 import finished_seats, front_door, masters, revive_requests
+from scripts.swarm_v2 import finished_seats, front_door, master_fence, masters, revive_requests
 
 ENDED = "stopping"
 SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
@@ -66,6 +66,7 @@ MASTER_BACK = "master seat {master} is held again: closed its down episode"
 MASTER_HELD = "The master seat is held again."
 REVIVE_WAITS = "master seat {master} revive waits for its respawn budget until {at}"
 REVIVE_EMPTY = "master seat {master} needed no respawn"
+REVIVE_RETIRING = "master seat {master} is retiring as the swarm shrinks, so it is not revived"
 NO_WAKE = "could not wake slave {slave} for its down master seat {master}: {error}"
 NO_MASTER_ALERT = "the ledger did not take the master down alert for seat {master}: {error}"
 REVIVE_NOT_RUN = "master seat {master} was not revived: the tick lock is held or the swarm is stopping"
@@ -514,11 +515,11 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
 
     if not master_bare:
         return
-    inbox = InboxStore(store.redis)  # pyright: ignore[reportUnknownMemberType]
-    front = seat_address(slug, master_bare)
-    for item in inbox.inbox(slave_seat):
-        if item.state not in CLOSED:
-            inbox.redirect(item.id, SWARM, front, f"its slave {slave_seat} retired")
+    front, reason = seat_address(slug, master_bare), f"its slave {slave_seat} retired"
+    for inbox in InboxStore(store.redis).worlds():  # pyright: ignore[reportUnknownMemberType]
+        for item in inbox.inbox(slave_seat):
+            if item.state not in CLOSED:
+                inbox.redirect(item.id, SWARM, front, reason, expected_address=slave_seat)
 
 
 def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
@@ -531,6 +532,11 @@ def _save_down(store: RedisStore, slug: str, address: str, record: dict[str, Any
     store.redis.hset(store.key(slug, MASTER_DOWN), address, json.dumps(record))  # pyright: ignore[reportUnknownMemberType]
 
 
+def _retiring(store: RedisStore, slug: str) -> set[str]:
+    """The master seats with an open ask to retire, sent as the swarm shrank."""
+    return master_fence.retiring(store, slug)  # pyright: ignore[reportUnknownMemberType]
+
+
 def _watch_masters(
     slug: str,
     store: RedisStore,
@@ -541,9 +547,11 @@ def _watch_masters(
     live_masters: dict[str, str],
 ) -> list[str]:
     """Open, act on and close the down episode of each configured master seat whose slave is live: wake the slave
-    once, revive the master after the grace, alert on a spent budget, close the episode once the seat is held."""
+    once, revive the master after the grace, alert on a spent budget, close the episode once the seat is held. A seat
+    asked to retire is not down: its master leaves as planned."""
     seats = masters.MasterSeats(store.redis)  # pyright: ignore[reportUnknownMemberType]
     down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - set(live_masters)
+    down -= _retiring(store, slug)
     records = down_records(store, slug)
     actions: list[str] = []
     for address in sorted(set(records) - down):
@@ -664,10 +672,13 @@ def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record
 
 
 def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:
-    """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows."""
+    """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows; a
+    seat asked to retire is left empty and spends no respawn."""
     from scripts.swarm.health import night_watch
 
     address = seat_address(slug, master_bare)
+    if address in _retiring(store, slug):
+        return [REVIVE_RETIRING.format(master=address)]
     if wait := night_watch.take_respawn(store, slug, master_bare, now_ms):
         return [REVIVE_WAITS.format(master=address, at=clock(wait))]
     actions = respawn() or [REVIVE_EMPTY.format(master=address)]
@@ -689,13 +700,15 @@ def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -
 
 
 def _hand_over(store: RedisStore, slug: str, master_bare: str, host: str, now_ms: int) -> str:
-    """Hand the revive of a master seat to the controller on host, unless the swarm is stopping or the respawn budget
-    is spent, and say which."""
+    """Hand the revive of a master seat to the controller on host, unless the swarm is stopping, the seat is retiring or
+    the respawn budget is spent, and say which."""
     from scripts.swarm.health import night_watch
 
     address = seat_address(slug, master_bare)
     if store.config(slug).state in (ENDED, "stopped"):
         return REVIVE_NOT_RUN.format(master=address)
+    if address in _retiring(store, slug):
+        return REVIVE_RETIRING.format(master=address)
     recent = night_watch.recent_respawns(night_watch.read(store, slug), master_bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     if wait := night_watch.next_respawn_ms(recent, now_ms):
         return REVIVE_WAITS.format(master=address, at=clock(wait))

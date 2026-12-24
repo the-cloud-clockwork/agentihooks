@@ -1,5 +1,5 @@
-"""Time to live for everything injected into an agent: enforcements, runtime conditions, culture lines, seat notes,
-freezes and focus rows end seven days after they are written unless the operator sets a longer time.
+"""Time to live for everything injected into an agent: enforcements, runtime conditions, culture lines, seat notes
+and focus rows end seven days after they are written unless the operator sets a longer time.
 
 An entry written before this rule carries no end date. It ends seven days after its own write time (`at` or
 `created_at`) when it has one, otherwise seven days after SHIPPED_AT_MS, the day this rule shipped (15 December 2026,

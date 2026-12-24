@@ -10,6 +10,17 @@ from pathlib import Path
 from hooks.proc import Process, _process, _target, processes
 from hooks.targets import is_codex_memory_thread
 
+IDENTITY = (
+    "AGENTIHOOKS_SWARM",
+    "AGENTIHOOKS_AGENT_NAME",
+    "AGENTIHOOKS_QUICK_DIR",
+    "AGENTIHOOKS_QUICK_SEAT",
+    "HERDR_PANE_ID",
+    "HOME",
+    "AGENTIHOOKS_HOME",
+)
+END_NOW = "; agentihooks terminate-agent {selector} --now ends it at once"
+
 
 @dataclass(frozen=True)
 class Session:
@@ -253,6 +264,28 @@ def herdr_pane(pid: int, proc: Path = Path("/proc")) -> tuple[str, str]:
     return pane, socket
 
 
+def talked_to(session: Session, proc: Path = Path("/proc")) -> str:
+    """The name of the live master in ``session``, of a ledger or a quick swarm, the operator still talks to; empty
+    for any other session."""
+    from hooks.context import master_coding
+    from scripts.quick import grace, member
+    from scripts.swarm import naming, operator_grace
+    from scripts.swarm.store import MASTER
+
+    environ = dict(zip(IDENTITY, agent_environ(session.process.pid, IDENTITY, proc), strict=False))
+    if grace.holds(member.find(environ)):
+        return session.name or MASTER
+    slug, name = master_coding.bound(session.session_id, environ)
+    return name if naming.lane_of(name) == MASTER and operator_grace.talks(slug, name) else ""
+
+
+def _ask_hold(session: Session, args: argparse.Namespace) -> None:
+    from scripts.swarm import operator_grace
+
+    if not args.now and (name := talked_to(session)):
+        raise ValueError(operator_grace.STAYS.format(name=name) + END_NOW.format(selector=args.selector))
+
+
 def _close_pane(pane: str, socket: str) -> str:
     from scripts import herdr_host
 
@@ -309,6 +342,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--swarm")
     parser.add_argument("--term-timeout", type=float, default=3.0)
     parser.add_argument("--keep-pane", action="store_true", help="Leave the agent's herdr pane open")
+    parser.add_argument("--now", action="store_true", help="End a master the operator still talks to at once")
     parser.add_argument("--json", action="store_true")
     return parser
 
@@ -341,6 +375,7 @@ def _execute(args: argparse.Namespace, items: list[Session]) -> int:
     try:
         selected = resolve(items, args.selector, args.type)
         members = validate(selected, items, force_shared=args.force_shared)
+        _ask_hold(selected, args)
     except ValueError as exc:
         print(f"terminate-agent: {exc}", file=sys.stderr)
         return 2

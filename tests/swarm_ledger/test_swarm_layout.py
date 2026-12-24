@@ -208,6 +208,7 @@ def test_rows_run_header_capacity_quota_overlays_agents_handoffs_context_with_no
         assert gone not in box, gone
 
 
+@pytest.mark.browser
 def test_every_swarm_row_stays_full_width_at_every_viewport(open_page):
     for width in (1440, 390):
         page = open_page(status(), width)
@@ -223,6 +224,7 @@ def test_every_swarm_row_stays_full_width_at_every_viewport(open_page):
             assert abs(page.box(row)["width"] - full) < 1, row
 
 
+@pytest.mark.browser
 def test_header_names_the_swarm_state_tick_controls_and_autonomy(open_page):
     page = open_page()
     assert page.text("#swarm-name") == "swarm@a1b2c3"
@@ -253,6 +255,7 @@ def test_header_names_the_swarm_state_tick_controls_and_autonomy(open_page):
         (NOW_MS - 12_000, NOW_MS - 20_000, "tick 12s ago"),
     ],
 )
+@pytest.mark.browser
 def test_tick_label_distinguishes_recent_activity_from_completion(open_page, completed, activity, expected):
     page = open_page(status(last_tick=completed, last_tick_activity=activity), width=1920)
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
@@ -260,6 +263,7 @@ def test_tick_label_distinguishes_recent_activity_from_completion(open_page, com
 
 
 @pytest.mark.feature("swarm-findings-bar-removed")
+@pytest.mark.browser
 def test_swarm_tab_renders_no_finding_count_kind_or_ledger_row_while_findings_are_open(
     open_page: Callable[..., Any],
 ) -> None:
@@ -299,6 +303,7 @@ def test_swarm_tab_renders_no_finding_count_kind_or_ledger_row_while_findings_ar
     assert page.tab.get_by_text("comment edited", exact=False).count() == 0
 
 
+@pytest.mark.browser
 def test_capacity_fields_take_typed_values_and_apply_sends_one_set(open_page):
     page = open_page()
     fields = {lane: page.tab.locator(f"#cap-{lane}") for lane in ("eng", "ci", "plan", "compact")}
@@ -322,6 +327,7 @@ def test_capacity_fields_take_typed_values_and_apply_sends_one_set(open_page):
     assert apply.is_disabled()
 
 
+@pytest.mark.browser
 def test_focus_weight_reads_persisted_value_and_apply_sends_the_change(open_page):
     payload = status()
     payload["config"]["focus_weight"] = 30
@@ -337,6 +343,7 @@ def test_focus_weight_reads_persisted_value_and_apply_sends_the_change(open_page
     assert page.puts == [{"action": "set", "focus_weight": 50}]
 
 
+@pytest.mark.browser
 def test_an_older_swarm_without_focus_weight_keeps_its_supported_controls(open_page):
     payload = status()
     payload["config"].pop("focus_weight")
@@ -345,6 +352,7 @@ def test_an_older_swarm_without_focus_weight_keeps_its_supported_controls(open_p
     assert page.tab.get_by_role("textbox", name="Engineer cap", exact=True).input_value() == "3"
 
 
+@pytest.mark.browser
 def test_the_masters_step_stepper_drafts_and_apply_sends_it(open_page):
     page = open_page()
     field = page.tab.locator("#cap-masters")
@@ -359,6 +367,7 @@ def test_the_masters_step_stepper_drafts_and_apply_sends_it(open_page):
     assert page.puts == [{"action": "set", "masters_step": 11}]
 
 
+@pytest.mark.browser
 def test_the_effort_range_shows_in_the_caps_row_and_apply_sends_it(open_page):
     page = open_page(width=1920)
     floor, ceiling = page.tab.locator("#cap-effort_min"), page.tab.locator("#cap-effort_max")
@@ -376,6 +385,7 @@ def test_the_effort_range_shows_in_the_caps_row_and_apply_sends_it(open_page):
     assert page.puts == [{"action": "set", "effort_min": "low", "effort_max": "xhigh"}]
 
 
+@pytest.mark.browser
 def test_master_affinity_shows_the_live_harness_and_apply_sends_only_a_change(open_page):
     page = open_page(status(master_affinity={"desired": "auto", "live": "claude", "order": None}), width=1920)
     pick, apply = page.tab.locator("#cap-master_agent"), page.tab.get_by_role("button", name="Apply capacity")
@@ -406,6 +416,7 @@ def test_master_affinity_shows_the_live_harness_and_apply_sends_only_a_change(op
         ),
     ],
 )
+@pytest.mark.browser
 def test_master_affinity_shows_the_pending_or_failed_order(open_page, order, text, bad):
     page = open_page(status(master_affinity={"desired": "codex", "live": "claude", "order": order}))
     assert page.tab.locator("#cap-master_agent").input_value() == "codex"
@@ -422,6 +433,7 @@ def test_master_affinity_shows_the_pending_or_failed_order(open_page, order, tex
         ("compact", "90", "compact limit must be a whole number from 100 to 1000"),
     ],
 )
+@pytest.mark.browser
 def test_an_invalid_capacity_value_is_refused_before_sending(open_page, lane, typed, message):
     page = open_page()
     page.tab.locator("#cap-plan").fill("2")
@@ -433,6 +445,7 @@ def test_an_invalid_capacity_value_is_refused_before_sending(open_page, lane, ty
     assert page.puts == []
 
 
+@pytest.mark.browser
 def test_capacity_caps_and_apply_share_one_row_and_gates_start_below(open_page):
     page = open_page(status(gate_modes={"talk": "observe", "watch": "enforce"}))
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
@@ -455,6 +468,7 @@ def test_capacity_caps_and_apply_share_one_row_and_gates_start_below(open_page):
 
 
 @pytest.mark.parametrize(("limit", "down", "up"), [(100, True, False), (1000, False, True), (600, False, False)])
+@pytest.mark.browser
 def test_compact_limit_steps_stop_at_100_and_1000(open_page, limit, down, up):
     page = open_page(status(compact_limit=limit))
     state = page.tab.eval_on_selector_all("[data-swarm^=compact_]", "bs => bs.map(b => b.disabled)")
@@ -463,6 +477,7 @@ def test_compact_limit_steps_stop_at_100_and_1000(open_page, limit, down, up):
     assert page.tab.eval_on_selector_all("[data-swarm^=compact_]", "bs => bs.map(b => b.disabled)") == [False, True]
 
 
+@pytest.mark.browser
 def test_agents_table_lists_the_master_first_with_overlays_and_stats_carry_the_task_figures(open_page):
     payload = status()
     payload["agents"][1]["overlays"] = ["qitp-tuner", "trader", "reviewer"]
@@ -501,6 +516,7 @@ def test_agents_table_lists_the_master_first_with_overlays_and_stats_carry_the_t
     ]
 
 
+@pytest.mark.browser
 def test_agents_table_shows_push_inbox_and_native_terminal_for_each_agent(open_page):
     payload = status()
     payload["agents"][0]["capabilities"] = {"push_inbox": True, "native_terminal_attach": False}
@@ -516,6 +532,7 @@ def test_agents_table_shows_push_inbox_and_native_terminal_for_each_agent(open_p
     ]
 
 
+@pytest.mark.browser
 def test_agents_table_shows_live_terminals_and_never_shows_an_aged_or_failed_view_as_live(open_page):
     payload = status()
     fresh = {"state": "live", "checked_at": NOW_MS - 30_000, "live_at": NOW_MS - 30_000, "fresh_ms": 30_000}
@@ -544,6 +561,7 @@ def test_agents_table_shows_live_terminals_and_never_shows_an_aged_or_failed_vie
     ]
 
 
+@pytest.mark.browser
 def test_agents_table_shows_each_agents_execution_identity_beside_its_terminal(open_page):
     remote = {"lane": "eng", "harness": "claude", "status": "working", "inbox": [], "started_at": NOW_MS - 60_000}
     payload = status()
@@ -624,6 +642,7 @@ def test_agents_table_shows_each_agents_execution_identity_beside_its_terminal(o
     ]
 
 
+@pytest.mark.browser
 def test_a_remote_agent_without_a_terminal_view_still_shows_the_execution_column(open_page):
     payload = status()
     payload["executions"] = {
@@ -645,6 +664,7 @@ def test_a_remote_agent_without_a_terminal_view_still_shows_the_execution_column
     ]
 
 
+@pytest.mark.browser
 def test_a_local_only_swarm_keeps_the_familiar_agents_table(open_page):
     payload = status()
     payload["executions"] = {
@@ -664,12 +684,14 @@ def test_a_local_only_swarm_keeps_the_familiar_agents_table(open_page):
     assert "execution" not in page.text("#agents-table thead")
 
 
+@pytest.mark.browser
 def test_an_agents_table_without_agents_spans_all_ten_columns(open_page):
     page = open_page(status(agents=[]))
     assert page.tab.eval_on_selector("#swarm-agents td", "td => td.colSpan") == 10
     assert page.tab.eval_on_selector_all("#agents-table th", "ths => ths.length") == 10
 
 
+@pytest.mark.browser
 def test_agents_table_lists_live_agents_first_and_pages_the_finished_ones_newest_first(open_page):
     payload = status()
     finished = [
@@ -714,6 +736,7 @@ def overlay_rows(page):
     )
 
 
+@pytest.mark.browser
 def test_overlays_box_lists_every_base_role_with_the_overlays_that_wear_it(open_page):
     payload = status(overlays_available=OFFERED)
     payload["config"]["overlays"] = {"engineer": ["trader"], "master": ["gone"]}
@@ -742,6 +765,7 @@ def test_overlays_box_lists_every_base_role_with_the_overlays_that_wear_it(open_
     assert [row[2] for row in overlay_rows(open_page(payload))] == [none] * 6
 
 
+@pytest.mark.browser
 def test_overlay_names_start_at_the_role_text_edge(open_page):
     page = open_page(status(overlays_available=[{"name": "trader", "wears": ["engineer"]}]), width=1920)
     edges = page.tab.eval_on_selector_all(
@@ -754,6 +778,7 @@ def test_overlay_names_start_at_the_role_text_edge(open_page):
     assert len(set(edges)) == 1
 
 
+@pytest.mark.browser
 def test_queued_commands_are_not_listed_and_a_failed_one_shows_its_error(open_page):
     payload = status()
     payload["commands"] = [
@@ -766,6 +791,7 @@ def test_queued_commands_are_not_listed_and_a_failed_one_shows_its_error(open_pa
     assert page.text("#swarm-note") == "Could not refresh quota: quota reader timed out. Try again or ask the master."
 
 
+@pytest.mark.browser
 def test_a_role_takes_at_most_three_overlays_and_apply_sends_only_changed_roles(open_page):
     payload = status(overlays_available=OFFERED)
     payload["config"]["overlays"] = {"planner": ["reviewer"]}
@@ -789,6 +815,7 @@ def test_a_role_takes_at_most_three_overlays_and_apply_sends_only_changed_roles(
     assert page.puts == [{"action": "set", "overlays": {"engineer": ["qitp-tuner", "reviewer", "sre"], "planner": []}}]
 
 
+@pytest.mark.browser
 def test_toggling_an_overlay_back_leaves_nothing_to_apply(open_page):
     page = open_page(status(overlays_available=OFFERED))
     button = page.tab.locator('.sw-ovl-row[aria-label="Overlays the qa role wears"] button[data-overlay="qitp-tuner"]')
@@ -798,6 +825,7 @@ def test_toggling_an_overlay_back_leaves_nothing_to_apply(open_page):
     assert page.tab.locator("#overlays-apply").is_disabled()
 
 
+@pytest.mark.browser
 def test_the_overlays_box_folds_on_its_header_and_remembers_it(open_page):
     page = open_page(status(overlays_available=OFFERED))
     assert page.tab.locator("#swarm-overlays").is_visible()
@@ -807,6 +835,7 @@ def test_the_overlays_box_folds_on_its_header_and_remembers_it(open_page):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.browser
 def test_full_length_agent_names_stay_on_one_line_and_fit_the_desktop_column(open_page, width):
     payload = status()
     for agent, name in zip(payload["agents"], ["master@323133-0004", "engineer@323133-0072"]):
@@ -834,6 +863,7 @@ def test_full_length_agent_names_stay_on_one_line_and_fit_the_desktop_column(ope
     assert titles == ["master@323133-0004", "engineer@323133-0072"]
 
 
+@pytest.mark.browser
 def test_every_button_is_flat_at_rest(open_page):
     page = open_page()
     page.tab.mouse.move(1439, 2399)
@@ -856,6 +886,7 @@ def test_every_button_is_flat_at_rest(open_page):
         )
 
 
+@pytest.mark.browser
 def test_quota_rows_come_from_the_stubbed_balance_and_mark_the_master_account(open_page):
     page = open_page()
     assert page.table("swarm-quota") == [
@@ -866,6 +897,7 @@ def test_quota_rows_come_from_the_stubbed_balance_and_mark_the_master_account(op
     assert page.text("#quota-fold > summary").strip().lower() == "quota"
 
 
+@pytest.mark.browser
 def test_the_quota_table_fits_its_box_at_1920(open_page):
     payload = status()
     payload["quota"]["rows"][0] = {**payload["quota"]["rows"][0], "state": "CLOSED", "routing_left": 78}
@@ -876,6 +908,7 @@ def test_the_quota_table_fits_its_box_at_1920(open_page):
     assert page.tab.locator("#quota-capacity").count() == 0
 
 
+@pytest.mark.browser
 def test_the_sessions_cell_reads_the_plain_session_count(open_page):
     page = open_page()
     parts = page.tab.eval_on_selector_all(
@@ -885,6 +918,7 @@ def test_the_sessions_cell_reads_the_plain_session_count(open_page):
     assert parts == [["SPAN", "2"]]
 
 
+@pytest.mark.browser
 def test_every_capacity_stepper_puts_minus_before_and_plus_after_its_value(open_page):
     page = open_page()
     order = page.tab.eval_on_selector_all(
@@ -904,6 +938,7 @@ def test_every_capacity_stepper_puts_minus_before_and_plus_after_its_value(open_
     ]
 
 
+@pytest.mark.browser
 def test_the_refresh_icon_beside_the_title_probes_every_account_and_redraws(open_page):
     page = open_page()
     button = page.tab.locator("#quota-box .sw-blockhead #quota-refresh")
@@ -925,6 +960,7 @@ def test_the_refresh_icon_beside_the_title_probes_every_account_and_redraws(open
     assert page.puts == [{"action": "quota_refresh"}]
 
 
+@pytest.mark.browser
 def test_an_untouched_page_probes_quota_every_five_minutes(open_page):
     page = open_page(clock=True)
     assert page.tab.evaluate("Date.now()") == NOW_MS
@@ -942,6 +978,7 @@ def test_an_untouched_page_probes_quota_every_five_minutes(open_page):
         assert page.puts.count({"action": "quota_refresh"}) == count
 
 
+@pytest.mark.browser
 def test_doctor_row_shows_off_or_on_and_toggles_its_own_button(open_page):
     off = open_page()
     assert off.tab.locator("#doctor-row").is_visible()
@@ -963,6 +1000,7 @@ def test_doctor_row_shows_off_or_on_and_toggles_its_own_button(open_page):
     assert not on.tab.locator("[data-swarm=doctor_start]").is_visible()
 
 
+@pytest.mark.browser
 def test_handoff_rows_show_each_seat_and_offer_the_restore_decision(open_page):
     handoffs = [
         {

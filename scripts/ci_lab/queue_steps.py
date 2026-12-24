@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BAND",
+    "FRONT",
     "LAG",
     "QUEUE",
     "RANKS",
@@ -42,6 +43,7 @@ __all__ = [
 RANKS = len(CLASSES)
 BAND = 2**40
 LAG = BAND // 2
+FRONT = BAND // 4
 QUEUE = CLASSES.index("queue")
 
 
@@ -93,10 +95,10 @@ def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
         redis.sadd(target, job)
 
 
-def _again(redis: "Commands", key: str, pending: str, seq: str, job: str) -> None:
+def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
     placed = _score(redis.incr(seq), RANKS if rank is None else int(rank))
-    redis.zadd(pending, {job: placed + int(lag or 0)})
+    redis.zadd(pending, {job: placed + int(lag or 0) - ahead})
 
 
 def _ended(redis: "Commands", key: str, done: str, retention_ms: int) -> None:
@@ -215,7 +217,7 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     if int(held.get("attempts", 0)) < requeues and held.get("retired") != "1":
         redis.hincrby(key, "attempts", 1)
         redis.hset(key, mapping={"state": "pending", "worker": "", "token": ""})
-        _again(redis, key, pending, seq, job)
+        _again(redis, key, pending, seq, job, ahead=FRONT)
         _moved(redis, running, waiting, job)
         redis.persist(key)
         return "pending"

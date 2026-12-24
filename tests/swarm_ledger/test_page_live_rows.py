@@ -90,6 +90,7 @@ def stat(page: Any, label: str) -> str:
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_a_live_change_to_one_task_rebuilds_only_its_row_and_updates_its_counts(browser: Any) -> None:
     page = opened(browser, {"title": "Live rows", "tasks": [task(n) for n in range(40)]})
     assert apply(page, {"list": "tasks", "id": "t7", "set": {"state": "claimed", "claimed_by": "engineer@1"}}) == [
@@ -102,6 +103,7 @@ def test_a_live_change_to_one_task_rebuilds_only_its_row_and_updates_its_counts(
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_a_live_change_to_one_phase_rebuilds_only_its_row(browser: Any) -> None:
     phases = [{"id": f"p{n}", "title": f"Phase {n}", "plan": "plans/pl0", "description": "Before"} for n in range(10)]
     doc = {"title": "Live phases", "plans": [{"id": "pl0", "title": "Plan zero"}], "phases": phases}
@@ -113,6 +115,7 @@ def test_a_live_change_to_one_phase_rebuilds_only_its_row(browser: Any) -> None:
 
 
 @pytest.mark.feature("ledger-task-blockers-text")
+@pytest.mark.browser
 def test_waiting_ready_and_parked_tasks_name_their_blockers_until_the_blocker_finishes(browser: Any) -> None:
     tasks = [
         task(0, title="Task zero"),
@@ -135,6 +138,7 @@ def test_waiting_ready_and_parked_tasks_name_their_blockers_until_the_blocker_fi
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_rank_and_state_changes_move_a_live_row_to_its_place(browser: Any) -> None:
     page = opened(browser, {"title": "Moves", "tasks": [task(n) for n in range(6)]})
     apply(page, {"list": "tasks", "id": "t4", "set": {"rank": "urgent"}})
@@ -147,6 +151,7 @@ def test_rank_and_state_changes_move_a_live_row_to_its_place(browser: Any) -> No
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_a_live_change_keeps_a_comment_draft_and_its_focus(browser: Any) -> None:
     page = opened(browser, {"title": "Draft", "tasks": [task(n) for n in range(10)]})
     page.click("#item-tasks-t3 details[data-key] > summary")
@@ -160,15 +165,17 @@ def test_a_live_change_keeps_a_comment_draft_and_its_focus(browser: Any) -> None
 
 
 @pytest.mark.feature("ledger-live-row-updates")
-def test_a_freeze_mark_reaches_a_row_whose_task_did_not_change(browser: Any) -> None:
+@pytest.mark.browser
+def test_a_focus_mark_reaches_a_row_whose_task_did_not_change(browser: Any) -> None:
     page = opened(browser, {"title": "Marks", "tasks": [task(n) for n in range(4)]})
-    apply(page, {"marks": {"frozen": ["tasks/t2"], "held": []}})
-    assert "frozen" in page.get_attribute("#item-tasks-t2", "class").split()
+    apply(page, {"marks": {"held": ["tasks/t2"]}})
+    assert "held" in page.get_attribute("#item-tasks-t2", "class").split()
     assert page.locator("#item-tasks-t2 > .snowflake").count() == 1
     page.close()
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_a_new_task_in_a_slice_updates_its_phase_slice_count(browser: Any) -> None:
     doc = {
         "title": "Slices",
@@ -185,6 +192,7 @@ def test_a_new_task_in_a_slice_updates_its_phase_slice_count(browser: Any) -> No
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_the_agents_stat_counts_a_new_commenter_after_a_live_change(browser: Any) -> None:
     now = int(time.time() * 1000)
     first = task(0, comments=[{"id": "c0", "by": "agent-a", "at": now, "text": "start"}])
@@ -197,6 +205,7 @@ def test_the_agents_stat_counts_a_new_commenter_after_a_live_change(browser: Any
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_the_sync_badge_counts_agents_that_have_not_synced(browser: Any) -> None:
     now = int(time.time() * 1000)
     meta = {
@@ -211,6 +220,7 @@ def test_the_sync_badge_counts_agents_that_have_not_synced(browser: Any) -> None
 
 
 @pytest.mark.feature("ledger-cache-first-screen")
+@pytest.mark.browser
 def test_live_changes_defer_the_cache_write_and_keep_it_to_the_first_screen(browser: Any) -> None:
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     page.add_init_script(
@@ -249,6 +259,7 @@ def test_live_changes_defer_the_cache_write_and_keep_it_to_the_first_screen(brow
 
 
 @pytest.mark.feature("ledger-live-row-updates")
+@pytest.mark.browser
 def test_a_burst_of_live_changes_on_a_production_size_ledger_rebuilds_only_the_changed_rows(browser: Any) -> None:
     state = live_burst.seeded(2)
     page, _ = live_burst.opened(browser, 1)

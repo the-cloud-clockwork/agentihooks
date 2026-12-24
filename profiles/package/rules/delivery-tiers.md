@@ -5,17 +5,16 @@ description: Fast to dev, gate at main; the minimum runs on the way to the integ
 
 # Delivery Tiers
 
-**Fast to dev, gate at main**, the branch model rule, decides what holds a landing and what holds a release. Every check belongs to exactly one tier and runs where its answer is needed, never earlier.
+One tier per check, never earlier.
 
 | Tier | Runs on | Checks | Blocks |
 |---|---|---|---|
-| **Integration** | the local prepush check before the push (lint, format, size), the integration push after it (the type gate, the tests the change touches) | the minimum | nothing: a red is fixed forward at once |
-| **Pull request** | the pull request head, only where the integration branch takes only pull requests | the same minimum | that merge |
-| **Queue**, where one exists | the merge queue's merge group | the same minimum on the combined head | that merge |
-| **Promotion** | the newest integration head; a running run finishes and a newer head replaces only the pending run | everything else, once, skipping what already passed for the same tree: the full unit suite, the lab, static analysis, coverage and mutation, images and their smoke tests, cluster and load tests, time budget reports | the release |
+| **Integration** | prepush: lint/format/size; push: type gate, touched tests | minimum | nothing: fix forward |
+| **Pull request** | PR head (PR-only branch) | minimum | that merge |
+| **Queue**, if any | queue's combined head | minimum | that merge |
+| **Promotion** | newest head; running finishes, newer replaces it | rest, skip passed: suite, lab, static analysis, coverage/mutation, image/cluster/load smoke, budgets | the release |
 
-- **A red integration branch keeps merging; promotion does not advance.** A failed promotion run never holds other pushes to it. The release branch stays on the last green promoted head until a later run passes.
-- **Promotion owns the slow checks.** A check outside the minimum moves to promotion, never off the books.
-- **A red promotion must produce one fixer task per failing check.** Each must be a `ci` task naming the check, the run and the commit, raised with an api alert, and closed by the next green promotion run. Fix the cause in code, pushed straight to the integration branch; never rerun a promotion until it happens to pass.
-- A runner lost mid run is retried once; a retry is not a pass on a failed check.
-- **A long lab wait is never a red and holds no claim.** When the lab's predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES`, the Doctor raises its `lab-behind` verdict. Nobody retries or dispatches to catch up.
+- A red integration branch keeps merging; promotion does not advance.
+- Promotion owns the slow checks: non-minimum moves there, never off.
+- Red promotion → one fixer task per failing check (`ci`, check/run/commit, api-alert); closes on next green run, fix lands in code, integration branch, never rerun to pass.
+- Lost runner → retried once, not a pass. PR wait > `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` → Doctor's `lab-behind`; never red, never retried.

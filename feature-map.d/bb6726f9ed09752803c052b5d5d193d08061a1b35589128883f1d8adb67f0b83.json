@@ -1,12 +1,13 @@
 {
   "id": "swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "The swarm config carries max_agents, default 50, set with agentihooks swarm SLUG set max-agents=N. It is the only swarm wide agent cap: autoscale bounds its total lane ceiling by it, and the lane ceilings it hands out stay internal outputs inside that total.",
+  "behaviour": "The swarm config carries max_agents, default 50, set with agentihooks swarm SLUG set max-agents=N. It is the only swarm wide agent cap: autoscale bounds its total lane ceiling by it, and the lane ceilings it hands out stay internal outputs inside that total. A cap of 0 is no cap, as for a launch, a hive and hub admission: free quota seats and host room alone bound the total.",
   "seam": "scripts.swarm.autoscale.calculate bound by the max_agents its Demand carries, fed from SwarmConfig.max_agents by scripts.swarm.capacity.autoscaled; the set key max-agents",
   "tests": [
     "tests/swarm/test_autoscale.py::test_max_agents_bounds_the_autoscale_total",
     "tests/swarm/test_autoscale.py::test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset",
     "tests/swarm/test_autoscale.py::test_swarm_set_takes_max_agents",
-    "tests/swarm/test_autoscale.py::test_autoscaled_bounds_the_total_by_the_swarm_max_agents"
+    "tests/swarm/test_autoscale.py::test_autoscaled_bounds_the_total_by_the_swarm_max_agents",
+    "tests/swarm/test_autoscale.py::test_a_swarm_cap_of_zero_leaves_quota_and_host_room_to_bound_the_ceilings"
   ]
 }

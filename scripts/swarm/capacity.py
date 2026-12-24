@@ -481,6 +481,10 @@ def no_pace(observations: Iterable[Account] = ()) -> Pace:
     return {}
 
 
+def no_reserved(slug: str, now_ms: int) -> frozenset[str]:
+    return frozenset()
+
+
 def pace_estimates(redis: Any, observations: Iterable[Account]) -> dict[tuple[str, str], float | None]:
     """The burn estimate of each subscription account from the quota samples stored for it."""
     return {
@@ -677,6 +681,8 @@ def feed_spent(runtime: Any, store: RedisStore, now_ms: int) -> None:
         runtime.quota_spent(spawn_counter(store, now_ms))
     if hasattr(runtime, "quota_paced"):
         runtime.quota_paced(partial(pace_estimates, store.redis))
+    if hasattr(runtime, "quota_reserved"):
+        runtime.quota_reserved(partial(preempt.reserved_lanes, store))
 
 
 def fixture_inputs(readings: dict) -> ScaleInputs:

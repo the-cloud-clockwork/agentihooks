@@ -295,6 +295,31 @@ def test_quota_deadline_rejects_before_parent_effects(
         worker.assert_called_once_with(quota_compute.JOB, parent.state["numeric"], deadline)
 
 
+@pytest.mark.feature("quota-step-failure-keeps-the-pass")
+def test_a_deadline_that_ends_in_the_second_snapshot_expires_the_step_and_writes_nothing(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deadline = Deadline.after(10, clock=lambda: parent.state["clock"])
+    read = quota_path.gather
+
+    def slow(*args: Any) -> dict[str, Any]:
+        found = read(*args)
+        if parent.events.count("gather") == 2:
+            parent.state["clock"] = 10.0
+        return found
+
+    monkeypatch.setattr(quota_path, "gather", slow)
+    monkeypatch.setattr(
+        cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1))
+    )
+
+    with pytest.raises(cpu_worker.Expired, match="^quota application deadline ended$"):
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, deadline)
+
+    assert parent.events == ["gather", "gather"]
+    parent.runtime.quota_capacity.assert_not_called()
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_host_description_changes_keep_fresh_numeric_capacity(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -449,6 +474,47 @@ def test_a_quota_snapshot_times_its_prepared_half_apart_from_its_accounts(
 
     rows = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
     assert [row["step"] for row in rows if row["phase"] == "finished"] == ["quota prepare", "quota accounts"]
+
+
+@pytest.mark.feature("quota-rows-beside-prepare")
+def test_a_quota_snapshot_reads_its_account_rows_while_the_ready_work_is_prepared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked, prepared = Event(), Event()
+    rows = [CODEX_READING]
+
+    def read(now: float) -> list[capacity.Account]:
+        asked.set()
+        assert prepared.wait(10.0)
+        return rows
+
+    def prepare(*args: Any) -> dict[str, Any]:
+        assert asked.wait(10.0)
+        prepared.set()
+        return {"agents": ["agent"], "demand": {"eng": 1}, "requirements": {}}
+
+    redis = SimpleNamespace(smembers=Mock(return_value=set()), get=Mock(return_value=None))
+    store = SimpleNamespace(redis=redis, key=lambda *parts: ":".join(parts))
+    snapshot = Mock(return_value=({"seats": 1}, {}))
+    runtime = SimpleNamespace(quota_rows=Mock(side_effect=read), quota_snapshot=snapshot)
+    monkeypatch.setattr(capacity, "prepare", prepare)
+
+    found = quota_path.gather("quota", "config", store, object(), runtime, 1000)
+
+    assert found["numeric"] == {"seats": 1}
+    runtime.quota_rows.assert_called_once_with(1.0)
+    snapshot.assert_called_once_with("config", ["agent"], 1.0, {"eng": 1}, {}, rows=rows)
+
+
+@pytest.mark.feature("quota-rows-beside-prepare")
+def test_a_failed_account_read_fails_the_quota_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = SimpleNamespace(quota_rows=Mock(side_effect=OSError("no answer")), quota_snapshot=Mock())
+    monkeypatch.setattr(capacity, "prepare", Mock(return_value={"agents": [], "demand": {}, "requirements": {}}))
+
+    with pytest.raises(OSError, match="no answer"):
+        quota_path.gather("quota", "config", SimpleNamespace(), object(), runtime, 1000)
+
+    runtime.quota_snapshot.assert_not_called()
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")

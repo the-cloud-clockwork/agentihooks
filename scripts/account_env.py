@@ -58,7 +58,8 @@ def from_openbao(environ: Mapping[str, str], accounts: Accounts) -> dict[str, st
     url, bao, path = environ.get("OPENBAO_URL"), environ.get("OPENBAO_TOKEN"), accounts.path(environ)
     if not url or not bao or not path:
         return None
-    request = Request(f"{url.removesuffix('/')}/v1/{openbao_kv.MOUNT}/data/{path}", headers={"X-Vault-Token": bao})
+    headers = {"X-Vault-Token": openbao_kv.header_token(bao)}
+    request = Request(f"{url.removesuffix('/')}/v1/{openbao_kv.MOUNT}/data/{path}", headers=headers)
     try:
         with urlopen(request, timeout=TIMEOUT_S) as response:
             tokens = _exported(json.load(response)["data"]["data"], accounts)
@@ -97,16 +98,19 @@ def from_file(path: Path, prefix: str) -> tuple[dict[str, str], str]:
 
 
 def load(environ: Mapping[str, str], accounts: Accounts, reachable: bool = True) -> tuple[dict[str, str], bool]:
+    problem = "OpenBao unreachable"
     try:
         tokens = from_openbao(environ, accounts) if reachable else None
     except Unreachable:
         tokens, reachable = None, False
+    except openbao_kv.OpenBaoError as error:
+        tokens, problem = None, str(error)
     if tokens is not None:
         return tokens, reachable
     fallback = fallback_path(environ, accounts.fallback)
     tokens, note = from_file(fallback, accounts.prefix)
     if fallback.exists() or (environ.get("OPENBAO_URL") and accounts.path(environ)):
-        print(f"agentihooks accounts: OpenBao unreachable, {note}", file=sys.stderr)
+        print(f"agentihooks accounts: {problem}, {note}", file=sys.stderr)
     return tokens, reachable
 
 

@@ -1,6 +1,6 @@
 ---
 name: tick-step
-description: Adds or changes a swarm tick step the one way the gates accept, by scaffolding its five artefacts with scripts.tick.new_step, filling the body against its declared ports, running the tick pattern, catalogue and feature map checks, and citing the equivalence and planted fault run ids in the pull request. Use when a task adds, moves or changes a tick step, touches scripts/tick or scripts/swarm/tick.py, or says "tick step", "new step" or "tick task".
+description: "Adds or changes a swarm tick step the gate-accepted way: scaffolds, fills, and checks it. Use when the operator says \"tick step\", \"new step\", or \"tick task\"."
 argument-hint: "STEP_NAME"
 ---
 

@@ -1,12 +1,6 @@
 ---
 name: init-agent
-description: >
-  Open a Claude Code or Codex agent in a new herdr tab or terminal on WSL,
-  macOS, or native Linux; Claude sessions are quota-routed across accounts. Accept a target directory, session name, opening
-  prompt, and arbitrary Claude flags including --resume, --fork-session, and
-  --model. Use when the operator says "init agent", "init-agent",
-  "run claude terminal", "open a routed Claude session", or asks an agent to
-  launch Claude in another terminal with a specific model or resumed session.
+description: "Opens a Claude Code or Codex agent in a new herdr tab, quota-routed. Use when the operator says \"init agent\", \"init-agent\", or \"run claude terminal\"."
 argument-hint: "[--dir PATH] [--name NAME] [--prompt-file PATH] [-- <claude flags>]"
 ---
 

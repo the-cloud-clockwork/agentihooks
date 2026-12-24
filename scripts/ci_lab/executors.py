@@ -67,6 +67,7 @@ STATS = run_mutation.STATS
 MUTANT = "mutant"
 KILLED = "killed"
 INPUTS_BASE = "inputs.base"
+LEASED_BASE = "CI_LAB_BASE"
 MASK = b"***"
 MUTANT_SUFFIX = "__mutmut_"
 OPTIONS = ("-q", "-p", "no:cacheprovider")
@@ -225,8 +226,10 @@ class Mutation:
 
 
 def lockfile_digest(tree: Path) -> str:
-    """Return the sha256 of the tree's lockfile, the key of its venv."""
-    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes()).hexdigest()
+    """Return the sha256 of the tree's lockfile followed by its excludes list when it has one, the key of its venv."""
+    excludes = tree / venvs.EXCLUDES
+    excluded = excludes.read_bytes() if excludes.is_file() else b""
+    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes() + excluded).hexdigest()
 
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:
@@ -254,6 +257,7 @@ def _context(lease: Lease, found: StaticGate, secrets: Mapping[str, str]) -> dic
     return {
         INPUTS_BASE: lease.base,
         **commit_ids(lease.graded_commit, lease.head, lease.base),
+        "github.event.inputs.head": "",
         "github.event_name": "pull_request",
         "github.run_id": lease.job,
         "github.run_attempt": "1",
@@ -343,7 +347,8 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     the git and uv cache lookups it made and carries the flake ledger rows of a batch its retry passed, with the unit
     key as run and the attempt count as run_attempt. The batch runs from the head's tree with git's file modes, which
     its sandbox binds read only, and the venv builds from the sealed one. A lease that names a graded commit runs its
-    batch on that test merge instead of the bare head."""
+    batch on that test merge instead of the bare head. A lease that names a base has it in the pod's store and in
+    the batch's environment as CI_LAB_BASE, since the tree has no origin to read it from."""
     if not lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: missing manifest digest")
     if not lease.unit.manifest:
@@ -355,12 +360,17 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
+    whitelist = pod.whitelist
+    if lease.base:
+        with pod.trees.lock:
+            pod.trees.worktrees.mirror.fetch(lease.base)
+        whitelist = {**whitelist, LEASED_BASE: lease.base}
     with (
         pod.trees.shared(reading) as ((locked,), fetched),
         pod.trees.shared(reading, sealed=False) as ((tree,), _),
     ):
         venv, built = venvs.venv_for(lockfile_digest(locked), locked, pod.venvs, pod.build)
-        lab = run_tests.Lab(root, pod.ports, pod.whitelist, manifest, suite.flakes, pod.timeout, False)
+        lab = run_tests.Lab(root, pod.ports, whitelist, manifest, suite.flakes, pod.timeout, False)
         started = pod.clock()
         verdict = run_tests.run(lease.unit.members, tree, venv, lease.slots, lab)
         seconds = pod.clock() - started

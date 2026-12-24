@@ -10,6 +10,9 @@ def test_a_sub_agent_call_beats_but_leaves_the_seat_model_alone(monkeypatch: pyt
     beats: list[str] = []
     models: list[str] = []
 
+    def beat(state: str, session: str = "") -> None:
+        beats.append(state)
+
     def record(environ: object) -> None:
         return None
 
@@ -18,7 +21,7 @@ def test_a_sub_agent_call_beats_but_leaves_the_seat_model_alone(monkeypatch: pyt
         return True
 
     monkeypatch.setattr(safety_nudge, "record", record)
-    monkeypatch.setattr(swarm_heartbeat, "beat", beats.append)
+    monkeypatch.setattr(swarm_heartbeat, "beat", beat)
     monkeypatch.setattr(swarm_heartbeat, "report", report)
 
     hook_manager._swarm_heartbeat("working", payload={"model": "claude-opus-5-5", "agent_id": "a361dd999f204a021"})

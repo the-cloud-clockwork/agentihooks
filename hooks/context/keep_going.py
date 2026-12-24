@@ -7,6 +7,7 @@ Only his own words in the master pane count, the last phrase of a message wins, 
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -66,8 +67,8 @@ TURNS = re.compile(
 )
 REACH = 5
 OPEN_NOTICE = (
-    "Keep going: the operator lifted the context limit for this session and its sub agents. No handoff is prepared or "
-    "asked for its context until this session is compacted once, or until he types continue with handoff, do the "
+    "Keep going: the operator lifted the context limit for this session and its sub agents and took back a handoff "
+    "that still waits, so you stay the master with no command to run, whatever state your seat still reads. No handoff is prepared or asked for its context until this session is compacted once, or until he types continue with handoff, do the "
     "handoff now, handoff on or handoff now. Confirm it to him in one line and keep working."
 )
 BOUNDARY = "compact_boundary"
@@ -190,24 +191,46 @@ def order(prompt: str) -> str:
     return next((word for phrase, word in latest if _ordered(text, phrase)), "")
 
 
+def _keep_word(session_id: str, folder: str, word: str) -> None:
+    """Keep the word where the hold of this master is read: the swarm's store and the quick swarm's seat folder."""
+    from scripts.quick import grace
+    from scripts.swarm import typed_time
+
+    slug, name = master_coding.bound(session_id)
+    if slug and name and master_coding.is_master(session_id):
+        typed_time.keep_word(slug, name, (time.time_ns() // 1_000_000, word))
+    if folder:
+        grace.keep_word(Path(folder), word)
+
+
+def _handoff_ordered(session_id: str, folder: str) -> str:
+    from hooks.context.context_recycle import ordered, ordered_quick
+    from hooks.context.master_checkpoints import slug_for
+
+    if master_coding.is_master(session_id):
+        return ordered(slug_for(session_id))
+    return ordered_quick(Path(folder))
+
+
 def notice(payload: dict[str, Any], typed: bool) -> str:
-    """Record the order of a prompt typed in a master pane and return what the master is told about it."""
-    session_id = payload.get("session_id")
-    if not (session_id and typed) or payload.get("agent_id") or not master_coding.is_master(session_id):
+    """Record the order of a prompt typed in a master pane, of a ledger or of a quick swarm, and return what the
+    master is told about it."""
+    from hooks.context.master_checkpoints import quick_folder
+
+    session_id, prompt = payload.get("session_id"), str(payload.get("prompt") or "")
+    if not (session_id and typed) or payload.get("agent_id"):
         return ""
-    said = order(str(payload.get("prompt") or ""))
+    said, folder = order(prompt), quick_folder(prompt)
+    if not said or not (folder or master_coding.is_master(session_id)):
+        return ""
+    _keep_word(session_id, folder, said)
     if said == "keep":
         _path(session_id).parent.mkdir(parents=True, exist_ok=True)
         _path(session_id).touch()
         _path(session_id, "compacted").unlink(missing_ok=True)
-        return OPEN_NOTICE
-    if said == "handoff":
-        from hooks.context.context_recycle import ordered
-        from hooks.context.master_checkpoints import slug_for
-
+    else:
         _close(session_id)
-        return ordered(slug_for(session_id))
-    return ""
+    return OPEN_NOTICE if said == "keep" else _handoff_ordered(session_id, folder)
 
 
 def tell(payload: dict[str, Any], typed: bool) -> None:

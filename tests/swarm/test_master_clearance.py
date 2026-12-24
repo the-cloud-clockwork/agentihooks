@@ -23,11 +23,11 @@ SHELL = Path(ledger_server.__file__).with_name("shell.html")
 
 @pytest.fixture
 def swarm(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", state="running", max_eng=2, max_ci=1))
     store.create(SwarmConfig("other", "/repo", 1, 0))
     store.put_agent("demo", AgentRecord(MASTER, "master", "master", seat="master@demo"))

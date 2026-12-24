@@ -1,0 +1,234 @@
+"""The tick's phase pass: a stored phase builds whatever its planning says, a release phase gets its release task and a
+phase with no tasks is told to the master."""
+
+import pytest
+
+from scripts.doctor import priming
+from scripts.inbox.store import InboxStore
+from scripts.swarm import cli as swarm_cli
+from scripts.swarm import phase_planning, phase_state
+from scripts.swarm.store import RedisStore
+from tests.doctor.test_doctor_cli import FileLedger, core, new_ledger, state
+from tests.swarm.test_delivery import FakeHerdr
+from tests.swarm.test_tick import FakeRuntime
+
+SLUG = "planned"
+MASTER_SEAT = f"master@{SLUG}"
+
+
+@pytest.fixture
+def env(monkeypatch, memory_path):
+    import fakeredis
+
+    monkeypatch.setattr(core, "LEDGER_DIR", memory_path)
+    monkeypatch.setenv("LEDGER_DIR", str(memory_path))
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES", "0")
+    content = {
+        "title": "Planned work",
+        "overview": "o",
+        "phases": [{"title": "Build", "description": "d"}, {"title": "Later", "description": "d"}],
+    }
+    assert new_ledger.create(SLUG, content)
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    from tests.conftest import patch_swarm_store_connect
+
+    monkeypatch.setattr(swarm_cli, "connect", lambda: store)
+    patch_swarm_store_connect(monkeypatch, store)
+    monkeypatch.setattr(swarm_cli, "LedgerClient", FileLedger)
+    monkeypatch.setattr(swarm_cli, "HerdrRuntime", FakeRuntime)
+    monkeypatch.setattr(swarm_cli.timer, "ensure", lambda binary: True)
+    args = [SLUG, "create", "--repo", "/repo", "--max-eng-agents", "0", "--max-plan-agents", "0"]
+    assert swarm_cli.main(args) == 0
+    store.update(SLUG, state="running")
+    return store, FileLedger()
+
+
+def set_phase(pid, **fields):
+    op = {"op": "phase_update", "id": f"set-{pid}-{len(fields)}", "by": "engineer", "item": f"phases/{pid}"}
+    assert core.sync(SLUG, ops=[{**op, "fields": fields}])[1] == []
+
+
+def run(store, ledger):
+    return swarm_cli.run_tick(store, SLUG, ledger, FakeRuntime(), FakeHerdr({}))
+
+
+def phase(pid):
+    return next(p for p in state(SLUG)["phases"] if p["id"] == pid)
+
+
+def tasks(pid):
+    return [t for t in state(SLUG)["tasks"] if t.get("phase") == pid]
+
+
+def items(store, address):
+    return InboxStore(store.redis).inbox(address)
+
+
+@pytest.mark.feature("swarm-phase-release-task")
+@pytest.mark.parametrize("planning", ["auto", "manual"])
+def test_a_phase_stored_as_automatic_builds_and_no_planner_is_queued_for_it(env, planning: str) -> None:
+    store, ledger = env
+    set_phase("p1", planning=planning)
+    ledger.add_task(SLUG, {"task": "t1", "title": "Thin work", "lane": "eng", "phase": "p1"}, "master")
+    for _ in range(2):
+        run(store, ledger)
+        assert phase_state.lifecycle(phase("p1"), state(SLUG)) == "building"
+        assert [t["id"] for t in tasks("p1")] == ["t1"]
+
+
+@pytest.mark.feature("swarm-phase-release-task")
+@pytest.mark.parametrize(("swarm_state", "told"), [("running", 1), ("drained", 1), ("paused", 0), ("stopped", 0)])
+def test_the_pass_acts_only_on_a_running_or_drained_swarm(env, swarm_state: str, told: int) -> None:
+    store, ledger = env
+    set_phase("p2", depends_on=["p1"])
+    store.update(SLUG, state=swarm_state)
+    assert len(passed(store, ledger)) == told
+
+
+def passed(store, ledger) -> list[str]:
+    return phase_planning.planning_pass(InboxStore(store.redis), store, SLUG, state(SLUG), ledger, store.config(SLUG))
+
+
+def unplanned(store):
+    return [i for i in items(store, MASTER_SEAT) if i.sender == "swarm" and "has no tasks" in i.text]
+
+
+@pytest.mark.feature("swarm-phase-release-task")
+def test_a_phase_without_tasks_raises_one_master_notice(env) -> None:
+    store, ledger = env
+    set_phase("p2", depends_on=["p1"])
+    run(store, ledger)
+    run(store, ledger)
+    [notice] = unplanned(store)
+    assert notice.text == "Phase p1 Build has no tasks, so nothing builds it: add its tasks."
+    assert notice.fyi is False
+
+
+def test_a_phase_with_a_task_raises_no_notice_and_one_whose_only_task_is_out_of_scope_does(env) -> None:
+    store, ledger = env
+    set_phase("p2", depends_on=["p1"])
+    ledger.add_task(SLUG, {"task": "t1", "title": "Task one", "lane": "eng", "phase": "p1"}, "master")
+    assert passed(store, ledger) == []
+    core.sync(SLUG, ops=[{"op": "set", "id": "oos", "by": "engineer", "path": "tasks/t1/out_of_scope", "value": True}])
+    assert passed(store, ledger) == [f"told {MASTER_SEAT}: plan-unplanned:p1"]
+
+
+def test_a_doctor_swarm_raises_no_notice_for_its_standing_phases(env) -> None:
+    store, ledger = env
+    store.update(SLUG, template=priming.TEMPLATE)
+    assert passed(store, ledger) == []
+
+
+def build_task(ledger, tid, pid="p1", done=True):
+    ledger.add_task(SLUG, {"task": tid, "title": f"Task {tid}", "lane": "eng", "phase": pid}, "init-swarm")
+    if done:
+        ledger.update_task(SLUG, tid, {"state": "done"})
+
+
+def finish_release(ledger, pid="p1"):
+    proof = {"command": "gh pr view", "output": "merged"}
+    ledger.update_task(SLUG, f"release-{pid}", {"state": "done", "proof": proof})
+
+
+@pytest.mark.feature("swarm-phase-release-task")
+def test_a_release_phase_gets_one_release_task_on_the_tick_its_build_tasks_are_done(env):
+    store, ledger = env
+    build_task(ledger, "t1")
+    build_task(ledger, "t9", pid="p2", done=False)
+    set_phase("p1", release=True)
+    actions = run(store, ledger)
+    assert phase("p1")["done"] is False
+    assert [t["id"] for t in tasks("p1")] == ["t1", "release-p1"]
+    run(store, ledger)
+    [release] = [t for t in tasks("p1") if t["id"] != "t1" and not t.get("enhances")]
+    assert (release["id"], release["lane"], release["kind"], release["state"]) == ("release-p1", "eng", "ops", "open")
+    assert release["title"] == "Release phase Build"
+    assert release["description"] == (
+        "Release phase p1 Build: post the phase summary as a comment on the phase, and merge a changelog entry into "
+        "dev in every repo the phase touched. Version bumps and the release dance stay with the operator."
+    )
+    assert release["contract"] == phase_planning.RELEASE_CONTRACT
+    assert set(release["contract"]) == {"must", "check", "judge"}
+    assert "added release-p1 for phase p1" in actions
+    assert phase("p1")["done"] is False
+    assert not any("phase p1 ticked" in a for a in actions)
+    assert not any("is done" in i.text for i in items(store, MASTER_SEAT))
+
+
+def test_no_release_task_while_a_build_task_is_open_or_without_the_release_field(env):
+    store, ledger = env
+    build_task(ledger, "t1")
+    build_task(ledger, "t2", done=False)
+    set_phase("p1", release=True)
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p1") if not t.get("enhances")] == ["t1", "t2"]
+    build_task(ledger, "t3", pid="p2")
+    set_phase("p2", release=False)
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p2")] == ["t3"]
+    assert phase("p2")["done"] is True
+
+
+def test_a_phase_without_tasks_or_done_or_out_of_scope_gets_no_release_task(env):
+    store, ledger = env
+    set_phase("p1", release=True)
+    run(store, ledger)
+    assert tasks("p1") == []
+    set_phase("p1", release=False)
+    build_task(ledger, "t1")
+    run(store, ledger)
+    assert phase("p1")["done"] is True
+    set_phase("p1", release=True, title="Build")
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p1")] == ["t1"]
+    build_task(ledger, "t2", pid="p2")
+    core.sync(SLUG, ops=[{"op": "set", "id": "oos", "by": "engineer", "path": "phases/p2/out_of_scope", "value": True}])
+    set_phase("p2", release=True)
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p2")] == ["t2"]
+
+
+def test_a_waiting_phase_gets_no_release_task(env):
+    store, ledger = env
+    build_task(ledger, "t1", done=False)
+    build_task(ledger, "t2", pid="p2")
+    set_phase("p2", release=True, depends_on=["p1"])
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p2")] == ["t2"]
+
+
+def test_the_phase_ticks_after_its_release_task_and_the_dependent_phase_waits_for_it(env):
+    store, ledger = env
+    build_task(ledger, "t1")
+    set_phase("p1", release=True)
+    set_phase("p2", depends_on=["p1"])
+    run(store, ledger)
+    assert phase_state.lifecycle(phase("p2"), state(SLUG)) == "waiting"
+    finish_release(ledger)
+    actions = run(store, ledger)
+    assert "phase p1 ticked" in actions
+    assert not any("added release" in a for a in actions)
+    assert phase("p1")["done"] is True
+    assert phase_state.lifecycle(phase("p2"), state(SLUG)) == "building"
+    assert [t["id"] for t in tasks("p1")] == ["t1", "release-p1"]
+
+
+def test_an_out_of_scope_open_task_does_not_hold_the_release_task_back(env):
+    store, ledger = env
+    build_task(ledger, "t1")
+    build_task(ledger, "t2", done=False)
+    core.sync(
+        SLUG, ops=[{"op": "set", "id": "oos-t2", "by": "engineer", "path": "tasks/t2/out_of_scope", "value": True}]
+    )
+    set_phase("p1", release=True)
+    run(store, ledger)
+    assert [t["id"] for t in tasks("p1")] == ["t1", "t2", "release-p1"]
+
+
+def test_a_phase_title_the_ledger_would_refuse_gets_a_plain_release_title(env):
+    store, ledger = env
+    build_task(ledger, "t1")
+    set_phase("p1", release=True, title="Build scripts/swarm/cli.py")
+    run(store, ledger)
+    [release] = [t for t in tasks("p1") if t["id"] == "release-p1"]
+    assert release["title"] == "Release this phase"

@@ -269,11 +269,10 @@ def test_bare_pairs_route_to_set_by_their_key_alone(env):  # noqa: F811
 
 @pytest.fixture
 def saved():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_a_swarm_stored_before_the_range_reads_the_default_and_keeps_its_lanes_editable(saved):

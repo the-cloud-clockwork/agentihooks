@@ -94,7 +94,7 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
-@pytest.mark.parametrize("step", ["timer", "beat"])
+@pytest.mark.parametrize("step", ["timer", "beat", "typed time"])
 def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], step: str
 ) -> None:
@@ -139,6 +139,15 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
         if step == "timer" and calls <= 3:
             raise NoPermissionError("write refused for refused-key")
 
+    sent = 0
+
+    def resend(client: object) -> None:
+        nonlocal sent
+        sent += 1
+        if step == "typed time" and sent <= 3:
+            raise NoPermissionError("write refused for refused-key")
+
+    monkeypatch.setattr("scripts.swarm.typed_time.resend", resend)
     monkeypatch.setattr(daemon, "beat", beat)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     with pytest.raises(KeyboardInterrupt):

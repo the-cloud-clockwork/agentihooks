@@ -192,7 +192,24 @@ def test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_re
     assert jobs.claim(found(jobs, b), "w", "tok", 100, 50)
     assert [name for name, _ in offered] == ([] if on_records(client) else [b])
     assert jobs.reap(found(jobs, b), 100, 1) == "pending"
-    assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (a, b)]
+    assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (b, a)]
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_a_reaped_job_is_placed_a_quarter_band_ahead_and_a_retried_one_at_its_new_sequence_number(client: Any) -> None:
+    jobs = queue.Queue(client)
+    a, b, m = jobs.enqueue([unit("a"), unit("b"), unit("m", kind="mutant")], "pull", {}, rank=1)
+    for name in (a, b, m):
+        assert jobs.claim(found(jobs, name), "w", "tok", 100, 50)
+    assert jobs.finish(found(jobs, b), "tok", "crash")
+
+    assert [jobs.reap(found(jobs, name), 100, 1) for name in (a, m)] == ["pending", "pending"]
+    assert jobs.retry(found(jobs, b))
+
+    base = (1 - queue.RANKS) * queue.BAND
+    placed = {name: client.zscore(f"{queue.PREFIX}pending", name) for name in (a, m, b)}
+    assert placed == {a: base + 4 - queue.FRONT, m: base + 5 + queue.LAG - queue.FRONT, b: base + 6}
+    assert jobs.pending() == [a, b, m]
 
 
 @pytest.mark.feature("lab-queue-on-records")

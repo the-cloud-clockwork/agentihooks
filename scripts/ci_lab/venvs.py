@@ -16,12 +16,30 @@ from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
 from scripts.ci_lab.uv_cache import lent
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
-__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "venv_for", "view"]
+__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "grade", "venv_for", "view"]
 
 BAKED = Path("/opt/agentihooks-venv")
 MARKER = "lockfile.sha256"
 BUILDS = "builds"
 VIEWED = ("bin", "lib/python*/site-packages")
+PROJECT = ("hooks", "scripts", "profiles")
+FINDER = "_ci_lab_graded_project"
+FINDER_SOURCE = """import os
+import sys
+from importlib.machinery import PathFinder
+
+
+class GradedProject:
+    @staticmethod
+    def find_spec(fullname, path=None, target=None):
+        parts = fullname.split(".")
+        if parts[0] in {names!r}:
+            return PathFinder.find_spec(fullname, [os.path.join({tree!r}, *parts[:-1])])
+        return None
+
+
+sys.meta_path.append(GradedProject)
+"""
 MISS = re.compile(
     r"(\S+) was not found in the cache|(\S+) needs to be downloaded from a registry|there is no version of ([^\s,]+)"
     r"|wasn't found in the cache for: `([^`]+)`"
@@ -73,7 +91,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
     other runs with network.
 
     Raises CannotRun when uv is not installed, when the node cache cannot serve the build, or when a step ends with a
-    nonzero code or its time limit, keeping its log.
+    nonzero code or its time limit, keeping its log; the error names the packages the cache lacks as its missing.
     """
     uv = shutil.which("uv")
     if uv is None:
@@ -94,7 +112,9 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
             if outcome.code != 0:
                 misses = [] if networked or outcome.code is None else _misses(outcome.log)
                 if misses:
-                    raise CannotRun(f"uv cache miss for {tree}: {', '.join(misses)}; its log is {outcome.log}")
+                    miss = CannotRun(f"uv cache miss for {tree}: {', '.join(misses)}; its log is {outcome.log}")
+                    miss.missing = tuple(misses)
+                    raise miss
                 raise CannotRun(f"uv {step} for {tree} ended with code {outcome.code}; its log is {outcome.log}")
             shutil.rmtree(outcome.log.parent)
 
@@ -134,3 +154,24 @@ def view(venv: Path, folder: Path) -> Path:
     target = folder / "venv"
     _mirror(venv, target, kept)
     return target
+
+
+def grade(viewed: Path, venv: Path, tree: Path) -> None:
+    """Make every process of a view's python find the project's packages in tree, after any copy its own import path
+    holds, as an editable install does, and take the copies venv was built with out of the view. A console script
+    that names venv's python becomes a file of the view that names the view's."""
+    for purelib in viewed.glob(VIEWED[1]):
+        for name in PROJECT:
+            (purelib / name).unlink(missing_ok=True)
+        (purelib / f"{FINDER}.py").write_text(FINDER_SOURCE.format(names=PROJECT, tree=str(tree)))
+        (purelib / f"{FINDER}.pth").write_text(f"import {FINDER}\n")
+    shebang = os.fsencode(f"#!{venv / 'bin'}{os.sep}")
+    for script in filter(Path.is_file, tuple((viewed / "bin").iterdir())):
+        with script.open("rb") as handle:
+            if handle.read(len(shebang)) != shebang:
+                continue
+            text = os.fsencode(f"#!{viewed / 'bin'}{os.sep}") + handle.read()
+        mode = script.stat().st_mode
+        script.unlink()
+        script.write_bytes(text)
+        script.chmod(mode)

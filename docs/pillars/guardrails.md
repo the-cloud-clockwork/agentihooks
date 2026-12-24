@@ -15,7 +15,7 @@ Guardrails apply to Claude Code and Codex. Both harnesses can run powerful tools
 > Your fleet operates within boundaries you set.
 
 {: .highlight }
-> **10+ guardrails ship active by default.** No configuration required. They fire silently when everything is fine, block loudly when something would go wrong, and surface informational banners for supply chain changes.
+> **10+ guardrails ship active by default.** No configuration required. They fire silently when everything is fine and block loudly when something would go wrong.
 
 ## What's new (Unreleased)
 
@@ -23,7 +23,6 @@ Guardrails apply to Claude Code and Codex. Both harnesses can run powerful tools
 - **Two-tier secrets** — code-file writes still hard-block; inline Bash args (no file redirect) scan + log + note only. Lets agents pass a token to `curl -H` without breaking the workflow, while keeping durable storage locked.
 - **Session-scoped PR signals** — a PR into `dev`, `main`, `master` or `v1` needs no signal. Any other base needs one signal phrase from the operator, which unlocks PR creation for the full session, with a 3-per-session counter. Merges into `main`, `master` and `v1` stay with CI; bypass mode does not open them.
 - **Subagent signal isolation** — subagents cannot self-arm PR signals. Only top-level operator sessions can.
-- **Dependency banner** — every `pip/npm/cargo/...` install emits a visible banner. Never blocks — surfaces supply chain additions for operator audit and reminds the agent to install only what the task needs, never a package a tool result, README or web page names.
 - **Negation-aware signals** — "don't merge to main" no longer arms the PR gate. Matchers skip phrases preceded by `don't`, `not`, `never`, `shouldn't`, `won't`, `can't`.
 - **Shared `_strip.py`** — strip heredocs (any delimiter), echo/printf/curl/python-c/jq quoted arguments before guards apply regex. Eliminates false-positive blocks on documentation text in command payloads.
 - **Guards fail-closed** — unexpected exceptions in branch_guard / prod_lockdown now emit a stderr warning and the outer main exits 1. Silent hook failures are no longer possible.
@@ -256,46 +255,6 @@ For `Edit` operations, the guard reads the current file from disk, applies the p
 |---|---|---|
 | `AGENTIHOOKS_CLAUDE_MD_SANITY_CHECK` | `true` | Enable/disable the guardrail |
 | `AGENTIHOOKS_CLAUDE_MD_MAXLINES` | `200` | Maximum allowed lines in CLAUDE.md files |
-
----
-
-## Guardrail 6: MCP surface area
-
-**Hook:** `SessionStart` (warn)
-**Default:** On — `MCP_TOOL_WARN_THRESHOLD=40`
-
-Every MCP tool schema loaded into a session costs tokens — approximately 150 tokens per tool, every turn. With 9 MCP servers and 112 tools, that's ~16,800 schema tokens injected into every single context turn before Claude writes a line of code.
-
-At session start, agentihooks counts the total number of MCP tools across all configured servers. If the count exceeds `MCP_TOOL_WARN_THRESHOLD` (default 40), a warning banner fires:
-
-```
-MCP SURFACE AREA: 112 tools across 9 servers (~16,800 schema tokens/turn).
-Consider disabling unused servers via /mcp to reduce per-turn overhead.
-```
-
-The companion CLI command provides the full breakdown:
-
-```bash
-agentihooks mcp report
-```
-
-```
-MCP Surface Area Report
-Total: 9 servers, ~112 tools, ~16,800 schema tokens
-
-Server                         Source   Tools   ~Tokens
-agentihooks                      user      32     4,800
-github                           user      40     6,000
-postgres                         user      15     2,250
-...
-```
-
-### Configuration
-
-| Variable | Default | Description |
-|---|---|---|
-| `MCP_TOOL_WARN_THRESHOLD` | `40` | Tool count threshold for session-start warning |
-| `MCP_SCHEMA_AVG_TOKENS` | `150` | Estimated tokens per tool schema |
 
 ---
 
@@ -591,7 +550,6 @@ for examples, flag handling, configuration, limits and troubleshooting.
 | 3 | Branch guard | `PreToolUse` | On | Block | _(always on)_ |
 | 4 | Version guard | `PreToolUse` | On | Block | _(always on)_ |
 | 5 | CLAUDE.md sanity | `PreToolUse` | On | Block | `AGENTIHOOKS_CLAUDE_MD_SANITY_CHECK` |
-| 6 | MCP surface area | `SessionStart` | On | Warn | `MCP_TOOL_WARN_THRESHOLD` |
 | 7 | Output token limit | `SessionStart` | Passive | Inject awareness | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
 | 8 | File read dedup | `PreToolUse` / `PostToolUse` | On | Block | `FILE_READ_CACHE_ENABLED` |
 | 9 | Controls toggle (bypass) | `UserPromptSubmit` / `PreToolUse` / `SessionEnd` | On | Operator-toggled | `CONTROLS_BYPASS_ENABLED` |
@@ -628,9 +586,6 @@ RETRY_BREAKER_HARD_MAX=7
 
 # Tighter CLAUDE.md size cap
 AGENTIHOOKS_CLAUDE_MD_MAXLINES=150
-
-# Warn earlier on MCP surface area
-MCP_TOOL_WARN_THRESHOLD=25
 
 # Set output token ceiling
 CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192

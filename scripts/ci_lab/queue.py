@@ -12,10 +12,10 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
-from scripts.ci_lab.queue_steps import BAND, LAG, QUEUE, RANKS, Change, in_turn, on_records
+from scripts.ci_lab.queue_steps import BAND, FRONT, LAG, QUEUE, RANKS, Change, in_turn, on_records
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = ["BAND", "FRONT", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
 
 PREFIX = "agentihooks-ci:queue:"
 UNRANKED = RANKS
@@ -170,6 +170,7 @@ return 1
 
 REAP = (
     SCORE
+    + f"local front = {FRONT}"
     + """
 local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
@@ -188,7 +189,8 @@ redis.call('ZREM', KEYS[2], ARGV[1])
 if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
+  local placed = score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]) - front
+  redis.call('ZADD', KEYS[3], placed, ARGV[1])
   redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
   redis.call('PERSIST', KEYS[1])
   return 'pending'
@@ -586,8 +588,9 @@ class Queue:
         return int(self._prune(keys=[_key("offers")], args=[since_ms]))
 
     def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
-        """Requeue an expired lease while attempts remain, its record kept with no expiry, else mark it lost, its
-        record and its head's done set expiring retention_ms later; empty when it no longer expired."""
+        """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped, while
+        attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
+        expiring retention_ms later; empty when it no longer expired."""
         keys = [
             _job(job.id),
             _key("leased"),

@@ -92,7 +92,9 @@ def spoke(bus, provider, hive):
 
 
 @pytest.mark.parametrize("kind", ["memory", "nats"])
-def test_hub_offers_are_taken_once_and_withdrawn_when_held_or_claimed(kind, tmp_path, monkeypatch):
+def test_hub_offers_are_taken_once_and_withdrawn_when_held_or_claimed(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.hub.readiness import Readiness
 
     monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
@@ -367,7 +369,7 @@ def test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers(
     ]
 
 
-def test_a_hold_while_hive_waits_withdraws_the_delivered_offer(monkeypatch):
+def test_a_hold_while_hive_waits_withdraws_the_delivered_offer(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hub.readiness import Readiness
 
     monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
@@ -379,7 +381,7 @@ def test_a_hold_while_hive_waits_withdraws_the_delivered_offer(monkeypatch):
         queue = bus.queue(readiness.queue_name("rig", "eng"), QueuePolicy())
         take = queue.take
 
-        def hold_during_take(timeout_ms):
+        def hold_during_take(timeout_ms: int) -> Any:
             delivery = take(timeout_ms)
             phases = ledger.state.return_value["phases"]
             ledger.state.return_value = {

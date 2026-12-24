@@ -14,9 +14,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def client():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -142,11 +142,11 @@ def test_a_reader_sees_aliases_in_the_store_and_before_the_move(client, agent):
 
 
 def test_aliases_resolve_the_name_through_the_reader(client, agent):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     names, new = agent
     names.alias("sw-eng-1", new)
-    elsewhere = naming.NameRegistry(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    elsewhere = naming.NameRegistry(StoreDouble())
     assert elsewhere.aliases("sw-eng-1", client) == ["sw-eng-1"]
     assert elsewhere.aliases("sw-eng-1") == []
 

@@ -39,9 +39,8 @@ _fixture = tmp_path, seat
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES", "0")
     monkeypatch.setattr(
@@ -49,7 +48,7 @@ def env(monkeypatch, tmp_path):
         "observe",
         lambda repo, at: {"repo": "", "queue": 0, "merged": 0, "failed": "none observed", "at": at},
     )
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "ci"}])
     ledger.said = []
     ledger.metadata = lambda slug: {"overview": "Project intent", "_meta": {}}
@@ -179,12 +178,12 @@ def test_done_refuses_distributed_task_before_proof_or_ledger_mutations(env, sea
 
 def test_done_on_a_group_lead_closes_its_members_with_the_lead_pull_request(env, seat, monkeypatch):
     store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    started(env, seat)
     ledger.rows["t1"]["group_members"] = ["t3", "t4"]
     member = {"lane": "eng", "title": "member", "description": "spec", "claimed_by": "", "merged_into": "t1"}
     ledger.rows["t3"] = {"id": "t3", "state": "open", **member}
     ledger.rows["t4"] = {"id": "t4", "state": "done", **member}
-    run("sw", "create", "--repo", "/repo")
-    started(env, seat)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     url = "https://github.com/o/r/pull/9"
     ledger.rows["t1"]["pr_url"] = url
@@ -1761,12 +1760,13 @@ def test_status_text_lists_each_phase_lifecycle_and_the_tasks_it_holds(env, caps
     _, ledger, _ = env
     ledger.rows["t1"]["phase"], ledger.rows["t2"]["phase"] = "p1", "p2"
     ledger.rows["t3"] = {**ledger.rows["t2"], "id": "t3"}
-    ledger.phases = [{"id": "p1"}, {"id": "p2", "depends_on": ["p1"]}]
+    ledger.phases = [{"id": "p1"}, {"id": "p2", "out_of_scope": True}, {"id": "p3", "depends_on": ["p1"]}]
     run("sw", "create", "--repo", "/repo")
     capsys.readouterr()
     run("sw", "status")
     lines = capsys.readouterr().out.splitlines()
-    assert "phase p1  building" in lines and "phase p2  waiting  holds t2, t3" in lines
+    assert "phase p1  building" in lines and "phase p2  out_of_scope  holds t2, t3" in lines
+    assert "phase p3  waiting" in lines
 
 
 def test_agent_prompt_joins_the_ledger_reads_its_inbox_and_leaves_before_done():

@@ -916,7 +916,7 @@ def test_closed_doctor_stays_stopped_and_withdraws_its_wake_message(store, monke
     assert inbox.pending_items("master@sw") == []
 
 
-def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monkeypatch):
+def test_a_newly_open_phase_without_tasks_is_told_to_the_master_on_the_same_tick(store, monkeypatch):
     from scripts.inbox.store import InboxStore
     from scripts.swarm import phases
     from scripts.swarm.tick import run_group
@@ -924,12 +924,9 @@ def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monk
 
     ledger = FakeLedger([{"id": "t1", "phase": "p1", "state": "done"}])
     ledger.phases = [
-        {"id": "p1", "title": "First", "planning": "manual"},
-        {"id": "p2", "title": "Next", "planning": "auto", "depends_on": ["p1"]},
+        {"id": "p1", "title": "First"},
+        {"id": "p2", "title": "Next", "depends_on": ["p1"]},
     ]
-    ledger.add_task = lambda slug, row, by: ledger.rows.update(
-        {row["task"]: {**row, "id": row["task"], "state": "open"}}
-    )
     monkeypatch.setattr(
         ledger, "set_phase", lambda slug, phase_id, done, status: ledger.phases[0].update(done=done), raising=False
     )
@@ -937,9 +934,8 @@ def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monk
     inbox = InboxStore(store.redis)
     passing = {"store": store, "slug": "sw", "runtime": None, "box": PassBox(), "ledger": ledger}
     actions = run_group("wrapper phases", **passing, inbox=inbox, doc=ledger.state("sw"))
-    assert "phase p1 ticked" in actions and "queued plan-p2 for phase p2" in actions
-    assert ledger.rows["plan-p2"]["phase"] == "p2"
-    assert any("phase p2 Next needs a plan" in item.text for item in inbox.inbox("master@sw"))
+    assert "phase p1 ticked" in actions and "told master@sw: plan-unplanned:p2" in actions
+    assert any(item.text.startswith("Phase p2 Next has no tasks") for item in inbox.inbox("master@sw"))
 
 
 def test_a_dead_master_is_respawned(store):

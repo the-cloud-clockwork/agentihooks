@@ -17,9 +17,9 @@ HERDR_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

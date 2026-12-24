@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from copy import copy, deepcopy
 from math import floor
 from typing import Any, cast
@@ -13,13 +15,22 @@ RESET_TIMES = frozenset({"week_resets_at", "five_resets_at", "spend_before"})
 RESET_JITTER_S = 60
 
 
+def account_rows(runtime: Any, now: float) -> dict[str, Any]:
+    if not hasattr(runtime, "quota_rows"):
+        return {}
+    with timing.step("quota account rows", report=False):
+        return {"rows": runtime.quota_rows(now)}
+
+
 def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
-    with timing.step("quota prepare", report=False):
-        found = capacity.prepare(slug, config, store, ledger, runtime, now_ms)
-    with timing.step("quota accounts", report=False):
-        numeric, details = runtime.quota_snapshot(
-            config, found["agents"], now_ms / 1000, found["demand"], found["requirements"]
-        )
+    with ThreadPoolExecutor(1, thread_name_prefix="tick-quota-rows") as beside:
+        reading = beside.submit(copy_context().run, account_rows, runtime, now_ms / 1000)
+        with timing.step("quota prepare", report=False):
+            found = capacity.prepare(slug, config, store, ledger, runtime, now_ms)
+        with timing.step("quota accounts", report=False):
+            numeric, details = runtime.quota_snapshot(
+                config, found["agents"], now_ms / 1000, found["demand"], found["requirements"], **reading.result()
+            )
     return {
         "prepared": deepcopy(found),
         "numeric": numeric,
@@ -214,7 +225,8 @@ def refresh(
                 found = fresh
                 retried = True
                 continue
-            deadline.live()
+            if deadline.expired:
+                raise cpu_worker.Expired("quota application deadline ended")
             timing.keep()
             prepared = fresh["prepared"]
             prepared["decision"] = runtime.quota_accept(read_at(reply.value, fresh["numeric"]), fresh["details"])

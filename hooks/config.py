@@ -256,6 +256,16 @@ def _load_brain_env(*, override_file_owned: bool = False) -> None:
             os.environ[_key] = _val
 
 
+def _own_ledger_folder() -> bool:
+    """True when this process, not a home settings file, chose a ledger folder other than the shared one. Its
+    ledgers stay there, so the files must not name the shared database for it.
+    """
+    folder = os.environ.get("LEDGER_DIR")
+    if not folder or "LEDGER_DIR" in _FILE_OWNED_KEYS or os.environ.get("AGENTIHOOKS_SCRATCH_SHARED_DATABASE") == "1":
+        return False
+    return Path(folder).expanduser().resolve() != (Path.home() / "development-ledger").resolve()
+
+
 def _load_user_env(*, override_file_owned: bool = False) -> None:
     """Load all .env files from ~/.agentihooks/ into os.environ.
 
@@ -269,13 +279,19 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
     Later files override earlier ones for duplicate keys.
 
     Key tracking is shared across every file in the pass, so a later file overrides an earlier one and no
-    file overrides the process environment.
+    file overrides the process environment. The shared database's address is left out for a process that chose
+    its own ledger folder.
     """
     _home = Path(os.environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
 
     _pass_keys: set[str] = set()
 
     blocked = set(_BRAIN_KEYS_FROM_KERNEL) | {"SWARM_SECRET"}
+    if _own_ledger_folder():
+        blocked.add("AGENTIHOOKS_SWARM_DATABASE_URL")
+        if "AGENTIHOOKS_SWARM_DATABASE_URL" in _FILE_OWNED_KEYS:
+            _FILE_OWNED_KEYS.remove("AGENTIHOOKS_SWARM_DATABASE_URL")
+            os.environ.pop("AGENTIHOOKS_SWARM_DATABASE_URL", None)
     multiline = _parse_env_file(
         _home / ".env",
         override_file_owned=override_file_owned,
@@ -473,7 +489,6 @@ FILE_READ_CACHE_ENABLED = _env_bool("FILE_READ_CACHE_ENABLED", "true")
 CREDENTIAL_GUARD_ENABLED = _env_bool("CREDENTIAL_GUARD_ENABLED", "true")
 FILE_READ_CACHE_TTL = int(os.getenv("FILE_READ_CACHE_TTL", "21600"))
 
-MCP_HYGIENE_ENABLED = _env_bool("MCP_HYGIENE_ENABLED", "true")
 CODEX_CONTEXT_PIN_ENABLED = _env_bool("CODEX_CONTEXT_PIN_ENABLED", "true")
 
 PROJECT_BRIDGE_ENABLED = _env_bool("PROJECT_BRIDGE_ENABLED", "true")
@@ -548,13 +563,6 @@ CONTEXT_AUDIT_ENABLED = _env_bool("CONTEXT_AUDIT_ENABLED", "true")
 CONTEXT_AUDIT_THRESHOLD_PCT: int = int(os.getenv("CONTEXT_AUDIT_THRESHOLD_PCT", "70"))
 
 POST_TOOL_TRACE = _env_bool("POST_TOOL_TRACE", "false")
-
-EFFORT_POLICY_ENABLED = _env_bool("EFFORT_POLICY_ENABLED", "true")
-DEFAULT_EFFORT: str = os.getenv("DEFAULT_EFFORT", "medium")
-THINKING_BUDGET_TOKENS: int = int(os.getenv("THINKING_BUDGET_TOKENS", "0"))
-
-MCP_TOOL_WARN_THRESHOLD: int = int(os.getenv("MCP_TOOL_WARN_THRESHOLD", "40"))
-MCP_SCHEMA_AVG_TOKENS: int = int(os.getenv("MCP_SCHEMA_AVG_TOKENS", "150"))
 
 COMPACT_SUGGEST_ENABLED = _env_bool("COMPACT_SUGGEST_ENABLED", "true")
 COMPACT_LIMIT: int = int(os.getenv("AGENTIHOOKS_COMPACT_LIMIT", "600"))

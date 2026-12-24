@@ -191,7 +191,7 @@ class FakeApi:
         if path == f"/api/v1/ledgers/{SLUG}/summary":
             return route.fulfill(json={"data": summary_of(self.state()), "revision": "r"})
         if path == f"/api/v1/ledgers/{SLUG}/sections/marks":
-            marks = self.state().get("marks") or {"frozen": [], "held": []}
+            marks = self.state().get("marks") or {"held": []}
             return route.fulfill(json={"data": marks, "revision": "r"})
         if "state=open" in urllib.parse.urlsplit(request.url).query:
             return route.fulfill(json=view_page(cast(dict[str, Any], self.state()), path.rsplit("/", 1)[1]))
@@ -384,7 +384,6 @@ def steps():
         ("ledger tab", lambda page: page.click("#tab-ledger")),
         ("sections all", lambda page: page.click("#sections-all")),
         ("comments all", lambda page: page.click("#comments-all")),
-        ("approve plan", lambda page: page.click("#item-phases-p2 .phase-review button >> nth=0")),
         ("check phase", lambda page: page.click('[data-focus="check:phases/p2"]')),
         ("add comment", lambda page: page.click("#item-phases-p3 button.add")),
         ("type comment", lambda page: type_line(page, '[data-focus="compose:phases/p3/comments"]', "Looks **good**")),

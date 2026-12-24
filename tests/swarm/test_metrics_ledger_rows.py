@@ -150,14 +150,15 @@ def test_age_rows_skip_closed_items_and_age_open_ones_from_their_birth():
     assert rows[1]["task"] == "" and rows[1]["lane"] == ""
 
 
-def test_snapshot_rows_use_births_time_left_and_freeze_selectors():
+def test_snapshot_rows_use_births_time_left_and_focus_selectors() -> None:
     known = {"plans/a": {**EMPTY, "plan": "plans/a", "lane": ""}}
     doc = {
         "questions": [{"id": "q"}],
         "freezes": [
-            {"verb": "freeze", "target": "plans/a"},
+            {"verb": "focus", "target": "plans/a"},
+            {"verb": "freeze", "target": "plans/b"},
             {"verb": "focus", "target": "lane:ci"},
-            {"verb": "freeze", "target": "kind:task"},
+            {"verb": "focus", "target": "kind:task"},
         ],
     }
     rows = metrics_ledger.snapshot_rows("sw", NOW, doc, [], known, {"questions/q": NOW - 1000})
@@ -167,9 +168,9 @@ def test_snapshot_rows_use_births_time_left_and_freeze_selectors():
     assert (left["item"], left["value"]) == ("", -1.0)
     freezes = [(row["item"], row["state"], row["lane"], row["plan"]) for row in rows if row["measure"] == "freeze"]
     assert freezes == [
-        ("plans/a", "freeze", "", "plans/a"),
+        ("plans/a", "focus", "", "plans/a"),
         ("lane:ci", "focus", "ci", ""),
-        ("kind:task", "freeze", "", ""),
+        ("kind:task", "focus", "", ""),
     ]
 
 

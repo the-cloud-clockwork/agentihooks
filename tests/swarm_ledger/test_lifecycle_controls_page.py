@@ -2,6 +2,8 @@ import copy
 import json
 import re
 
+import pytest
+
 from scripts.swarm import lifecycle
 from tests.swarm_ledger import test_swarm_layout as layout
 from tests.swarm_ledger.test_swarm_layout import Page, status
@@ -60,6 +62,7 @@ def wait_settled(page):
     page.tab.wait_for_function("() => !document.querySelector('#swarm-modes button').disabled")
 
 
+@pytest.mark.browser
 def test_an_agent_row_offers_attach_drain_cancel_and_force_stop_with_their_consequences(open_page):
     page = open_page(with_lifecycle(force_stop="a kubernetes agent has no force stop"))
     assert acts(page).inner_text().split("\n") == ["message", "attach", "drain", "cancel", "force stop"]
@@ -79,11 +82,13 @@ def test_an_agent_row_offers_attach_drain_cancel_and_force_stop_with_their_conse
     )
 
 
+@pytest.mark.browser
 def test_a_page_without_lifecycle_offers_keeps_the_terminate_button(open_page):
     page = open_page(status())
     assert acts(page).inner_text().split("\n") == ["message", "terminate"]
 
 
+@pytest.mark.browser
 def test_the_rollback_switch_brings_terminate_back_beside_the_offers(open_page):
     page = open_page(
         with_lifecycle(destructive=False, force_stop="force stop is turned off; terminate still works", terminate=True)
@@ -91,12 +96,14 @@ def test_the_rollback_switch_brings_terminate_back_beside_the_offers(open_page):
     assert acts(page).inner_text().split("\n") == ["message", "attach", "drain", "cancel", "force stop", "terminate"]
 
 
+@pytest.mark.browser
 def test_a_supported_force_stop_replaces_terminate(open_page):
     page = open_page(with_lifecycle())
     assert acts(page).inner_text().split("\n") == ["message", "attach", "drain", "cancel", "force stop"]
     assert button(page, "force stop").is_enabled()
 
 
+@pytest.mark.browser
 def test_drain_sends_the_generation_and_task_revision_the_page_showed(open_page):
     page = open_page(with_lifecycle())
     press(page, "drain")
@@ -106,6 +113,7 @@ def test_drain_sends_the_generation_and_task_revision_the_page_showed(open_page)
     assert sent == {"action": "lifecycle", "control": "drain", "agent": AGENT, **SEEN}
 
 
+@pytest.mark.browser
 def test_a_double_click_sends_one_request(open_page):
     page = open_page(with_lifecycle())
     press(page, "drain", double=True)
@@ -113,6 +121,7 @@ def test_a_double_click_sends_one_request(open_page):
     assert len(page.puts) == 1
 
 
+@pytest.mark.browser
 def test_a_destructive_control_asks_first_and_names_its_consequence(open_page):
     page = open_page(with_lifecycle())
     asked = []
@@ -152,6 +161,7 @@ def lost(chromium, drop=1):
     return page
 
 
+@pytest.mark.browser
 def test_a_lost_acknowledgement_holds_the_agent_until_its_operation_is_reconciled(browser):
     page = lost(browser)
     try:
@@ -170,6 +180,7 @@ def test_a_lost_acknowledgement_holds_the_agent_until_its_operation_is_reconcile
         page.context.close()
 
 
+@pytest.mark.browser
 def test_a_lost_acknowledgement_the_server_recorded_is_not_sent_again(browser):
     page = lost(browser)
     try:
@@ -185,6 +196,7 @@ def test_a_lost_acknowledgement_the_server_recorded_is_not_sent_again(browser):
         page.context.close()
 
 
+@pytest.mark.browser
 def test_a_refused_control_is_not_held_for_reconciling(open_page):
     payload = copy.deepcopy(with_lifecycle())
     page = open_page(payload)

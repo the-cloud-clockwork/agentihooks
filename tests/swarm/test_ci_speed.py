@@ -54,9 +54,9 @@ def test_runs_are_read_through_the_port_of_the_swarm_checkout():
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True)), SimpleNamespace(repo="/repo")
+    return SimpleNamespace(redis=StoreDouble()), SimpleNamespace(repo="/repo")
 
 
 def record(row: dict[str, Any]) -> WorkflowRun:

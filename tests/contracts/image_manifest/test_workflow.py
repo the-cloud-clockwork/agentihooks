@@ -54,8 +54,9 @@ def test_proof_branches_publish_only_to_the_proof_repository(workflow):
 
 
 def test_every_job_runs_on_the_isolated_anton_docker_pool_without_swarm_services(workflow):
-    for job in workflow["jobs"].values():
-        assert (job["uses"], job["with"]["pool"], job["with"]["recipe"]) == (EXECUTOR_CALL, "standard", "job")
+    for name, job in workflow["jobs"].items():
+        pool = "light" if name == "release" else "standard"
+        assert (job["uses"], job["with"]["pool"], job["with"]["recipe"]) == (EXECUTOR_CALL, pool, "job")
         assert "services" not in job and "container" not in job
     text = str(workflow)
     assert not re.search(r"self-hosted|LEDGER|REDIS|AGENTIHOOKS_SWARM", text)

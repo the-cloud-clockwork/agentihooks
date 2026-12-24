@@ -80,6 +80,15 @@ def test_a_change_to_the_test_harness_runs_the_full_suite(repo, changed):
     assert decide(repo, changed) == ("full", [])
 
 
+@pytest.mark.feature("ci-select-dependency-files-run-the-whole-suite")
+@pytest.mark.parametrize(
+    "path", [".github/test-excludes.txt", ".github/test-constraints.txt", ".github/test-requirements.lock"]
+)
+def test_a_changed_dependency_file_runs_more_than_the_tests_that_name_it(repo: Path, path: str) -> None:
+    write(repo, {"tests/test_names_it.py": f"PATH = {path!r}\n"})
+    assert decide(repo, [path]) == ("full", [])
+
+
 def test_a_nested_conftest_selects_the_tests_beneath_it(repo: Path) -> None:
     write(
         repo,
@@ -506,6 +515,16 @@ def test_a_source_a_fakeredis_test_imports_selects_the_suite_speed_checks(repo):
     scope, legs = decide(repo, ["hooks/sample.py"])
     assert scope == "selected"
     assert set().union(*map(set, legs)) == {SUITE_SPEED, "tests/test_sample.py", "tests/test_store.py"}
+
+
+@pytest.mark.feature("store-test-double")
+def test_a_source_a_test_of_the_store_double_imports_selects_the_suite_speed_checks_and_the_gate(repo: Path) -> None:
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_redis_double_gate.py": "import os\n"})
+    write(repo, {"tests/test_store.py": "from tests import store_double\nfrom hooks import sample\n"})
+    scope, legs = decide(repo, ["hooks/sample.py"])
+    assert scope == "selected"
+    chosen = {SUITE_SPEED, "tests/test_redis_double_gate.py", "tests/test_sample.py", "tests/test_store.py"}
+    assert set().union(*map(set, legs)) == chosen
 
 
 def test_a_source_no_fakeredis_test_imports_leaves_the_suite_speed_checks_out(repo):

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from scripts.swarm import notice_text
-from scripts.swarm.delivery_relations import FIELDS
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
@@ -53,9 +52,6 @@ OFFLINE_READ = "the pass runs from its last good view while the server is slow o
 SNAPSHOT_TIMEOUT_S = 3.0
 EXPORT_TIMEOUT_S = 30.0
 CLEAR_BATCH = 200
-
-
-_UNSET = object()
 
 
 def offline() -> bool:
@@ -136,7 +132,7 @@ def _refusal_detail(slug: str, state: dict[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class FreezeWords:
-    """The words and focus queue place a freeze write carries."""
+    """The words and queue place a focus write carries."""
 
     reason: str = ""
     quote: str = ""
@@ -252,21 +248,16 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
-    def delivery_siblings(self, slug: str, task_id: str) -> list[dict[str, Any]]:
-        query = urlencode({"siblings": task_id, "fields": ",".join(FIELDS)})
-        rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{query}")
-        return rows
-
     def members(self, slug: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
-        """The ledger's freeze and focus records, read without its tasks."""
+        """The ledger's focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
     def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
-        """The freeze and focus records whose target covers one task, read by a scoped query.
+        """The focus records whose target covers one task, read by a scoped query.
 
         A ledger server older than the task query refuses it as schema_invalid; only then is the whole freezes
         collection read, which holds every covering record.
@@ -283,12 +274,8 @@ class LedgerClient:
             rows = self.freezes(slug)
         return rows
 
-    def work_tree(self, slug: str) -> dict[str, list[dict[str, Any]]]:
-        """The ledger's plans, phases and slices keyed by collection, read without its tasks."""
-        return {name: self._resource(slug, name, collection=True) for name in ("plans", "phases", "slices")}
-
     def focus_verdicts(self, slug: str, target: str) -> dict[str, Any] | None:
-        """The claim gate verdict on every task under a focus or freeze target, or None when no such target exists."""
+        """The claim gate verdict on every task under a focus target, or None when no such target exists."""
         try:
             return self._resource(slug, f"focus/{target}")
         except urllib.error.HTTPError as exc:
@@ -352,12 +339,6 @@ class LedgerClient:
         state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
-    def set_enhancement(self, slug: str, task_id: str, value: str, by: str, *, expected: object = _UNSET) -> None:
-        fields: dict[str, Any] = {"item": f"tasks/{task_id}", "enhancement": value}
-        if expected is not _UNSET:
-            fields["expected"] = expected
-        self._call(slug, [_op("task_enhancement", by, **fields)])
-
     def rename_agent(self, slug, old, new):
         self._call(slug, [_op("agent_rename", "swarm", old=old, new=new)])
 
@@ -406,15 +387,6 @@ class LedgerClient:
 
     def set_phase(self, slug, phase_id, done, status):
         self._call(slug, [_op("set", "swarm", path=f"phases/{phase_id}/done", value=done, status=status)])
-
-    def comment_phase(self, slug, phase_id, text, by):
-        self._write(slug, _op("add", by, thread=f"phases/{phase_id}/comments", text=text))
-
-    def review_phase(self, slug, phase_id, state, by="swarm", note="", override=None):
-        fields = {"item": f"phases/{phase_id}", "state": state, **({"note": note} if note else {})}
-        if override:
-            fields["override"] = override
-        self._call(slug, [_op("phase_review", by, **fields)])
 
     def say(self, slug, text, by=None):
         op = _op("add", by, thread="chat", text=text, to="operator")
@@ -483,19 +455,6 @@ class LedgerClient:
 
     def expire_freezes(self, slug: str) -> None:
         self._call(slug, [_op("freeze_expire", "swarm")])
-
-    def group_tasks(
-        self,
-        slug: str,
-        lead: str,
-        members: Iterable[str],
-        if_match: dict[str, Any] | None = None,
-        transfers: dict[str, Any] | None = None,
-    ) -> None:
-        guards = {"if_match": if_match} if if_match is not None else {}
-        if transfers is not None:
-            guards["transfers"] = transfers
-        self._call(slug, [_op("task_group", "swarm", item=f"tasks/{lead}", members=list(members), **guards)])
 
     def ungroup_tasks(self, slug: str, lead: str, if_match: dict[str, list[str]] | None = None) -> None:
         guard = {} if if_match is None else {"if_match": if_match}
@@ -576,7 +535,7 @@ class LedgerClient:
 def pass_state(ledger: Any, slug: str, scope: "live_rows.Scope | None" = None) -> dict[str, Any]:
     """The tasks of ledger ``slug`` the tick reads, with its metadata and phases: the tick pass's held view patched
     with one delta read while the pass holds a view of that ledger, else the ledger's own whole read. ``scope``
-    names which closed or frozen tasks a reader needs; any scope but the tick's filters the whole read."""
+    names whether a reader needs the closed tasks; any scope but the tick's filters the whole read."""
     from scripts.swarm_ledger.repository import live_rows
     from scripts.tick import view
 

@@ -83,6 +83,9 @@ NOT_DUPLICATE = (
 )
 HASH = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,}\b")
 NUMBER = re.compile(r"\d+(?:[.:]\d+)*[A-Za-z]*")
+FAILED_TEST = re.compile(
+    r"^(?:\S+Z )?(?:\[gw\d+\] )?(?:\[ *\d+%\] )?(?:FAILED|ERROR) (tests/.+?)(?: - |(?:\s*$))", re.MULTILINE
+)
 MASTER_ITEM = (
     "Dev gate run {run_id} of Tests failed on new causes, so the swarm filed {tasks} in the {lane} lane and raised a "
     "promotion alert: {url}"
@@ -107,6 +110,8 @@ WAITING = ("queued", "pending")
 UNTAKEN_MS = 3_600_000
 UNTAKEN_CHECK_MS = 600_000
 UNTAKEN_IDS = "untaken_job_ids"
+UNREAD_PASSES = 3
+UNREAD = f"its log could not be read in {UNREAD_PASSES} passes"
 
 
 def key(slug: str, part: str) -> str:
@@ -195,8 +200,11 @@ def starves(failed: tuple[str, str], shards_lost: bool) -> bool:
     return shards_lost and job in SHARD_CONSUMERS and any(sign in failed[1] for sign in MISSING_SHARD_SIGNS)
 
 
-def outages(causes: list[tuple[str, str]], named: dict[str, dict]) -> list[tuple[str, str]]:
-    gone = [(job, why) for job, why in causes if runner_lost(named[job], why)]
+def outages(
+    causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: dict[str, set[str] | None]
+) -> list[tuple[str, str]]:
+    """Fold the jobs that lost their runner into one outage; a job whose log names a failed test is never one."""
+    gone = [(job, why) for job, why in causes if not read.get(job) and runner_lost(named[job], why)]
     if not gone:
         return causes
     shards_lost = any(job.split(" (")[0] == SHARD_JOB for job, _ in gone)
@@ -226,22 +234,52 @@ def failing_tests(repo: str, job: dict, run: Callable) -> set[str]:
         check=True,
         timeout=60,
     ).stdout
-    return set(re.findall(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |(?:\s*$))", log, re.MULTILINE))
+    return set(FAILED_TEST.findall(log))
+
+
+def read_tests(
+    redis: Redis, slug: str, run_id: int, failed: list[dict[str, Any]], repo: str, run: Callable[..., Any]
+) -> dict[str, set[str] | None]:
+    """Return the failing tests each job's log names, None for a log no pass of UNREAD_PASSES could read.
+
+    A log unreadable in fewer passes raises its read error, after the other logs were read so that all count this pass.
+    A read that timed out raises at once, so one pass waits for few of them.
+    """
+    counts, pending = key(slug, "unread-logs"), None
+    tests: dict[str, set[str] | None] = {}
+    for job in failed:
+        field = f"{run_id}:{job.get('id')}"
+        tests[job["name"]] = None
+        if int(redis.hget(counts, field) or 0) >= UNREAD_PASSES:
+            continue
+        try:
+            tests[job["name"]] = failing_tests(repo, job, run)
+        except dev_red.READ_ERRORS as exc:
+            if redis.hincrby(counts, field, 1) >= UNREAD_PASSES:
+                continue
+            if isinstance(exc, subprocess.TimeoutExpired):
+                raise
+            pending = exc
+    if pending:
+        raise pending
+    return tests
 
 
 def test_causes(
-    causes: list[tuple[str, str]], named: dict[str, dict], repo: str, run: Callable
+    causes: list[tuple[str, str]], named: dict[str, dict], read: dict[str, set[str] | None]
 ) -> list[tuple[str, str]]:
     groups: dict[str, list[str]] = {}
     remaining = []
     for job, why in causes:
-        tests = failing_tests(repo, named[job], run) if job in named else set()
+        tests = read.get(job, set())
+        if tests is None:
+            why = f"{why}; {UNREAD}"
         if not tests or any(
             s["name"] != listed_step(named[job], TEST_STEP) and s.get("conclusion") in FAILED
             for s in named[job].get("steps") or []
         ):
             remaining.append((job, why))
-        for test in sorted(tests):
+        for test in sorted(tests or ()):
             groups.setdefault(test, []).append(job)
     jobs = [job for jobs in groups.values() for job in jobs]
     consequences = [(job, why) for job, why in remaining if coverage_consequence(job, why, jobs)]
@@ -439,8 +477,9 @@ def _refresh(
         red = bool(failed) and not stale and last["conclusion"] == "failure"
         held = repaired(repo, last, failed, run) if red else set()
         failed = [job for job in failed if job not in held]
-        causes = [] if stale else outages([(job, cause(repo, named[job], run)) for job in failed], named)
-        causes = test_causes(causes, named, repo, run)
+        causes = [] if stale else [(job, cause(repo, named[job], run)) for job in failed]
+        read = read_tests(redis, slug, last["id"], [named[job] for job, _ in causes], repo, run)
+        causes = test_causes(outages(causes, named, read), named, read)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
@@ -457,6 +496,7 @@ def _refresh(
         actions = _recover(slug, redis, ledger, doc, last, config.repo)
         actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
     redis.set(key(slug, "seen"), last["id"])
+    redis.delete(key(slug, "unread-logs"))
     return actions
 
 

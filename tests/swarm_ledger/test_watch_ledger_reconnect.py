@@ -15,7 +15,6 @@ import pytest
 
 from scripts.swarm_ledger import storage, watch_ledger
 from scripts.swarm_ledger.repository import postgres
-from scripts.tick.adapters import database_ledger
 
 SLUG = "watchreconnect-2026-01-01"
 DROPPED = "SSL connection has been closed unexpectedly"
@@ -106,25 +105,25 @@ def test_a_database_drop_mid_stream_resumes_from_the_cursor_and_prints_each_even
 
 
 @pytest.mark.feature("ledger-watch-database-reconnect")
-def test_a_database_drop_on_the_remote_read_keeps_the_watch_and_its_kept_exports(
+def test_a_database_drop_on_the_remote_read_keeps_the_watch_and_prints_each_event_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     sleeps = watched(monkeypatch, "--interval", "7")
     answers = iter([ledger(5, event(4), event(5)), dropped("connection already closed"), ledger(6, event(5), event(6))])
-    kept: list[Any] = []
+    reads: list[tuple[str, ...]] = []
 
-    class Client:
-        def export(self, slug: str, exports: dict[Any, Any]) -> dict[str, Any]:
-            kept.append(exports)
-            answer = next(answers, None)
-            if answer is None:
-                raise SystemExit
-            if isinstance(answer, BaseException):
-                raise answer
-            return answer
+    def read(slug: str, *keys: str) -> dict[str, Any]:
+        reads.append(keys)
+        answer = next(answers, None)
+        if answer is None:
+            raise SystemExit
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
+    repository = types.SimpleNamespace(exists=lambda slug: True, generation=lambda slug: len(reads), read=read)
+    monkeypatch.setattr(storage, "default", lambda: repository)
     monkeypatch.setattr(watch_ledger, "remote", lambda slug: True)
-    monkeypatch.setattr(database_ledger, "client", lambda base, timeout: Client())
     with pytest.raises(SystemExit):
         watch_ledger.main()
     out = capsys.readouterr().out
@@ -135,7 +134,7 @@ def test_a_database_drop_on_the_remote_read_keeps_the_watch_and_its_kept_exports
     ]
     assert out.count("WATCHING") == 1
     assert "WARNING ledger stream: connection already closed" in out.splitlines()
-    assert len(kept) == 4 and all(exports is watch_ledger.EXPORTS for exports in kept)
+    assert reads == [watch_ledger.READS] * 4
     assert sleeps == [7.0, 7.0, 7.0]
 
 

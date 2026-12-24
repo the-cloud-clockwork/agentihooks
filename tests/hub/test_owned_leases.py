@@ -3,7 +3,7 @@
 import json
 from dataclasses import asdict, replace
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -43,6 +43,20 @@ def test_the_agent_the_legacy_list_leaves_out_gets_a_full_claim_lease(monkeypatc
     owned_leases.renew(store, "sw", [legacy], LEASE_MS)
     assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS
     assert store.redis.pttl(store.key("sw", "claim", "t1")) <= SHORT_MS
+
+
+@pytest.mark.feature("hub-owned-claim-lease-renewal")
+@pytest.mark.parametrize(("left_ms", "renewed"), [(LEASE_MS // 2 - 1_000, True), (LEASE_MS - 1_000, False)])
+def test_a_claim_with_over_half_its_lease_left_is_not_written(
+    monkeypatch: pytest.MonkeyPatch, left_ms: int, renewed: bool
+) -> None:
+    store = _store(_agent("ci@a-2", "t2"))
+    store.redis.pexpire(store.key("sw", "claim", "t2"), left_ms)
+    _backend(monkeypatch, "nats")
+    refresh = Mock()
+    monkeypatch.setattr(store, "refresh", refresh)
+    owned_leases.renew(store, "sw", [], LEASE_MS)
+    assert refresh.call_args_list == ([call("sw", "t2", "ci@a-2", LEASE_MS)] if renewed else [])
 
 
 @pytest.mark.feature("hub-owned-claim-lease-renewal")

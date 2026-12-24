@@ -24,23 +24,22 @@ def seat(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_network_transport_refuses_before_any_ingest(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.mcp._session._ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setattr(ingest, "ingest", lambda args, env: pytest.fail("ingest ran under a network transport"))
-    assert plans.run("", MARKED, "plan-proof", "", True) == {"success": False, "error": plans.NETWORK}
+    assert plans.run("", MARKED, "plan-proof", True) == {"success": False, "error": plans.NETWORK}
 
 
 @pytest.mark.parametrize(
-    "path,text,planning,error",
+    "path,text,error",
     [
-        ("", "", "", "pass exactly one of path or text"),
-        ("plan.md", MARKED, "", "pass exactly one of path or text"),
-        ("", MARKED, "later", "planning is auto, manual or empty"),
-        ("-", "", "", "standard input is the MCP channel; pass the plan as text"),
+        ("", "", "pass exactly one of path or text"),
+        ("plan.md", MARKED, "pass exactly one of path or text"),
+        ("-", "", "standard input is the MCP channel; pass the plan as text"),
     ],
 )
 def test_arguments_are_refused_before_any_ingest(
-    monkeypatch: pytest.MonkeyPatch, seat: None, path: str, text: str, planning: str, error: str
+    monkeypatch: pytest.MonkeyPatch, seat: None, path: str, text: str, error: str
 ) -> None:
     monkeypatch.setattr(ingest, "ingest", lambda args, env: pytest.fail("ingest ran on refused arguments"))
-    assert plans.run(path, text, "plan-proof", planning, False) == {"success": False, "error": error}
+    assert plans.run(path, text, "plan-proof", False) == {"success": False, "error": error}
 
 
 def test_inline_text_reaches_ingest_as_a_file_with_the_command_defaults_and_its_output_on_stderr(
@@ -49,32 +48,32 @@ def test_inline_text_reaches_ingest_as_a_file_with_the_command_defaults_and_its_
     seen = []
 
     def fake(args: Any, env: Any) -> dict[str, Any]:
-        seen.append((Path(args.path).name, Path(args.path).read_bytes(), args.planning, args.repo))
+        seen.append((Path(args.path).name, Path(args.path).read_bytes(), args.repo))
         print("ingest chatter")
         return {"plan": "p", "phases": []}
 
     monkeypatch.setattr(ingest, "ingest", fake)
-    assert plans.run("", "plan é", "plan-proof", "", True) == {
+    assert plans.run("", "plan é", "plan-proof", True) == {
         "success": True,
         "plan": "p",
         "phases": [],
         "state": "dry run",
     }
-    assert seen == [("inline.md", "plan é".encode(), "", "")]
+    assert seen == [("inline.md", "plan é".encode(), "")]
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "ingest chatter\n"
 
 
-def test_the_tool_defaults_to_no_path_no_text_own_planning_and_a_real_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_tool_defaults_to_no_path_no_text_and_a_real_run(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     monkeypatch.setattr(plans, "run", lambda *args: calls.append(args) or {"success": True})
     assert plans.plan_ingest("plan-proof") == '{"success": true}'
-    assert calls == [("", "", "plan-proof", "", False)]
+    assert calls == [("", "", "plan-proof", False)]
 
 
 def test_inline_text_dry_run_writes_nothing(served: dict[str, Any], seat: None) -> None:
-    result = plans.run("", MARKED, "plan-proof", "", True)
+    result = plans.run("", MARKED, "plan-proof", True)
     assert served["sent"] == []
     assert result == {
         "success": True,
@@ -92,13 +91,13 @@ def test_a_path_applies_once_and_a_rerun_reports_already_ingested(
 ) -> None:
     path = tmp_path / "plan.md"
     path.write_text(MARKED, encoding="utf-8")
-    applied = plans.run(str(path), "", "plan-proof", "manual", False)
+    applied = plans.run(str(path), "", "plan-proof", False)
     assert applied["success"] is True
     assert applied["ingested"] is True
     assert applied["phases"] == ["alpha", "beta"]
     assert applied["state"] == "absent"
     assert "swarm" not in applied
-    again = plans.run(str(path), "", "plan-proof", "", False)
+    again = plans.run(str(path), "", "plan-proof", False)
     assert again == {
         "success": True,
         "plan": applied["plan"],
@@ -114,7 +113,7 @@ def test_a_seat_of_another_swarm_is_refused(
     served: dict[str, Any], seat: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "other")
-    assert plans.run("", MARKED, "plan-proof", "", False) == {
+    assert plans.run("", MARKED, "plan-proof", False) == {
         "success": False,
         "error": "a seat of swarm other cannot ingest a plan into ledger plan-proof",
     }
@@ -122,7 +121,7 @@ def test_a_seat_of_another_swarm_is_refused(
 
 
 def test_a_missing_path_is_refused(served: dict[str, Any], seat: None, tmp_path: Path) -> None:
-    result = plans.run(str(tmp_path / "absent.md"), "", "plan-proof", "", True)
+    result = plans.run(str(tmp_path / "absent.md"), "", "plan-proof", True)
     assert result["success"] is False
     assert "absent.md" in result["error"]
 

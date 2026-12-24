@@ -38,9 +38,10 @@ PADDED = (
     "## Ship\n"
     "Other\n"
 )
+PLANS = "https://github.com/acme/app/issues"
 SHARED = (
     "plan slice first already belongs to open task a: give each task its own slice anchor, "
-    "a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
+    "a <!-- slice: name --> line above its own row or section"
 )
 
 
@@ -89,6 +90,21 @@ def padded(tmp_path, monkeypatch):
 
 def task(doc, task_id):
     return next(t for t in doc["tasks"] if t["id"] == task_id)
+
+
+def own_plan(slug: str, name: str) -> tuple[str, str]:
+    from scripts.swarm_ledger import ledger_artifacts
+    from scripts.swarm_ledger import ledger_core as core
+
+    file = ledger_artifacts.store(slug, f"{name}.md", f"# Plan\n<!-- slice: {name} -->\nStep {name}\n".encode())
+    issue, artifact = f"{PLANS}/{name}", f"http://127.0.0.1:8765/artifacts/{slug}/{file['id']}"
+    stored = {"op": "artifact_add", "id": f"art-{name}", "by": "planner", "task": "", "title": name, "file": file}
+    linked = {"op": "plan_add", "id": f"plan-{name}", "by": "planner", "plan": f"plan-{name}", "title": name}
+    ops = [{**stored, "plan": True}, {**linked, "artifact": artifact, "url": issue}]
+    for op in ops:
+        core.check_op(op)
+    assert core.sync(slug, ops=ops)[1] == []
+    return issue, artifact
 
 
 class TestRefusal:
@@ -165,6 +181,74 @@ class TestRefusal:
         task(table, "t2")["phase"] = "p2"
         task(table, "t3")["plan_lines"] = "9-9"
         assert plan_read.sharers(table, task(table, "t1")) == []
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_two_tasks_with_their_own_plans_of_equal_length_in_one_phase_are_both_added(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        (alpha, _), (beta, _) = own_plan(published, "alpha"), own_plan(published, "beta")
+        assert add(published, "a", plan_url=alpha, plan_slice="alpha")[1] == []
+        state, rejected = add(published, "b", plan_url=beta, plan_slice="beta")
+        assert rejected == []
+        assert [(t["id"], t["plan_url"], t["plan_lines"]) for t in state["tasks"]] == [
+            ("a", alpha, "2-3"),
+            ("b", beta, "2-3"),
+        ]
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_one_slice_of_an_own_plan_is_refused_whichever_link_of_the_plan_names_it(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        issue, artifact = own_plan(published, "alpha")
+        assert add(published, "a", plan_url=issue, plan_slice="alpha")[1] == []
+        state, rejected = add(published, "b", plan_url=artifact, plan_slice="alpha")
+        assert (rejected, state["_meta"]["warnings"]) == (["add-b"], [SHARED.replace("first", "alpha")])
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_task_moved_to_a_newer_phase_plan_holds_its_slice_there_and_not_in_its_old_plan(self) -> None:
+        doc = {
+            "plans": [{"id": "old", "url": f"{PLANS}/old"}, {"id": "new", "url": f"{PLANS}/new"}],
+            "phases": [{"id": "p1", "plan": "plans/new", "plan_url": f"{PLANS}/new"}],
+            "tasks": [
+                row("moved", "Moved", plan_url=f"{PLANS}/old", slice="slices/new.table"),
+                row("linked", "Linked", plan_url=f"{PLANS}/new"),
+                row("unlinked", "Unlinked"),
+                row("stayed", "Stayed", plan_url=f"{PLANS}/old"),
+            ],
+        }
+        assert plan_read.sharers(doc, task(doc, "moved")) == ["linked", "unlinked"]
+        assert plan_read.sharers(doc, task(doc, "unlinked")) == ["moved", "linked"]
+        assert plan_read.sharers(doc, task(doc, "stayed")) == []
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_phase_known_only_by_its_stored_plan_is_the_plan_a_task_link_names(self) -> None:
+        doc = {
+            "plans": [{"id": "old", "artifact": f"{PLANS}/old.md"}, {"id": "new", "artifact": f"{PLANS}/new.md"}],
+            "phases": [{"id": "p1", "plan_ref": {"artifact": f"{PLANS}/new.md", "lines": "2-9"}}],
+            "tasks": [
+                row("linked", "Linked", plan_url=f"{PLANS}/new.md"),
+                row("unlinked", "Unlinked"),
+                row("other", "Other", plan_url=f"{PLANS}/old.md"),
+            ],
+        }
+        assert plan_read.sharers(doc, task(doc, "linked")) == ["unlinked"]
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_setting_a_malformed_slice_with_a_plan_slice_is_refused_by_name(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        from scripts.swarm_ledger import ledger_core as core
+
+        add(published, "a", plan_slice="first")
+        add(published, "b", plan_slice="second")
+        fields = {"plan_slice": "first", "slice": "bad"}
+        op = {"op": "task_update", "id": "move", "by": "planner", "item": "tasks/b", "fields": fields}
+        core.check_op(op)
+        state, rejected = core.sync(published, ops=[op])
+        assert (rejected, state["_meta"]["warnings"]) == (["move"], ["task b needs a slice as its parent, not bad"])
 
 
 class TestIntent:

@@ -1,0 +1,20 @@
+{
+  "id": "landing-checks-what-dev-moved",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-landing-step",
+  "behaviour": "A landing check after a rebase grades sizes only in the files that differ from the last green head and its base, and leaves the comment grade out when none of them is a file the branch changes; it grades everything when no green head is recorded or when the check, a grader or its list moved.",
+  "seam": "scripts.ci_prepush.run and scripts.size_limits.main on temporary git repositories",
+  "tests": [
+    "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_only_what_dev_moved_since_the_green_head",
+    "tests/test_ci_prepush_landing.py::test_the_second_landing_check_starts_from_the_first",
+    "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_everything_once_a_grader_or_its_list_moved",
+    "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_comments_when_dev_moved_a_file_the_branch_holds_or_removed_one",
+    "tests/test_ci_prepush_landing.py::test_a_branch_that_changes_the_lists_is_graded_whole_against_them",
+    "tests/test_ci_prepush_landing.py::test_a_landing_check_counts_the_branch_commits_dev_took_since_the_recorded_base",
+    "tests/test_ci_prepush_landing.py::test_a_landing_check_without_a_green_head_grades_everything_and_leaves_the_fetch_to_the_landing",
+    "tests/test_size_limits_files.py::test_named_files_alone_are_graded",
+    "tests/test_size_limits_files.py::test_the_listed_units_outside_the_named_files_count_as_recorded",
+    "tests/test_size_limits_files.py::test_a_named_file_that_is_gone_must_have_left_the_list",
+    "tests/test_size_limits_files.py::test_no_named_python_file_grades_nothing"
+  ]
+}

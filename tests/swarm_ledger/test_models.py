@@ -25,7 +25,7 @@ def test_models_keep_the_wire_shape() -> None:
             "done",
             "out_of_scope",
         ),
-        "phases": ("title", "description", "done", "out_of_scope", "depends_on", "planning", "release"),
+        "phases": ("title", "description", "done", "out_of_scope", "depends_on", "release"),
         "questions": ("text", "out_of_scope"),
         "followups": ("text", "done", "out_of_scope", "critical"),
         "plans": ("out_of_scope",),

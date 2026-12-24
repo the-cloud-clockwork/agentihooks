@@ -201,7 +201,7 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
     assert auth.agent_member(redis, token, "rig", "ci") == member
     assert {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(redis)}[member] == 2000
     said = capsys.readouterr().err
-    assert said.count("hive-credentials: a ") == 4
+    assert said.count("hive-credentials: a ") == 5
     assert said.count("hives: a record write reached Redis but not NATS") == 1
     for bucket, copy in working.items():
         assert not _same(redis, target, bucket)

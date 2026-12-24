@@ -6,7 +6,6 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -15,13 +14,12 @@ from scripts.events.envelope import Envelope
 from scripts.hive import spoke
 from scripts.swarm import capacity, claim_hold, offer_quota
 from scripts.swarm.store import SwarmConfig
-from scripts.swarm_ledger import ledger_enhancement
 from scripts.swarm_ledger.new_ledger import build_doc
+from scripts.swarm_ledger.repository import hierarchy
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "scripts/packaging/compose-recovery-drill.sh"
 DRILL = "DRILL=\"$(cat <<'PY'\n"
-CLAIM = {"state": "claimed", "claimed_by": "engineer@a1b2c3-0003"}
 
 
 def drill():
@@ -84,12 +82,8 @@ def assert_seat_fits(source: str) -> None:
 def assert_claimable(content: dict[str, Any], tasks: int) -> None:
     doc = build_doc(content)
     assert len(doc["tasks"]) == tasks
-    for row in doc["tasks"]:
-        ctx = Mock(refused=[])
-        assert claim_hold.grading({**row, "description": ""})
-        assert claim_hold.grading(row) == []
-        assert ledger_enhancement.assignment(doc, row, CLAIM, ctx) is False
-        assert ctx.refused == []
+    rows, graph = {row["id"]: row for row in doc["tasks"]}, hierarchy.project(doc)[0]
+    assert [claim_hold.hold(row, rows, doc, graph, "") for row in doc["tasks"]] == [""] * tasks
 
 
 def test_the_swarm_image_job_runs_the_recovery_drill_on_the_built_image():

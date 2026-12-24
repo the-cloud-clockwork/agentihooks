@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import scripts.swarm_ledger.repository  # noqa: F401  puts the ledger folder on sys.path before ledger_core loads
+from scripts.swarm import seat_fence
 from scripts.swarm.store import MASTER, AgentRecord
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_v2 import master_fence, masters
@@ -305,14 +306,30 @@ def test_a_single_master_swarm_decides_as_before_and_posts_nothing(world):
 @pytest.mark.parametrize(
     "op",
     [
-        {"op": "add", "thread": f"{FOLLOWUP}/comments", "id": "c1", "by": SECOND_NAME, "text": "Looking at it now"},
-        {"op": "set", "id": "s1", "by": SECOND_NAME, "path": "phases/p1/done", "value": True},
         {"op": "set", "id": "s2", "by": cases.ENGINEER, "path": f"{FOLLOWUP}/done", "value": True},
         {"op": "add", "thread": "notes", "id": "n1", "text": "An operator note"},
     ],
 )
 def test_writes_it_does_not_cover_pass_without_reading_redis(world, op):
     assert world.write(op, connect=unreachable)["accepted"] is True
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+@pytest.mark.parametrize(
+    "op",
+    [
+        {"op": "add", "thread": f"{FOLLOWUP}/comments", "id": "c1", "by": SECOND_NAME, "text": "Looking at it now"},
+        {"op": "set", "id": "s1", "by": SECOND_NAME, "path": "phases/p1/done", "value": True},
+    ],
+)
+def test_any_master_write_is_refused_only_once_another_master_replaced_its_writer(
+    world: cases.World, op: dict[str, object], replaced: bool
+) -> None:
+    if replaced:
+        seat_fence.mark(world.redis, SLUG, SECOND_NAME, 1)
+
+    assert world.write(op)["accepted"] is not replaced
+    assert world.refusals() == int(replaced)
 
 
 def test_a_covered_op_with_no_author_passes_without_reading_redis():

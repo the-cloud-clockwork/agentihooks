@@ -65,6 +65,10 @@ The writer saves this host's copy of a ledger behind its reply. `warm_writer.sav
 the copy at once, and again behind the queued saves. The writer finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
 would end before a worker did.
 
+`host_entries.write` stores a copy piece by piece: the generation line, then the compact JSON of the ledger, one stored
+part at a time, so a save never holds the text of the whole ledger. The pieces go to a staged file that replaces the
+earlier copy only once it is whole. A save cut by any error removes the staged file and keeps the earlier copy.
+
 ### Where the time of a warm write goes
 
 Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
@@ -73,12 +77,22 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Cost | Time | State |
 |---|---|---|
 | Client imports in each command | about 0.9 s of CPU | Open |
-| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once |
+| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once; since 24 December the client asks the writer, 0.01 s |
 | The write itself in the writer | 0.26 to 0.54 s | Every write |
-| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Some writes |
+| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records, 0.03 s |
 | Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
 | Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
+
+A command's name is the one question to the writer that is no ledger API request: `writer_client.resolved` sends the
+path `names` and the writer answers the name the swarm holds now, over the names store connection it keeps open. The
+client looks the name up itself inside a tick pass, when no writer listens, or when an older writer answers `404`.
+
+On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writes 0.7 s apart took a median of 0.73 s,
+11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower
+ones were the first write of a new writer, 2.6 s, which reads the host copy and makes its own copy of it, a 1.7 s wait
+for the ledger lock, and a pause of the host. Two processes that write to the same thread also slow each other: a
+revision conflict costs a retry, and the refused write used up the writer's private copy, 0.6 s to make again.
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
@@ -168,11 +182,16 @@ The route code writes the store the process is configured for:
 Since every writer reaches the store directly, access to the shared database is the write trust boundary. A process
 holding the database URL can write any ledger on it.
 
-A scratch `LEDGER_DIR` alone does not make a proof private, since the database URL decides the store. A swarm session,
-a master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
-`LEDGER_DIR` for the shared store, or set `AGENTIHOOKS_SWARM_DATABASE_URL=""` to keep the proof in its folder.
-Unsetting the URL is not enough: the files under `~/.agentihooks` fill an unset name again and leave an empty one
-alone. A folder under `~/scratchpad` keeps its own store by itself.
+A process that sets `LEDGER_DIR` itself to a folder other than `~/development-ledger`, with
+`AGENTIHOOKS_SWARM_DATABASE_URL` unset or empty, keeps its ledgers in that folder: the files under `~/.agentihooks` do
+not fill the URL for it. With the URL in the process environment the database decides the store, and a swarm session, a
+master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
+`LEDGER_DIR` for the shared store, or unset the URL to keep the proof in its folder. A folder under `~/scratchpad` keeps
+its own store even with the URL set.
+
+A host that keeps its ledger folder elsewhere and shares the database names both `LEDGER_DIR` and the URL in
+`~/.agentihooks/.env`, or exports both. `AGENTIHOOKS_SCRATCH_SHARED_DATABASE=1` asks for the shared database from any
+folder.
 
 Test runs drop the URL and the addresses of the ledger servers (`LEDGER_URL`, `SWARM_URL`) before collection, and a
 test that connects to a database on another machine fails.

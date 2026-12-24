@@ -1,0 +1,22 @@
+{
+  "id": "intent-check-scope-ruling",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ruling-clears-intent-verdict",
+  "behaviour": "A scope ruling on a task, from its master, the master's slave or the operator, has a failed plan judged again with the ruling at the next plan trace, so a scope finding the ruling settles no longer refuses done. A fail about missing work stands while the plan and its kept pieces stay the same, a fail about a weakened gate stands until the plan changes, an engineer's own comment clears nothing, and the fail stays when the classifier does not answer.",
+  "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.IntentGate.decide",
+  "tests": [
+    "tests/gates/test_intent_plan.py::test_a_scope_ruling_clears_the_scope_finding_that_refused_done",
+    "tests/gates/test_intent_plan.py::test_a_scope_ruling_does_not_clear_missing_work",
+    "tests/gates/test_intent_plan.py::test_a_scope_ruling_does_not_clear_a_weakened_gate",
+    "tests/gates/test_intent_plan.py::test_a_scope_ruling_does_not_clear_plan_lines_left_out",
+    "tests/gates/test_intent_plan.py::test_a_missing_work_fail_is_judged_again_once_a_ruling_brings_a_cut_piece_back",
+    "tests/gates/test_intent_plan.py::test_a_comment_that_rules_nothing_clears_nothing",
+    "tests/gates/test_intent_plan.py::test_a_ruling_is_judged_once_and_again_when_it_is_amended",
+    "tests/gates/test_intent_plan.py::test_a_ruling_without_a_time_is_judged",
+    "tests/gates/test_intent_plan.py::test_a_stored_pass_stands_when_a_ruling_lands",
+    "tests/gates/test_intent_plan.py::test_a_fail_stands_until_the_classifier_answers_on_the_ruling",
+    "tests/gates/test_intent_plan.py::test_only_the_scope_questions_read_the_rulings",
+    "tests/swarm/test_trace_plan.py::test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat",
+    "tests/swarm/test_fresh_checks.py::test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much"
+  ]
+}

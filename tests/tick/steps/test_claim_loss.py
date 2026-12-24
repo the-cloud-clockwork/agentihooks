@@ -105,6 +105,7 @@ def test_retirement_preserves_other_claims_and_fences_its_own_reopen(
             "task",
             {"state": "open", "claimed_by": ""},
             if_state=tick.ACTIVE,
+            if_match={"claimed_by": agent.name, "claim_generation": 0},
         )
     else:
         ledger.update_task.assert_not_called()

@@ -9,6 +9,7 @@ from threading import Lock
 
 from scripts.ci_lab import contract
 from scripts.ci_lab.digests import LOCKFILE, Toolchain
+from scripts.ci_mutation.stats_cache import CONSTRAINTS, EXCLUDES
 
 __all__ = ["IMAGE", "WorkerImage", "keyed", "shared"]
 
@@ -52,5 +53,13 @@ def shared(environ: Mapping[str, str]) -> WorkerImage:
 
 
 def keyed(toolchain: Toolchain, image: str, files: Mapping[str, str]) -> Toolchain:
-    """Return the toolchain a head's units are keyed on: one read of the wanted worker image and the head's locks."""
-    return replace(toolchain, lockfile=files.get(LOCKFILE, ""), pyproject=files.get("pyproject.toml", ""), image=image)
+    """Return the toolchain a head's units are keyed on: one read of the wanted worker image and the head's locks, test
+    excludes and test constraints."""
+    return replace(
+        toolchain,
+        lockfile=files.get(LOCKFILE, ""),
+        pyproject=files.get("pyproject.toml", ""),
+        image=image,
+        excludes=files.get(EXCLUDES, ""),
+        constraints=files.get(CONSTRAINTS, ""),
+    )

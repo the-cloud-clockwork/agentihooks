@@ -1,0 +1,14 @@
+{
+  "id": "swarm-phase-release-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "A phase builds as soon as the phases it depends on are done, whatever planning or plan review it stores: no planner is queued for it, no plan review stands before its tasks, and the page is served that phase as building. The tick adds one release task to a release phase whose build tasks are done, and tells the master once of a phase that builds with no task in scope. A Doctor swarm, and a swarm that is neither running nor drained, gets neither.",
+  "seam": "scripts.swarm.phase_planning.planning_pass and scripts.swarm.phase_state.lifecycle, over a real ledger file, and scripts.swarm_ledger.ledger_server.page_view",
+  "tests": [
+    "tests/swarm/test_phase_release.py::test_a_phase_stored_as_automatic_builds_and_no_planner_is_queued_for_it",
+    "tests/swarm/test_phase_release.py::test_the_pass_acts_only_on_a_running_or_drained_swarm",
+    "tests/swarm/test_phase_release.py::test_a_phase_without_tasks_raises_one_master_notice",
+    "tests/swarm/test_phase_release.py::test_a_release_phase_gets_one_release_task_on_the_tick_its_build_tasks_are_done",
+    "tests/swarm_ledger/test_rendered_from_api.py::test_a_phase_stored_with_a_plan_review_is_served_as_building"
+  ]
+}

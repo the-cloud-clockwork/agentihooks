@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger.repository import refresh, sqlite
+from scripts.swarm_ledger.repository import events, refresh, sqlite
 from tests.swarm_ledger.test_sqlite import CONTENT, chat, store
 
 CLAIM = {"op": "task_update", "id": "u1", "by": "eng", "item": "tasks/t2", "fields": {"state": "claimed"}}
@@ -253,3 +253,114 @@ def test_a_changed_array_element_is_patched_and_its_siblings_are_kept(
 def test_a_reached_key_stored_as_an_array_is_reread_whatever_its_cached_shape(tmp_path: Path) -> None:
     repo = probed(tmp_path, {"m": [1]})
     assert reread(repo, {"m": {"a": 1}}, [["m", ["index", 0, 0]]]) == {"m": [1]}
+
+
+LOG = [{"rev": revision, "kind": "k", "target": str(revision)} for revision in (1, 2, 2, 3)]
+
+
+def logged(tmp_path: Path) -> Any:
+    """A repository holding LOG as the event log of the ledger named ledger."""
+    repo = store(tmp_path)
+    repo.create("ledger", CONTENT)
+    with repo.connect() as connection, connection:
+        events.write_events(connection, "ledger", LOG)
+    return repo
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+def test_a_held_event_log_reads_only_the_events_added_since(tmp_path: Path) -> None:
+    repo = logged(tmp_path)
+    added = [{"rev": 4, "kind": "k"}, {"rev": 4, "kind": "l"}]
+    queries: list[str] = []
+    with repo.connect() as connection, connection:
+        held = events.read_events(connection, "ledger")
+        events.append_events(connection, "ledger", added, 4)
+        connection.set_trace_callback(queries.append)
+        served = events.read_events(connection, "ledger", held)
+        read = [query for query in queries if query.startswith("SELECT value")]
+        assert served == events.read_events(connection, "ledger") == [*LOG[2:], *added]
+    assert served[0] is held[2]
+    assert served[1] is held[3]
+    assert len(read) == 1
+    assert "revision>" in read[0]
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+@pytest.mark.parametrize(
+    "held",
+    [[], [{"rev": 3}], [{"rev": 1, "kind": "k", "target": "1"}, {"kind": "legacy"}]],
+    ids=["none", "short", "no-rev"],
+)
+def test_a_held_event_log_the_store_does_not_continue_is_read_whole(tmp_path: Path, held: list[dict[str, Any]]) -> None:
+    with logged(tmp_path).connect() as connection:
+        assert events.read_events(connection, "ledger", held) == LOG
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+def test_a_foreign_write_refresh_reads_no_untouched_record_and_no_older_event(tmp_path: Path) -> None:
+    reader: Any = store(tmp_path)
+    writer = store(tmp_path)
+    reader.create("ledger", CONTENT)
+    reader.apply_ops("ledger", ops=[chat(0), CLAIM])
+    cached = reader.current("ledger")
+    writer.apply_ops("ledger", ops=[chat(1), {**CLAIM, "fields": {"state": "done"}}])
+    queries: list[str] = []
+    reader.trace = queries.append
+    served = reader.current("ledger")
+    whole_log = [
+        query for query in queries if query.startswith("SELECT value FROM events") and "revision>" not in query
+    ]
+    listed = [query for query in queries if "parent='[\"tasks\"]'" in query or "parent='[\"chat\"]'" in query]
+    assert whole_log == []
+    assert listed == []
+    assert served.state == whole(tmp_path).state
+    assert served.state["tasks"][0] is cached.state["tasks"][0]
+    state, _ = reader.apply_ops("ledger", ops=[chat(9)])
+    assert state == whole(tmp_path).state
+
+
+def relist(repo: Any, old: list[Any], reached: list[list[Any]]) -> list[Any] | None:
+    """The probe list as relisted from old, given the paths under it that changed."""
+    paths = {refresh.encode([*PROBE, "list", *parts]) for parts in reached}
+    with repo.connect() as connection:
+        return refresh.relisted(connection, "ledger", refresh.encode([*PROBE, "list"]), old, paths)
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+def test_records_added_at_the_end_of_a_list_are_read_alone(tmp_path: Path) -> None:
+    stored = [{"id": "x", "v": 1}, {"id": "y", "v": 2}, {"id": "a", "w": {"k": [1]}}]
+    repo = probed(tmp_path, {"list": stored})
+    old = [dict(stored[0])]
+    reached = [
+        [["id", "y", 0]],
+        [["id", "y", 0], "id"],
+        [["id", "y", 0], "v"],
+        [["id", "a", 0]],
+        [["id", "a", 0], "id"],
+        [["id", "a", 0], "w"],
+        [["id", "a", 0], "w", "k"],
+        [["id", "a", 0], "w", "k", ["index", 0, 0]],
+    ]
+    served = relist(repo, old, reached)
+    assert served is not None
+    assert served == stored
+    assert served[0] is old[0]
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+@pytest.mark.parametrize(
+    ("old", "reached"),
+    [
+        ([{"id": "x"}, {"id": "gone"}, {"id": "y"}], [[["id", "gone", 0]]]),
+        ([{"id": "y"}, {"id": "x"}], [[["id", "x", 0]], [["id", "y", 0]]]),
+        ([], [[["id", "y", 0]]]),
+        ([{"id": "y"}], [[["id", "y", 0]]]),
+        ([{"id": "x"}], [[]]),
+    ],
+    ids=["removed", "moved", "gap", "same-id", "list-itself"],
+)
+def test_a_list_changed_anywhere_but_its_end_is_reread(
+    tmp_path: Path, old: list[Any], reached: list[list[Any]]
+) -> None:
+    repo = probed(tmp_path, {"list": [{"id": "x"}, {"id": "y"}]})
+    assert relist(repo, old, reached) is None

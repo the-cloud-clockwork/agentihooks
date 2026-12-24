@@ -29,6 +29,7 @@ _fixture = priority
 pytestmark = pytest.mark.unit
 SLUG = "sw"
 SLICED = {"id": "t9", "phase": "p", "slice": "slices/s", "lane": "eng", "pr_url": URL, "state": "pr"}
+FOLLOW_UP = {**SLICED, "id": "t7", "follow_up": True}
 OTHER = {"id": "t8", "phase": "q", "lane": "eng", "pr_url": URL, "state": "pr"}
 MERGED = {"id": "t9", "merged_into": "t5", "lane": "eng", "pr_url": URL, "state": "done"}
 TARGET = {"id": "t5", "phase": "p", "slice": "slices/s", "lane": "eng", "state": "open"}
@@ -36,12 +37,8 @@ Transport = Callable[[str, str, dict[str, Any] | None], dict[str, Any]]
 Served = Callable[..., list[str]]
 
 
-def focus(target: str) -> dict[str, str]:
-    return {"verb": "focus", "target": target}
-
-
-def freeze(target: str) -> dict[str, str]:
-    return {"verb": "freeze", "target": target}
+def focus(target: str, by: str = "master@a1b2c3-0001", **fields: str) -> dict[str, str]:
+    return {"verb": "focus", "target": target, "by": by, **fields}
 
 
 def ledger_state(tasks: list[dict[str, Any]], records: list[dict[str, str]], filler: int) -> dict[str, Any]:
@@ -111,17 +108,19 @@ def ancestors(node: str) -> list[dict[str, Any]]:
         pytest.param([SLICED], [focus("plans/b")], False, id="another-plan"),
         pytest.param([{**SLICED, "kind": "ops"}], [focus("kind:ops")], True, id="kind-selector"),
         pytest.param([{**SLICED, "kind": "ops"}], [focus("kind:research")], False, id="other-kind"),
-        pytest.param([SLICED], [focus("phases/p"), freeze("lane:eng")], True, id="lane-freeze-farther-than-focus"),
-        pytest.param([SLICED], [focus("plans/a"), freeze("slices/s")], False, id="slice-freeze-nearer-than-focus"),
-        pytest.param([SLICED], [focus("slices/s"), freeze("plans/a")], True, id="slice-focus-nearer-than-freeze"),
-        pytest.param([{**SLICED, "frozen": True}], [focus("phases/p")], False, id="explicit-frozen"),
+        pytest.param([FOLLOW_UP], [focus("phases/p")], False, id="follow-up-under-an-unordered-focus"),
+        pytest.param([FOLLOW_UP], [focus("phases/p", by="operator")], True, id="follow-up-under-his-own-focus"),
+        pytest.param([FOLLOW_UP], [focus("phases/p", quote="ship it")], True, id="follow-up-under-his-words"),
         pytest.param(
-            [{**SLICED, "frozen": False}], [focus("plans/a"), freeze("slices/s")], True, id="explicit-unfrozen"
+            [FOLLOW_UP],
+            [focus("phases/p"), focus("plans/b", by="operator")],
+            False,
+            id="follow-up-with-his-focus-elsewhere",
         ),
+        pytest.param([FOLLOW_UP, SLICED], [focus("phases/p")], True, id="another-task-beside-a-follow-up"),
         pytest.param([MERGED, TARGET], [focus("phases/p")], True, id="merged-into-a-focused-phase"),
         pytest.param([MERGED, TARGET], [focus("plans/a")], True, id="merged-into-a-focused-plan"),
         pytest.param([MERGED, TARGET], [focus("tasks/t5")], True, id="merged-into-a-focused-task"),
-        pytest.param([MERGED, TARGET], [focus("plans/a"), freeze("slices/s")], False, id="merged-into-a-frozen-slice"),
         pytest.param([MERGED], [focus("tasks/t5")], True, id="merged-into-a-task-the-ledger-lost"),
         pytest.param([MERGED], [focus("phases/p")], False, id="merged-into-a-lost-task-under-no-focus"),
         pytest.param([OTHER, SLICED], [focus("phases/p")], True, id="second-task-focused"),
@@ -139,8 +138,8 @@ def test_entitlement_keeps_every_priority_semantic(
 @pytest.mark.parametrize(
     ("tasks", "records", "prioritized"),
     [
-        pytest.param([{**SLICED, "rank": "urgent"}], [freeze("phases/p")], True, id="urgent"),
-        pytest.param([SLICED], [freeze("phases/q")], False, id="no-focus"),
+        pytest.param([{**SLICED, "rank": "urgent"}], [focus("phases/p")], True, id="urgent"),
+        pytest.param([SLICED], [], False, id="no-focus"),
     ],
 )
 def test_urgency_or_no_focus_decides_without_a_hierarchy_read(
@@ -200,7 +199,7 @@ def test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_refused(served: Ser
     assert len(requests) == 1
 
 
-UNRELATED = [focus("lane:ci"), focus("tasks/t1"), freeze("lane:ci"), freeze("kind:research"), freeze("tasks/t2")]
+UNRELATED = [focus("lane:ci"), focus("tasks/t1"), focus("kind:research"), focus("tasks/t2")]
 
 
 def covering(task: str) -> list[dict[str, Any]]:
@@ -218,14 +217,10 @@ def freeze_reads(requests: list[str]) -> list[str]:
     ("tasks", "records", "prioritized"),
     [
         pytest.param([SLICED], [focus("slices/s"), *UNRELATED], True, id="slice-focus"),
-        pytest.param([SLICED], [focus("plans/a"), freeze("slices/s"), *UNRELATED], False, id="nearer-slice-freeze"),
-        pytest.param([SLICED], [focus("slices/s"), freeze("plans/a"), *UNRELATED], True, id="nearer-slice-focus"),
-        pytest.param([SLICED], [focus("phases/p"), freeze("lane:eng"), *UNRELATED], True, id="farther-lane-freeze"),
+        pytest.param([SLICED], [focus("plans/a"), *UNRELATED], True, id="plan-focus"),
+        pytest.param([FOLLOW_UP], [focus("phases/p"), *UNRELATED], False, id="follow-up-under-an-unordered-focus"),
         pytest.param([{**SLICED, "kind": "ops"}], [focus("kind:ops"), *UNRELATED], True, id="kind-selector"),
-        pytest.param([{**SLICED, "frozen": True}], [focus("phases/p"), *UNRELATED], False, id="explicit-frozen"),
-        pytest.param(
-            [MERGED, TARGET], [focus("plans/a"), freeze("slices/s"), *UNRELATED], False, id="merged-into-a-frozen-slice"
-        ),
+        pytest.param([MERGED, TARGET], [focus("plans/a"), *UNRELATED], True, id="merged-into-a-focused-plan"),
         pytest.param([MERGED], [focus("tasks/t5"), *UNRELATED], True, id="merged-into-a-task-the-ledger-lost"),
         pytest.param([OTHER, SLICED], [focus("phases/p"), *UNRELATED], True, id="second-task-focused"),
         pytest.param([OTHER], [focus("phases/p"), *UNRELATED], False, id="only-task-unfocused"),
@@ -249,19 +244,19 @@ def test_entitlement_holds_beside_records_covering_no_task(
             [
                 focus("plans/a"),
                 focus("phases/q"),
-                freeze("slices/s"),
-                freeze("lane:eng"),
+                focus("slices/s"),
+                focus("lane:eng"),
                 focus("kind:ops"),
                 *UNRELATED,
             ],
-            [("focus", "plans/a"), ("freeze", "slices/s"), ("freeze", "lane:eng"), ("focus", "kind:ops")],
+            ["plans/a", "slices/s", "lane:eng", "kind:ops"],
             id="chain-and-selectors",
         ),
         pytest.param(
             [MERGED, TARGET],
             "t9",
-            [focus("tasks/t5"), freeze("slices/s"), focus("plans/a"), focus("tasks/t9"), *UNRELATED],
-            [("focus", "tasks/t5"), ("freeze", "slices/s"), ("focus", "plans/a"), ("focus", "tasks/t9")],
+            [focus("tasks/t5"), focus("slices/s"), focus("plans/a"), focus("tasks/t9"), *UNRELATED],
+            ["tasks/t5", "slices/s", "plans/a", "tasks/t9"],
             id="merged-into-chain",
         ),
         pytest.param([OTHER], "t8", [focus("phases/p"), *UNRELATED], [], id="nothing-covers-the-task"),
@@ -272,10 +267,10 @@ def test_the_freezes_read_for_a_task_answers_only_the_records_covering_it(
     tasks: list[dict[str, Any]],
     task: str,
     records: list[dict[str, str]],
-    kept: list[tuple[str, str]],
+    kept: list[str],
 ) -> None:
     requests = served(tasks, records)
-    assert [(row["verb"], row["target"]) for row in covering(task)] == kept
+    assert [row["target"] for row in covering(task)] == kept
     assert requests == [f"freezes?task={task}"]
 
 
@@ -295,7 +290,7 @@ def services_of(tmp_path: Path, tasks: list[dict[str, Any]], records: list[dict[
 
 @pytest.mark.feature("merge-priority-scoped-freeze-read")
 def test_the_route_answers_the_covering_records_with_their_revision(tmp_path: Path) -> None:
-    services = services_of(tmp_path, [SLICED], [focus("plans/a"), freeze("lane:ci")])
+    services = services_of(tmp_path, [SLICED], [focus("plans/a"), focus("lane:ci")])
     reply = routes.ledger_read(services, SLUG, "freezes", {"task": "t9"})
     assert [(row["verb"], row["target"]) for row in reply["data"]] == [("focus", "plans/a")]
     assert reply["revision"] == resources.revision(reply["data"])
@@ -311,7 +306,7 @@ def test_the_route_refuses_a_task_the_ledger_lacks_as_missing(tmp_path: Path) ->
 
 @pytest.mark.feature("merge-priority-scoped-freeze-read")
 def test_a_plain_freezes_read_with_the_task_key_passes_the_gate(tmp_path: Path) -> None:
-    services = services_of(tmp_path, [SLICED], [focus("plans/a"), freeze("lane:ci")])
+    services = services_of(tmp_path, [SLICED], [focus("plans/a"), focus("lane:ci")])
     handler = SimpleNamespace(path=f"/api/v1/ledgers/{SLUG}/freezes?task=t9", headers={})
     reply = routes.ledger_get(handler, services, SLUG, "freezes")
     assert reply is not None
@@ -320,7 +315,7 @@ def test_a_plain_freezes_read_with_the_task_key_passes_the_gate(tmp_path: Path) 
 
 @pytest.mark.feature("merge-priority-scoped-freeze-read")
 def test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_request(served: Served) -> None:
-    requests = served([OTHER, SLICED], [focus("phases/p"), *UNRELATED, *(freeze(f"tasks/f{n}") for n in range(150))])
+    requests = served([OTHER, SLICED], [focus("phases/p"), *UNRELATED, *(focus(f"tasks/f{n}") for n in range(150))])
     assert entitled() is True
     assert freeze_reads(requests) == ["freezes?task=t8", "freezes?task=t9"]
 
@@ -337,7 +332,7 @@ def test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_r
 def test_any_other_refusal_of_the_freezes_read_for_a_task_is_raised(
     monkeypatch: pytest.MonkeyPatch, code: int, error: str
 ) -> None:
-    rows = [focus("plans/a"), freeze("tasks/t2")]
+    rows = [focus("plans/a"), focus("tasks/t2")]
     reads: list[tuple[str, bool]] = []
 
     def resource(slug: str, path: str, collection: bool = False, **_: Any) -> list[dict[str, str]]:
@@ -357,7 +352,7 @@ def test_any_other_refusal_of_the_freezes_read_for_a_task_is_raised(
 def test_an_older_server_refusing_the_task_key_answers_from_the_whole_freezes_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rows = [focus("plans/a"), freeze("tasks/t2")]
+    rows = [focus("plans/a"), focus("tasks/t2")]
     reads: list[tuple[str, str, bool]] = []
 
     def resource(slug: str, path: str, collection: bool = False, **_: Any) -> list[dict[str, str]]:

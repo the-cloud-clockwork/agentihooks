@@ -65,7 +65,10 @@ class Drill:
         return container
 
     def stop(self, container: str) -> None:
-        docker("kill", container)
+        killed = docker("kill", container, check=False)
+        if killed.returncode:
+            last = docker("logs", "--tail", "50", container, check=False)
+            raise RuntimeError(f"cannot kill {container}: {killed.stderr.strip()}; it said: {last.stderr[-3000:]}")
         docker("network", "disconnect", self.network, container)
 
     def restart(self, container: str, action: str) -> dict[str, Any]:

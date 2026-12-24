@@ -1,8 +1,10 @@
-"""The open pull requests of a repository and the committer date of one of its commits, read through the lab App.
+"""The open pull requests and plant branches of a repository and when a head was committed or pushed, read through the
+lab App.
 
 `OpenPulls` returns one reading of every page of a repository's open pull requests, each row checked to hold the
-fields a reconciliation reads, and the committer date of one commit, both through the lab App; it reuses the paging
-and App auth helpers of `scripts.ci_lab.stale_heads` and keeps one token for a repository for the reader's life.
+fields a reconciliation reads, the committer date of one commit, the heads of the plant branches and the push that left
+a head on its branch; it reuses the paging and App auth helpers of `scripts.ci_lab.stale_heads` and keeps one token for
+a repository for the reader's life.
 """
 
 from collections.abc import Callable, Mapping
@@ -14,11 +16,13 @@ import requests
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
 from scripts.ci_lab.intake import slug
 from scripts.ci_lab.stale_heads import (
+    PLANTS,
     PULLS,
     _pages,  # pyright: ignore[reportPrivateUsage]
     app,
 )
 
+ACTIVITY = "activity"
 COMMITS = "commits"
 UPDATED = "updated_at"
 FIELDS = (
@@ -50,7 +54,7 @@ def _checked(row: Any) -> Mapping[str, Any]:
 
 
 class OpenPulls:
-    """The open pull requests and commit dates of the repositories the lab App can read."""
+    """The open pull requests, plant branches, commit dates and pushes of the repositories the lab App can read."""
 
     def __init__(self, auth: Callable[[str], Token] = app) -> None:
         self.auth = auth
@@ -68,6 +72,25 @@ class OpenPulls:
             return [_checked(row) for row in _pages(name, PULLS, {"state": "open"}, self._token(name))]
         except (KeyError, TypeError, ValueError, OSError) as error:
             raise OSError(f"the open pull requests of {name} cannot be read: {error!r}") from error
+
+    def plants(self, repo: str) -> dict[str, str]:
+        """Return the head of every plant branch of the repository, by ref."""
+        name = slug(repo)
+        try:
+            return {row["ref"]: row["object"]["sha"] for row in _pages(name, PLANTS, {}, self._token(name))}
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            raise OSError(f"the plant branches of {name} cannot be read: {error!r}") from error
+
+    def pushed(self, repo: str, ref: str, sha: str) -> tuple[datetime, str]:
+        """Return the aware time and the actor of the newest activity that left the branch at the head, which GitHub
+        lists newest first."""
+        name = slug(repo)
+        try:
+            rows = _pages(name, ACTIVITY, {"ref": ref}, self._token(name))
+            push = [row for row in rows if row["after"] == sha][0]
+            return datetime.fromisoformat(push["timestamp"]), push["actor"]["login"]
+        except (LookupError, TypeError, ValueError, OSError) as error:
+            raise OSError(f"the activity of {ref} in {name} cannot be read: {error!r}") from error
 
     def committed(self, repo: str, sha: str) -> datetime:
         """Return the aware UTC committer date of one commit of the repository."""

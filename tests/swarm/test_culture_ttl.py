@@ -20,10 +20,10 @@ TEXT = "# Culture\n\n- keep shipping\n- review twice\n"
 
 @pytest.fixture
 def culture(monkeypatch: pytest.MonkeyPatch) -> SwarmCulture:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(seats, "_now_ms", lambda: NOW)
-    return SwarmCulture(FakeRedis(decode_responses=True))
+    return SwarmCulture(StoreDouble())
 
 
 def _index(culture: SwarmCulture, line: str) -> None:

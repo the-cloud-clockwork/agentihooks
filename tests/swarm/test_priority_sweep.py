@@ -320,9 +320,7 @@ def test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval(
         ("tasks/t1", {"state": "blocked"}, False),
         ("followups/f1", {"needs_operator": True}, True),
         ("followups/f1", {}, False),
-        ("phases/p1", {"review": {"escalated": True}}, True),
-        ("phases/p1", {"review": {"escalated": False}}, False),
-        ("phases/p1", {"review": None}, False),
+        ("phases/p1", {"review": {"escalated": True}}, False),
         ("phases/p1", {}, False),
     ],
 )

@@ -21,7 +21,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 from scripts import ci_cpu_quota
 from scripts.ci_lab import contract, requirements, worktrees
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
+from scripts.ci_lab.sandbox import CannotRun
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
 
@@ -220,9 +221,11 @@ class Client:
         """Record the job's outcome; False when the token no longer holds the lease."""
         return self._held("/complete", {"job": job, "token": token, "outcome": outcome}) is not None
 
-    def crash(self, job: str, token: str, reason: str) -> bool:
-        """Record why the lease's unit raised; False when the token no longer holds the lease."""
-        return self._held("/crash", {"job": job, "token": token, "reason": reason}) is not None
+    def crash(self, job: str, token: str, reason: str, missing: Sequence[str] = ()) -> bool:
+        """Record why the lease's unit raised, with the packages the lab's cache lacks when that is why; False when the
+        token no longer holds the lease."""
+        body = {"job": job, "token": token, "reason": reason, **({"missing": list(missing)} if missing else {})}
+        return self._held("/crash", body) is not None
 
     def put(self, url: str, path: Path) -> None:
         """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
@@ -346,13 +349,15 @@ class Worker:
         return list(self.running.values())
 
     def _reported(self, lease: Lease) -> None:
-        """Run one unit; when it raises, post its crash reason under the lease and raise on. A scheduler that does not
-        take the reason changes nothing."""
+        """Run one unit; when it raises, post its crash reason under the lease, with the packages the lab's cache lacks
+        when that is why, and raise on. A scheduler that does not take the reason changes nothing."""
         try:
             self._unit(lease)
         except BaseException as error:
+            lacks = error.missing if isinstance(error, CannotRun) else ()
+            missing = [URL_QUERY.sub("", name) for name in lacks]
             with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
-                self.client.crash(lease.job, lease.token, crash_reason(error))
+                self.client.crash(lease.job, lease.token, crash_reason(error), missing)
             raise
 
     def _unit(self, lease: Lease) -> None:

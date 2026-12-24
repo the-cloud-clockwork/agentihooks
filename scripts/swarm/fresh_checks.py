@@ -1,8 +1,11 @@
 import json
+import subprocess
+import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 
 def how_we_work_open() -> bool:
@@ -11,6 +14,23 @@ def how_we_work_open() -> bool:
     rows = enforcement.load_all_enforcements()
     text = next((str(row.get("message", "")) for row in rows if row.get("id") == "bundle-how-we-work"), "").casefold()
     return "the swarm is open" in text and "paused" not in text and "the swarm is closed" not in text
+
+
+def bundle_enforcement_ends() -> bool:
+    """Whether every loaded enforcement of the bundle ends within seven days or carries the operator's words, and the
+    how we work text asks for at least 30 agents."""
+    from hooks.context import enforcement, profile_chain
+    from scripts import ttl
+
+    def kept(row: dict[str, Any]) -> bool:
+        limit = ttl.ends({name: value for name, value in row.items() if name != "ends_at"})
+        return ttl.forced(row) or ttl.ends(row) <= limit
+
+    bundle = dict(profile_chain.bundle_roots(cast(Any, profile_chain).read_state())).get("root")
+    rows = enforcement.load_all_enforcements()
+    shipped = [row for row in rows if bundle and Path(str(row.get("store", ""))).is_relative_to(bundle)]
+    text = next((str(row.get("message", "")) for row in rows if row.get("id") == "bundle-how-we-work"), "").casefold()
+    return "at least 30 agents" in text and all(kept(row) for row in shipped)
 
 
 def quota_refresh_answer() -> bool:
@@ -115,6 +135,106 @@ def master_fallback_slow_start() -> bool:
     return ended == [(0, "bound"), (-1, "TimeoutExpired")] and printed == ["waiting for the bind"]
 
 
+def master_fence_before_fallback() -> bool:
+    """Whether a forced start fences the silent master before it places another, every door then refuses only the old
+    one, and a master whose own hooks still beat is not replaced."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+
+    from scripts.inbox import cli as inbox_cli
+    from scripts.inbox.store import InboxError
+    from scripts.swarm import (
+        clearance,
+        master_critical,
+        master_fallback,
+        master_launch,
+        master_move,
+        operator_grace,
+        take_master,
+        tick_master,
+    )
+    from scripts.swarm.naming import NameRegistry
+    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm_v2 import master_fence
+
+    old, new = "master@abcdef-0001", "master@abcdef-0002"
+    steps: list[str] = []
+    marks: dict[str, int] = {}
+
+    def mark(key: str, name: str, at: int) -> None:
+        steps.append("fenced")
+        marks[name] = at
+
+    def marked(key: str, name: str) -> bool:
+        return name in marks
+
+    def place(*launch: Any) -> str:
+        steps.append("placed")
+        return new
+
+    def current(registry: Any, name: str) -> str:
+        return name
+
+    def nobody() -> set[str]:
+        return set()
+
+    def door(call: Callable[..., object], *args: Any) -> bool:
+        try:
+            call(*args)
+        except (InboxError, SwarmError):
+            return False
+        return True
+
+    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked}
+    redis: Any = Mock(**writes)
+    reads: dict[str, Any] = {
+        "redis": redis,
+        "agents.return_value": [],
+        "config.return_value": SimpleNamespace(state="running"),
+    }
+    store: Any = Mock(**reads)
+    runtime: Any = SimpleNamespace(live_names=nobody)
+
+    def starts(beat: int) -> bool:
+        environ = {master_fallback.SWARMS: "probe", master_fallback.MINUTES: "20"}
+        launch = Mock(return_value=0)
+        with patch.object(master_move, "reported_at", return_value=beat):
+            master_fallback.check(store, environ, nobody, 1_300_000, {"probe": 1}, launch)
+        return launch.called
+
+    def opened(name: str) -> list[bool]:
+        op = {"op": "add", "thread": "notes", "by": name}
+        ctx = SimpleNamespace(author=str, refused=[])
+        fence = cast(Any, master_fence).Fence("probe", connect=Mock(return_value=redis))
+        return [
+            fence.apply({}, op, ctx, Mock(return_value=True)),
+            door(inbox_cli.refuse_replaced, store, name),
+            door(clearance.admitted, store, name, False),
+        ]
+
+    with (
+        patch.object(tick_master, "finish_dead_starting"),
+        patch.object(operator_grace, "refuse"),
+        patch.object(take_master, "retired"),
+        patch.object(master_move, "holders", return_value={old: AgentRecord(old, MASTER, MASTER)}),
+        patch.object(master_launch, "_front_doors", return_value=[]),
+        patch.object(master_launch, "_starting_leads", return_value=[]),
+        patch.object(master_launch, "_seat_occupant", return_value=old),
+        patch.object(master_launch, "_new", side_effect=place),
+        patch.object(master_critical, "active", return_value=False),
+        patch.object(NameRegistry, "resolve", current),
+        patch.object(NameRegistry, "slug_of", return_value="probe"),
+        redirect_stderr(StringIO()),
+    ):
+        cast(Any, master_launch)._start_fresh(store, "probe", runtime, 1, nobody(), False, False)
+        doors = [opened(old), opened(new)]
+        return (
+            steps == ["fenced", "placed"]
+            and doors == [[False] * 3, [True] * 3]
+            and [starts(0), starts(1_200_000)] == [True, False]
+        )
+
+
 def launch_check_store_error() -> bool:
     from scripts.hive import join_checks, join_report
     from scripts.hub.launch_checks import failed_checks
@@ -168,6 +288,24 @@ def login_quota_account() -> bool:
         quota_usage.record_rate_limits("declared", limits, envs.claude_interactive_child(shell, "declared"))
         found = [readings.latest_snapshot(name) is not None for name in ("stored", "declared", "other")]
     return found == [True, True, False]
+
+
+def quota_refreshed_notice() -> bool:
+    """Whether a session that worked through a spent week hears once that it was refreshed with its reset date
+    unchanged, and a repaint of an idle status line counts for nothing."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.context import quota_refresh, quota_usage
+
+    def told(used: float, api_ms: float) -> str:
+        limits: dict[str, Any] = {"seven_day": {"used_percentage": used, "resets_at": 4_000_000_000}}
+        quota_usage.record_rate_limits("probe", limits, {}, api_ms)
+        return quota_refresh.notice("probe", "claude") or ""
+
+    with TemporaryDirectory() as folder, patch.object(quota_usage, "AGENTIHOOKS_HOME", Path(folder)):
+        first, refreshed, *later = [told(97, 1), told(6, 2), told(6, 2), told(97, 2), told(7, 3)]
+    return "QUOTA REFRESHED" in refreshed and not any((first, *later))
 
 
 def hook_caches_without_redis() -> bool:
@@ -304,6 +442,26 @@ def message_step_expiry() -> bool:
     )
 
 
+def master_loop_pooled_item() -> bool:
+    """Whether a repeated master loop send is confirmed at every seat of its swarm and refused anywhere else."""
+    from scripts.swarm import master_loop
+    from scripts.tick.deadline import Deadline
+
+    def confirmed(address: str, named: str) -> bool:
+        held = SimpleNamespace(id=master_loop.item_id("probe", None), ref=named, address=address)
+        inbox = cast(Any, SimpleNamespace(send=Mock(return_value=held)))
+        return master_loop.deliver(inbox, Deadline.after(60), "probe", None, "duties")[0]
+
+    own = master_loop.ref("probe", None)
+    seats = ("master@probe", "slave@probe", "master-2@probe", "slave-2@probe")
+    strangers = ("master-2@other", "engineer@other", "master@323133-1471")
+    return (
+        all(confirmed(seat, own) for seat in seats)
+        and not any(confirmed(address, own) for address in strangers)
+        and not confirmed(seats[2], "other")
+    )
+
+
 def lab_count_outside_turn() -> bool:
     """Whether the lab counts a finished attempt once and without the turn its other queue writes take."""
     from scripts.ci_lab import queue
@@ -332,6 +490,169 @@ def lab_count_outside_turn() -> bool:
     return counted == [True, False] and (waited, turn.__enter__.call_count) == (0, 1)
 
 
+def lab_missing_inputs_named() -> bool:
+    """Whether the lab refuses a repository without its inputs before it reads one, naming each missing file."""
+    from pathlib import Path
+
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.intake import GradeRequest
+    from scripts.ci_lab.units import Priority
+
+    expander = scheduler.MirrorExpander(Path("node"), Path("stores"), Mock(), Mock(), Mock())
+    request = GradeRequest("probe", "head", "base", Priority.PULL_REQUEST, "probe", False)
+    with (
+        patch.object(expander, "_mirror"),
+        patch.object(expander, "_files", return_value={}),
+        patch.object(expander, "_diffed", return_value=("", {})),
+        patch.object(expander, "_git", side_effect=ValueError("read an input first")),
+    ):
+        try:
+            expander.expand(request)
+        except ValueError as refusal:
+            paths = ".github/workflows/test.yml, .github/input-keys.json, delivery.yaml"
+            return str(refusal) == f"probe lacks lab inputs at base: {paths}"
+    return False
+
+
+def cut_holds_and_groups() -> bool:
+    """Whether a task every cut hold stopped can be claimed, an unfinished dependency still holds one, and the ledger
+    refuses to group two tasks."""
+    from copy import deepcopy
+
+    from scripts.swarm import claim_hold
+    from scripts.swarm_ledger import ledger_groups, ledger_tasks
+    from scripts.swarm_ledger.repository import hierarchy
+
+    def task(name: str, **fields: Any) -> dict[str, Any]:
+        return {"id": name, "title": name, "state": "open", "lane": "eng", "phase": "later", **fields}
+
+    def record(verb: str, target: str) -> dict[str, Any]:
+        return {"verb": verb, "target": target, "by": "master@probe", "at": 1, "reason": ""}
+
+    def context() -> Any:
+        kept: dict[str, Any] = {"refused": [], "dropped": [], "events": [], "unstored": set(), "meta": {}, "stamps": {}}
+        return MagicMock(at=1, rev=1, slug="probe", dirty=False, author=str, **kept)
+
+    def held(name: str) -> str:
+        return claim_hold.hold(rows[name], rows, doc, graph, "", "probe")
+
+    unproven = {"awaiting": "verify", "contract": {"after": "yes", "after_at": "99999999999999"}}
+    tasks = [
+        task("stopped", description="Thin.", enhancement="needed", **unproven),
+        task("other", phase="first"),
+        task("waiting", depends_on=["other"]),
+    ]
+    phases = [{"id": "first", "title": "first"}, {"id": "later", "title": "later", "depends_on": ["first"]}]
+    freezes = [record("freeze", "tasks/stopped"), record("focus", "tasks/other")]
+    doc: dict[str, Any] = {"overview": "o", "tasks": tasks, "phases": phases, "freezes": freezes, "planning": "auto"}
+    rows = {row["id"]: row for row in tasks}
+    graph: dict[str, Any] = cast(Any, hierarchy).project(doc)[0]
+    if held("stopped") or held("waiting") != "it waits on task other":
+        return False
+    before, group = deepcopy(doc), context()
+    fold = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/other", "members": ["waiting"]}
+    if ledger_groups.apply(doc, fold, group) or not group.refused or doc != before:
+        return False
+    claim = {
+        "op": "task_update",
+        "id": "claim",
+        "by": "swarm",
+        "item": "tasks/stopped",
+        "fields": {"state": "claimed", "claimed_by": "engineer@probe-0001"},
+    }
+    return ledger_tasks.apply(doc, claim, context()) and rows["stopped"]["claimed_by"] == "engineer@probe-0001"
+
+
+def lab_plant_without_delivery() -> bool:
+    """Whether the lab takes in a plant branch head it never received, by the time and actor of its push, and leaves
+    alone one it knows and one pushed more than a day ago."""
+    from datetime import UTC, datetime
+
+    from scripts.ci_lab import reconciliation
+
+    now_ms = 2 * reconciliation.FRESH_MS
+    pushes = {"lost": now_ms - 1000, "graded": now_ms - 1000, "old": now_ms - reconciliation.FRESH_MS - 1}
+
+    def pushed(repo: str, ref: str, head: str) -> tuple[datetime, str]:
+        return datetime.fromtimestamp(pushes[head] / 1000, UTC), "pusher"
+
+    def known(repo: str, head: str) -> bool:
+        return head == "graded"
+
+    reader = Mock(return_value=[], pushed=pushed)
+    reader.plants.return_value = {f"refs/{head}": head for head in pushes}
+    taken, lines = reconciliation.Reconciliation().run(reader, now_ms, frozenset({"probe/lab"}), known)
+    found = [(event.event, event.repo, event.head, event.actor) for event in taken]
+    return not lines and found == [("plant", "https://github.com/probe/lab", "lost", "pusher")]
+
+
+def lab_stale_test_names() -> bool:
+    """Whether the lab runs a test module changed since its manifest whole, keeps the tests of an unchanged one by name
+    and makes no unit for one the head lacks."""
+    from scripts.ci_lab import expand_tests
+    from scripts.ci_lab.digests import Toolchain
+
+    kept, changed, gone = "tests/test_kept.py", "tests/test_changed.py", "tests/test_gone.py"
+    record: dict[str, Any] = {"units": [], "files": [], "escapes": False}
+    manifest: dict[str, Any] = {"units": [], "tests": {f"{path}::test_a": record for path in (kept, changed, gone)}}
+    tree = {kept: b"def test_a():\n    pass\n", changed: b"def test_b():\n    pass\n"}
+    former = {kept: "1", changed: "2", gone: "3"}
+    toolchain = Toolchain("3.12", {}, "lock", "project", "image", {})
+    found = expand_tests.units(manifest, tree, {kept: "1", changed: "9"}, {}, toolchain, former)
+    return [unit.members for unit in found] == [(f"{kept}::test_a",), (changed,)]
+
+
+def lab_unbuilt_head_refused() -> bool:
+    """Whether the first unit that misses a package ends its lease at once and refuses every open unit of its head by
+    the name of that package."""
+    from scripts.ci_lab import unbuilt
+    from scripts.ci_lab.leases import Leases
+    from scripts.ci_lab.scheduler import Slot
+
+    queue = MagicMock()
+    queue.configure_mock(**{"holds.return_value": False, "members.return_value": set[str]()})
+    ended = Leases(queue, 1, lambda: 0, lambda _: None, 1).crash("tried", "token", "probe", ["probe-package"])
+    queue.job.return_value = SimpleNamespace(crash=queue.crash.call_args.args[2])
+    tried = Slot("test", "tried", [], job="tried", outcome=queue.finish.call_args.args[2])
+    slots = [tried, Slot("test", "other", [], job="other", held=True)]
+    state = SimpleNamespace(run="probe", repo="probe", head="head", refusal="", superseded=False)
+    state.units = {slot.key: slot for slot in slots}
+    replies: dict[str, Any] = {"queue": queue, "grades_of.return_value": []}
+    unbuilt.end(Mock(**replies), cast(Any, state))
+    named = "does not hold: probe-package." in unbuilt.lines(state.refusal, True, slots)
+    return ended and named and [slot.outcome for slot in slots] == ["unbuilt", "unbuilt"]
+
+
+def lab_unexpanded_grade() -> bool:
+    """Whether a head pushed to a lab grade ref that cannot expand answers one failed grade naming its error, with no
+    check run posted."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.intake import GradeRequest
+    from scripts.ci_lab.objects import LocalObjects
+    from scripts.ci_lab.units import Priority
+
+    kept: dict[str, scheduler.State] = {}
+
+    def save(state: scheduler.State) -> None:
+        kept[state.run] = state
+
+    client, checks = MagicMock(), Mock()
+    client.configure_mock(**{"smembers.return_value": set[str](), "hvals.return_value": list[str]()})
+    ports = scheduler.Ports(Mock(), Mock(), checks, Mock())
+    request = GradeRequest("probe", "head", "base", Priority.PULL_REQUEST, "probe", False)
+    with TemporaryDirectory() as folder:
+        objects = LocalObjects(Path(folder))
+        engine = cast(Any, scheduler.Scheduler(client, objects, ports, scheduler.Settings(frozenset())))
+        with patch.object(engine, "save", save), patch.object(engine, "grade", kept.get):
+            engine._refuse(request, "probe", "refs/grade/probe", KeyError("probe"), 1)
+            grades = engine.grades_of("head")
+    answered = [(grade["class"], grade["conclusion"], grade.get("error")) for grade in grades]
+    return answered == [("pull_request", "failure", "KeyError: 'probe'")] and not checks.called
+
+
 def transfer_write_retries() -> bool:
     """Whether a handoff transfer is written when one write came between and refused once every try conflicts."""
     from scripts.handoff import transfers
@@ -341,12 +662,12 @@ def transfer_write_retries() -> bool:
     row = {"id": "probe", "seat": "", "task": "", "successor": "", "at": 1, "binding": {"state": "pending"}}
 
     def written(conflicts: int) -> bool:
-        store = MagicMock()
+        store = cast(Any, MagicMock())
         store.redis.hget.return_value = json.dumps(row)
         pipe = store.redis.pipeline.return_value.__enter__.return_value
-        pipe.execute.side_effect = [Changed()] * conflicts + [None]
+        pipe.configure_mock(**{"execute.side_effect": [Changed()] * conflicts + [None]})
         try:
-            transfers.fresh(store, "probe", "probe", 1)
+            cast(Any, transfers).fresh(store, "probe", "probe", 1)
         except SwarmError:
             return False
         return True
@@ -376,40 +697,1233 @@ def planner_outbox_folder() -> bool:
         patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
         redirect_stderr(StringIO()),
     ):
-        profile = runtime._codex_planner({"HOME": folder, "AGENTIHOOKS_HOME": folder}, folder)[1]
+        profile = cast(Any, runtime)._codex_planner({"HOME": folder, "AGENTIHOOKS_HOME": folder}, folder)[1]
         granted = f'{json.dumps(str(outbox.home()))}="write"' in profile and outbox.home().is_dir()
         (Path(folder) / outbox.NAME).write_text(json.dumps(queued("old")) + "\n")
-        outbox.append(queued("new"))
+        cast(Any, outbox).append(queued("new"))
         outbox.flush(store)
         outbox.flush(store)
     return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]
+
+
+def message_kept_nats_timeout() -> bool:
+    """Whether a send that meets a NATS timeout waits in the outbox with the send behind it, and both arrive once and in
+    order when NATS answers, also when the first was stored before the timeout."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from nats.errors import TimeoutError as Unanswered
+
+    from hooks import config
+    from scripts.inbox import outbox
+    from scripts.inbox.store import DuplicateItem
+
+    box = cast(Any, outbox)
+
+    def arrives_once(landed: bool) -> bool:
+        stored: list[tuple[str, str]] = []
+        silent = [True]
+
+        def send(by: str, address: str, text: str, item_id: str, **rest: Any) -> str:
+            if silent:
+                if landed and not stored:
+                    stored.append((item_id, text))
+                raise Unanswered
+            if item_id in dict(stored):
+                raise DuplicateItem(item_id)
+            stored.append((item_id, text))
+            return item_id
+
+        store = SimpleNamespace(send=send)
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+            redirect_stderr(StringIO()),
+        ):
+            for text in ("first", "second"):
+                box.post(store, outbox.Post("engineer@probe", "probe", text))
+            box.flush(store)
+            waiting = box.status()["queued"]
+            silent.clear()
+            box.flush(store)
+            box.flush(store)
+            left = box.status()
+        return waiting == 2 and [text for _, text in stored] == ["first", "second"] and not any(left.values())
+
+    return arrives_once(landed=False) and arrives_once(landed=True)
+
+
+def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
+    """A store that holds no value, the shared name records and ``count`` agents; both mocks record each request."""
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def unset(keys: list[str]) -> list[str]:
+        return [""] * len(keys)
+
+    def unset_fields(key: str, fields: list[str]) -> list[str]:
+        return unset(fields)
+
+    def unnamed(keys: list[str]) -> list[None]:
+        return [None] * len(keys)
+
+    def pipeline(*args: Any, **options: Any) -> Any:
+        pipe: Any = MagicMock()
+
+        def answers() -> list[list[str]]:
+            return [[]] * (len(pipe.method_calls) - 1)
+
+        pipe.__enter__.return_value = pipe
+        pipe.configure_mock(**{"execute.side_effect": answers})
+        return pipe
+
+    client: Any = MagicMock()
+    client.configure_mock(
+        **{
+            "pipeline.side_effect": pipeline,
+            "hmget.side_effect": unset_fields,
+            "mget.side_effect": unset,
+            "get.return_value": "",
+        }
+    )
+    names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed), get=Mock(return_value=None))
+    agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
+    return SimpleNamespace(redis=client, key=joined, agents=Mock(return_value=agents)), names, agents
 
 
 def status_batched_reads() -> bool:
     """Whether the status report reads the stored values of eight agents in as many requests as those of one."""
     from scripts.hive import scope
     from scripts.swarm import name_state, status
-    from scripts.swarm.store import AgentRecord
-
-    def pipeline(**options: Any) -> MagicMock:
-        pipe = MagicMock()
-        pipe.__enter__.return_value = pipe
-        pipe.execute.side_effect = lambda: [[]] * (len(pipe.method_calls) - 1)
-        return pipe
 
     def requests(count: int) -> int:
-        client, names = MagicMock(), Mock(watch_key="probe")
-        client.pipeline.side_effect = pipeline
-        client.hmget.side_effect = lambda key, fields: [""] * len(fields)
-        client.mget.side_effect = lambda keys: [""] * len(keys)
-        names.get_many.side_effect = lambda keys: [None] * len(keys)
-        store = cast(Any, SimpleNamespace(redis=client, key=lambda *parts: ":".join(parts)))
-        agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
+        store, names, agents = _counting_store(count)
         with (
             patch.object(scope, "member", return_value="probe"),
             patch.object(name_state, "shared_store", return_value=names),
         ):
             status.agent_reads(store, "probe", agents)
-        return len(client.mock_calls) + len(names.mock_calls)
+        return len(store.redis.mock_calls) + len(names.mock_calls)
 
     return requests(8) == requests(1)
+
+
+def reap_batched_reads() -> bool:
+    """Whether a reap pass lists eight agents, reads their recorded starts, claim leases and session values, and
+    answers the single reads of each, in as many requests as for one."""
+    from scripts.hive import scope
+    from scripts.hub import owned_leases, reconciler
+    from scripts.swarm import agent_reads, idle, name_state
+
+    def requests(count: int) -> int:
+        store, names, agents = _counting_store(count)
+        real = SimpleNamespace(from_environ=lambda: SimpleNamespace(backend="nats"))
+        starts = Mock(get_many=Mock(side_effect=names.get_many.side_effect), get=Mock(return_value=None))
+        bus: Any = MagicMock()
+        bus.for_swarm.return_value.state.return_value = starts
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(reconciler, "BusConfig", real),
+            patch.object(owned_leases, "BusConfig", real),
+            patch.object(reconciler, "open_bus", return_value=bus),
+            agent_reads.one_pass(store, "probe"),
+        ):
+            reconciler.legacy_agents(store, "probe")
+            owned_leases.renew(store, "probe", [], 1)
+            agent_reads.load(store, "probe")
+            for agent in agents:
+                for read in (idle.heartbeat, idle.wait, idle.last_prompt):
+                    read(store.redis, "probe", agent.name)
+        return sum(len(mock.mock_calls) for mock in (store.agents, store.redis, names, bus))
+
+    return requests(8) == requests(1)
+
+
+def exits_batched_reads() -> bool:
+    """Whether an exits sweep over eight live agents, open mail at one seat, makes as many requests as over one."""
+    from dataclasses import replace
+
+    from scripts.hive import scope
+    from scripts.inbox import exits
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import name_state, naming
+    from scripts.swarm.store import RedisStore
+
+    def requests(count: int) -> int:
+        counted, names, bare = _counting_store(count)
+        agents = [
+            replace(agent, name=naming.build("engineer", "abc123", n + 1), seat=f"eng-{n}@probe")
+            for n, agent in enumerate(bare)
+        ]
+        holders = {agent.seat: agent.name for agent in agents}
+        client: Any = counted.redis
+        pipes: list[Any] = []
+
+        def answer(command: str, key: str) -> Any:
+            if command == "hgetall":
+                return {"occupant": holders[key.rpartition(":")[2]], "generation": "1"}
+            return int(command == "zcard" and key.endswith(":open:eng-0@probe"))
+
+        def pipeline(**options: Any) -> Any:
+            pipe: Any = MagicMock()
+
+            def answers() -> list[Any]:
+                return [answer(command, args[0]) for command, args, _ in pipe.method_calls[:-1]]
+
+            pipe.__enter__.return_value = pipe
+            pipe.configure_mock(**{"execute.side_effect": answers})
+            pipes.append(pipe)
+            return pipe
+
+        def unlisted(key: str) -> set[str]:
+            return set()
+
+        client.configure_mock(
+            **{"pipeline.side_effect": pipeline, "smembers.side_effect": unlisted, "hget.return_value": None}
+        )
+        store: Any = RedisStore(client)
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(store, "agents", return_value=agents) as listed,
+        ):
+            cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
+        seated = sum(command == "hgetall" for pipe in pipes for command, _, _ in pipe.method_calls)
+        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
+
+    return requests(8) == requests(1)
+
+
+def codex_ended_rows() -> bool:
+    """Whether a tick deletes the rows of ended Codex launches and keeps a running, an unknown and a listed one."""
+    from dataclasses import asdict, replace
+
+    from scripts.codex_session.binding import CONNECTED, EXITED, FAILED, RECORDS, TransportRecord
+    from scripts.swarm.execution import ExecutionRegistry
+
+    gone = TransportRecord("exited", 1, "eng-1@probe", "gone", "probe", "unix:///probe", state=EXITED)
+    launches = [
+        gone,
+        replace(gone, execution_id="failed", state=FAILED),
+        replace(gone, execution_id="running", state=CONNECTED),
+        replace(gone, execution_id="unknown", state="probe"),
+        replace(gone, execution_id="listed", agent_name="listed"),
+    ]
+    rows = {launch.execution_id: json.dumps(asdict(launch)) for launch in launches}
+
+    def key(slug: str, part: str) -> str:
+        return part
+
+    def stored(part: str) -> list[str]:
+        return list(rows.values()) if part == RECORDS else []
+
+    def delete(part: str, *names: str) -> None:
+        for name in names:
+            rows.pop(name)
+
+    client = Mock(hvals=Mock(side_effect=stored), hdel=Mock(side_effect=delete))
+    registry = ExecutionRegistry(
+        cast(Any, SimpleNamespace(redis=client, key=key, listed=Mock(return_value={"listed"})))
+    )
+    with (
+        patch.object(registry, "archive"),
+        patch.object(registry, "agents", return_value=[]),
+        patch.object(registry, "occupants", return_value={}),
+    ):
+        registry.reconcile("probe", Mock(live_names=Mock(return_value=set())), 1)
+    return set(rows) == {"running", "unknown", "listed"}
+
+
+def cleanup_batched_reads() -> bool:
+    """Whether automated cleanup reads eight agents with an open question each in as many requests as one of them."""
+    from scripts.hive import scope
+    from scripts.swarm import automated_gc, name_state, outage
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def stored(keys: list[str]) -> list[str]:
+        record: dict[str, Any] = {"idle_answers": 0, "answers": [], "last_probe": 0, "delivered": True}
+        return [json.dumps(record | {"request": key}) if "automated-gc" in key else "" for key in keys]
+
+    def unnamed(keys: list[str]) -> list[None]:
+        return [None] * len(keys)
+
+    def requests(count: int) -> int:
+        client: Any = MagicMock()
+        names: Any = Mock(watch_key="probe")
+        pipes: list[Any] = []
+
+        def pipeline(**options: Any) -> Any:
+            pipe: Any = MagicMock()
+
+            def answers() -> list[list[str]]:
+                return [["probe", "swarm", "", "delivered", "", ""]] * (len(pipe.method_calls) - 1)
+
+            pipe.__enter__.return_value = pipe
+            pipe.configure_mock(**{"execute.side_effect": answers})
+            pipes.append(pipe)
+            return pipe
+
+        client.configure_mock(**{"pipeline.side_effect": pipeline, "mget.side_effect": stored})
+        names.get_many = Mock(side_effect=unnamed)
+        agents = [
+            AgentRecord(
+                f"probe-{n}",
+                "eng",
+                "probe",
+                seat=f"eng-{n}@probe",
+                execution_id=str(n),
+                hive="probe",
+                profile_decision={"automated": {"swarm": "probe", "seat": f"eng-{n}@probe"}},
+            )
+            for n in range(count)
+        ]
+        store: Any = Mock(redis=client, key=joined)
+        store.agents.return_value = agents
+        runtime: Any = Mock()
+        runtime.observe.return_value = SimpleNamespace(state="working", typed="", prompt_title="", provider_error="")
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(outage, "open_records", return_value=[]),
+        ):
+            automated_gc.run("probe", store, Mock(), runtime, automated_gc.LIMIT_MS)
+        asked = sum(name == "hmget" for pipe in pipes for name, _, _ in pipe.method_calls)
+        return len(client.mock_calls) + len(names.mock_calls) if asked == count else -count
+
+    return requests(8) == requests(1)
+
+
+def storage_own_errors() -> bool:
+    """Whether a failed call on Redis and one on NATS records each raise our class and still the Redis client's."""
+    from redis import exceptions as client
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
+
+    from scripts.inbox import record_commands
+    from scripts.storage import errors
+    from scripts.storage.redis_backend import redis
+
+    def raises(call: Callable[[], object], ours: type[Exception], theirs: type[Exception]) -> bool:
+        try:
+            call()
+        except Exception as error:
+            return isinstance(error, ours) and isinstance(error, theirs)
+        return False
+
+    gone = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
+    return raises(lambda: gone.get("probe"), errors.StoreGone, client.ConnectionError) and raises(
+        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, client.DataError
+    )
+
+
+def unstarted_session_freed() -> bool:
+    """Whether a session admitted with no launch check is freed once its launch window passed, and an earlier, a started
+    or a listed one is kept."""
+    from scripts.hive import execution_stop, reports
+    from scripts.hub.launch_checks import HUNG_MS, LaunchChecks
+    from scripts.swarm import launch_check
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def unknown(*_: object) -> str:
+        return execution_stop.UNKNOWN
+
+    agent = AgentRecord(
+        "probe", "eng", "probe", state="starting", started_at=1, execution_id="probe", generation=1, hive="probe"
+    )
+
+    def freed(now: int, start: object = None, listed: tuple[str, ...] = ()) -> bool:
+        bus: Any = MagicMock()
+        bus.for_swarm.return_value.state.return_value.get.return_value = None
+        store: Any = Mock(key=joined)
+        store.agents.return_value = [agent]
+        store.redis.hget.return_value = json.dumps([agent.execution_id, agent.generation])
+        admission = Mock()
+        with (
+            patch.object(launch_check, "pending", return_value={}),
+            patch.object(execution_stop, "started", return_value=start),
+            patch.object(reports.Reports, "read", return_value={"names": list(listed)}),
+        ):
+            LaunchChecks(bus, store, admission, stop=unknown).check("probe", now)
+        return admission.free.call_args_list == [call("probe", agent)]
+
+    due = agent.started_at + HUNG_MS
+    return freed(due) and not (freed(due - 1) or freed(due, start=object()) or freed(due, listed=(agent.name,)))
+
+
+def unmarked_landing_judged() -> bool:
+    """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests."""
+    from scripts.swarm import done_gate
+
+    pulls = {"1": ["docs/probe.md", "tests/test_probe.py"], "2": ["docs/probe.md", "hooks/probe.py"]}
+
+    def seen(number: str) -> str:
+        def read(path: str) -> list[dict[str, str]]:
+            return [{"filename": name} for name in pulls[number]]
+
+        return done_gate.visible_change({"id": "probe"}, "o/r", number, read)
+
+    return (seen("1"), seen("2")) == ("", "hooks/probe.py")
+
+
+def quick_master_grace() -> bool:
+    """Whether a quick master's handoff is held and its stop refused right after a typed message, and neither is once
+    the operator's 300 seconds are over."""
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.handoff import check
+    from scripts.quick import cli, grace, layout, member, paths, recovery, registry, tick
+    from scripts.swarm import operator_grace
+
+    document = "\n".join([check.TITLE, *(f"## {name}\n{check.NONE}" for name in check.HEADINGS), check.MARKER])
+
+    def answers(age_ms: int) -> tuple[bool, int]:
+        clock, said, herdr = Mock(return_value=1), StringIO(), Mock()
+        herdr.bare.return_value = False
+        with (
+            TemporaryDirectory() as home,
+            patch.object(grace, "_now_ms", clock),
+            patch.object(recovery, "refusal", return_value=""),
+            patch.object(tick, "LiveHerdr", return_value=herdr),
+            redirect_stdout(said),
+            redirect_stderr(StringIO()),
+        ):
+            folder = Path(home) / "probe"
+            seat = registry.Seat(1, layout.MASTER, "probe", "claude", "probe")
+            registry.save(folder, registry.Swarm("probe", home, (seat,)))
+            paths.create(folder, [seat.seat])
+            paths.handoff(folder, seat.seat).write_text(document)
+            environ = {"HOME": home, "AGENTIHOOKS_HOME": home, member.DIR_ENV: str(folder), member.SEAT_ENV: seat.seat}
+            grace.keep(folder, grace.TYPED)
+            grace.keep(folder, grace.ANSWERED)
+            clock.return_value += age_ms
+            handed = cli.main(["handoff"], environ) == 0 and operator_grace.HELD[1] in said.getvalue()
+            return handed, cli.main(["stop"], environ)
+
+    return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
+
+
+def master_seat_words() -> bool:
+    """Whether the last live run of the master's seat words passed for both kinds of swarm on the code loaded here."""
+    from scripts.swarm import seat_words_smoke
+
+    return seat_words_smoke.proven()
+
+
+def progress_email_letter_case() -> bool:
+    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
+    while the git remote spells it in capitals, and none for a link to another repository."""
+    import sys
+    from importlib import util
+
+    from hooks.context import profile_chain
+
+    folder = "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
+    roots = profile_chain.bundle_roots(cast(Any, profile_chain).read_state())
+    script = next((path for _, root in roots if (path := root / folder / "collect.py").is_file()), None)
+    spec = util.spec_from_file_location("progress_email_collect", script) if script else None
+    if spec is None or spec.loader is None:
+        return False
+    collect = cast(Any, util.module_from_spec(spec))
+    with patch.object(sys, "path", [*sys.path]), patch.dict(sys.modules):
+        sys.modules.pop("_state", None)
+        spec.loader.exec_module(collect)
+    sha, now = "c" * 40, "2026-12-07T09:00:00Z"
+    landing = {"sha": sha, "at": now, "message": "Land it", "parents": 1}
+
+    def reported(name: str) -> list[list[str]]:
+        link = f"https://github.com/the-cloud-clockwork/{name}/commit/{sha}"
+        work = collect.linked_work({"tasks": [{"id": "t-probe", "title": "Probe", "pr_url": link}]}, ["t-probe"])
+        with (
+            patch.object(collect, "merged_prs", return_value=[]),
+            patch.object(collect, "branch_commits", return_value=[landing]),
+        ):
+            repos = ["The-Cloud-Clockwork/agentihooks"]
+            details, _ = collect.doc_changes(repos, "dev", work, {}, collect.parse_iso(now))
+        return [row["shas"] for row in details]
+
+    return reported("agentihooks") == [[sha[:9]]] and reported("other") == []
+
+
+def push_stop_late_push_mark() -> bool:
+    """Whether a clean stop in two repositories passes once a line follows both pushes, however late the tick marked
+    them, and is refused after a push with no line since."""
+    from pathlib import Path
+    from subprocess import CompletedProcess
+
+    from scripts.gates import Call, Who, progress, push_stop
+
+    pushes = {"/probe/one": 1, "/probe/two": 2}
+    found = [push_stop.Tree(Path(path), "probe", False, 0, 1) for path in pushes]
+    who = Who(name="engineer@abcdef-0001", swarm="probe", lane="eng", task="probe")
+
+    def git(path: Path, *args: str) -> CompletedProcess[str]:
+        shown = f"origin/probe@{{{pushes[str(path)]}}}" if args[0] == "reflog" else ""
+        return CompletedProcess(args, 0, shown, "")
+
+    def allowed(line: int) -> bool:
+        doc = {"tasks": [{"id": "probe"}], "_meta": {"events": [{"by": who.name, "at": line}]}}
+        ledger = Mock(state=Mock(return_value=doc))
+        with (
+            patch.object(push_stop, "trees", return_value=found),
+            patch.object(push_stop, "git", git),
+            patch.object(progress.Progress, "read", return_value=progress.Mark(9_000, push_stop.PUSHED)),
+            patch.multiple(
+                push_stop.PushStop,
+                frozen=Mock(return_value=False),
+                paused=Mock(return_value=False),
+                waiting=Mock(return_value=False),
+                notify=Mock(),
+                settle=Mock(),
+            ),
+        ):
+            gate = push_stop.PushStop(connect=Mock, ledger=lambda: ledger)
+            return gate.decide(Call(""), who, None).allowed
+
+    return allowed(2_500) and not allowed(1_500)
+
+
+def intent_own_text() -> bool:
+    """Whether the intent check judges a task without a phase on its own text, and any other task on its phase."""
+    from scripts.gates import intent
+
+    task = {"id": "probe", "title": "Own title", "description": "Own text"}
+    doc = {"overview": "", "phases": [{"id": "p", "title": "Phase title", "description": "Phase text"}]}
+
+    def judged_on(phase: str) -> tuple[str, str]:
+        state = cast(Any, intent).plan_state(doc, {**task, "phase": phase}, [])
+        return state["phase"], state["phase_intent"]
+
+    return judged_on("") == ("Own title", "Own text") and judged_on("p") == ("Phase title", "Phase text")
+
+
+def live_agents_sampled() -> bool:
+    """Whether a metrics pass writes the registry's agents per lane, harness and account, and one zero for none."""
+    from scripts.swarm import metrics_swarm
+    from scripts.swarm.host_budget import HostSample
+    from scripts.swarm.store import AgentRecord
+
+    def written(*agents: AgentRecord) -> list[tuple[str, str, str, int]]:
+        measured, store, box = cast(Any, metrics_swarm), cast(Any, MagicMock()), cast(Any, MagicMock())
+        logs = measured.LogBatch("", 0, [])
+        store.redis.lrange.return_value = []
+        store.redis.get.return_value = ""
+        store.launches.return_value = []
+        store.agents.return_value = [*agents]
+        store.config.return_value.lanes = {}
+        with (
+            patch.object(metrics_swarm.host_budget, "read_host", return_value=HostSample(1.0, 1, 1, 1)),
+            patch.object(metrics_swarm.transfers, "since", return_value=[]),
+            patch.object(metrics_swarm.gate_log, "since", return_value=[]),
+            patch.object(metrics_swarm.capacity, "read", return_value={}),
+            patch.object(metrics_swarm, "_held_lanes", return_value={}),
+            patch.object(metrics_swarm, "hive_wait", return_value=""),
+            patch.object(metrics_swarm, "placement_counts", return_value={}),
+            patch.object(metrics_swarm, "read_review_events", return_value=logs),
+            patch.object(metrics_swarm, "read_classifier_calls", return_value=logs),
+        ):
+            measured.record_pass(box, "probe", 1, store, {"tasks": []}, [], {})
+        return [
+            (row["lane"], row["harness"], row["account"], row["live"])
+            for table, rows in (sent.args for sent in box.append.call_args_list)
+            if table.name == "agent_samples"
+            for row in rows
+        ]
+
+    one = AgentRecord("one", "eng", "", harness="claude", account="a")
+    two = AgentRecord("two", "ci", "", harness="codex", account="b")
+    counted = [("eng", "claude", "a", 2), ("ci", "codex", "b", 1)]
+    return written(one, two, one) == counted and written() == [("", "", "", 0)]
+
+
+def promotion_red_quoting_outage() -> bool:
+    """Whether a red shard whose annotations quote an outage files its two failed tests, and a lost one the outage."""
+    from scripts.swarm import github_reads, promotion_watch
+
+    watch = cast(Any, promotion_watch)
+
+    shard, role = "unit (3.12, 9)", "tests/test_package_role_skills.py::test_every_role_skill_command_parses"
+    quoted = "The runner has lost communication with the server.\\nAssertionError: wrong] "
+    lines = (
+        f"##[error]{quoted}",
+        "tests/swarm/test_queue_exit.py::test_quoted[FAILED tests/test_rule.py::test_rule-failure] ",
+        f"FAILED {role}[engineer] - SystemExit: 2",
+        f"FAILED {role}[cicd] - SystemExit: 2",
+    )
+    log = "\n".join(f"2026-12-23T15:10:26.5405981Z {line}" for line in lines)
+    steps = [{"name": watch.TEST_STEP, "conclusion": "failure"}]
+    job: dict[str, Any] = {"id": 9, "name": shard, "check_run_url": "check-runs/9", "steps": steps}
+
+    def rest(caller: str, args: list[str], *_: Any, **options: Any) -> SimpleNamespace:
+        annotation = json.dumps({"annotation_level": "failure", "message": quoted})
+        return SimpleNamespace(stdout=log if args[1].endswith("/logs") else annotation)
+
+    with patch.object(github_reads, "rest", side_effect=rest):
+        causes = [(shard, watch.cause("/repo", job))]
+        tests = watch.failing_tests("/repo", job, Mock())
+
+    def reported(read: set[str] | None) -> list[str]:
+        logs = {shard: read}
+        return [name for name, _ in watch.test_causes(watch.outages(causes, {shard: job}, logs), {shard: job}, logs)]
+
+    return reported(tests) == [f"unit test {role}[cicd]", f"unit test {role}[engineer]"] and reported(None) == [
+        watch.OUTAGE
+    ]
+
+
+def promotion_unread_unit_log() -> bool:
+    """Whether three passes with an unreadable unit log file one fixer by job name and raise one alert, and two none."""
+    from scripts.swarm import github_reads
+    from scripts.swarm import promotion_watch as watch
+
+    shard = "unit (3.12, 2)"
+    values: dict[str, Any] = {}
+    counts: dict[str, int] = {}
+    seen: list[tuple[int, int]] = []
+    steps = [{"name": watch.TEST_STEP, "conclusion": "failure"}]
+    job: dict[str, Any] = {"id": 7, "name": shard, "conclusion": "failure", "steps": steps}
+    last = {"id": 900, "conclusion": "failure", "head_sha": "c0ffee", "html_url": "https://example.com/900"}
+
+    def count(name: str, field: str, by: int) -> int:
+        counts[field] = counts.get(field, 0) + by
+        return counts[field]
+
+    def counted(name: str, field: str) -> int | None:
+        return counts.get(field)
+
+    redis = cast(Any, MagicMock())
+    redis.get.side_effect, redis.set.side_effect = values.get, values.__setitem__
+    redis.hget.side_effect, redis.hincrby.side_effect = counted, count
+    redis.hgetall.return_value = {}
+    config, store, ledger = MagicMock(repo="/repo"), MagicMock(redis=redis), cast(Any, MagicMock())
+    with (
+        patch.object(github_reads, "rest", side_effect=subprocess.CalledProcessError(1, "gh", stderr="HTTP 404")),
+        patch.object(watch.dev_red, "latest", return_value=last),
+        patch.object(watch, "jobs", return_value=[job]),
+        patch.object(watch, "repaired", return_value=set()),
+        patch.object(watch, "_lane", return_value="ci"),
+        patch.object(watch, "_tell_master", return_value=[]),
+        patch.object(watch.release_wait, "repository", return_value=""),
+        patch("sys.stderr"),
+    ):
+        for n in range(1, 5):
+            cast(Any, watch)._refresh("probe", config, store, ledger, {}, n * watch.REFRESH_MS)
+            seen.append((ledger.add_task.call_count, ledger.raise_alert.call_count))
+    if seen != [(0, 0), (0, 0), (1, 1), (1, 1)]:
+        return False
+    alert = ledger.raise_alert.call_args.args[2]
+    return ledger.add_task.call_args.args[1]["title"] == watch.title(shard) and "run 900 " in alert and shard in alert
+
+
+def dev_push_red_told() -> bool:
+    """Whether the live lander of a file hears of the type error a Dev push round added to it, and no one else does."""
+    from scripts.swarm import dev_push_watch
+
+    watch = cast(Any, dev_push_watch)
+    log = "2026-12-24T12:00:00Z ##[error]scripts/one.py has 1 type errors, more than the 0 the base allows"
+    mail = MagicMock(seats={"ci@1": "ci-1@probe", "ci@2": "ci-2@probe"}, master="master@probe")
+    doc = {"tasks": [{"id": "t-one", "claimed_by": "ci@1"}, {"id": "t-two", "claimed_by": "ci@2"}]}
+    with patch.object(watch, "_read", return_value=[{"sha": "a"}]):
+        errors = watch.errors_of("type-gate-tree", log)
+        suspects = watch._suspects("/repo", "head", errors, {"a": {"t-one"}, "b": {"t-two"}}, Mock())
+    watch._tell(mail, doc, {"id": 900, "html_url": "https://example.com/900"}, suspects)
+    told = [call.args[1:] for call in mail.send.call_args_list]
+    return len(told) == 1 and told[0][0] == "ci-1@probe" and "type errors in scripts/one.py" in told[0][1]
+
+
+def record_sweep_pages() -> bool:
+    """Whether the sweep of unused records reads page after page from its kept place and never lists every part."""
+    from scripts.inbox.record_client import GATE, ON_RECORDS
+    from scripts.inbox.record_sweep import PARTS, Sweeper
+    from scripts.inbox.records import Record
+
+    def get(key: str) -> Record:
+        return Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
+
+    def many(keys: list[str]) -> dict[str, Record]:
+        return dict.fromkeys(keys, Record(None, 0))
+
+    records = cast(Any, MagicMock())
+    records.get.side_effect, records.many.side_effect = get, many
+    records.stored.side_effect = [({f"{PARTS}.probe.0a.f": 5}, 6), ({}, 0)]
+    records.names.return_value = []
+    swept = Sweeper(records).sweep()
+    listed = call(PARTS) in records.names.call_args_list
+    return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
+
+
+def plan_own_document() -> bool:
+    """Whether tasks of one phase share a slice on the same lines only when their links name one plan."""
+    from scripts.swarm_ledger import plan_read
+
+    links = {"first": "probe:a", "second": "probe:a.md", "other": "probe:b"}
+    tasks = [{"id": tid, "phase": "p", "plan_lines": "2-3", "plan_url": link} for tid, link in links.items()]
+    plans = [{"id": name, "url": f"probe:{name}", "artifact": f"probe:{name}.md"} for name in ("a", "b")]
+    doc: dict[str, Any] = {"plans": plans, "tasks": tasks}
+    shared = [plan_read.sharers(doc, task) for task in tasks]
+    return shared == [["second"], ["first"], []]
+
+
+def documentation_own_evidence() -> bool:
+    """Whether a documentation task takes the commits its own source closed with, else that source's pull request."""
+    from hooks.context import documentation_evidence
+
+    commit, pull = f"https://github.com/probe/probe/commit/{'a' * 40}", "https://github.com/probe/probe/pull/1"
+    sources: list[dict[str, Any]] = [
+        {"kind": "code", "pr_url": pull, "proof": {"evidence": commit}},
+        {"kind": "troubleshoot", "pr_url": commit},
+        {"kind": "code", "pr_url": pull},
+        {"kind": "code"},
+    ]
+    with (
+        patch.object(documentation_evidence, "commit_diff", return_value="diff --git a/commit.py b/commit.py\n"),
+        patch.object(documentation_evidence, "pull_request_diff", return_value="diff --git a/pull.py b/pull.py\n"),
+    ):
+        files = [documentation_evidence.delivered_changes(source)[0] for source in sources]
+    return files == [["commit.py"], ["commit.py"], ["pull.py"], []]
+
+
+def prepush_line_limit() -> bool:
+    """Whether the prepush check passes the swarm command file one line below its limit and refuses it at the limit."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.ci_prepush import gate_lint
+
+    name = "scripts/swarm/cli.py"
+    limit = gate_lint.LINE_LIMITS[name]
+    refusals: list[int] = []
+    with TemporaryDirectory() as folder:
+        pushed = Path(folder) / name
+        pushed.parent.mkdir(parents=True)
+        for lines in (limit - 1, limit):
+            pushed.write_text("pass\n" * lines)
+            refusals.append(len(gate_lint.CHECKS["line limits"](Path(folder), Path(folder), {name})))
+    return refusals == [0, 1]
+
+
+def ops_commit_close() -> bool:
+    """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
+    recorded pull request still waits for that pull request."""
+    from scripts.swarm import done_gate
+
+    pull = "https://github.com/o/r/pull/9"
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    proof = {"command": "probe", "output": "ok"}
+
+    def refused(recorded: str, given: str, message: str) -> str:
+        task = {"id": "probe", "kind": "ops", "pr_url": recorded, "proof": proof}
+        url, judged = done_gate.landing(task, task, None, given)
+        return done_gate.refuse(task, task, url, judged, lambda _: SimpleNamespace(state="OPEN"), lambda _: message)
+
+    closes = not refused(commit, "", "task probe") and not refused("", commit, "task probe")
+    return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")
+
+
+def troubleshoot_commit_close() -> bool:
+    """Whether a troubleshoot fix closes on the commit it landed by, given as the commit or as its fix, only once dev
+    holds it, and keeps the evidence of its cause."""
+    from scripts.swarm import done_gate
+
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    proof = {"root_cause": "probe", "evidence": "a log line", "fix": commit}
+    task = {"id": "probe", "kind": "troubleshoot", "change": "fix", "proof": proof}
+
+    def refused(given: str, message: str) -> str:
+        url, judged = done_gate.landing(task, task, None, given)
+        return done_gate.refuse(task, task, url, judged, lambda _: None, lambda _: message)
+
+    found = [done_gate.landing(task, task, None, given) for given in ("", commit)]
+    closes = found == [("", commit)] * 2 and not refused(commit, "task probe")
+    return closes and "is not on dev" in refused(commit, "") and done_gate.evidenced(task, {}, commit) == proof
+
+
+def commit_close_outcome() -> bool:
+    """Whether the swarm health and the Doctor count a code task closed by its commit as an outcome, and one closed
+    with neither link as none."""
+    from scripts.doctor import rates
+    from scripts.swarm import done_gate
+    from scripts.swarm.health import findings
+
+    closed = {"kind": "task done", "target": "tasks/probe", "by": "engineer@a1b2c3-0001", "at": 1}
+    doctor = cast(Any, rates)
+
+    def counts(proof: dict[str, str]) -> list[int]:
+        task: dict[str, Any] = {"id": "probe", "kind": "code", "state": "done", "pr_url": "", "proof": proof}
+        records = doctor.Records([closed], {"probe": task}, {}, {}, [], [], [], {})
+        return [int(findings.has_outcome(task)), doctor.ceremony(records, doctor.Window(0, 2))["outcomes"]]
+
+    landing = done_gate.evidenced({"kind": "code"}, {}, f"https://github.com/o/r/commit/{'a' * 40}")
+    return counts(landing) == [1, 1] and counts({}) == [0, 0]
+
+
+def done_recheck_dev_commit() -> bool:
+    """Whether the done recheck leaves a task with its own commit on dev alone beside an old closed pull request, and
+    reopens one with no commit proof or a commit dev lacks."""
+    from scripts.swarm import done_gate, ledger_events
+
+    gate = cast(Any, done_gate)
+    read = MagicMock(return_value=SimpleNamespace(state="CLOSED"))
+    closed = {"kind": "task done", "target": "tasks/probe", "by": "engineer@a1b2c3-0001", "at": 1}
+    landing = {"evidence": f"https://github.com/o/r/commit/{'a' * 40}"}
+
+    def reopened(proof: dict[str, str], message: str) -> bool:
+        pull = "https://github.com/o/r/pull/9"
+        task = {"id": "probe", "kind": "code", "state": "done", "pr_url": pull, "proof": proof}
+        store = cast(Any, MagicMock())
+        store.redis.exists.return_value = 0
+        doc: dict[str, Any] = {"tasks": [task], "_meta": {"events": [closed]}}
+        with patch.object(ledger_events, "landed", return_value=message):
+            return bool(gate.recheck_pass(store, "probe", doc, MagicMock(), 1, read))
+
+    stays = not reopened(landing, "task probe")
+    return stays and reopened({}, "task probe") and reopened(landing, "")
+
+
+def host_copy_in_pieces() -> bool:
+    """Whether the saved copy of a ledger reads back equal and its save never holds half of its text in memory."""
+    import tracemalloc
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.swarm_ledger.repository import host_entries
+
+    entries = cast(Any, host_entries)
+    state = {"tasks": [{"id": f"t{index}", "text": f"probe {index} " * 1000} for index in range(100)]}
+    with TemporaryDirectory() as home:
+        file = Path(home) / "probe"
+        file.write_text(f"1\n{json.dumps(state)}")
+        size, stored, copies = file.stat().st_size, entries.read(file, 1), entries.Copies(Path(home), "probe")
+        if stored is None:
+            return False
+        tracemalloc.start()
+        try:
+            copies.keep("probe", stored[1], True)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        saved = copies.adopt("probe", 1)
+    return saved is not None and saved.state == state and peak < size // 2
+
+
+def scope_ruling_verdict() -> bool:
+    """Whether a scope ruling of a master or slave has a plan's scope finding judged again, while an engineer's own
+    comment, missing work and a weakened gate leave the plan refused."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.classifier.result import Answer, DecisionResult
+    from scripts.gates import intent
+
+    real, clear = intent.judged, {"aligned": 0.9, "covers": 0.9, "weakens": 0.1}
+    traced = {"plan_hash": "probe", "pieces": [{"what": "probe", "areas": ["a"], "why": "probe", "kept": True}]}
+
+    def ruled(by: str, **found: float) -> str:
+        task: dict[str, Any] = {"id": "probe", "title": "Probe", "description": "Probe", "comments": []}
+        doc = {"overview": "", "phases": [], "tasks": [task]}
+
+        def decide(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
+            answers = clear if state.get("scope_rulings") else {**clear, "aligned": 0.1, **found}
+            return DecisionResult({name: Answer("noul", noul=answers[name]) for name in questions}, "probe")
+
+        def judged(state: dict[str, Any]) -> dict[str, Any]:
+            return real(state, decide=decide)
+
+        def verdict(home: str) -> str:
+            checked = intent.plan_check("probe", doc, "probe", traced, "observe", 1, home=Path(home))
+            return checked["verdict"] if checked else ""
+
+        with (
+            TemporaryDirectory() as home,
+            patch.object(intent, "judged", judged),
+        ):
+            before = verdict(home)
+            task["comments"].append({"id": "c-1", "by": by, "at": 2, "text": "In scope: probe"})
+            return f"{before} {verdict(home)}"
+
+    master = "master@a1b2c3-0001"
+    cleared = [ruled(master), ruled("slave@a1b2c3-0002")]
+    refused = [ruled("engineer@a1b2c3-0003"), ruled(master, covers=0.1), ruled(master, weakens=0.9)]
+    return cleared == ["fail pass"] * 2 and refused == ["fail fail"] * 3
+
+
+def expert_room_hold() -> bool:
+    """Whether a hive with measured room for one agent, far below its cap, keeps that room from ordinary agents while
+    an expert waits, until the hold runs out and again once the hive was open as long as it may be, and keeps none
+    with room for one more or with no expert waiting."""
+    from scripts.hive import registry
+    from scripts.hub.admission import Admission
+    from scripts.swarm import expert_lineage
+
+    held: dict[str, tuple[int, int]] = {}
+    now = [1]
+
+    def get(key: str) -> int | None:
+        value, ends = held.get(key, (0, 0))
+        return value if now[0] < ends else None
+
+    def keep(key: str, value: int, nx: bool, px: int) -> None:
+        if get(key) is None:
+            held[key] = (value, value + px)
+
+    def key(slug: str, *parts: str) -> str:
+        return ":".join((slug, *parts))
+
+    redis = SimpleNamespace(set=keep, get=get, hget=Mock(return_value=None))
+    agents = SimpleNamespace(agents=Mock(return_value=[]))
+    store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
+    unread = cast(Any, SimpleNamespace())
+    admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
+
+    def refusal(room: int, lineages: list[Any]) -> str:
+        with (
+            patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
+            patch.object(expert_lineage, "running", return_value=lineages),
+            patch.object(Admission, "_expert_room", return_value=room),
+        ):
+            return admission._full("probe", 0)
+
+    waiting = [SimpleNamespace(id="expert-1")]
+    kept = "room for 1 more on the hive with 1 kept" in refusal(1, waiting)
+    spare = refusal(2, waiting) or refusal(1, [])
+    now[0] += expert_lineage.HOLD_MS
+    ended = not refusal(1, waiting)
+    now[0] += expert_lineage.OPEN_MS
+    return kept and not spare and ended and bool(refusal(1, waiting))
+
+
+def inbox_every_hive() -> bool:
+    """Whether the swarm reads and closes a message that only the inbox of another hive holds."""
+    from scripts.hive import scope
+    from scripts.inbox.store import Gone, InboxStore, Item
+    from scripts.swarm import affinity, dispatch_seat, doc_report, master_move, master_wake
+
+    dispatcher, reports, waker = cast(Any, dispatch_seat), cast(Any, doc_report), cast(Any, master_wake)
+    held, closed = Item("held", "operator", "master@probe", "probe", "read", 1, 1), list[str]()
+
+    def get(world: InboxStore, item_id: str) -> Item:
+        if world.world != "away":
+            raise Gone(item_id)
+        return held
+
+    def listed(world: InboxStore, address: str) -> list[Item]:
+        return [held] if world.world == "away" else []
+
+    def settle(world: InboxStore, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        if world.world == "away":
+            closed.append(detail)
+
+    def key(slug: str, name: str) -> str:
+        return f"{slug}:{name}"
+
+    redis = MagicMock()
+    redis.get.return_value = json.dumps({"item": "held"})
+    store = cast(Any, SimpleNamespace(redis=redis, key=key, agents=Mock(return_value=[])))
+    record: dict[str, Any] = {"item": "held", "to": "probe", "pr": "probe", "sent_at": reports.utc(0), "priority": "1"}
+    task: dict[str, Any] = {"id": "probe", "state": "done", "pr_url": "probe", "doc_items": [], "watchdog": record}
+    with (
+        patch.object(scope, "member", return_value=""),
+        patch.object(scope, "members", return_value=["away"]),
+        patch.multiple(InboxStore, get=get, open_items=listed, open_mail=listed, settle=settle, send=Mock()),
+    ):
+        inbox = InboxStore(redis)
+        affinity.handed_off(store, "probe")
+        master_move.placed(store, "probe")
+        found = [row["item"] for row in dispatcher.inbox_work(store, "probe")]
+        resent = reports.report_pass(inbox, Mock(), "probe", [task], 1)
+        woken = waker._backstop(inbox, "probe", "master@probe", False, 1)
+    return len(closed) == 2 and found == ["held"] and resent == [] and bool(woken)
+
+
+def landing_tries_again() -> bool:
+    """Whether a landing whose push meets a moved dev rebases, checks again and pushes that head, and gives up after a
+    bounded number of refusals."""
+    from pathlib import Path
+
+    from scripts.swarm import landing
+    from scripts.swarm.store import SwarmError
+
+    seen: list[str] = []
+    rebased: list[Path] = []
+
+    def git(root: Path, *args: str) -> str:
+        return {"status": "", "rev-parse": f"head-{len(rebased)}"}.get(args[0], "https://example.com/r")
+
+    def check(root: Path, python: str, head: str) -> None:
+        seen.append(f"check {head}")
+
+    def landed(refusals: int) -> str:
+        def push(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+            seen.append(" ".join(argv[1:]))
+            refused = sum(row.startswith("push") for row in seen) <= refusals
+            return subprocess.CompletedProcess(argv, int(refused), "", "fetch first")
+
+        seen.clear()
+        rebased.clear()
+        with patch.object(landing.git_https, "run", push):
+            try:
+                return landing.onto_dev(Path("/probe"), "python", "probe", guard=Mock())["head"]
+            except SwarmError:
+                return ""
+
+    with (
+        patch.object(landing.publish, "git", git),
+        patch.object(landing.swarm_heartbeat, "outcome"),
+        patch.object(landing, "_fetch", return_value=0.0),
+        patch.object(landing, "_rebase", rebased.append),
+        patch.object(landing, "_ancestor", return_value=False),
+        patch.object(landing, "_check", check),
+        patch("sys.stderr"),
+    ):
+        again = landed(1) == "head-2" and seen == [
+            "check head-1",
+            "push origin head-1:dev",
+            "check head-2",
+            "push origin head-2:dev",
+        ]
+        return again and landed(99) == "" and len(seen) == 2 * landing.ATTEMPTS
+
+
+def blocked_task_reopens() -> bool:
+    """Whether a task blocked behind a named open task reopens once that task is done, and any other block stays."""
+    from scripts.swarm import hash_pages, prerequisite_wait
+    from scripts.swarm.store import AgentRecord
+
+    agent = AgentRecord("one", "eng", "probe")
+
+    def reopens(note: str, state: str) -> bool:
+        kept: dict[str, str] = {}
+
+        def keep(_: str, task_id: str, record: str) -> None:
+            kept[task_id] = record
+
+        store, ledger = MagicMock(), MagicMock()
+        store.redis.hget.return_value = None
+        store.redis.hset.side_effect = keep
+        ledger.task.return_value = {"id": "first", "title": "The parser", "state": "open"}
+        ledger.update_task.return_value = {"state": "open"}
+        task: dict[str, Any] = {"state": "blocked", "claimed_by": agent.name, "depends_on": ["first"]}
+        with prerequisite_wait.behind(store, "probe", agent, note, ledger, task):
+            pass
+        rows: dict[str, dict[str, Any]] = {"probe": task, "first": {"state": state}}
+        with patch.object(hash_pages, "fields", return_value=kept):
+            return bool(prerequisite_wait.reopen_pass("probe", store, ledger, rows))
+
+    named = reopens("Needs first", "done") and reopens("Needs the parser", "done")
+    return named and not reopens("Needs first", "open") and not reopens("Needs a login", "done")
+
+
+def graphql_protection_refused() -> bool:
+    """Whether the master is refused a ruleset or branch protection change sent through GraphQL inline, from a query
+    file and through a pipe, while a read passes."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks.context import master_coding
+
+    change = "mutation { updateRepositoryRuleset(input: {}) { clientMutationId } }"
+    commands = (
+        f"gh api graphql -f query='{change}'",
+        "gh api graphql -F query=@change.graphql",
+        "cat change.graphql | gh api graphql -F query=@-",
+        "gh api graphql -f query='{ repository { branchProtectionRules { nodes { id } } } }'",
+    )
+    with TemporaryDirectory() as folder, patch.object(master_coding, "is_master", return_value=True):
+        (Path(folder) / "change.graphql").write_text(change)
+        payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in commands]
+        answers = [master_coding.protection_refusal(payload) for payload in payloads]
+    return answers == [master_coding.PROTECTION_REFUSAL] * 3 + [""]
+
+
+def hand_started_master_record() -> bool:
+    """Whether the hive of a live front door master completes the bare record a hand start left, so a slave pairs with
+    it, and leaves alone a master whose hooks never beat or whose launch still runs."""
+    from scripts import terminate_agent
+    from scripts.swarm import idle, live_binding, master_start, take_master
+    from scripts.swarm.store import MASTER, AgentRecord
+    from scripts.swarm_v2 import slave_seats
+
+    facts = {"harness": "claude", "model": "probe", "effort": "high"}
+    bare = AgentRecord("probe", MASTER, MASTER, state="starting", started_at=1, seat="master@probe")
+    process = Mock(pid=1, start_time=1)
+    session = terminate_agent.Session("talk", "claude", bare.name, process, "/probe", "alive")
+
+    def completed(beat: dict[str, int] | None, launch: str | None = None) -> AgentRecord | None:
+        store, runtime = MagicMock(), Mock()
+        store.agents.return_value = [bare]
+        store.redis.get.return_value = launch
+        store.seats.occupant.return_value.occupant = bare.name
+        runtime.conversations.return_value = {"pane": "talk"}
+        with (
+            patch.object(terminate_agent, "sessions", return_value=[session]),
+            patch.object(idle, "heartbeat", return_value=beat),
+            patch.object(live_binding, "read", return_value=facts),
+            patch.object(take_master, "pid_route", return_value=""),
+            patch.object(take_master, "placed") as placed,
+        ):
+            wrote = master_start.complete(store, "probe", [bare], runtime, "root")
+        return placed.call_args.args[2] if wrote and placed.call_args.args[3] == "root" else None
+
+    def paired(record: AgentRecord) -> bool:
+        store = Mock()
+        store.agents.return_value = [record]
+        return bool(cast(Any, slave_seats)._paired(store, "probe", {bare.seat: bare.name}))
+
+    beat = {"at": 2}
+    found = completed(beat)
+    if found is None or (found.state, found.pane_id, found.launched_at) != ("working", "pane", bare.started_at):
+        return False
+    return paired(found) and not paired(bare) and completed(None) is None and completed(beat, "held") is None
+
+
+def openbao_header_refusal() -> bool:
+    """Whether the gws install and the accounts command name the variable of an OpenBao token that holds a line break
+    and show none of its content, while the client takes a valid token as is."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+
+    from scripts import account_env, gws_credentials, openbao_kv
+
+    environ = {
+        openbao_kv.URL_ENV: "http://127.0.0.1:9",
+        openbao_kv.TOKEN_ENV: "madeupalpha\nmadeupomega",
+        "AGENTIHOOKS_HOME": "/nonexistent",
+    }
+    with redirect_stderr(StringIO()) as said:
+        account_env.load(environ, account_env.CLAUDE)
+    texts = [gws_credentials.install(environ, Path("/nonexistent")), said.getvalue()]
+    named = all(openbao_kv.TOKEN_ENV in text and "madeup" not in text for text in texts)
+    return named and openbao_kv.header_token("fixture") == "fixture"
+
+
+def _starvation_rounds(store: Any, slug: str) -> list[float]:
+    """The store calls of the step starvation round in each of the swarm's newest passes of the last hour, newest first,
+    empty when none ran it. The step closes a pass, so its row lies in the last 30 seconds; a pass that shows no finished
+    round there counts as endless calls, never as a round left out."""
+    now = int(time.time() * 1000)
+    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000), count=8)
+    passes: list[Any] = [json.loads(fields["record"]) for _, fields in newest]
+    if not passes:
+        return []
+    pipe = store.redis.pipeline(transaction=False)
+    for row in passes:
+        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(row["end_ms"] + 1000), min=str(row["end_ms"] - 30_000))
+    steps: list[Any] = [json.loads(fields["record"]) for rows in pipe.execute() for _, fields in rows]
+    calls: dict[Any, float] = {
+        row.get("pass_id"): row.get("store_calls", 0)
+        for row in steps
+        if row["step"] == "step starvation" and row.get("outcome") == "success"
+    }
+    return [calls.get(row["pass_id"], float("inf")) for row in passes] if calls else []
+
+
+def step_starvation_rounds() -> bool:
+    """Whether every swarm's last step starvation rounds after the first two read, at least three of them, made at most
+    200 store calls each. A swarm with no such round in the last hour is not judged; one swarm must be."""
+    from scripts.swarm import store as stores
+
+    store: Any = cast(Any, stores).connect()
+    judged = [rounds[:-2] for slug in store.slugs() if (rounds := _starvation_rounds(store, slug))]
+    return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)
+
+
+def join_reports_open_only() -> bool:
+    """Whether the join report table this session's hive reads on every beat has rows and holds no report that ended
+    over a minute ago. One that ended since then passes, as the hive's next beat clears it."""
+    from scripts.hive import join_report
+    from scripts.swarm import store as stores
+    from scripts.swarm.commands import hive_id
+
+    store: Any = cast(Any, stores).connect()
+    rows: list[dict[str, Any]] = cast(Any, join_report).listing(store.redis, hive_id())
+    cleared = int(time.time() * 1000) - 60_000
+    return bool(rows) and all(row.get("ended_at", cleared) >= cleared for row in rows)
+
+
+def fix_check_names_command() -> bool:
+    """Whether the ledger command prints every registered check, and the master and planner skills name it and copy none."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger import ledger
+
+    args = ledger.build_parser().parse_args(["fresh-checks"])
+    with redirect_stdout(StringIO()) as said:
+        args.handler(args)
+    names = sorted(fresh_proof.CHECKS)
+    roles = fresh_proof.SOURCE / "profiles/package/roles"
+    skills = [
+        (roles / role / f".claude/skills/swarm-{role}/SKILL.md").read_text(encoding="utf-8")
+        for role in ("master", "planner")
+    ]
+    return said.getvalue().splitlines() == names and all(
+        "--as <name> fresh-checks`" in text and not any(f"`{name}`" in text for name in names) for text in skills
+    )
+
+
+def login_folder_current() -> bool:
+    """Whether every entry this session's claude ai login folder serves is the one of its source, and the folder is
+    its own; a session outside such a folder passes."""
+    import os
+
+    from scripts.routing import login_folder_check
+
+    return not login_folder_check.differences(os.environ)
+
+
+def monitor_stored_reading() -> bool:
+    """Whether the resource monitor answers its stored rows with their age while the next store read hangs, and starts
+    that one read only."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from threading import Event, Thread
+
+    from scripts.swarm_ledger.api import monitor
+
+    clock, released = Mock(), Event()
+    reads: list[Thread] = []
+
+    def started(**options: Any) -> Thread:
+        reads.append(Thread(**options))
+        return reads[-1]
+
+    def view(*_: object) -> dict[str, int]:
+        if len(reads) > 1:
+            released.wait(3)
+        return {"rows": len(reads)}
+
+    def stored(age_ms: int) -> bool:
+        clock.return_value = age_ms / 1000
+        body = monitor.route(Mock())
+        return (body["data"], body["age_ms"]) == ({"rows": 1}, age_ms)
+
+    due = int(monitor.EVERY_S * 1000)
+    with (
+        patch.object(monitor, "Thread", started),
+        patch.object(monitor, "view", view),
+        patch.object(monitor, "READINGS", monitor.Readings(clock)),
+        patch.object(monitor, "FIRST_S", 10),
+        redirect_stderr(StringIO()),
+    ):
+        try:
+            kept = all(stored(age_ms) for age_ms in (0, due, due + 1000))
+        finally:
+            released.set()
+            for read in reads:
+                read.join(5)
+    return kept and len(reads) == 2

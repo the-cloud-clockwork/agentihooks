@@ -40,7 +40,7 @@ def test_github_accepts_the_completed_check_runs_of_a_grade_with_a_thousand_unit
 ) -> None:
     bodies: list[dict[str, Any]] = []
     monkeypatch.setattr(requests, "request", limited(bodies))
-    opened = lab({HEAD_A: pull_plan({"lint": tuple(unit(number) for number in range(UNITS))})})
+    opened = lab({HEAD_A: pull_plan({"lint": tuple(unit(number) for number in range(UNITS))})}, durable=False)
     poster = checks.Checks(SLUG, FixtureToken())
     ports = scheduler.Ports(
         opened.lab.inbox, opened.lab.expander, lambda _: poster, opened.lab.hotfixes, opened.lab.kube

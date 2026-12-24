@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from itertools import compress, islice
 from operator import is_not
@@ -20,12 +20,27 @@ class Fragment:
     data: bytes | None = field(default=None, compare=False)
 
 
-def encoded(fragment: Fragment) -> str:
+def pieces(fragment: Fragment) -> Iterator[str]:
+    """The canonical text of fragment in pieces no longer than its longest leaf, keeping none of them."""
     if fragment.parts is None:
-        return encode(fragment.value)
-    if isinstance(fragment.parts, tuple):
-        return "[" + ",".join(encoded(item) for item in fragment.parts) + "]"
-    return "{" + ",".join(encode(key) + ":" + encoded(item) for key, item in fragment.parts.items()) + "}"
+        yield encode(fragment.value)
+    elif isinstance(fragment.parts, tuple):
+        yield "["
+        for index, item in enumerate(cast(tuple[Fragment, ...], fragment.parts)):
+            if index:
+                yield ","
+            yield from pieces(item)
+        yield "]"
+    else:
+        yield "{"
+        for index, (key, item) in enumerate(cast(dict[str, Fragment], fragment.parts).items()):
+            yield ("," if index else "") + encode(key) + ":"
+            yield from pieces(item)
+        yield "}"
+
+
+def encoded(fragment: Fragment) -> str:
+    return "".join(pieces(fragment))
 
 
 def exported(fragment: Fragment) -> bytes:
@@ -68,6 +83,16 @@ def sequence(value: list, previous: Fragment | None = None) -> Fragment:
     if old is not None and len(parts) == len(old) and all(new is kept for new, kept in zip(parts, old)):
         return previous
     return Fragment([item.value for item in parts], parts)
+
+
+def trimmed(value: list[object], previous: Fragment | None) -> Fragment | None:
+    """previous without the leading parts value dropped, so each event it still holds meets its own part."""
+    old = previous.parts if previous is not None and isinstance(previous.parts, tuple) else ()
+    start = next((index for index, part in enumerate(old) if value and part.value is value[0]), 0)
+    if not start:
+        return previous
+    kept = old[start:]
+    return Fragment([part.value for part in kept], kept)
 
 
 def mapping(
@@ -124,7 +149,7 @@ def record(key: str, value: object, previous: Fragment | None) -> Fragment:
 
 def meta_part(key: str, value: object, previous: Fragment | None) -> Fragment:
     if key == "events" and isinstance(value, list):
-        return sequence(value, previous)
+        return sequence(value, trimmed(cast(list[object], value), previous))
     if key == "stamps" and isinstance(value, dict):
         return stamps(cast(dict[str, object], value), previous)
     if key in RECORD_MAPS and isinstance(value, dict):

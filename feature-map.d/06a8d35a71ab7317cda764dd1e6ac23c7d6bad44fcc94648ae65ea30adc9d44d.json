@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
   "behaviour": "The gate skips the tree type gate when the short run passed it for the same inputs, because both key the same steps on the same runner class.",
-  "seam": "the type-gate-tree job of dev-push.yml and test.yml",
+  "seam": "the type-gate-tree job of dev-short.yml and test.yml",
   "tests": [
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_gate_and_the_short_run_key_the_tree_type_gate_alike"
   ]

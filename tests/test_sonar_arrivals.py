@@ -174,6 +174,56 @@ def test_a_shard_still_queued_for_a_runner_does_not_spend_the_wait(
     assert jobs.calls == 4
 
 
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("attempt", "listing"),
+    [(1, {"coverage-3.12-1": "1", "flakes-3.12-1": "2"}), (2, {"coverage-3.12-1": "1", "flakes-3.12-2": "3"})],
+    ids=["no-artifact", "flake-report-of-an-earlier-attempt"],
+)
+def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
+    tmp_path: Path, attempt: int, listing: dict[str, str]
+) -> None:
+    left, clock = _arrive(tmp_path, Service([listing]), 2, attempt=attempt, seconds=44 * 60)
+    assert left == [2]
+    assert clock.moment == 60
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None:
+    early = {"coverage-3.12-1": "1"}
+    rounds: list[dict[str, str] | None] = [early for _ in range(15)]
+    rounds.append({**early, "coverage-3.12-2": "2"})
+    left, clock = _arrive(tmp_path, Service(rounds), 3, seconds=44 * 60)
+    assert left == [3]
+    assert clock.moment == 15 * arrivals.INTERVAL + 60
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("listing", "refused"),
+    [(None, frozenset()), ({"coverage-3.12-1": "1"}, frozenset({"coverage-3.12-1"}))],
+    ids=["unanswered-listing", "download-keeps-failing"],
+)
+def test_an_artifact_service_outage_keeps_the_whole_budget(
+    tmp_path: Path, listing: dict[str, str] | None, refused: frozenset[str]
+) -> None:
+    left, clock = _arrive(tmp_path, Service([listing], refused=refused), 1, seconds=600)
+    assert left == [1]
+    assert clock.moment == 600
+
+
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+def test_queued_shard_time_does_not_count_as_a_lost_leg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(arrivals, "JOB_POLL", arrivals.INTERVAL)
+    rounds: list[dict[str, str] | None] = [{} for _ in range(40)]
+    rounds.append({"coverage-3.12-1": "1"})
+    service = Service(rounds)
+    clock, jobs = Clock(), Queued(false_times=40)
+    left = arrivals.arrive(service, arrivals.Scope(1, "full", 1), tmp_path / "shards", 600, clock, jobs)
+    assert left == []
+    assert clock.moment == 40 * arrivals.INTERVAL
+
+
 def test_an_unanswered_listing_is_asked_again(tmp_path: Path) -> None:
     service = Service([None, {"coverage-3.12-1": "1"}])
     left, _ = _arrive(tmp_path, service, 1)
@@ -348,6 +398,7 @@ def _stub_flatten(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: bool
         "import shutil, sys, time\nfrom pathlib import Path\n" + hold + "shutil.copyfile(sys.argv[1], sys.argv[2])\n"
     )
     monkeypatch.setattr(arrivals, "FLATTEN", stub)
+    monkeypatch.setattr(arrivals, "QUIET", 600)
 
 
 def _arrive_in_real_time(tmp_path: Path, service: Service, shards: int) -> list[int]:
@@ -547,8 +598,18 @@ def test_the_wait_without_a_runtime_token_fails_loudly(
     assert "::error::No artifact service token reached the coverage wait" in capsys.readouterr().out
 
 
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("listing", "named"),
+    [(None, "1, 2"), ({"flakes-3.12-1": "1"}, "2")],
+    ids=["no-listing", "flake-report-beside-a-lost-leg"],
+)
 def test_the_wait_names_the_shards_it_gave_up_on(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    listing: dict[str, str] | None,
+    named: str,
 ) -> None:
     monkeypatch.setenv("ACTIONS_RUNTIME_TOKEN", _token("run-1", "job-2"))
     monkeypatch.setenv("ACTIONS_RESULTS_URL", "http://127.0.0.1:9/")
@@ -557,5 +618,8 @@ def test_the_wait_names_the_shards_it_gave_up_on(
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setattr(arrivals, "WAIT", 0)
     monkeypatch.setattr(arrivals, "OUT", tmp_path / "shards")
+    monkeypatch.setattr(arrivals, "Results", lambda base, token: Service([listing]))
     assert arrivals.main() == 0
-    assert "::warning::Shards 1, 2 had not ended" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert f"::warning::Shards {named} had neither coverage nor a flake report after " in printed
+    assert "the merge fails on the first shard without coverage." in printed

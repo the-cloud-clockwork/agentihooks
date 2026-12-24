@@ -38,9 +38,9 @@ def source(tmp_path: Path) -> Path:
 
 
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def fix(**fields: Any) -> dict[str, Any]:
@@ -54,13 +54,29 @@ def published(root: Path) -> int:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hooks.context import enforcement
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import enforcement, profile_chain
+    from scripts.hive import join_report
+    from scripts.swarm import seat_words_smoke
+    from scripts.swarm import store as stores
+    from scripts.swarm.commands import hive_id
+    from tests.swarm.test_fresh_checks import progress_email_bundle, starvation_store
 
+    state = progress_email_bundle(tmp_path / "bundle")
+    swarm = starvation_store([23] * 5)
+    rounds = swarm.redis
+    played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
+    live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
+    rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
+    rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
-        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open."}],
+        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
     assert fresh_proof.CHECKS
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
@@ -242,8 +258,23 @@ def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> Non
     store = redis()
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "feature", "territory": ["scripts/tick"]}) == ""
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
-    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    refusal = fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    assert "registered fresh session check" in refusal
+    assert refusal.endswith(f"one of {', '.join(sorted(fresh_proof.CHECKS))}")
     assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+def test_the_fresh_checks_command_prints_every_registered_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    monkeypatch.setitem(fresh_proof.CHECKS, "a-check-added-later", lambda: True)
+    args = ledger.build_parser().parse_args(["--slug", "s", "--as", "planner", "fresh-checks"])
+    args.handler(args)
+
+    assert capsys.readouterr().out.splitlines() == sorted(fresh_proof.CHECKS)
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

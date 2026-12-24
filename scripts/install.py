@@ -1886,10 +1886,10 @@ def _keep_chained_linked_profiles(profile_name: str, previous_record: dict, stat
 def _refuse_inside_rendered_home() -> None:
     from scripts.profiles import render
 
-    homes = (os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"))
-    if not (os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE")) and not any(
-        Path(home).expanduser().resolve().is_relative_to(render.rendered_root().resolve()) for home in homes if home
-    ):
+    roots = (render.rendered_root(), AGENTIHOOKS_STATE_DIR / "claude-ai")
+    found = [os.environ.get(key) or "/" for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")]
+    inside = any(Path(at).expanduser().resolve().is_relative_to(root.resolve()) for at in found for root in roots)
+    if not (os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE") or inside):
         return
     print(
         "ERROR: agent sessions cannot change the operator's global profile install.\n"
@@ -2211,7 +2211,6 @@ def _discover_user_env_defaults() -> dict[str, str]:
         {
             "CLAUDE_HOOK_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "hooks.log"),
             "AGENT_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "agent.log"),
-            "AGENTICORE_TOOL_MEMORY_PATH": str(Path.home() / ".agenticore_tool_memory.ndjson"),
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
             "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),

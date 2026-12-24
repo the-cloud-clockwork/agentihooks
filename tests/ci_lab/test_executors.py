@@ -95,6 +95,7 @@ LEASE_CONTEXT = {
     "github.sha": "h1",
     "github.event.pull_request.head.sha": "h1",
     "github.event.pull_request.base.sha": "b1",
+    "github.event.inputs.head": "",
     "github.event_name": "pull_request",
     "github.run_id": "job",
     "github.run_attempt": "1",
@@ -127,7 +128,7 @@ class FakeWorktrees:
         self.broken = broken
         self.fetched = fetched
         self.calls: list[tuple[object, ...]] = []
-        self.mirror = mirror
+        self.mirror = SimpleNamespace(fetch=lambda sha: False) if mirror is None else mirror
 
     def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         if head == self.broken:
@@ -307,7 +308,7 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
 
     finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
 
-    venv = pod.venvs / hashlib.sha256(b"lock-h").hexdigest()
+    venv = pod.venvs / hashlib.sha256(b"lock-hexcluded\n").hexdigest()
     install = ["--constraint", str(head / LOCK), "--excludes", str(head / EXCLUDES), "-r", str(head / "pyproject.toml")]
     assert not (head / "uv.lock").exists()
     assert [json.loads(line) for line in record.read_text().splitlines()] == [
@@ -317,6 +318,13 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
     settings = run_static.Settings(pod.runs, venv, pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert finished.outcome == PASSED
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+def test_a_test_excludes_change_gives_the_head_another_venv(tmp_path: Path) -> None:
+    trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
+    trees += [folder(tmp_path, name, {LOCK: "lock\n", EXCLUDES: f"{name}\n"}) for name in ("old", "new")]
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
 
 
 @pytest.mark.feature("lab-worker-executors")
@@ -609,7 +617,8 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
     assert venv.calls == [
         (hashlib.sha256(b"lock-h").hexdigest(), tree, pod.root / "venvs", venvs.Build(pod.ports, WHITELIST, 30.0))
     ]
-    lab = run_tests.Lab(pod.runs, pod.ports, WHITELIST, manifest, tmp_path / "flakes.jsonl", 30.0, False)
+    whitelist = {**WHITELIST, "CI_LAB_BASE": "b1"}
+    lab = run_tests.Lab(pod.runs, pod.ports, whitelist, manifest, tmp_path / "flakes.jsonl", 30.0, False)
     assert ran.calls == [(("tests/a.py::t",), tree, tmp_path / "venv", 3, lab)]
     assert finished == Finished(PASSED, finished.report, tmp_path / "log.txt")
     assert report(finished, pod) == {
@@ -641,6 +650,35 @@ def test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_se
 
     assert [call[1] for call in venv.calls] == [sealed]
     assert [call[1] for call in ran.calls] == [opened]
+
+
+@pytest.mark.feature("lab-worker-executors")
+@pytest.mark.parametrize(
+    ("base", "fetched", "whitelist"),
+    [("b1", ["b1"], {**WHITELIST, "CI_LAB_BASE": "b1"}), ("", [], WHITELIST)],
+)
+def test_tests_holds_the_lease_base_in_the_store_and_names_it_to_the_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    venv: Recorder,
+    base: str,
+    fetched: list[str],
+    whitelist: dict[str, str],
+) -> None:
+    ran = Recorder(run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log.txt", tmp_path / "cov"))
+    monkeypatch.setattr(executors.run_tests, "run", ran)
+    asked: list[str] = []
+    trees = FakeWorktrees(
+        {"h1": folder(tmp_path, "head", {LOCK: "lock-h"})}, mirror=SimpleNamespace(fetch=asked.append)
+    )
+    pod = pod_of(tmp_path, trees)
+    unit = Unit("test", "k", ("tests/a.py::t",), "{}", hashlib.sha256(b"{}").hexdigest())
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
+
+    executors.tests(pod, suite, Lease("job", "tok", "h1", unit, 1, 1500, base, "g1"), pod.runs)
+
+    assert asked == fetched
+    assert [cast("run_tests.Lab", call[-1]).whitelist for call in ran.calls] == [whitelist]
 
 
 def report_of_tests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: run_tests.Verdict) -> dict[str, Any]:
@@ -1829,7 +1867,8 @@ def test_tests_cuts_its_attempt_and_report_folders_inside_the_root_the_worker_ha
         root,
     )
 
-    lab = run_tests.Lab(root, pod.ports, WHITELIST, manifest, tmp_path / "flakes.jsonl", 30.0, False)
+    whitelist = {**WHITELIST, "CI_LAB_BASE": "b1"}
+    lab = run_tests.Lab(root, pod.ports, whitelist, manifest, tmp_path / "flakes.jsonl", 30.0, False)
     assert ran.calls == [(("tests/a.py::t",), tree, tmp_path / "venv", 1, lab)]
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == root

@@ -10,6 +10,7 @@
     "tests/swarm/test_run_wait.py::test_one_wait_is_declared_over_several_runs_naming_each_once",
     "tests/swarm/test_run_wait.py::test_a_wait_over_several_targets_takes_only_runs",
     "tests/swarm/test_run_wait.py::test_the_wait_pass_tells_the_holder_of_several_runs_once_with_every_outcome",
-    "tests/hub/test_wait_ends.py::test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read"
+    "tests/hub/test_wait_ends.py::test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read",
+    "tests/swarm/test_run_wait.py::test_a_wait_moves_past_a_finished_run_that_names_no_suite"
   ]
 }

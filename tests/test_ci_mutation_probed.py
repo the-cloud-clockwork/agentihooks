@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.ci_mutation import runner
 from scripts.ci_mutation.killers import KillMemory
+from scripts.ci_mutation.mutant_shards import split_names
 
 measured = import_module("scripts.ci_mutation.measured")
 probe = import_module("scripts.ci_mutation.probe")
@@ -96,6 +98,22 @@ def test_shards_after_the_early_stage_hold_whole_mutants_and_survivor_slices_whi
         "workers",
     }
     assert probe.probe_results(replanned) == ({M1: "killed", M3: "killed", M2: "survived", H: "killed"}, 9)
+
+
+@pytest.mark.feature("mutation-early-stage-untested-mutants")
+def test_a_mutant_no_selected_test_covers_is_graded_a_failure_by_one_shard() -> None:
+    plan = _plan()
+    records = _records(plan)
+    records[0]["results"][M1] = "no tests"
+    replanned = probed.probed_plan(probe.merge_probes(plan, records), 1080)
+    assert replanned["assignments"] == {M2: [1, 0], G: 1, M1: 0, M3: 1, H: 0}
+    assert replanned["costs"][M1] == 0.0
+    assert probe.probe_results(replanned)[0][M1] == "no tests"
+    row = {"name": M1, "status": "no tests", "lines": [2], "fingerprint": "f"}
+    report: dict[str, object] = {}
+    graded = runner.grade_shard_rows(report, "scripts/a.py", [row], {2}, {}, split_names(replanned))
+    assert graded["failures"] == [row]
+    assert "units" not in report
 
 
 def test_the_shards_size_against_the_budget_the_early_stage_left():

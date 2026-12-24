@@ -101,10 +101,15 @@ def claim(store: InboxStore, me: str, limit: int = CLAIM_BATCH, skip: dict[str, 
     Close ledger writes already shown; an item whose seen check fails returns to pending and joins skip for one
     redelivery window plus one wake window, so the wake ladder can escalate it between retries. A Redis or store
     error ends the batch: the items already checked are returned for showing and the item in flight goes back to
-    pending, or stays delivered until the next redelivery when Redis refuses that too.
+    pending, or stays delivered until the next redelivery when Redis refuses that too. A master that another one
+    replaced claims nothing.
     """
     from redis.exceptions import RedisError
 
+    from scripts.swarm import seat_fence
+
+    if seat_fence.refusal(store.redis, me):
+        return []
     skip = {} if skip is None else skip
     now, window = now_ms(), redelivery_ms()
     store.redeliver(now, window)

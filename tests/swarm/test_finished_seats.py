@@ -39,9 +39,9 @@ class Ordered(FakeRuntime):
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    made = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    made = RedisStore(StoreDouble())
     made.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return made
 

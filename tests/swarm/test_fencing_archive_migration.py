@@ -9,11 +9,10 @@ from tests.swarm.external_archive import externalize
 
 @pytest.fixture
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     return result
 

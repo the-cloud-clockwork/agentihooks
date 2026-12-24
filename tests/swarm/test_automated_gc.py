@@ -1,5 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -16,9 +17,9 @@ LIMIT = 30 * 60 * 1000
 
 @pytest.fixture
 def world():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     inbox = InboxStore(redis)
     agent = AgentRecord(
@@ -466,7 +467,7 @@ def test_unrelated_activity_answers_are_not_recorded(world, wrong):
     _, _, agent, _, _ = world
     record = {"request": "question", "answers": [], "idle_answers": 0}
     inbox = Mock()
-    found = {
+    found: dict[str, Any] = {
         "question": (inbox, SimpleNamespace(id="question", reason=automated_gc.REPLY_PREFIX + "answer")),
         "answer": (inbox, SimpleNamespace(ref="other" if wrong == "reference" else "question", sender="stranger")),
     }
@@ -544,14 +545,13 @@ def test_legacy_agent_without_a_start_timestamp_is_probed_at_thirty_minutes(worl
 
 
 def test_hive_hosted_agent_answer_is_read_from_its_member_world(world):
-    import fakeredis
-
     from scripts.hive import auth
     from scripts.swarm import automated_gc
     from scripts.swarm.store import SwarmConfig
+    from tests.store_double import StoreDouble
 
     _, _, _, runtime, ledger = world
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
     redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})

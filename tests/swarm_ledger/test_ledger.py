@@ -21,7 +21,7 @@ WRITES = [
     ["plan", "phases", "PLAN"],
     ["phase", "p1", "done"],
     ["phase", "p1", "open"],
-    ["phase", "set", "p1", "planning=auto"],
+    ["phase", "set", "p1", "release=true"],
     ["followup", "add", "Tests pass"],
     ["followup", "done", "f1"],
     ["followup", "open", "f1"],
@@ -55,7 +55,7 @@ def cli(monkeypatch, tmp_path):
     plan = tmp_path / "plan.json"
     plan.write_text("[]")
     monkeypatch.setattr(ledger, "upload_artifact", lambda *a: {"id": "f1"})
-    monkeypatch.setattr(ledger, "resource", lambda *a, **k: [])
+    monkeypatch.setattr(ledger, "resource", lambda s, p, **k: {"id": "t1"} if p == "tasks/t1" else [])
     monkeypatch.setattr(ledger, "swarm_autonomy", lambda slug: "full")
     monkeypatch.setattr(ledger_relay, "verified", lambda name, quote: True)
     monkeypatch.setattr(
@@ -64,7 +64,7 @@ def cli(monkeypatch, tmp_path):
         lambda path, title, repo, artifact, issue_title: (artifact(path, title) and "https://x/1", "issue"),
     )
     monkeypatch.setattr(ledger.ledger_publish, "close_issue", lambda url: None)
-    monkeypatch.setattr(ledger_phase_cli, "append_phases", lambda plan, taken: [{"phase": "p9", "planning": "auto"}])
+    monkeypatch.setattr(ledger_phase_cli, "append_phases", lambda plan, taken: [{"phase": "p9"}])
 
     def run(argv, reply):
         sent = []
@@ -129,7 +129,8 @@ def test_every_write_command_exits_non_zero_naming_the_refusal_reason(cli, capsy
 @pytest.mark.feature("ledger-write-results")
 def test_every_write_command_prints_an_applied_write_and_exits_zero(cli, capsys, argv, monkeypatch):
     purged = [{"id": "p0", "kind": "artifacts purged", "count": 0}]
-    monkeypatch.setattr(ledger, "resource", lambda s, p, **k: {"artifacts": 0} if p == "counts" else purged)
+    known = {"counts": {"artifacts": 0}, "tasks/t1": {"id": "t1"}}
+    monkeypatch.setattr(ledger, "resource", lambda s, p, **k: known.get(p, purged))
     cli(argv, applied)
     out = capsys.readouterr().out
     assert out and REASON not in out

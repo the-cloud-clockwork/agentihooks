@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -47,6 +48,25 @@ def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> N
         'git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"',
     ]
     assert "inputs.base" not in json.dumps(job)
+
+
+@pytest.mark.feature("proofs-type-gate-on-a-branch")
+@pytest.mark.parametrize(("own_commit", "code"), [(False, 1), (True, 0)])
+def test_the_type_gate_proof_refuses_a_head_that_is_already_on_dev(tmp_path: Path, own_commit: bool, code: int) -> None:
+    proofs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
+    names = [step.get("name") for step in proofs["jobs"]["branch-type-gate"]["steps"]]
+    refusal = names.index("Refuse a head that is already on dev")
+    assert refusal < names.index("Install dependencies")
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "dev"], check=True)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/dev", "HEAD"], check=True)
+    if own_commit:
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "own"], check=True)
+    script = proofs["jobs"]["branch-type-gate"]["steps"][refusal]["run"]
+    ran = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert ran.returncode == code
+    assert ("gh workflow run proofs.yml --ref <branch> -f proof=type-gate" in ran.stdout) is not own_commit
 
 
 @pytest.mark.feature("type-gate-split-by-tier")

@@ -679,8 +679,7 @@ def chained(tmp_path: Any) -> SQLiteLedgerRepository:
         {"id": "pb", "title": "B", "plan": "plans/pl1"},
     ]
     document["tasks"] = [
-        {"id": "enhance-t1", "title": "Plan", "phase": "pa", "enhances": "t1", "merged_into": "m1"},
-        {"id": "t1", "title": "Target", "phase": "pb"},
+        {"id": "t1", "title": "Member", "phase": "pa", "merged_into": "m1"},
         {"id": "m1", "title": "Merged", "phase": "pb"},
     ]
     repository.import_document(CHAIN, document, replace=True)
@@ -694,31 +693,30 @@ def prepared(tmp_path: Any, prepare: Callable[[dict], None]) -> SQLiteLedgerRepo
     return repository
 
 
-@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.feature("ledger-task-update-narrow-write")
 def test_a_claim_context_reads_linked_tasks_and_each_parent_chain_once(tmp_path) -> None:
     repository = chained(tmp_path)
     with repository.connect() as connection:
-        rows = task_write.read(connection, CHAIN, (task_write.task_parts("enhance-t1"),))
-        planner = cast(dict[str, Any], assemble(rows))["tasks"][0]
-        parts = task_write.claim_context(connection, CHAIN, rows, planner)
+        rows = task_write.read(connection, CHAIN, (task_write.task_parts("t1"),))
+        member = cast(dict[str, Any], assemble(rows))["tasks"][0]
+        parts = task_write.claim_context(connection, CHAIN, rows, member)
         state = cast(dict[str, Any], assemble(rows))
     assert parts == (
         ["freezes"],
-        ["tasks", ["id", "t1", 0]],
         ["tasks", ["id", "m1", 0]],
         ["phases", ["id", "pa", 0]],
         ["plans", ["id", "pl1", 0]],
         ["phases", ["id", "pb", 0]],
     )
     assert {key: [row["id"] for row in state[key]] for key in ("tasks", "phases", "plans")} == {
-        "tasks": ["enhance-t1", "t1", "m1"],
+        "tasks": ["t1", "m1"],
         "phases": ["pa", "pb"],
         "plans": ["pl1"],
     }
     assert state["freezes"] == []
 
 
-@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.feature("ledger-task-update-narrow-write")
 def test_a_claim_context_link_into_a_missing_collection_ends_its_chain(tmp_path) -> None:
     repository = chained(tmp_path)
     with repository.connect() as connection:
@@ -727,19 +725,6 @@ def test_a_claim_context_link_into_a_missing_collection_ends_its_chain(tmp_path)
         state = assemble(rows)
     assert parts == (["freezes"], ["nowhere", ["id", "x", 0]])
     assert state == {"freezes": []}
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_planner_claim_returns_only_the_planner_though_it_read_its_target(tmp_path) -> None:
-    def prepare(document: dict) -> None:
-        document["tasks"][1].update(id="enhance-t3", lane="plan", kind="plan", enhances="t3")
-        document["tasks"][2].update(enhancement="needed", description="Thin.")
-
-    repository = prepared(tmp_path, prepare)
-    written = repository.apply_task_update(CHAIN, claim_op("enhance-t3"))
-    assert written is not None
-    assert [row["id"] for row in written.state["tasks"]] == ["enhance-t3"]
-    assert (written.task["claimed_by"], written.rejected) == (CLAIMANT, [])
 
 
 @pytest.mark.feature("ledger-claim-reads-ordered-phase")

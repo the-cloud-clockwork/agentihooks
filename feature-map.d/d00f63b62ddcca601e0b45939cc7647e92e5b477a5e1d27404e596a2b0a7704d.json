@@ -1,0 +1,10 @@
+{
+  "id": "swarm-roles-keep-no-ledger-watch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-watch-memory",
+  "behaviour": "The package master, engineer, CI, planner and reviewer roles, their skills, rules and evals, tell a swarm agent to start no ledger watch and that operator writes reach it as inbox messages; only a ledger without a swarm needs a watch.",
+  "seam": "profiles/package/roles/*/.claude rules and skills",
+  "tests": [
+    "tests/test_package_role_skills.py::test_a_swarm_role_is_told_the_inbox_brings_operator_writes_and_to_keep_no_ledger_watch"
+  ]
+}

@@ -7,6 +7,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
 import ledger_core as core  # noqa: E402
@@ -91,6 +93,7 @@ class SizeOnCreate(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.check_body({"ops": [{"op": "size_set", "id": "s2", "by": "swarm", "size": "huge"}]})
 
+    @pytest.mark.browser
     def test_home_shows_each_ledger_size_and_an_unsized_ledger_counts_as_swarm(self):
         with at(T0):
             create("home-small", "--as", "w")

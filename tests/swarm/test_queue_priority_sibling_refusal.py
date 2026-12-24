@@ -27,7 +27,6 @@ from tests.swarm.test_queue_priority_scoped_read import (
     TARGET,
     entitled,
     focus,
-    freeze,
     hierarchy_reads,
     ledger_state,
     refusal,
@@ -207,7 +206,7 @@ def test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitle
 def test_one_entitlement_reads_a_shared_merged_into_target_once(
     refusing: Refusing, tasks: list[dict[str, Any]], nodes: list[str]
 ) -> None:
-    requests = refusing(tasks, [focus("plans/a"), freeze("slices/s")])
+    requests = refusing([{**task, "follow_up": True} for task in tasks], [focus("plans/a")])
     assert entitled() is False
     assert sorted(hierarchy_reads(requests)) == [f"hierarchy/ancestors/tasks/{node}" for node in nodes]
     assert requests.count("tasks/t5") == 1

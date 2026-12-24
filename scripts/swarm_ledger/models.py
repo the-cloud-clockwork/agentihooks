@@ -43,7 +43,6 @@ class Phase(Record):
     done: bool = field(metadata=CHECKBOX)
     out_of_scope: bool = field(metadata=CHECKBOX)
     depends_on: list[str]
-    planning: str
     release: bool
     comments: list[Entry]
 

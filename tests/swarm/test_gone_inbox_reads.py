@@ -10,9 +10,9 @@ from scripts.swarm.store import AgentRecord, RedisStore
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def gone_line(by, item_id):
