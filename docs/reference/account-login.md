@@ -316,8 +316,12 @@ ls "$AGENTIHOOKS_HOME/claude-ai"
 ```
 
 The first shows which slots hold a login, their accounts, the master holding
-each and their usage. The second lists one home per standalone session name;
-removing a home only drops that session's rendered copy, never the login.
+each and their usage. The second lists one home per standalone session name.
+The hourly cleanup removes the home of an ended session once its conversations
+are in the main folder; the login stays in its slot. Inside such a session
+`python -m scripts.routing.login_folder_check` names every entry that is not
+the one of the main folder, or of the launch's profile render, and exits 1; the
+fresh session check `login-folder-current` reads the same.
 
 ## Codex login
 

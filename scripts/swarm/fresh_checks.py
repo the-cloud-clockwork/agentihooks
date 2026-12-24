@@ -1647,3 +1647,13 @@ def step_starvation_rounds() -> bool:
     store: Any = cast(Any, stores).connect()
     judged = [rounds[:-2] for slug in store.slugs() if (rounds := _starvation_rounds(store, slug))]
     return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)
+
+
+def login_folder_current() -> bool:
+    """Whether every entry this session's claude ai login folder serves is the one of its source, and the folder is
+    its own; a session outside such a folder passes."""
+    import os
+
+    from scripts.routing import login_folder_check
+
+    return not login_folder_check.differences(os.environ)
