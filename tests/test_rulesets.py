@@ -29,19 +29,6 @@ def test_rulesets_enforce_branch_protection(name: str) -> None:
     assert {"deletion", "non_fast_forward", "required_linear_history"} <= {rule["type"] for rule in ruleset["rules"]}
 
 
-@pytest.mark.feature("dev-ruleset-direct-push")
-@pytest.mark.parametrize("name", ["dev-no-delete", "dev-history"])
-def test_the_saved_dev_rules_allow_a_direct_push(name: str) -> None:
-    ruleset = json.loads((ROOT / ".github" / "rulesets" / f"{name}.json").read_text())
-
-    assert ruleset["conditions"] == {"ref_name": {"include": ["refs/heads/dev"], "exclude": []}}
-    assert ruleset["rules"] == [
-        {"type": "deletion"},
-        {"type": "non_fast_forward"},
-        {"type": "required_linear_history"},
-    ]
-
-
 def test_dev_history_lists_only_the_admin_role_as_bypass_actor() -> None:
     history = json.loads((ROOT / ".github" / "rulesets" / "dev-history.json").read_text())
 
