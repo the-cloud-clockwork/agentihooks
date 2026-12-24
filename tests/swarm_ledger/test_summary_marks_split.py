@@ -30,8 +30,8 @@ FROZEN_ROW = """(id) => {
   return !!row && row.classList.contains("frozen");
 }"""
 STATS_SHOWN = """() => {
-  const dd = document.querySelector('[data-stat="started"] dd');
-  return !!dd && !["", "—"].includes(dd.textContent.trim());
+  const shown = (key) => (document.querySelector(`[data-stat="${key}"] dd`)?.textContent || "").trim();
+  return !["", "—"].includes(shown("started")) && shown("phases").startsWith("1 / 2") && /^1 \\/ [1-9]/.test(shown("tasks"));
 }"""
 
 
@@ -106,7 +106,8 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
                 page.wait_for_function(FROZEN_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
                 page.wait_for_function(STATS_SHOWN, timeout=10000)
             except Exception as exc:
-                raise AssertionError(f"no frozen task row or Stats shown; reads answered {statuses}") from exc
+                stats = page.locator("[data-stat]").all_inner_texts()
+                raise AssertionError(f"no frozen task row or counts in {stats}; reads answered {statuses}") from exc
             started = page.locator('[data-stat="started"] dd').inner_text()
             phases = page.locator('[data-stat="phases"] dd').inner_text()
             tasks = page.locator('[data-stat="tasks"] dd').inner_text()
