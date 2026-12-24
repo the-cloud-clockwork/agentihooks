@@ -567,6 +567,32 @@ def _memory_packs_by_owner() -> bool:
     return opened == ["held", "held"] and narrow == [missing, missing]
 
 
+def _hive_request_names_pod() -> bool:
+    """Whether a hive names its pod in its refresh and join requests while pod identity is on, and in neither while it
+    is off."""
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from scripts.hive import auth, cli, join, registry
+
+    grant = {"id": "probe", "redis_url": "redis://probe/0"}
+
+    def posted(switch: str) -> list[Any]:
+        with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:
+            environ = {
+                "AGENTIHOOKS_HOME": folder,
+                "AGENTIHOOKS_HIVE_URL": "https://probe",
+                "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "probe",
+                "AGENTIHOOKS_HIVE_POD_IDENTITY": switch,
+            }
+            cli.refresh_env(environ)
+            join.enroll(Path(folder) / auth.ENV_FILE, environ)
+        return [made.args[2] for made in post.call_args_list]
+
+    plain = {"ledger_credential": "probe"}
+    return posted("") == [plain] * 2 and posted("true") == [{**plain, "member": registry.member_name()}] * 2
+
+
 def _slave_placement_refusal() -> bool:
     from unittest.mock import Mock, patch
 
@@ -776,6 +802,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-google-launch": fresh_checks.master_google_launch,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
+    "hive-request-names-pod": _hive_request_names_pod,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,

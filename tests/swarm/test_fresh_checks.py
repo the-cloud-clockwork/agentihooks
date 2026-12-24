@@ -1981,3 +1981,15 @@ def test_the_late_receipt_check_needs_a_kept_start_and_a_later_try(monkeypatch: 
     elif fault == "never tried again":
         monkeypatch.setattr(fresh_receipt, "retry", lambda payload: None)
     assert fresh_proof._observe("late-store-receipt") is not bool(fault)
+
+
+@pytest.mark.feature("hive-refresh-names-its-pod")
+@pytest.mark.parametrize("sent", [None, {}, {"member": "always"}])
+def test_the_hive_request_check_fails_once_a_pod_is_never_or_always_named(
+    monkeypatch: pytest.MonkeyPatch, sent: dict[str, str] | None
+) -> None:
+    from scripts.hive import pod_identity
+
+    if sent is not None:
+        monkeypatch.setattr(pod_identity, "own", lambda environ: sent)
+    assert fresh_proof._observe("hive-request-names-pod") is (sent is None)

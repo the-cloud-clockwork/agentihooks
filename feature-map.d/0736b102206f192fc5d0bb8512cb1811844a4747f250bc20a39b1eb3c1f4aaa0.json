@@ -6,6 +6,7 @@
   "seam": "scripts.hive.cli.refresh_env, scripts.hive.join.enroll",
   "tests": [
     "tests/hive/test_refresh.py::test_a_hive_names_its_pod_in_a_refresh_and_a_join_only_when_switched_on",
-    "tests/hive/test_refresh.py::test_two_pods_that_refresh_in_turn_both_log_in_until_a_revoke"
+    "tests/hive/test_refresh.py::test_two_pods_that_refresh_in_turn_both_log_in_until_a_revoke",
+    "tests/swarm/test_fresh_checks.py::test_the_hive_request_check_fails_once_a_pod_is_never_or_always_named"
   ]
 }
