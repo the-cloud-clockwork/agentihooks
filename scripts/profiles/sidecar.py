@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -120,10 +120,11 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
 
 
 def _condition_names(folder: Path) -> Iterable[str]:
+    parse = cast(Callable[[str], dict[str, object]], conditions.parse_filename)
     for path in folder.glob("*"):
         if path.is_file() and not conditions.is_ignored(path.name):
             try:
-                yield str(conditions.parse_filename(path.name)["name"])
+                yield str(parse(path.name)["name"])
             except ValueError:
                 continue
 

@@ -6,12 +6,12 @@ import math
 import re
 import sys
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.profiles import bundle_copy, doctrine, sidecar
+from scripts.profiles import doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
 BUDGETS = {
@@ -48,8 +48,12 @@ def _rows(found: Mapping[str, Any]) -> list[dict[str, str]]:
     return cast(list[dict[str, str]], found["docs"])
 
 
+def _sidecar(found: Mapping[str, Any]) -> dict[str, Any]:
+    return cast(dict[str, Any], found.get("sidecar") or {})
+
+
 def _sections(found: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    return cast(dict[str, dict[str, Any]], (found.get("sidecar") or {}).get("sections") or {})
+    return cast(dict[str, dict[str, Any]], _sidecar(found).get("sections") or {})
 
 
 def measured(home: Path) -> dict[str, int]:
@@ -63,7 +67,7 @@ def measured(home: Path) -> dict[str, int]:
     role = cast(dict[str, list[int]], found["load"])["role"][0] - wide
     sections = _sections(found)
     trigger = len(doctrine.trigger_text((key, row["triggers"], row["digest"]) for key, row in sections.items()))
-    instructions = str((found.get("sidecar") or {}).get("instructions", ""))
+    instructions = str(_sidecar(found).get("instructions", ""))
     return {
         "kernel": len(persona) - role - trigger,
         "role": role,
@@ -75,17 +79,13 @@ def measured(home: Path) -> dict[str, int]:
 
 
 def _layers(home: Path) -> list[Path]:
-    state = cast(dict[str, Any], profile_chain.read_state())
-    if bundle_copy.is_pinned():
-        bundle, shared, user = bundle_copy.current(), bundle_copy.current_shared(), bundle_copy.current_user()
-    else:
-        bundle = profile_chain.bundle_path(state)
-        shared, user = profile_chain.shared_bundle_path(state), profile_chain.user_bundle_path(state)
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    held = dict(profile_chain.bundle_roots(state))
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
     chain = ",".join(profile_chain.rendered_chain(home))
-    dirs = profile_chain.profile_dirs(bundle, chain, profile_chain.linked_profiles(state), user, shared)
-    roots = [root for root in (bundle, shared, user) if root is not None]
-    layers = [profile_chain.layer_root(root) for root in roots]
-    return layers + [path for _, path in profile_chain.unlayered(dirs, roots)]
+    dirs = profile_chain.profile_dirs(held.get("root"), chain, linked, held.get("user"), held.get("shared"))
+    layers = [profile_chain.layer_root(root) for root in held.values()]
+    return layers + [path for _, path in profile_chain.unlayered(dirs, held.values())]
 
 
 def _prose(text: str) -> str:
