@@ -23,11 +23,12 @@ from .nats_names import permits
 INACTIVE_NS = 1_000_000_000
 TIMEOUT_S = 5.0
 PAGE_S = 2.0
+ELECTION_S = 0.1
 WIDE = 256
 READERS = 16
 NO_MESSAGE = 10037
 KV_OPERATION = "KV-Operation"
-BEAT_NS = 1_000_000_000
+BEAT_NS = 100_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
 SENT, PASSED = "Nats-Last-Consumer", "Nats-Last-Stream"
 
@@ -66,9 +67,10 @@ def _body(
         "inactive_threshold": INACTIVE_NS,
         "mem_storage": True,
         "num_replicas": 1,
+        "idle_heartbeat": BEAT_NS,
         **({"opt_start_seq": begin} if begin else {}),
         **({"headers_only": True} if headers_only else {}),
-        **({"flow_control": True, "idle_heartbeat": BEAT_NS} if paced else {}),
+        **({"flow_control": True} if paced else {}),
     }
     return json.dumps({"stream_name": stream, "config": config}).encode()
 
@@ -107,6 +109,9 @@ async def last_per_subject(
 
     More than WIDE subjects under one shared prefix are read through one wildcard consumer, since a create naming
     tens of thousands of filters outlasts its timeout; fewer go in runs of named filters whose create fits the limit.
+
+    Any server that holds the stream may serve a consumer, one that is behind the leader too. The read goes on until
+    that server holds what the leader held when the read began, and fails when it stays behind.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
@@ -195,17 +200,38 @@ async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after:
     return msg
 
 
+async def newest(js: JetStreamContext, stream: str) -> tuple[int, str]:
+    """The sequence of the last message the stream's leader stored, and the leader's name.
+
+    While a stream has no leader, any of its servers answers with what it holds itself and names none. Such an answer
+    is not believed: it is asked again until a leader is named, about TIMEOUT_S long."""
+    asked = f"{js._prefix}.STREAM.INFO.{stream}"  # pyright: ignore[reportPrivateUsage]
+    for _ in range(int(TIMEOUT_S / ELECTION_S)):
+        reply = await js._nc.request(asked, b"", timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
+        info: dict[str, Any] = json.loads(reply.data)
+        if "error" in info:
+            raise APIError.from_error(info["error"])
+        if leader := info["cluster"].get("leader"):
+            return info["state"]["last_seq"], leader
+        await asyncio.sleep(ELECTION_S)
+    raise BusTimeout
+
+
 async def _last(
     js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
 ) -> dict[str, Last]:
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     found: dict[str, Last] = {}
+    held, leader = await newest(js, stream)
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only, paced)
-        after = info["delivered"].get("stream_seq", 0)
+        needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
+        after, number = info["delivered"].get("stream_seq", 0), 0
+        counted = info["num_pending"] + info["delivered"]["consumer_seq"]
         try:
-            for number in range(1, info["num_pending"] + info["delivered"]["consumer_seq"] + 1):
-                if (msg := await _numbered(js, sub, number, after)) is None:
+            while number < counted or after < needed:
+                number += 1
+                if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
                     break
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
@@ -290,13 +316,14 @@ async def read_entries(
     read_chunk: Callable[[str], Awaitable[bytes]],
     revision: Callable[[Last], int],
 ) -> list[StateEntry | None]:
-    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted. A login in an
-    account of its own makes no consumer and asks for one key at a time."""
+    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted. Up to READERS
+    keys are asked of the leader at once, and so is every key of a login in an account of its own, which makes no
+    consumer."""
     names = [subject(key) for key in keys]
-    if in_streams_account(js):
+    asked = list(dict.fromkeys(names))
+    if len(asked) > READERS and in_streams_account(js):
         found: Mapping[str, Last | None] = await last_per_subject(js, stream, names)
     else:
-        asked = list(dict.fromkeys(names))
         found = dict(zip(asked, await one_by_one(js, stream, asked)))
     entries: dict[str, StateEntry] = {}
     for key in dict.fromkeys(keys):

@@ -1441,15 +1441,17 @@ def batch_read_current() -> bool:
         return SimpleNamespace(subject="probe.key", data=data, headers={}, metadata=place)
 
     async def request(subject: str, payload: bytes, timeout: float) -> Any:
-        behind = {"num_pending": 1, "delivered": {"consumer_seq": 0}, "cluster": {"leader": "behind"}}
+        reader = {"name": "reader", "num_pending": 1, "delivered": {"consumer_seq": 0}}
+        behind = {**reader, "cluster": {"leader": "behind"}}
         leader = {"state": {"last_seq": 2}, "cluster": {"leader": "leader"}}
         return SimpleNamespace(data=json.dumps(leader if ".STREAM.INFO." in subject else behind))
 
+    async def subscribe(inbox: str) -> Any:
+        return AsyncMock(subject=inbox, next_msg=AsyncMock(side_effect=[sent(1, b"old"), sent(2, b"new")]))
+
     async def read() -> tuple[bytes, Any]:
-        sub = AsyncMock(subject="inbox", next_msg=AsyncMock(side_effect=[sent(1, b"old"), sent(2, b"new")]))
-        nc = Mock(
-            max_payload=1_000_000, new_inbox=lambda: "inbox", subscribe=AsyncMock(return_value=sub), request=request
-        )
+        nc = Mock(max_payload=1_000_000, new_inbox=lambda: "inbox", subscribe=subscribe, request=request)
+        nc.publish, nc._user_jwt_cb = AsyncMock(), None
         held = SimpleNamespace(data=b"held", headers={}, seq=2)
         js = cast(Any, SimpleNamespace(_nc=nc, _prefix="$JS.API", get_msg=AsyncMock(return_value=held)))
         found = await nats_batch.last_per_subject(js, "probe", ["probe.key"])
