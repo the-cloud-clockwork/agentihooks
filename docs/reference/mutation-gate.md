@@ -1860,12 +1860,13 @@ Nothing is appended when `failing_tests` is absent or empty, so a run with no cl
 
 ### Reading the names from a run
 
-Open the run page to read the job summary, or download the evidence. Every artifact below holds the complete `.mutation-gate/` folder on failure, including each group's `run.log`:
+Open the run page to read the job summary, or download the evidence. Each artifact below holds each group's `run.log` on failure:
 
 | Workflow | Failed job | Artifact |
 |---|---|---|
 | Tests, on a pull request | `mutation-stats` part | `mutation-evidence-stats-<part>` |
-| Tests, on a pull request | `mutation` shard, or the inline step of a single shard `mutation-stats` job | `mutation-report-<shard>` |
+| Tests | `mutation-shard` part that failed or was cancelled | `mutation-log-<shard>` for the logs; `mutation-report-<shard>` holds only `report.json`, the file the `mutation` job joins |
+| Tests | Inline step of a single shard `mutation-plan` or `mutation-stats` job | `mutation-report-0`, the complete `.mutation-gate/` folder |
 
 For example, for a failed statistics part:
 

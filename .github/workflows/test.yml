@@ -5851,8 +5851,19 @@ jobs:
         with:
           after-cancel: true
           name: mutation-report-${{ matrix.shard }}
-          path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
+          path: .mutation-gate/report.json
           include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the logs of a failed mutation shard
+        if: failure() || cancelled()
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-log-${{ matrix.shard }}
+          path: .mutation-gate/*/run.log
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Collect the tests that killed mutants
