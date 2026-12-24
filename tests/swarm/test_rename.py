@@ -127,31 +127,6 @@ def test_rename_is_idempotent_and_preserves_claim_seat_and_crew(store):
     assert len(store.names.names("sw")) == 1
 
 
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-@pytest.mark.parametrize("dropped", [False, True])
-def test_a_rename_keeps_what_was_written_during_its_pane_calls(store: RedisStore, dropped: bool) -> None:
-    from scripts.swarm.rename import rename_swarm
-    from scripts.swarm.runtime import HerdrRuntime
-
-    agent = AgentRecord("sw-eng-1", "eng", "t1", pane_id="w1:p1", launched_at=50, seat="eng-1@sw")
-    store.put_agent("sw", agent)
-    pane = {"pane_id": "w1:p1", "name": agent.name, "workspace_id": "w1"}
-
-    def herdr(args: list[str]) -> dict[str, object]:
-        if args[:2] == ["agent", "rename"]:
-            if dropped:
-                store.drop_agent("sw", agent.name)
-            else:
-                store.put_agent("sw", replace(agent, pane_id="w2:p5", launched_at=90))
-        return {"agents": [pane], "workspaces": []}
-
-    ledger = SimpleNamespace(rename_agent=lambda slug, old, new: None)
-    rename_swarm(store, "sw", ledger, HerdrRuntime(herdr=herdr), 10)
-
-    listed = [(held.name, held.pane_id, held.launched_at) for held in store.agents("sw")]
-    assert listed == ([] if dropped else [(store.names.resolve(agent.name), "w2:p5", 90)])
-
-
 @pytest.mark.parametrize(
     ("harness", "transport", "typed"),
     [("codex", "", True), ("codex", APP_SERVER_TRANSPORT, False), ("claude", "", False), ("", "", False)],

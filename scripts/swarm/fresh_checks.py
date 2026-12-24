@@ -1324,8 +1324,8 @@ def unstarted_session_freed() -> bool:
 
 
 def recorded_launch_kept() -> bool:
-    """Whether an agent record written from a copy read before its launch, or before a later launch of the same session,
-    keeps the recorded launch, a finished state in such a copy still lands, and a resume replaces the launch."""
+    """Whether an agent record written from a copy read before its launch keeps that launch, and a finished state in
+    such a copy still lands."""
     from dataclasses import replace
 
     from scripts.swarm import lease
@@ -1343,23 +1343,18 @@ def recorded_launch_kept() -> bool:
         generation=1,
     )
     launched = replace(early, state="working", pane_id="w1:p1", launched_at=2)
-    resumed = replace(launched, pane_id="w2:p1", launched_at=3)
 
-    def landed(held: AgentRecord, copy: AgentRecord) -> AgentRecord:
-        doc: dict[str, Any] = {"executions": {"probe": held.row()}, "archive": {}, "intents": {}}
+    def landed(state: str) -> AgentRecord:
+        doc: dict[str, Any] = {"executions": {"probe": launched.row()}, "archive": {}, "intents": {}}
 
         def fenced(_store: object, _slug: str, _epoch: object, change: Callable[[dict[str, Any]], Any]) -> Any:
             return change(doc)
 
         with patch.object(lease, "fenced", fenced):
-            ExecutionRegistry(Mock()).update("probe", copy)
+            ExecutionRegistry(Mock()).update("probe", replace(early, state=state))
         return AgentRecord(**doc["executions"]["probe"])
 
-    return (
-        landed(launched, early) == launched
-        and landed(launched, replace(early, state="finished")) == replace(launched, state="finished")
-        and landed(launched, resumed) == landed(resumed, launched) == resumed
-    )
+    return landed("starting") == launched and landed("finished") == replace(launched, state="finished")
 
 
 def unmarked_landing_judged() -> bool:

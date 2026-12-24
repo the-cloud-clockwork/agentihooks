@@ -1,7 +1,5 @@
 import json
-from collections.abc import Callable
 from dataclasses import asdict, replace
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -588,109 +586,6 @@ def test_a_put_from_a_copy_read_before_the_launch_never_lists_an_unlisted_agent(
     store.redis.hdel(store.key("fixture", "agents"), copy.name)
 
     store.put_agent("fixture", copy)
-
-    assert store.agents("fixture") == []
-
-
-RESUMED = {"state": "working", "pane_id": "w2:p5", "launched_at": 9_000, "account": "second", "model": "opus"}
-
-
-def held_by_both(store: RedisStore, fields: dict[str, Any]) -> None:
-    """The list row and the execution of the one agent both hold these fields."""
-    [agent] = store.agents("fixture")
-    record = store.execution("fixture", agent.execution_id)
-    for held in (agent, record):
-        assert {field: getattr(held, field) for field in fields} == fields
-
-
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-@pytest.mark.parametrize("layout", ["document", "records"])
-@pytest.mark.parametrize(("state", "kept"), [("working", "working"), ("suspect", "working"), ("finished", "finished")])
-def test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch(
-    store: RedisStore, layout: str, state: str, kept: str
-) -> None:
-    launched_after_copy(store, layout)
-    [copy] = store.agents("fixture")
-    store.put_agent("fixture", replace(copy, **RESUMED))
-    held_by_both(store, RESUMED)
-
-    store.put_agent("fixture", replace(copy, state=state, idle_ticks=2))
-
-    held_by_both(store, {**RESUMED, "state": kept, "idle_ticks": 2})
-
-
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-@pytest.mark.parametrize("layout", ["document", "records"])
-def test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane(store: RedisStore, layout: str) -> None:
-    launched_after_copy(store, layout)
-    [copy] = store.agents("fixture")
-    store.execution_registry.set_pane("fixture", copy.execution_id, "w2:p5")
-
-    store.put_agent("fixture", replace(copy, idle_ticks=2))
-
-    held_by_both(store, {"pane_id": "w2:p5", "idle_ticks": 2, "state": "working"})
-
-
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-def test_a_put_of_an_agent_with_no_execution_from_a_copy_read_before_a_resume_keeps_the_launch(
-    store: RedisStore,
-) -> None:
-    copy = AgentRecord("fixture-eng-1", "eng", "task", **LAUNCHED)
-    store.put_agent("fixture", copy)
-    store.put_agent("fixture", replace(copy, **RESUMED))
-
-    store.put_agent("fixture", replace(copy, idle_ticks=2))
-
-    [agent] = store.agents("fixture")
-    assert {field: getattr(agent, field) for field in RESUMED} == RESUMED
-    assert agent.idle_ticks == 2
-
-
-def overtaken(store: RedisStore, monkeypatch: pytest.MonkeyPatch, later: Callable[[RedisStore], object]) -> None:
-    """Runs a write of a second server between the commit of the next write of this one and its list row."""
-    from tests.store_double import StoreDouble
-
-    project = store.project_agent
-    second = RedisStore(StoreDouble(server=store.redis.server))
-
-    def after_the_second(slug: str, *args: Any, **kwargs: Any) -> None:
-        monkeypatch.setattr(store, "project_agent", project)
-        later(second)
-        project(slug, *args, **kwargs)
-
-    monkeypatch.setattr(store, "project_agent", after_the_second)
-
-
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-@pytest.mark.parametrize("layout", ["document", "records"])
-@pytest.mark.parametrize("write", ["put", "pane", "launch"])
-def test_a_list_row_overtaken_by_a_second_server_holds_the_newer_record(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, layout: str, write: str
-) -> None:
-    launched_after_copy(store, layout)
-    [copy] = store.agents("fixture")
-    overtaken(store, monkeypatch, lambda second: second.put_agent("fixture", replace(copy, **RESUMED)))
-
-    if write == "put":
-        store.put_agent("fixture", replace(copy, idle_ticks=2))
-    elif write == "pane":
-        store.execution_registry.set_pane("fixture", copy.execution_id, "w1:p4")
-    else:
-        store.execution_registry.set_launch("fixture", copy.execution_id, {"model": "sonnet"})
-
-    held_by_both(store, RESUMED)
-
-
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-@pytest.mark.parametrize("layout", ["document", "records"])
-def test_a_list_row_overtaken_by_a_drop_never_lists_the_agent_again(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, layout: str
-) -> None:
-    launched_after_copy(store, layout)
-    [copy] = store.agents("fixture")
-    overtaken(store, monkeypatch, lambda second: second.drop_agent("fixture", copy.name))
-
-    store.put_agent("fixture", replace(copy, idle_ticks=2))
 
     assert store.agents("fixture") == []
 

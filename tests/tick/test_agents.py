@@ -305,27 +305,6 @@ def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_record
     assert (agent.state, agent.pane_id, agent.launched_at) == ("working", "w1:p3", 50)
 
 
-@pytest.mark.feature("agent-record-older-copy-never-wins")
-def test_a_write_from_a_copy_read_before_a_rebind_keeps_the_pane_of_the_resumed_process() -> None:
-    from dataclasses import replace
-
-    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
-    from tests.store_double import StoreDouble
-
-    live_store = RedisStore(StoreDouble())
-    live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
-    record = AgentRecord(live_store.next_name("sw", "eng"), "eng", "t1", seat="eng-1@sw", started_at=1)
-    launched = replace(record, pane_id="w1:p3", launched_at=50, conversation_id="thread-a")
-    copy = live_store.start_execution("sw", launched)
-    runtime = SimpleNamespace(conversations=lambda: {"w9:p9": "thread-a"})
-    assert tick_module._rebind("sw", live_store, runtime, copy, 77).pane_id == "w9:p9"
-
-    live_store.put_agent("sw", replace(copy, idle_ticks=2))
-
-    [agent] = live_store.agents("sw")
-    assert (agent.pane_id, agent.idle_ticks) == ("w9:p9", 2)
-
-
 def test_the_orphans_step_runs_outside_the_events_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = _fakes(monkeypatch)
     step = engine.group_steps("tasks")[0]

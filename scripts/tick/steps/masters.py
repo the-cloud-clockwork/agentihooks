@@ -453,7 +453,6 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             account=record.account,
             placement=record.placement,
             route_kind=record.route_kind,
-            launched_at=max(record.launched_at + 1, record.started_at),
         )
     else:
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]

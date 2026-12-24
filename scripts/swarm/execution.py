@@ -4,7 +4,6 @@ import json
 import threading
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
-from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import uuid4
 
@@ -28,23 +27,6 @@ LAUNCH_BINDING = (
 )
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort", "overlays", "profile_decision")
 LAUNCH_RECORD = ("pane_id", "launched_at", "conversation_id", "overlays")
-RELAUNCH_RECORD = (
-    *LAUNCH_RECORD,
-    "harness",
-    "profile",
-    "account",
-    "model",
-    "effort",
-    "profile_decision",
-    "model_source",
-    "model_confidence",
-    "placement",
-    "choice",
-    "launch_timings",
-    "route_kind",
-    "remote_control",
-    "desired_route_kind",
-)
 WRITES: dict[str, threading.RLock] = {}
 
 
@@ -131,14 +113,6 @@ class ExecutionRegistry:
         except BaseException:
             self.store.forget_hosts(slug, *names)
             raise
-
-    def _held(self, slug: str, written: AgentRecord) -> tuple[bool, AgentRecord]:
-        """Whether the agent is listed and the record its execution holds now, ``written`` itself while no later write
-        replaced it."""
-        listed, row = fencing.listed_row(self.store, slug, written.name, written.execution_id)
-        if row is None:
-            return listed, replace(written)
-        return listed, written if row == json.loads(json.dumps(written.row())) else _record(row)
 
     def records(self, slug: str) -> list[AgentRecord]:
         loaded = fencing.records(self.store, slug).sections(slug, ("executions", "archive"))
@@ -268,17 +242,17 @@ class ExecutionRegistry:
         written, conflict = _resolve(current, agent)
         if conflict or cast(dict[str, Any], written.runtime_target).get("pod_uid"):
             return False
-        if written != current or _read_before_launch(current, agent):
-            return False
         checked_head = port.record(slug, fencing.BY_SEAT, agent.seat)
         checked_row = port.record(slug, "executions", agent.execution_id)
-        return not (
+        if (
             checked_head is None
             or checked_head.revision != head.revision
             or checked_row is None
             or checked_row.revision != row.revision
             or (held is not None and lease.stale(self.store, slug, held))
-        )
+        ):
+            return False
+        return written == current and not _read_before_launch(current, agent)
 
     def _put(self, slug: str, agent: AgentRecord, managed: bool) -> None:
         if managed or not self.store.project_legacy(slug, agent, lambda: self.named(slug, agent.name)):
@@ -384,11 +358,10 @@ class ExecutionRegistry:
             return written, current
 
         written, current = self._fenced(slug, change)
-        held = partial(self._held, slug, written)
         if written != current:
-            self._project(slug, (written.name,), written, current, held=held)
+            self._project(slug, (written.name,), written, current)
         elif _read_before_launch(current, agent):
-            self._project(slug, (written.name,), written, current, listed_only=True, held=held)
+            self._project(slug, (written.name,), written, current, listed_only=True)
 
     def _land(
         self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord, *, taken_back: bool = False
@@ -427,7 +400,7 @@ class ExecutionRegistry:
 
         written, current = self._fenced(slug, change)
         if written != current:
-            self._project(slug, (written.name,), written, current, held=partial(self._held, slug, written))
+            self._project(slug, (written.name,), written, current)
 
     def set_pane(self, slug: str, execution_id: str, pane_id: str) -> None:
         with _writes(slug):
@@ -442,13 +415,13 @@ class ExecutionRegistry:
                 self.conflict(slug, "unknown execution identity; display labels cannot identify attempts")
             current = _record(raw)
             heads = {head.execution_id for head in occupants_of(doc).values()}
-            updated = moved(current, pane_id)
+            updated = replace(current, pane_id=pane_id)
             doc["executions"][execution_id] = updated.row()
             return (updated, current) if execution_id in heads and current.name in listed else None
 
         shown = self._fenced(slug, change, history=True)
         if shown is not None:
-            self.store.project_agent(slug, *shown, listed_only=True, held=partial(self._held, slug, shown[0]))
+            self.store.project_agent(slug, *shown, listed_only=True)
 
     def set_launch(self, slug: str, execution_id: str, decision: dict[str, Any], only_from: str = "") -> bool:
         """Writes a hive's launch decision onto its execution inside the fence; False when the execution no longer
@@ -473,7 +446,7 @@ class ExecutionRegistry:
             shown = self._fenced(slug, change)
             if shown is None:
                 return False
-            self.store.project_agent(slug, *shown, listed_only=True, held=partial(self._held, slug, shown[0]))
+            self.store.project_agent(slug, *shown, listed_only=True)
             return True
 
     def reconcile(self, slug: str, runtime: Runtime, now_ms: int) -> list[str]:
@@ -588,7 +561,10 @@ def _resolve(
         written = replace(
             written, **{field: getattr(current, field) for field in LAUNCH_DECISION if not getattr(written, field)}
         )
-    written = with_launch(current, agent, written)
+    if _read_before_launch(current, agent):
+        kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
+        kept += ["state"] if written.state == "starting" else []
+        written = replace(written, **{field: getattr(current, field) for field in kept})
     conflict = _binding_conflict(
         cast(dict[str, Any], current.runtime_target), cast(dict[str, Any], written.runtime_target)
     )
@@ -596,29 +572,8 @@ def _resolve(
 
 
 def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
-    """Whether ``agent`` is a copy read before the launch that ``current``, not ended, records: it holds an earlier
-    launch time, or none."""
-    return current.state != "ended" and agent.launched_at < current.launched_at
-
-
-def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) -> AgentRecord:
-    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over what the copy has
-    empty when it holds no launch, else over all a launch writes, and over any state that does not end the agent."""
-    if not _read_before_launch(current, agent):
-        return written
-    if agent.launched_at:
-        kept = [*RELAUNCH_RECORD, *(["state"] if written.state not in TERMINAL_STATES else [])]
-    else:
-        kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
-        kept += ["state"] if written.state == "starting" else []
-    return replace(written, **{field: getattr(current, field) for field in kept})
-
-
-def moved(agent: AgentRecord, pane_id: str) -> AgentRecord:
-    """The agent in another pane of the same launch, its launch time one step on so every copy read before is older."""
-    if agent.pane_id == pane_id or not agent.launched_at:
-        return replace(agent, pane_id=pane_id)
-    return replace(agent, pane_id=pane_id, launched_at=agent.launched_at + 1)
+    """Whether ``agent`` is a copy read before the launch that ``current``, not ended, records."""
+    return current.state != "ended" and bool(current.launched_at) and not agent.launched_at
 
 
 def _read_before_ack(written, stored):
