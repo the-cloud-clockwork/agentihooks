@@ -1,5 +1,7 @@
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import yaml
 
@@ -424,6 +426,156 @@ def node_storage_problems(chart: str) -> list[str]:
     return found
 
 
+ADMISSION = Path(__file__).resolve().parents[1] / "scripts/hive/admission.py"
+SIZES = {
+    "hive 003": (
+        {"maxAgents": 87, "memoryPerAgentMi": {"request": 422, "limit": 918}},
+        ("4500m", "14"),
+        {"requests": {"cpu": "2250m", "memory": "18357Mi"}, "limits": {"cpu": "7", "memory": "39933Mi"}},
+    ),
+    "hive 005": (
+        {"maxAgents": 16, "memoryPerAgentMi": {"request": 384, "limit": 1931}},
+        ("15", 16),
+        {"requests": {"cpu": "7500m", "memory": "3072Mi"}, "limits": {"cpu": "8", "memory": "15448Mi"}},
+    ),
+}
+
+
+def agent_megabytes() -> int:
+    """The memory the hive admission budget counts per agent, read from its source because this check runs without
+    the package installed."""
+    [found] = re.findall(r"^AGENT_MB = (\d+)$", ADMISSION.read_text(), re.M)
+    return int(found)
+
+
+def two_pods(chart: str, workers: dict) -> subprocess.CompletedProcess:
+    placed = {**STORAGE["workers"], "members": 2, **workers}
+    return template(chart, {"hiveStorage": STORAGE["hiveStorage"], "workers": placed})
+
+
+def member_problems(documents: list[dict]) -> list[str]:
+    name = "fixture-agentihooks-swarm-worker-hive"
+    kinds = {d["kind"]: d for d in documents if d["metadata"]["name"] in (name, "fixture-agentihooks-swarm-storage")}
+    if missing := {"StatefulSet", "Service", "PodDisruptionBudget", "Job"} - set(kinds):
+        return [f"two members render no {', '.join(sorted(missing))}"]
+    found = ["two members still render the Deployment"] if "Deployment" in kinds else []
+    spec = kinds["StatefulSet"]["spec"]
+    pod = spec["template"]["spec"]
+    container = pod["containers"][0]
+    labels = spec["selector"]["matchLabels"]
+    shape = {key: spec.get(key) for key in ("replicas", "serviceName", "podManagementPolicy", "updateStrategy")}
+    if shape != {
+        "replicas": 2,
+        "serviceName": kinds["Service"]["metadata"]["name"],
+        "podManagementPolicy": "Parallel",
+        "updateStrategy": {"type": "RollingUpdate"},
+    }:
+        found.append(f"the two pods update by {shape}")
+    if kinds["Service"]["spec"] != {"clusterIP": "None", "selector": labels}:
+        found.append(f"the pod names resolve through {kinds['Service']['spec']}")
+    if kinds["PodDisruptionBudget"]["spec"] != {
+        "minAvailable": 1,
+        "unhealthyPodEvictionPolicy": "AlwaysAllow",
+        "selector": {"matchLabels": labels},
+    }:
+        found.append(f"the disruption budget is {kinds['PodDisruptionBudget']['spec']}")
+    if not labels.items() <= spec["template"]["metadata"]["labels"].items():
+        found.append("the StatefulSet does not select its own pods")
+    mounts = {m["name"]: m for m in container["volumeMounts"] if m["name"] in ("home", "tmp")}
+    if any(m.get("subPathExpr") != "$(SWARM_HIVE_ID)" for m in mounts.values()):
+        found.append(f"the two pods share a folder: {mounts}")
+    volumes = {v["name"]: v.get("hostPath", {}).get("path") for v in pod["volumes"] if v["name"] in mounts}
+    if volumes != {"home": "/mnt/data/hive/homes", "tmp": "/mnt/data/hive/tmp"}:
+        found.append(f"the two pods keep their folders under {volumes}")
+    folders = [f'"/storage/hive/{part}/{name}-{index}"' for part in ("homes", "tmp") for index in (0, 1)]
+    script = kinds["Job"]["spec"]["template"]["spec"]["containers"][0]["command"][-1]
+    if f"for folder in {' '.join(folders)}; do" not in script:
+        found.append("the folder Job does not make a home and a tmp folder for each pod")
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    if env.get("HIVE_MEMBERS") != "2" or env.get("HIVE_READY_FILE") != "/tmp/hive-ready":
+        found.append(f"a pod of two does not know its hive's size or its ready marker: {sorted(env)}")
+    if container.get("readinessProbe", {}).get("exec", {}).get("command", [])[-1:] != ["ready"]:
+        found.append("a pod of two counts as ready before its first whole beat")
+    return found
+
+
+def size_problems(chart: str) -> list[str]:
+    found = []
+    for hive_name, (workers, (request, limit), expected) in SIZES.items():
+        cpu = {"resources": {"requests": {"cpu": request}, "limits": {"cpu": limit}}}
+        rendered = two_pods(chart, workers | cpu)
+        if rendered.returncode != 0:
+            found.append(f"the chart refused the sizes of {hive_name}: {rendered.stderr.strip()!r}")
+            continue
+        pod = next(
+            (
+                d
+                for d in yaml.safe_load_all(rendered.stdout)
+                if d and d["kind"] == "StatefulSet" and d["metadata"]["name"].endswith("-worker-hive")
+            ),
+            None,
+        )
+        if pod is None:
+            found.append(f"two members of {hive_name} render no StatefulSet")
+            continue
+        container = pod["spec"]["template"]["spec"]["containers"][0]
+        sizes = {side: {k: container["resources"][side][k] for k in ("cpu", "memory")} for side in expected}
+        if sizes != expected:
+            found.append(f"a pod of {hive_name} gets {sizes}, expected {expected}")
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        if env["HIVE_MAX_AGENTS"] != str(workers["maxAgents"]):
+            found.append(f"a pod of {hive_name} caps the hive at {env['HIVE_MAX_AGENTS']} agents")
+    return found
+
+
+def two_pod_problems(chart: str) -> list[str]:
+    rendered = two_pods(chart, {})
+    if rendered.returncode != 0:
+        return [f"the chart refused two members: {rendered.stderr.strip()!r}"]
+    documents = [d for d in yaml.safe_load_all(rendered.stdout) if d]
+    found = member_problems(documents) + size_problems(chart)
+    planted = yaml.safe_load(yaml.safe_dump(documents))
+    for document in planted:
+        if document["kind"] == "StatefulSet":
+            for mount in document["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]:
+                mount.pop("subPathExpr", None)
+    if not member_problems(planted):
+        found.append("the check passed two pods in one home")
+    floating = template(chart, {"workers": {"members": 2}})
+    if floating.returncode != 0:
+        found.append(f"the chart refused two members with emptyDir homes: {floating.stderr.strip()!r}")
+    elif "subPathExpr" in floating.stdout:
+        found.append("two pods with an emptyDir home each mount a sub folder nobody makes")
+    megabytes = agent_megabytes()
+    memory = {"request": 1, "limit": megabytes}
+    if (exact := two_pods(chart, {"memoryPerAgentMi": memory})).returncode != 0:
+        found.append(f"the chart refused the memory admission counts per agent: {exact.stderr.strip()!r}")
+    if yaml.safe_load((Path(chart) / "values.yaml").read_text())["workers"]["memoryPerAgentMi"]["limit"] < megabytes:
+        found.append("the default memory limit per agent is below what admission counts")
+    refusals = {
+        f"below the {megabytes} MiB the admission budget counts per agent": {
+            "memoryPerAgentMi": {"request": 1, "limit": megabytes - 1}
+        },
+        "workers.members 2 needs workers.node or an emptyDir homeVolume": {
+            "node": "",
+            "homeVolume": HOST["workers"]["homeVolume"],
+        },
+        "must be a CPU quantity such as 4500m or 14": {"resources": {"limits": {"cpu": "14k"}}},
+    }
+    for reason, workers in refusals.items():
+        refused = two_pods(chart, workers)
+        if refused.returncode == 0 or reason not in refused.stderr:
+            found.append(f"the chart did not refuse two members: {reason}: {refused.stderr.strip()!r}")
+    long = subprocess.run(
+        ["helm", "template", "a-release-name-long-enough-to-fail", chart, *BASE, "--set", "workers.members=2"],
+        capture_output=True,
+        text=True,
+    )
+    if long.returncode == 0 or "at most 52 characters" not in long.stderr:
+        found.append("the chart did not refuse a StatefulSet name its pods cannot carry in a label")
+    return found
+
+
 def main(chart: str) -> list[str]:
     found = problems(render(chart, None), None)
     pinned = render(chart, yaml.safe_dump(HOST))
@@ -446,7 +598,7 @@ def main(chart: str) -> list[str]:
     except subprocess.CalledProcessError as refused:
         if "exactly one volume source" not in refused.stderr:
             found.append(f"the chart refused two home sources with {refused.stderr.strip()!r}")
-    return found + hives_problems(chart) + node_storage_problems(chart)
+    return found + hives_problems(chart) + node_storage_problems(chart) + two_pod_problems(chart)
 
 
 if __name__ == "__main__":

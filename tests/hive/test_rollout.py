@@ -1094,3 +1094,156 @@ def test_restarts_count_every_container_and_a_missing_count_as_none() -> None:
     pod = {"status": {"containerStatuses": [{"name": "a"}, {"name": "b", "restartCount": 2}]}}
     assert module.restarts(pod) == 2
     assert module.restarts({"status": {}}) == 0
+
+
+MEMBERS = "statefulsets/hive-worker-hive"
+
+
+def member(index: int, uid: str, revision: str = "new", **fields: Any) -> dict[str, Any]:
+    found = pod(f"hive-worker-hive-{index}", owner="members", **fields)
+    found["metadata"] |= {"uid": uid, "labels": {"controller-revision-hash": revision}}
+    return found
+
+
+class TwoPods(Cluster):
+    def __init__(self) -> None:
+        super().__init__()
+        self.status = {"observedGeneration": 2, "updatedReplicas": 2, "readyReplicas": 2, "availableReplicas": 2}
+        self.pod_reads = [[member(0, "a"), member(1, "b")]]
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        if path != "/apis/apps/v1/namespaces/hive/statefulsets/hive-worker-hive":
+            return super().request(method, path, body)
+        assert method == "GET"
+        self.calls.append((method, path, None))
+        return {
+            "kind": "StatefulSet",
+            "metadata": {"name": "hive-worker-hive", "namespace": "hive", "generation": 2, "uid": "members"},
+            "spec": {"replicas": 2, "selector": {"matchLabels": {"app": "worker"}}},
+            "status": {**self.status, "currentRevision": "new", "updateRevision": "new"},
+        }
+
+
+@pytest.mark.feature("hive-two-pods")
+def test_a_two_pod_hive_frees_the_lease_only_once_both_pods_serve(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    clocked(monkeypatch, module)
+    cluster = TwoPods()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.status["updatedReplicas"] = 1
+    with pytest.raises(RuntimeError, match="^replacement hive is not serving; rollout ownership retained$"):
+        module.release(cluster, "default", "shared", "first", "hive", MEMBERS, start_probe_seconds=10)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    cluster.status["updatedReplicas"] = 2
+    module.release(cluster, "default", "shared", "first", "hive", MEMBERS, start_probe_seconds=10)
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
+@pytest.mark.feature("hive-two-pods")
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param([member(0, "a"), member(1, "c")], id="a new pod under the old name"),
+        pytest.param([member(0, "a"), member(1, "b", restarts=1)], id="a restarted pod"),
+        pytest.param([member(0, "a")], id="a lost pod"),
+    ],
+)
+def test_a_pod_of_two_that_changes_in_the_start_probe_keeps_the_lease(
+    monkeypatch: pytest.MonkeyPatch, later: list[dict[str, Any]]
+) -> None:
+    module = rollout()
+    clocked(monkeypatch, module)
+    cluster = TwoPods()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.pod_reads = [cluster.pod_reads[0], later]
+    with pytest.raises(module.ProbeFailed):
+        module.release(cluster, "default", "shared", "first", "hive", MEMBERS, start_probe_seconds=10)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.START_PROBE_FAILED_MARK
+
+
+@pytest.mark.feature("hive-two-pods")
+@pytest.mark.parametrize(
+    "pods",
+    [
+        pytest.param([member(0, "a", "old"), member(1, "b")], id="a pod of the old revision"),
+        pytest.param([member(0, "a"), member(1, "b", ready="False")], id="a pod not ready"),
+        pytest.param([member(1, "b")], id="one pod of two"),
+    ],
+)
+def test_the_first_reading_of_two_pods_wants_both_on_the_new_revision(
+    monkeypatch: pytest.MonkeyPatch, pods: list[dict[str, Any]]
+) -> None:
+    module = rollout()
+    clocked(monkeypatch, module)
+    cluster = TwoPods()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.pod_reads = [pods]
+    with pytest.raises(RuntimeError, match=module.PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", MEMBERS, start_probe_seconds=10)
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+
+
+@pytest.mark.feature("hive-two-pods")
+def test_an_update_of_two_pods_starts_a_cool_off_although_the_names_stay(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    clocked(monkeypatch, module)
+    cluster = TwoPods()
+    hive = module.Hive("hive", workers=MEMBERS)
+    module.acquire(cluster, "default", "shared", "first", timeout=0, hive=hive)
+    module.release(cluster, "default", "shared", "first", "hive", MEMBERS)
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"].get("annotations", {})
+    module.acquire(cluster, "default", "shared", "first", timeout=0, hive=hive)
+    cluster.pod_reads = [[member(0, "c"), member(1, "d")]]
+    module.release(cluster, "default", "shared", "first", "hive", MEMBERS)
+    assert module.HEALTHY_ANNOTATION in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-two-pods")
+def test_a_two_pod_hive_is_never_restamped_or_unpaused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = rollout()
+    monkeypatch.setattr(module, "own_image", lambda *args: "digest")
+    cluster = TwoPods()
+    module.keep(cluster, "hive", MEMBERS, "2.17.1")
+    module.unpause_restamped(cluster, "hive", MEMBERS)
+    assert cluster.calls == []
+    assert capsys.readouterr().out == (
+        "hive worker statefulsets/hive-worker-hive not kept: a StatefulSet restarts its pods for every release\n"
+    )
+
+
+@pytest.mark.feature("hive-two-pods")
+def test_a_two_pod_hive_holds_the_lease_for_both_pods_and_waits_as_much_longer(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    clock = clocked(monkeypatch, module)
+    cluster = TwoPods()
+    hive = module.Hive("hive", workers=MEMBERS, lease_seconds=5400)
+    module.acquire(cluster, "default", "shared", "first", hive=hive)
+    assert cluster.lease["spec"]["leaseDurationSeconds"] == 5400
+    clock.now += module.LEASE_SECONDS + 1
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "second", timeout=0)
+    clock.now += 5400 - module.LEASE_SECONDS
+    with pytest.raises(module.Halted, match="still held by first past its 5400s lease limit"):
+        module.acquire(cluster, "default", "shared", "second", timeout=0)
+
+    cluster.lease["spec"]["leaseDurationSeconds"] = 100_000
+    start = clock.now
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "second", hive=hive)
+    assert clock.now - start == 7200
+
+
+@pytest.mark.feature("hive-two-pods")
+def test_the_acquire_hook_reads_its_lease_length_from_its_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    module = rollout()
+    calls: list[Any] = []
+    monkeypatch.setattr(module, "Kubernetes", lambda **kwargs: object())
+    monkeypatch.setattr(module, "acquire", lambda *args, **kwargs: calls.append(kwargs["hive"]))
+    monkeypatch.setattr(sys, "argv", ["rollout", "acquire", "--deployment", MEMBERS, "--lease-seconds", "5400"])
+    module.main()
+    assert calls == [module.Hive(workers=MEMBERS, lease_seconds=5400)]
