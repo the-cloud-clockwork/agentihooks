@@ -208,6 +208,7 @@ def test_local_front_renders_listener_for_certificate_pair(tmp_path: Path, certi
 
 @pytest.mark.feature("local-compose-front-service-tls")
 @pytest.mark.docker
+@pytest.mark.timeout(180)
 @pytest.mark.parametrize(
     "certificate_pair,ca_source",
     [((False, False), ""), ((True, True), "file"), ((True, True), "pem")],

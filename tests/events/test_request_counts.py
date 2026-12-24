@@ -70,9 +70,13 @@ def test_a_connection_is_left_alone_unless_the_counts_were_started(monkeypatch: 
     monkeypatch.delenv(request_counts.COUNTS_ENV, raising=False)
     request_counts.start()
     client = object()
-    request_counts.attach(client)
-    request_counts.called()
-    assert request_counts.CALLER.get() == request_counts.BACKGROUND
+    before = request_counts.CALLER.set("asked before")
+    try:
+        request_counts.attach(client)
+        request_counts.called()
+        assert request_counts.CALLER.get() == "asked before"
+    finally:
+        request_counts.CALLER.reset(before)
 
 
 def lines(path: Path) -> list[dict[str, Any]]:
