@@ -7949,6 +7949,16 @@
       ]
     },
     {
+      "id": "worker-start-survives-a-slow-mcp-server",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-drain-policy-supervisor-ready",
+      "behaviour": "A worker supervisor waits for the optional MCP server in a window of its own, so a server that starts slowly or never takes no time from the agent's startup budget and the agent still starts.",
+      "seam": "scripts.swarm_v2.supervision_runtime.Supervisor.start with a clock and an MCP start that uses its whole window",
+      "tests": [
+        "tests/test_swarm_v2_supervision_runtime.py::test_an_mcp_server_that_uses_its_whole_window_leaves_the_agent_its_startup_time"
+      ]
+    },
+    {
       "id": "archive-acknowledged-on-heartbeat",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t961",

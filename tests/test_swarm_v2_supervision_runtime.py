@@ -267,6 +267,37 @@ def test_start_without_an_exporter_launches_the_agent_after_herdr_alone(supervis
     assert "exporter" not in supervisor.children
 
 
+@pytest.mark.feature("worker-start-survives-a-slow-mcp-server")
+def test_an_mcp_server_that_uses_its_whole_window_leaves_the_agent_its_startup_time(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    deadlines = {}
+
+    def ready(role: str, deadline: float) -> bool:
+        deadlines[role] = deadline
+        clock[0] += 0.5
+        return True
+
+    def hang(command: list[str], timeout: float, **_: object) -> None:
+        clock[0] += timeout
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(runtime.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runtime.mcp_daemon, "resolve_backend", lambda: "pidfile")
+    monkeypatch.setattr(runtime.subprocess, "run", hang)
+    monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
+    monkeypatch.setattr(supervisor, "ready", ready)
+    monkeypatch.setattr(runtime, "native_command", Mock(return_value=supervisor.launch.agent))
+    herdr = Mock(return_value={"result": {"root_pane": {"pane_id": "pane"}}})
+    monkeypatch.setattr(supervisor, "herdr", herdr)
+
+    assert supervisor.start() is None
+
+    assert deadlines == {"herdr": 2, "exporter": 2, "agent": 4}
+    assert [call.args[1] for call in herdr.call_args_list] == [4, 4]
+
+
 def started(supervisor, monkeypatch, ready=True):
     monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
