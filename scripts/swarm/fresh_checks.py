@@ -412,9 +412,14 @@ def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
         return pipe
 
     client: Any = MagicMock(
-        **{"pipeline.side_effect": pipeline, "hmget.side_effect": unset_fields, "mget.side_effect": unset}
+        **{
+            "pipeline.side_effect": pipeline,
+            "hmget.side_effect": unset_fields,
+            "mget.side_effect": unset,
+            "get.return_value": "",
+        }
     )
-    names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed))
+    names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed), get=Mock(return_value=None))
     agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
     return SimpleNamespace(redis=client, key=joined, agents=Mock(return_value=agents)), names, agents
 

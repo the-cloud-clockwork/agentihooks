@@ -346,7 +346,7 @@ def test_a_value_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold
     agent = replace(_agent(store), idle_ticks=3)
     retired: list[str] = []
     _idle_kill_seams(monkeypatch, retired)
-    monkeypatch.setattr(outage, "read", lambda slug: {"open": {"ended_at": None}})
+    monkeypatch.setattr(outage, "read", lambda slug: {"past": {"ended_at": NOW, "evidence": []}})
     with scope.one_pass(), agent_reads.one_pass(store, SLUG):
         scope.joined(store.redis)
         agent_reads.listed(store, SLUG)
