@@ -7,8 +7,9 @@
   "tests": [
     "tests/test_ci_prepush_module_page.py::test_a_new_module_missing_from_the_page_is_refused_by_name",
     "tests/test_ci_prepush_module_page.py::test_a_moved_module_is_refused_under_its_old_and_its_new_name",
-    "tests/test_ci_prepush_module_page.py::test_a_push_that_corrects_the_page_with_its_modules_passes",
+    "tests/test_ci_prepush_module_page.py::test_a_push_that_corrects_the_page_passes_beside_an_untracked_draft",
     "tests/test_ci_prepush_module_page.py::test_a_fault_the_base_already_has_does_not_refuse_another_push",
+    "tests/test_ci_prepush_module_page.py::test_a_push_that_brings_the_page_is_graded_against_a_base_without_it",
     "tests/test_ci_prepush_module_page.py::test_the_prepush_check_and_the_page_test_refuse_by_the_same_functions",
     "tests/test_ci_prepush_module_page.py::test_the_step_runs_only_for_a_push_that_adds_or_removes_a_module_of_the_page",
     "tests/test_ci_prepush_module_page.py::test_the_step_is_left_out_of_a_repository_without_the_check_or_the_page",

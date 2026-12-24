@@ -385,7 +385,8 @@ module groups page: 1 new faults
 ```
 
 It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
-does not refuse yours. The stage is left out of every other push and of a repository without the page.
+does not refuse yours. The stage is left out of every other push and of a repository without the page or
+without `scripts/module_groups.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.

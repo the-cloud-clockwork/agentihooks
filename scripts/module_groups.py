@@ -54,8 +54,7 @@ def members(page: str) -> dict[str, list[str]]:
 
 def marks(page: str) -> dict[str, str]:
     """Return the mark of each group row of the Groups table."""
-    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in section(page, "Groups") if line]
-    return {row[0]: row[-1] for row in rows[2:]}
+    return {row[0]: row[-1] for row in rows(page, "Groups")}
 
 
 def faults(page: str, found: set[str]) -> list[str]:
@@ -121,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     root, base = Path.cwd(), parser.parse_args(argv).base
-    before = set(faults_at(root, _git(root, "merge-base", base, "HEAD").strip()))
+    fork = _git(root, "merge-base", base, "HEAD").strip()
+    before = set(faults_at(root, fork)) if _git(root, "ls-tree", "--name-only", fork, PAGE) else set()
     errors = [fault for fault in faults_at(root, "HEAD") if fault not in before]
     print(f"module groups page: {len(errors)} new faults")
     for error in errors:

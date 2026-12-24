@@ -79,7 +79,7 @@ def test_a_moved_module_is_refused_under_its_old_and_its_new_name(
 
 
 @pytest.mark.feature("prepush-module-page")
-def test_a_push_that_corrects_the_page_with_its_modules_passes(
+def test_a_push_that_corrects_the_page_passes_beside_an_untracked_draft(
     paged: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _git(paged, "rm", "-q", "scripts/hub/lease.py")
@@ -103,6 +103,20 @@ def test_a_fault_the_base_already_has_does_not_refuse_another_push(
     said = capsys.readouterr().out
     assert "scripts/hub/mine.py" in said
     assert "scripts/hub/theirs.py" not in said
+
+
+@pytest.mark.feature("prepush-module-page")
+def test_a_push_that_brings_the_page_is_graded_against_a_base_without_it(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(repo, {CHECK: "", PAGE: LISTED, "scripts/hub/lease.py": "L = 1\n"}, "page")
+
+    assert _grade(repo, tmp_path / "grade", monkeypatch) == 1
+
+    assert capsys.readouterr().out.endswith(
+        "module groups page: 1 new faults\n"
+        "::error::scripts/hub/runner.py is listed but gone; correct docs/reference/module-groups.md\n"
+    )
 
 
 @pytest.mark.feature("prepush-module-page")
