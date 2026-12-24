@@ -75,8 +75,18 @@ def environment(pid: int, names: tuple[str, ...], proc: Path = PROC) -> dict[str
     }
 
 
+def _holds_quick_master_seat(pid: int, sessions: list[str]) -> bool:
+    from scripts.quick import member
+    from scripts.quick.layout import MASTER
+
+    names = (member.DIR_ENV, member.SEAT_ENV, "HERDR_PANE_ID")
+    own = {name: value for name, value in os.environ.items() if name not in names}
+    found = member.find({**own, **environment(pid, names)})
+    return bool(found and found.seat.seat == MASTER and found.seat.session_id in sessions)
+
+
 def holds_master_seat() -> bool:
-    """Whether the calling process is a master session: launched as one, or seated as one since."""
+    """Whether the calling process is a master session: launched as one, seated as one since, or a quick swarm's."""
     from hooks.context.broadcast import live_session_ids
     from hooks.context.master_coding import MASTER_TASK, seat_path
     from hooks.context.swarm_pin import IDENTITY, nested
@@ -84,8 +94,9 @@ def holds_master_seat() -> bool:
     pid = caller_pid()
     if not pid:
         return False
+    sessions = live_session_ids(pid)
     launched = environment(pid, IDENTITY)
     if launched.get("AGENTIHOOKS_SWARM") and MASTER_TASK.fullmatch(launched.get("AGENTIHOOKS_SWARM_TASK", "")):
-        if live_session_ids(pid) and not nested(launched, pid):
+        if sessions and not nested(launched, pid):
             return True
-    return any(seat_path(session).is_file() for session in live_session_ids(pid))
+    return any(seat_path(session).is_file() for session in sessions) or _holds_quick_master_seat(pid, sessions)

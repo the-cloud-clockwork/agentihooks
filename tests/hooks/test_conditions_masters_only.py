@@ -313,3 +313,28 @@ def test_a_quick_swarm_master_sets_conditions_and_its_members_do_not(
     said = conditions.write_guard("Write", write, SID, str(tmp_path))
     assert said == (conditions.QUICK_MASTER_ONLY if refused else None)
     assert conditions.write_guard("Write", write, "another-session", str(tmp_path)) == conditions.QUICK_MASTER_ONLY
+
+
+@pytest.mark.parametrize(
+    ("seat", "bound", "held"), [("master", SID, True), ("master", "another-session", False), ("eng-1", SID, False)]
+)
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls(
+    seat: str, bound: str, held: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import _peer
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    launched = {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: seat}
+    registry.save(
+        tmp_path,
+        registry.Swarm("quick-demo", str(tmp_path), (registry.Seat(1, seat, "p1", "claude", "quick", bound),)),
+    )
+    monkeypatch.setattr(_peer, "caller_pid", lambda: 4242)
+    monkeypatch.setattr(_peer, "environment", lambda pid, names: {k: launched[k] for k in names if k in launched})
+    monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [SID] if pid == 4242 else [])
+    if held:
+        conditions.require_master()
+    else:
+        with pytest.raises(conditions.ConditionError):
+            conditions.require_master()
