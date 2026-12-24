@@ -13,7 +13,7 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.events import legacy_inbox
-from scripts.hive import nats_grant, nats_layout, nats_trust
+from scripts.hive import master_google, master_services, nats_grant, nats_layout, nats_trust
 from scripts.hub import master_grants
 from scripts.swarm import (
     capacity,
@@ -239,6 +239,21 @@ def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_to
     with patch.object(master_grants, "_placed", return_value=True):
         assert not check()
     with patch.object(master_grants, "_sealer", return_value=lambda token: {"sealed": token}):
+        assert not check()
+
+
+@pytest.mark.feature("master-google-launch")
+def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one() -> None:
+    check = fresh_proof.CHECKS["master-google-launch"]
+    assert check()
+    with patch.object(master_services, "holder", return_value=[]):
+        assert not check()
+    with patch.object(master_services, "MASTER_LANE", "eng"):
+        assert not check()
+    always = [sys.executable, "-P", "-m", "scripts.hive.master_google", "session", "--"]
+    with patch.object(master_services, "holder", return_value=always):
+        assert not check()
+    with patch.object(master_google, "_opened", return_value=""):
         assert not check()
 
 

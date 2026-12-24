@@ -134,6 +134,37 @@ def master_google_grant() -> bool:
     return sealed and not elsewhere["ok"] and unconfigured == {"ok": False, "error": "not configured"}
 
 
+def master_google_launch() -> bool:
+    """Whether a master's written launcher runs its session under the holder that opens the hub's Google token, and a
+    worker's launcher on the same hive has no holder to ask for one."""
+    from tempfile import TemporaryDirectory
+
+    from scripts import init_agent
+    from scripts.events import factory
+    from scripts.hive import master_google
+    from scripts.hub import master_grants
+    from scripts.swarm import store
+
+    def held(lane: str) -> bool:
+        with TemporaryDirectory() as folder:
+            home = dict.fromkeys(("HOME", "AGENTIHOOKS_HOME", "XDG_RUNTIME_DIR"), folder)
+            declared = {"HIVE_MASTER_SERVICES": "gws", "AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_LANE": lane}
+            launcher, _ = cast(Any, init_agent)._write_launcher(Path(folder), "probe", "", [], {**home, **declared})
+            return "scripts.hive.master_google session -- " in launcher.read_text()
+
+    def hub(subject: str, data: bytes, timeout_ms: int) -> bytes:
+        seal = cast(Any, master_grants)._sealer(json.loads(data)["public_key"], "probe/execution/1")
+        return json.dumps({"ok": subject == "grants.probe.hive", "result": seal("probe-token")}).encode()
+
+    launched = SimpleNamespace(execution_id="execution", generation=1, hive="hive")
+    registry = Mock(newest=Mock(return_value=[launched]))
+    environ = {"OPENBAO_URL": "http://bao", "AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_AGENT_NAME": "master"}
+    connected = patch.object(store, "connect", return_value=Mock(execution_registry=registry))
+    with connected, patch.object(factory, "open_bus", return_value=Mock(request=hub)):
+        token = cast(Any, master_google)._granted(environ).token
+    return held("master") and not held("eng") and token == "probe-token"
+
+
 def master_fallback_slow_start() -> bool:
     """Whether a forced master start may take the whole launch ceiling, and a hung one logs what it had printed."""
     import subprocess
