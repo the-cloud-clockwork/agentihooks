@@ -1,7 +1,7 @@
 {
   "id": "deliver-pending-scope-on-settle",
   "origin": "inventory",
-  "behaviour": "The tick step deliver pending scope runs in group wrapper events on the slow lane every 60 seconds. Each pass it reads every task with a nonempty pending_scope list or a nonempty pending_comments map and, once the task has left pr state or the existing PR-checks view reports no check running or pending, consumes the observed batch atomically (an if_match on both fields, so an addition made after the read is kept, not erased), applies the last pending text as the task's description, flushes every held comment under its original author, clears pending_scope and pending_comments, and sends the claimant one inbox message joining every held piece. A task whose pull request still has a check running or pending is left untouched, and a consume an interleaved writer beat is retried on the next pass instead of sending a message. The consuming write also persists a pending_release receipt with a unique occurrence identity; inbox sends retry that identity after failure or interrupted completion, and only successful delivery clears the receipt. Writes use the declared ledger and inbox ports under the tick deadline.",
+  "behaviour": "The tick step deliver pending scope runs in group wrapper events on the slow lane every 60 seconds. Each pass it reads every task with a nonempty pending_scope list or a nonempty pending_comments map and, once the task has left pr state or the existing PR-checks view reports no check running or pending, consumes the observed batch atomically (an if_match on both fields, so an addition made after the read is kept, not erased), applies the last pending text as the task's description, flushes every held comment under its original author, clears pending_scope and pending_comments, and sends the claimant one inbox message joining every held piece. A task whose pull request still has a check running or pending is left untouched, and a consume an interleaved writer beat is retried on the next pass instead of sending a message. The consuming write also persists a pending_release receipt with a unique occurrence identity; inbox sends retry that identity after failure or interrupted completion, and only successful delivery clears the receipt. Writes use the declared ledger and inbox ports under the tick deadline. A step deadline expiring between two sends keeps the receipt and the unread batches for the next pass, logs one line and keeps the pass successful, while any other error still fails the pass.",
   "seam": "scripts.tick.steps.pending_scope._deliver_pending_scope registered as tick step deliver pending scope",
   "tests": [
     "tests/tick/steps/test_deliver_pending_scope.py::test_deliver_pending_scope",
@@ -27,6 +27,8 @@
     "tests/tick/steps/test_pending_scope_hardening.py::test_scope_without_a_claimant_settles_without_a_notification",
     "tests/tick/steps/test_pending_scope_hardening.py::test_completion_does_not_clear_a_newer_release_receipt",
     "tests/tick/steps/test_pending_scope_hardening.py::test_an_unclaimed_conflicted_batch_is_not_reported_as_released",
-    "tests/tick/steps/test_pending_scope_hardening.py::test_a_retried_release_does_not_hide_the_next_task"
+    "tests/tick/steps/test_pending_scope_hardening.py::test_a_retried_release_does_not_hide_the_next_task",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_a_deadline_expiring_between_two_sends_leaves_the_pass_successful_and_the_rest_for_the_next",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_an_error_of_a_release_with_time_left_still_fails_the_pass"
   ]
 }
