@@ -1397,8 +1397,8 @@ def test_default_admission_reuses_the_previous_cpu_sample_before_taking_again(mo
     busy = reading(pod_cpu_usec=20, measured_at=5678, pod_cpus=1, pod_load=1)
     samples = []
 
-    def measure(pending, now_ms, *, previous=None):
-        samples.append((pending, now_ms, previous))
+    def measure(now_ms, *, previous=None):
+        samples.append((now_ms, previous))
         return first if previous is None else busy
 
     monkeypatch.setattr(spoke.headroom, "measure", measure)
@@ -1410,8 +1410,8 @@ def test_default_admission_reuses_the_previous_cpu_sample_before_taking_again(mo
     worker = spoke.Spoke(spoke.SpokeConfig(SimpleNamespace(slug="rig"), "eng", "hive-a"), bus, Mock(), Mock())
     assert worker.poll() == "empty"
     assert worker.poll() == "held"
-    assert samples == [(0, 1234, None), (0, 5678, first)]
-    assert all(type(now_ms) is int for _, now_ms, _ in samples)
+    assert samples == [(1234, None), (5678, first)]
+    assert all(type(now_ms) is int for now_ms, _ in samples)
     bus.queue.assert_called_once_with("swarm.rig.ready.eng", worker.config.policy)
 
 
