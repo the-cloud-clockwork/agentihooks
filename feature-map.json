@@ -12276,7 +12276,10 @@
         "tests/swarm/test_focused_urgent.py::test_a_pull_request_without_an_open_focused_urgent_task_has_no_task",
         "tests/swarm/test_focused_urgent.py::test_with_no_focus_open_any_urgent_task_is_the_task_of_its_pull_request",
         "tests/swarm/test_focused_urgent.py::test_the_ledger_state_is_read_only_when_an_urgent_task_names_the_pull_request",
-        "tests/swarm/test_focused_urgent.py::test_focused_admits_a_task_inside_the_open_focus_or_any_task_with_no_focus_open"
+        "tests/swarm/test_focused_urgent.py::test_focused_admits_a_task_inside_the_open_focus_or_any_task_with_no_focus_open",
+        "tests/swarm/test_master_queue.py::test_the_focused_urgent_route_names_its_task_or_opens_nothing",
+        "tests/swarm/test_master_queue.py::test_the_spawn_stall_route_comes_first_and_keeps_its_name",
+        "tests/swarm/test_master_queue.py::test_with_no_spawn_stall_the_urgent_route_answers"
       ]
     },
     {
