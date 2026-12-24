@@ -95,6 +95,8 @@ def test_many_reads_in_a_row_leave_no_reader_on_the_server(filled: Any) -> None:
     assert _readers_left(filled) == []
 
 
+@pytest.mark.feature("bus-state-batch")
+
 def test_a_read_that_fails_or_is_cancelled_leaves_no_reader_on_the_server(
     filled: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
