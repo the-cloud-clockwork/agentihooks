@@ -1,0 +1,10 @@
+{
+  "id": "lab-trace-across-conftest-folders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-stats-pod-local",
+  "behaviour": "A CI lab trace over test files in folders with different conftest files runs the tests of every file and records which of them reach each trampolined function. A mutant unit on a pod that holds no stats record of its test files traces them all in one such session, which ended in a pytest internal error before its first test while the plugin that records the trace could not be hashed.",
+  "seam": "the lab runner run as its own process in a corpus tree for one stats request over two test files in two folders, each with its own conftest file",
+  "tests": [
+    "tests/ci_lab/test_run_mutation.py::test_the_runner_traces_test_files_that_sit_under_different_conftest_files"
+  ]
+}

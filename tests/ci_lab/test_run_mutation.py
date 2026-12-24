@@ -622,6 +622,29 @@ def test_the_runner_answers_a_stats_request_over_a_test_file_that_holds_no_test(
     assert {test for record in both for test in record["tests"].get(FUNCTION, [])}
 
 
+@pytest.mark.feature("lab-trace-across-conftest-folders")
+def test_the_runner_traces_test_files_that_sit_under_different_conftest_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    tree = corpus(tmp_path / "tree", "kill")
+    files = ["tests/one/test_fee_one.py", "tests/two/test_fee_two.py"]
+    for name in files:
+        (tree / name).parent.mkdir()
+        (tree / name).with_name("conftest.py").touch()
+        (tree / name).write_text(plant.TESTS["kill"])
+    subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
+    run_mutation.trampoline(tree, plant.SAMPLE, {1, 2})
+    request = {"kind": "stats", "key": "lab", "options": OPTIONS, "root": str(tree), "cache": str(tmp_path / "cache")}
+
+    records = lab(tree, {**request, "members": files})["stats"]
+
+    assert {record["status"] for record in records} == {0}
+    reached = {test for record in records for test in record["tests"].get(FUNCTION, [])}
+    assert reached == {f"{name}::test_fee" for name in files}
+
+
 @pytest.fixture(scope="module", params=["kill", "survive"])
 def corpus_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     mode = str(request.param)
