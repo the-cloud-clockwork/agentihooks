@@ -1280,6 +1280,51 @@ def test_a_pushed_file_that_breaks_a_design_rule_since_the_release_is_refused(
     )
 
 
+@pytest.mark.feature("prepush-released-feature-map")
+@pytest.mark.parametrize(
+    ("pushed", "refusal"),
+    [
+        (LOGIN_MAP.replace("Login works.", "Login works well."), ""),
+        (
+            LOGIN_MAP.replace("Login works.", "Login w\\u006frks."),
+            "ValueError: feature map serialization churn in unchanged entries: ['login']\n",
+        ),
+        (
+            LOGIN_MAP.replace('"id": "login"', '"id": "signin"'),
+            "ValueError: removed feature needs a retired record: ['login']\n",
+        ),
+    ],
+    ids=["edited", "rewritten", "removed"],
+)
+def test_a_pushed_feature_map_is_compared_with_the_released_one(
+    mapped: Path, tmp_path: Path, pushed: str, refusal: str
+) -> None:
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.json": pushed}, "map")
+
+    step = dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))["released feature map"]
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert result.returncode == bool(refusal), result.stderr
+    assert result.stderr.endswith(refusal)
+
+
+@pytest.mark.feature("prepush-released-feature-map")
+def test_the_released_map_is_read_only_for_a_push_that_touches_the_map_of_a_clone_that_names_a_release(
+    mapped: Path, tmp_path: Path
+) -> None:
+    _commit(mapped, {"feature-map.json": LOGIN_MAP.replace("works", "holds")}, "no release named")
+    assert "released feature map" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "unnamed"))
+
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _git(mapped, "branch", "-f", "base")
+    _commit(mapped, {"scripts/beta.py": "B = 2\n"}, "no map")
+    assert "released feature map" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "untouched"))
+
+    _commit(mapped, {"feature-map.d/new.json": "{}\n"}, "fragment")
+    assert "released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "fragment"))
+
+
 @pytest.mark.feature("prepush-gate-lint")
 def test_a_pushed_file_that_swallows_an_exception_is_refused(
     released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
