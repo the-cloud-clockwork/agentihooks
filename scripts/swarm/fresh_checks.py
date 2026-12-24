@@ -2959,3 +2959,36 @@ def hive_image_release() -> bool:
     live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
     found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
     return bool(found) and max(found) > Version("2.17.1581") and min(found) > Version("0.0.0")
+
+
+def memory_packs_by_owner() -> bool:
+    """Whether a context pack and a lesson made from sessions of two owners open with the right to both, and answer a
+    reader of one owner as if they did not exist."""
+    from tempfile import TemporaryDirectory
+
+    from hooks.memory import revocation
+    from hooks.memory.api.ingest import Grant, stored_identity
+    from hooks.memory.catalog import Catalog, SessionSource
+
+    def read(projects: list[str], key: str) -> list[str]:
+        answers = []
+        for reader in (stored.pack, stored.lesson):
+            try:
+                answers.append(str(reader(Grant("probe", "probe", frozenset(projects)), "probe", key)["text"]))
+            except revocation.Withheld as error:
+                answers.append(f"withheld: {error}")
+        return answers
+
+    owners = ["probe/a", "probe/b"]
+    sessions = [stored_identity(owner, "session") for owner in owners]
+    with TemporaryDirectory() as folder:
+        catalog = Catalog(Path(folder) / "catalog.sqlite3")
+        for uid in sessions:
+            catalog.register(SessionSource("probe", uid, "g", "claude", uid, "retain-until-deleted"))
+        stored = revocation.Propagator(catalog)
+        stored.put_pack("probe", "held", {"text": "held"}, sessions)
+        stored.put_lesson("probe", "held", "held", sessions)
+        opened, missing = read(owners, "held"), read(owners, "missing")
+        narrow = [read([owner], "held") for owner in owners]
+        catalog.close()
+    return opened == ["held", "held"] and narrow == [missing, missing]

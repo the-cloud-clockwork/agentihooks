@@ -5,6 +5,7 @@
   "behaviour": "A stored context pack or derived lesson of the session memory carries the owners of the sessions it was made from and is read only with the right to all of them. Any other reader gets the answer of one that does not exist, also after a revocation narrowed or redacted the lesson.",
   "seam": "hooks.memory.revocation.Propagator put_pack, pack, put_lesson, lesson",
   "tests": [
+    "tests/swarm/test_fresh_checks.py::test_the_memory_packs_check_fails_once_an_owner_is_forgotten_or_nobody_can_read",
     "tests/test_memory_revocation.py::test_a_lesson_whose_support_was_narrowed_or_redacted_keeps_its_first_owners",
     "tests/test_memory_revocation.py::test_a_pack_or_lesson_that_names_no_session_is_withheld",
     "tests/test_memory_revocation.py::test_one_made_from_sessions_of_several_owners_needs_the_right_to_all"

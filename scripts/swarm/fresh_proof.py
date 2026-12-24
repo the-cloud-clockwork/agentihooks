@@ -448,6 +448,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-google-launch": fresh_checks.master_google_launch,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-seat-words": fresh_checks.master_seat_words,
+    "memory-packs-by-owner": fresh_checks.memory_packs_by_owner,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,

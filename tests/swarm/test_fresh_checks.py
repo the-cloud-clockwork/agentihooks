@@ -1757,3 +1757,15 @@ def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(
     elif fault == "never answers":
         monkeypatch.setattr(warm_writer, "bound", lambda where, taking: None)
     assert fresh_proof._observe("warm-writer-loads-first") is not bool(fault)
+
+
+@pytest.mark.feature("memory-packs-and-lessons-read-by-owner")
+@pytest.mark.parametrize("kept", [None, '["probe/a"]', '["probe/c"]'])
+def test_the_memory_packs_check_fails_once_an_owner_is_forgotten_or_nobody_can_read(
+    monkeypatch: pytest.MonkeyPatch, kept: str | None
+) -> None:
+    from hooks.memory import revocation
+
+    if kept is not None:
+        monkeypatch.setattr(revocation, "_owners", lambda sessions: kept)
+    assert fresh_proof.CHECKS["memory-packs-by-owner"]() is (kept is None)
