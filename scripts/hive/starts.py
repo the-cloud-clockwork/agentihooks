@@ -14,6 +14,7 @@ from typing import Any
 
 from scripts.hive import account_slots, registry
 from scripts.hive.orders import POD, Consumer, Orders, Start
+from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import lease
 from scripts.swarm.store import RedisStore
 
@@ -88,7 +89,7 @@ class Claimer:
         self.orders = Orders(store.redis)
         self._begun: dict[tuple[str, str], tuple[Any, int]] = {}
 
-    def poll(self) -> None:
+    def claim_placed(self) -> None:
         """Claims and launches every open start placed on this hive; a launch that ended without an answer is tried
         again one beat after it began."""
         now = lease.now_ms(self.store)
@@ -144,7 +145,7 @@ def run(hive: str, slug: str, task: str, execution: str, pod: str) -> None:
         redis.close()
 
 
-def _loop(environ: Mapping[str, str], wait: Callable[[float], object]) -> None:
+def _loop(environ: Mapping[str, str]) -> None:
     from scripts.events import factory
     from scripts.events.config import BusConfig
     from scripts.hive.lanes import scoped
@@ -157,9 +158,9 @@ def _loop(environ: Mapping[str, str], wait: Callable[[float], object]) -> None:
         store, hive = scoped(connect(), config.credentials), commands.hive_id()
         claimer = Claimer(store, bus, hive)
         while True:
-            claimer.poll()
+            claimer.claim_placed()
             looked(registry.wall_ms())
-            wait(POLL_S)
+            scheduled_wait(POLL_S, timeout=POLL_S + 1)
     finally:
         bus.close()
 
@@ -167,7 +168,7 @@ def _loop(environ: Mapping[str, str], wait: Callable[[float], object]) -> None:
 def keep(environ: Mapping[str, str], wait: Callable[[float], object] = time.sleep) -> None:
     while True:
         try:
-            _loop(environ, wait)
+            _loop(environ)
         except Exception as exc:
             print(f"hive starts stopped ({type(exc).__name__}: {exc}); starting again", file=sys.stderr)
             wait(RETRY_S)

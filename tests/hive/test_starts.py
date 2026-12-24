@@ -51,8 +51,8 @@ def test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs(setup: 
     start = place(setup)
     launch = Mock(side_effect=running)
     hive = claimer(setup, hub, launch)
-    hive.poll()
-    hive.poll()
+    hive.claim_placed()
+    hive.claim_placed()
     launch.assert_called_once_with(start)
 
 
@@ -60,8 +60,8 @@ def test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs(setup: 
 def test_two_pods_of_one_hive_launch_a_start_once(setup: SimpleNamespace, hub: Any) -> None:
     start = place(setup)
     first, second = Mock(side_effect=running), Mock(side_effect=running)
-    claimer(setup, hub, first).poll()
-    claimer(setup, hub, second, pod="pod-b").poll()
+    claimer(setup, hub, first).claim_placed()
+    claimer(setup, hub, second, pod="pod-b").claim_placed()
     first.assert_called_once_with(start)
     second.assert_not_called()
 
@@ -70,7 +70,7 @@ def test_two_pods_of_one_hive_launch_a_start_once(setup: SimpleNamespace, hub: A
 def test_a_hive_leaves_the_starts_of_another_hive(setup: SimpleNamespace, hub: Any) -> None:
     place(setup, hive="other")
     launch = Mock(side_effect=running)
-    claimer(setup, hub, launch).poll()
+    claimer(setup, hub, launch).claim_placed()
     launch.assert_not_called()
 
 
@@ -81,7 +81,7 @@ def test_an_answered_start_is_not_launched_again(setup: SimpleNamespace, hub: An
     start = place(setup)
     setup.redis.hset(setup.orders.receipt(start), "ack", Ack("failed", {}, "refused").encode())
     launch = Mock(side_effect=running)
-    claimer(setup, hub, launch).poll()
+    claimer(setup, hub, launch).claim_placed()
     launch.assert_not_called()
 
 
@@ -97,12 +97,12 @@ def test_a_launch_that_ended_without_an_answer_is_tried_again_one_beat_later(
     place(setup)
     launch = Mock(return_value=SimpleNamespace(poll=lambda: 1))
     hive = claimer(setup, hub, launch)
-    hive.poll()
+    hive.claim_placed()
     now[0] += starts.AGAIN_MS - 1
-    hive.poll()
+    hive.claim_placed()
     assert launch.call_count == 1
     now[0] += 1
-    hive.poll()
+    hive.claim_placed()
     assert launch.call_count == 2
 
 
@@ -115,7 +115,7 @@ def test_a_hub_that_does_not_answer_holds_no_other_start(
     bus = Mock()
     bus.for_swarm.return_value.request.side_effect = TimeoutError("no answer")
     launch = Mock()
-    claimer(setup, bus, launch).poll()
+    claimer(setup, bus, launch).claim_placed()
     launch.assert_not_called()
     assert bus.for_swarm.return_value.request.call_count == 2
     assert "hive start of task in swarm fixture not claimed (TimeoutError: no answer)" in capsys.readouterr().err
@@ -179,7 +179,7 @@ def test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing(
     else:
         registry.join(setup.redis, "host", registry.member_name(), 1)
         registry.leave(setup.redis, "host", registry.member_name(), registry.Drain("test", "roll"))
-    hive.poll()
+    hive.claim_placed()
     launch.assert_not_called()
 
 
