@@ -108,6 +108,8 @@ def serve() -> None:
 
     The identity of the shell that started the process names one session, so the process drops it.
     """
+    from hooks.mcp._current import serve_state
+
     set_env_fallback_allowed(False)
     for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
         os.environ.pop(name, None)
@@ -119,6 +121,7 @@ def serve() -> None:
             file=sys.stderr,
         )
     transport = resolve_transport()
+    serve_state(mcp, transport)
     mcp.run(transport=transport, show_banner=False, **network_settings(transport))
 
 

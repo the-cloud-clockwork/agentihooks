@@ -17,12 +17,14 @@ that constraint and this is part of its dependency surface.
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,6 +64,8 @@ def _lockfile() -> Path:
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIT_NAME = "agentihooks-mcp.service"
+STATE_PATH = "/agentihooks/state"
+STATE_WAIT_SECONDS = 10
 
 NETWORK_TRANSPORTS = ("sse", "streamable-http")
 
@@ -246,8 +250,12 @@ def _systemctl_usable() -> bool:
     return proc.returncode == 0
 
 
+def unit_path() -> Path:
+    return Path.home() / ".config" / "systemd" / "user" / UNIT_NAME
+
+
 def unit_installed() -> bool:
-    return (Path.home() / ".config" / "systemd" / "user" / UNIT_NAME).exists()
+    return unit_path().exists()
 
 
 VALID_SUPERVISORS = ("auto", "systemd", "pidfile", "none")
@@ -368,6 +376,12 @@ def _client_entry() -> dict | None:
 
     entry = (data.get("mcpServers") or {}).get(MCP_SERVER_NAME)
     return entry if isinstance(entry, dict) else None
+
+
+def _client_file() -> str:
+    """The client file status reads, by its path: a session of a profile home reads its own, not the user's."""
+    path = claude_json()
+    return "~/.claude.json" if path == Path.home() / ".claude.json" else str(path)
 
 
 # ---------------------------------------------------------------------------
@@ -496,12 +510,35 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
+def serves_current(transport: str, python: str, cwd: str) -> bool:
+    """Whether the supervised server answers that it was launched this way and that nothing it runs changed since.
+
+    A server that is still coming up gets a moment to open its port; one from before the question existed does not
+    answer it and counts as changed.
+    """
+    if resolve_backend() == "none" or not _already_running():
+        return False
+    host, port = configured_host(), configured_port()
+    deadline = time.monotonic() + STATE_WAIT_SECONDS
+    while not port_open(host, port):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with direct.open(f"http://{host}:{port}{STATE_PATH}", timeout=10) as answer:
+            state = json.load(answer)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
+
+
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:
     """Bring the daemon up on *transport*, restarting a running one.
 
-    ``restart=True`` is unconditional by design: after ``agentihooks init`` the
-    running process must serve the config just written, and comparing every input
-    that could have changed is more failure surface than a restart costs.
+    ``restart=True`` is unconditional: whoever asks for it, ``agentihooks mcp restart``
+    among them, gets a new process. ``agentihooks init`` asks ``serves_current`` first,
+    because a restart cuts the calls in flight of every session on the machine.
 
     The whole decide-stop-spawn-record sequence runs under one lock. Checking
     liveness outside it was a real race: two concurrent starts both saw "not
@@ -702,29 +739,29 @@ def status() -> DaemonStatus:
         if not st.port_open:
             st.divergences.append(f"{host}:{port} not answering despite a live process")
 
+    shown = _client_file()
     if entry:
         expected_type = "sse" if transport == "sse" else "http"
         if "command" in entry and not entry.get("url"):
             # A stdio entry has no `type` at all in the older shape, so reporting
             # "type None" would send the reader looking for a typo instead of at
             # the real problem: the client is still told to spawn the server.
-            st.divergences.append("~/.claude.json still holds a stdio command entry — run `agentihooks init`")
+            st.divergences.append(f"{shown} still holds a stdio command entry — run `agentihooks init`")
         elif entry.get("type") != expected_type:
-            st.divergences.append(f"~/.claude.json declares type {entry.get('type')!r}, expected {expected_type!r}")
+            st.divergences.append(f"{shown} declares type {entry.get('type')!r}, expected {expected_type!r}")
         url = str(entry.get("url", ""))
         if url and f":{port}" not in url:
-            st.divergences.append(f"~/.claude.json url {url!r} does not name port {port}")
+            st.divergences.append(f"{shown} url {url!r} does not name port {port}")
     else:
-        st.divergences.append("~/.claude.json has no agentihooks MCP entry — run `agentihooks init`")
+        st.divergences.append(f"{shown} has no agentihooks MCP entry — run `agentihooks init`")
 
     return st
 
 
 def _unit_transport() -> str:
     """The transport baked into the installed unit, or "" if unreadable."""
-    unit = Path.home() / ".config" / "systemd" / "user" / UNIT_NAME
     try:
-        text = unit.read_text(encoding="utf-8")
+        text = unit_path().read_text(encoding="utf-8")
     except OSError:
         return ""
     for line in text.splitlines():
@@ -741,9 +778,9 @@ def format_status(st: DaemonStatus) -> str:
         f"  configured endpoint  : {st.configured_host}:{st.configured_port}",
     ]
     if st.client_entry:
-        lines.append(f"  ~/.claude.json       : {st.client_entry.get('type')} {st.client_entry.get('url')}")
+        lines.append(f"  {_client_file():<21}: {st.client_entry.get('type')} {st.client_entry.get('url')}")
     else:
-        lines.append("  ~/.claude.json       : no agentihooks MCP entry")
+        lines.append(f"  {_client_file():<21}: no agentihooks MCP entry")
     lines += [
         f"  supervisor           : {st.backend}",
         f"  process              : {'running' if st.running else 'stopped'}" + (f" (pid {st.pid})" if st.pid else ""),

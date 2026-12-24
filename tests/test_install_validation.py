@@ -1473,6 +1473,9 @@ class TestInitDaemonLifecycle:
             def __init__(self):
                 self.calls = []
 
+            def serves_current(self, transport, python, cwd):
+                return False
+
             def ensure_running(self, transport, python, cwd, *, restart=True):
                 self.calls.append(("ensure_running", transport, restart))
                 return SimpleNamespace(running=True, backend="pidfile", pid=4242, transport=transport, detail="ok")
@@ -1498,13 +1501,10 @@ class TestInitDaemonLifecycle:
 
         assert ("ensure_running", "sse", True) in self.daemon.calls
 
-    def test_restart_is_unconditional(self):
-        """No change-detection: after init the running process must serve the
-        config just written, and every input that could have changed is more
-        failure surface than a sub-second restart costs."""
+    def test_a_server_that_is_not_current_is_restarted(self):
         install._ensure_mcp_daemon("streamable-http")
 
-        assert all(call[2] is True for call in self.daemon.calls if call[0] == "ensure_running")
+        assert self.daemon.calls == [("ensure_running", "streamable-http", True)]
 
     def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys):
         self.daemon.ensure_running = lambda t, p, c, restart=True: SimpleNamespace(

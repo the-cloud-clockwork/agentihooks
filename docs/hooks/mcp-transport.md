@@ -33,14 +33,17 @@ together.
 `streamable-http`, and the next `agentihooks init` rewrites the entry. A session
 opened before that keeps the process it spawned until it ends.
 
-**Init always attempts a restart**, and reports the outcome. It has just
-rewritten the unit, the url and possibly the port, and a running process carries
-none of that, so the restart is unconditional — but success is not guaranteed. A
-daemon that exits on startup is reported as `[WARN] Daemon did not start`, with
-the reason and `agentihooks mcp start` to retry.
+**Init restarts the server only when something it runs changed.** Every session
+shares the process, so a restart cuts each call in flight. The server answers
+`GET /agentihooks/state` with its Python, transport and folder, and with the
+project modules it loaded, the package versions and the settings files that
+changed since it started. Init keeps a server whose answer matches the disk and
+restarts any other, one that does not answer included. A daemon that exits on
+startup is reported as `[WARN] Daemon did not start`, with the reason and
+`agentihooks mcp start` to retry. `agentihooks mcp restart` always restarts.
 
-The restart is machine wide. The server keeps no protocol session by default, so
-a session's next call after the second it takes simply works.
+The server keeps no protocol session by default, so a session's next call after
+a restart simply works.
 
 ### Which Python
 
@@ -139,7 +142,7 @@ agentihooks mcp stop
 ```
 
 `status` is the one worth knowing. It prints the configured transport and
-endpoint, what `~/.claude.json` declares, which supervisor is in play, whether
+endpoint, what the client file declares and which file that is, which supervisor is in play, whether
 the process is up, whether the port answers — and names every mismatch between
 them. Exit codes make it scriptable: **0** running and matching, **1** stopped,
 **2** diverged.

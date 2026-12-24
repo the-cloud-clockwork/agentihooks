@@ -3417,13 +3417,15 @@ def _mcp_daemon_module() -> ModuleType:
 def _ensure_mcp_daemon(transport: str) -> None:
     """Bring the daemon onto the config this install just wrote.
 
-    The restart is unconditional. Init has just rewritten the unit, the url, and
-    possibly the port — and a running daemon carries none of that. Comparing every
-    input that could have changed is more failure surface than a sub-second restart
-    costs, and the failure it would guard against is silent.
+    Every session shares it and a restart cuts their calls in flight, so a server that reports the same launch, code,
+    packages and settings as the disk keeps running. Any other answer, or none, restarts it.
     """
     mcp_daemon = _mcp_daemon_module()
-    state = mcp_daemon.ensure_running(transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT), restart=True)
+    launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
+    if mcp_daemon.serves_current(*launch):
+        _cprint("  [OK] Daemon already runs the current code, packages and settings; not restarted")
+        return
+    state = mcp_daemon.ensure_running(*launch, restart=True)
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
