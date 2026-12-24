@@ -1230,18 +1230,26 @@ def unstarted_session_freed() -> bool:
 
 
 def unmarked_landing_judged() -> bool:
-    """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests."""
+    """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests, and
+    judges an earlier commit that names only the task's issue but none of another task that names it."""
     from scripts.swarm import done_gate
 
-    pulls = {"1": ["docs/probe.md", "tests/test_probe.py"], "2": ["docs/probe.md", "hooks/probe.py"]}
+    text, code = ["docs/probe.md", "tests/test_probe.py"], ["docs/probe.md", "hooks/probe.py"]
+    landed = {"1": text, "2": code, "landing": text, "earlier": code}
+    task = {"id": "t-probe", "issue_url": "https://github.com/o/r/issues/7"}
 
-    def seen(number: str) -> str:
-        def read(path: str) -> list[dict[str, str]]:
-            return [{"filename": name} for name in pulls[number]]
+    def seen(ref: str, message: str = "") -> str:
+        def read(path: str) -> Any:
+            resource = path.partition("?")[0]
+            if resource.endswith("/commits"):
+                return [{"sha": "earlier", "commit": {"message": message}}]
+            files = [{"filename": name} for name in landed[resource.split("/")[4]]]
+            return {"files": files} if "/commits/" in resource else files
 
-        return done_gate.visible_change({"id": "probe"}, "o/r", number, read)
+        return done_gate.visible_change(task, "o/r", ref, read)
 
-    return (seen("1"), seen("2")) == ("", "hooks/probe.py")
+    found = (seen("1"), seen("2"), seen("landing", "Probe; task t-other, refs #7"), seen("landing", "Probe, refs #7"))
+    return found == ("", "hooks/probe.py", "", "hooks/probe.py")
 
 
 def quick_master_grace() -> bool:
