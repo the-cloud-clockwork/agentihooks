@@ -1,5 +1,7 @@
 """The store double answers as the production client does over a real nats-server, by one table run on both."""
 
+import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +14,7 @@ from scripts.storage.errors import Changed, LockFailed, LockLost, StoreGone, Sto
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
 
+ROOT = Path(__file__).resolve().parents[1]
 MANY = 900
 Clients = tuple[Any, Any]
 RERUN = """
@@ -438,6 +441,23 @@ def test_the_double_can_be_subclassed_flushed_and_filled_and_answers_in_text_onl
     assert StoreDouble().get("b") is None and double.close() is None
     with pytest.raises(ValueError, match="answers in text"):
         StoreDouble(decode_responses=False)
+
+
+@pytest.mark.feature("store-test-double")
+def test_importing_the_double_loads_no_redis_before_a_test_uses_it() -> None:
+    """The suite speed checks refuse a test module that loads redis as it is imported."""
+    script = """
+import sys
+
+from tests.store_double import StoreDouble, StoreServer
+
+loaded = "redis" in sys.modules
+double = StoreDouble(StoreServer())
+double.set("a", "1")
+print(loaded, "redis" in sys.modules, double.get("a"), isinstance(double, StoreDouble), isinstance("a", StoreDouble))
+"""
+    found = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
+    assert found.stdout.split() == ["False", "True", "1", "True", "False"], found.stderr
 
 
 @pytest.mark.feature("store-test-double")
