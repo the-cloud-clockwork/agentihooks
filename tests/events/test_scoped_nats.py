@@ -570,12 +570,11 @@ def test_scoped_members_open_no_root_state_including_the_hub_owned_account_bucke
 def test_hive_heartbeat_keeps_beating_on_a_fresh_bus_until_the_hub_serves_account_slots(
     hub, signer, monkeypatch, capsys
 ):
-    import fakeredis
-
     from scripts.hive import account_slots, daemon
     from scripts.hub import slots
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     hosted = {"executions": {}, "names": []}
     client, beats = member(signer), []

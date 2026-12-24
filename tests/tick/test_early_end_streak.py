@@ -110,11 +110,10 @@ def test_the_health_setting_sets_the_threshold(
 @pytest.fixture
 def store() -> Any:
     """Return a swarm store on a fresh fake Redis."""
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 @pytest.mark.feature("swarm-tick-early-end-streak")

@@ -23,9 +23,9 @@ FOUND = [{"kind": "idle with claim", "subject": "tasks/t2"}]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def published(store: RedisStore, findings: list[dict[str, str]]) -> None:

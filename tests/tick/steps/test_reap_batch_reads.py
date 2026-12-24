@@ -29,13 +29,13 @@ NOW = 1_800_000_000_000
 
 @pytest.fixture(params=[False, True], ids=["document", "records"])
 def store(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> RedisStore:
-    """Return a fakeredis swarm store in either fencing layout, judged from no hive."""
-    import fakeredis
+    """Return a swarm store in either fencing layout, judged from no hive."""
+    from tests.store_double import StoreDouble
 
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "true")
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     if request.param:
         fencing.migrate_records(result, SLUG, writers_upgraded=True)
@@ -129,12 +129,7 @@ def _answers(store: RedisStore, listed: list[AgentRecord]) -> dict[str, tuple[An
 
 def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     issued: list[Any] = []
-    direct = redis.execute_command
     opened = redis.pipeline
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        issued.append(args[0])
-        return direct(*args, **kwargs)
 
     def pipeline(*args: Any, **kwargs: Any) -> Any:
         pipe = opened(*args, **kwargs)
@@ -147,7 +142,7 @@ def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         monkeypatch.setattr(pipe, "execute", execute)
         return pipe
 
-    monkeypatch.setattr(redis, "execute_command", command)
+    redis.server.on_alone = lambda *command: issued.append(command[0])
     monkeypatch.setattr(redis, "pipeline", pipeline)
     return issued
 
@@ -168,16 +163,9 @@ class _Idle(_Absent):
         return PaneObservation("idle")
 
 
-def _gets(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _gets(redis: Any) -> list[str]:
     read: list[str] = []
-    direct = redis.execute_command
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        if args[0] == "GET":
-            read.append(args[1])
-        return direct(*args, **kwargs)
-
-    monkeypatch.setattr(redis, "execute_command", command)
+    redis.server.on_alone = lambda name, *rest: read.append(rest[0]) if name == "GET" else None
     return read
 
 
@@ -287,12 +275,12 @@ def test_reap_round_trips_stay_fixed_as_agents_grow(
 
 @pytest.mark.feature("swarm-tick-agents-reap")
 def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(naming, "_mint", lambda: "a1b2c3")
     judged: list[Any] = []
     for batched in (True, False):
-        fresh = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+        fresh = RedisStore(StoreDouble())
         fresh.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
         listed = _population(fresh, monkeypatch, "projected")
         rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
@@ -322,18 +310,15 @@ def test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission(monkeypatc
 
 @pytest.mark.feature("swarm-tick-agents-reap")
 @pytest.mark.parametrize("population", [1, 64])
-def test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int
-) -> None:
+def test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait(store: RedisStore, population: int) -> None:
     listed = [_agent(store) for _ in range(population)]
     rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
     with scope.one_pass():
         scope.joined(store.redis)
         for agent in listed:
             idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
-        with monkeypatch.context() as counted:
-            read = _gets(store.redis, counted)
-            agents._reap(SLUG, store, _Ledger(), _Idle([a.name for a in listed]), rows, NOW + 1_000)
+        read = _gets(store.redis)
+        agents._reap(SLUG, store, _Ledger(), _Idle([a.name for a in listed]), rows, NOW + 1_000)
     assert [key for key in read if ":heartbeat:" in key or ":wait:" in key] == []
     assert {store.redis.get(store.key(SLUG, "pane-state", agent.name)) for agent in listed} == {"idle"}
 

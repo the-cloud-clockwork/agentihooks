@@ -12,10 +12,10 @@ SEAT = "eng-1@sw"
 
 @pytest.mark.feature("exits-sweep-batch-home")
 def test_exits_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(scope, "member", lambda: "")
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     gone, live = (store.next_name("sw", "eng") for _ in range(2))
@@ -38,11 +38,11 @@ def test_exits_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def swept_trips(monkeypatch: pytest.MonkeyPatch, live: int, open_mail: bool) -> list[str]:
     """The Redis round trips of a sweep with no exit over that many live agents of one hive."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(scope, "member", lambda: "")
     monkeypatch.setattr(observe.tick, "pass_state", lambda ledger, slug: {"tasks": []})
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = StoreDouble()
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 50, 0))
     redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
@@ -55,11 +55,7 @@ def swept_trips(monkeypatch: pytest.MonkeyPatch, live: int, open_mail: bool) -> 
         inbox.home_store(SEAT).send("sender", SEAT, "keep this open")
     observe.step_exits_sweep("sw", store, None)
     trips: list[str] = []
-    command, pipeline = redis.execute_command, redis.pipeline
-
-    def counted(*args: Any, **kwargs: Any) -> Any:
-        trips.append(str(args[0]))
-        return command(*args, **kwargs)
+    pipeline = redis.pipeline
 
     def counted_pipeline(*args: Any, **kwargs: Any) -> Any:
         pipe = pipeline(*args, **kwargs)
@@ -72,7 +68,7 @@ def swept_trips(monkeypatch: pytest.MonkeyPatch, live: int, open_mail: bool) -> 
         pipe.execute = executed
         return pipe
 
-    monkeypatch.setattr(redis, "execute_command", counted)
+    redis.server.on_alone = lambda *command: trips.append(command[0])
     monkeypatch.setattr(redis, "pipeline", counted_pipeline)
     with scope.one_pass():
         assert observe.step_exits_sweep("sw", store, None) == []

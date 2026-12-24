@@ -50,22 +50,17 @@ tests/doctor/test_verdict_log.py: moves in landing 10
 tests/doctor/test_wait_gap_accounting.py: moves in landing 10
 tests/drills/test_work_ledger.py: moves in landing 11
 tests/drills/test_work_sources_contract.py: moves in landing 11
-tests/events/test_atomic_scheduler_state.py: moves in landing 9
+tests/events/test_atomic_scheduler_state.py: proves the Lua write of the scheduler's Redis state
 tests/events/test_atomic_state_step_nats.py: runs the Lua SCRIPT of scripts/events/redis_state.py
-tests/events/test_hive_both_stores.py: moves in landing 9
-tests/events/test_hive_way_back.py: moves in landing 9
-tests/events/test_nats_loop_timeout.py: moves in landing 9
-tests/events/test_redis_state.py: moves in landing 9
-tests/events/test_scheduler_recovery.py: moves in landing 9
-tests/events/test_scheduler_state.py: moves in landing 9
-tests/events/test_scheduler_wake_reap.py: moves in landing 9
-tests/events/test_scoped_nats.py: moves in landing 9
-tests/events/test_state_back.py: moves in landing 9
-tests/events/test_state_backend.py: moves in landing 9
-tests/events/test_state_bus_buckets.py: moves in landing 9
-tests/events/test_state_copy.py: moves in landing 9
-tests/events/test_state_copy_hives.py: moves in landing 9
-tests/events/test_state_projection.py: moves in landing 9
+tests/events/test_hive_both_stores.py: proves hive records kept in Redis and NATS at once
+tests/events/test_hive_way_back.py: proves the way back of hive records from NATS to Redis
+tests/events/test_redis_state.py: proves the Redis state store
+tests/events/test_scheduler_wake_reap.py: proves the Lua delete of wake lists, with text and bytes answers
+tests/events/test_state_back.py: proves the way back of the state from NATS to Redis
+tests/events/test_state_backend.py: proves the Redis state store beside the other backends
+tests/events/test_state_copy.py: proves the copy of the Redis state to NATS
+tests/events/test_state_copy_hives.py: proves the copy of the Redis state of hives to NATS
+tests/events/test_state_projection.py: proves the views the Redis state store keeps
 tests/filters/test_check.py: moves in landing 11
 tests/gates/test_claim_stop.py: moves in landing 11
 tests/gates/test_claim_stop_executor.py: moves in landing 11
@@ -139,27 +134,11 @@ tests/routing/test_live_master_reservation.py: moves in landing 11
 tests/routing/test_login_expiry.py: moves in landing 11
 tests/routing/test_place.py: moves in landing 11
 tests/routing/test_settings.py: moves in landing 11
-tests/scheduler/test_broadcast.py: moves in landing 9
-tests/scheduler/test_callbacks.py: moves in landing 9
-tests/scheduler/test_cli.py: moves in landing 9
-tests/scheduler/test_commands.py: moves in landing 9
-tests/scheduler/test_contracts.py: moves in landing 9
-tests/scheduler/test_controller_namespace.py: moves in landing 9
-tests/scheduler/test_cron.py: moves in landing 9
-tests/scheduler/test_interval.py: moves in landing 9
-tests/scheduler/test_lease.py: moves in landing 9
-tests/scheduler/test_mcp_tools.py: moves in landing 9
-tests/scheduler/test_owned.py: moves in landing 9
-tests/scheduler/test_process_timer.py: moves in landing 9
-tests/scheduler/test_races.py: moves in landing 9
-tests/scheduler/test_seat_relay.py: moves in landing 9
-tests/scheduler/test_service.py: moves in landing 9
-tests/scheduler/test_signals.py: moves in landing 9
-tests/scheduler/test_start.py: moves in landing 9
-tests/scheduler/test_stopwatch.py: moves in landing 9
-tests/scheduler/test_storage_regressions.py: moves in landing 9
-tests/scheduler/test_wake_reap.py: moves in landing 9
-tests/scheduler/test_wake_reap_concurrency.py: moves in landing 9
+tests/scheduler/test_controller_namespace.py: proves what the Redis login of the controller may write
+tests/scheduler/test_lease.py: proves the scheduler lease on Redis, with bytes answers
+tests/scheduler/test_process_timer.py: proves what the Redis login of a hive member may write
+tests/scheduler/test_wake_reap.py: proves the cleanup of wake lists on Redis, with bytes answers
+tests/scheduler/test_wake_reap_concurrency.py: proves the cleanup of wake lists on Redis under races, with bytes answers
 tests/storage/conftest.py: proves the errors of the Redis client are ours
 tests/sv2_ctl01_cases.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py
@@ -216,47 +195,4 @@ tests/test_ci_select.py: plants a test file that loads it, as text
 tests/test_live_redis_guard.py: proves the key guard on the Redis client
 tests/test_swarm_redis_key_prefix.py: proves the key guard on the Redis client and inside a child pytest run
 tests/test_swarm_v2_operations.py: proves the journal takes one Redis connection for each transaction
-tests/tick/steps/test_autoscaler_alert.py: moves in landing 9
-tests/tick/steps/test_delivery_week.py: moves in landing 9
-tests/tick/steps/test_drop_remote.py: moves in landing 9
-tests/tick/steps/test_events_only_launch.py: moves in landing 9
-tests/tick/steps/test_exits_sweep.py: moves in landing 9
-tests/tick/steps/test_focus_id_push.py: moves in landing 9
-tests/tick/steps/test_focus_unclaimed.py: moves in landing 9
-tests/tick/steps/test_hive_drain_notice.py: moves in landing 9
-tests/tick/steps/test_hive_sweep.py: moves in landing 9
-tests/tick/steps/test_hold_expiry.py: moves in landing 9
-tests/tick/steps/test_lab_capacity.py: moves in landing 9
-tests/tick/steps/test_lost_retire.py: moves in landing 9
-tests/tick/steps/test_master_loop.py: moves in landing 9
-tests/tick/steps/test_master_revive.py: moves in landing 9
-tests/tick/steps/test_order_waiting.py: moves in landing 9
-tests/tick/steps/test_page_relay.py: moves in landing 9
-tests/tick/steps/test_quota_pace_sample.py: moves in landing 9
-tests/tick/steps/test_reap.py: moves in landing 9
-tests/tick/steps/test_reap_batch_reads.py: moves in landing 9
-tests/tick/steps/test_reap_ended_executions.py: moves in landing 9
-tests/tick/steps/test_reap_fresh_admission.py: moves in landing 9
-tests/tick/steps/test_seat_crons.py: moves in landing 9
-tests/tick/steps/test_seat_launch.py: moves in landing 9
-tests/tick/steps/test_slave_respawn.py: moves in landing 9
-tests/tick/steps/test_slave_seats_direct.py: moves in landing 9
-tests/tick/steps/test_status_publish.py: moves in landing 9
-tests/tick/steps/test_step_starvation.py: moves in landing 9
-tests/tick/steps/test_successor_fill.py: moves in landing 9
-tests/tick/steps/test_tick_master.py: moves in landing 9
-tests/tick/test_adapters.py: moves in landing 9
-tests/tick/test_agents.py: moves in landing 9
-tests/tick/test_budgets.py: moves in landing 9
-tests/tick/test_closing_lane.py: moves in landing 9
-tests/tick/test_coordination_adapter.py: moves in landing 9
-tests/tick/test_early_end.py: moves in landing 9
-tests/tick/test_early_end_streak.py: moves in landing 9
-tests/tick/test_engine.py: moves in landing 9
-tests/tick/test_engine_joined_budget.py: moves in landing 9
-tests/tick/test_health_findings_characterisation.py: moves in landing 9
-tests/tick/test_health_worker_path.py: moves in landing 9
-tests/tick/test_intervals.py: moves in landing 9
-tests/tick/test_master_placement_coordination.py: moves in landing 9
-tests/tick/test_rank_characterisation.py: moves in landing 9
 tests/workflows/test_scheduled_hive.py: moves in landing 11

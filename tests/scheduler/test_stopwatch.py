@@ -6,13 +6,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_stopwatch_elapsed_and_limit_survive_restart():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100)
     watch.limit_reached.connect(InboxSlot("session-proof"))
@@ -29,13 +28,12 @@ def test_stopwatch_elapsed_and_limit_survive_restart():
 
 
 def test_stopped_stopwatch_records_elapsed_without_firing():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100)
     watch.limit_reached.connect(InboxSlot("session-proof"))

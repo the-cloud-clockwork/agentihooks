@@ -6,13 +6,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_an_interval_emits_one_interval_after_each_dispatch_and_coalesces_downtime():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     interval = scheduler.interval(owner="operator", payload="tick", every=15, now=0)
     interval.timeout.connect(InboxSlot("session-proof"))
@@ -36,11 +35,10 @@ def test_an_interval_emits_one_interval_after_each_dispatch_and_coalesces_downti
 
 
 def test_a_cancelled_interval_emits_no_more():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     interval = scheduler.interval(owner="operator", payload="tick", every=15, now=0)
     interval.start(now=0)
     assert scheduler.run_due(now=15) == 1
@@ -51,25 +49,21 @@ def test_a_cancelled_interval_emits_no_more():
 
 
 def test_an_interval_defaults_to_the_wall_clock(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler import core
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core.time, "time", lambda: 1000.0)
-    scheduler = core.Scheduler(
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof"
-    )
+    scheduler = core.Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
     assert scheduler.interval(owner="operator", payload="tick", every=15).record["due"] == 1015.0
 
 
 @pytest.mark.parametrize("every", [0, -1])
 def test_an_interval_must_be_positive(every):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     with pytest.raises(ValueError) as refused:
         scheduler.interval(owner="operator", payload="tick", every=every, now=0)
 
@@ -78,10 +72,9 @@ def test_an_interval_must_be_positive(every):
 
 
 def test_an_interval_of_one_second_is_accepted():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
     assert scheduler.interval(owner="operator", payload="tick", every=1, now=0).record["due"] == 1

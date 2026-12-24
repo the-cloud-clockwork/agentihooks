@@ -94,11 +94,10 @@ def test_inbox_settles_a_leaving_agent_with_every_argument_on_its_store(monkeypa
 
 
 def _strict_store() -> Any:
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def test_inbox_closes_a_work_item_on_a_strict_store_only_with_an_outcome() -> None:

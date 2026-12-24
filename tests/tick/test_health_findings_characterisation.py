@@ -48,9 +48,9 @@ EVENTS = [{"kind": "claimed", "target": "tasks/t1", "by": WORKER, "at": 1_000}]
 @pytest.fixture
 def store() -> RedisStore:
     """A swarm with its master and one claimed worker on a fake Redis."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0))
     s.put_agent(SLUG, AgentRecord("master@a1b2c3-0001", "master", "", seat="master@sw"))
     s.put_agent(SLUG, AgentRecord(WORKER, "eng", "t1", started_at=1_000))

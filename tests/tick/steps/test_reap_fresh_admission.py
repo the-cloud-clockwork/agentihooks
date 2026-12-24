@@ -60,11 +60,11 @@ class _Gone:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    """Return a fakeredis swarm store judged from a hive other than the one the hub admitted to."""
-    import fakeredis
+    """Return a swarm store judged from a hive other than the one the hub admitted to."""
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("SWARM_HIVE_ID", "workstation")
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     return result
 

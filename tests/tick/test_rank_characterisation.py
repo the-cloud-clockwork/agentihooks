@@ -51,11 +51,11 @@ class Ledger:
 
 @pytest.fixture
 def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
     monkeypatch.setattr(metrics, "record", lambda table, found, now_ms: [])
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 

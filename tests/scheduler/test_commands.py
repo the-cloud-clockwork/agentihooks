@@ -14,11 +14,10 @@ OWNER = "engineer@323133-1958"
 
 @pytest.fixture
 def scheduler():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
 
 @pytest.fixture
@@ -158,15 +157,14 @@ def test_a_placement_that_does_not_fit_is_refused(
 def test_a_hive_workflow_slot_places_its_run_and_never_starts_it_locally(
     case: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
-
     from scripts.hive import run_placement
     from scripts.workflows import scheduled
+    from tests.store_double import StoreDouble
 
     placed = []
     monkeypatch.setattr(scheduled, "start", lambda *args: pytest.fail("a hive run started locally"))
     monkeypatch.setattr(run_placement, "dispatch", lambda run, redis: placed.append((run, redis)))
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     slot = WorkflowSlot("nightly", str(case), "/repo", "hive", ("build",))
     slot.deliver({"owner": OWNER, "payload": "go"}, "delivery-1", RedisStateStore(redis, "scheduler"))
     assert placed == [(run_placement.Run("delivery-1", "nightly", case.read_text(), "/repo", OWNER, ("build",)), redis)]

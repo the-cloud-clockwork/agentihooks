@@ -92,11 +92,10 @@ def test_the_unscoped_root_bus_is_opened_once_per_config(buses: list) -> None:
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_for_store_keeps_an_unlisted_bucket_on_the_redis_store(buses: list) -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     kept = state.for_store(store, "metrics-interval", SCOPED_BOUND)
 
     assert isinstance(kept, RedisStateStore)

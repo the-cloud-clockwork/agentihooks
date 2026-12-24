@@ -41,9 +41,9 @@ def test_seat_crons() -> None:
 def test_seat_crons_fire_from_the_swarm_document_while_paused_with_no_host_runner() -> None:
     """A seat cron written to the swarm document is delivered by the tick step alone, once per due slot, while the
     swarm is paused, and not at all once the swarm is stopping."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
     store.update(SLUG, state="paused")

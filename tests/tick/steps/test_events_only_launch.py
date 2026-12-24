@@ -207,13 +207,12 @@ def test_no_registered_tick_step_launches_an_agent() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_tick_pass_over_an_open_claimable_task_spawns_no_agent_and_writes_no_claim() -> None:
-    import fakeredis
-
     from scripts.swarm import capacity
     from scripts.swarm.tick import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
     tick("sw", store, ledger, runtime, now_ms=1_000)
@@ -233,9 +232,9 @@ def test_a_config_built_without_an_engine_runs_on_events() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_stored_config_without_an_engine_field_reads_as_events() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hdel(store.key("sw", "config"), "engine")
     assert store.config("sw").engine == EVENTS_ENGINE
@@ -250,9 +249,9 @@ def test_a_config_naming_the_legacy_engine_is_refused() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_stored_legacy_engine_reads_as_events() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hset(store.key("sw", "config"), "engine", "legacy")
     assert store.config("sw").engine == EVENTS_ENGINE
@@ -260,11 +259,10 @@ def test_a_stored_legacy_engine_reads_as_events() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_the_hub_reads_a_swarm_stored_with_the_legacy_engine_as_events() -> None:
-    import fakeredis
-
     from scripts.hub import reconciler
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hset(store.key("sw", "config"), "engine", "legacy")
     assert reconciler.event_slugs(store) == ["sw"]

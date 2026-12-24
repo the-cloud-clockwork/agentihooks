@@ -39,13 +39,12 @@ class Collector:
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.inbox import cli as inbox_cli
     from scripts.scheduler.core import Scheduler
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    found = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     store = RedisStore(found.state.redis)
     store.create(SwarmConfig("sw", "/repo", 2, 1))
     for name, lane in (("sw-eng-1", "eng"), ("sw-eng-2", "eng")):

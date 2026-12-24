@@ -56,11 +56,10 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
-
     from scripts.swarm import seat_crons
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord("sw-slave-1", SLAVE, SLAVE, seat=SLAVE_FRONT, state="working"))
     store.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
@@ -423,32 +422,30 @@ def test_the_take_bumps_the_night_watch_generation_and_drops_respawns_older_than
 
 
 @pytest.mark.feature("master-revive-shared-budget")
-def test_a_take_that_loses_its_compare_and_set_reads_the_budget_again(
-    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real, lost = swarm.redis.eval, [1]
+def test_a_take_that_loses_its_compare_and_set_reads_the_budget_again(swarm: RedisStore) -> None:
+    lost = [1]
 
-    def racing(*args: Any) -> Any:
-        if lost:
+    def racing(name: str, *_: Any) -> None:
+        if name == "EVAL" and lost:
             lost.pop()
             swarm.redis.set(swarm.key(SLUG, night_watch.KEY), json.dumps({"generation": 7, "respawns": []}))
-            return 0
-        return real(*args)
 
-    monkeypatch.setattr(swarm.redis, "eval", racing)
+    swarm.redis.server.on_command = racing
     assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == 0
     assert night_watch.read(swarm, SLUG) == {"generation": 8, "respawns": [START_MS]}
 
 
 @pytest.mark.feature("master-revive-shared-budget")
-def test_a_take_that_keeps_losing_waits_one_revive_gap(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_take_that_keeps_losing_waits_one_revive_gap(swarm: RedisStore) -> None:
     calls: list[int] = []
 
-    def losing(*args: Any) -> int:
-        calls.append(1)
-        return 0
+    def losing(name: str, *_: Any) -> None:
+        if name == "EVAL":
+            calls.append(1)
+            raced = {"generation": 7 + len(calls), "respawns": []}
+            swarm.redis.set(swarm.key(SLUG, night_watch.KEY), json.dumps(raced))
 
-    monkeypatch.setattr(swarm.redis, "eval", losing)
+    swarm.redis.server.on_command = losing
     assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == START_MS + night_watch.REVIVE_GAP_MS
     assert len(calls) == night_watch.TAKE_ATTEMPTS
 

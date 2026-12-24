@@ -6,13 +6,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_cron_coalesces_downtime_and_continues_with_distinct_occurrences():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     cron = scheduler.cron(owner="operator", expression="* * * * *", payload="tick", now=0)
     cron.timeout.connect(InboxSlot("session-proof"))
@@ -32,12 +31,11 @@ def test_cron_coalesces_downtime_and_continues_with_distinct_occurrences():
 
 
 def test_cron_uses_standard_weekday_and_explicit_timezone():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.model import next_due
+    from tests.store_double import StoreDouble
 
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     cron = scheduler.cron(owner="operator", expression="0 9 * * 0", payload="Sunday", timezone="Europe/Madrid", now=0)
     assert next_due("0 9 * * 0", "Europe/Madrid", 0) == 288000
     assert cron.record["due"] == 288000

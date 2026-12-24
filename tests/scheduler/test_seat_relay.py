@@ -31,9 +31,9 @@ def sweep(event: dict[str, Any], delivery_id: str, state: Any) -> None:
 
 
 def _world() -> tuple[Any, RedisStore, Scheduler]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
     return redis, store, Scheduler(RedisStateStore(redis, "scheduler"), machine="workstation")

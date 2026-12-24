@@ -16,11 +16,10 @@ pytestmark = pytest.mark.unit
 
 def _store() -> Any:
     """Return a Redis store on a fresh fake Redis."""
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def _push(store: Any, name: str, walls: list[float]) -> None:
@@ -233,9 +232,8 @@ def test_a_rebuild_keeps_only_the_newest_window_of_budgeted_walls_of_missing_ste
 
 @pytest.mark.feature("swarm-tick-live-budgets")
 def test_every_walls_pipeline_runs_without_a_transaction() -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     flags: list[object] = []
 
@@ -250,7 +248,7 @@ def test_every_walls_pipeline_runs_without_a_transaction() -> None:
         def __getattr__(self, name: str) -> Any:
             return getattr(self.redis, name)
 
-    store = RedisStore(Spy(fakeredis.FakeRedis(decode_responses=True)))
+    store = RedisStore(Spy(StoreDouble()))
     record = {"step": "spawn", "budget_s": 33.0, "wall_s": 5.0}
     store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps(record)})
     timing.append_step(store, "sw", {"step": "reap", "budget_s": 22.0, "wall_s": 1.0})

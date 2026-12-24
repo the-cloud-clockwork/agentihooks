@@ -113,15 +113,14 @@ async def test_runner_still_stops_on_any_other_error(monkeypatch: pytest.MonkeyP
 
 
 async def test_a_pass_that_loses_its_dispatch_lock_ends_and_the_next_pass_reacquires_it(monkeypatch, tmp_path, capsys):
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler import lease, service
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setattr(lease, "Thread", Mock())
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", payload="notice", delay=0)
     timer.start()
     deliver, run_due, stop, delivered = scheduler._deliver, scheduler.run_due, asyncio.Event(), []

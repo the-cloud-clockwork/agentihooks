@@ -39,9 +39,9 @@ VIEW = Namespace(snapshots={URL: GREEN})
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     for slug in (SLUG, OTHER):
         found.create(SwarmConfig(slug, "/repo", max_eng=1, max_ci=1))
     return found

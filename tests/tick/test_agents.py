@@ -118,13 +118,12 @@ def test_a_message_after_an_accepted_handoff_holds_the_master_close() -> None:
     at 361s restarts the counter; the close waits out the new window and lands only once it passes."""
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     finished = AgentRecord("master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1)
     store.put_agent("sw", finished)
@@ -152,13 +151,12 @@ def test_a_message_after_an_accepted_handoff_holds_the_master_close() -> None:
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds() -> None:
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     agent = AgentRecord(
         "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="finished"
@@ -186,13 +184,12 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
 def _starting_master(monkeypatch: pytest.MonkeyPatch, path: str, held: bool = True) -> tuple[Any, Callable[[int], str]]:
     """A live master whose record stayed starting, the operator's message at 0, and one reap of it on ``path`` that
     answers the state it was ended in, else the state it kept."""
-    import fakeredis
-
     from scripts.swarm import idle, operator_grace
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store: Any = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store: Any = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     master = AgentRecord(
         "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="starting"
@@ -261,12 +258,11 @@ def test_a_starting_master_with_no_held_handoff_is_left_to_its_start_watch(
 
 @pytest.mark.feature("registry-update-skips-ended-execution")
 def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_is_not_relisted() -> None:
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    live_store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    live_store = RedisStore(StoreDouble())
     live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     agent = live_store.start_execution(
         "sw", AgentRecord(live_store.next_name("sw", "eng"), "eng", "t1", seat="eng-1@sw", started_at=1)

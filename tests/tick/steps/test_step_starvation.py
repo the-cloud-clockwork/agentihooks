@@ -29,9 +29,9 @@ WINDOWS = {WAITS: 60.0, "spawn": 60.0}
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def journal(store: RedisStore, at: int, step: str, outcome: str, **flags: bool) -> None:
@@ -204,9 +204,7 @@ def test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one(
 
 
 @pytest.mark.feature("tick-step-starvation")
-def test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests(store: RedisStore) -> None:
     """Once 35 starved steps are alarmed, the next pass reads its state and the records, saves its state and sends nothing."""
     names = [f"step {number}" for number in range(35)]
     windows = dict.fromkeys(names, 60.0)
@@ -216,13 +214,7 @@ def test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_reques
             journal(store, START + index * MINUTE + number, name, engine.LATE, abandoned=True)
     assert len(step_starvation.step(store, SLUG, START + 4 * MINUTE + 1_000, windows)) == 35
     commands: list[str] = []
-    real = store.redis.execute_command
-
-    def counted(*args: Any, **kwargs: Any) -> Any:
-        commands.append(str(args[0]))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(store.redis, "execute_command", counted)
+    store.redis.server.on_command = lambda *command: commands.append(command[0])
     assert step_starvation.step(store, SLUG, START + 4 * MINUTE + 2_000, windows) == []
     assert commands == ["GET", "XREVRANGE", "SET"]
     assert len(items(store)) == 35

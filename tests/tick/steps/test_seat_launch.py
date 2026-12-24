@@ -28,9 +28,9 @@ MASTER_FEATURE = "master-fill-launch-detached"
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    swarm = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    swarm = RedisStore(StoreDouble())
     swarm.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return swarm
 

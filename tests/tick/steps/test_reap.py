@@ -42,13 +42,12 @@ def test_reap_renews_the_claim_lease_of_a_hub_owned_agent(monkeypatch: pytest.Mo
     from dataclasses import asdict
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.events.config import BusConfig
     from scripts.swarm import tick
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     owned = AgentRecord("ci@a-1", "ci", "promo", execution_id="exe-1", generation=1, hive="hive-one")
     store.redis.hset(store.key("sw", "executions"), owned.execution_id, json.dumps(asdict(owned)))
     store.redis.hset(store.key("sw", "agents"), owned.name, json.dumps(asdict(owned)))

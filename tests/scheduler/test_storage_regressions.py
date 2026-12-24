@@ -155,11 +155,10 @@ def test_a_delivery_whose_schedule_moved_on_is_not_started(state: Any) -> None:
 
 
 def test_legacy_schedules_preserve_pending_delivery_and_retirement(state, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     old = Scheduler(state, machine="legacy")

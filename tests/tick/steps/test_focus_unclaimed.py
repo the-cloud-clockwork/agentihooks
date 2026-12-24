@@ -14,11 +14,10 @@ SLUG = "sw"
 
 @pytest.fixture
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return found
 
