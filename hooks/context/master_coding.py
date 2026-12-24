@@ -20,7 +20,23 @@ CLOSE = re.compile(r"(?<![\w-])(?:deny|disallow)-master-coding(?![\w-])", re.IGN
 PERMISSION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 MASTER_TASK = re.compile(r"master(?:-\d+)?")
 PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/branches/[^\s/]+/protection\b))")
-PROTECTION_MUTATION = re.compile(r"(?:create|update|delete)(?:RepositoryRuleset|BranchProtectionRule)\b")
+PROTECTION_MUTATION = re.compile(
+    r"(?:create|update|delete)(?:RepositoryRuleset|BranchProtectionRule)\b|deleteRepository\b"
+)
+PROTECTION_PATH = re.compile(r"/(?:rulesets|branches/.+/protection)(?:/|$)")
+REPOSITORY_PATH = re.compile(r"/+(?:repos/[^/]+/[^/]+|repositories/[^/]+)/?")
+READS = frozenset({"GET", "HEAD"})
+DELETES = re.compile(r"DELETE$|\$")
+API_HOST = "api.github.com"
+API_ROOT = f"https://{API_HOST}"
+GITHUB_ADDRESS = re.compile(
+    r"(?:--url=)?(?:https?://)?(?:[^/@]*@)?(?:api\.github\.com(?::\d+)?|\$\{?\w+\}?)(/[^?#]*).*", re.IGNORECASE
+)
+ASSIGNED = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=[\"']?([^\s\"';&|]+)")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+METHOD = re.compile(r"(?:--(?:request|method)(?=$|=)|-[sSkLfiIvgGNaj#0-9]*X)=?(.*)")
+BODY = re.compile(r"--(?:data(?:-[a-z]+)?|json|form(?:-string)?|upload-file)(?:$|=)|-[sSkLfiIvgNaj#0-9]*[dFT]")
+AS_QUERY = re.compile(r"--get$|-[sSkLfiIvgNaj#0-9]*G")
 GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
 FILE_MARKS = re.compile(r"[=@<]")
 SHELL_BREAKS = re.compile(r"[\s'\"`();|&]+")
@@ -35,7 +51,8 @@ CREDENTIALS = re.compile(
 )
 TEMPLATES = (".example", ".sample", ".template", ".dist")
 PROTECTION_REFUSAL = (
-    "BLOCKED: the master never changes rulesets or branch protection, inside the hotfix window or out of it."
+    "BLOCKED: the master never changes rulesets or branch protection and never deletes a repository, "
+    "inside the hotfix window or out of it."
 )
 
 
@@ -146,25 +163,74 @@ def _files(words: set[str], cwd: str, folders: set[tuple[str, ...]]) -> list[str
     return [_text(Path(found)) for source in sources for found in (source, *glob(str(source)))]
 
 
+def _resolved(calls: list[list[str]], command: str) -> list[list[str]]:
+    """The calls with each variable the command assigns, or the environment holds, replaced by its value."""
+    values = dict(os.environ)
+
+    def filled(word: str) -> str:
+        return VARIABLE.sub(lambda name: values.get(name[1], name[0]), word)
+
+    for name, value in ASSIGNED.findall(command):
+        values[name] = filled(value)
+    return [[filled(word) for word in words] for words in calls]
+
+
 def _changes_protection(command: str, cwd: str) -> bool:
-    """Whether a command that calls gh api graphql holds a ruleset or branch protection mutation in its own text, which
-    covers heredocs and pipes, or in a file it names."""
+    """Whether a command sends a request that changes protection, or calls the GraphQL API and holds a mutation of the
+    list in its own text, which covers heredocs and pipes, or in a file it names."""
     pieces = SHELL_BREAKS.split(command)
     try:
         calls = located(command)
     except ValueError:
         calls = [(pieces, list[str]())]
-    if not any(_is_graphql(words) for words, _ in calls):
+    judged = _resolved([words for words, _ in calls], command)
+    if any(map(_requests_change, judged)):
+        return True
+    if not any(map(_is_graphql, judged)):
         return False
     words = {word for found, _ in calls for word in found}
     texts = _files(words | set(pieces), cwd, {tuple(folders) for _, folders in calls})
     return any(PROTECTION_MUTATION.search(text) for text in (command, *words, *texts))
 
 
+def _calls(words: list[str], program: str) -> list[list[str]]:
+    """The words after each mention of a program in a simple command, behind a launcher such as xargs too."""
+    return [words[at + 1 :] for at, word in enumerate(words) if Path(word).name == program]
+
+
+def _paths(call: list[str]) -> list[str]:
+    """The path of every GitHub API address a call names; a host left in an unknown variable counts as GitHub."""
+    return [found[1] for found in map(GITHUB_ADDRESS.fullmatch, call) if found and found[1]]
+
+
+def _methods(call: list[str]) -> set[str]:
+    """The methods a call names, else the one its body options imply. Only short flags that take no value may stand
+    before the letter of another, so a header such as -HX-Name names no method."""
+    pairs = zip(call, [*call[1:], ""], strict=True)
+    named = {(found[1] or after).upper() for word, after in pairs if (found := METHOD.fullmatch(word))}
+    sends = any(map(BODY.match, call)) and not any(map(AS_QUERY.match, call))
+    return named or {"POST" if sends else "GET"}
+
+
+def _requests_change(words: list[str]) -> bool:
+    """Whether a simple command deletes a repository or writes a ruleset or a branch protection with gh or curl."""
+    gh, curl = _calls(words, "gh"), _calls(words, "curl")
+    api = [call for call in gh if call[:1] == ["api"]]
+    requests = [(_methods(call), _paths(call)) for call in curl]
+    requests += [
+        (_methods(call), _paths([f"{API_HOST}/{word.removeprefix(API_ROOT)}" for word in call])) for call in api
+    ]
+    return any(call[:2] == ["repo", "delete"] for call in gh) or any(
+        (methods - READS and any(map(PROTECTION_PATH.search, paths)))
+        or (any(map(DELETES.match, methods)) and any(map(REPOSITORY_PATH.fullmatch, paths)))
+        for methods, paths in requests
+    )
+
+
 def _is_graphql(words: list[str]) -> bool:
-    """Whether a simple command calls gh api graphql, behind a launcher such as xargs too."""
-    calls = [words[at + 1 :] for at, word in enumerate(words) if Path(word).name == "gh"]
-    return any(call[:1] == ["api"] and any(map(GRAPHQL.search, call)) for call in calls)
+    """Whether a simple command sends gh api or curl to the GraphQL endpoint of GitHub."""
+    gh = any(call[:1] == ["api"] and any(map(GRAPHQL.search, call)) for call in _calls(words, "gh"))
+    return gh or any(GRAPHQL.search(path.rstrip("/")) for call in _calls(words, "curl") for path in _paths(call))
 
 
 def protection_refusal(payload: dict[str, Any]) -> str:
