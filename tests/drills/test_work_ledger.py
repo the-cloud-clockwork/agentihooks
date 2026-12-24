@@ -7,11 +7,14 @@ from unittest.mock import patch
 
 import nats
 import pytest
+from nats.js import JetStreamContext
 
+from scripts.drills import work_sources
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_ledger import compare, main, snapshot
 from scripts.drills.work_registry import registry_work
 from scripts.drills.work_sources import event_summary
+from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
@@ -214,6 +217,85 @@ def test_snapshot_does_not_skip_records_after_deleted_sequences(live: tuple[Nats
     asyncio.run(delete())
     rows = capture(url, redis)["work"]
     assert {row["key"] for row in rows if row["kind"] == "spoke-work"} == {"first", "last"}
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_snapshot_takes_the_latest_value_of_a_key_rewritten_past_its_history(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    state = bus.for_swarm("drill").state("spoke-work")
+    revision = state.create("work-one", b'{"state":"claimed"}')
+    listing = work_sources.inventory
+
+    async def rewritten(js: Any) -> dict[str, Any]:
+        nonlocal revision
+        found = await listing(js)
+        for _ in range(70):
+            revision = state.update("work-one", b'{"state":"launching"}', revision)
+        return found
+
+    with patch.object(work_sources, "inventory", new=rewritten):
+        rows = capture(url, redis)["work"]
+    assert [(row["state"], row["revision"]) for row in rows if row["kind"] == "spoke-work"] == [("launching", revision)]
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_snapshot_fails_when_a_listed_key_is_lost_during_the_read(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    stream = stream_name("drill", "STATE_spoke-work")
+    for key in ("kept", "lost"):
+        bus.for_swarm("drill").state("spoke-work").create(key, b'{"state":"ready"}')
+    read = nats_batch.one_by_one
+
+    async def losing(js: Any, name: str, subjects: list[str]) -> Any:
+        if name == stream:
+            await js.purge_stream(stream, subject=subject("drill", "state", "spoke-work", "lost"))
+        return await read(js, name, subjects)
+
+    with patch.object(nats_batch, "one_by_one", new=losing):
+        with pytest.raises(RuntimeError, match="lost 1 listed keys during capture"):
+            capture(url, redis)
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_snapshot_reads_more_than_one_page_of_every_source(
+    live: tuple[NatsBus, Any, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bus, redis, url = live
+    scoped = bus.for_swarm("drill")
+    for name in ("PAGE", "SPAN"):
+        monkeypatch.setattr(work_sources, name, 16, raising=False)
+    names = [f"item-{number:02}" for number in range(40)]
+    for name in names:
+        scoped.state("spoke-work").create(name, b'{"state":"ready"}')
+        scoped.events.publish(subject("drill", "task", "offered"), event("task.offered", name))
+        scoped.events.publish(subject("drill", "execution", "started"), event("execution.started", name))
+        letter = dead_letter(event("task.offered", name), "ready", 5)
+        scoped.dead.publish(subject("drill", "dead", "ready"), letter)
+    result = capture(url, redis)
+    assert sorted(row["key"] for row in result["work"] if row["kind"] == "spoke-work") == names
+    assert [row["key"] for row in result["events"]] == names
+    assert [letters["count"] for letters in result["dead"].values()] == [40]
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_snapshot_leaves_other_events_unread(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    events = bus.for_swarm("drill").events
+    events.publish(subject("drill", "task", "offered"), event("task.offered", "task-one"))
+    events.publish(subject("drill", "execution", "started"), event("execution.started", "execution-one"))
+    read = JetStreamContext.get_msg
+    seen: list[str] = []
+
+    async def recorded(js: Any, name: str, *args: Any, **kwargs: Any) -> Any:
+        message = await read(js, name, *args, **kwargs)
+        if name == stream_name("drill", "EVENTS"):
+            seen.append(cast(str, message.subject))
+        return message
+
+    with patch.object(JetStreamContext, "get_msg", new=recorded):
+        result = capture(url, redis)
+    assert seen == ["swarm.drill.events.execution.started"]
+    assert [row["key"] for row in result["events"]] == ["execution-one"]
 
 
 @pytest.mark.feature("drill-work-ledger")

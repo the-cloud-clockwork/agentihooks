@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 from nats.js.errors import NotFoundError
 
+from scripts.drills import work_sources
 from scripts.drills.work_sources import (
     bucket,
     bus_sources,
@@ -23,6 +24,7 @@ from scripts.drills.work_sources import (
     state_work,
     work,
 )
+from scripts.events import nats_batch
 from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
 from scripts.events.subjects import stream_name, subject
@@ -120,25 +122,24 @@ def test_message_reads_include_last_sequence_skip_holes_and_refuse_changed_count
 def test_bucket_keeps_latest_values_revision_fences_and_chunk_reads(metadata: dict[str, str] | None) -> None:
     prefix = subject("drill", "state", "spoke-work") + "."
     info = SimpleNamespace(config=SimpleNamespace(name="state-one", metadata=metadata))
-    rows = [
-        SimpleNamespace(subject=prefix + "one", data=b"old", seq=1, headers=None),
-        SimpleNamespace(subject=prefix + "one", data=b"new", seq=2, headers=None),
-        SimpleNamespace(subject=prefix + "explicit", data=b"reference", seq=3, headers={REVISION: "77"}),
-        SimpleNamespace(subject=prefix + "removed", data=b"", seq=4, headers={"KV-Operation": "DEL"}),
-        SimpleNamespace(subject=prefix + "purged", data=b"", seq=5, headers={"KV-Operation": "PURGE"}),
-        SimpleNamespace(subject=prefix + "_chunks.part", data=b"chunk-data", seq=6, headers=None),
-    ]
+    held = {
+        prefix + "one": nats_batch.Last(b"new", {}, 2),
+        prefix + "explicit": nats_batch.Last(b"reference", {REVISION: "77"}, 3),
+        prefix + "removed": nats_batch.Last(b"", {"KV-Operation": "DEL"}, 4),
+        prefix + "purged": nats_batch.Last(b"", {"KV-Operation": "PURGE"}, 5),
+        prefix + "_chunks.part": nats_batch.Last(b"chunk-data", {}, 6),
+    }
 
     async def decode(read: Any, value: bytes) -> bytes:
         return await read("_chunks.part") if value == b"reference" else value
 
     js = object()
     with (
-        patch("scripts.drills.work_sources.messages", new=AsyncMock(return_value=rows)) as reader,
+        patch("scripts.drills.work_sources.latest", new=AsyncMock(return_value=held)) as reader,
         patch("scripts.drills.work_sources.nats_payload.decode", new=AsyncMock(side_effect=decode)),
     ):
         result = asyncio.run(bucket(js, info, "drill", "spoke-work"))
-    reader.assert_awaited_once_with(js, info)
+    reader.assert_awaited_once_with(js, "state-one")
     assert result == {
         "one": {"revision": 102 if metadata else 2, "value": b"new"},
         "explicit": {"revision": 77, "value": b"chunk-data"},
@@ -151,10 +152,83 @@ def test_bucket_refuses_imports_and_unexpected_subjects() -> None:
     with pytest.raises(RuntimeError, match="^scoped state migration is incomplete$"):
         asyncio.run(bucket(object(), info, "drill", "spoke-work"))
     info.config.metadata = {}
-    row = SimpleNamespace(subject="foreign.subject", data=b"{}", seq=1, headers=None)
-    with patch("scripts.drills.work_sources.messages", new=AsyncMock(return_value=[row])):
+    held = {"foreign.subject": nats_batch.Last(b"{}", {}, 1)}
+    with patch("scripts.drills.work_sources.latest", new=AsyncMock(return_value=held)):
         with pytest.raises(ValueError, match="^unexpected state subject in state-one$"):
             asyncio.run(bucket(object(), info, "drill", "spoke-work"))
+
+
+@pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("stored", [nats_batch.Last(b"late page", {}, 9), None])
+def test_bucket_reads_a_page_written_after_the_listing_and_names_a_missing_one(stored: nats_batch.Last | None) -> None:
+    prefix = subject("drill", "state", "spoke-work") + "."
+    info = SimpleNamespace(config=SimpleNamespace(name="state-one", metadata={}))
+
+    async def decode(read: Any, value: bytes) -> bytes:
+        return await read("_chunks.late")
+
+    js = object()
+    with (
+        patch.object(
+            work_sources, "latest", new=AsyncMock(return_value={prefix + "one": nats_batch.Last(b"x", {}, 1)})
+        ),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(return_value=[stored])) as reader,
+        patch("scripts.drills.work_sources.nats_payload.decode", new=AsyncMock(side_effect=decode)),
+    ):
+        if stored is None:
+            with pytest.raises(ValueError, match="^state page '_chunks.late' is missing$"):
+                asyncio.run(bucket(js, info, "drill", "spoke-work"))
+        else:
+            assert asyncio.run(bucket(js, info, "drill", "spoke-work")) == {
+                "one": {"revision": 1, "value": b"late page"}
+            }
+    reader.assert_awaited_once_with(js, "state-one", [prefix + "_chunks.late"])
+
+
+def listing(pages: dict[int, dict[str, Any]]) -> SimpleNamespace:
+    async def request(address: str, body: bytes, timeout: float) -> SimpleNamespace:
+        assert address == "$JS.API.STREAM.INFO.stream-one"
+        asked = json.loads(body)
+        assert asked["subjects_filter"] == ">"
+        return SimpleNamespace(data=json.dumps(pages[asked["offset"]]).encode())
+
+    return SimpleNamespace(_prefix="$JS.API", _nc=SimpleNamespace(request=request))
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_subject_listing_joins_overlapping_pages_and_raises_a_server_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(work_sources, "OVERLAP", 1)
+    pages = {
+        0: {"total": 3, "state": {"last_seq": 7, "subjects": {"a": 1, "b": 2}}},
+        1: {"total": 3, "state": {"last_seq": 9, "subjects": {"b": 2, "c": 4}}},
+    }
+    assert asyncio.run(work_sources.listed(listing(pages), "stream-one", ">")) == ({"a": 1, "b": 2, "c": 4}, 7)
+    empty = {0: {"total": 0, "state": {"last_seq": 0}}}
+    assert asyncio.run(work_sources.listed(listing(empty), "stream-one", ">")) == ({}, 0)
+    refused = {0: {"error": {"code": 404, "err_code": 10059, "description": "stream not found"}}}
+    with pytest.raises(NotFoundError):
+        asyncio.run(work_sources.listed(listing(refused), "stream-one", ">"))
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_latest_allows_purged_pages_and_refuses_lost_keys() -> None:
+    found = nats_batch.Last(b"value", {}, 1)
+    names = {"state.one": 1, "state._chunks.old": 1}
+    with (
+        patch.object(work_sources, "listed", new=AsyncMock(return_value=(names, 2))),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[found, None], [None, None]])),
+    ):
+        assert asyncio.run(work_sources.latest(object(), "state-one")) == {"state.one": found}
+        with pytest.raises(RuntimeError, match="^NATS stream lost 1 listed keys during capture: state-one$"):
+            asyncio.run(work_sources.latest(object(), "state-one"))
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_filtered_reads_refuse_a_changed_count() -> None:
+    js = SimpleNamespace(get_msg=AsyncMock(side_effect=NotFoundError))
+    with patch.object(work_sources, "listed", new=AsyncMock(return_value=({"events.one": 1}, 3))):
+        with pytest.raises(RuntimeError, match="^NATS stream changed during capture: stream-one$"):
+            asyncio.run(work_sources.filtered(js, "stream-one", "events.>"))
 
 
 @pytest.mark.feature("drill-work-ledger")
@@ -402,19 +476,21 @@ def test_bus_inventory_scope_counters_dead_letters_and_events_are_complete(redis
         assert info is infos[stream_name(swarm, f"STATE_{name}")]
         return {name: {"revision": 7, "value": name.encode()}}
 
+    def stored(*values: dict[str, Any]) -> list[Any]:
+        return [SimpleNamespace(data=json.dumps(value).encode()) for value in values]
+
     async def read_messages(client: Any, info: Any) -> list[Any]:
         assert client is js
-        name = info.config.name
-        if any(name == stream_name(swarm, "DEAD") for swarm in ("drill", "redis")):
-            values = [
-                {"type": "dead_lettered", "id": "z"},
-                {"type": "dead_lettered", "id": "z"},
-                {"type": "dead_lettered", "id": "a"},
-                {"type": "task.offered", "id": "ignored"},
-            ]
-        else:
-            values = [event(), {"type": "inbox.sent"}]
-        return [SimpleNamespace(data=json.dumps(value).encode()) for value in values]
+        assert info.config.name in {stream_name(swarm, "DEAD") for swarm in ("drill", "redis")}
+        letters = [{"type": "dead_lettered", "id": name} for name in ("z", "z", "a")]
+        return stored(*letters, {"type": "task.offered", "id": "ignored"})
+
+    async def read_events(client: Any, stream: str, wanted: str) -> list[Any]:
+        assert client is js
+        assert (stream, wanted) in {
+            (stream_name(swarm, "EVENTS"), f"swarm.{swarm}.events.execution.>") for swarm in ("drill", "redis")
+        }
+        return stored(event(), {"type": "inbox.sent"})
 
     with (
         patch("scripts.drills.work_sources.inventory", new=AsyncMock(return_value=infos)),
@@ -422,6 +498,7 @@ def test_bus_inventory_scope_counters_dead_letters_and_events_are_complete(redis
         patch("scripts.drills.work_sources.nats_names.existing_stream", new=AsyncMock(side_effect=existing)),
         patch("scripts.drills.work_sources.bucket", new=AsyncMock(side_effect=read_bucket)),
         patch("scripts.drills.work_sources.messages", new=AsyncMock(side_effect=read_messages)),
+        patch("scripts.drills.work_sources.filtered", new=AsyncMock(side_effect=read_events)),
         patch("scripts.drills.work_sources.presence.now_ms", return_value=12345),
     ):
         result = asyncio.run(bus_sources(js, redis, scope))
