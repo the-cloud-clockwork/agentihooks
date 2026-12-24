@@ -300,15 +300,10 @@ def test_both_pod_labels_belong_to_the_one_member_and_an_exact_name_wins(admin):
 
 
 @pytest.mark.feature("herdr-hive-pod-terminals")
-def test_forgetting_a_hive_forgets_both_its_pod_terminals(tmp_path):
-    saved = (
-        '[{"id": "a", "label": "hive-ab23-0", "target": "ssh://worker@h:2230"},'
-        ' {"id": "b", "label": "hive-ab23-1", "target": "ssh://worker@h:2231"},'
-        ' {"id": "c", "label": "hive-cd45-0", "target": "ssh://worker@h:2250"}]'
-    )
-    run = Runner((0, ""), (0, ""), saved=saved)
+def test_forgetting_a_hive_leaves_an_entry_that_may_be_another_hives_own_name(tmp_path):
+    run = Runner(saved='[{"id": "a", "label": "swarm-hive-003-1", "target": "ssh://worker@h:2231"}]')
 
-    lines = machine.forget("hive-ab23", tmp_path / "known_hosts", run, False)
+    lines = machine.forget("swarm-hive-003", tmp_path / "known_hosts", run, False)
 
-    assert [call[0] for call in run.calls] == [["herdr", "machine", "remove", saved_id] for saved_id in "ab"]
-    assert lines == [f"removed herdr machine hive-ab23-{pod}: hive removed" for pod in (0, 1)]
+    assert run.calls == []
+    assert lines == ["herdr holds no machine swarm-hive-003"]

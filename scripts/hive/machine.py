@@ -231,11 +231,11 @@ def forget(
     dry_run: bool,
     reason: str = "hive removed",
 ) -> list[str]:
-    found = [m for m in _listed(run) if (held := m.get("label")) and label in (held, pod_hive(held))]
+    found = [machine for machine in _listed(run) if machine.get("label") == label]
     if not found:
         return [f"herdr holds no machine {label}"]
     if dry_run:
-        return [f"would remove herdr machine {m['label']} and the host key of {known_host(m['target'])}" for m in found]
+        return [f"would remove herdr machine {label} and the host key of {known_host(m['target'])}" for m in found]
     done = []
     for machine in found:
         host = known_host(machine["target"])
@@ -243,7 +243,7 @@ def forget(
         if trusted:
             run_checked(run, ["ssh-keygen", "-R", host, "-f", str(known_hosts)], None, SSH_TIMEOUT_S)
         run_checked(run, ["herdr", "machine", "remove", machine["id"]], None, HERDR_TIMEOUT_S)
-        done.append(f"removed herdr machine {machine['label']}: {reason}")
+        done.append(f"removed herdr machine {label}: {reason}")
         if trusted:
             done.append(f"removed the host key of {host}")
     return done
