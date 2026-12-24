@@ -418,8 +418,8 @@ def test_the_lane_drain_gate_reads_this_pods_member_and_a_store_without_redis_is
 
 
 @pytest.mark.feature("hive-roll-member-drain")
-def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_launch_order(client, monkeypatch):
-    from scripts.hive import daemon
+def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_run_order(client, monkeypatch):
+    from scripts.hive import daemon, run_consumer
 
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
@@ -427,7 +427,7 @@ def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_l
     monkeypatch.setattr(daemon, "JOINED", set())
     monkeypatch.setattr(registry, "member_name", lambda: OLD)
     polled: list[str] = []
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: polled.append(consumer.hive))
+    monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polled.append(self.hive))
     registry.join(client, HIVE, NEW, NOW)
     registry.join(client, HIVE, OLD, NOW)
     registry.leave(client, HIVE, OLD, registry.Drain(OLD, "the hive is stopping"))
@@ -446,8 +446,8 @@ def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_l
 
 
 @pytest.mark.feature("hive-roll-member-drain")
-def test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order(client, monkeypatch):
-    from scripts.hive import daemon
+def test_a_fenced_member_that_is_not_draining_still_polls_no_run_order(client, monkeypatch):
+    from scripts.hive import daemon, run_consumer
 
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
@@ -455,7 +455,7 @@ def test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order(client
     monkeypatch.setattr(daemon, "fence", lambda redis, hive, runtime: True)
     monkeypatch.setattr(registry, "member_name", lambda: NEW)
     polled: list[str] = []
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: polled.append(consumer.hive))
+    monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polled.append(self.hive))
 
     daemon.beat(client, HIVE)
 
@@ -526,7 +526,6 @@ def test_the_daemon_beat_keeps_the_release_of_its_own_pod_only_while_the_switch_
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
     monkeypatch.setattr(daemon.time, "time", lambda: NOW / 1000)
     monkeypatch.setattr(daemon.updater, "installed_version", lambda: "2.17.843")
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(registry, "member_name", lambda: NEW)
 
     daemon.beat(client, HIVE)

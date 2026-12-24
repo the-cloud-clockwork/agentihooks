@@ -161,9 +161,7 @@ def test_the_launch_acknowledgement_names_the_pod_only_while_the_switch_is_on(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, on: bool
 ) -> None:
     monkeypatch.setenv(pod_identity.SETTING, str(on))
-    setup.orders.send("host", setup.order)
-
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(setup.order)
 
     execution = setup.orders.ack(setup.order).execution
     assert ("member" in execution) is on
