@@ -420,6 +420,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "plan-own-document": fresh_checks.plan_own_document,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,
+    "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
     "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
     "dev-push-red-told": fresh_checks.dev_push_red_told,

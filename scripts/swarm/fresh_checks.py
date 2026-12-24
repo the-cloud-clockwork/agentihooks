@@ -1927,3 +1927,37 @@ def monitor_stored_reading() -> bool:
             for read in reads:
                 read.join(5)
     return kept and len(reads) == 2
+
+
+def private_pools_without_oracle() -> bool:
+    """Whether the private runner pools merged on dev of antoncore, and the canary cache beside them, tolerate and
+    prefer no Oracle node."""
+    from base64 import b64decode
+
+    import yaml
+
+    from scripts.swarm import github_reads, merge_queue
+
+    charts = "repos/the-cloud-clockwork/antoncore/contents/k8s/charts"
+    files = (
+        "arc-runners/values.yaml",
+        "arc-runners-light/values.yaml",
+        "arc-runners-batch/values.yaml",
+        "arc-runners/templates/canary-cache.yaml",
+    )
+
+    def oracle(node: Any) -> bool:
+        if isinstance(node, dict):
+            return any(map(oracle, cast(dict[str, Any], node).values()))
+        if isinstance(node, list):
+            return any(map(oracle, cast(list[Any], node)))
+        return str(node).startswith("oci")
+
+    def placement(file: str) -> list[Any]:
+        with github_reads.calling("swarm.fresh_proof"):
+            answer = merge_queue.rest(f"{charts}/{file}?ref=dev", subprocess.run)
+        settings = yaml.safe_load(b64decode(answer["content"]))
+        pod = (settings.get("gha-runner-scale-set") or settings["spec"])["template"]["spec"]
+        return [pod["tolerations"], pod.get("affinity")]
+
+    return not any(oracle(placement(file)) for file in files)
