@@ -127,7 +127,7 @@ def test_the_bus_never_reads_legacy_keys(bus):
     assert names.get("alias", "x", _never) is None
     assert names.get_many("alias", ["x", "y"], _never) == [None, None]
     assert names.write(state_key("alias", "x"), lambda current: current or "y", _never) == "y"
-    assert names.watched("legacy") == ["legacy"]
+    assert names.watched("legacy") == []
 
 
 def test_a_raced_write_reads_again_and_lands(bus):

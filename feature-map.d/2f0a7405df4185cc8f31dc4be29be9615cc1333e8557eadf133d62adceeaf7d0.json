@@ -2,7 +2,7 @@
   "id": "inbox-name-lookups",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-server-requests-by-client",
-  "behaviour": "On the bus state backend the name registry asks for no alias of a name with an at sign, which every agent and seat name has and which can never become an alias. An inbox read asks for the alias list of its receiver once and once more to see that it stood, watches no key from before the names store, and reads the pending index and an agent's exit each together with the record beside it. Any other name is still asked for.",
+  "behaviour": "On the bus state backend the name registry asks for no alias of a name with an at sign, which every agent and seat name has and which can never become an alias. An inbox read asks for the alias list of its receiver once and once more to see that it stood, watches no key from before the names store, and reads an agent's exit together with the occupancy of its seat. Any other name is still asked for.",
   "seam": "scripts.swarm.naming.unaliased, NameRegistry.aliases_at, InboxStore._with_seat, Seats.left",
   "tests": [
     "tests/inbox/test_name_lookups.py::test_no_alias_is_asked_for_a_name_that_can_have_none",

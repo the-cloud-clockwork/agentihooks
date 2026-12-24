@@ -1379,12 +1379,10 @@ class InboxStore:
     def pending_items(self, address):
         return sorted(self._listed(self._pending_ids(address), address), key=_order)
 
-    def _pending_ids(self, address: str) -> list[str]:
-        with self.redis.pipeline(transaction=False) as pipe:
-            pipe.sismember(self.key("indexed"), address)
-            pipe.zrange(self.key("pending", address), 0, -1)
-            indexed, ids = pipe.execute()
-        return ids if indexed else self._back_fill(address)
+    def _pending_ids(self, address):
+        if self.redis.sismember(self.key("indexed"), address):
+            return self.redis.zrange(self.key("pending", address), 0, -1)
+        return self._back_fill(address)
 
     def _build_waiting(self):
         prefix = self.key("address", "")

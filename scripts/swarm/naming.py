@@ -10,7 +10,6 @@ import logging
 import re
 import secrets
 import subprocess
-from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property, partial
 from pathlib import Path
@@ -349,7 +348,7 @@ class NameRegistry:
             logging.getLogger(__name__).warning("alias lookup failed for %s: %s", name, exc)
             return name
 
-    def resolve_many(self, names: Iterable[str]) -> dict[str, str]:
+    def resolve_many(self, names: list[str]) -> dict[str, str]:
         current = {name: name for name in names}
         asked = [name for name in current if not unaliased(name)]
         if not asked:

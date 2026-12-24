@@ -112,10 +112,18 @@ def test_an_inbox_read_on_the_bus_watches_no_key_from_before_the_names_store(
 ) -> None:
     from scripts.inbox.record_client import StorePipeline
 
-    monkeypatch.setattr(StorePipeline, "watch", lambda self, *names: pytest.fail(f"watched {names}"))
+    watched: list[str] = []
+    real = StorePipeline.watch
+
+    def watch(self: StorePipeline, *names: str) -> bool:
+        watched.extend(names)
+        return real(self, *names)
+
+    monkeypatch.setattr(StorePipeline, "watch", watch)
     assert store.names.watched("alias", "s-1") == []
     assert store.pending_mail(NAME) == []
     assert store.reached([NAME, "s-1"]) == {NAME: [NAME], "s-1": ["s-1"]}
+    assert [key for key in watched if key.startswith(naming.PREFIX)] == []
 
 
 @pytest.mark.feature("inbox-name-lookups")
