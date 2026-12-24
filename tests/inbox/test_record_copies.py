@@ -227,6 +227,20 @@ def test_a_list_that_changes_during_a_read_is_the_only_one_read_again(
 
 
 @pytest.mark.feature("record-list-copies")
+def test_a_value_larger_than_all_copies_may_be_drops_no_other(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore
+) -> None:
+    monkeypatch.setattr(record_store, "COPIES_BYTES", 2 * sum(map(len, ROWS)))
+    large = f"{KEY}-large"
+    store.transact([("hset", (large,), {"mapping": {row: row * 9 for row in ROWS}})])
+    assert _rows(store) == ROWS
+    assert len(store.read([("hgetall", (large,), {})])[0]) == len(ROWS)
+    held.asked.clear()
+    assert _rows(store) == ROWS
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
 def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore) -> None:
     size = sum(map(len, ROWS))
     monkeypatch.setattr(record_store, "COPIES_BYTES", 2 * size)

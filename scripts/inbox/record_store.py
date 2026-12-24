@@ -185,9 +185,12 @@ class Copies:
             self._put(parts.root, Copy(revision, size, elements, body.edition, len(body.rewritten)))
 
     def _put(self, root: str, copy: Copy) -> None:
+        """Hold copy in place of an older one; one larger than all copies may be is not held and drops no other."""
         with self._lock:
             if replaced := self._held.pop(root, None):
                 self._size -= replaced.size
+            if copy.size > COPIES_BYTES:
+                return
             self._size += copy.size
             self._held[root] = copy
             while self._size > COPIES_BYTES:
