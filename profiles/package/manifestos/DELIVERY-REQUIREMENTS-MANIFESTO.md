@@ -115,7 +115,7 @@ Each control has an id referenced by levels (§3); Reference is any tool meeting
 | S8 | Dependency vulns | New dependency w/ known high/critical vuln | pip-audit, npm audit, govulncheck, Trivy fs; Renovate/Dependabot |
 | S9 | Image vulns | Built image carries fixable high/critical CVE | Trivy image scan |
 | S10 | Supply chain provenance | Image ships w/o SBOM+signature | Syft SBOM, cosign signing, verified at deploy |
-| S11 | No comments | Comment/tool-directive w/ trailing prose, or prose string (not docstring/file header) on changed line; or comment-free-list file gains one | Comment gate on changed lines + grow-only list; T12 entry names locked tests |
+| S11 | No comments | Comment/tool-directive w/ trailing prose, or prose string (not docstring/file header) on changed line; or comment-free-list file gains one | Comment gate on changed lines + grow-only list; T12 entry names locked tests; exception: one block opening "Important operator order. Do not change." at ≤50 words, written only on his ask |
 | S12 | Strict typing | New/changed fn lacks full annotation; or file's error count grows vs shrink-only baseline, graded on changed files+importers at integration, whole tree at promotion | Annotation rule + basedpyright strict, per-file baseline; T12 entry names locked tests |
 
 ### 2.4 Meta-gates (M)

@@ -43,6 +43,7 @@ roles: [engineer, expert, master, planner, qa, reviewer]
 ## 3. Comments and Types (HARD RULE)
 
 - No comments: only a docstring (function/method/class) + one ≤20-line file header (module docstring in Python).
+- When the operator asks for a comment, the agent writes one opening "Important operator order. Do not change." with his instruction in at most 50 words, and no agent changes or removes it without his words.
 - Tool directives survive, no trailing prose: `noqa`, `type: ignore`, `pragma`, `pyright:`, `ruff:`, `fmt:`, `isort:`, `nosec`, `NOSONAR`, `nosemgrep`, `shellcheck`, `eslint-disable`, `@ts-`, shebang, encoding cookie.
 - No multi-line prose outside docstring/header, incl. a bare string comment.
 - Needs a comment → better name/smaller unit.
@@ -201,7 +202,7 @@ A tool swap edits this table and §6.3, never a rule.
 | §4.5 task kinds/proof | swarm tick; `swarm done` refuses a non-code task without its proof |
 | §9 coordination-failure signals | `swarm <slug> status` health counts vs `AGENTIHOOKS_HEALTH_*`; a rising kind → seated slave, else lead master (§9) |
 | §9 gates | `scripts.gates` (`python -m scripts.gates NAME`) by role shim or at its choke point (task add/tick/injection); keyed on `identity`, operator-set modes; gate log read by `doctor rates`/`swarm status` |
-| §3 no comments | `python -m scripts.no_comments` in PR lint: comment/prose on a changed line = red; grow-only comment-free list stays at 0; `--all` = whole tree |
+| §3 no comments | `python -m scripts.no_comments` in PR lint: comment/prose on a changed line = red; grow-only comment-free list stays at 0; `--all` = whole tree; one block opening "Important operator order. Do not change." at ≤50 words is the only accepted comment |
 | §3 strict typing | annotation rule per new/changed function; basedpyright strict: PR = changed files+importers, promotion = whole tree, per-file totals vs a shrink-only baseline |
 | Feature map | `scripts.feature_map`: each entry names behaviour/seam/tests; tests carry `@pytest.mark.feature`; deleted/skipped/unmarked = red |
 | §7 symbol reads/edits/binding/refusal | Serena (mandatory for Python) via the agentihooks router: one endpoint, one Serena per worktree |
