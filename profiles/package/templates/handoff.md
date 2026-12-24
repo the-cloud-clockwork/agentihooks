@@ -12,6 +12,6 @@ Each decision with its reason and the evidence to check it against. Each promise
 1. The first action. Done when its check passes.
 2. The action after it. Done when its check passes.
 ## Read first
-- ledger:SLUG/tasks/TASK: what does the task ask for?
-- workspace:TASK/proof: which results were seen?
+- ledger:SLUG/tasks/TASK answers what the task asks for.
+- workspace:TASK/proof answers which results were seen.
 <!-- handoff complete -->
