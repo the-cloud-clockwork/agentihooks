@@ -2154,6 +2154,95 @@ def test_a_hive_that_takes_no_expert_keeps_no_slot_for_a_waiting_lineage(
     assert rig.store.claimant(SLUG, "t1") == admitted["name"]
 
 
+ROOM_WAITING = "room for 1 more on the hive with 1 kept for expert lineages waiting for an expert"
+
+
+def _measured(rig: SimpleNamespace, cap: str, room: int) -> None:
+    """Hive A at that cap, with a fresh reading whose memory fits that many more agents."""
+    from scripts.hive import admission as hive_admission
+    from scripts.hive import headroom, registry
+    from scripts.swarm import lease
+
+    total = 32_000
+    reading = {
+        "cpus": 8,
+        "load1": 1.0,
+        "load5": 1.0,
+        "available_mb": (100 - hive_admission.HOST_PERCENT) * total // 100 + room * hive_admission.AGENT_MB,
+        "total_mb": total,
+        "agents": {},
+        "pending": 0,
+        "measured_at": lease.now_ms(rig.store),
+    }
+    registry.update(rig.store.redis, "hive-a", [f"max-agents={cap}"])
+    rig.store.redis.set(headroom.key("hive-a"), json.dumps(reading))
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+@pytest.mark.parametrize("cap", ["48", "auto"])
+def test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_of_a_hive_far_below_its_cap(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cap: str
+) -> None:
+    from scripts.swarm.store import AgentRecord
+
+    lineage = _lineage_running(rig, monkeypatch, SLUG, "")
+    _measured(rig, cap, 1)
+
+    assert rig.admitter.admit(SLUG, ask()) == {"held": ROOM_WAITING}
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.ledger.writes == []
+    assert capsys.readouterr().err.splitlines() == [
+        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a refused: {ROOM_WAITING}"
+    ]
+
+    name = rig.store.next_name(SLUG, "expert")
+    expert = AgentRecord(name, "expert", lineage, seat=f"{lineage}@{SLUG}", started_at=2, hive="hive-a")
+    rig.store.start_execution(SLUG, expert)
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+@pytest.mark.parametrize("read", [True, False])
+def test_the_hub_admits_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, read: bool
+) -> None:
+    from scripts.hive import headroom
+
+    _lineage_running(rig, monkeypatch, SLUG, "")
+    _measured(rig, "48", 2)
+    if not read:
+        rig.store.redis.delete(headroom.key("hive-a"))
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+@pytest.mark.parametrize("cap, held", [("2", WAITING), ("48", ROOM_WAITING)])
+def test_the_room_kept_for_a_lineage_that_cannot_launch_goes_to_ordinary_tasks_after_the_limit(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: str, held: str
+) -> None:
+    from scripts.swarm import expert_lineage
+
+    _lineage_running(rig, monkeypatch, SLUG, "")
+    _measured(rig, cap, 1)
+    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
+
+    rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS - 1
+    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
+
+    rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+
+
 def _released(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str, hub: str) -> None:
     from scripts import updater
     from scripts.hive import registry

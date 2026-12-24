@@ -186,16 +186,16 @@ def test_status_as_json_carries_each_running_record_and_its_occupant(
     seated(store, EXPERT, "expert-2")
     assert run("sw", "expert", "status", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
-        {**asdict(first), "occupant": "", "launch_failure": {}},
-        {**asdict(second), "occupant": EXPERT, "launch_failure": {}},
+        {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}},
+        {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
     ]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(first), "occupant": "", "launch_failure": {}}]
+    assert json.loads(capsys.readouterr().out) == [{**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}}]
     ended = expert_lineage.stop(store, "sw", "expert-1", MASTER, "superseded", 3)
     assert run("sw", "expert", "status", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(second), "occupant": EXPERT, "launch_failure": {}}]
+    assert json.loads(capsys.readouterr().out) == [{**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [{**asdict(ended), "occupant": "", "launch_failure": {}}]
+    assert json.loads(capsys.readouterr().out) == [{**asdict(ended), "occupant": "", "launch_failure": {}, "launch_wait": {}}]
 
 
 @pytest.mark.feature("expert-launch-failure-reason")
@@ -233,6 +233,27 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     assert capsys.readouterr().out == (
         f"expert-1 stopped at xhigh: {TITLE} (started by {MASTER}, ended by {MASTER}: superseded)\n"
     )
+
+
+@pytest.mark.feature("expert-launch-wait-reason")
+def test_status_names_what_a_lineage_waits_for_while_its_seat_is_empty_and_carries_it_as_json(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started(store, at=1)
+    reason = "no hive for expert has room: hive-a cpu: fits 0 more"
+    expert_lineage.launch_failed(store, "sw", "expert-1", EXPERT, "herdr down", 7)
+    expert_lineage.launch_waited(store, "sw", "expert-1", reason, 8)
+    assert run("sw", "expert", "status") == 0
+    assert capsys.readouterr().out == (
+        f"expert-1 running at xhigh, no expert yet: {TITLE} "
+        f"(started by {MASTER}; last launch as {EXPERT} failed: herdr down; waits: {reason})\n"
+    )
+    assert run("sw", "expert", "status", "--json") == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["launch_wait"] == {"at": 8, "reason": reason}
+    seated(store, SECOND_EXPERT, "expert-1")
+    assert run("sw", "expert", "status") == 0
+    assert capsys.readouterr().out == f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})\n"
 
 
 def test_the_master_stops_a_lineage_with_a_note(

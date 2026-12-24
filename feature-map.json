@@ -2810,14 +2810,18 @@
       "id": "hub-admission-expert-room-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-room-reserve",
-      "behaviour": "While an expert lineage of any swarm runs with no expert in a state that has not ended, never seated, finished on a handoff or ended and waiting on the reap, the hub keeps one slot per such lineage on an asking hive that takes experts and answers a lane offer that would take it with a held answer naming the slots kept for expert lineages, before any claim, execution, seat or ledger write; once the successor is seated the slot is its own and the reserve ends. A lineage whose expert is live, a lineage that was stopped or completed, and a hive that excludes the expert lane keep nothing. The tick's expert seats step places the successor through its own launch path, never this admission. The hold lasts as long as the lineage waits, so a successor that cannot launch for another reason keeps its slot held on every hive that takes experts until it is seated or its lineage ends.",
-      "seam": "expert_lineage.waiting through Admission.admit and Admission._full for a hive spoke request",
+      "behaviour": "While an expert lineage of any swarm runs with no expert in a state that has not ended, never seated, finished on a handoff or ended and waiting on the reap, the hub keeps room for one expert per such lineage on an asking hive that takes experts. A lane offer is held, before any claim, execution, seat or ledger write, when it would take the last slots under the hive's max agents, or when the room an expert launch reads on that hive, from its cap, computed ceiling and fresh headroom reading, is not above the number of those lineages; a hive with no cap is held by its measured room, and one with no fresh reading by its cap alone. The held answer names the room kept for expert lineages; once the successor is seated the reserve ends. A lineage whose expert is live, a lineage that was stopped or completed, and a hive that excludes the expert lane keep nothing. The tick's expert seats step places the successor through its own launch path, never this admission. The hold of a lineage on a hive ends fifteen minutes after the first offer it held, so a lineage that cannot launch never keeps a hive empty; it may hold that hive again after fifteen more minutes, and the lineage's next expert starts with a fresh hold.",
+      "seam": "expert_lineage.waiting and room_held through Admission.admit and Admission._full for a hive spoke request, over the room hive.launch.loaded_hives reads",
       "tests": [
         "tests/hub/test_admission.py::test_the_hub_holds_a_launch_on_a_hive_one_below_max_agents_while_a_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_a_lineage_of_another_swarm_waiting_for_an_expert_also_holds_the_hive",
         "tests/hub/test_admission.py::test_the_hub_admits_a_launch_below_max_agents_while_no_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_the_slot_kept_for_a_waiting_lineage_goes_to_its_successor_and_then_the_hive_is_full",
-        "tests/hub/test_admission.py::test_a_hive_that_takes_no_expert_keeps_no_slot_for_a_waiting_lineage"
+        "tests/hub/test_admission.py::test_a_hive_that_takes_no_expert_keeps_no_slot_for_a_waiting_lineage",
+        "tests/hub/test_admission.py::test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_of_a_hive_far_below_its_cap",
+        "tests/hub/test_admission.py::test_the_hub_admits_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading",
+        "tests/hub/test_admission.py::test_the_room_kept_for_a_lineage_that_cannot_launch_goes_to_ordinary_tasks_after_the_limit",
+        "tests/swarm/test_expert_lineage.py::test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert"
       ],
       "rules": []
     },
