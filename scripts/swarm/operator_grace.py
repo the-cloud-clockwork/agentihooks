@@ -87,10 +87,14 @@ def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) ->
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
-    """Whether ``agent`` is a live master the operator still talks to, or one whose finished handoff he took back."""
-    if not live or agent.lane != MASTER:
-        return False
-    return held(store.redis, slug, agent.name, now_ms) or (agent.state == "finished" and withdrawn(store, slug, agent))
+    """Whether ``agent`` is a live master the operator still talks to."""
+    return live and agent.lane == MASTER and held(store.redis, slug, agent.name, now_ms)
+
+
+def sits(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
+    """Whether a master whose handoff finished its record still sits: ``keeps`` holds it, or his keep going took that
+    handoff back."""
+    return keeps(store, slug, agent, live, now_ms) or (live and agent.lane == MASTER and withdrawn(store, slug, agent))
 
 
 def staying(
@@ -105,7 +109,7 @@ def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> di
     return {
         agent.seat: agent.name
         for agent in store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
-        if agent.state == "finished" and keeps(store, slug, agent, agent.name in live, now_ms)
+        if agent.state == "finished" and sits(store, slug, agent, agent.name in live, now_ms)
     }
 
 

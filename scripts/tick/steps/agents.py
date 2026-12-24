@@ -385,7 +385,7 @@ def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:
     if agent.state != "finished":
         return False
     with agent_reads.live():
-        return operator_grace.keeps(judging.store, judging.slug, agent, agent.name in judging.live, judging.now_ms)
+        return operator_grace.sits(judging.store, judging.slug, agent, agent.name in judging.live, judging.now_ms)
 
 
 def _claim_unwritten(judging: _Reaping, agent: AgentRecord) -> bool:

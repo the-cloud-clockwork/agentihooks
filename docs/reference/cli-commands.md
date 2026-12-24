@@ -767,6 +767,7 @@ PID, or stand down one managed Codex conversation without ending its process.
 agentihooks terminate-agent --list --type any        # TYPE NAME SESSION_ID PID PGID STATUS CWD
 agentihooks terminate-agent eng@abc-0042 --dry-run   # resolve and validate, send nothing
 agentihooks terminate-agent eng@abc-0042             # SIGTERM the process group, SIGKILL if it survives
+agentihooks terminate-agent master@abc-0007 --now    # also while the operator talks to this master
 agentihooks terminate-agent ci@abc-0815 --stand-down --dry-run
 agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 ```
@@ -781,6 +782,7 @@ agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 | `--swarm <slug>` | Swarm whose Codex records the stand-down reads; without it, the swarm the agent name belongs to |
 | `--term-timeout` | Seconds to wait after SIGTERM, and again after SIGKILL (default 3) |
 | `--keep-pane` | Leave the agent's herdr pane open after it exits |
+| `--now` | End a master the operator typed to inside the last 300 seconds, or whose answer to him still runs. Without it the command refuses, prints that the master stays in its seat and exits 2, with `--dry-run` too. The ledger page's Terminate passes it |
 | `--json` | Print the resolution report as one JSON object |
 
 ### Which processes the list shows

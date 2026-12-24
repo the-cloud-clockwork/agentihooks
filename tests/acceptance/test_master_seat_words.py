@@ -395,26 +395,41 @@ def test_an_end_ordered_with_now_acts_at_once(pane: Pane) -> None:
 @pytest.mark.parametrize("judge", [agent_steps._reap_agent, agent_steps._reap_admitted])
 @pytest.mark.feature("master-seat-words")
 def test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_successor_sits(
-    pane: Normal, judge: Any
+    pane: Normal, judge: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    launched = AgentRecord(NAME, MASTER, MASTER, pane_id="w1:p1", seat="master@sw", harness="claude", started_at=1)
+    name = pane.store.next_name(SLUG, MASTER, 1)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    pane.runtime.live = {name}
+    launched = AgentRecord(name, MASTER, MASTER, pane_id="w1:p1", seat="master@sw", harness="claude", started_at=1)
     pane.store.start_execution(SLUG, launched)
-    pane.store.seats.occupy(launched.seat, NAME, 1)
+    pane.store.seats.occupy(launched.seat, name, 1)
     pane.hand_off()
     assert pane.master.state == "finished"
     pane.types("keep going")
     pane.answers()
     assert pane.reap(judge) == STAYS
     assert pane.master.state == "working"
-    assert pane.store.seats.left(NAME, launched.seat) is False
+    assert pane.store.seats.left(name, launched.seat) is False
     assert not operator_grace.findings(pane.store, SLUG, pane.now_ms + 900_000)
-    pane.clock.seconds += 900
+    pane.types("handoff now")
+    pane.answers()
+    pane.clock.seconds += 301
+    assert pane.reap(judge) == GOES
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-seat-words")
+def test_keep_going_never_takes_back_a_seat_its_successor_already_holds(pane: Normal) -> None:
+    pane.enter("finished")
     pane.hand_off()
     pane.types("keep going")
+    pane.answers()
+    pane.clock.seconds += 301
+    live = {NAME}
+    assert operator_grace.seats(pane.store, SLUG, live, pane.now_ms) == {"master@sw": NAME}
     successor = replace(pane.master, name="master@a1b2c3-0002", state="working", started_at=2)
     pane.store.put_agent(SLUG, successor)
-    former = next(one for one in pane.store.agents(SLUG) if one.name == NAME)
-    assert operator_grace.due(pane.store, SLUG, former, True, pane.now_ms).state == "finished"
+    assert operator_grace.seats(pane.store, SLUG, live, pane.now_ms) == {}
 
 
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)

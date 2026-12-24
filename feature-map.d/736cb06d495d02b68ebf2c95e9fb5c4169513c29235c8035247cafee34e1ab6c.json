@@ -24,6 +24,7 @@
     "tests/acceptance/test_master_seat_words.py::test_the_opening_of_a_launched_master_is_not_his_word",
     "tests/acceptance/test_master_seat_words.py::test_an_end_ordered_with_now_acts_at_once",
     "tests/acceptance/test_master_seat_words.py::test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_successor_sits",
+    "tests/acceptance/test_master_seat_words.py::test_keep_going_never_takes_back_a_seat_its_successor_already_holds",
     "tests/acceptance/test_master_seat_words.py::test_his_word_reaches_the_store_once_it_answers_and_the_newer_one_counts",
     "tests/acceptance/test_master_seat_words.py::test_a_master_seated_by_hand_is_held_by_the_same_rule",
     "tests/acceptance/test_master_seat_words.py::test_a_stray_master_he_talks_to_is_held_and_reaped_once_he_is_quiet"

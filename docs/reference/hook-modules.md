@@ -69,7 +69,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
-| `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words | None seen. Proof: a master past its limit after the typed words | unknown |
+| `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words, takes a waiting handoff back and makes it count again | None seen. Proof: a master past its limit after the typed words | unknown |
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
 | `hooks/context/ledger_decision.py` | Injects only: the plan ingest line after an accepted plan | None seen. Proof: the line in a transcript with an accepted plan. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted; `operator_mode` keeps the binding check it reads from here | unknown |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |

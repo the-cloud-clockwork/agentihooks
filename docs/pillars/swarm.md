@@ -76,7 +76,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A live master stays in its seat for 300 seconds after the operator's last typed message, and until the turn that
   message started ends, by the same rule as the master of a ledger swarm. A cron, a delivery, a text of the quick tick
   and an opening prompt never restart the counter. A handoff given meanwhile is accepted and completes itself; a second
-  `quick handoff` is not needed, and `--adopt` from the master's own pane takes the handoff back. `quick relaunch master
+  `quick handoff` is not needed. `--adopt` from the master's own pane takes the handoff back, and so does his
+  `keep going`, until he types the handoff word (see [Keep going past the limit](#keep-going-past-the-limit)). `quick relaunch master
   --force` and `quick stop` are refused meanwhile. The close after a quota handoff waits too, a session refresh waits
   for a later stop, and a master past its context limit whose handoff is held keeps its tools to answer him. A master
   that has died is never held, and engineer seats have no hold.
@@ -4262,14 +4263,28 @@ survives `remove` and a swarm created again under the same id reads it.
 
 ### Keep going past the limit
 
-The operator can open a window without a limit for one master session by typing in its pane. The first compaction of
+The operator can open a window without a limit for one master session, of a ledger swarm or of a quick swarm, by
+typing in its pane. The first compaction of
 that session closes it, so after each compaction he has to open it again.
 
 | He types | What happens |
 |---|---|
-| `keep going` or `keep pushing`, anywhere in a message, in any case | No preparation directive, no hard gate and no `context overrun` finding for this session and its sub agents, and the tick resumes it in its own conversation when its pane ends. The master confirms it in one line. |
+| `keep going` or `keep pushing`, anywhere in a message, in any case | No preparation directive, no hard gate and no `context overrun` finding for this session and its sub agents, and the tick resumes it in its own conversation when its pane ends. A handoff that was accepted and still waits is taken back: the master stays, also when the handoff had already finished its record and no successor sits. The master confirms it in one line. |
 | nothing, and the session is compacted | The window closes: the limit and its directives are back, and one line tells the master to say so, to start no new sub agents and to let the running ones finish and hand off before the hard gate. |
-| `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. |
+| `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. A handoff his keep going took back counts again and completes once he has been quiet 300 seconds. |
+
+Keep going and the 300 second hold are two things. Keep going lifts the context limit and takes a waiting handoff back;
+the hold keeps a live master in its seat while he talks to it, whatever wants to end it: his handoff word, the context
+limit, an account move, scaling down, a recycle, a hive drain, the stray reaper or `terminate-agent`. The hold running
+out never ends keep going, and keep going never holds a master against another reason than a handoff or the context
+limit. A handoff given after keep going counts. A master that handed off and is held keeps its tools past the hard gate
+to answer him. A dead master is replaced at once, whatever he typed, and the word `stop` ends no seat. His word and its
+time are kept beside the time he last typed, in a file on the master's machine first and then in the swarm's store; a
+quick master keeps them in its seat folder.
+
+`tests/acceptance/test_master_seat_words.py` holds the table of every combination of the master's state, keep going, the
+hold, the reason for the end and the kind of swarm. `scripts.swarm.operator_grace` is the one place that decides, and a
+Semgrep rule refuses a second.
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
