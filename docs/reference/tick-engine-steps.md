@@ -757,6 +757,11 @@ lane less those seconds. One cut there does not drop `dispatch seat`, which
 then runs on the last stored quota decision. `settle` has no such reserve: it
 marks an empty swarm drained, so it runs only when the steps it needs ended.
 
+`quota notice` reads its inputs once under the host placement lock and computes
+from that reading. When its time ends first, it lets go of the lock at once and
+the late reading ends alone, so a step waiting for the lock on the one placement
+worker never keeps `dispatch seat` from its three seconds.
+
 ### The flat pass graph
 
 `engine.run_graph(steps, ctx, apply=None, finished=None, gate=None)` runs

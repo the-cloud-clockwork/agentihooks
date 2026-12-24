@@ -17,7 +17,7 @@ from scripts.tick.adapters.calls import (
     LocalMetrics,
     MetricsCalls,
 )
-from scripts.tick.cpu_worker import Expired
+from scripts.tick.cpu_worker import Expired, WorkerTimeout
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
@@ -46,7 +46,7 @@ def _quota_notice(tick: Any, get: Get) -> Any:
     deadline = get(DEADLINE).child(budgets.floored("quota notice", budgets.floor_of("quota notice")))
     try:
         return tick.skip_refused(quota_notice.refresh, *map(get, keys), deadline)
-    except (Expired, RevisionConflict) as exc:
+    except (Expired, WorkerTimeout, RevisionConflict) as exc:
         print(f"quota notice skipped, the pass keeps the last stored quota decision: {exc}", file=sys.stderr)
         return ["skipped quota notice: the pass keeps the last stored quota decision"]
 
