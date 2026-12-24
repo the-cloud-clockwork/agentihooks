@@ -103,9 +103,6 @@
  "hooks/context/project_sessions.py": {
   "S112": 3
  },
- "hooks/context/quota_usage.py": {
-  "S112": 1
- },
  "hooks/context/retry_breaker.py": {
   "BLE001": 4,
   "S110": 1
