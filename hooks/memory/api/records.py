@@ -8,7 +8,9 @@ lifetime or a changed listing expires them explicitly instead of returning a mis
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 
 from hooks.memory import archive
 from hooks.memory import search as core
@@ -164,7 +166,7 @@ class SessionTools:
     def _visible(self, grant: Grant, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
         allowed = json.dumps(projects)
         asked = (grant.corpus, session_uid, session_uid, allowed, allowed)
-        rows: list[tuple[str, str]] = self.catalog.db.execute(VISIBLE, asked).fetchall()
+        rows: Iterable[tuple[str, str]] = self.catalog.db.execute(VISIBLE, asked)
         return [row for row in rows if owned(row[0], grant.projects)]
 
     def _summary(self, domain: str, session_uid: str, provider: str) -> dict:
@@ -331,7 +333,9 @@ def _target(tools: SessionTools, grant: Grant, name: str, now: float) -> tuple[s
     return ALIASES[name], {"name": name, "target": ALIASES[name], "owner": ALIAS_OWNER, "expires": ALIAS_EXPIRES}
 
 
-def _answer(tools: SessionTools, grant: Grant, name: str, request: dict, now: float, embedder: Embedder | None):
+def _answer(
+    tools: SessionTools, grant: Grant, name: str, request: dict[str, Any], now: float, embedder: Embedder | None
+) -> dict[str, Any]:
     target, alias = _target(tools, grant, name, now)
     if target == "session_search":
         answer = tools.session_search(grant, request, embedder)
@@ -343,8 +347,8 @@ def _answer(tools: SessionTools, grant: Grant, name: str, request: dict, now: fl
 
 
 def call(
-    tools: SessionTools, name: str, grant: Grant, request: dict, now: float, embedder: Embedder | None = None
-) -> dict:
+    tools: SessionTools, name: str, grant: Grant, request: dict[str, Any], now: float, embedder: Embedder | None = None
+) -> dict[str, Any]:
     operation = f"{name}:{digest(request)[:16]}"
     try:
         answer = _answer(tools, grant, name, request, now, embedder)
