@@ -459,47 +459,38 @@ def test_activity_history_retains_only_the_last_three_answers(world):
     assert automated_gc.state(store, SLUG, agent)["answers"] == replies[-3:]
 
 
-@pytest.mark.parametrize("wrong", ["reference", "sender"])
 def test_unrelated_activity_answers_are_not_recorded(world, wrong):
     from scripts.swarm import automated_gc
 
     _, _, agent, _, _ = world
     record = {"request": "question", "answers": [], "idle_answers": 0}
     inbox = Mock()
-    inbox.worlds.return_value = [inbox]
-    inbox.redis.exists.return_value = True
-    inbox.get.side_effect = [
-        SimpleNamespace(id="question", reason=automated_gc.REPLY_PREFIX + "answer"),
-        SimpleNamespace(ref="other" if wrong == "reference" else "question", sender="stranger"),
-    ]
+    found = {
+        "question": (inbox, SimpleNamespace(id="question", reason=automated_gc.REPLY_PREFIX + "answer")),
+        "answer": (inbox, SimpleNamespace(ref="other" if wrong == "reference" else "question", sender="stranger")),
+    }
     inbox.acts_for.return_value = wrong != "sender"
-    assert not automated_gc._answer(inbox, agent, record, START)
+    assert not automated_gc._answer(inbox, agent, record, START, found)
     assert record == {"request": "question", "answers": [], "idle_answers": 0}
     inbox.close.assert_not_called()
 
 
-@pytest.mark.parametrize("hold", ["heartbeat", "wait", "outage"])
-def test_activity_holds_prevent_collection(world, monkeypatch, hold):
+def test_activity_holds_prevent_collection(world, hold):
     from scripts.swarm import automated_gc
 
-    store, _, agent, runtime, _ = world
+    _, _, agent, runtime, _ = world
     at = START + LIMIT
-    held = Mock(return_value=hold == "outage")
-    monkeypatch.setattr(automated_gc.outage, "held", held)
-    monkeypatch.setattr(
-        automated_gc.idle, "heartbeat", lambda *_: {"state": "working", "at": at} if hold == "heartbeat" else None
-    )
-    monkeypatch.setattr(automated_gc.idle, "wait", lambda *_: {"until": at + 10} if hold == "wait" else None)
-    assert not automated_gc._ready(store, SLUG, runtime, agent, at)
-    held.assert_called_once_with(store, SLUG, agent.name)
+    beat = {"state": "working", "at": at} if hold == "heartbeat" else None
+    wait = {"until": at + 10} if hold == "wait" else None
+    held = "provider down" if hold == "outage" else ""
+    assert automated_gc._ready(runtime, agent, held, beat, wait, at) is None
     if hold == "outage":
         runtime.observe.assert_not_called()
     else:
         runtime.observe.assert_called_once_with(agent)
 
 
-@pytest.mark.parametrize("source", ["heartbeat", "prompt"])
-def test_recent_idle_activity_postpones_the_next_question(world, monkeypatch, source):
+def test_recent_idle_activity_postpones_the_next_question(world, source):
     from scripts.swarm import idle
 
     store, inbox, agent, runtime, _ = world
@@ -507,7 +498,7 @@ def test_recent_idle_activity_postpones_the_next_question(world, monkeypatch, so
     if source == "heartbeat":
         idle.beat(store.redis, SLUG, agent.name, "idle", at)
     else:
-        monkeypatch.setattr(idle, "last_prompt", lambda *_: at)
+        idle.prompted(store.redis, SLUG, agent.name, at)
     assert sweep(world, at + 1) == []
     assert inbox.inbox(agent.name) == []
     runtime.retire.assert_not_called()
