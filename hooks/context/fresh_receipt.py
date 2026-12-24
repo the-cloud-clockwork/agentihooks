@@ -61,20 +61,20 @@ def run(payload: dict[str, Any]) -> list[dict[str, Any]]:
 def retry(payload: dict[str, Any]) -> None:
     """Start the next try of a session whose start the store did not answer, once it is due, in its own process."""
     session: str = payload.get("session_id", "")
-    now = time.time()
-    for tries, gap in enumerate(GAPS_S):
-        path = _path(session, tries)
-        try:
-            if now - path.stat().st_mtime < gap:
-                return
-            os.utime(path, (now, now))
-            path.rename(_path(session, tries + 1))
-        except FileNotFoundError:
-            continue
-        from hooks._async import fork_and_call
-
-        fork_and_call(late, session, tries + 1, timeout_sec=LIMIT_S, task_name="fresh-receipt")
+    tries = next((tries for tries in range(len(GAPS_S)) if _path(session, tries).exists()), None)
+    if tries is None:
         return
+    path, now = _path(session, tries), time.time()
+    try:
+        if now - path.stat().st_mtime < GAPS_S[tries]:
+            return
+        os.utime(path, (now, now))
+        path.rename(_path(session, tries + 1))
+    except FileNotFoundError:
+        return
+    from hooks._async import fork_and_call
+
+    fork_and_call(late, session, tries + 1, timeout_sec=LIMIT_S, task_name="fresh-receipt")
 
 
 def late(session: str, tries: int) -> None:
