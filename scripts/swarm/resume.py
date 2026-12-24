@@ -20,6 +20,7 @@ from scripts.swarm import (
     prompt,
     spawn_counts,
 )
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -201,7 +202,7 @@ def _attempt(
                 effort=placed.effort or agent.effort,
                 model_source=placed.model_source,
                 model_confidence=placed.model_confidence,
-                launched_at=placed.launched_at or context.at,
+                launched_at=relaunched_at(agent, placed.launched_at or context.at),
                 idle_ticks=0,
                 state="working",
             )
@@ -514,7 +515,7 @@ def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any,
                     replace(
                         agent,
                         pane_id=placed.pane_id,
-                        launched_at=placed.launched_at or context.at,
+                        launched_at=relaunched_at(agent, placed.launched_at or context.at),
                         idle_ticks=0,
                         account=placed.account or agent.account,
                         model=placed.model or agent.model,
@@ -554,7 +555,7 @@ def _restart_from_handoff(store: Any, slug: str, agent: Any, task: Any, context:
         replace(
             placed_record(agent, placed),
             conversation_id=placed.conversation_id,
-            launched_at=placed.launched_at or context.at,
+            launched_at=relaunched_at(agent, placed.launched_at or context.at),
             idle_ticks=0,
         ),
         context.runtime,

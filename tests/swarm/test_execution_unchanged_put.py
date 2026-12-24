@@ -129,12 +129,7 @@ def test_no_agent_write_of_a_tick_or_a_launch_asks_the_store_more_often(store: R
         write()
         asked[name] = store.redis.server.requests - before
 
-    before_the_list_row_read_the_registry = {"changed put": 10, "launch": 7, "pane": 7}
-    assert {name: asked[name] <= most for name, most in before_the_list_row_read_the_registry.items()} == {
-        "changed put": True,
-        "launch": True,
-        "pane": True,
-    }, asked
+    assert asked == {"changed put": 9, "launch": 7, "pane": 7}
 
 
 @pytest.mark.feature("execution-put-unchanged-skips-lock")

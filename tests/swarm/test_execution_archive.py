@@ -632,6 +632,18 @@ def test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane(store: R
 
 
 @pytest.mark.feature("agent-record-older-copy-never-wins")
+@pytest.mark.parametrize("layout", ["document", "records"])
+def test_a_put_from_a_copy_with_a_pane_but_no_launch_keeps_the_pane_of_the_launch(
+    store: RedisStore, layout: str
+) -> None:
+    copy = replace(launched_after_copy(store, layout), pane_id="w0:p1", conversation_id="thread-a")
+
+    store.put_agent("fixture", copy)
+
+    held_by_both(store, {**LAUNCHED, "conversation_id": "thread-a"})
+
+
+@pytest.mark.feature("agent-record-older-copy-never-wins")
 def test_a_put_of_an_agent_with_no_execution_from_a_copy_read_before_a_resume_keeps_the_launch(
     store: RedisStore,
 ) -> None:
