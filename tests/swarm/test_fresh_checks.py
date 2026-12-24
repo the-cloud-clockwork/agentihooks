@@ -627,7 +627,7 @@ def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is
     assert check()
     with patch.object(done_gate, "landing", recorded_as_pull):
         assert not check()
-    with patch.object(done_gate, "COMMITTED", done_gate.GATED):
+    with patch.object(done_gate, "DIRECT", done_gate.GATED):
         assert not check()
     with patch.object(done_gate, "off_dev", return_value=""):
         assert not check()
