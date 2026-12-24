@@ -30,7 +30,7 @@ session, telemetry and install state files).
 | recall.reindex.reindex, binned, all_slugs; recall.cli.main | whole ledger with events, bin registry, stored slugs | read_document, read_registry, read_slugs, read only; explicit backfill command |
 | ledger_request._ledger | members, task | read_ledger, read only |
 | project_cache._swarm_overview | overview | read_ledger, read only |
-| ledger_decision._bound | bound ledger still live | read_registry(bin), read_ledger(title) |
+| operator_mode._session_file | whether the session is bound to a ledger | the session's binding file only, no ledger read |
 | correlation task lookup | task row | read_ledger(root, slug, "tasks/<id>") |
 | gates.build.task_territory, task_ids | task territory, task ids | read_ledger, read_ids |
 | swarm.prompt.summary_lines | overview | swarm.ledger_read.parts: read_ledger, read only; the hosted ledger server when deployed |

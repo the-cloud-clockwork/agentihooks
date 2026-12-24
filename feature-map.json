@@ -19135,6 +19135,11 @@
       "id": "hive-registry-name-returns-to-base",
       "reason": "The operator ordered on 24 December 2026 that every hive carries its own random code for life, so no name is derived from another with a number.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-code-names"
+    },
+    {
+      "id": "delivery-requirements-summary",
+      "reason": "Hooks that only put text into a session go by the operator's replies of 14 December 2026, so no session start and no init ends with the delivery line; hook-modules-marked holds that the text is gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release"
     }
   ]
 }

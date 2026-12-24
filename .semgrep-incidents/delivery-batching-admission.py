@@ -39,17 +39,3 @@ def good_enqueue() -> None:
         evidence.update(batching_admission(url, raw))
         # ok: delivery-enqueue-batching-bypass
         return journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
-
-
-# ruleid: delivery-summary-batching-bypass
-def render(limit: int) -> str:
-    return f"Delivery requirements: deliver one pull request of at most {limit} files."
-
-
-# ok: delivery-summary-batching-bypass
-def render(limit: int) -> str:
-    return (
-        "Delivery requirements: finished work goes to dev at once, no pull request, and never waits to reach a size. "
-        f"Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files; "
-        "above the cap, send the master the count. Deliver the source root fix."
-    )

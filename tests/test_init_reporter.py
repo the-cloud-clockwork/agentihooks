@@ -120,28 +120,10 @@ def test_init_verbose_controls_all_details(verbose, monkeypatch, capsys):
     assert ("herdr detail" in output) is verbose
     assert sum(line.startswith(("Claude ", "Codex ")) for line in output.splitlines()) == 2
     if not verbose:
-        assert len(output.splitlines()) == 6
+        assert len(output.splitlines()) == 5
         assert output.splitlines()[0] == "AgentiHooks installed"
         assert output.splitlines()[1] == "Bundle none"
         assert "=" not in output
-
-
-@pytest.mark.feature("delivery-requirements-summary")
-def test_init_ends_with_the_delivery_requirements_summary(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from scripts import herdr_setup, install
-
-    monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
-    monkeypatch.setattr(install, "_load_state", lambda: {})
-    monkeypatch.setattr(install, "cmd_init_unified", lambda args: None)
-    monkeypatch.setattr(herdr_setup, "init_step", lambda *args: None)
-    monkeypatch.setattr(sys, "argv", ["agentihooks", "init", "--profile", "default"])
-    install.main()
-    last = capsys.readouterr().out.splitlines()[-1]
-    assert last.startswith("Delivery requirements: finished work goes to dev at once, no pull request,")
-    assert "Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files;" in last
-    assert last.endswith("above the cap, send the master the count. Deliver the source root fix.")
 
 
 @pytest.mark.parametrize("stored_profile", ["engineer", "package:engineer", "engineer,brain", "anton,brain"])

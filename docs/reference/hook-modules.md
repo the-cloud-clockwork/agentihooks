@@ -47,17 +47,15 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | None seen. Proof: one stored marker with its session id | unknown |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
 | `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by the front door master's ruling of 24 December: its session list is how an inbox message finds its session | works |
-| `hooks/context/ci_manifesto.py` | Injects only: the enabled manifestos at session start; it also reads the operator's signals | None seen. Proof: the manifesto text in a session start. Kept by the front door master's ruling of 24 December for its signal reader, which lifts refusals of `branch_guard`; the start text is deleted after the release | unknown |
+| `hooks/context/ci_manifesto.py` | Reads the typed manifesto signals in the operator's prompt, which lift refusals of `branch_guard`; adds no text | None seen. Proof: a refusal lifted after a typed signal in a transcript | unknown |
 | `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale | None seen. Proof: one ended worker named in a transcript or the swarm log | unknown |
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | None seen. Proof: one refused write in a transcript | unknown |
-| `hooks/context/compact_advisor.py` | Injects only: the top consumers in the status line warning | None seen. Proof: the warning in a status line. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | unknown |
 | `hooks/context/conditions.py` | Runs the condition scripts and refuses a condition write by a session that is no master | 17 live refusals, last on 24 December | works |
 | `hooks/context/context_recycle.py` | Refuses work past the context limit until the handoff is written; adds the handoff notice | 3 live refusals, last on 5 December; the notice reached 26 sessions | works |
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | None seen. Proof: one lifted gate after the typed words | unknown |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
-| `hooks/context/delivery_requirements.py` | Injects only: the delivery line at session start | Seen in 1174 sessions, last on 24 December. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | works |
 | `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | None seen: it is new on 24 December. Proof: one `=== DOCTRINE ===` text in the transcript of a session with a disclosed home. Kept by the operator's order of 2 December for progressive disclosure | unknown |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
@@ -72,7 +70,6 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
 | `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words, takes a waiting handoff back and makes it count again | None seen. Proof: a master past its limit after the typed words | unknown |
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
-| `hooks/context/ledger_decision.py` | Injects only: the plan ingest line after an accepted plan | None seen. Proof: the line in a transcript with an accepted plan. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted; `operator_mode` keeps the binding check it reads from here | unknown |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
 | `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Holds a master's stop until its checkpoint is kept | None seen, on the workstation neither. Proof: one held stop in a master transcript | unknown |
@@ -87,7 +84,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/prepush_guard.py` | Refuses a push whose commit has not passed the prepush check, or that would cancel a running check | 183 live refusals, last on 24 December | works |
 | `hooks/context/prod_lockdown.py` | Refuses merges and queue writes that belong to CI | 5 live refusals, last on 23 December | works |
 | `hooks/context/profile_chain.py` | Support of `conditions` | Takes the mark of `conditions` | works |
-| `hooks/context/project_bridge.py` | Injects only: a Claude project's rules, for Codex and Copilot | None seen. Proof: the text in a Codex session. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | unknown |
+| `hooks/context/project_bridge.py` | Links a repository's own skills where Codex looks for them; adds no text | None seen. Proof: the link in a repository after a Codex session start | unknown |
 | `hooks/context/project_cache.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_identity.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_memory.py` | Support of `task_context` | Takes the mark of `task_context`. Proof: the one `task_context` asks for | unknown |
@@ -101,7 +98,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | None seen. Proof: one swapped model in a transcript | unknown |
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | None seen. Proof: one hard stop in a transcript | unknown |
-| `hooks/context/rules_refresh.py` | Injects only: changed rules, once, after `agentihooks refresh-rules` | None seen. Proof: the text in a running session after a refresh. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted; the installer keeps the profile home helpers it reads from here | unknown |
+| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules` | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after each run of the refresh command | works |
 | `hooks/context/scheduled_broadcasts.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
 | `hooks/context/scheduled_prompts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/serena_binding.py` | Support of `serena_edit_guard` | Takes the mark of `serena_edit_guard` | works |
@@ -196,9 +193,10 @@ These scripts live in the operator's bundle repository.
 | MCP hygiene line | A line on unused MCP servers at session start | [`62553a4e3`](https://github.com/the-cloud-clockwork/agentihooks/commit/62553a4e353cdb07786fde23811147ab94b95f02) |
 | MCP tool count warning | A line on the number of MCP tools; `agentihooks mcp report` stays | [`62553a4e3`](https://github.com/the-cloud-clockwork/agentihooks/commit/62553a4e353cdb07786fde23811147ab94b95f02) |
 
-`dep_banner.py`, `pane_guard.py` and `thinking_policy.py` stay as empty files
-that hold one docstring. The comment gate of the last release refuses a deleted
-file that its list names, so they go after the next release.
+`compact_advisor.py`, `dep_banner.py`, `ledger_decision.py`, `pane_guard.py` and
+`thinking_policy.py` stay as empty files that hold one docstring. The comment
+gate of the last release refuses a deleted file that its list names, so they go
+after the next release.
 
 ## Add a module or a condition
 
