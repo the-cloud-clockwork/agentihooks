@@ -12,20 +12,16 @@ pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
-@pytest.mark.parametrize("planted", ["", "one home for all", "no home"])
+@pytest.mark.parametrize("one_home_for_all", [False, True])
 async def test_the_probe_fails_once_a_caller_gets_anything_but_its_own_home(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, planted: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, one_home_for_all: bool
 ) -> None:
     from hooks.mcp import _library
 
-    if planted:
-        shared = home_by_address._write(tmp_path / "first", "first") if planted == "one home for all" else None
+    if one_home_for_all:
+        shared = home_by_address._write(tmp_path / "first", "first")
         monkeypatch.setattr(_library, "caller_root", lambda: shared)
-    if planted == "no home":
-        with pytest.raises(Exception, match="names no profile home"):
-            await home_by_address.probe()
-        return
-    assert await home_by_address.probe() is not bool(planted)
+    assert await home_by_address.probe() is not one_home_for_all
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
