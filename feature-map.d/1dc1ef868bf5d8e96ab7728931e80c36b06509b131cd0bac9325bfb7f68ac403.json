@@ -6,6 +6,7 @@
   "seam": "scripts.tick.steps.masters._launch_master, scripts.swarm.master_launch._resume, scripts.swarm.seat_spawn.may_live, scripts.swarm.master_start.observe",
   "tests": [
     "tests/swarm/test_master_start.py::test_an_automatic_start_that_raises_after_its_session_opened_keeps_its_master_and_starts_no_second",
+    "tests/swarm/test_master_start.py::test_a_kept_master_that_never_reports_is_ended_at_its_start_deadline_and_the_seat_is_filled_again",
     "tests/swarm/test_master_start.py::test_a_failed_automatic_start_keeps_its_master_while_the_runtime_cannot_say_whether_it_lives",
     "tests/swarm/test_master_start.py::test_an_automatic_start_whose_session_never_opened_leaves_no_master_and_the_next_pass_fills_the_seat",
     "tests/swarm/test_master_start.py::test_an_automatic_start_that_opened_no_session_leaves_no_master_even_when_the_runtime_cannot_say",

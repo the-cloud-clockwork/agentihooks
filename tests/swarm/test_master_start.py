@@ -429,6 +429,30 @@ def test_an_automatic_start_that_raises_after_its_session_opened_keeps_its_maste
 
 
 @pytest.mark.feature("tick-master-start-keeps-opened-session")
+def test_a_kept_master_that_never_reports_is_ended_at_its_start_deadline_and_the_seat_is_filled_again(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm.master_tick_launch import LIFETIME_MS
+
+    runtime: Any = StartupRuntime()
+    ledger, spawn = tasks(), runtime.spawn
+
+    def opened(*launch: Any) -> None:
+        spawn(*launch)
+        raise SwarmError("the message store timed out")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(runtime, "spawn", opened)
+        tick("sw", store, ledger, runtime, 1)
+    [kept] = masters(store)
+    tick("sw", store, ledger, runtime, LIFETIME_MS + 1)
+    assert kept.name in runtime.killed
+    assert [a.name for a in masters(store)] == [runtime.masters[1][0]]
+    assert len(runtime.masters) == 2
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
 def test_a_failed_automatic_start_keeps_its_master_while_the_runtime_cannot_say_whether_it_lives(
     store: RedisStore,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

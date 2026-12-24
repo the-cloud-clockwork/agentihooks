@@ -509,7 +509,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     try:
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
     except tick.seat_spawn.SeatFailed as failure:
-        return _launch_failed(slug, store, runtime, failure, bool(launched), pending, now_ms)
+        return _launch_failed(slug, store, runtime, failure, launched != {}, pending, now_ms)
     tick.affinity.placed(store, slug, placed.harness)
     tick.master_move.placed(store, slug)
     record = tick.placed_record(record, placed)
