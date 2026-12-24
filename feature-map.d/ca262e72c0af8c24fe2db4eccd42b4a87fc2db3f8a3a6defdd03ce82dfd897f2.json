@@ -1,0 +1,12 @@
+{
+  "id": "quota-account-listing-one-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "The deployed controller lists its account rows from one read of the published quota observations and one scan of the live hives, however many accounts it lists, and the next listing reads again.",
+  "seam": "approved.AccountRoute over quota.ListedObservations",
+  "tests": [
+    "tests/test_swarm_v2_account_listing.py::test_a_listing_reads_the_hives_once_however_many_accounts",
+    "tests/test_swarm_v2_account_listing.py::test_a_listing_keeps_each_accounts_own_newest_reading",
+    "tests/test_swarm_v2_account_listing.py::test_the_next_listing_reads_again"
+  ]
+}
