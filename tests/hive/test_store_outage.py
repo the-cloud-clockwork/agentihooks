@@ -29,6 +29,7 @@ OUTAGES = [
     pytest.param(errors.ConnectionReconnectingError(), id="reconnecting"),
     pytest.param(errors.OutboundBufferLimitError(), id="unsent-buffer-full"),
     pytest.param(errors.NoServersError(), id="no-servers"),
+    pytest.param(errors.StaleConnectionError(), id="stale"),
     pytest.param(builtins.ConnectionError("first connect"), id="connect-refused"),
 ]
 OTHERS = [

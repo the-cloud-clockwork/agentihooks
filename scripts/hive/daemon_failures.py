@@ -29,6 +29,7 @@ def lost() -> tuple[type[Exception], ...]:
         errors.NoRespondersError,
         errors.NoServersError,
         errors.OutboundBufferLimitError,
+        errors.StaleConnectionError,
         NoStreamResponseError,
         ServiceUnavailableError,
     )
@@ -41,7 +42,7 @@ def reopen(error: Exception) -> None:
     except ImportError:
         return
     if isinstance(error, ConnectionClosedError):
-        for kept in (hive_state, name_state, state):
+        for kept in (state, hive_state, name_state):
             kept.forget()
 
 
