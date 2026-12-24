@@ -11,6 +11,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
+from configparser import ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,9 +29,9 @@ COVERAGE = (
     "--cov=hooks",
     "--cov=scripts",
     "--cov-report=",
-    "--cov-config=.github/coverage/coverage.ini",
     "--cov-context=test",
 )
+COVERAGE_CONFIG = ".github/coverage/coverage.ini"
 NO_TESTS = 5
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/")
 SITE = (
@@ -104,10 +105,21 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
-        "COVERAGE_FILE": str(folder / ".coverage"),
         open_capture.TREE: str(tree),
         open_capture.OPENED: str(folder / "opened"),
     }
+
+
+def _coverage_config(tree: Path, folder: Path) -> Path:
+    """Return a copy of the tree's coverage configuration under folder that keeps the data file there, since a data
+    file named in the environment would reach a coverage session a test starts, which combines and deletes it."""
+    config = ConfigParser(interpolation=None)
+    config.read(tree / COVERAGE_CONFIG)
+    config["run"]["data_file"] = str(folder / ".coverage")
+    path = folder / "coverage.ini"
+    with path.open("w") as handle:
+        config.write(handle)
+    return path
 
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
@@ -119,8 +131,9 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
     viewed = venvs.view(venv, folder)
     venvs.grade(viewed, tree)
-    durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
-    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
+    outputs = (f"--cov-config={_coverage_config(tree, folder)}", "--store-durations")
+    durations = ("--durations-path", str(folder / "durations.json"))
+    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *outputs, *durations]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))

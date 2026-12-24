@@ -378,7 +378,6 @@ def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_f
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
-        "COVERAGE_FILE": str(folder / ".coverage"),
         "CI_LAB_TREE": str(tree),
         "CI_LAB_OPENED": str(folder / "opened"),
     }
