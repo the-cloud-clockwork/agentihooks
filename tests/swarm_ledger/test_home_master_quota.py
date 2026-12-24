@@ -147,3 +147,26 @@ def test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_ther
         rows = page.eval_on_selector_all(".monitor .fm[data-key=agents], .monitor .fm[data-hive]", AGENTS_JS)
         page.close()
     assert rows == shown
+
+
+@pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("width", [1920, 375])
+@pytest.mark.browser
+def test_home_lists_each_hive_of_the_monitor_by_name_and_shows_no_id(browser: Any, width: int) -> None:
+    from tests.swarm_ledger.test_api_monitor import ROOT, Store, ports_for, seat, viewed
+
+    coded, stray = "06db8fa06259f56a", "0e6c139894bc3d24"
+    seats = {"one": [seat("engineer@1", hive=coded), seat("engineer@2", hive=stray)]}
+    hives = [ROOT, {"id": coded, "name": "hive-jr63", "ui": "no", "live": True}]
+    data = viewed(Store({"one": "running"}, seats), *ports_for(hives, {}))
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": width, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json={"data": data, "age_ms": 0, "revision": "r"}))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale=no]')")
+        names = page.eval_on_selector_all(".monitor .fm[data-hive] dt", "els => els.map(el => el.textContent)")
+        shown = page.eval_on_selector("body", "el => el.outerHTML")
+        page.close()
+    assert names == ["swarm-master", "hive-jr63", "unnamed hive"]
+    assert coded not in shown
+    assert stray not in shown

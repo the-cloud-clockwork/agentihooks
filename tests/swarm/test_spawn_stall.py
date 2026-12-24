@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.hive import admission, placement, placement_waits
@@ -151,6 +153,26 @@ def test_unanswered_alarm_notifies_the_operator_after_ten_further_minutes(stalle
     assert "forced phase failure" in ledger.notes[0]
     tick_failure(stalled)
     assert len(ledger.notes) == 1
+
+
+@pytest.mark.feature("hive-names-on-page")
+def test_the_page_notification_names_each_hive_and_the_masters_mail_keeps_its_id(
+    stalled: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+
+    store, ledger, _, clock, _ = stalled
+    registry.update(store.redis, "06db8fa06259f56a", ["name=hive-jr63"])
+    refused = "Admission refusals, latest first: cpu on 06db8fa06259f56a (2 tasks)"
+    monkeypatch.setattr(spawn_stall, "refusals", lambda waits, local, since: refused)
+    for _ in range(3):
+        tick_failure(stalled)
+        clock[0] += 600_000
+    (item,) = loop_free(InboxStore(store.redis).pending_mail("master@sw"))
+    assert refused in item.text
+    [note] = ledger.notes
+    assert "latest first: cpu on hive-jr63 (2 tasks)" in note
+    assert "06db8fa06259f56a" not in note
 
 
 def test_an_alarm_whose_record_is_gone_is_treated_as_closed(stalled, capsys):

@@ -156,7 +156,22 @@ def test_a_hive_named_by_its_id_shows_its_member_name_and_a_set_name_wins(store)
     assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "Pod one"
     store.redis.delete(f"{auth.PREFIX}:member:pod")
     store.redis.hdel(registry.key("pod"), "name")
-    assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "pod"
+    assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "unnamed hive"
+
+
+@pytest.mark.feature("hive-names-on-page")
+def test_a_refused_setting_names_the_hive_and_not_its_id(store: "RedisStore", monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import registry
+
+    coded = "06db8fa06259f56a"
+    registry.update(store.redis, coded, ["name=hive-jr63"])
+
+    def refused(client: object, hive_id: str, pairs: list[str]) -> None:
+        raise registry.HiveError(f"hive {hive_id} is full")
+
+    monkeypatch.setattr(registry, "update", refused)
+    asked = request("PATCH", f"/api/v1/hives/{coded}", {"max_agents": 5})
+    assert refusal(asked, store) == (400, "schema_invalid", "hive-jr63 is full")
 
 
 def test_a_hive_that_beat_at_this_moment_is_listed_as_live(store):

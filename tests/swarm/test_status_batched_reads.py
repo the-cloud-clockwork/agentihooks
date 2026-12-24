@@ -115,6 +115,22 @@ def test_the_agent_rows_hold_what_the_readers_of_one_agent_give() -> None:
     assert rows[names[0]]["observation"]["sources"]["heartbeat"]["value"] == idle.WORKING
 
 
+@pytest.mark.feature("hive-names-on-page")
+def test_each_agent_row_carries_the_name_of_its_hive_beside_the_id() -> None:
+    from scripts.hive import registry
+
+    store = opened()
+    registry.update(store.redis, "m1", ["name=hive-jr63"])
+    registry.update(store.redis, "m2", ["name=m2"])
+    agents = [started(store, number) for number in range(1, 4)]
+    rows = shown(store, agents)
+    assert [(rows[agent.name]["hive"], rows[agent.name]["hive_name"]) for agent in agents] == [
+        ("m1", "hive-jr63"),
+        ("m2", "unnamed hive"),
+        ("m3", "unnamed hive"),
+    ]
+
+
 @pytest.mark.feature("swarm-status-batched-agent-reads")
 def test_a_report_over_forty_agents_makes_no_more_requests_than_one_over_ten() -> None:
     made: dict[int, int] = {}

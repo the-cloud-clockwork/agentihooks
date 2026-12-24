@@ -72,7 +72,7 @@ def test_the_hook_adapter_loads_each_module_once_after_protocol_inspection(
     assert calls == modules
 
 
-@pytest.mark.parametrize("name", ["auth", "registry", "launch", "reports", "herdr_stats", "headroom"])
+@pytest.mark.parametrize("name", ["auth", "registry", "launch", "reports", "herdr_stats", "headroom", "hive_names"])
 def test_the_hive_adapter_hands_out_each_hive_module(name):
     assert getattr(hive.Hive(), name) is importlib.import_module(f"scripts.hive.{name}")
 

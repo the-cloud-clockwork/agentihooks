@@ -40,6 +40,19 @@ def test_failure_is_retained_without_replaying_an_effect(store):
     assert commands.consume(store, "sw", "home", lambda row: pytest.fail("replayed")) == []
 
 
+@pytest.mark.feature("hive-names-on-page")
+def test_a_failed_control_keeps_its_error_with_the_hive_by_name(store: RedisStore) -> None:
+    from scripts.hive import registry
+
+    registry.update(store.redis, "06db8fa06259f56a", ["name=hive-jr63"])
+    commands.bind(store, "sw", "home")
+    commands.submit(store, "sw", "swarm", ["master", "move", "--to", "06db8fa06259f56a"])
+    commands.consume(store, "sw", "home", lambda row: "hive 06db8fa06259f56a is not live")
+    row = commands.rows(store, "sw")[0]
+    assert (row["state"], row["error"]) == ("failed", "hive-jr63 is not live")
+    assert row["argv"][-1] == "06db8fa06259f56a"
+
+
 def test_published_view_carries_telemetry_without_local_readers(store):
     commands.publish(store, "sw", {"quota": {"rows": ["account"]}}, {"t": {"latest_proof": "green"}})
     assert commands.view(store, "sw")["quota"] == {"rows": ["account"]}

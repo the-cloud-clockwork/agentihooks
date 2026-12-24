@@ -207,14 +207,50 @@ def test_a_failed_write_without_a_reason_names_what_went_wrong(hives_page, refus
 
 
 @pytest.mark.browser
-def test_a_hive_without_a_name_excluded_prefer_or_slots_shows_its_id_and_empty_settings(browser):
+def test_a_hive_without_a_name_excluded_prefer_or_slots_reads_unnamed_with_empty_settings(browser):
     page = HivesPage(browser, status(), 1920)
     page.hives = [{"id": "bare", "live": True, "ui": "no", "ephemeral": "yes", "max_agents": 3, "agents": 0}]
     page.tab.reload()
     try:
         page.tab.locator("#swarm-hives tr#hive-bare").wait_for(timeout=3000)
-        assert page.table("swarm-hives")[0][0] == "bare"
+        assert page.table("swarm-hives")[0][0] == "unnamed hive"
         assert fields(page, "bare")[2:] == [["excluded", ""], ["max_agents", "3"]]
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
+READ_JS = """box => [box.innerText, ...[...box.querySelectorAll("*")].flatMap(
+    el => ["title", "aria-label", "data-tip", "placeholder"].map(name => el.getAttribute(name) || ""))].join("\\n")"""
+
+
+@pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("width", [1920, 375])
+@pytest.mark.browser
+def test_the_hive_table_names_every_text_tooltip_and_control_and_sends_the_id(browser: Any, width: int) -> None:
+    coded, plain = "06db8fa06259f56a", "0e6c139894bc3d24"
+    page = HivesPage(browser, status(), width)
+    page.hives = [hive(coded, True, name="hive-jr63"), hive(plain, True, name="")]
+    page.tab.reload()
+    try:
+        page.tab.locator(f"#swarm-hives tr#hive-{coded}").wait_for(timeout=3000)
+        assert [row[0] for row in page.table("swarm-hives")] == ["hive-jr63", "unnamed hive"]
+        read = page.tab.eval_on_selector("#swarm-hives", READ_JS)
+        assert coded not in read
+        assert plain not in read
+        labels = page.tab.eval_on_selector_all(
+            f"#hive-{coded} [aria-label]", "els => els.map(el => el.getAttribute('aria-label'))"
+        )
+        assert labels == [
+            "hive-jr63 ui",
+            "hive-jr63 ephemeral",
+            "hive-jr63 excluded",
+            "hive-jr63 max agents",
+            "Move master to hive-jr63",
+        ]
+        page.tab.locator(f"#hive-{coded} button[data-move-master]").click()
+        wait_for(page, lambda: page.puts)
+        assert page.puts == [{"action": "master_move", "hive": coded}]
         assert page.errors == []
     finally:
         page.context.close()

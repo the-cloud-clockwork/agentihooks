@@ -386,16 +386,32 @@ def test_a_live_hive_with_no_seat_shows_zero_never_a_missing_count() -> None:
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
-def test_a_seat_on_a_hive_no_longer_live_keeps_its_registered_name_and_an_unknown_hive_its_id() -> None:
+def test_a_seat_on_a_hive_no_longer_live_keeps_its_registered_name_and_an_unknown_hive_is_unnamed() -> None:
     gone = {"id": "gone-id", "name": "old-hive", "ui": "no", "live": False}
     registered = {"one": [seat("engineer@1", hive="gone-id"), seat("engineer@2", hive="stray")]}
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, gone], {}))
     assert data["hives"]["rows"] == [
         {"name": "swarm-master", "agents": 0, "starting": 0},
         {"name": "old-hive", "agents": 1, "starting": 0},
-        {"name": "stray", "agents": 1, "starting": 0},
+        {"name": "unnamed hive", "agents": 1, "starting": 0},
     ]
     assert data["agents"]["total"] == 2
+
+
+@pytest.mark.feature("hive-names-on-page")
+def test_live_hives_named_by_their_ids_read_unnamed_each_on_its_own_row_without_member_names() -> None:
+    beat = {"heartbeat_at": NOW, "draining": "no"}
+    bare = [
+        {"id": hive_id, "name": hive_id, "ui": "no", "live": True, "members": {f"pod-{hive_id}": beat}}
+        for hive_id in ("06db8fa06259f56a", "0e6c139894bc3d24")
+    ]
+    registered = {"one": [seat("engineer@1", hive="0e6c139894bc3d24")]}
+    data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, *bare], {}))
+    assert data["hives"]["rows"] == [
+        {"name": "swarm-master", "agents": 0, "starting": 0},
+        {"name": "unnamed hive", "agents": 0, "starting": 0},
+        {"name": "unnamed hive", "agents": 1, "starting": 0},
+    ]
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
