@@ -5654,6 +5654,7 @@ not these rows. See [CI lab shadow acceptance report](lab-shadow.md).
 | `XDG_RUNTIME_DIR` | `<run folder>/runtime` |
 | `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE` | `UTC`, `C.UTF-8`, `true`, `1` |
 | `CI_LAB_PORT_FIRST`, `CI_LAB_PORT_LAST` | The first and last port of the unit's range |
+| `CI_LAB_BASE` | Test batches only: the base commit the lease names, which the executor holds in the pod's store. Unset for a lease with no base. It is not part of the test unit's key |
 
 The private folders are environment variables only. The host filesystem stays shared through the
 root bind, and only the read only trees are protected.

@@ -3,6 +3,7 @@
 import importlib
 import inspect
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -178,26 +179,32 @@ def budget() -> float:
     return float(json.loads(BUDGET.read_text())["pass_budget_s"])
 
 
-def base_budget() -> float:
-    """The pass budget on the integration branch, the initial budget before it holds one."""
-    relative = BUDGET.relative_to(ROOT).as_posix()
+def base_revision() -> str:
+    """The integration branch when it resolves, else the base commit a CI lab lease names, else dev after a fetch."""
     resolved = subprocess.run(["git", "rev-parse", "--verify", "origin/dev"], cwd=ROOT, capture_output=True, text=True)
-    if resolved.returncode != 0:
-        fetched = subprocess.run(
-            ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        assert fetched.returncode == 0, f"origin/dev does not resolve and fetching dev failed: {fetched.stderr}"
+    if resolved.returncode == 0:
+        return "origin/dev"
+    if leased := os.environ.get("CI_LAB_BASE"):
+        return leased
+    fetched = subprocess.run(
+        ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert fetched.returncode == 0, f"origin/dev does not resolve and fetching dev failed: {fetched.stderr}"
+    return "origin/dev"
+
+
+def base_budget() -> float:
+    """The pass budget the base revision holds, the initial budget before it holds one."""
+    base, relative = base_revision(), BUDGET.relative_to(ROOT).as_posix()
     listed = subprocess.run(
-        ["git", "ls-tree", "--name-only", "origin/dev", relative], cwd=ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-tree", "--name-only", base, relative], cwd=ROOT, capture_output=True, text=True, check=True
     )
     if not listed.stdout.strip():
         return INITIAL_BUDGET_S
-    shown = subprocess.run(
-        ["git", "show", f"origin/dev:{relative}"], cwd=ROOT, capture_output=True, text=True, check=True
-    )
+    shown = subprocess.run(["git", "show", f"{base}:{relative}"], cwd=ROOT, capture_output=True, text=True, check=True)
     return float(json.loads(shown.stdout)["pass_budget_s"])
 
 
