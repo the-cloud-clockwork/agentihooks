@@ -3223,8 +3223,7 @@ waiting entry under a different lane, finds its required check already completed
 recorded instead of posted again, so the pass still goes on. A head pushed to a grade ref gets no
 check run, since GitHub does not hold that head; `unexpanded.keep` stores a closed failed grade for it
 instead, which [`GET /grades/<sha>`](#grades-of-a-commit) returns with the error and its type. A
-manifest fetch that raises `FetchPending` or
-`FetchUnanswered` holds the head again instead, as
+manifest fetch that raises `FetchPending` or `FetchUnanswered` holds the head again instead, as
 `holding <head>: <error>`, until the tenth `FetchUnanswered` in a row drops the head with this
 check run; [Test units](#test-units) describes both. The scheduler service prints
 each action on its own line:
@@ -3994,8 +3993,9 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
 
 A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
-per head, base and class: a second failure replaces its error. It is left out while a held request or
-another grade of its class grades the head. The relay ignores it and keeps the pushed branch pending.
+per head and class: a second failure replaces its error. It shows beside any earlier grade of the head, is
+left out while a held request of its class is about to grade the head again, and is removed once a later
+push of the head expands. The relay ignores it and keeps the pushed branch pending.
 
 ### Skipped checks for authoritative gates
 

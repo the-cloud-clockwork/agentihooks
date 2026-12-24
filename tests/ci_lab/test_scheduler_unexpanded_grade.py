@@ -43,7 +43,7 @@ def test_a_grade_ref_head_whose_mirror_fetch_is_refused_answers_one_failed_grade
     pushed(run)
     actions = run.tick(1000)
     failed: dict[str, Any] = {
-        "run": grade_key(GradeInputs(REPO, HEAD_A, BASE, "pull_request", "unknown")),
+        "run": grade_key(GradeInputs(REPO, HEAD_A, "", "pull_request", "unknown")),
         "repo": REPO,
         "head": HEAD_A,
         "base": BASE,
@@ -117,19 +117,20 @@ def test_the_failed_grade_is_left_out_while_the_head_is_held_again_and_once_its_
 
 
 @pytest.mark.feature("lab-grade-ref-unexpanded-grade")
-def test_the_failed_grade_stays_beside_a_grade_of_another_class(
-    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("event", "name"), [("push", "promotion"), ("notice", "pull_request")])
+def test_a_failed_expansion_shows_beside_the_green_grade_an_earlier_push_of_the_head_got(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, event: str, name: str
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})})
     run.cache(unit(1))
-    run.push(HEAD_A, event="push")
+    run.push(HEAD_A, event=event)
     run.tick(1000)
     monkeypatch.setattr(run.lab.expander, "expand", refuse)
     pushed(run)
     run.tick(2000)
-    assert sorted(shown(run), key=lambda grade: grade[0]) == [
-        ("promotion", "success", None),
+    assert sorted(shown(run), key=lambda grade: str(grade[1])) == [
         ("pull_request", "failure", REFUSED),
+        (name, "success", None),
     ]
 
 

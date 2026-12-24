@@ -913,11 +913,6 @@ def summary(state: State) -> dict[str, Any]:
     }
 
 
-class CutShort(ValueError):
-    """A head whose start was begun and not finished `CUT_SHORT_STARTS` times in a row, by a process stopped or
-    killed while it checked or expanded the head."""
-
-
 class Unmerged(ValueError):
     """GitHub has resolved no merge of a pull request with its head as that merge's second parent, yet."""
 
@@ -1060,7 +1055,7 @@ class Scheduler:
         return recorded, parsed
 
     def grades_of(self, head: str) -> list[dict[str, Any]]:
-        """Return every grade of a commit by run: its live grades, the closed ones and those whose state expired."""
+        """Return a commit's grades by run: live, closed, expired and the failed expansion no held request replaces."""
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
         live, waiting = self._heads.runs(head), self.client.hvals(WAITING)
@@ -1390,8 +1385,8 @@ class Scheduler:
             if starts >= CUT_SHORT_STARTS:
                 started += 1
                 self.client.hdel(WAITING, name)
-                refusal = CutShort(f"{starts} starts of {request.head} in a row were begun and not finished")
-                actions.extend(self._refuse(request, held["lane"], ref, refusal, now_ms))
+                cut = f"{starts} starts of {request.head} in a row were begun and not finished"
+                actions.extend(self._refuse(request, held["lane"], ref, unexpanded.CutShort(cut), now_ms))
             else:
                 self.client.hset(WAITING, name, json.dumps({**held, "starts": starts + 1}))
                 try:
@@ -1665,6 +1660,7 @@ class Scheduler:
         plan = self.ports.expander.expand(request)
         placed = [unit for units in plan.gates.values() for unit in units]
         verdicts = self.store.reader(placed, bypass_negative=request.bypass_negative)
+        unexpanded.clear(self, request)
         self.client.hdel(WAITING, name)
         inputs = GradeInputs(
             request.repo, request.head, request.base, CLASSES[request.tier], plan.grader, request.graded_commit
