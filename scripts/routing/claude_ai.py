@@ -40,8 +40,9 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
     name = aicode_tokens.slug(environ.get("AGENTIHOOKS_AGENT_NAME") or f"pid-{os.getpid()}")
     with login._locked(Path(login.hooks_config.AGENTIHOOKS_HOME) / ROUTE_FOLDER / name) as folder:
         account = login._read(login.home(number) / login.CONFIG).get(login.ACCOUNT)
-        config = {**login._read(claude_json(environ)), login.ACCOUNT: account}
-        target = slot_links.build(folder, claude_home(environ), config)
+        source = outside_login(environ)
+        config = {**login._read(claude_json(source)), login.ACCOUNT: account}
+        target = slot_links.build(folder, claude_home(source), config)
     report = environ.get(binding.REPORT)
     if report and binding.pending(Path(report)):
         binding.rehome(Path(report), target)

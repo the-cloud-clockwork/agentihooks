@@ -5,6 +5,8 @@ from pathlib import Path
 SELECTORS = ("CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")
 ROUTE_FOLDER = "claude-ai"
 MASTER_FOLDER = "master-login"
+TOKEN_FOLDER = "master-token"
+NATIVE_FOLDER = "native-default-"
 
 
 def claude_home(environ: Mapping[str, str] | None = None) -> Path:
@@ -30,10 +32,12 @@ def _login_folder(value: str) -> bool:
     from hooks import config
 
     try:
-        top = Path(value).expanduser().resolve().relative_to(Path(config.AGENTIHOOKS_HOME).resolve()).parts[:1]
+        parts = Path(value).expanduser().resolve().relative_to(Path(config.AGENTIHOOKS_HOME).resolve()).parts
     except ValueError:
         return False
-    return bool(top) and (top[0] == ROUTE_FOLDER or top[0].startswith(MASTER_FOLDER))
+    if parts[:2] == ("profiles", ".homes"):
+        return "".join(parts[2:3]).startswith(NATIVE_FOLDER)
+    return bool(parts) and (parts[0] == ROUTE_FOLDER or parts[0].startswith((MASTER_FOLDER, TOKEN_FOLDER)))
 
 
 def outside_login(environ: Mapping[str, str]) -> dict[str, str]:

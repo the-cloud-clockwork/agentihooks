@@ -1887,8 +1887,9 @@ def _refuse_inside_rendered_home() -> None:
     from scripts.profiles import render
 
     homes = (os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"))
+    roots = (render.rendered_root(), AGENTIHOOKS_STATE_DIR / "claude-ai")
     if not (os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE")) and not any(
-        Path(home).expanduser().resolve().is_relative_to(render.rendered_root().resolve()) for home in homes if home
+        Path(home).expanduser().resolve().is_relative_to(root.resolve()) for home in homes if home for root in roots
     ):
         return
     print(

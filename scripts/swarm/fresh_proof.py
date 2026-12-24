@@ -428,6 +428,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "load-shard-median-ratio": _load_shard_median_ratio,
     "reap-batched-reads": fresh_checks.reap_batched_reads,
     "refused-token-unshown": fresh_checks.openbao_header_refusal,
+    "login-folder-current": fresh_checks.login_folder_current,
     "ops-commit-close": fresh_checks.ops_commit_close,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,

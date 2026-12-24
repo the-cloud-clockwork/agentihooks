@@ -14,6 +14,7 @@ from hooks.lifecycle.lease import read_lease
 from hooks.lifecycle.ledger_servers import sweep_servers
 from hooks.lifecycle.liveness import Snapshot, lease_alive, path_in_use, take_snapshot
 from hooks.lifecycle.locks import removing
+from hooks.lifecycle.login_folders import sweep_login_folders
 from hooks.lifecycle.maintenance import maintain, primaries
 from hooks.lifecycle.model import ACTIONABLE, Finding, Root
 from hooks.lifecycle.scratch import classify_scratch, walk_stats
@@ -121,6 +122,7 @@ def sweep(
         report = summarize(findings, snap)
         report["ledger_servers"] = sweep_servers(snap.table, home, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
+        report["login_folders"] = sweep_login_folders(snap, home, scope, act)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)

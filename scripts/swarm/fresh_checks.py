@@ -1704,3 +1704,13 @@ def fix_check_names_command() -> bool:
     return said.getvalue().splitlines() == names and all(
         "--as <name> fresh-checks`" in text and not any(f"`{name}`" in text for name in names) for text in skills
     )
+
+
+def login_folder_current() -> bool:
+    """Whether every entry this session's claude ai login folder serves is the one of its source, and the folder is
+    its own; a session outside such a folder passes."""
+    import os
+
+    from scripts.routing import login_folder_check
+
+    return not login_folder_check.differences(os.environ)
