@@ -22,6 +22,7 @@
     "tests/swarm/test_master_seat_fence.py::test_a_hive_order_the_store_refuses_leaves_the_master_fenced",
     "tests/swarm/test_master_seat_fence.py::test_the_operators_master_up_last_lifts_the_fence_only_when_that_master_is_back",
     "tests/swarm/test_master_seat_fence.py::test_a_beat_holds_a_critical_swarms_forced_start_for_one_retry_window",
+    "tests/swarm/test_master_seat_fence.py::test_a_queued_ledger_write_replays_with_no_store_as_before",
     "tests/swarm/test_fresh_checks.py::test_the_master_fence_check_fails_once_a_start_fences_nobody_or_a_door_or_the_beat_is_ignored"
   ]
 }

@@ -34,6 +34,7 @@ from scripts.inbox.store import (
     handoff_address,
 )
 from scripts.swarm import seat_fence
+from scripts.swarm.naming import lane_of
 from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
 
@@ -86,8 +87,11 @@ def informational(words: list[str]) -> tuple[bool, list[str]]:
     return fyi, text
 
 
-def refuse_replaced(store: InboxStore, me: str) -> None:
-    """Refuse every inbox call of a master that another one replaced while it was silent, and tell it to end."""
+def refuse_replaced(store: InboxStore | None, me: str) -> None:
+    """Refuse every inbox call of a master that another one replaced while it was silent, and tell it to end. A replay
+    of queued ledger writes has no store while Redis is down; the ledger server refuses that master itself."""
+    if store is None or lane_of(me) != seat_fence.MASTER:
+        return
     if text := seat_fence.refusal(store.redis, me):
         raise InboxError(text)
 

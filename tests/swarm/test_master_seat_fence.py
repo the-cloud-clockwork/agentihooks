@@ -5,7 +5,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from redis.exceptions import ConnectionError as RedisGone
@@ -368,6 +368,22 @@ def test_the_operators_master_up_last_lifts_the_fence_only_when_that_master_is_b
         assert direct(held, runtime, master_launch.LAST)[0].master == name
 
     assert master_move.superseded(held, "sw", name) is fails
+
+
+@pytest.mark.feature("master-fence-before-fallback")
+def test_a_queued_ledger_write_replays_with_no_store_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    replayed: list[tuple[object, str]] = []
+
+    def ledger(held: object, by: str, record: dict[str, Any]) -> dict[str, Any]:
+        """Keep what the replay hands the ledger command."""
+        replayed.append((held, by))
+        return record
+
+    monkeypatch.setitem(inbox_cli.APPLY, "ledger", ledger)
+    record = {"op": "ledger", "by": "master@a1b2c3-0001"}
+
+    assert cast(Any, inbox_cli).apply(None, record) == record
+    assert replayed == [(None, "master@a1b2c3-0001")]
 
 
 def test_an_engineer_reads_no_fence(monkeypatch: pytest.MonkeyPatch) -> None:
