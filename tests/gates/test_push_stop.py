@@ -350,7 +350,10 @@ def test_refusal_names_the_missing_step_and_progress_command(rig, debt):
 
 
 @pytest.mark.parametrize("dirty", [False, True])
-def test_progress_notice_is_deduplicated_and_settled_after_recording(rig, dirty):
+def test_progress_notice_is_deduplicated_and_settled_after_recording(
+    rig: Any, monkeypatch: pytest.MonkeyPatch, dirty: bool
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pushed", NOW - 10)
@@ -1668,3 +1671,27 @@ def test_an_unmarked_push_in_the_second_repository_is_refused_until_a_line_follo
     assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
     line_at(rig, 4_030)
     assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+@pytest.mark.parametrize(
+    ("mark", "line", "allowed"),
+    [
+        (0, 4_000_300, False),
+        (0, 4_001_000, True),
+        (4_000_400, 4_000_300, False),
+        (4_000_400, 4_000_401, True),
+        (4_040_000, 4_000_300, False),
+        (4_040_000, 4_001_000, True),
+    ],
+)
+def test_a_line_counts_from_the_mark_in_the_second_of_the_push_else_from_the_next_second(
+    rig: SimpleNamespace, push_at: Callable[..., str], mark: int, line: int, allowed: bool
+) -> None:
+    push_at(rig.tree, 4_000)
+    progress = Progress(rig.store.redis, SLUG)
+    rig.store.redis.delete(progress.key(ME))
+    if mark:
+        progress.outcome(ME, "pushed", mark)
+    rig.ledger.events.append({"by": ME, "at": line, "kind": "comment added"})
+    assert rig.stop().allowed is allowed
