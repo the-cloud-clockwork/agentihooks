@@ -17,12 +17,17 @@ def fresh_verdict() -> None:
     change_class._cached.clear()
 
 
-def verdict(landed: int | None, complete: bool = True) -> Any:
+def week(landed: int | None, complete: bool = True) -> Any:
     from tests.store_double import StoreDouble
 
     store = StoreDouble()
     if landed is not None:
         delivery_week.save(store, {"week": "2026-12-07", "landings": landed, "complete": complete})
+    return store
+
+
+def verdict(landed: int | None, complete: bool = True) -> Any:
+    store = week(landed, complete)
     return lambda: delivery_week.recovered(store)
 
 
@@ -75,11 +80,9 @@ def test_the_verdict_is_read_from_the_swarm_store_when_no_reader_is_given(
     monkeypatch: pytest.MonkeyPatch, landed: int, recovered: bool
 ) -> None:
     from scripts.swarm import store as stores
-    from tests.store_double import StoreDouble
 
-    redis = StoreDouble()
-    delivery_week.save(redis, {"week": "2026-12-07", "landings": landed, "complete": True})
-    monkeypatch.setattr(stores, "connect", lambda: stores.RedisStore(redis))
+    held = stores.RedisStore(week(landed))
+    monkeypatch.setattr(stores, "connect", lambda: held)
     assert change_class.recovered(now=0.0) is recovered
 
 

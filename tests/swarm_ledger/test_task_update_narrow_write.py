@@ -32,6 +32,7 @@ from tests.swarm_ledger.narrow_write_cases import (
     created,
     rows_of,
     twins,
+    undismissed,
 )
 from tests.swarm_ledger.test_api_v1 import SLUG, request
 
@@ -162,7 +163,7 @@ def test_a_hub_claim_the_narrow_write_declines_is_written_by_the_whole_write(
 
     add_task(live, "t1")
     document = server.repository.export_document(SLUG)
-    document["_meta"].pop("priorities_dismissed", None)
+    undismissed(document)
     server.repository.import_document(SLUG, document, token=server.repository.token(SLUG), replace=True)
     narrow, answers = server.repository.apply_task_update, list[Any]()
 
