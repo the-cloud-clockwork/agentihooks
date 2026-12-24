@@ -6,6 +6,7 @@
   "seam": "scripts.ci_prepush.plan, scripts.ci_prepush.untested.main and scripts.ci_mutation.plan.estimate on a temporary git repository",
   "tests": [
     "tests/test_ci_prepush_untested.py::test_a_new_module_that_no_test_reaches_is_refused_by_name_and_rule",
+    "tests/test_ci_prepush_untested.py::test_a_new_module_whose_name_git_quotes_is_refused",
     "tests/test_ci_prepush_untested.py::test_a_push_the_gate_would_mutate_or_leave_alone_passes",
     "tests/test_ci_prepush_untested.py::test_an_old_module_that_moves_passes",
     "tests/test_ci_prepush_untested.py::test_the_prepush_check_and_the_mutation_plan_refuse_by_the_same_function",

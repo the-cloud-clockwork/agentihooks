@@ -48,6 +48,17 @@ def test_a_new_module_that_no_test_reaches_is_refused_by_name_and_rule(
 
 
 @pytest.mark.feature("prepush-untested-module")
+def test_a_new_module_whose_name_git_quotes_is_refused(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(checked, {"scripts/café.py": HOLDS}, "new")
+
+    assert _grade(checked, tmp_path / "grade", monkeypatch) == 1
+
+    assert "::error::scripts/café.py: not mutated, " in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-untested-module")
 @pytest.mark.parametrize(
     "files",
     [

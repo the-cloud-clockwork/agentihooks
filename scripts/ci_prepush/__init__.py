@@ -315,8 +315,8 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
 def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file or the
     repository holds no such check. A renamed file is not an added one."""
-    added = _git(root, "diff", "--name-only", "--find-renames", "--diff-filter=A", f"{base}...HEAD").splitlines()
-    names = [name for name in added if name.endswith(".py")]
+    added = _git(root, "diff", "--name-only", "-z", "--find-renames", "--diff-filter=A", f"{base}...HEAD")
+    names = [name for name in added.split("\0") if name.endswith(".py")]
     if not names or not (root / UNTESTED_GRADER).is_file():
         return []
     return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
