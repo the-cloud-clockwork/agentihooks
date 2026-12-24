@@ -340,6 +340,24 @@ def test_the_charted_release_is_registered_as_what_the_hive_was_made_under(
     ) in commands.splitlines()
 
 
+@pytest.mark.feature("hive-start-keeps-drain")
+@pytest.mark.parametrize(
+    ("switch", "call"),
+    [
+        ("true", "hive set --keep --started --reason the worker started worker-member ui=no ephemeral=yes "),
+        ("false", "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no "),
+    ],
+)
+def test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str, call: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", switch)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    [started] = [line for line in commands.splitlines() if line.startswith("hive set --keep")]
+    assert started == f"{call}excluded=master master-swarms= prefer="
+
+
 def test_the_charted_agent_cap_replaces_the_stored_cap_on_every_start(tmp_path, monkeypatch):
     monkeypatch.setenv("HIVE_MAX_AGENTS", "12")
     result, commands, _, _ = startup(tmp_path)
