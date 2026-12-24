@@ -24,6 +24,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    bundle_digests,
     front_door_taken_back,
     hive_pod_terminals,
     home_by_address,
@@ -829,6 +830,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
+    "bundle-doctrine-digested": bundle_digests.digested,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "changed-tests-one-fetch": _changed_tests_one_fetch,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
