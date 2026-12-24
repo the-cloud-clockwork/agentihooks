@@ -1,0 +1,13 @@
+{
+  "id": "quota-comment-after-placement-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-comment-after-lock",
+  "behaviour": "The quota step stores its decision under the host placement lock and sends the ledger comment about the change once the lock is let go, one comment for one change, so no placing step waits for that write. A comment that fails is printed and dropped; the step keeps its actions and its stored decision. An error of the notices after the store still sends the comment.",
+  "seam": "scripts.swarm.capacity.apply and scripts.tick.quota_path.refresh",
+  "tests": [
+    "tests/tick/test_quota_comment.py::test_one_change_sends_one_comment_with_the_lock_free_and_the_decision_stored",
+    "tests/tick/test_quota_comment.py::test_a_failed_comment_keeps_the_actions_and_the_stored_decision",
+    "tests/tick/test_quota_comment.py::test_a_failed_notice_still_sends_the_comment_of_the_stored_decision",
+    "tests/tick/test_quota_comment.py::test_the_pass_record_times_the_comment_only_when_one_is_sent"
+  ]
+}
