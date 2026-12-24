@@ -25,7 +25,8 @@ import os
 import re
 import shlex
 import sys
-from typing import Optional
+from importlib import import_module
+from typing import Any, Optional
 
 _RE_FLAGS = re.IGNORECASE | re.DOTALL
 
@@ -459,9 +460,9 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
     if not programs:
         return
     from hooks.observability import otel
-    from scripts.gates import log
     from scripts.gates.base import Who
 
+    log: Any = import_module("scripts.gates.log")
     slug = os.environ.get("AGENTIHOOKS_SWARM")
     who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
     for namespace, pod, program in programs:
@@ -555,7 +556,7 @@ def check_kubectl_mutation_command(command: str) -> Optional[str]:
     return None
 
 
-def check_kubectl_mutation(payload: dict) -> None:
+def check_kubectl_mutation(payload: dict[str, Any]) -> None:
     """PreToolUse Bash hook entrypoint. Raises BlockAction on violation.
 
     When bypass mode is active (operator said ``disable controls``), the
