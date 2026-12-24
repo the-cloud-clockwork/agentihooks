@@ -18127,6 +18127,9 @@
         "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room",
         "tests/swarm/test_preempt.py::test_reserved_lanes_takes_two_requests_however_many_tasks_wait",
         "tests/swarm/test_capacity_reserved.py::test_the_live_tick_holds_the_free_seat_of_a_refused_urgent_task_as_the_preview_does"
+      ],
+      "rules": [
+        "quota-read-before-store-reads"
       ]
     },
     {
