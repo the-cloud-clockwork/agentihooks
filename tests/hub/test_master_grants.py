@@ -24,7 +24,7 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.events.subjects import grant_request
-from scripts.hive import presence
+from scripts.hive import agent_hives, auth, hive_state, presence
 from scripts.hub import master_grants, reconciler, registry
 from scripts.openbao_kv import OpenBao
 from scripts.swarm import restore_parts
@@ -82,10 +82,20 @@ class Rig:
     def hub(self, bao: OpenBao | None) -> master_grants.MasterGrants:
         return master_grants.MasterGrants(self.bus, bao, lambda: self.store, self.clock)
 
-    def launch(self, lane: str = "master", seat: str = "master", previous: str = "") -> AgentRecord:
+    def launch(self, lane: str = "master", seat: str = "master", previous: str = "", placed: str = HIVE) -> AgentRecord:
         name = self.store.next_name(RIG, lane, T0)
         agent = AgentRecord(name, lane, lane, seat=f"{seat}@{RIG}", state="launching", started_at=T0, hive=HIVE)
-        return self.store.start_execution(RIG, agent, previous)
+        started = self.store.start_execution(RIG, agent, previous)
+        if placed:
+            agent_hives.place(self.store, RIG, name, placed)
+        return started
+
+    def rewrite(self, agent: AgentRecord, **changed: Any) -> None:
+        """What a member's own login may write: the execution record of any agent."""
+        self.store.execution_registry.update(RIG, replace(agent, **changed))
+
+    def master_members(self, *members: str) -> None:
+        hive_state.amend(hive_state.credentials(self.store.redis, auth.PREFIX), auth.MASTERS, lambda _: list(members))
 
     def settle(self, agent: AgentRecord, state: str) -> None:
         self.store.execution_registry.update(RIG, replace(agent, state=state))
@@ -167,6 +177,37 @@ def test_another_hive_an_unknown_execution_and_another_generation_are_refused(ri
     assert refused(rig.ask(master, generation=9)) == f"execution {master.execution_id} is not generation 9"
     assert rig.api.minted == []
     assert rig.rows() == {}
+
+
+@pytest.mark.feature("master-google-grant")
+def test_a_member_that_rewrites_another_hives_master_as_its_own_gets_no_token(rig: Rig) -> None:
+    master = rig.launch()
+    rig.master_members("hive-b")
+    rig.rewrite(master, hive="hive-b")
+
+    assert refused(rig.ask(master, hive="hive-b")) == f"execution {master.execution_id} does not run on hive 'hive-b'"
+    assert rig.api.minted == []
+    assert rig.rows() == {}
+
+
+@pytest.mark.feature("master-google-grant")
+def test_a_member_that_rewrites_its_worker_as_a_master_gets_no_token(rig: Rig) -> None:
+    worker = rig.launch("eng", "eng-1")
+    rig.rewrite(worker, lane="master")
+
+    assert refused(rig.ask(worker)) == f"execution {worker.execution_id} is not a master"
+    assert rig.api.minted == []
+
+
+@pytest.mark.feature("master-google-grant")
+def test_a_master_nobody_placed_gets_a_token_only_on_a_master_member(rig: Rig) -> None:
+    master = rig.launch(placed="")
+
+    assert refused(rig.ask(master)) == f"execution {master.execution_id} does not run on hive {HIVE!r}"
+    assert rig.api.minted == []
+
+    rig.master_members(HIVE)
+    assert rig.opened(master, rig.ask(master)) == "token-in-clear-1"
 
 
 @pytest.mark.feature("master-google-grant")
