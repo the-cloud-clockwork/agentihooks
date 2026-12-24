@@ -11,7 +11,7 @@ import pytest
 from scripts.ci_mutation.stats import SharedStats, load_parts, split_key, stats_key, write_part
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
-PHASES = ("workspace preparation", "mutant generation", "cache graph", "test run", "cache save")
+PHASES = ("workspace preparation", "collector startup", "mutant generation", "cache graph", "test run", "cache save")
 LINE = re.compile(rf"{PHASE} ([a-z ]+) \d+\.\d\d s")
 
 
@@ -137,7 +137,7 @@ def test_a_stats_part_without_the_stats_cache_writes_the_same_part_and_no_record
         "split": split_key(split_files(root, ["test_sample.py"], 1)),
     }
     assert not (tmp_path / "cache").exists()
-    assert _phases(capsys.readouterr().out) == ["mutant generation", "test run"]
+    assert _phases(capsys.readouterr().out) == ["collector startup", "mutant generation", "test run"]
 
 
 @pytest.mark.feature("mutation-stats-inline-one-pass")

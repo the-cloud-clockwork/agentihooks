@@ -1,0 +1,11 @@
+{
+  "id": "mutation-stats-startup-accounting",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-save-trim",
+  "behaviour": "Mutation statistics reports gate startup, change discovery and collector startup separately from generation, and shard startup stays outside statistics phases.",
+  "seam": "mutation package clock through CLI startup output and collector generation phase",
+  "tests": [
+    "tests/test_ci_mutation_startup.py::test_stats_and_shards_report_startup_before_their_first_selection_output",
+    "tests/test_ci_mutation_startup.py::test_collector_startup_is_separate_from_mutant_generation"
+  ]
+}
