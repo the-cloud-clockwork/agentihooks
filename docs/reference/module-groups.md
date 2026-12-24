@@ -398,7 +398,8 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `resume_order`, `spoke`, `stop_names`
+- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hub`: `starts`
 
 ### Hive join checks
 

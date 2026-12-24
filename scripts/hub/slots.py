@@ -42,7 +42,7 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
 }
 
 
-def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None"):
+def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None") -> Any:
     from scripts.hive.starts import OPERATION as CLAIM_START
     from scripts.hub import admission, starts
 
