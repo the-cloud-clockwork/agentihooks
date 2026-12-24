@@ -23,7 +23,7 @@ from tests.hub.test_admission import SLUG, ask, claimant_only
 from tests.inbox.records_backend import opened
 from tests.swarm.test_readiness import doc, snapshot, task
 
-MOST_IN_A_ROW = 30
+MOST_IN_A_ROW = 25
 _names = itertools.count()
 
 
@@ -81,6 +81,7 @@ def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatc
 
     with swarm(url) as rig:
         hub, count = rig.hub(), store_calls.Count()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
         monkeypatch.setattr(records.Records, "_run", named)
         with store_calls.into(count):
             assert hub.admit(SLUG, ask()) is not None

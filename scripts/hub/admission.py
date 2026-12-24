@@ -663,7 +663,12 @@ class Admission:
         if live is None:
             return None
 
-        started = {"seat": agent.seat, "execution_id": agent.execution_id, "execution_generation": agent.generation}
+        started = {
+            "seat": agent.seat,
+            "execution_id": agent.execution_id,
+            "admitted_execution_id": agent.execution_id,
+            "execution_generation": agent.generation,
+        }
         unreleased = {"hive": request["hive"], "name": name, "task": {**row, **started}}
         try:
             beside = timer, heads.result(), seeds.result(), memory.result()
