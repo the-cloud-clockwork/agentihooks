@@ -1,0 +1,14 @@
+{
+  "id": "hive-missing-pod-finding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-05-parts-merged",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive records how many pods HIVE_MEMBERS says it wants and since when it has fewer live ones. A beating hive short of pods for 10 minutes has one missing hive pod finding, which closes when the pod is back.",
+  "seam": "scripts.hive.registry.beat, scripts.hive.daemon.wanted_pods, scripts.swarm.health.missing_pods.findings and scripts.swarm.status.findings",
+  "tests": [
+    "tests/swarm/test_health_missing_pods.py::test_the_missing_pod_finding_opens_at_ten_minutes_and_closes_when_the_pod_is_back",
+    "tests/swarm/test_health_missing_pods.py::test_a_hive_that_went_quiet_whole_is_left_to_the_quiet_hive_finding",
+    "tests/swarm/test_health_missing_pods.py::test_a_pod_names_how_many_pods_its_hive_wants_only_while_the_switch_is_on",
+    "tests/swarm/test_health_missing_pods.py::test_a_reader_with_the_switch_off_reports_no_missing_pod",
+    "tests/swarm/test_health_missing_pods.py::test_swarm_status_carries_the_missing_pod_finding"
+  ]
+}
