@@ -1,5 +1,6 @@
 """Fail a test that needs Chromium and does not carry the browser marker itself, and a marked one that finds no Chromium
-in a CI lab unit, which holds the image's browser path, so a wrong path or an old browser is never green."""
+in a CI lab unit, which holds the image's browser path, so a wrong path or an old browser is never green. Under a mutant
+the marked test keeps its skip, since a failure there would count as a kill."""
 
 import os
 import sys
@@ -9,7 +10,9 @@ import pytest
 
 RULE = "This test needs Chromium: put @pytest.mark.browser on the test itself, so the CI lab never lets it skip."
 LAB = "CI_LAB_PORT_FIRST"
-ABSENT = (
+SWITCH = "MUTANT_UNDER_TEST"
+STATS = "stats"
+NO_CHROMIUM = (
     "This lab unit found no Chromium: the image's browser does not match the head's Playwright, or its path is wrong."
 )
 API = "playwright.sync_api"
@@ -37,9 +40,9 @@ def pytest_runtest_makereport(
     owners = [node for node, _ in item.iter_markers_with_node("browser")]
     skipped = report.skipped and any(reason in str(report.longrepr) for reason in MISSING)
     if item in owners:
-        if skipped and LAB in os.environ:
+        if skipped and LAB in os.environ and os.environ.get(SWITCH, STATS) == STATS:
             report.outcome = "failed"
-            report.longrepr = f"{ABSENT}\n{report.longrepr}"
+            report.longrepr = f"{NO_CHROMIUM}\n{report.longrepr}"
         return report
     if skipped or call.when == "setup" and report.passed and (owners or holds_browser(item)):
         report.outcome = "failed"

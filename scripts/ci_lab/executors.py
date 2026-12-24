@@ -485,7 +485,8 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     bundler = worker.Client(allowed[contract.SCHEDULER_URL]).bundle
     cache = allowed.get(contract.UV_CACHE_DIR)
     node_cache = Path(cache) if cache else None
-    whitelist = WHITELIST | {name: allowed[name] for name in (contract.BROWSERS,) if name in allowed}
+    browsers = {contract.BROWSERS: allowed[contract.BROWSERS]} if contract.BROWSERS in allowed else {}
+    whitelist = {**WHITELIST, **browsers}
     pod = Pod(trees, root, ports, whitelist, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)

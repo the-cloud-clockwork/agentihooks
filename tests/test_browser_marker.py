@@ -36,7 +36,7 @@ def _run(folder: Path, body: str, **sandbox: str) -> str:
     (folder / "pytest.ini").write_text("[pytest]\nmarkers =\n    browser: needs Chromium\n")
     (folder / "test_sample.py").write_text(FIXTURES + body)
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join((str(folder), str(ROOT)))}
-    for name in ("PYTEST_ADDOPTS", "CI_LAB_PORT_FIRST"):
+    for name in ("PYTEST_ADDOPTS", "CI_LAB_PORT_FIRST", "MUTANT_UNDER_TEST"):
         environment.pop(name, None)
     environment.update(sandbox)
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.browser_marker"]
@@ -77,3 +77,12 @@ def test_a_marked_test_without_chromium_fails_in_a_lab_unit(tmp_path: Path, body
     printed = _run(tmp_path, body, CI_LAB_PORT_FIRST="20000")
     assert printed.splitlines()[-1].startswith(outcome)
     assert ("This lab unit found no Chromium" in printed) == (outcome == "1 failed")
+
+
+@pytest.mark.feature("lab-runs-browser-tests")
+@pytest.mark.parametrize(
+    ("switch", "outcome"), [("stats", "1 failed"), ("scripts.a.x_b__mutmut_1", "1 skipped")], ids=["stats", "mutant"]
+)
+def test_a_missing_chromium_never_counts_as_a_kill(tmp_path: Path, switch: str, outcome: str) -> None:
+    printed = _run(tmp_path, MARK + SKIPS, CI_LAB_PORT_FIRST="20000", MUTANT_UNDER_TEST=switch)
+    assert printed.splitlines()[-1].startswith(outcome)

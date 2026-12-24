@@ -77,9 +77,9 @@ ENVIRONMENTS = "\n\n".join(
 
 
 @pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
-def test_docker_and_network_marked_tests_leave_the_units_and_the_run_and_browser_tests_stay(tmp_path: Path) -> None:
-    runs = "@pytest.mark.browser\ndef test_browser():\n    pass\n\n\ndef test_plain():\n    pass\n"
-    source = f"import pytest\n\n\n{ENVIRONMENTS}\n\n{runs}"
+def test_docker_and_network_tests_are_left_out_and_browser_tests_run(tmp_path: Path) -> None:
+    passing = "@pytest.mark.browser\ndef test_browser():\n    pass\n\n\ndef test_plain():\n    pass\n"
+    source = f"import pytest\n\n\n{ENVIRONMENTS}\n\n{passing}"
     path = "tests/test_marked.py"
     manifest = _records(*(f"{path}::test_{name}" for name in ("browser", "docker", "network", "plain")))
 

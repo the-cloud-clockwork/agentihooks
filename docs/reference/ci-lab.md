@@ -3521,8 +3521,8 @@ version, so a head that pins another version needs a worker image built with it.
 `tests/browser_marker.py` holds the marker rule on every test run: a test without its own
 `@pytest.mark.browser` fails when it skips for a missing Chromium, or when a fixture it uses is an open
 browser. A test that carries the marker skips without Chromium on a workstation and fails in a lab unit,
-so a browser the lab cannot start is red. A test that opens the
-browser in its own body is caught only where Chromium is missing.
+so a browser the lab cannot start is red. Under a mutant it keeps its skip, since a failure there would
+count as a kill. A test that opens the browser in its own body is caught only where Chromium is missing.
 
 | Head | Unit job |
 |---|---|

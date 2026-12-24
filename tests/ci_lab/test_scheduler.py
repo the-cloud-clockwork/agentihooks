@@ -2078,9 +2078,7 @@ def test_a_merge_group_head_runs_only_the_batches_its_entries_invalidate(tmp_pat
 
 @pytest.mark.feature("lab-runs-browser-tests")
 @pytest.mark.usefixtures("staticless")
-@pytest.mark.parametrize(
-    ("mark", "pages_run"), [("docker", []), ("browser", [("tests/test_pages.py",)])], ids=["docker", "browser"]
-)
+@pytest.mark.parametrize(("mark", "pages_run"), [("docker", []), ("browser", [EVERY_PAGE])], ids=["docker", "browser"])
 def test_a_merge_group_chooses_browser_tests_and_never_counts_docker_tests_as_uncached(
     tmp_path: Path, mark: str, pages_run: list[tuple[str, ...]]
 ) -> None:
@@ -2092,7 +2090,7 @@ def test_a_merge_group_chooses_browser_tests_and_never_counts_docker_tests_as_un
     base = _commit(suite.repo, {"tests/test_pages.py": f"import pytest\n\n\n{pages}"})
     head = _commit(suite.repo, {"scripts/alpha.py": ALPHA.replace("return 2", "return 3")})
     tests = {**SUITE_MANIFEST["tests"], **{test: {"units": [1], "files": [], "escapes": False} for test in EVERY_PAGE}}
-    port = Port({**SUITE_MANIFEST, "tests": tests})
+    port = Port({**SUITE_MANIFEST, "commit": base, "tests": tests})
     found = port.expander(tmp_path).expand(replace(suite.request(Priority.QUEUE, head), base=base))
     assert [unit.members for unit in found.gates["unit"]] == [(SECOND_TEST,), *pages_run]
 
