@@ -1,6 +1,8 @@
 import { readMonitor } from "../js/api.js";
 
 const EVERY_MS = 10000;
+const SOON_MS = 3000;
+const OLD_MS = 30000;
 const GIB = 1024;
 const ROWS = [
   ["swarms", "Swarms"], ["master", "Master Quota", "stack"],
@@ -79,15 +81,16 @@ export function monitor() {
     try {
       const resp = await readMonitor();
       if (!resp.ok) throw new Error(String(resp.status));
-      paint(box, (await resp.json()).data);
-      box.dataset.stale = "no";
-      box.removeAttribute("title");
+      const { data, age_ms: age = 0 } = await resp.json();
+      paint(box, data);
+      box.dataset.stale = age > OLD_MS ? "yes" : "no";
+      box.title = `Read ${Math.round(age / 1000)} seconds ago`;
     } catch (error) {
       box.dataset.stale = "yes";
       box.title = `The resources could not be read (${error.message}); the figures are the last ones read`;
     }
+    setTimeout(read, box.dataset.stale === "yes" ? SOON_MS : EVERY_MS);
   };
   read();
-  setInterval(read, EVERY_MS);
   return box;
 }

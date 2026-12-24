@@ -41,8 +41,8 @@ def no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def no_stored_reading(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(monitor, "READINGS", getattr(monitor, "Readings", object)(), raising=False)
-    monkeypatch.setattr(monitor, "FIRST_S", 10.0, raising=False)
+    monkeypatch.setattr(monitor, "READINGS", monitor.Readings())
+    monkeypatch.setattr(monitor, "FIRST_S", 10.0)
 
 
 class Redis:
@@ -261,7 +261,7 @@ def test_a_slow_host_read_answers_with_the_stored_rows_and_their_age(monkeypatch
         release.wait(10)
         return {"hives": {"rows": []}}
 
-    monkeypatch.setattr(monitor, "EVERY_S", 0.0, raising=False)
+    monkeypatch.setattr(monitor, "EVERY_S", 0.0)
     monkeypatch.setattr(monitor, "view", slow)
     monitor.route(SERVICES)
     try:
@@ -311,7 +311,7 @@ def test_a_failed_read_keeps_the_stored_rows_and_is_logged(
 @pytest.mark.feature("monitor-answers-stored-reading")
 def test_a_slow_first_read_answers_503_within_its_bound(monkeypatch: pytest.MonkeyPatch) -> None:
     release = Event()
-    monkeypatch.setattr(monitor, "FIRST_S", 0.01, raising=False)
+    monkeypatch.setattr(monitor, "FIRST_S", 0.01)
     monkeypatch.setattr(monitor, "view", lambda store, now_ms: {"late": release.wait(10)})
     try:
         with pytest.raises(APIError) as caught:

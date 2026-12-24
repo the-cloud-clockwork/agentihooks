@@ -97,6 +97,7 @@ FIXED_ROUTES = frozenset(
         "/api/layout",
         "/api/bin",
         "/api/v1/metrics",
+        "/api/v1/monitor",
         "/api/v1/ledgers",
         "/api/v1/bin",
         "/api/v1/bin/actions",
@@ -531,7 +532,9 @@ def report(hours: float, end: float | None = None) -> dict:
     writes = [row for row in rows if row[1] in WRITES]
     walls = sorted(row[3] for row in writes)
     days, routes = {}, {}
+    slowest: dict[tuple[str, str], float] = {}
     for ended, method, route, wall, cpu, *_waits in rows:
+        slowest[method, route] = max(wall, slowest.get((method, route), 0.0))
         entry = routes.setdefault((method, route), {"method": method, "route": route, "count": 0, "cpu_seconds": 0.0})
         entry["count"] += 1
         entry["cpu_seconds"] += cpu
@@ -554,6 +557,10 @@ def report(hours: float, end: float | None = None) -> dict:
         },
         "slow_days": [{"day": day, "count": count} for day, count in sorted(days.items())],
         "routes": sorted(routes.values(), key=lambda entry: (-entry["cpu_seconds"], entry["method"], entry["route"])),
+        "slowest": [
+            {"method": method, "route": route, "wall_seconds": wall}
+            for (method, route), wall in sorted(slowest.items(), key=lambda item: (-item[1], item[0]))
+        ],
     }
 
 

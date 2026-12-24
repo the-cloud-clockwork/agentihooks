@@ -1,9 +1,12 @@
 """The HOME resource monitor: registered swarm seats on each hive, masters included, CPU and memory from each live
 hive's headroom reading, running swarms, and the quota each swarm's front door master runs on."""
 
+import sys
 import time
 from collections import Counter
-from typing import Any
+from collections.abc import Callable
+from threading import Event, Lock, Thread
+from typing import Any, cast
 
 from redis import RedisError
 
@@ -16,6 +19,9 @@ from .services import Services
 SwarmError = ports.swarm().store.SwarmError
 HARNESSES = ("claude", "codex")
 LOCAL = "swarm-master"
+EVERY_S = 5.0
+FIRST_S = 1.5
+FIRST = "The first reading of the swarm store is still being taken"
 
 
 def capacity(measured: dict) -> tuple[float, float, int, int]:
@@ -87,11 +93,63 @@ def view(store: object, now_ms: int) -> dict:
     }
 
 
-def route(services: Services) -> dict:
+def reading(services: Services) -> dict:
     try:
-        data = view(services.swarm.store(), int(time.time() * 1000))
+        return view(services.swarm.store(), int(time.time() * 1000))
     except SwarmError as exc:
         raise APIError(503, "storage_error", str(exc)) from None
-    except RedisError:
-        raise APIError(503, "storage_error", "The swarm store is unreachable") from None
-    return {"data": data, "revision": resources.revision(data)}
+    except RedisError as exc:
+        raise APIError(503, "storage_error", "The swarm store is unreachable") from exc
+
+
+class Readings:
+    """The last reading this process took of the swarm store, and the one background read that takes the next."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock, self._lock = clock, Lock()
+        self._held: tuple[float, dict] | None = None
+        self._refused: APIError | None = None
+        self._running: Event | None = None
+
+    def answer(self, read: Callable[[], dict]) -> tuple[dict, int]:
+        """The stored reading and its age in milliseconds, at once; one older than EVERY_S also starts the next read.
+        A process with no reading yet waits FIRST_S at most, then raises why there is none."""
+        with self._lock:
+            if self._running is None and (self._held is None or self._clock() - self._held[0] >= EVERY_S):
+                running = Event()
+                Thread(target=self.take, args=(read, running), name="monitor-reading", daemon=True).start()
+                self._running, self._refused = running, None
+            held, first = self._held, self._running
+        if held is None and first is not None:
+            first.wait(FIRST_S)
+            with self._lock:
+                held, refused = self._held, self._refused
+            if held is None:
+                raise refused or APIError(503, "storage_error", FIRST)
+        started, data = cast(tuple[float, dict], held)
+        return data, int((self._clock() - started) * 1000)
+
+    def take(self, read: Callable[[], dict], done: Event) -> None:
+        """Take one reading and store it under the moment it began; a failed one leaves the stored reading as it is."""
+        started, held, refused, failed = self._clock(), None, None, ""
+        try:
+            held = (started, read())
+        except APIError as exc:
+            refused, failed = exc, f"{type(exc.__cause__ or exc).__name__}: {exc.__cause__ or exc}"
+        except Exception as exc:
+            refused = APIError(500, "storage_error", "Resource could not be read or written")
+            failed = f"{type(exc).__name__}: {exc}"
+        took = self._clock() - started
+        with self._lock:
+            self._held, self._refused, self._running = held or self._held, refused, None
+        done.set()
+        ended = f"failed after {took:.2f}s: {failed}" if failed else f"took {took:.2f}s"
+        sys.stderr.write(f"{time.strftime('%H:%M:%S')} monitor reading {ended}\n")
+
+
+READINGS = Readings()
+
+
+def route(services: Services) -> dict:
+    data, age_ms = READINGS.answer(lambda: reading(services))
+    return {"data": data, "age_ms": age_ms, "revision": resources.revision(data)}

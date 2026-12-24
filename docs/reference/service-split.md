@@ -140,7 +140,7 @@ on the same host; the ledger server answers only the read, stream and `OPTIONS` 
 | `GET swarm`, `swarm/*`, `swarm/models`, `swarm/context/*`, `tasks/{id}/workspace`, legacy `GET /api/swarm/<slug>` | `resources.swarm_read`, `context_view.expand`, `workspace_tails` | Read, Redis | App server |
 | `PUT swarm/controls`, `POST swarm/actions`, legacy `PUT /api/swarm/<slug>` | `put_swarm`, `admin.control` | Swarm command | App server |
 | `POST lifecycle/actions` | `admin.lifecycle` | Command | App server |
-| `GET`/`PATCH routing/settings`, `GET`/`PATCH hives/*`, `GET monitor` | `routing.settings`, `hives.route`, `monitor.route` | Read and write, Redis | App server |
+| `GET`/`PATCH routing/settings`, `GET`/`PATCH hives/*`, `GET monitor` | `routing.settings`, `hives.route`, `monitor.route` | Read and write, Redis. `GET monitor` answers the last reading of its process with its `age_ms` and takes the next one in the background | App server |
 | `POST proof-ledgers/*` | `proofs.route` | Command | App server |
 | `GET`/`POST migrations/{slug}` | `storage_migration.hosted.route` | Import and capture | API, operator principal only |
 | `GET`/`PUT layout`, `GET tips` | `admin.layout`, `page_tips.values` | Page settings | API (layout is per viewer data); tips move into frontend static files |

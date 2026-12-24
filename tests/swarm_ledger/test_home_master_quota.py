@@ -100,7 +100,7 @@ def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
         page.goto(base + "/")
         page.wait_for_function("() => document.querySelector('.monitor[data-stale]')")
         agents = page.text_content(".monitor .fm[data-key=agents] dd")
-        shown = page.eval_on_selector(".monitor", "el => [el.dataset.stale, el.title || el.dataset.tip || '']")
+        shown = page.eval_on_selector(".monitor", "el => [el.dataset.stale, el.title]")
         page.close()
     assert agents == "1"
     assert shown == [stale, f"Read {age_ms // 1000} seconds ago"]
