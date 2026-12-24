@@ -50,6 +50,12 @@ def waiting(folder: Path, seat: str) -> int:
     return len(_mine(folder, seat)[0])
 
 
+def places(folder: Path, seat: str) -> list[int]:
+    """Where the lines sent to ``seat`` it has not read yet stand in the room, counted from one."""
+    read = _read_at(folder, seat)
+    return [place for place, line in enumerate(_lines(folder), 1) if place > read and line.get("to") == seat]
+
+
 def unread(folder: Path, seat: str) -> list[Line]:
     """The lines sent to ``seat`` since it last read, marking them read."""
     mine, total = _mine(folder, seat)

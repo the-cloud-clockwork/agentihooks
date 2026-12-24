@@ -119,13 +119,15 @@ def _open_stages(folder: Path, seat: str) -> bool:
 
 
 def _room_notice(folder: Path, seat: registry.Seat, herdr: Herdr) -> bool:
-    count = room.waiting(folder, seat.seat)
+    """Tell the seat of its unread lines when one is newer than the line told last, whose place the stamp keeps."""
+    unread = room.places(folder, seat.seat)
+    newest = unread[-1] if unread else 0
     told = _stamp(folder, seat.seat, "room.told")
-    if count < _number(told):
-        told.write_text(str(count))
-    if count <= _number(told) or not herdr.prompt(seat.pane_id, ROOM.format(count=count)):
+    if newest < _number(told):
+        told.write_text(str(newest))
+    if newest <= _number(told) or not herdr.prompt(seat.pane_id, ROOM.format(count=len(unread))):
         return False
-    told.write_text(str(count))
+    told.write_text(str(newest))
     return True
 
 
