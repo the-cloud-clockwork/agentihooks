@@ -1,0 +1,11 @@
+{
+  "id": "hive-pod-identity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-03-write-member",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive names the pod that acts for it by the name its hive record lists; off, the default, no pod is named, written or read.",
+  "seam": "scripts.hive.pod_identity enabled, name, own and named",
+  "tests": [
+    "tests/hive/test_pod_identity.py::test_the_switch_is_off_unless_the_setting_says_yes",
+    "tests/hive/test_pod_identity.py::test_the_switch_is_read_from_the_environment_a_caller_names"
+  ]
+}
