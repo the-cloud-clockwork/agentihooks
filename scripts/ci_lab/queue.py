@@ -304,7 +304,7 @@ class Queue:
         self._reap = Change(client, REAP, queue_steps.reap, self.turn)
         self._retry = Change(client, RETRY, queue_steps.retry, self.turn)
         self._prune = Change(client, PRUNE, queue_steps.prune, self.turn)
-        self._tally = Change(client, TALLY, queue_steps.tally, self.turn)
+        self._tally = Change(client, TALLY, queue_steps.tally)
         self._drain = client.register_script(DRAIN)
         self._demote = Change(client, DEMOTE, queue_steps.demote, self.turn)
 
@@ -519,7 +519,8 @@ class Queue:
         return [_job(job) for job in self.leased()]
 
     def tally(self, job: Job) -> bool:
-        """Mark the job's finished attempt counted; True only for the first caller of that attempt."""
+        """Mark the job's finished attempt counted; True only for the first caller of that attempt. It never waits for
+        the queue's turn: it changes only the finished job's own record, which no worker writes any more."""
         return bool(self._tally(keys=[_job(job.id)], args=[job.attempts]))
 
     def extend(self, job: str, token: str, expires_ms: int, heartbeat_ms: int = 0) -> bool:
