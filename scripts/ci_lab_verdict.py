@@ -7,10 +7,13 @@ lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authori
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
 gate fails like any other and the step prints an error that names the check and the command that grades it again.
+On a gate run GATE_BASE names the revision the gate compares with, and a check graded against another base, or naming
+none, counts as absent.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -38,6 +41,7 @@ LOST = (
 POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
+AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
 
 Fetch = Callable[[str], list[dict[str, Any]]]
 
@@ -75,6 +79,17 @@ def lost(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[
     newest = {check: _newest(runs, app) for check, runs in listings.items()}
     ended = (COMPLETED, NEUTRAL)
     return [check for check, run in newest.items() if run is not None and (run["status"], run["conclusion"]) == ended]
+
+
+def graded_base(run: Mapping[str, Any]) -> str:
+    """Return the base revision a lab check's summary says it was graded against, empty when it names none."""
+    found = AGAINST.search(str((run.get("output") or {}).get("summary") or ""))
+    return found[1] if found else ""
+
+
+def against(fetch: Fetch, base: str) -> Fetch:
+    """Return a fetch that lists only the check runs graded against the base, or every run without a base."""
+    return lambda check: [run for run in fetch(check) if not base or graded_base(run) == base]
 
 
 def remembering(fetch: Fetch, seen: dict[str, list[dict[str, Any]]]) -> Fetch:
@@ -167,7 +182,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
-        outputs = lab_outputs(Path(grader), authoritative, remembering(fetcher(repo, sha), seen), app, WAIT_S)
+        fetch = against(fetcher(repo, sha), environ.get("GATE_BASE", ""))
+        outputs = lab_outputs(Path(grader), authoritative, remembering(fetch, seen), app, WAIT_S)
         notes = [LOST.format(check=check) for check in lost(seen, app)]
     else:
         raise ValueError(f"unknown step {step!r}; expected authority or verdict")

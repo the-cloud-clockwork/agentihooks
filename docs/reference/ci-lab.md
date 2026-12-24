@@ -1807,8 +1807,17 @@ both of these hold:
 | `pull_request` delivery on `/github` | The action is `opened`, `synchronize`, `reopened` or `closed` | `ci.lab.head.pull_request` | The pull request's head and base SHA | The pull request's author |
 | `merge_group` delivery on `/github` | The action is `checks_requested` | `ci.lab.head.merge_group` | The group's `head_sha` and `base_sha` | The delivery's sender |
 | `check_run` delivery on `/github` | The action is `rerequested` and the check's name starts with `lab` | `ci.lab.head.check_run` | The run's `head_sha`, and the base of its first pull request, empty when it has none | The delivery's sender |
+| `check_run` delivery on `/github` for a gate run | The `lab-authority` job of GitHub Actions completed with success on `dev`, which only a gate run posts there. The completed check is recorded for the shadow comparison as well | `ci.lab.head.gate` | The run's `head_sha`, and an empty base, which the scheduler fills with the dev revision `main` names as promoted | The delivery's sender |
 | Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
 | Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
+
+A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
+promoted revision lists, against the same base the gate run compares with. It builds no mutation
+unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
+revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`.
+The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
+only when its summary names the gate run's base, so the shadow grade of the same push never stands in
+for it.
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
