@@ -456,7 +456,7 @@ class CodexAdapter:
     """
 
     name = "codex"
-    markers = (_MANAGED_HEADER, _MANAGED_FOOTER)
+    markers: tuple[str, str] = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """

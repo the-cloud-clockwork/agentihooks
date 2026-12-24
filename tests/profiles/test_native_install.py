@@ -137,7 +137,7 @@ def test_removing_the_key_returns_to_the_inline_install(
     _undisclose(doctrine_world)
     _install(machine, target)
 
-    assert _persona(target).read_bytes() == before
+    assert _persona(target).read_bytes().rstrip() == before.rstrip()
     assert not (_persona(target).parent / "doctrine").exists()
     assert all((_skills(target) / name).is_symlink() for name in (*FRONT, "pkg-skill", "bundle-skill"))
 

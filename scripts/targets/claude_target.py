@@ -19,6 +19,7 @@ import json
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -290,11 +291,11 @@ def enabled_plugins(
     return {**operator, **owned, **layered}
 
 
-def _install_rule_files(dst: Path, sources: list[Path], filter_fn) -> None:
+def _install_rule_files(dst: Path, sources: list[Path], filter_fn: Callable[[Path], bool]) -> None:
     from scripts.targets._common import _atomic_write
 
     _i = _install_module()
-    items = {}
+    items: dict[str, Path] = {}
     for src in sources:
         if src.is_dir():
             items.update(
@@ -389,7 +390,7 @@ def _mark_homes(root: Path, keys: list[str]) -> None:
 
 class ClaudeAdapter:
     name = "claude"
-    markers = ("<!-- agentihooks compiled profile -->", "<!-- end agentihooks compiled profile -->")
+    markers: tuple[str, str] = ("<!-- agentihooks compiled profile -->", "<!-- end agentihooks compiled profile -->")
 
     def home(self) -> Path:
         return _install_module().CLAUDE_HOME
@@ -434,7 +435,7 @@ class ClaudeAdapter:
         _i._cprint(f"[OK] Wrote {existing_settings_path}")
         return existing_settings_path
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         _i = _install_module()
         dst = _i.CLAUDE_HOME / subdir
         if subdir == "rules":
@@ -456,7 +457,7 @@ class ClaudeAdapter:
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """The install's own CLAUDE.md writer, which keeps the operator's original and the blocks of other tools."""
         _i = _install_module()
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(prefix=".agentihooks-", dir=self.home()) as folder:
             Path(folder, "CLAUDE.md").write_text(text)
             _i._install_system_prompt(Path(folder), profile_chain[-1])
         _i._claim_claude_md_ownership(self.home() / "CLAUDE.md")

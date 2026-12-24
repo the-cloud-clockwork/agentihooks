@@ -27,8 +27,10 @@ def _sections(home: Path) -> dict[str, dict[str, Any]]:
         record: object = json.loads((home / INDEX).read_text())
     except (OSError, ValueError):
         return {}
-    sidecar = cast(dict[str, Any], record).get("sidecar") if isinstance(record, dict) else None
-    return (sidecar or {}).get("sections") or {}
+    if not isinstance(record, dict):
+        return {}
+    sidecar = cast(dict[str, Any], cast(dict[str, Any], record).get("sidecar") or {})
+    return cast(dict[str, dict[str, Any]], sidecar.get("sections") or {})
 
 
 def _message(doc_id: str, digest: str, home: Path) -> str:

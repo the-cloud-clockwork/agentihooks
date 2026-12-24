@@ -26,6 +26,7 @@ import os
 import shlex
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -190,7 +191,7 @@ class CopilotAdapter:
     """
 
     name = "copilot"
-    markers = (_MANAGED_HEADER, _MANAGED_FOOTER)
+    markers: tuple[str, str] = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """
@@ -508,7 +509,7 @@ class CopilotAdapter:
             "wrapper invalidates the hash and the hook needs re-approving."
         )
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """
         A name that used to be a command and is now a real skill still has our translated directory sitting on it. The
         symlinker refuses to replace a non-symlink, so without this the real skill would never install — and nothing

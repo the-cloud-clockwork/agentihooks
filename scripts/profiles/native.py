@@ -11,7 +11,7 @@ import shutil
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -113,7 +113,7 @@ def _publish(owner: str, folder: Path, wanted: Mapping[str, Wanted]) -> None:
                 continue
             skill_folders.copy(skill.source, Path(stage, name), skill.listed)
             digest = skill_folders.digest(Path(stage, name))
-            owners = {owner, *(row or {}).get("owners", ())}
+            owners = {owner, *(cast(list[str], row["owners"]) if row and "owners" in row else ())}
             rows.append({**_row(path, skill.source, "skills", digest, owners), "listed": skill.listed})
             if skill_folders.digest(path) != digest:
                 changed.append(path)
@@ -176,7 +176,7 @@ def _inline_neighbour(target: str, folder: Path) -> bool:
 
 
 @contextmanager
-def _doctrine(home: Path, compiled: Plan, owner: str) -> Iterator[None]:
+def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
     """The compiled doctrine in the home for the time of the block, and for good once the block ends well."""
     from scripts.profiles import doctrine
 
@@ -205,11 +205,14 @@ def _doctrine(home: Path, compiled: Plan, owner: str) -> Iterator[None]:
 
 @dataclass(frozen=True)
 class Disclosed:
-    """The feature and persona steps of an install for a chain compiled into a plan."""
+    """A harness adapter whose feature and persona steps install a chain compiled into a plan."""
 
     adapter: TargetAdapter
     dirs: Dirs
     compiled: Plan
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.adapter, name)
 
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand."""

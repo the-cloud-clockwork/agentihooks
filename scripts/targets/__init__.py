@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, Sequence
 
@@ -106,7 +107,7 @@ class TargetAdapter(Protocol):
         """
         ...
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """Install one feature kind (skills/agents/commands/rules) from its
         resolved source layers. Claude symlinks all four into ``~/.claude``;
         codex symlinks skills to ``~/.agents/skills``, translates commands to
