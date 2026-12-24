@@ -1,0 +1,22 @@
+{
+  "id": "mutation-beside-release",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-release",
+  "behaviour": "The mutation jobs of a full gate keep their own colour and hold no release: the promotion neither waits for them nor turns red by them, while any other red, unfinished or unknown job still holds it. Gate Required and pull request runs stay as they were, the merge summary names survivors by file and files not graded, and the swarm files no task for these jobs.",
+  "seam": "The Promotion ready job of the Tests workflow, the promotion script, scripts.ci_mutation.beside, scripts.swarm.dev_red and scripts.swarm.promotion_watch",
+  "tests": [
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_promotion_reaches_every_job_but_the_mutation_ones",
+    "tests/contracts/promotion/test_mutation_beside.py::test_gate_required_keeps_its_mutation_needs_and_promotion_ready_repeats_its_check",
+    "tests/contracts/promotion/test_mutation_beside.py::test_promotion_ready_holds_on_every_graded_job_that_did_not_pass",
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_promotion_script_and_the_watches_name_the_same_jobs",
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_mutation_jobs_keep_their_colour",
+    "tests/contracts/promotion/test_mutation_beside.py::test_a_report_names_its_survivors_by_file_and_the_files_not_graded",
+    "tests/contracts/promotion/test_mutation_beside.py::test_a_long_report_names_how_many_survivors_it_leaves_out",
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_summary_is_added_to_the_step_summary",
+    "tests/contracts/promotion/test_mutation_beside.py::test_a_gate_red_by_mutation_alone_blocks_no_task_and_files_none",
+    "tests/contracts/promotion/test_mutation_beside.py::test_the_operators_decision_is_recorded_as_a_demotion_of_one_control",
+    "tests/swarm/test_fresh_checks.py::test_the_beside_release_check_fails_once_a_mutation_job_counts_as_red_again",
+    "tests/swarm/test_promotion_watch.py::test_a_mutation_job_no_runner_took_never_counts_as_waiting",
+    "tests/swarm/test_promotion_watch.py::test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes"
+  ]
+}
