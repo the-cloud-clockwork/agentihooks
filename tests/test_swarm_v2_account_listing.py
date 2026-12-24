@@ -76,8 +76,8 @@ def test_a_listing_reads_the_hives_once_however_many_accounts(
 
 @pytest.mark.feature("quota-account-listing-one-read")
 def test_a_listing_keeps_each_accounts_own_newest_reading(store: RedisStore) -> None:
-    hive(store, "one", {"account-0": 10.0, "account-1": 50.0}, NOW_MS)
-    hive(store, "two", {"account-0": 20.0, "account-1": 60.0}, NOW_MS - 1000)
+    hive(store, "one", {"account-0": 20.0, "account-1": 60.0}, NOW_MS - 1000)
+    hive(store, "two", {"account-0": 10.0, "account-1": 50.0}, NOW_MS)
     newest = quota.Observation(
         "account-1",
         "claude",
