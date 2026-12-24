@@ -299,3 +299,18 @@ def test_the_cleanup_reads_check_fails_once_the_heartbeat_or_the_question_of_eac
         assert not check()
     with patch.object(automated_gc, "_held", questions_alone):
         assert not check()
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+def test_the_unstarted_session_check_fails_once_such_a_session_is_skipped_or_a_listed_one_is_freed() -> None:
+    from scripts.hub import launch_checks
+
+    def never(*_: object) -> bool:
+        return False
+
+    check = fresh_proof.CHECKS["unstarted-session-freed"]
+    assert check()
+    with patch.object(launch_checks.LaunchChecks, "_unchecked", never):
+        assert not check()
+    with patch.object(launch_checks, "live", never):
+        assert not check()

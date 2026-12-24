@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 
 def how_we_work_open() -> bool:
@@ -513,3 +513,40 @@ def storage_own_errors() -> bool:
     return raises(lambda: gone.get("probe"), errors.StoreGone, client.ConnectionError) and raises(
         lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, client.DataError
     )
+
+
+def unstarted_session_freed() -> bool:
+    """Whether a session admitted with no launch check is freed once its launch window passed, and an earlier, a started
+    or a listed one is kept."""
+    from scripts.hive import execution_stop, reports
+    from scripts.hub.launch_checks import HUNG_MS, LaunchChecks
+    from scripts.swarm import launch_check
+    from scripts.swarm.store import AgentRecord
+
+    def joined(*parts: str) -> str:
+        return ":".join(parts)
+
+    def unknown(*_: object) -> str:
+        return execution_stop.UNKNOWN
+
+    agent = AgentRecord(
+        "probe", "eng", "probe", state="starting", started_at=1, execution_id="probe", generation=1, hive="probe"
+    )
+
+    def freed(now: int, start: object = None, listed: tuple[str, ...] = ()) -> bool:
+        bus: Any = MagicMock()
+        bus.for_swarm.return_value.state.return_value.get.return_value = None
+        store: Any = Mock(key=joined)
+        store.agents.return_value = [agent]
+        store.redis.hget.return_value = json.dumps([agent.execution_id, agent.generation])
+        admission = Mock()
+        with (
+            patch.object(launch_check, "pending", return_value={}),
+            patch.object(execution_stop, "started", return_value=start),
+            patch.object(reports.Reports, "read", return_value={"names": list(listed)}),
+        ):
+            LaunchChecks(bus, store, admission, stop=unknown).check("probe", now)
+        return admission.free.call_args_list == [call("probe", agent)]
+
+    due = agent.started_at + HUNG_MS
+    return freed(due) and not (freed(due - 1) or freed(due, start=object()) or freed(due, listed=(agent.name,)))
