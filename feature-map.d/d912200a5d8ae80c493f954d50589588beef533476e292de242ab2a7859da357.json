@@ -2,12 +2,12 @@
   "id": "delivery-queue-admission",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-queue-admission",
-  "behaviour": "The merge queue refuses a delivery whose changed file count is unread or above the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap, a count GitHub reports above the cap being read again from the comparison of the head with the current tip of dev, unless the current master recorded an over cap decision for the observed head and count on a task that owns the pull request, and a delivery no task of the swarm owns, before it enqueues or squashes. No smallest size holds a delivery. It checks inside the final enqueue step and reads the owning tasks from the journal's swarm. A master hotfix and a head the queue journal already admitted skip the check, and the journal records every admission and exemption, priority moves included. The delivery summary and the packaged planner guidance name the cap and never say split.",
-  "seam": "merge_queue.operate queue path through batching_admission, size_admission and current_files, delivery_batching.admission and oversize, queue_record.Journal.admitted, ledger_tasks over cap decision writer check, cli.cmd_merge hotfix exemption, merge_queue.prioritize journal and delivery_requirements.render",
+  "behaviour": "The merge queue refuses a delivery whose changed file count is unread or above the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap, a count GitHub reports above the cap being read again from the comparison of the head with the current tip of dev, unless the current master recorded an over cap decision for the observed head and count on a task that owns the pull request, and a delivery no task of the swarm owns, before it enqueues or squashes. No smallest size holds a delivery. It checks inside the final enqueue step and reads the owning tasks from the journal's swarm. A master hotfix and a head the queue journal already admitted skip the check, and the journal records every admission and exemption, priority moves included. The packaged planner guidance names the cap and never says split.",
+  "seam": "merge_queue.operate queue path through batching_admission, size_admission and current_files, delivery_batching.admission and oversize, queue_record.Journal.admitted, ledger_tasks over cap decision writer check, cli.cmd_merge hotfix exemption and merge_queue.prioritize journal",
   "tests": [
     "tests/swarm/test_delivery_batching.py::test_compliant_file_counts_keep_existing_enqueue",
     "tests/swarm/test_delivery_batching.py::test_twenty_one_file_delivery_is_refused_before_mutation",
-    "tests/swarm/test_delivery_batching.py::test_delivery_context_and_installed_planner_agree",
+    "tests/swarm/test_delivery_batching.py::test_the_installed_planner_names_the_file_cap_and_never_splits",
     "tests/swarm/test_delivery_batching.py::test_missing_size_is_never_an_isolated_exception",
     "tests/swarm/test_delivery_batching.py::test_a_pull_request_no_task_owns_is_refused",
     "tests/swarm/test_delivery_batching.py::test_an_unreadable_ledger_refuses_the_queue",
@@ -40,7 +40,6 @@
   "rules": [
     "delivery-cli-journal-scope-bypass",
     "delivery-squash-batching-bypass",
-    "delivery-enqueue-batching-bypass",
-    "delivery-summary-batching-bypass"
+    "delivery-enqueue-batching-bypass"
   ]
 }

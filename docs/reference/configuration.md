@@ -120,7 +120,6 @@ Controls the Token Control Layer, which reduces context window consumption in ag
 | `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads of a session are kept after the last one (6 hours). A compaction clears them. |
 | `CONTEXT_AUDIT_ENABLED` | `true` | Track cumulative byte output per tool type across the session. Emits an audit report on Stop when fill exceeds `CONTEXT_AUDIT_THRESHOLD_PCT`. |
 | `CONTEXT_AUDIT_THRESHOLD_PCT` | `70` | Context fill % threshold for emitting the audit report on Stop. |
-| `COMPACT_SUGGEST_ENABLED` | `true` | Replace generic "/compact" warnings with smart suggestions showing top context consumers from audit data. |
 
 ---
 
@@ -142,8 +141,6 @@ configured baseline, and the override clears when the session ends.
 ---
 
 ## Delivery Requirements
-
-Every agent session starts with a delivery requirements summary of at most 50 words, injected at `SessionStart` on the Claude, Codex and Copilot targets for standalone sessions and swarm seats alike. `agentihooks init` prints the same summary as its last line. The summary names both file settings below, sends related work straight to dev as one delivery between them with no pull request, never split, sends a delivery above the cap whole to the master, and asks for the source root fix rather than a workaround the user did not ask for.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

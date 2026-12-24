@@ -7,7 +7,6 @@ from typing import Any, cast
 import pytest
 
 from hooks import config
-from hooks.context import delivery_requirements
 from scripts import ci_requeue
 from scripts.swarm import change_class, ledger_client, merge_queue, queue_record, readiness
 from scripts.swarm.store import SwarmError
@@ -405,17 +404,14 @@ def test_a_small_delivery_is_queued_without_a_swarm(count: int, monkeypatch: pyt
 
 
 @pytest.mark.feature("delivery-queue-admission")
-def test_delivery_context_and_installed_planner_agree() -> None:
-    context = delivery_requirements.render(20)
+def test_the_installed_planner_names_the_file_cap_and_never_splits() -> None:
     planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
-    assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT" in context
     for term in ("AGENTIHOOKS_CODEREVIEW_FILELIMIT", "sibling"):
         assert term in planner
-    for text in (context, planner):
-        assert "MIN_FILES" not in text
-        assert text.lower().count("split") == text.lower().count("never split")
-        assert "divide" not in text.lower()
-        assert "twenty" not in text.lower()
+    assert "MIN_FILES" not in planner
+    assert planner.lower().count("split") == planner.lower().count("never split")
+    assert "divide" not in planner.lower()
+    assert "twenty" not in planner.lower()
 
 
 @pytest.mark.parametrize("size", [None, 0, "9", True])

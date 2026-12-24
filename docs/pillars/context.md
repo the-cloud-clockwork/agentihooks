@@ -223,17 +223,12 @@ Context audit (fill: 78%, total tool output: 842K):
   Write: 19K (2%)
 ```
 
-### Smart compact suggestions
-
-When the audit report is available, the generic `/compact` reminder is replaced with a targeted suggestion naming the actual top consumers — so the operator knows exactly what to trim before compacting.
-
 ### Configuration
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CONTEXT_AUDIT_ENABLED` | `true` | Enable per-tool byte tracking |
 | `CONTEXT_AUDIT_THRESHOLD_PCT` | `70` | Fill % threshold for emitting the report at session end |
-| `COMPACT_SUGGEST_ENABLED` | `true` | Replace generic `/compact` warnings with audit-informed suggestions |
 
 ---
 

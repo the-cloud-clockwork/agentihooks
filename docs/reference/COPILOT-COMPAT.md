@@ -213,7 +213,7 @@ generously (30s) rather than tightly.
 | Hooks | `~/.copilot/hooks/*.json` | repo scope `.github/hooks/*.json` |
 | Persona | `~/.copilot/copilot-instructions.md` | see the instruction list below |
 | Project doc | `<repo>/CLAUDE.md` | **native, no config needed** — unlike codex, which needs `project_doc_fallback_filenames` |
-| Project rules | — | no loader; `hooks/context/project_bridge.py` injects `<repo>/.claude/rules/*.md` + the project `MEMORY.md` at SessionStart |
+| Project rules | — | no loader; agentihooks adds none |
 | Instructions | `~/.copilot/instructions/**/*.instructions.md` | path-scoped; not used by agentihooks |
 | MCP | `~/.copilot/mcp-config.json` | key `mcpServers`; repo scope `.mcp.json` / `.github/mcp.json` |
 | Skills | `~/.copilot/skills/`, `~/.agents/skills/` | agentihooks uses the open standard dir, shared with codex. Repo scope: `.github/skills/`, `.agents/skills/`, **`.claude/skills/`** — so a Claude-shaped repo's skills load with no link, and `needs_repo_skills_link()` is False for copilot |
@@ -394,9 +394,8 @@ session id for the transcript-driven events only.
   reference calls the event fire-and-forget and three open issues
   (github/copilot-cli#2142, #2585, #2980) report the field being ignored. On
   1.0.83 it works: a `copilot -p` canary quoted three SessionStart-injected
-  banners back verbatim, which is what the project bridge relies on. The smoke
-  test's rule canary is the regression guard; the documented fallbacks are
-  `userPromptTransformed` and the first `userPromptSubmitted`.
+  banners back verbatim. The documented fallbacks are `userPromptTransformed`
+  and the first `userPromptSubmitted`.
 - **`postToolUse` `additionalContext` is capped at 10 KB** upstream (documented),
   with no notice when it cuts. `context_cap_bytes()` in
   `hooks/targets/capabilities.py` truncates with a visible marker instead.

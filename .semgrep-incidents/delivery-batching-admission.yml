@@ -52,16 +52,3 @@ rules:
               ...
               $EVIDENCE.update(batching_admission($URL, $RAW, ...))
               return journaled(..., lambda: graphql(QUEUE, $VARIABLES, $RUN))
-  - id: delivery-summary-batching-bypass
-    languages: [python]
-    severity: ERROR
-    message: The installed delivery summary must send finished work to dev at once and keep one delivery whole under the file cap.
-    paths:
-      include:
-        - /hooks/context/delivery_requirements.py
-        - delivery-batching-admission.py
-    patterns:
-      - pattern: |
-          def render(...):
-              ...
-      - pattern-not-regex: '(?s)finished work goes to dev at once, no pull request.*ships whole, never split.*AGENTIHOOKS_CODEREVIEW_FILELIMIT\s*\(\{[^}]+\}\).*send the master the count'

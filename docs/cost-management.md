@@ -40,7 +40,6 @@ AgentiHooks solves all four.
 | **Bash output filtering** | Verbose docker/kubectl/git/test/build output flooding context | **5K-50K tokens per command** |
 | **File read deduplication** | Claude re-reading the same unchanged file multiple times | **2K-20K tokens per duplicate read** |
 | **MCP lazy loading** | 26 MCP tool schemas loaded upfront every turn | **~79K tokens per session** |
-| **Smart compact suggestions** | Generic "/compact" warnings that don't tell you what to drop | **Faster, more effective compaction** |
 | **Context audit tracking** | No visibility into what tools consume the most context | **Informed compaction decisions** |
 | **MCP surface area reporting** | Heavy MCP servers silently consuming context every turn | **10K-100K tokens per session** |
 | **CLAUDE.md linting** | Bloated CLAUDE.md paying tokens on every turn | **500-5K tokens per turn** |
@@ -198,20 +197,6 @@ Context audit (fill: 82%, total tool output: 245K):
 
 ---
 
-### 10. Smart compact suggestions
-
-Replaces generic "/compact" warnings with actionable suggestions based on context audit data:
-
-```
-CONTEXT 65% -- consider /compact soon -- top consumers: Read (50K), Bash (32K), Agent (28K)
-```
-
-| Variable | Default | What it controls |
-|----------|---------|-----------------|
-| `COMPACT_SUGGEST_ENABLED` | `true` | Use smart suggestions vs generic warnings |
-
----
-
 ### 13. MCP surface area reporting
 
 CLI tool that analyzes MCP server configurations and reports estimated token overhead.
@@ -253,7 +238,7 @@ Moving workflow-specific content from CLAUDE.md (loaded every turn) to skills (l
 | **Input** | File read dedup | On | 2K-20K/read | `FILE_READ_CACHE_ENABLED` |
 | **Schema** | MCP lazy loading | On | ~79K/session | `ENABLE_TOOL_SEARCH` |
 | **Awareness** | Statusline cost/burn | On | Prevents waste | `TOKEN_MONITOR_ENABLED` |
-| **Awareness** | Context warnings (smart) | On | Prevents resets | `COMPACT_SUGGEST_ENABLED` |
+| **Awareness** | Context warnings | On | Prevents resets | *(always on)* |
 | **Awareness** | Context audit | On | Informed compaction | `CONTEXT_AUDIT_ENABLED` |
 | **Awareness** | Native rate limit display | On | Prevents limit hits | *(native)* |
 | **Startup** | CLAUDE.md linting | CLI | 500-5K/turn | `agentihooks lint-claude` |
