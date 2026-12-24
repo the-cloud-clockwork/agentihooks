@@ -250,7 +250,9 @@ module.exports.closeAbandoned = async ({ github, context, core, app, deadline = 
       context.payload.repository.full_name !== repository) return;
   if (!app) throw new Error('The promotion App slug is required to recognise its own pull requests');
   const api = { owner, repo };
-  context = { ...context, sha: context.payload.inputs?.head || context.sha };
+  const sent = context.payload.inputs?.head;
+  if (sent && await refusal(github, api, sent, context.sha)) return;
+  context = { ...context, sha: sent || context.sha };
   const run = `${context.serverUrl}/${repository}/actions/runs/${context.runId}`;
   const outcomes = [];
   const failures = [];
