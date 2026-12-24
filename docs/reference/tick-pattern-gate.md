@@ -259,7 +259,7 @@ without the grader, and it alone feeds `Gate — Required`.
 
 #### When it runs
 
-Once a day at 05:13 UTC, on the batch runner pool: it grades the
+Once a day at 05:13 UTC, on the batch pool: it grades the
 newest `dev` head against the released `main` and blocks neither. GitHub fires
 the schedule from `main`, so a change to the workflow file takes effect there
 once a release carries it.

@@ -1325,6 +1325,24 @@ def test_the_released_map_is_read_only_for_a_push_that_touches_the_map_of_a_clon
     assert "released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "fragment"))
 
 
+@pytest.mark.feature("prepush-released-feature-map")
+@pytest.mark.parametrize(("status", "planned"), [("watching", True), ("kept", True), ("retired", False)])
+def test_the_released_map_step_is_left_out_once_its_hold_is_retired(
+    mapped: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, planned: bool
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis, name = StoreDouble(), "_released_map_step"
+    metric = hold_expiry.HOLDS[name].metric
+    redis.set(f"{hold_expiry.KEY}:{name}", f'{{"metric": "{metric}", "status": "{status}"}}')
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.d/new.json": "{}\n"}, "fragment")
+
+    assert ("released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))) is planned
+
+
 @pytest.mark.feature("prepush-gate-lint")
 def test_a_pushed_file_that_swallows_an_exception_is_refused(
     released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]

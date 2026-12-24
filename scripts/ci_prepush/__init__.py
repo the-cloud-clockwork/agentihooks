@@ -45,6 +45,7 @@ WARNED = "::warning::"
 UNTESTED_HOLD = "_untested_step"
 MODULE_PAGE_GRADER = "scripts/module_groups.py"
 MODULE_PAGE_HOLD = "_module_page_step"
+RELEASED_MAP_HOLD = "_released_map_step"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -364,10 +365,13 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
 
 def _released_map_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the step that compares the feature map with the released one, or none when the branch leaves the map alone,
-    the repository holds no validator or this clone names no release."""
+    the repository holds no validator, this clone names no release or the hold is retired. Its number is the red dev push
+    runs per landing, a weak sign: a map fault turns lint of the full gate red, not a dev push run."""
     parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *parts)
     if not touched or not (root / FEATURE_GRADER).is_file() or not (release := _release(root)):
+        return []
+    if not hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
         return []
     released = _snapshot(root, release, grade / "released-map", *parts)
     command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--released", str(released)]

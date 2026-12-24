@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True)
     root, base = Path.cwd(), parser.parse_args(argv).base
     fork = _git(root, "merge-base", base, "HEAD").strip()
-    before = set(faults_at(root, fork)) if _git(root, "ls-tree", "--name-only", fork, PAGE) else set()
+    before = set(faults_at(root, fork)) if _git(root, "ls-tree", "--name-only", fork, PAGE) else set[str]()
     errors = [fault for fault in faults_at(root, "HEAD") if fault not in before]
     print(f"module groups page: {len(errors)} new faults")
     for error in errors:

@@ -168,6 +168,10 @@ the map with the one of the last release, by the two rules lint of the full gate
 keeps its released bytes, and an entry leaves only with a retired record. It reads the two maps and no test file. A
 clone that names no release runs no such stage.
 
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way. That number is a weak sign here: a map fault turns lint of the full
+gate red, not a `Dev push` run.
+
 | Refusal | Action |
 |---|---|
 | `feature map serialization churn in unchanged entries: [...]` | Give the named entries back their bytes of `origin/main`; a script that rewrites the whole map changes how characters such as a dash are written. |
