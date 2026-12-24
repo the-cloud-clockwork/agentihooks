@@ -1338,7 +1338,7 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
         for name, job in jobs.items()
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
-    assert {"unit", "mutation-refine"} <= set(partial)
+    assert {"unit", "mutation-refine", "lint", "docs", "test-count", "collect"} <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
         first, second = found

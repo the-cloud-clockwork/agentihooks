@@ -1074,10 +1074,24 @@ jobs:
         python-version: ["3.12"]
     steps:
       - &count-checkout
+        name: Check out the graded commit without old file contents
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v4
-        with:
+        env: &low-speed
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with: &count-checkout-depth
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
+
+      - &count-checkout-retry
+        name: Check out the graded commit without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *count-checkout-depth
 
       - &python
         name: Set up Python ${{ matrix.python-version }}
@@ -1227,6 +1241,7 @@ jobs:
         python-version: ["3.12"]
     steps:
       - *count-checkout
+      - *count-checkout-retry
 
       - *python
       - *day
@@ -1628,9 +1643,7 @@ jobs:
         id: checkout
         continue-on-error: true
         uses: actions/checkout@v4
-        env: &low-speed
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
-          GIT_HTTP_LOW_SPEED_TIME: "60"
+        env: *low-speed
         with: &unit-checkout
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -3121,11 +3134,22 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - name: Check out the graded commit without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &docs-checkout
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Check out the graded commit without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *docs-checkout
 
       - name: Select docs build
         if: ${{ !cancelled() }}
@@ -3177,11 +3201,21 @@ jobs:
       actions: write
       contents: read
     steps:
-      - &lint-checkout
+      - name: Check out the graded commit without old file contents
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v4
-        with:
+        env: *low-speed
+        with: &lint-checkout
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
+
+      - name: Check out the graded commit without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *lint-checkout
 
       # A failed cache download leaves the segment timer holding the step open until it fires.
       - &lint-python
@@ -3444,7 +3478,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - *lint-checkout
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
       # A failed cache download leaves the segment timer holding the step open until it fires.
       - *lint-python

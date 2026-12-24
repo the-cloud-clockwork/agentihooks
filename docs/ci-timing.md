@@ -2287,6 +2287,10 @@ Git aborts any HTTP transfer that stays below 1000 bytes per second for 60 secon
 
 The partial clone stays: a full blob checkout took longer and stored more than three times the `.git` bytes.
 
+### Other jobs with this checkout
+
+Since 24 December 2026 `lint`, `docs`, `test-count` and `collect` use the same two steps, and the `scan` and `gates` jobs of `semgrep.yml` fetch with the same filter and low speed limit in one step. Before that they fetched every old file content too. In run [51659537832](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51659537832) that took `docs` 572 seconds and `test-count` 733, and `lint` and `semgrep / gates` reached their job limits of 10 and 9 minutes before grading anything. The base and grader trees come from `git worktree add`, which fetches the contents it misses in one request.
+
 ### Checking a run
 
 List the unit shards of a run whose second checkout ran:
