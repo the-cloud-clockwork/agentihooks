@@ -177,6 +177,7 @@ def test_a_client_that_probes_the_newer_protocol_first_still_gets_its_pushes(sto
 
     monkeypatch.setattr(channel, "SETTLE_S", 0)
     probe = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+    seen: list[Any] = []
 
     async def drive():
         to_server, server_in = anyio.create_memory_object_stream(50)
@@ -188,19 +189,19 @@ def test_a_client_that_probes_the_newer_protocol_first_still_gets_its_pushes(sto
         async with anyio.create_task_group() as group:
             group.start_soon(partial(channel.run, store, "bob", server_in, server_out))
             await to_server.send(_message(id=1, method="server/discover", params=probe))
-            refused = await receive()
+            seen.append(await receive())
             await to_server.send(_message(id=2, method="initialize", params=INITIALIZE))
-            opened = await receive()
+            seen.append(await receive())
             await to_server.send(_message(method="notifications/initialized"))
             await to_server.send(_message(id=3, method="tools/list"))
             await receive()
-            item = store.send("alice", "bob", "hello")
+            seen.append(store.send("alice", "bob", "hello"))
             with anyio.fail_after(10):
-                pushed = await receive()
+                seen.append(await receive())
             group.cancel_scope.cancel()
-        return refused, opened, item, pushed
 
-    refused, opened, item, pushed = anyio.run(drive)
+    anyio.run(drive)
+    refused, opened, item, pushed = seen
     assert "error" in refused
     assert opened["result"]["protocolVersion"] == INITIALIZE["protocolVersion"]
     assert pushed == {"jsonrpc": "2.0", **channel.event(store.get(item.id))}
