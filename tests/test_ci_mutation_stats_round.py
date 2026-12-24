@@ -1,8 +1,12 @@
 """The mutation statistics round runs its shared tests to the end: a test fails there only for what it checks, never
 for the Docker-less batch runner or for reading the trampolined copies mutmut writes under mutants/."""
 
+import json
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -74,3 +78,48 @@ def test_the_timeout_rescan_ignores_a_changed_ci_helper_in_the_work_tree(
     run = tmp_path / "run"
     run.mkdir()
     assert test_ci_semgrep._findings(run, test_ci_semgrep.TIMEOUTS_ONLY, 0) == (0, 1)
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_a_workspace_that_selects_a_locked_test_passes_the_locked_config_scan(tmp_path: Path) -> None:
+    from scripts import locked_tests
+    from scripts.ci_mutation.runner import prepare_workspace
+
+    root, work = tmp_path / "repo", tmp_path / "work"
+    locked = locked_tests.LOCKED[0]
+    (root / locked).parent.mkdir(parents=True)
+    (root / locked).write_text("def test_kept():\n    assert True\n")
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\nasyncio_mode = "auto"\n')
+    work.mkdir()
+    prepare_workspace(root, work, ["hooks/sample.py"], [locked])
+    assert (work / locked).is_file()
+    assert locked_tests.unlocking_configs(work) == []
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_the_engine_takes_every_selected_test_from_the_selection_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation import selection
+
+    changes = {
+        "scripts/a.py": {"lines": [1], "tests": ["tests/test_b.py", "tests/test_a.py"]},
+        "scripts/b.py": {"lines": [1], "tests": ["tests/test_b.py", "tests/test_c.py"]},
+    }
+    lines = tmp_path / "lines.json"
+    lines.write_text(json.dumps(changes))
+    config = SimpleNamespace(pytest_add_cli_args_test_selection=[])
+    seen: list[list[str]] = []
+    runner = SimpleNamespace(
+        Config=SimpleNamespace(get=lambda: config),
+        PytestRunner=type("PytestRunner", (), {"run_tests": Mock(), "execute_pytest": Mock()}),
+        collect_source_file_mutation_data=None,
+        cli=lambda args: seen.append(config.pytest_add_cli_args_test_selection),
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setitem(sys.modules, "mutmut", SimpleNamespace(__main__=runner))
+    for name in [name for name in sys.modules if name == "scripts" or name.startswith("scripts.")]:
+        monkeypatch.setitem(sys.modules, name, sys.modules[name])
+    selection.run_selected(lines, (0, 1))
+    assert seen == [["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"]]

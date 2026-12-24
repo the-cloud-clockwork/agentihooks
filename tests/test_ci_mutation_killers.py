@@ -215,6 +215,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
         test_runner.run_tests(mutant_name=None, tests=["tests/test_x.py::t"])
 
     runner = SimpleNamespace(
+        Config=SimpleNamespace(get=lambda: SimpleNamespace(pytest_add_cli_args_test_selection=[])),
         collect_source_file_mutation_data=None,
         PytestRunner=PytestRunner,
         mutmut=SimpleNamespace(),
@@ -270,6 +271,7 @@ def test_a_mutant_killed_only_by_a_branch_new_test_dies_on_the_first_test_run(tm
         PytestRunner().run_tests(mutant_name="scripts.a.x_f__mutmut_1", tests=tests)
 
     runner = SimpleNamespace(
+        Config=SimpleNamespace(get=lambda: SimpleNamespace(pytest_add_cli_args_test_selection=[])),
         collect_source_file_mutation_data=None,
         PytestRunner=PytestRunner,
         mutmut=SimpleNamespace(),
