@@ -7,6 +7,7 @@ from agents are refused.
 
 import re
 from collections.abc import Callable, Collection
+from pathlib import Path
 from typing import Any, Protocol
 
 from scripts.gates import log
@@ -147,7 +148,9 @@ def _connect():
 
 
 class Door:
-    def __init__(self, slug: str, inner=None, connect=None, home=None) -> None:
+    def __init__(
+        self, slug: str, inner: Any = None, connect: Callable[[], Any] | None = None, home: Path | None = None
+    ) -> None:
         self.slug, self.inner, self.connect, self.home = slug, inner, connect or _connect, home
         self._redis = None
 
