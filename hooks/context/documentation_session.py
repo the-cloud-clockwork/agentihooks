@@ -121,7 +121,7 @@ def end(payload: dict) -> None:
         log("documentation dispatch unavailable", {"error": type(exc).__name__})
 
 
-def _queue(ledger: LedgerClient, row: dict, source: dict, evidence: dict, verdict: dict) -> str:
+def _queue(ledger: LedgerClient, row: dict, source: dict[str, Any], evidence: dict, verdict: dict) -> str:
     task = (
         "doc-"
         + hashlib.sha256(f"{row['swarm']}:{row['task'] or row['session']}".encode()).hexdigest()[:TASK_HASH_LENGTH]

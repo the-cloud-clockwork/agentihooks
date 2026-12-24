@@ -24,7 +24,7 @@ DIFF_NAMES = ("diff", "--name-only", "-z")
 DIFF_CONTENT = ("diff", "--no-ext-diff", "--unified=3")
 TRACKED_FILES = ("ls-files", "-z")
 COMMIT_SUBJECT = ("log", "-1", "--format=%s")
-GH_OPTIONS = {"text": True, "stderr": subprocess.DEVNULL, "timeout": 60}
+GH_OPTIONS: dict[str, Any] = {"text": True, "stderr": subprocess.DEVNULL, "timeout": 60}
 DIFF_SECTION = re.compile(r"^(?=diff --git )", re.MULTILINE)
 DIFF_PATH = re.compile(r"diff --git a/.+? b/(.+)")
 EXCLUDED_DOCS = {"AGENTS.md", "CLAUDE.md"}
@@ -110,8 +110,9 @@ def delivered_commits(source: dict[str, Any]) -> list[str]:
 
     if ledger_kinds.kind(source) not in done_gate.COMMITTED:
         return []
-    for recorded in ((source.get("proof") or {}).get("evidence"), source.get("pr_url")):
-        links = (recorded or "").split()
+    proof: dict[str, str] = source.get("proof") or {}
+    recorded: tuple[str, str] = (proof.get("evidence", ""), source.get("pr_url") or "")
+    for links in map(str.split, recorded):
         if links and all(map(done_gate.COMMIT_LINK.fullmatch, links)):
             return links
     return []
