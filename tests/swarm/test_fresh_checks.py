@@ -211,3 +211,18 @@ def test_the_message_step_check_fails_once_an_expiry_is_held_or_a_timeout_with_t
     assert check()
     with patch.object(Deadline, "expired", new_callable=PropertyMock, return_value=expired):
         assert not check()
+
+
+@pytest.mark.feature("lab-tally-outside-writer-turn")
+def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
+    from scripts.ci_lab import queue, queue_steps
+
+    def in_the_turn(client: Any, text: str, body: Any, turn: Any = None) -> queue_steps.Change:
+        return queue_steps.Change(client, text, body, turn or queue.Lock())
+
+    check = fresh_proof.CHECKS["lab-count-outside-turn"]
+    assert check()
+    with patch.object(queue, "Change", side_effect=in_the_turn):
+        assert not check()
+    with patch.object(queue_steps, "tally", return_value=1):
+        assert not check()

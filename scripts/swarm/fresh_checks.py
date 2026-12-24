@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 
 def how_we_work_open() -> bool:
@@ -302,3 +302,31 @@ def message_step_expiry() -> bool:
         and fails(name, ValueError("probe"), 0)
         for name in ("focus id push", "master loop", "deliver pending scope")
     )
+
+
+def lab_count_outside_turn() -> bool:
+    """Whether the lab counts a finished attempt once and without the turn its other queue writes take."""
+    from scripts.ci_lab import queue
+
+    marked: set[tuple[str, str]] = set()
+
+    def exists(key: str) -> int:
+        return 1
+
+    def hsetnx(key: str, field: str, value: int) -> int:
+        fresh = (key, field) not in marked
+        marked.add((key, field))
+        return int(fresh)
+
+    def run_step(body: Callable[[Any], int], script: Any) -> int:
+        return body(SimpleNamespace(exists=exists, hsetnx=hsetnx))
+
+    replies: dict[str, Any] = {"on_records.return_value": True, "run_step.side_effect": run_step}
+    turn = MagicMock()
+    with patch.object(queue, "Lock", return_value=turn):
+        jobs = queue.Queue(Mock(**replies))
+    job = cast(Any, SimpleNamespace(id="probe", attempts=0))
+    counted = [jobs.tally(job), jobs.tally(job)]
+    waited = turn.__enter__.call_count
+    jobs.offer("probe", 1, 0)
+    return counted == [True, False] and (waited, turn.__enter__.call_count) == (0, 1)
