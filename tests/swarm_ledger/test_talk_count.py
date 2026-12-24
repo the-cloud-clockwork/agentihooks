@@ -1,7 +1,6 @@
 """The talk count: the ledger server counts eng, ci and review talk writes between outcomes and refuses none."""
 
 import json
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -38,13 +37,6 @@ def budget(redis: Any, home: Path) -> talk.Budget:
     return talk.Budget(SLUG, connect=lambda: redis, home=home)
 
 
-def kept(gate: talk.Budget, *ops: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Write the ops through the gate, then publish it as the write route does after the commit."""
-    state, rejected = core.sync(SLUG, ops=list(ops), gate=gate)
-    gate.publish(rejected)
-    return state, rejected
-
-
 def say(redis: Any, home: Path, by: str = ENG, n: int = 0) -> tuple[dict[str, Any], list[str]]:
     op = {
         "op": "add",
@@ -55,7 +47,7 @@ def say(redis: Any, home: Path, by: str = ENG, n: int = 0) -> tuple[dict[str, An
         "to": "operator",
         "reply_to": OPERATOR_LINE,
     }
-    return kept(budget(redis, home), op)
+    return core.sync(SLUG, ops=[op], gate=budget(redis, home))
 
 
 def outcome(
@@ -63,7 +55,7 @@ def outcome(
 ) -> tuple[dict[str, Any], list[str]]:
     core.sync(SLUG, ops=[{"op": "task_add", "id": "add-t1", "by": "swarm", "task": "t1", "title": "t", "lane": "eng"}])
     op = {"op": "task_update", "id": f"u-{by}", "by": by, "item": "tasks/t1", "fields": fields or {"state": "pr"}}
-    return kept(budget(redis, home), op)
+    return core.sync(SLUG, ops=[op], gate=budget(redis, home))
 
 
 def gate_rows(home: Path) -> list[dict[str, Any]]:
@@ -163,7 +155,7 @@ def test_an_issue_link_is_not_an_outcome(redis: Any, tmp_path: Path) -> None:
 
 def test_a_refused_task_update_records_no_outcome(redis: Any, tmp_path: Path) -> None:
     op = {"op": "task_update", "id": "u-x", "by": ENG, "item": "tasks/missing", "fields": {"state": "pr"}}
-    _, rejected = kept(budget(redis, tmp_path), op)
+    _, rejected = core.sync(SLUG, ops=[op], gate=budget(redis, tmp_path))
     assert rejected == ["u-x"]
     assert progress.Progress(redis, SLUG).read(ENG).outcome_at == 0
 
@@ -172,7 +164,7 @@ def test_comments_and_followups_count_as_talk(redis: Any, tmp_path: Path) -> Non
     started(redis, CI)
     comment = {"op": "add", "thread": "phases/p1/comments", "id": "c1", "text": "did it", "by": CI}
     followup = {"op": "add_item", "id": "f1", "by": CI, "list": "followups", "text": "later"}
-    kept(budget(redis, tmp_path), comment, followup)
+    core.sync(SLUG, ops=[comment, followup], gate=budget(redis, tmp_path))
     assert talked(redis, CI) == 2
 
 
@@ -181,7 +173,7 @@ def test_only_worker_lanes_are_counted(redis: Any, tmp_path: Path, by: str) -> N
     extra = {} if by == "operator" else {"by": by, "to": "operator", "reply_to": OPERATOR_LINE}
     op = {"op": "add", "thread": "chat", "id": "m-x", "text": "hello", **extra}
     for n in range(talk.BUDGET + 2):
-        _, rejected = kept(budget(redis, tmp_path), {**op, "id": f"m-{n}"})
+        _, rejected = core.sync(SLUG, ops=[{**op, "id": f"m-{n}"}], gate=budget(redis, tmp_path))
         assert rejected == []
     assert talked(redis, by) == 0
 
@@ -191,82 +183,9 @@ def test_redis_down_lets_the_write_through_and_logs_nothing(redis: Any, tmp_path
         raise ConnectionError("refused")
 
     op = {"op": "add", "thread": "chat", "id": "m-down", "text": "hi", "by": ENG, "to": "operator"}
-    _, rejected = kept(talk.Budget(SLUG, connect=down), {**op, "reply_to": OPERATOR_LINE})
+    _, rejected = core.sync(SLUG, ops=[{**op, "reply_to": OPERATOR_LINE}], gate=talk.Budget(SLUG, connect=down))
     assert rejected == []
     assert gate_rows(tmp_path) == []
-
-
-COMMENT = {"op": "add", "thread": "phases/p1/comments", "id": "c1", "text": "did it", "by": ENG}
-
-
-@pytest.mark.feature("talk-count-outside-the-ledger-lock")
-def test_a_counted_write_reaches_the_state_store_only_after_it_is_kept(
-    redis: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import naming
-
-    started(redis)
-    reached: list[str] = []
-
-    def connect() -> Any:
-        reached.append("connect")
-        return redis
-
-    def resolve(name: str) -> str:
-        reached.append(name)
-        return name
-
-    monkeypatch.setattr(naming, "resolve_name", resolve)
-    gate = talk.Budget(SLUG, connect=connect)
-    _, rejected = core.sync(SLUG, ops=[COMMENT], gate=gate)
-    assert (rejected, reached, talked(redis)) == ([], [ENG], 0)
-    gate.publish(rejected)
-    assert reached == [ENG, "connect"]
-    assert talked(redis) == 1
-    gate.publish(rejected)
-    assert talked(redis) == 1
-
-
-@pytest.mark.feature("talk-count-outside-the-ledger-lock")
-def test_a_write_the_ledger_rejects_after_the_gate_is_not_counted(redis: Any, tmp_path: Path) -> None:
-    started(redis)
-    gate = budget(redis, tmp_path)
-    core.sync(SLUG, ops=[COMMENT], gate=gate)
-    gate.publish([COMMENT["id"]])
-    assert talked(redis) == 0
-
-
-@pytest.mark.feature("talk-count-outside-the-ledger-lock")
-def test_publishing_the_write_gate_counts_the_talk_it_admitted(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm_ledger import api_service
-
-    started(redis)
-    monkeypatch.setattr(talk.Budget.__init__, "__defaults__", (lambda: redis, None))
-    gate = api_service.write_gate(SLUG)
-    _, rejected = core.sync(SLUG, ops=[COMMENT], gate=gate)
-    assert (rejected, talked(redis)) == ([], 0)
-    gate.publish(rejected)
-    assert talked(redis) == 1
-
-
-@pytest.mark.feature("talk-count-outside-the-ledger-lock")
-def test_a_warm_writer_answers_before_the_talk_count_and_counts_before_it_ends(redis: Any) -> None:
-    from scripts.swarm_ledger import warm_writer
-
-    started(redis)
-    release = threading.Event()
-
-    def slow() -> Any:
-        assert release.wait(10)
-        return redis
-
-    gate = talk.Budget(SLUG, connect=slow)
-    with warm_writer.saving_behind(None):
-        kept(gate, COMMENT)
-        assert talked(redis) == 0
-        release.set()
-    assert talked(redis) == 1
-    assert talk.worker is None
 
 
 @pytest.mark.parametrize(("ops", "gated"), [([{"op": "ack", "id": "ack-1"}], True), (None, False), ([], False)])
@@ -327,10 +246,8 @@ def test_an_outcome_is_stamped_at_the_write_time(redis: Any, tmp_path: Path) -> 
     from types import SimpleNamespace
 
     op = {"op": "task_update", "id": "u1", "by": ENG, "item": "tasks/t1", "fields": {"state": "pr"}}
-    ctx = SimpleNamespace(meta={"events": [], "members": {}}, at=4242, refused=[], author=str)
-    gate = budget(redis, tmp_path)
-    assert gate.apply({"tasks": []}, op, ctx, lambda d, o, c: True) is True
-    gate.publish([])
+    ctx = SimpleNamespace(meta={"events": [], "members": {}}, at=4242, refused=[])
+    assert budget(redis, tmp_path).apply({"tasks": []}, op, ctx, lambda d, o, c: True) is True
     assert progress.Progress(redis, SLUG).read(ENG) == progress.Mark(4242, "task pr", 0)
 
 

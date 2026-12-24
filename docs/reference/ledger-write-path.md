@@ -78,7 +78,6 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Some writes |
 | Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
-| Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.

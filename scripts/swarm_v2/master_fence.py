@@ -10,7 +10,6 @@ follows its phase owner.
 import functools
 import json
 import os
-from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -266,10 +265,8 @@ class Fence:
     def _inner(self, doc, op, ctx, apply):
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
 
-    def publish(self, rejected: Collection[str]) -> None:
-        """Post each admitted decision the ledger kept, after its write committed, and pass it to the inner gate."""
-        if self.inner:
-            self.inner.publish(rejected)
+    def publish(self, rejected) -> None:
+        """Post each admitted decision the ledger kept, after its write committed."""
         from scripts.swarm_v2.masters_channel import MastersChannel
 
         for op_id, seat, by, text, at in self.decided:

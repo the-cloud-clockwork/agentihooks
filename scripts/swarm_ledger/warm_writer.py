@@ -15,7 +15,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from scripts.gates import talk
 from scripts.scheduler.service import ROOT, revision
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import routes
@@ -114,18 +113,16 @@ def moved(loaded: str) -> bool:
 
 @contextmanager
 def saving_behind(copies: host_entries.Copies | None) -> Generator[None]:
-    """Save and drop host copies and count talk on one worker inside, in order, and finish the queued ones before
-    leaving."""
+    """Save and drop host copies on one worker inside, in order, and finish the queued ones before leaving."""
+    if copies is None:
+        yield
+        return
     with ThreadPoolExecutor(1, thread_name_prefix="ledger-copy") as worker:
-        talk.worker = worker
-        if copies is not None:
-            copies.worker = worker
+        copies.worker = worker
         try:
             yield
         finally:
-            talk.worker = None
-            if copies is not None:
-                copies.worker = None
+            copies.worker = None
 
 
 def serve(where: Path, stopped: threading.Event, check_s: float = CHECK_S) -> int:
