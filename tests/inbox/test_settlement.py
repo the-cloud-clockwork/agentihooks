@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -189,7 +191,7 @@ def test_warmed_inbox_indexes_do_not_reload_closed_messages_for_a_settlement_rem
     loaded = []
     prefix = store.key("item") + ":"
 
-    def record(name, *rest):
+    def record(name: str, *rest: Any) -> None:
         if name == "HGETALL" and rest[0].startswith(prefix):
             loaded.append(rest[0])
 

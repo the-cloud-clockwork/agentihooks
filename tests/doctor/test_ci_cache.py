@@ -1,4 +1,5 @@
 import json
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -153,7 +154,7 @@ def test_cache_writer_lock_expires_if_the_writer_dies(monkeypatch, cache):
     assert not cache.exists(f"{ci_cache.PREFIX}lock")
 
 
-def test_cache_sweep_batches_shared_store_scans(cache):
+def test_cache_sweep_batches_shared_store_scans(cache: Any) -> None:
     from scripts.doctor import ci_cache
 
     seed = cache.pipeline(transaction=False)
@@ -176,7 +177,7 @@ def test_cache_sweep_does_not_block_other_clients_in_a_bulk_transaction(monkeypa
     pipelines = type(cache.pipeline())
     execute = pipelines.execute
 
-    def observed(pipeline, *args):
+    def observed(pipeline: Any, *args: Any) -> Any:
         if pipeline.transaction or pipeline.explicit:
             batches.append(len(pipeline.command_stack))
         return execute(pipeline, *args)

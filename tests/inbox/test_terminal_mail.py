@@ -1,5 +1,6 @@
 from argparse import Namespace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -37,7 +38,7 @@ def close(setup, monkeypatch):
 
 
 @pytest.mark.parametrize("own_server", [False, True], ids=["params0", "params1"])
-def test_setup_reads_no_key_another_fake_client_writes(setup, own_server):
+def test_setup_reads_no_key_another_fake_client_writes(setup: Any, own_server: bool) -> None:
     from tests.store_double import StoreDouble, StoreServer
 
     store, _, _ = setup

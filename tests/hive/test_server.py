@@ -104,7 +104,7 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.REDIS_STALLED})
 
 
-def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound():
+def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound() -> None:
     import fakeredis
     from redis.backoff import NoBackoff
     from redis.retry import Retry

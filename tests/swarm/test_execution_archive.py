@@ -237,7 +237,7 @@ def test_a_hive_member_reads_the_archive_it_may_only_read(store, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     archive = store.key("fixture", "executions-archive")
 
-    def refusing(name, *args):
+    def refusing(name: str, *args: object) -> None:
         assert name != "EVAL" or args[2] != archive, "the archive key was declared to a script"
 
     monkeypatch.setattr(store.redis.server, "on_command", refusing)

@@ -1,7 +1,7 @@
 """Automated cleanup reads what it decides on for all its agents together, and asks, records and ends as before."""
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -178,35 +178,16 @@ def test_an_agent_that_changes_after_the_reads_is_not_asked(change: str) -> None
     assert automated_gc.state(store, SLUG, later)["request"] == ""
 
 
-def requests(store: RedisStore, monkeypatch: pytest.MonkeyPatch, at: int) -> int:
+def requests(store: RedisStore, at: int) -> int:
     """How often one sweep goes to the store: each command alone, each one on a watching pipeline, each execute."""
-    made: list[Any] = []
-    batches: list[Any] = []
-    redis: Any = store.redis
-    pipe_type = type(redis.pipeline())
-    execute = pipe_type.execute
-
-    def alone(*command: Any) -> None:
-        if not batches:
-            made.append(command)
-
-    def batched(pipe: Any, *args: Any, **kwargs: Any) -> Any:
-        made.append(pipe)
-        batches.append(pipe)
-        try:
-            return execute(pipe, *args, **kwargs)
-        finally:
-            batches.pop()
-
-    with monkeypatch.context() as patch:
-        patch.setattr(redis.server, "on_command", alone)
-        patch.setattr(pipe_type, "execute", batched)
-        assert automated_gc.run(SLUG, store, Mock(), runtime_of(), at) == []
-    return len(made)
+    server: Any = cast(Any, store.redis).server
+    before = server.requests
+    assert automated_gc.run(SLUG, store, Mock(), runtime_of(), at) == []
+    return server.requests - before
 
 
 @pytest.mark.feature("automated-cleanup-batched-reads")
-def test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten() -> None:
     made: dict[int, int] = {}
     for count in (10, 40):
         store = opened()
@@ -214,7 +195,7 @@ def test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten(monk
         for agent in agents:
             idle.beat(store.redis, SLUG, agent.name, idle.IDLE, START)
         assert len(automated_gc.run(SLUG, store, Mock(), runtime_of(), ASKED_AT)) == count
-        made[count] = requests(store, monkeypatch, ASKED_AT + 1)
+        made[count] = requests(store, ASKED_AT + 1)
     print("store requests of one automated cleanup sweep by agents", made)
     assert made[40] == made[10]
     assert made[40] < MOST_REQUESTS

@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -52,7 +53,7 @@ def fixture():
     return launched(StoreDouble())
 
 
-def launched(redis):
+def launched(redis: Any) -> tuple[Any, ...]:
     store = RedisStore(redis)
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     agent = store.start_execution(
@@ -478,7 +479,7 @@ def test_nonfinite_payload_is_rejected_without_persistence_or_dispatch(fixture, 
     assert not transport.lookups
 
 
-def test_runtime_journal_uses_one_redis_connection_per_transaction():
+def test_runtime_journal_uses_one_redis_connection_per_transaction() -> None:
     import fakeredis
 
     store, agent, transport, operations = launched(fakeredis.FakeRedis(decode_responses=True))

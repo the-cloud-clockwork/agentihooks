@@ -2,6 +2,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -865,8 +866,8 @@ def test_a_transaction_that_keeps_changing_is_refused(store, dispatcher, monkeyp
 
 
 @pytest.fixture
-def watched(store):
-    keys = []
+def watched(store: Any) -> list[str]:
+    keys: list[str] = []
     store.redis.server.on_command = lambda name, *rest: keys.extend(rest) if name == "WATCH" else None
     return keys
 

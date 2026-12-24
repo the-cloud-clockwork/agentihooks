@@ -108,7 +108,7 @@ def test_many_pending_items_share_batched_wake_reads_without_changing_seen_or_fy
     inbox.pending()
     reads = []
 
-    def traced(name, *_):
+    def traced(name: str, *_: object) -> None:
         if name in {"GET", "HGETALL", "LRANGE", "SISMEMBER", "SMEMBERS"}:
             reads.append(name)
 
