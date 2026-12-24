@@ -377,3 +377,14 @@ def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_st
     assert check()
     with patch.object(grace, "held", always):
         assert not check()
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize("pushed_at", [None, 0])
+def test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old_one(pushed_at: int | None) -> None:
+    from scripts.gates import push_stop
+
+    check = fresh_proof.CHECKS["push-stop-late-push-mark"]
+    assert check()
+    with patch.object(push_stop, "pushed_at", return_value=pushed_at):
+        assert not check()

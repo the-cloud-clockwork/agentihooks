@@ -1,6 +1,7 @@
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -8,7 +9,7 @@ from typing import Any, NoReturn
 import pytest
 
 from scripts.gates import Call, Decision, Gate, Who, push_stop
-from scripts.gates.progress import Progress
+from scripts.gates.progress import Progress, heads_pass
 from scripts.gates.push_stop import (
     FLOOR_S,
     GATE_FAILED,
@@ -1477,3 +1478,155 @@ def test_worker_lanes_cannot_stop_with_uncommitted_work(rig: Any, monkeypatch: p
     (rig.tree / "readme").write_text("changed\n")
     decision = rig.stop(Who(name=ME, swarm=SLUG, lane=lane, task="t1"))
     assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+
+
+FIRST_PULL, SECOND_PULL = "https://github.com/o/r/pull/7", "https://github.com/o/other/pull/8"
+
+
+@pytest.fixture
+def second(rig: SimpleNamespace) -> Path:
+    """The agent's clean worktree in a second repository with its own origin."""
+    base = rig.root.parent
+    origin, clone, tree = base / "other.git", base / "other", rig.root / "other" / BRANCH
+    git(base, "init", "--bare", "-b", "dev", str(origin))
+    git(base, "clone", str(origin), str(clone))
+    git(clone, "commit", "--allow-empty", "-m", "seed")
+    git(clone, "push", "origin", "HEAD:refs/heads/dev")
+    git(clone, "fetch", "origin")
+    git(clone, "worktree", "add", "-b", BRANCH, str(tree), "origin/dev")
+    git(clone, "remote", "set-url", "--push", "origin", str(origin))
+    git(clone, "remote", "set-url", "origin", "https://github.com/o/other.git")
+    return tree
+
+
+@pytest.fixture
+def push_at(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+    """Commits and pushes in a worktree as its agent does, at a second of the rig's clock git writes to the reflog."""
+
+    def push(tree: Path, second: int, branch: str = BRANCH) -> str:
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{second} +0000")
+        git(tree, "commit", "--allow-empty", "-m", f"work at {second}")
+        git(tree, "push", "origin", f"HEAD:refs/heads/{branch}")
+        mark_at(rig, second)
+        return git(tree, "rev-parse", "HEAD")
+
+    return push
+
+
+def mark_at(rig: SimpleNamespace, second: int) -> None:
+    Progress(rig.store.redis, SLUG).outcome(ME, "pushed", second * 1000)
+
+
+def line_at(rig: SimpleNamespace, second: int) -> None:
+    rig.ledger.events.append({"by": ME, "at": second * 1000, "kind": "comment added"})
+
+
+def tick_at(rig: SimpleNamespace, second: int, url: str, head: str) -> list[str]:
+    rig.ledger.task["pr_url"] = url
+    pull = SimpleNamespace(head=head)
+    return heads_pass(rig.store.redis, SLUG, [rig.ledger.task], lambda _: pull, second * 1000)
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_mark_the_tick_rewrote_after_the_line_lets_a_clean_two_repository_stop_through(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    first_head, second_head = push_at(rig.tree, 4_000), push_at(second, 4_010)
+    line_at(rig, 4_020)
+    assert tick_at(rig, 4_030, FIRST_PULL, first_head) == []
+    assert tick_at(rig, 4_040, SECOND_PULL, second_head)
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome_at == 4_040_000
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (True, "")
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_push_after_the_line_in_the_second_repository_is_refused_until_a_new_line(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    push_at(second, 4_030)
+    mark_at(rig, 4_040)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_050)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize("dirty", [0, 1])
+def test_a_dirty_worktree_in_either_repository_refuses_the_stop(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str], dirty: int
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    push_at(second, 4_010)
+    line_at(rig, 4_020)
+    ((rig.tree, second)[dirty] / "dirty").write_text("uncommitted")
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_late_mark_after_the_line_lets_a_clean_stop_in_one_repository_through(
+    rig: SimpleNamespace, push_at: Callable[..., str]
+) -> None:
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    mark_at(rig, 4_040)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_without_a_reflog_the_mark_alone_decides(rig: SimpleNamespace, push_at: Callable[..., str]) -> None:
+    git(rig.seed, "config", "core.logAllRefUpdates", "false")
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    mark_at(rig, 4_040)
+    assert rig.stop().reason == PROGRESS.format(swarm=SLUG)
+    line_at(rig, 4_050)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_the_push_time_is_the_newest_reflog_entry_in_milliseconds_or_none(
+    rig: SimpleNamespace, push_at: Callable[..., str]
+) -> None:
+    assert push_stop.pushed_at(rig.tree, BRANCH) is None
+    push_at(rig.tree, 4_000)
+    push_at(rig.tree, 4_010)
+    assert push_stop.pushed_at(rig.tree, BRANCH) == 4_010_000
+    git(rig.seed, "config", "core.logAllRefUpdates", "false")
+    push_at(rig.tree, 4_020, PREDECESSOR)
+    assert push_stop.pushed_at(rig.tree, PREDECESSOR) is None
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize(("line", "allowed"), [(4_005, False), (4_020, True)])
+def test_a_continuation_that_pushed_its_own_branch_is_dated_by_that_push(
+    rig: SimpleNamespace, push_at: Callable[..., str], line: int, allowed: bool
+) -> None:
+    continuing(rig)
+    rig.ledger.task["pr_url"] = SECOND_PULL
+    push_at(rig.tree, 4_000, PREDECESSOR)
+    push_at(rig.tree, 4_010)
+    line_at(rig, line)
+    mark_at(rig, 4_040)
+    assert rig.stop().allowed is allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_continuation_this_stop_pushes_to_the_retained_branch_still_owes_a_line(
+    rig: SimpleNamespace, push_at: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    continuing(rig)
+    rig.ledger.task["pr_url"] = SECOND_PULL
+    push_at(rig.tree, 4_000, PREDECESSOR)
+    push_at(rig.tree, 4_010)
+    line_at(rig, 4_020)
+    head = rig.commit()
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@4500 +0000")
+    assert rig.stop().reason == PROGRESS.format(swarm=SLUG)
+    assert remote(rig, PREDECESSOR) == head
