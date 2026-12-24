@@ -241,6 +241,12 @@ def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
     return found
 
 
+def end(store: RedisStore, slug: str, agent: AgentRecord) -> None:
+    """Finish ``agent`` for another reason than its handoff, so no keep going he typed before brings it back."""
+    store.redis.delete(*(_key(store, slug, agent.name, kind) for kind in (HANDED, LEFT)))
+    store.put_agent(slug, replace(agent, state="finished"))  # pyright: ignore[reportUnknownMemberType]
+
+
 def _finish(store: RedisStore, slug: str, agent: AgentRecord, handed_at: int) -> AgentRecord:
     done = replace(agent, state="finished")
     store.put_agent(slug, done)  # pyright: ignore[reportUnknownMemberType]

@@ -4,7 +4,6 @@ when that launch fails, promote one live engineer whose only purpose is restorin
 import json
 import os
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address
@@ -169,7 +168,7 @@ def _finish(store: RedisStore, slug: str, runtime: Any, now_ms: int, states: tup
     actions, live = [], runtime.live_names()
     for lead in _masters(store, slug):
         if lead.state in states and (lead.state == SUSPECT or master_start.dead(lead, live, now_ms)):
-            store.put_agent(slug, replace(lead, state="finished"))
+            operator_grace.end(store, slug, lead)
             actions.append(f"finished dead lead {lead.name} ({lead.state})")
     return actions
 
