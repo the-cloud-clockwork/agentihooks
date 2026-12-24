@@ -119,7 +119,7 @@ stays held from claims until it turns planned or skipped:
    add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
    `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-   `hive-rollout-start-probe`, `hold-expiry-verdict`, `how-we-work-open`, `ledger-life-leftovers`,
+   `hive-rollout-start-probe`, `hold-expiry-verdict`, `hook-caches-without-redis`, `how-we-work-open`, `ledger-life-leftovers`,
    `launch-check-store-error`, `login-quota-account`, `master-fallback-slow-start`, `nats-member-accounts`, `quota-pass-recovery`, `quota-refresh-answer`,
    `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.

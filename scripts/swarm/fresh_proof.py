@@ -381,6 +381,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
+    "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
