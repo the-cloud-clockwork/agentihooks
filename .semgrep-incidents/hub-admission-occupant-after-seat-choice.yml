@@ -1,0 +1,18 @@
+rules:
+  - id: hub-admission-occupant-after-seat-choice
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hub admission reads the seat occupants after it chose the seat. An agent another hive's admission started in
+      between is then named as the execution to replace, its start drops that agent from the swarm while its session
+      launches, and the session runs on unlisted with its account seat. Read the occupants before the listed agents
+      and take the replaced execution from that same read.
+    paths:
+      include:
+        - /scripts/hub/
+        - hub-admission-occupant-after-seat-choice.py
+    patterns:
+      - pattern: $STORE.execution_occupants(...)
+      - pattern-inside: |
+          $SEAT = $TICK._free_seat(...)
+          ...

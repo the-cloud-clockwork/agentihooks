@@ -4189,6 +4189,20 @@
       ]
     },
     {
+      "id": "hub-admission-seat-choice-race",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-predecessor-drop-proof",
+      "behaviour": "A hub admission never replaces the agent another hive's admission started while it was choosing its seat: the late admission is refused, the first agent stays listed on its seat, and the next ask takes another seat. A seat whose starting agent is not listed yet counts as taken until the launch deadline passes.",
+      "seam": "Admission.admit for two hives choosing one free seat",
+      "rules": [
+        "hub-admission-occupant-after-seat-choice"
+      ],
+      "tests": [
+        "tests/hub/test_admission.py::test_an_admission_never_replaces_the_agent_another_hive_started_during_its_seat_choice",
+        "tests/hub/test_admission.py::test_a_seat_whose_starting_agent_is_not_listed_yet_is_taken_until_the_launch_deadline"
+      ]
+    },
+    {
       "id": "hub-admission-unlisted-retry",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-late-admission-reanswer",
