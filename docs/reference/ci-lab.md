@@ -2493,7 +2493,7 @@ key; the builders are pure and read no file, clock or network.
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
 | stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
-| mutant | `mutant_key` | 2 | the mutants of one changed function |
+| mutant | `mutant_key` | 3 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
 ### Inputs per kind
@@ -4299,7 +4299,9 @@ Before its unit runs, each executor selects or builds that venv as
 The mutation runner runs in the sandbox as `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT`
 from the grader tree, so the grader revision's copy of the runner grades the unit and a head change
 to the runner changes no verdict. Each request names the private copy as its `tree`; every pytest
-session the runner starts runs there and imports that copy's `scripts` package. A mutant unit passes only when every mutant is killed; a runner that exits
+session the runner starts runs there and imports that copy's `scripts` package. The sandbox gives it the pod's
+whitelist and the `PATH` a test unit gets, both from `run_static.tool_path`: the venv's `bin`, then `/usr/local/bin`,
+where the worker image installs `nats-server`, then the system folders. A mutant unit passes only when every mutant is killed; a runner that exits
 non zero fails its unit. The scheduler splits a function whose mutants price over the 30 minute
 unit time limit into several mutant units, as
 [Mutant units over the sandbox timeout](#mutant-units-over-the-sandbox-timeout) describes. Each adapter cuts every folder a unit needs, the report folder included, inside one fresh folder under

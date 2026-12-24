@@ -309,7 +309,7 @@ def test_a_test_requirements_lock_change_rekeys_every_mutant_unit(
     removed = keys(root, covering)
     assert before.keys() == edited.keys() == removed.keys()
     assert all(len({before[name], edited[name], removed[name]}) == 3 for name in before)
-    assert all(key.startswith("mutant-v2-") for key in before.values())
+    assert all(key.startswith("mutant-v3-") for key in before.values())
 
 
 @pytest.mark.feature("tracked-test-lock-cache-keys")

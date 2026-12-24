@@ -803,6 +803,10 @@ def mutation_settings(tmp_path: Path) -> executors.Mutation:
     return executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 60.0, 4)
 
 
+def given_to_mutation(tmp_path: Path) -> dict[str, str]:
+    return {**WHITELIST, "PATH": f"{tmp_path / 'venv' / 'bin'}:/usr/local/bin:{os.defpath}"}
+
+
 def answering(tree: Path, code: int, status: str) -> Path:
     rows = [{"name": mutant, "status": status, "seconds": 0.0} for mutant in MUTANTS]
     answers = {
@@ -872,7 +876,7 @@ def test_mutation_runs_a_stats_unit_with_its_tree_as_root_and_the_stats_cache(
         pod.runs,
     )
     assert timeout == 30.0
-    assert box.made == [(pod.runs, grader, pod.ports, WHITELIST, (grader,))]
+    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(tmp_path), (grader,))]
     assert finished == Finished(PASSED, finished.report, tmp_path / "log1.txt")
     assert report(finished, pod) == {
         **stats,
@@ -928,9 +932,33 @@ def test_mutation_grades_a_mutant_unit_with_the_tests_its_trees_stats_show_reach
             "cap": 4,
         },
     ]
-    assert box.made == [(pod.runs, grader, pod.ports, WHITELIST, (grader,))] * 2
+    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(tmp_path), (grader,))] * 2
     assert finished == Finished(PASSED, finished.report, tmp_path / "log2.txt")
     assert report(finished, pod) == {**graded, "seconds": 2.5, "caches": CACHED_WITH_GRADER}
+
+
+@pytest.mark.feature("lab-unit-path-holds-image-tools")
+@pytest.mark.parametrize(("kind", "members", "runs"), [("stats", ("tests/test_alpha.py",), 1), ("mutant", MUTANTS, 2)])
+@pytest.mark.usefixtures("venv", "trampolines")
+def test_a_mutation_unit_receives_the_tool_path_of_a_test_unit_and_no_other_new_variable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mutation_tree: Path,
+    kind: str,
+    members: tuple[str, ...],
+    runs: int,
+) -> None:
+    box = Box([(0, {"stats": [REACHING]}), (0, {"rows": []})], tmp_path)
+    monkeypatch.setattr(executors, "Sandbox", box)
+    pod = pod_of(tmp_path, FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"}))
+
+    executors.mutation(
+        pod, mutation_settings(tmp_path), lease(kind, "k1", members, manifest='["tests/test_alpha.py"]'), pod.runs
+    )
+
+    test_unit = run_tests._environment(mutation_tree, tmp_path / "venv", tmp_path, pod.whitelist)
+    assert "/usr/local/bin" in test_unit["PATH"].split(os.pathsep)
+    assert [made[3] for made in box.made] == [{**pod.whitelist, "PATH": test_unit["PATH"]}] * runs
 
 
 @pytest.mark.feature("lab-worker-executors")
@@ -1909,7 +1937,7 @@ def test_mutation_cuts_its_request_and_report_folders_inside_the_root_the_worker
 
     [(argv, _)] = box.runs
     assert Path(argv[3]).parent.parent == root
-    assert box.made == [(root, grader, pod.ports, WHITELIST, (grader,))]
+    assert box.made == [(root, grader, pod.ports, given_to_mutation(tmp_path), (grader,))]
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == root
     assert list(pod.runs.iterdir()) == []
