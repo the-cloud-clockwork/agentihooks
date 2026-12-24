@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from scripts.events.config import BusConfig
+from scripts.swarm import agent_reads
 from scripts.swarm.store import AgentRecord
 
 RENEW_INTERVAL_S = 2 * 60.0
@@ -21,7 +22,7 @@ def renew(store: Any, slug: str, legacy: Sequence[AgentRecord], lease_ms: int) -
     if BusConfig.from_environ().backend == "memory":
         return
     judged = {agent.name for agent in legacy}
-    for agent in store.agents(slug):
+    for agent in agent_reads.listed(store, slug):
         if agent.name not in judged and agent.state != "finished":
             store.refresh(slug, agent.task, agent.name, lease_ms)
 

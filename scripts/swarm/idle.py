@@ -7,6 +7,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 import json
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
 
@@ -24,6 +25,8 @@ def _resolved(redis: Any, slug: str, name: str) -> tuple[str, str]:
     from scripts.swarm import timing
     from scripts.swarm.naming import NameRegistry
 
+    if found := agent_reads.resolution(redis, slug, name):
+        return found
     name = timing.timed(NameRegistry(redis).resolve, name)
     return name, timing.timed(scope.readings, redis, slug, name)
 
@@ -35,7 +38,7 @@ def beat(redis, slug, name, state, at):
 
 def heartbeat(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "heartbeat", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
 
 
@@ -124,9 +127,9 @@ def named(entry):
     return bool(entry.get("on") or entry.get("reason", "").strip())
 
 
-def wait(redis, slug, name):
+def wait(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "wait", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "wait", name, prefix))
     return json.loads(raw) if raw else None
 
 
