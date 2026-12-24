@@ -128,7 +128,7 @@ class Slots:
         slots = {(item["harness"], item["account"]): item for item in report["slots"]}
         for harness, account in self._accounts(report["slots"]):
 
-            def renew(value):
+            def renew(value: dict[str, Any]) -> None:
                 now = self.clock()
                 _live(value, now)
                 owned = {name: row for name, row in value["holders"].items() if row["hive"] == self.hive}

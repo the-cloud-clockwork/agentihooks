@@ -392,7 +392,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive service and headroom
 
-- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config_inventory`, `config_probes`, `config_roles`, `config`, `daemon_failures`, `daemon`, `dispatch`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `sweep`
+- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `sweep`
 - `scripts/swarm`: `hive_ledger`
 - `scripts/swarm_v2/herdr`: `hive_lifecycle`
 
