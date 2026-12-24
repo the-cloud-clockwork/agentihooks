@@ -88,7 +88,9 @@ def test_swarm_image_lock_pins_every_distribution_its_entry_points_import() -> N
         ".".join(source.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
         for source in (root / "scripts/ci_lab").rglob("*.py")
     )
-    third_party = _image_third_party_imports(root, ["scripts.entry", "scripts.install", "scripts.swarm_ledger", *hub, *lab])
+    third_party = _image_third_party_imports(
+        root, ["scripts.entry", "scripts.install", "scripts.swarm_ledger", *hub, *lab]
+    )
     distributions = importlib.metadata.packages_distributions()
     missing = sorted(
         module
