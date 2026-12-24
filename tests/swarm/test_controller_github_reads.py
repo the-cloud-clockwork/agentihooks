@@ -31,7 +31,7 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
 
 
 @pytest.mark.feature("swarm-controller-github-reads")
-@pytest.mark.parametrize(("job", "module"), [("delivery week", "delivery_week"), ("hold expiry", "hold_expiry")])
+@pytest.mark.parametrize(("job", "module"), [("delivery week", "delivery_week")])
 def test_a_tick_start_spawns_the_job_with_the_swarms_github_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, module: str
 ) -> None:

@@ -1257,7 +1257,7 @@ def stall_ledger(rows: list[dict], focus: tuple[str, ...] = ()) -> object:
     doc = {
         "tasks": rows,
         "phases": [{"id": phase} for phase in phases],
-        "freezes": [{"verb": "focus", "target": target} for target in targets],
+        "freezes": [{"verb": "focus", "target": target, "by": "operator"} for target in targets],
     }
 
     def own(slug: str) -> None:

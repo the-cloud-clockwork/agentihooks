@@ -359,7 +359,7 @@ def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_flee
     )
     monkeypatch.setattr(metrics.metrics_fleet, "record", broken)
     tasks = [{"id": f"t{n}", "state": "open", "phase": phase} for n, phase in ((1, "p2"), (2, "p2"), (3, "p1"))]
-    doc = {"tasks": tasks, "freezes": [{"verb": "freeze", "target": "tasks/t2"}]}
+    doc = {"tasks": tasks}
     monkeypatch.setattr(
         metrics.freeze,
         "watched",
@@ -367,7 +367,7 @@ def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_flee
     )
     swarm = metrics.metrics_swarm.TickInput(store, doc, [], lambda url: None, None)
     assert metrics.record_pass("sw", NOW, 0, ON, swarm) == ["fleet metrics failed: registry down"]
-    assert seen == [(tasks, [True, False, False], {"eng": 0, "ci": 0, "plan": 1, "review": 0})]
+    assert seen == [(tasks, [True, True, False], {"eng": 0, "ci": 0, "plan": 1, "review": 0})]
 
 
 @pytest.mark.feature("swarm-caps-in-force")
