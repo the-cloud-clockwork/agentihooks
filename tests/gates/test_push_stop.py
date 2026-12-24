@@ -44,13 +44,12 @@ def git(path, *args):
 
 class FakeLedger:
     def __init__(self, task):
-        self.task, self.events, self.comments, self.delay = task, [], [], 0
+        self.task, self.events, self.comments = task, [], []
 
     def state(self, slug):
         return {"tasks": [self.task] if slug == SLUG else [], "_meta": {"events": self.events}}
 
     def comment(self, slug, task_id, text, by):
-        time.sleep(self.delay)
         self.comments.append((slug, task_id, text, by))
 
 
@@ -876,21 +875,83 @@ def test_the_pull_request_reader_is_the_injected_reader_or_the_ledger_events_vie
     assert PushStop().github() is view
 
 
-@pytest.mark.wall_clock
-def test_a_passing_gate_followed_by_a_slow_push_and_ledger_write_ends_inside_the_stop_condition(monkeypatch, rig):
+class CostedProcess:
+    """A real process that takes a fixed time on the test's clock, cut off there once that passes its timeout."""
+
+    def __init__(self, process: subprocess.Popen[bytes], cost: float, clock: list[float], waits: list[float]) -> None:
+        self.process, self.pid = process, process.pid
+        self.cost, self.clock, self.waits = cost, clock, waits
+
+    def wait(self, timeout: float | None = None) -> int:
+        if timeout is not None:
+            self.waits.append(timeout)
+            self.clock[0] += min(self.cost, timeout)
+            if self.cost > timeout:
+                raise subprocess.TimeoutExpired("costed", timeout)
+        return self.process.wait()
+
+
+def charge(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float
+) -> tuple[list[float], list[float]]:
+    """The clock the stop gate reads, moved only by these costs, and the time each process was given."""
+    clock: list[float] = [0.0]
+    waits: list[float] = []
+    comment = rig.ledger.comment
+
+    def start(argv: list[str], **options: Any) -> CostedProcess:
+        cost = push if "push" in argv else gate
+        return CostedProcess(subprocess.Popen(argv, **options), cost, clock, waits)
+
+    def slow_comment(*args: Any, **fields: Any) -> None:
+        clock[0] += write
+        comment(*args, **fields)
+
+    monkeypatch.setattr(
+        push_stop,
+        "subprocess",
+        SimpleNamespace(
+            Popen=start, run=subprocess.run, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired
+        ),
+    )
+    monkeypatch.setattr(rig.ledger, "comment", slow_comment)
+    monkeypatch.setattr(rig.gate, "_clock", lambda: clock[0])
+    return clock, waits
+
+
+def test_a_passing_gate_followed_by_a_slow_push_and_ledger_write_ends_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
-    log = install_gate(rig, 0, before="import time\ntime.sleep(1.5)\n")
-    slow_origin(rig, 2.3)
-    rig.ledger.delay = 0.52
+    log = install_gate(rig, 0)
     timeout = RESERVE_S + 3
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    assert rig.stop(started=started).allowed
-    took = time.monotonic() - started
+    clock, waits = charge(monkeypatch, rig, gate=1.5, push=2.3, write=0.52)
+    assert rig.stop(started=0.0).allowed
     assert log.exists()
     assert rig.remote_head() == git(rig.tree, "rev-parse", "HEAD")
     assert len(rig.ledger.comments) == 1
-    assert 1.5 + 2.3 + 0.52 <= took <= timeout
+    assert waits == pytest.approx([3, timeout - 1.5 - FLOOR_S])
+    assert clock[0] == pytest.approx(1.5 + 2.3 + 0.52)
+    assert clock[0] <= timeout
+
+
+def test_a_push_past_the_time_a_full_length_gate_leaves_is_cut_off_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    log = install_gate(rig, 0)
+    slow_origin(rig, 8)
+    timeout = RESERVE_S + 3
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
+    clock, waits = charge(monkeypatch, rig, gate=3, push=8, write=0.52)
+    decision = rig.stop(started=0.0)
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+    assert log.exists()
+    assert rig.remote_head() == ""
+    assert rig.ledger.comments == []
+    assert waits == pytest.approx([3, timeout - 3 - FLOOR_S])
+    assert clock[0] == pytest.approx(timeout - FLOOR_S)
 
 
 def test_the_push_late_text_is_exact():
