@@ -556,7 +556,7 @@ def test_expired_order_honors_a_definitive_receipt(setup):
     order = order_for(setup, request, selected)
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "expired"))
+    setup.launcher.orders.finish(order, Ack("failed", {}, "expired"))
     result = setup.launcher.wait(order)
     assert result.status is Status.REFUSED
     assert result.detail == "hive launch failed: expired"
@@ -579,7 +579,7 @@ def test_a_failed_receipt_other_than_expiry_sends_no_reap(setup):
 
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
+    setup.launcher.orders.finish(order, Ack("failed", {}, "prompt"))
     assert not setup.launcher.wait(order).ok
     assert setup.store.redis.xrange(setup.launcher.orders.commands("remote")) == []
 
@@ -589,14 +589,14 @@ def test_a_stale_launch_finishing_after_its_name_was_reaped_is_reaped_by_its_exe
 
     request = request_for(setup)
     first = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.launcher.orders.finish("remote", "0-0", first, Ack("failed", {}, "expired"))
+    setup.launcher.orders.finish(first, Ack("failed", {}, "expired"))
     assert not setup.launcher.wait(first).ok
     hive = Mock()
     consumer = Consumer(setup.store.redis, "remote", hive)
     assert consumer.poll_commands() == 1
     stale = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     assert stale.execution_id != first.execution_id
-    setup.launcher.orders.finish("remote", "0-1", stale, Ack("failed", {}, "expired"))
+    setup.launcher.orders.finish(stale, Ack("failed", {}, "expired"))
     assert not setup.launcher.wait(stale).ok
     assert consumer.poll_commands() == 1
     hive.herdr.reap_name.assert_not_called()
@@ -634,7 +634,7 @@ def test_replay_refuses_another_claimant(setup):
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="working"))
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("live", agent.runtime_target))
+    setup.launcher.orders.finish(order, Ack("live", agent.runtime_target))
     other = replace(request, name=setup.store.next_name("fixture", "eng"))
     result = setup.launcher.spawn(other)
     assert result.status is Status.REFUSED
@@ -800,7 +800,7 @@ def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(
     for pid, previous in enumerate((first, later), 21):
         target = {"host_id": "remote", "pid": pid, "pid_start": 100 + pid, "process_namespace": "host"}
         live = Ack("live", target, execution={"pane_id": f"pane-{pid}"})
-        setup.launcher.orders.finish("remote", f"0-{pid}", previous, live)
+        setup.launcher.orders.finish(previous, live)
     hive = Mock()
     hive.terminate.return_value = Outcome("terminate", Status.OK, "local")
     assert Consumer(setup.store.redis, "remote", hive).poll_commands() == 2
@@ -844,7 +844,7 @@ def test_an_order_is_unacknowledged_from_its_expiry_instant_until_a_receipt_land
     assert not setup.launcher.unacknowledged(order)
     monkeypatch.setattr(launch.lease, "now_ms", lambda store: order.expires_at)
     assert setup.launcher.unacknowledged(order)
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("live", {"host_id": "remote"}))
+    setup.launcher.orders.finish(order, Ack("live", {"host_id": "remote"}))
     assert not setup.launcher.unacknowledged(order)
 
 
@@ -920,7 +920,7 @@ def test_failed_order_can_retry_with_a_new_generation(setup):
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
+    setup.launcher.orders.finish(order, Ack("failed", {}, "prompt"))
     assert not setup.launcher.wait(order).ok
     next_request = request_for(setup)
     setup.launcher.wait = Mock(return_value="pending")
@@ -949,7 +949,7 @@ def test_an_order_refused_for_a_stale_epoch_is_reissued_under_the_live_epoch_in_
     )
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(stale.__dict__))
     if ack is not None:
-        setup.launcher.orders.finish("remote", "0-0", stale, Ack(ack[0], {"host_id": "remote"}, ack[1]))
+        setup.launcher.orders.finish(stale, Ack(ack[0], {"host_id": "remote"}, ack[1]))
     assert setup.launcher.spawn(request).status == Status.PENDING
     reissued = setup.launcher.start_for("task")
     assert reissued.epoch == setup.held.epoch
@@ -979,7 +979,7 @@ def test_an_ended_launch_releases_its_admission_reservation(setup):
     assert setup.launcher.spawn(request) == "pending"
     assert admission.pending(setup.store.redis, "remote") == 1
     order = setup.launcher.start_for("task")
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
+    setup.launcher.orders.finish(order, Ack("failed", {}, "prompt"))
     assert not wait(order).ok
     assert admission.pending(setup.store.redis, "remote") == 0
 
@@ -1069,7 +1069,7 @@ def live_order(setup, route="subscription"):
     with patch.object(launch_check, "declared", lambda profile, worn=(): list(worn)):
         ack = consumer.apply(order)
     assert ack.status == "live"
-    setup.launcher.orders.finish("remote", "0-0", order, ack)
+    setup.launcher.orders.finish(order, ack)
     return request, order, ack
 
 
@@ -1150,7 +1150,7 @@ def test_a_failed_launch_leaves_the_task_work_folder_pointer_alone(setup: Simple
 
     request = request_for(setup)
     order = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("failed", {}, "prompt"))
+    setup.launcher.orders.finish(order, Ack("failed", {}, "prompt"))
     assert not setup.launcher.wait(order).ok
     assert setup.store.redis.get(setup.store.key("fixture", "work-folder", order.task)) is None
 
@@ -2379,7 +2379,7 @@ def test_controller_records_the_execution_a_joined_hive_acknowledged(setup):
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     metadata = {"pane_id": "pane", "model": "selected-model", "effort": "high", "profile_decision": {"pid": 12}}
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("live", target, "", metadata))
+    setup.launcher.orders.finish(order, Ack("live", target, "", metadata))
     result = setup.launcher.wait(order)
     assert result.ok
     live = setup.store.execution_registry.get("fixture", order.execution_id)
@@ -2403,7 +2403,7 @@ def test_controller_records_the_remote_control_a_joined_hive_acknowledged(setup)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     off = {"state": "off", "detail": "subscription token fallback"}
     metadata = {"pane_id": "pane", "profile_decision": {"pid": 12}, "remote_control": off}
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("live", target, "", metadata))
+    setup.launcher.orders.finish(order, Ack("live", target, "", metadata))
     result = setup.launcher.wait(order)
     assert result.ok
     assert setup.store.execution_registry.get("fixture", order.execution_id).remote_control == off
