@@ -1073,7 +1073,7 @@ def host_copy_in_pieces() -> bool:
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        saved = cast(Any, copies.adopt("probe", 1))
+        saved = copies.adopt("probe", 1)
     return saved is not None and saved.state == state and peak < size // 2
 
 
