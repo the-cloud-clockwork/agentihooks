@@ -645,9 +645,7 @@ def test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_se
 
 def report_of_tests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: run_tests.Verdict) -> dict[str, Any]:
     tree = folder(tmp_path, "head", {LOCK: "lock-h"})
-    suite = executors.Suite(
-        folder(tmp_path, "in", {"manifest.json": "{}"}) / "manifest.json", tmp_path / "flakes.jsonl"
-    )
+    suite = executors.Suite(tmp_path / "flakes.jsonl")
     monkeypatch.setattr(executors.run_tests, "run", Recorder(verdict))
     pod = pod_of(tmp_path, FakeWorktrees({"h1": tree}))
     unit = Unit("test", "unit-key", ("tests/a.py::t", "tests/a.py::u"), "{}", hashlib.sha256(b"{}").hexdigest())
