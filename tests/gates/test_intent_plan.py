@@ -140,7 +140,7 @@ def phaseless(phase: str) -> dict[str, Any]:
     return {**DOC, "tasks": [{**DOC["tasks"][0], "phase": phase}]}
 
 
-def fits_only_its_own_text(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
+def judges_on_task_text(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
     task = DOC["tasks"][0]
     judged_on_task = (state["phase"], state["phase_intent"]) == (task["title"], task["description"])
     serves = judged_on_task and "Refuse revisionless events" in state["planned_pieces"][0]
@@ -154,7 +154,7 @@ def test_a_plan_of_a_task_without_a_phase_is_judged_on_the_task_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
     real = intent.judged
-    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=fits_only_its_own_text))
+    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=judges_on_task_text))
     checked = intent.plan_check(SLUG, phaseless(phase), TASK, TRACED, "enforce", NOW, home=tmp_path)
     assert checked["verdict"] == "pass"
 
@@ -164,7 +164,7 @@ def test_a_plan_that_does_not_serve_its_task_without_a_phase_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real = intent.judged
-    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=fits_only_its_own_text))
+    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=judges_on_task_text))
     other = {"plan_hash": "h2", "pieces": [{**TRACED["pieces"][2], "kept": True}]}
     checked = intent.plan_check(SLUG, phaseless(""), TASK, other, "enforce", NOW, home=tmp_path)
     assert checked["verdict"] == "fail"

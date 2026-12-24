@@ -843,9 +843,9 @@ def plan_check(slug, doc, task_id, traced, mode, now_ms, home=None):
 def _fingerprint(doc: dict[str, Any], task: dict[str, Any]) -> str:
     own = [task.get("title"), task.get("description")]
     phase = _phase(doc, task)
-    parent = [*own, *([phase.get("title"), phase.get("description")] if phase else own)]
+    served = [phase.get("title"), phase.get("description")] if phase else own
     declared = _declared(task)
-    inputs = [*parent, _plan_chunk(doc, task), *([declared] if declared else [])]
+    inputs = [*own, *served, _plan_chunk(doc, task), *([declared] if declared else [])]
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
