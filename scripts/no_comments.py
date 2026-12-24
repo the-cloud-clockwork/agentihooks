@@ -240,7 +240,7 @@ def grade(base: Path | None, head: Path, whole_tree: bool) -> list[str]:
     tracked = _tracked(head)
     current = _registry(head)
     protected = _registry(base) if base is not None else set()
-    removed = (protected - current) & set(tracked)
+    removed: set[str] = (protected - current) & set(tracked)
     errors = [f"{REGISTRY}: removed comment free path {name}" for name in sorted(removed)]
     for name in sorted(current - set(tracked)):
         errors.append(f"{REGISTRY}: comment free path is not tracked: {name}")
