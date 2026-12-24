@@ -11,7 +11,7 @@ from scripts.scheduler import commands
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import seat_crons
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.tick import registry
+from scripts.tick import registry, sites
 
 SLUG = "sw"
 SEAT = "master@sw"
@@ -27,14 +27,23 @@ def _step() -> Any:
 
 @pytest.mark.feature("seat-crons-swarm-document")
 def test_seat_crons() -> None:
-    """The seat crons step registers in group masters on the tick lane with its feature and ports."""
+    """The seat crons step registers in group masters on the slow lane with its feature and ports."""
     found = _step()
     assert (found.group, found.lane, found.feature, found.effects) == (
         "masters",
-        "tick",
+        "slow",
         "seat-crons-swarm-document",
         frozenset({"coordination", "inbox"}),
     )
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_no_later_step_of_the_pass_waits_for_the_seat_crons() -> None:
+    import_module("scripts.swarm.tick")
+    order = {site: index for index, site in enumerate(sites.TICK_SITES)}
+    found = sorted((step for step in registry.steps() if step.group in order), key=lambda step: order[step.group])
+    edged = registry.site_edges(found, sites.TICK_SITES, sites.TICK_HOOK_KEYS, sites.TICK_SHUT_KEYS)
+    assert [step.name for step in edged if "seat crons" in step.needs] == []
 
 
 @pytest.mark.feature("seat-crons-swarm-document")

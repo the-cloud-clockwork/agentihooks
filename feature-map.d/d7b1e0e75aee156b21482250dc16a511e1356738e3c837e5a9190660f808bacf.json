@@ -6,6 +6,7 @@
   "seam": "scripts.tick.steps.masters._seat_crons registered as tick step seat crons, scripts.swarm.seat_crons.fire, serve, scheduler and document, scripts.scheduler.service.run, scripts.scheduler.cli cron add, list and remove",
   "tests": [
     "tests/tick/steps/test_seat_crons.py::test_seat_crons",
+    "tests/tick/steps/test_seat_crons.py::test_no_later_step_of_the_pass_waits_for_the_seat_crons",
     "tests/tick/steps/test_seat_crons.py::test_seat_crons_fire_from_the_swarm_document_while_paused_with_no_host_runner",
     "tests/scheduler/test_seat_relay.py::test_a_relayed_seat_cron_is_delivered_once_per_slot_and_callables_and_dead_pods_stay_put",
     "tests/scheduler/test_seat_relay.py::test_a_relayed_copy_of_a_cron_the_swarm_document_holds_is_folded_into_it",
