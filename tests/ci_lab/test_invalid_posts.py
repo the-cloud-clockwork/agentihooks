@@ -134,7 +134,7 @@ def test_a_finished_check_refused_while_other_units_run_is_not_sent_again_by_a_r
     assert run.grade(HEAD_A).conclusion == ""
     run = restarted(run, Checks(SLUG, FixtureToken()))
     run.finish(run.lease(ttl_ms=10 * HOLD_MS)[0], "passed", {})
-    run.tick(1000 + HOLD_MS)
+    run.tick(1001)
     grade = run.grade(HEAD_A)
     assert [status for name, status in github.sent if name == LINT] == ["completed"]
     assert grade.conclusion == "success"

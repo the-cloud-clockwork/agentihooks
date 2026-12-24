@@ -537,7 +537,8 @@ class State:
     instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
     required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
     promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
-    the packages the lab's cache lacks when it was refused for them and which try to load them that refusal asked."""
+    the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, and
+    the conclusion and refusal text of each completed check run GitHub answered as invalid."""
 
     run: str
     repo: str
@@ -572,6 +573,7 @@ class State:
     error: str = ""
     refusal: str = ""
     loading: int = 0
+    refused_checks: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
 
 StoredGrade = str | bytes | Mapping[str, str]
@@ -818,11 +820,14 @@ def _checks(state: State) -> dict[str, tuple[str, str | None]]:
 
 
 def _moved(state: State) -> list[tuple[str, str, str | None]]:
-    """Return each check run whose target moved since its last post; a completed check run never moves again."""
+    """Return each check run whose target moved since its last post; a completed check run, posted or refused for
+    good, never moves again."""
     return [
         (check, status, conclusion)
         for check, (status, conclusion) in _checks(state).items()
-        if (posted := state.posted.get(check)) != [status, conclusion] and (posted is None or posted[0] != "completed")
+        if check not in state.refused_checks
+        and (posted := state.posted.get(check)) != [status, conclusion]
+        and (posted is None or posted[0] != "completed")
     ]
 
 
@@ -896,7 +901,8 @@ def summary(state: State) -> dict[str, Any]:
     """Return a grade as GET /grades/<sha> shows it: what it grades, its class and lane, how many of its units are
     final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved
     the test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every
-    other grade carries neither key, as it did before either existed."""
+    other grade carries neither key, as it did before either existed. A grade with a completed check run GitHub
+    answered as invalid carries each such check's conclusion and refusal text."""
     checks = {
         check: {"status": status, "conclusion": conclusion} for check, (status, conclusion) in state.posted.items()
     }
@@ -917,6 +923,7 @@ def summary(state: State) -> dict[str, Any]:
         **({"merge_fallback": True} if state.merge_fallback else {}),
         **({"error": state.error} if state.error else {}),
         **({"refusal": state.refusal} if state.refusal else {}),
+        **({"refused_checks": state.refused_checks} if state.refused_checks else {}),
     }
 
 
@@ -1892,9 +1899,9 @@ class Scheduler:
 
     def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
-        is final and every check run is posted, counting the closed grade. A grade whose summary leaves nothing to
-        advance is neither read nor written, and a grade the pass left unchanged is written only to give it its first
-        revision."""
+        is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
+        leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
+        give it its first revision."""
         quiet = self._quiets.get(run)
         if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
             return []
@@ -1913,7 +1920,8 @@ class Scheduler:
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
             self._drop(run)
-            state.conclusion = str(state.posted[REQUIRED][1])
+            refused = state.refused_checks.get(REQUIRED)
+            state.conclusion = refused["conclusion"] if refused else str(state.posted[REQUIRED][1])
             if state.tier == Priority.QUEUE and state.conclusion == "success":
                 self.client.set(f"{TREES}{state.repo}|{state.tree}", run)
             evidence.record(self.objects, _evidence(state))
@@ -2002,7 +2010,8 @@ class Scheduler:
         the relay pushes it. A post the App token or the network refuses holds every post of the repository for
         POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
         check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
-        body and lets the grade's other checks post in the same pass."""
+        body and lets the grade's other checks post in the same pass; on a completed check run it is kept on the
+        grade with the check's conclusion, and that check run is posted no more and holds nothing."""
         moved = _moved(state)
         if not moved:
             return []
@@ -2025,6 +2034,10 @@ class Scheduler:
             try:
                 state.runs[check] = poster.post(state.head, gate, status, conclusion, output, shadow)
             except (GitAuthRefused, PostRefused, OSError) as error:
+                if isinstance(error, PostInvalid) and status == "completed":
+                    state.refused_checks[check] = {"conclusion": str(conclusion), "reason": str(error)}
+                    actions.append(f"refused {check} {status} on {state.head} for good: {error}")
+                    continue
                 until = now_ms + POST_HOLD_MS
                 if isinstance(error, PostRefused):
                     state.hold = until
