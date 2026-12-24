@@ -2212,9 +2212,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     assert artifact["if"] == "always() && needs.mutation-plan.outputs.forwarded != 'true'"
     assert artifact["with"]["include-hidden-files"] is True
     assert artifact["with"]["name"] == "mutation-report-${{ matrix.shard }}"
-    assert artifact["with"]["path"] == (
-        "${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}"
-    )
+    assert artifact["with"]["path"] == ".mutation-gate/report.json"
 
 
 GRADER_FALLBACK = (
@@ -2682,6 +2680,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
         "needs.mutation-plan.outputs.browser == 'true'",
         "failure() && steps.browser.outcome == 'failure'",
         "failure()",
+        "failure() || cancelled()",
         f"github.event_name == 'pull_request' && {skipped}",
         f"{measured} && {skipped}",
         f"{measured} && {skipped} && needs.mutation-plan.outputs.durations != ''",
