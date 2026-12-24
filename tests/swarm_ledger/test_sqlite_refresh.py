@@ -298,7 +298,8 @@ def test_a_held_event_log_the_store_does_not_continue_is_read_whole(tmp_path: Pa
 
 @pytest.mark.feature("ledger-refresh-reads-reached-rows")
 def test_a_foreign_write_refresh_reads_no_untouched_record_and_no_older_event(tmp_path: Path) -> None:
-    reader, writer = store(tmp_path), store(tmp_path)
+    reader: Any = store(tmp_path)
+    writer = store(tmp_path)
     reader.create("ledger", CONTENT)
     reader.apply_ops("ledger", ops=[chat(0), CLAIM])
     cached = reader.current("ledger")
@@ -341,6 +342,7 @@ def test_records_added_at_the_end_of_a_list_are_read_alone(tmp_path: Path) -> No
         [["id", "a", 0], "w", "k", ["index", 0, 0]],
     ]
     served = relist(repo, old, reached)
+    assert served is not None
     assert served == stored
     assert served[0] is old[0]
 
