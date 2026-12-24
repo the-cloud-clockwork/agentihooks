@@ -93,6 +93,14 @@ def test_a_unit_whose_worker_reports_a_crash_after_the_retry_names_both_workers(
 
 
 @pytest.mark.feature("lab-lost-unit-log")
+def test_a_token_in_a_lost_worker_s_name_is_redacted(lab: Callable[..., Run]) -> None:
+    run = opened(lab, unit(1), retries=Policy(lost=0))
+    leased(run, TOKEN)
+    run.tick(1100)
+    assert f"Attempt 1 on [REDACTED:github_token]: {EXPIRED}\n" in text(run)
+
+
+@pytest.mark.feature("lab-lost-unit-log")
 def test_the_logs_of_lost_units_stay_within_the_read_bound(lab: Callable[..., Run]) -> None:
     units = tuple(unit(number) for number in range(failure_logs.READS + 5))
     run = opened(lab, *units, retries=Policy(lost=0))

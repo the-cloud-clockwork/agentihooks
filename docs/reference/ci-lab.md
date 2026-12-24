@@ -3313,7 +3313,7 @@ served its commit. A passing unit adds no log, and the required check shows only
 A unit the lab lost, one that ended `lost` or `crash` once its lost retry was spent, shows a
 log too, after those of the failed units and within the same limits. It says that the lab reached no
 verdict on the unit, names the worker of each attempt and how the attempt ended, with the first line
-of any crash reason, and ends with the retries spent:
+of any crash reason cut to 500 characters, and ends with the retries spent. Secret patterns are redacted:
 
 ```
 The lab lost this unit and reached no verdict on it: this is not a failed test or check.

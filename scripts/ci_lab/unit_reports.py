@@ -92,8 +92,8 @@ def _ending(attempt: dict[str, Any]) -> str:
 
 
 def loss(objects: Objects, run: str, key: str) -> str:
-    """Return the log of a unit a run lost, from the record kept of it: that it reached no verdict, each attempt's worker
-    and ending, and the retries spent; empty when no job record was kept."""
+    """Return the log of a unit a run lost, from the record kept of it, secret patterns redacted: that it reached no
+    verdict, each attempt's worker and ending, and the retries spent; empty when no job record was kept."""
     path = f"{_records(run)}{key}.json"
     record: dict[str, Any] = json.loads(objects.read(path)) if objects.exists(path) else {}
     if "job" not in record:
@@ -106,7 +106,7 @@ def loss(objects: Objects, run: str, key: str) -> str:
         *(f"Attempt {number} on {each['worker']}: {_ending(each)}" for number, each in enumerate(attempts, 1)),
         f"Retries spent: {record['attempts']}",
     ]
-    return "\n".join(lines) + "\n"
+    return redact("\n".join(lines) + "\n", mode="strict")
 
 
 def _line(unit: Final, path: str, base: str) -> str:
