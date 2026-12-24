@@ -1843,7 +1843,7 @@ def step_starvation_rounds() -> bool:
 
 def join_reports_open_only() -> bool:
     """Whether the join report table this session's hive reads on every beat has rows and holds no report that ended
-    over a minute ago. A beat clears the row an older release's session leaves, so a younger one is not judged."""
+    over a minute ago. One that ended since then passes, as the hive's next beat clears it."""
     from scripts.hive import join_report
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
