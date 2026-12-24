@@ -19,6 +19,7 @@
     "tests/hive/test_launch_slot_refusals.py::test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_never_sees_it",
     "tests/hive/test_launch_slot_refusals.py::test_the_pane_gets_the_launch_deadline_and_the_ceiling_of_its_hive",
     "tests/hive/test_launch_slot_refusals.py::test_a_refused_slot_ends_every_claude_launch_as_a_routing_refusal",
+    "tests/hive/test_launch_slot_refusals.py::test_a_refused_slot_ends_the_bare_launch_a_closed_router_falls_back_to",
     "tests/hive/test_launch_slot_refusals.py::test_the_exit_of_the_pane_keeps_the_slot_refusal_its_launch_named",
     "tests/hive/test_launch_slot_refusals.py::test_a_refused_slot_ends_a_codex_launch_as_a_routing_refusal",
     "tests/hive/test_launch_slot_refusals.py::test_neither_slot_refusal_steers_the_task_off_its_harness",

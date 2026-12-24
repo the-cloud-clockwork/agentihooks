@@ -256,6 +256,33 @@ def test_a_refused_slot_ends_every_claude_launch_as_a_routing_refusal(
 
 
 @pytest.mark.feature("launch-slot-refusals")
+def test_a_refused_slot_ends_the_bare_launch_a_closed_router_falls_back_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import claude_quota_balancer as balancer
+    from scripts.routing import launch_preference
+
+    monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
+    monkeypatch.setattr("scripts.claude_quota_balancer._cache_path", lambda _: tmp_path / "quota.json")
+    monkeypatch.setattr(install.shutil, "which", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(launch_preference, "resolve", lambda *args: "")
+    monkeypatch.setattr(launch_preference, "remember_if", Mock())
+    monkeypatch.setattr(balancer, "select_launch_credential", Mock(side_effect=balancer.RoutingError("pool closed")))
+    refuse = Mock(side_effect=account_slots.Unavailable(REFUSALS[0]))
+    monkeypatch.setattr(account_slots, "execute", refuse)
+    written, profile = tmp_path / "route", pending(tmp_path)
+    monkeypatch.setenv(binding.REPORT, str(profile))
+    with pytest.raises(SystemExit) as ended:
+        install.cmd_claude(["--agentihooks-report", str(written)])
+    assert ended.value.code == 3
+    assert refuse.call_args.args[:2] == ("claude", "unrouted")
+    assert capsys.readouterr().err.splitlines()[-1] == f"agentihooks: {REFUSALS[0]}"
+    assert written.read_text().splitlines() == ["status=failed", f"error={REFUSALS[0]}"]
+    with pytest.raises(ValueError, match=f"^{REFUSALS[0]}$"):
+        binding.wait(profile, 1)
+
+
+@pytest.mark.feature("launch-slot-refusals")
 def test_the_exit_of_the_pane_keeps_the_slot_refusal_its_launch_named(tmp_path: Path) -> None:
     from scripts import session_exit
 
