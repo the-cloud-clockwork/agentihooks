@@ -472,6 +472,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "plan-relinked-slice": fresh_checks.plan_relinked_slice,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,
+    "prepush-type-proof": fresh_checks.prepush_type_proof,
     "prepush-untested-module": fresh_checks.prepush_untested_module,
     "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,

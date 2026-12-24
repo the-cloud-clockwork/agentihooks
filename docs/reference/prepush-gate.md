@@ -195,6 +195,43 @@ warnings of a green check too. Take the name out of each profile it lists; a liv
 see [Missing skills](progressive-disclosure.md#missing-skills). The check reads the linked checkouts as they stand on
 this host, so it says nothing where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
+## Type proof notice
+
+No type check runs on this machine unless [local tests are on](local-test-guard.md), so a push that changes a Python
+file is graded by the type proof of its branch in GitHub:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
+```
+
+While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
+the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
+
+```text
+::warning::no type proof of tree 1a2b3c4d5e6f; run it and land on green: gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
+```
+
+| First word | Meaning |
+|---|---|
+| `no` | None of these runs is a type proof of this tree. The first push of a branch always reads this, since the proof runs on the pushed branch. |
+| `red` | The newest finished proof of this tree failed; the line links it. |
+| `unfinished` | A proof of this tree still runs; the line links it. |
+| `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
+
+It is no hold: it never refuses the push. It says nothing when GitHub does not answer, when the answer is not there two
+seconds after the last stage, or when the origin is not on GitHub.
+
+Each warned head adds one row to the gate log of the swarm on the machine the check ran on,
+`~/.agentihooks/swarm/<id>/gates/log.jsonl`:
+
+```bash
+grep '"gate": "type-proof"' ~/.agentihooks/swarm/<id>/gates/log.jsonl | grep -c '"tool": "landing"'
+```
+
+`tool` is `landing` for `agentihooks swarm <id> land` and `push` for any other push. `reason` holds the first word, the
+head, the tree, the branch and the link. A landing that starts again because `dev` moved adds a row for each head it
+checked, so count the heads that are on `dev`, and compare those with the heads of the red `Dev push` runs.
+
 ## How the size stage picks its base
 
 The gate computes `git merge-base <base> HEAD` and copies two files from that

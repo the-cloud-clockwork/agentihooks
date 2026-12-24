@@ -13,6 +13,7 @@ from typing import Any
 from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
+from scripts.ci_prepush import type_proof
 from scripts.module_groups import PAGE, coordination
 from scripts.swarm import hold_expiry
 from scripts.swarm import store as stores
@@ -325,6 +326,21 @@ def _deleted_skill_warning(root: Path, base: str) -> list[str]:
     return [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names] if names else []
 
 
+def _type_proof(root: Path, base: str, branch: str, landing: bool) -> type_proof.Asked | None:
+    """Ask GitHub for the type proof of the pushed tree, or nothing when the push changes no Python file or its origin
+    is not on GitHub. It only warns, so it is no step of the plan, whose steps are holds."""
+    from scripts.swarm import publish_queue
+
+    names = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not any(name.endswith(".py") for name in names):
+        return None
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None:
+        return None
+    head, tree = _git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    return type_proof.Asked(type_proof.Push(repository, head, tree, branch or _fragment_branch(root, base), landing))
+
+
 def show_warnings(output: str) -> None:
     """Show the warning lines of a green check whose output the caller took."""
     for line in output.splitlines():
@@ -476,6 +492,7 @@ def run(
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
     pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"}
     failed = []
+    asked = _type_proof(root, base, branch, landing)
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade), branch, landing):
             started = time.monotonic()
@@ -492,6 +509,8 @@ def run(
         print("ci_prepush: deleted skills")
         sys.stdout.flush()
         execute(warning, cwd=root, env=env)
+    if not failed and asked and (line := asked.warning()):
+        print(f"{WARNED}{line}")
     _took("the gate", began)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")

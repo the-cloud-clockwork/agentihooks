@@ -1907,6 +1907,51 @@ def prepush_untested_module() -> bool:
     return refused == 1 and f"::error::{lost}: " in found and f"::error::{reached}: " not in found
 
 
+def prepush_type_proof() -> bool:
+    """Whether the prepush check lets a Python push go with one warning that names the command when GitHub holds no type
+    proof of its tree, and with none when it holds a green one."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+
+    from scripts import ci_prepush
+    from scripts.gates import log
+    from scripts.swarm import merge_queue
+
+    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
+    options = [part for setting in plain for part in ("-c", setting)]
+    told: list[list[str]] = []
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+
+        def git(*words: str) -> str:
+            command = ["git", *options, "-C", str(root), *words]
+            return subprocess.run(command, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+
+        git("init", "-q", "-b", "base")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        git("remote", "add", "origin", "https://github.com/probe/probe.git")
+        git("switch", "-q", "-c", "new")
+        (root / "probe.py").write_text("P = 1\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "probe")
+        jobs = {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
+        suite = {"branch": None, "commit": {"tree": {"oid": git("rev-parse", "HEAD^{tree}")}}, "checkRuns": jobs}
+        for runs in ([], [{"url": "https://example.com/1", "checkSuite": suite}]):
+            said = StringIO()
+            with (
+                patch.object(ci_prepush, "plan", return_value=[]),
+                patch.object(merge_queue, "graphql", return_value={"resource": {"runs": {"nodes": runs}}}),
+                patch.object(log, "append"),
+                redirect_stdout(said),
+            ):
+                if ci_prepush.run(root, "base"):
+                    return False
+            told.append([line for line in said.getvalue().splitlines() if line.startswith(ci_prepush.WARNED)])
+    without, green = told
+    return len(without) == 1 and "gh workflow run proofs.yml --ref new -f proof=type-gate" in without[0] and not green
+
+
 def mutation_kept_results() -> bool:
     """Whether a file whose kept result an earlier gate stored is repeated by one shard and mutated by none, a file
     without one is mutated, and a file left over is named as not mutated by every shard."""
