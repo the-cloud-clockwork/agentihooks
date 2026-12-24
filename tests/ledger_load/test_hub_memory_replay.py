@@ -32,6 +32,7 @@ def test_the_replay_measures_single_hub_operations(tmp_path: Path, group: str) -
         lines += [*done.stdout.splitlines(), *(done.stderr.splitlines()[-25:] if done.returncode else [])]
         report = "\n".join(lines)
         if folder := os.environ.get("PROOF_REPORT_DIR"):
+            Path(folder).mkdir(parents=True, exist_ok=True)
             (Path(folder) / f"hub-memory-{group}.txt").write_text(report)
         assert done.returncode == 0, report
     warnings.warn(f"\n{report}", stacklevel=1)
