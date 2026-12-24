@@ -36,13 +36,12 @@ class Drill:
         return self.attempt(lambda: cli.run_tick(self.store, "sw", self.ledger, self.runtime, self.runtime))
 
     def attempt(self, call):
-        from redis.exceptions import RedisError
-
+        from scripts.storage.errors import StoreError
         from scripts.swarm.store import SwarmError
 
         try:
             return call()
-        except (RedisError, SwarmError) as exc:
+        except (StoreError, SwarmError) as exc:
             self.errors.append(str(exc))
             return None
 

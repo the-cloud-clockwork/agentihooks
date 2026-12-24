@@ -421,8 +421,7 @@ def test_a_saved_export_restores_onto_records(store: Any) -> None:
 
 
 def test_a_records_write_aborts_a_watched_transaction(store: Any) -> None:
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm import fencing
 
     _migrated(store)
@@ -431,7 +430,7 @@ def test_a_records_write_aborts_a_watched_transaction(store: Any) -> None:
         fencing.write(store, "sw", lambda doc: doc.update(epoch=3))
         pipe.multi()
         pipe.set("probe", "1")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
     assert store.redis.get("probe") is None
     assert store.redis.hget(_document_key(store), "sw:records") == store.redis.get(
@@ -440,8 +439,7 @@ def test_a_records_write_aborts_a_watched_transaction(store: Any) -> None:
 
 
 def test_a_document_write_aborts_a_watched_transaction(store: Any) -> None:
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm import fencing
 
     with store.redis.pipeline() as pipe:
@@ -449,7 +447,7 @@ def test_a_document_write_aborts_a_watched_transaction(store: Any) -> None:
         fencing.write(store, "sw", lambda doc: doc.update(epoch=3))
         pipe.multi()
         pipe.set("probe", "1")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
 
 
@@ -537,14 +535,13 @@ def test_the_fence_log_is_a_capped_stream(store: Any, monkeypatch: pytest.Monkey
 
 
 def test_an_unrelated_script_error_is_raised_unchanged(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import ResponseError
-
+    from scripts.storage.errors import StoreRefused
     from scripts.tick.adapters.records_redis import RedisRecords
     from scripts.tick.ports.records import FencedBatch, RecordWrite
 
     port = RedisRecords(store.redis)
     store.redis.set(port.key("sw", "grants"), "not a hash")
-    with pytest.raises(ResponseError) as raised:
+    with pytest.raises(StoreRefused) as raised:
         port.fenced_batch("sw", FencedBatch((RecordWrite("put", "grants", "g", 0, 1),)))
     assert "FENCE" not in str(raised.value)
 

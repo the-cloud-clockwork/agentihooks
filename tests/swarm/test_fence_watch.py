@@ -37,7 +37,7 @@ def unstamped_batch(store: RedisStore, slug: str) -> None:
 def test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves(
     store: RedisStore, slug: str, aborts: bool
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         fencing.watch(store, "sw", pipe)
@@ -45,7 +45,7 @@ def test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves(
         pipe.multi()
         pipe.set("written", 1)
         if aborts:
-            with pytest.raises(WatchError):
+            with pytest.raises(Changed):
                 pipe.execute()
         else:
             pipe.execute()

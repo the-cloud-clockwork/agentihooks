@@ -2,8 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 
-import redis
-
+from scripts.storage.errors import StoreGone
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2 import fleet_canary
 from scripts.swarm_v2 import fleet_dashboard as fleet
@@ -216,7 +215,7 @@ def _recovery() -> tuple[dict, bool]:
     try:
         world.incidents().record(fleet.evaluate(trace[4], FOUND, ON))
         outage = "recorded"
-    except redis.ConnectionError:
+    except StoreGone:
         outage = "refused"
     world.server.connected = True
     restarted = world.incidents()

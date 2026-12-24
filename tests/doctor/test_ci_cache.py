@@ -120,10 +120,9 @@ def test_total_byte_boundary_keeps_current_and_exact_fit_entries(monkeypatch, ca
 def test_busy_cache_writer_has_a_bounded_wait(monkeypatch, cache):
     from types import SimpleNamespace
 
-    from redis.exceptions import LockError
-
     from scripts.doctor import ci_cache
     from scripts.inbox import record_client
+    from scripts.storage.errors import LockFailed
 
     elapsed = [0.0]
 
@@ -134,7 +133,7 @@ def test_busy_cache_writer_has_a_bounded_wait(monkeypatch, cache):
 
     monkeypatch.setattr(record_client, "time", SimpleNamespace(monotonic=lambda: elapsed[0], sleep=sleep))
     cache.set(f"{ci_cache.PREFIX}lock", "another writer", ex=30)
-    with pytest.raises(LockError):
+    with pytest.raises(LockFailed):
         ci_cache.write(cache, key(1), {})
     assert 9 <= elapsed[0] <= 10.1
     assert not cache.exists(key(1))

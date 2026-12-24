@@ -102,7 +102,7 @@ def test_the_sweep_keeps_an_item_that_still_has_a_record(store: InboxStore) -> N
 
 @pytest.mark.feature("inbox-closed-life")
 def test_a_pass_within_ten_minutes_of_a_sweep_reads_no_ending_index(store: InboxStore) -> None:
-    from redis.exceptions import ResponseError
+    from scripts.storage.errors import StoreRefused
 
     swept_at = now_ms()
     store.redeliver(swept_at, WINDOW)
@@ -111,7 +111,7 @@ def test_a_pass_within_ten_minutes_of_a_sweep_reads_no_ending_index(store: Inbox
     store.redis.set(store.key(ENDING), "a read of this as an index is refused")
     before_the_end = swept_at + SWEEP_EVERY_MS - 1
     assert [moved.id for moved in store.redeliver(before_the_end, WINDOW)] == [item.id]
-    with pytest.raises(ResponseError):
+    with pytest.raises(StoreRefused):
         store.redeliver(before_the_end + 1, WINDOW)
 
 

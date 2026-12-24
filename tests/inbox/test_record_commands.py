@@ -100,13 +100,15 @@ KINDS = {"hash": _hash, "list": _list, "set": _set, "zset": _zset, "string": _st
 
 
 def _answer(redis: Any, call: tuple[Any, ...]) -> Any:
-    from redis.exceptions import DataError, ResponseError
+    from scripts.storage.errors import BadValue, StoreRefused
 
     name, *args = call
     try:
         found = getattr(redis, name)("key", *args)
-    except (ResponseError, DataError) as error:
-        return type(error)
+    except StoreRefused:
+        return StoreRefused
+    except BadValue:
+        return BadValue
     return sorted(found) if name in ("hkeys", "hvals", "smembers") else found
 
 

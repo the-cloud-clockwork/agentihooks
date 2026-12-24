@@ -104,9 +104,9 @@ def test_channel_replaces_a_failed_subscriber_and_resets_its_backoff(channel_bac
 
 def test_channel_opens_while_redis_is_down_and_delivers_after_restore(channel_backend, monkeypatch):
     import anyio
-    from redis.exceptions import RedisError
 
     from scripts.inbox.store import InboxError
+    from scripts.storage.errors import StoreError
     from tests.inbox.test_channel_server import _message, session
 
     server, inbox = channel_backend
@@ -117,7 +117,7 @@ def test_channel_opens_while_redis_is_down_and_delivers_after_restore(channel_ba
     def connect():
         try:
             inbox.redis.ping()
-        except RedisError as exc:
+        except StoreError as exc:
             raise InboxError("Redis is unreachable") from exc
         return inbox
 
@@ -190,9 +190,9 @@ def test_main_keeps_serving_when_redis_is_unavailable(monkeypatch):
 @pytest.mark.parametrize("startup", [False, True])
 def test_channel_reconnect_backoff_caps_at_thirty_seconds(channel_backend, monkeypatch, startup):
     import anyio
-    from redis.exceptions import RedisError
 
     from scripts.inbox.store import InboxError
+    from scripts.storage.errors import StoreError
     from tests.inbox.test_channel_server import session
 
     server, inbox = channel_backend
@@ -205,7 +205,7 @@ def test_channel_reconnect_backoff_caps_at_thirty_seconds(channel_backend, monke
     def connect():
         try:
             inbox.redis.ping()
-        except RedisError as exc:
+        except StoreError as exc:
             raise InboxError("Redis is unreachable") from exc
         return inbox
 

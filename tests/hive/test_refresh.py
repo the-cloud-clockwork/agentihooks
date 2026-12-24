@@ -12,6 +12,7 @@ import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth, cli, redis_acl, registry, server
+from scripts.storage.errors import LoginRefused
 from scripts.swarm import store
 
 PUBLIC = "rediss://hive.example:6380/0"
@@ -262,7 +263,7 @@ def test_two_pods_that_refresh_in_turn_both_log_in_until_a_revoke(
 
     auth.revoke(admin, grant["id"])
     for environ in pods.values():
-        with pytest.raises(redis_lib.exceptions.AuthenticationError, match=NO_MEMBER):
+        with pytest.raises(LoginRefused, match=NO_MEMBER):
             store.redis_client(environ)
 
 
@@ -667,7 +668,7 @@ def test_a_refused_refresh_reports_both_refusals(admin, hive, redis_lib, tmp_pat
     pinged = _fake_ping(admin, redis_lib, monkeypatch)
     environ = _hive_environ(hive, grant, tmp_path)
 
-    with pytest.raises(redis_lib.exceptions.AuthenticationError) as refused:
+    with pytest.raises(LoginRefused) as refused:
         store.redis_client(environ)
 
     assert str(refused.value) == (f"the hive Redis credential was refused and the hive refused a refresh ({NO_MEMBER})")

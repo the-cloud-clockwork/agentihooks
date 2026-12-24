@@ -210,8 +210,9 @@ class NoRedis:
         raise NotImplementedError(f"the store double has no Redis behind it, where {name} would go")
 
     def _unreachable(self, *_: Any, **__: Any) -> Any:
-        with as_redis():
-            raise ConnectionError("no Redis runs here")
+        from scripts.storage.redis_backend import redis
+
+        raise redis.ConnectionError("no Redis runs here")
 
 
 def _words(value: Any) -> list[Any]:

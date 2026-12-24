@@ -205,7 +205,7 @@ def test_replacing_without_a_saved_document_imports_the_legacy_keys(store):
 
 
 def test_a_watched_transaction_aborts_when_the_fencing_document_changes(store):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     fencing.write(store, "sw", lambda doc: doc.update(epoch=1))
     with store.redis.pipeline() as pipe:
@@ -213,7 +213,7 @@ def test_a_watched_transaction_aborts_when_the_fencing_document_changes(store):
         fencing.write(store, "sw", lambda doc: doc.update(epoch=2))
         pipe.multi()
         pipe.set("probe", "1")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
     assert store.redis.get("probe") is None
 

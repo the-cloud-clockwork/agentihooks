@@ -292,12 +292,11 @@ def test_a_login_reads_more_than_the_server_sends_ahead_on_a_real_server(signer:
 def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it_is_missing(
     signer: nats_grant.Signer, bucket: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import NoPermissionError
-
     from scripts.events import nats
     from scripts.events.config import BusConfig
     from scripts.inbox.record_store import Answering
     from scripts.inbox.records import Write, key_of
+    from scripts.storage.errors import NotPermitted
 
     def login(name: str, *allowed: str) -> Any:
         claims = nats_grant.user_claims()
@@ -325,7 +324,7 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
         assert confirms and all(
             re.fullmatch(rf"\$JS\.FC\.KV_{bucket}\.[A-Za-z0-9]+\.[A-Za-z0-9]+", subject) for subject in confirms
         ), confirms
-        with pytest.raises(NoPermissionError, match=re.escape(f'publish to "$js.fc.kv_{bucket}.')):
+        with pytest.raises(NotPermitted, match=re.escape(f'publish to "$js.fc.kv_{bucket}.')):
             Answering(refused, bucket).under("row")
     finally:
         for bus in (refused, reader, owner):
