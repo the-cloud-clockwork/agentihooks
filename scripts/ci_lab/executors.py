@@ -173,7 +173,7 @@ class Pod:
     """What every adapter reads: the trees, the folder units run, report and keep venvs in, the sandbox ports and
     whitelist, the unit time limit, the clock that times a unit, the secrets static steps read, by name, and the
     scheduler's bundle port a static unit asks for a lease's graded commit its own store cannot fetch, when it
-    serves one."""
+    serves one, and the node's uv cache a venv build reads offline, when the worker names one."""
 
     trees: Trees
     root: Path
@@ -184,6 +184,7 @@ class Pod:
     secrets: Mapping[str, str] = field(default_factory=dict[str, str])
     bundler: Callable[[str, str, str], bytes | None] | None = None
     trampolines: Trampolines = field(default_factory=Trampolines)
+    node_cache: Path | None = None
 
     @property
     def runs(self) -> Path:
@@ -197,8 +198,8 @@ class Pod:
 
     @property
     def build(self) -> Build:
-        """The sandbox a head's venv build runs in: the pod's ports, whitelist and unit time limit."""
-        return Build(self.ports, self.whitelist, self.timeout)
+        """The sandbox a head's venv build runs in: the pod's ports, whitelist, unit time limit and node uv cache."""
+        return Build(self.ports, self.whitelist, self.timeout, self.node_cache)
 
 
 class ManifestRefused(ValueError):
@@ -472,7 +473,9 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}
     bundler = worker.Client(allowed[contract.SCHEDULER_URL]).bundle
-    pod = Pod(trees, root, ports, WHITELIST, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler)
+    cache = allowed.get(contract.UV_CACHE_DIR)
+    node_cache = Path(cache) if cache else None
+    pod = Pod(trees, root, ports, WHITELIST, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)
     suite = Suite(Path(allowed[contract.MANIFEST]), Path(allowed[contract.FLAKES]))

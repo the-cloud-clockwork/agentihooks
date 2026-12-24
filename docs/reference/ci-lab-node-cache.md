@@ -147,9 +147,10 @@ fetch exits the script before uv warming and leaves the last successful stamp un
 The timestamp measures git freshness, independently of whether uv warming succeeds.
 
 The script reads the blob ID of `.github/test-requirements.lock` from `refs/heads/dev`.
-When the lock exists and differs from `uv/warmed-lock`, it extracts the lock into a
-temporary requirements file, creates a venv with `uv venv`, and runs `uv pip install`
-against it. If dev also contains `.github/test-excludes.txt`, it passes that extracted file
+When the lock exists and differs from `uv/warmed-lock`, it extracts the lock and dev's
+`pyproject.toml`, creates a venv with `uv venv`, and runs `uv pip install` of the project's `dev`
+and `all` extras constrained by the lock, the install a
+[head venv build](ci-lab.md#head-venv-builds) repeats offline. If dev also contains `.github/test-excludes.txt`, it passes that extracted file
 with `--excludes`. Only a successful install removes the scratch venv and writes the lock
 blob ID to `warmed-lock`.
 

@@ -278,7 +278,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `AGENTIHOOKS_LAB_REMOTE`, `AGENTIHOOKS_LAB_REMOTE_TOKEN` | yes | yes | The lab remote URL a mirror fetches a sha GitHub or the node mirror lacks from, and its token, passed by reference; unset, the mirrors fetch from GitHub and the node mirror only. On a workstation or hive the same pair gives workspaces the `lab` remote; see [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) |
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
-| `UV_CACHE_DIR` | no | yes | Shared uv cache for virtual environments; [head venv builds](#head-venv-builds) never receive it, since their `env -i` passes only the build whitelist and the sandbox's own variables |
+| `UV_CACHE_DIR` | no | yes | The node's read only uv cache. [Head venv builds](#head-venv-builds) run offline on a writable copy of it, and no ordinary unit receives the variable; unset, builds use the network |
 
 A worker started with any `GITHUB_APP_*` variable, or any variable with `REDIS` in its name, in its
 environment refuses to start. It exits 1 and names each variable it found. Only the scheduler holds the App key.
@@ -1226,8 +1226,9 @@ or from trees they already hold.
   lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
   leaves the unit's lease for the scheduler to reap.
 - A head whose `.github/test-requirements.lock` digest differs from the image's baked venv builds
-  its venv with `uv venv` and `uv pip install` under `env -i`, which drops `UV_CACHE_DIR`, and the
-  build needs a package index this policy does not reach. See [Head venv builds](#head-venv-builds).
+  its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
+  needs a package dev's lock lacks fails with a named uv cache miss. See
+  [Head venv builds](#head-venv-builds).
 - Nothing writes `/work/manifest.json`, so the test executor raises `FileNotFoundError` when it
   reads its dependency manifest. The worker delivers nothing for the unit and the scheduler
   reaps the lease; the [retry policy](#retry-policy) requeues it
@@ -1262,7 +1263,7 @@ its done criteria name are not recorded:
 | The worker exits with an `HTTPError` 4xx raised from `Client.lease` | The scheduler answered the lease call with a client error other than `426`, such as a 404 when `CI_LAB_SCHEDULER_URL` names a wrong path; a retry cannot change that answer, so the process ends with the traceback without draining its running units, which are left to finish or reap | Compare the pod's `CI_LAB_SCHEDULER_URL` with the contract table above |
 | The worker log reads `ci-lab worker: the lab wants another image, restarting` and the container restarts with no crash | `Client.lease` got a `426`: the worker's pod names a floating tag and runs a digest other than `CI_LAB_IMAGE`. It stops leasing, drains within the grace and exits 0, and the kubelet starts the container again on the same pod | Compare the pod's running image digest with `CI_LAB_IMAGE`; expected once per release until the chart rolls that pod |
 | A head's units are reaped undelivered and the worker log shows a failed `git fetch` | The node mirror lacks the head and the worker has no other source | The node cache's `fetched-at` stamp and warm log, see [Verify every node](ci-lab-node-cache.md#verify-every-node) |
-| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | The build needs the package index, which the policy refuses | The kept build log the error names, as in [Build failures](#build-failures); see Limitations |
+| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | A build step failed for a reason other than a missing package, which reads `uv cache miss for <tree>` | The kept build log the error names, as in [Build failures](#build-failures) |
 | The worker log reads `ci-lab worker: unit <job> crashed: FileNotFoundError(2, 'No such file or directory')` and the traceback's last line names `<tree>/.github/test-requirements.lock` | The head does not track the test requirements lock, so `executors.lockfile_digest` cannot key the unit's venv. The unit never reports, its lease expires, and the [retry policy](#retry-policy) requeues it once and marks it lost on the second expiry | `git ls-tree <head> .github/test-requirements.lock` prints nothing; see [Which venv a unit gets](#which-venv-a-unit-gets) |
 | The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then roll the workers onto a release that carries the fix |
 | `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` differs from the lock the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
@@ -5725,29 +5726,39 @@ its marker holds the digest. The executors pass the sha256 of the head's tracked
 `.github/test-requirements.lock` (`venvs.LOCKFILE`), the file the image hashes into that marker;
 `uv.lock` is not tracked and is never read. Otherwise it builds `root/<digest>` once (`root` is
 `Pod.venvs`, `/work/venvs` on the worker Deployment), under a lock per digest, by running uv
-in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist and time limit), and only the call
-that ran the build returns `built` true. The executors pass `Pod.build`, the pod's ports,
-whitelist and unit time limit, and count `built` in the unit report as a uv cache miss and a
+in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist, time limit and node uv cache), and
+only the call that ran the build returns `built` true. The executors pass `Pod.build`, the pod's
+ports, whitelist, unit time limit and node uv cache, and count `built` in the unit report as a uv cache miss and a
 reused venv as a hit (see [Metrics](#metrics)).
 
 | Part | Value |
 |---|---|
 | Commands | the worker's `uv` with `venv --clear --python <worker python> root/<digest>`, then `pip install --python root/<digest>/bin/python --constraint <tree>/.github/test-requirements.lock --excludes <tree>/.github/test-excludes.txt -r <tree>/pyproject.toml --extra dev --extra all` |
-| Runs from | the head tree, with network, under `env -i` and no bubblewrap |
-| Environment | `build.whitelist`, `PATH` (the whitelist's, else `/bin:/usr/bin`) and the sandbox's private folders |
+| Runs from | the head tree, under `env -i`; with a node uv cache inside bubblewrap without network, otherwise with network and no bubblewrap |
+| Environment | `build.whitelist`, `PATH` (the whitelist's, else `/bin:/usr/bin`) and the sandbox's private folders; with a node uv cache also `UV_CACHE_DIR=<copy>`, `UV_OFFLINE=1`, `UV_PYTHON_DOWNLOADS=never` and `UV_LINK_MODE=copy` |
 | Run folder | one per command under `root/builds`, removed after the command ends with code 0 |
 
 uv and every build hook it starts get no other worker variable in their environment. A build
 that runs past the unit time limit or ends with a
 nonzero code raises `CannotRun` naming its kept log and writes no marker, so the next call
 builds again. A worker without `uv` on its `PATH` raises
-`uv is not installed, so a venv cannot be built`. The build is isolated by environment only. It
-runs with network and no read only trees, so the sandbox starts it under `env -i` without
-bubblewrap and it shares the worker's network, mount and PID namespaces. uv and its build hooks
-run as the worker's user, can read and write the host filesystem, `/proc`, the pod's trees and
-other venvs included, and reach every address the pod's network allows. When each uv command
+`uv is not installed, so a venv cannot be built`. A build with a node uv cache runs inside
+bubblewrap with no network, so it needs `bwrap` and reaches no address; a build without one runs
+under `env -i` only and shares the worker's network. Either way uv and its build hooks run as the
+worker's user and can read and write the host filesystem, `/proc`, the pod's trees and other venvs
+included. When each uv command
 ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
 background child a hook leaves in that group does not outlive the command.
+
+#### Offline builds from the node uv cache
+
+`uv_cache.cache_for(source, root)` copies the node cache to
+`root/uv-cache/<sha256 of its warmed-lock marker>`: links and execute bits are kept, every file is
+writable by the worker, and entries uv has not finished (`.tmp*`) are left out. The first build
+after a warming makes the copy and later builds reuse it. Once the marker changes, the next build
+makes a new copy and removes each older one no running build holds. A copy during which the marker
+changed or a file could not be read is made once more, then fails. Copies count against the pod's
+20 GiB `ephemeral-storage` limit, and the copy time is outside `Build.timeout`.
 
 #### Worker build settings
 
@@ -5759,10 +5770,11 @@ values its units run with:
 | `whitelist` | `{"LANG": "C.UTF-8"}` | `executors.WHITELIST`, also every unit's whitelist |
 | `ports` | ranges of 10 ports between 20000 and 29999 | `PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)`, the one allocator the pod's units take their ranges from; each uv command holds one range while it runs |
 | `timeout` | 1800 seconds for each of the two uv commands | `executors.UNIT_TIMEOUT_S`, which reads `worker.UNIT_TIMEOUT_SECONDS` |
+| `node_cache` | `/cache/uv` | the worker's `UV_CACHE_DIR`; unset or empty, builds use the network |
 
 The two commands of one build can therefore run for up to 3600 seconds before the unit's own run
 starts. `executors.settings` reads the work paths from the [worker environment](#environment)
-but passes these three settings as constants, so no pod variable or chart value changes them;
+but passes the first three settings as constants, so no pod variable or chart value changes them;
 changing one means changing `scripts.ci_lab.executors` and rolling a new worker image.
 
 The build's environment is built in this order, each later entry replacing an earlier one of the
@@ -5770,14 +5782,15 @@ same name:
 
 1. `PATH=/bin:/usr/bin` (`os.defpath`).
 2. Every `Build.whitelist` entry, so a whitelisted `PATH` replaces the fallback.
-3. The sandbox's private variables from the [Unit sandbox](#unit-sandbox) table: `HOME`,
+3. The four uv variables above, when the build has a node uv cache.
+4. The sandbox's private variables from the [Unit sandbox](#unit-sandbox) table: `HOME`,
    `TMPDIR`, the XDG folders, `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE`,
    `CI_LAB_PORT_FIRST` and `CI_LAB_PORT_LAST`.
 
 The worker's whitelist names only `LANG`, which the private `LANG` sets to the same value, so on a
-worker pod uv and its build hooks see exactly the private variables and `PATH=/bin:/usr/bin`.
-With `HOME` and `XDG_CACHE_HOME` inside the run folder, uv's default cache is private to each
-command and starts empty. The worker finds `uv` with `shutil.which` on its own `PATH` before the
+worker pod uv and its build hooks see exactly the private variables, the uv variables and
+`PATH=/bin:/usr/bin`. Without a node uv cache, `HOME` and `XDG_CACHE_HOME` inside the run folder make
+uv's default cache private to each command and empty at its start. The worker finds `uv` with `shutil.which` on its own `PATH` before the
 environment is cleared, and creates the venv on its own interpreter (`--python` with
 `sys.executable`); a `PATH` in `Build.whitelist` changes only where build hooks look for other
 executables.
@@ -5804,8 +5817,8 @@ folders of builds in progress or kept after a failure under `/work/venvs/builds`
 same pod that need the same digest wait on that lock, and only the first one builds. `/work` is an
 `emptyDir`: built venvs count against the pod's 20 GiB `ephemeral-storage` limit, nothing removes
 the venv of a digest no head uses any more, and a new pod starts with none of them. The
-[uv cache](ci-lab-node-cache.md) under `/cache/uv` is read only to the worker, and the build's
-`env -i` drops `UV_CACHE_DIR`, so a build does not read it.
+[uv cache](ci-lab-node-cache.md) under `/cache/uv` is read only to the worker, so a build reads the
+worker's copy of it under `/work/venvs/uv-cache`.
 
 The image writes the marker when it bakes the venv. `docker/ci-lab/Dockerfile` installs the
 project with `--constraint .github/test-requirements.lock --excludes .github/test-excludes.txt`
@@ -5899,8 +5912,9 @@ worker image has it. Requirements:
   path would resolve inside it. `venv_for` creates `root` when it is missing.
 - The head tree holds `.github/test-requirements.lock`, `.github/test-excludes.txt` and a
   `pyproject.toml` with the `dev` and `all` extras.
-- `uv` is on the caller's own `PATH`, and the package index the lock resolves from is reachable;
-  the worker pod's [network policy](#network) reaches none.
+- `uv` is on the caller's own `PATH`, and the package index the lock resolves from is reachable. To
+  build offline instead, as the worker does, pass a warmed uv cache as `Build.node_cache` on a host
+  with `bwrap`.
 
 A digest that matches the baked marker returns `(PosixPath('/opt/agentihooks-venv'), False)` and
 builds nothing. A second caller with the same digest waits on `root/<digest>.lock` while the first
@@ -5917,7 +5931,10 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 |---|---|---|---|
 | `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | No run folder, log or venv; `venv_for` has already created `root` and `root/<digest>.lock` | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
-| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, for example because the worker pod's [network policy](#network) reaches no package index, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| `uv cache miss: the node uv cache <source> holds no warmed-lock marker, so node warming never finished` | The node cache is missing or its first warming has not succeeded | No copy and no venv | Builds once the [node cache](ci-lab-node-cache.md) is warm |
+| `uv cache miss for <tree>: <packages>; its log is <log>` | The offline install needs packages the node cache does not hold | That command's run folder and log, and an unmarked venv | Raises the same until dev's lock carries the packages and the node warms again |
+| `the node uv cache <source> could not be copied: <reason>` | Two copies in a row failed or were torn by a warming | No copy and no venv | Copies again |
 | Either uv message with `code None` | The command ran past `Build.timeout` and the sandbox killed its process group | The run folder with the output written so far | Builds again |
 
 On the worker, a kept log stays at `/work/venvs/builds/<run folder>/log.txt` until the container
@@ -5937,7 +5954,9 @@ They assert it equals the whitelist, the `PATH` fallback and the sandbox's priva
 a host variable absent, for a whitelist with and without `PATH`. They also assert that a failed
 build keeps its log, writes no marker and builds again on the next call, that a failed
 `uv pip install` keeps only its own log, and that a command past its time limit raises with code
-`None` and writes no marker.
+`None` and writes no marker. The `lab-venv-offline-cache` feature tests cover the copy and the
+offline steps, and `tests/ci_lab/test_sandbox.py` runs real uv inside real bubblewrap against a warm
+cache and one that lacks a package.
 
 ### Use it
 
