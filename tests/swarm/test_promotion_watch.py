@@ -257,7 +257,7 @@ def test_a_job_name_the_ledger_would_refuse_gets_a_plain_title():
 def test_the_watch_reads_the_newest_finished_dev_push_run(store):
     calls = []
     refresh(store, Ledger(), gh([GREEN], calls=calls))
-    assert calls[0][0] == ["gh", "api", RUNS, "--jq", ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"]
+    assert calls[0][0] == ["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ]
 
 
 def test_the_watch_of_a_registered_swarm_uses_the_pass_document_without_a_ledger_read(store):
@@ -276,7 +276,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
     actions = refresh(store, ledger, gh([RED], JOBS, calls))
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     assert calls == [
-        (["gh", "api", RUNS, "--jq", ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"], kwargs),
+        (["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
         (
             [
                 "gh",
@@ -289,7 +289,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             ],
             kwargs,
         ),
-        (["gh", "api", NEWER_RUNS, "--jq", ".workflow_runs[] | {id, head_sha} | @json"], kwargs),
+        (["gh", "api", NEWER_RUNS, "--jq", promotion_watch.NEWER_JQ], kwargs),
     ]
     assert {(slug, by) for slug, _, by in ledger.added} == {(SLUG, "swarm")}
     assert [fields for _, fields, _ in ledger.added] == [
