@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -7,6 +10,7 @@ import pytest
 
 from scripts.events import request_counts
 from scripts.hive import headroom
+from scripts.init_agent import _swarm_exports
 from tests.events import nats_server
 from tests.inbox import records_backend
 
@@ -15,7 +19,7 @@ READER = "scripts/hive/headroom.py:read"
 
 @pytest.fixture
 def counts(monkeypatch: pytest.MonkeyPatch) -> Iterator[request_counts.RequestCounts]:
-    found = request_counts.RequestCounts()
+    found = request_counts.RequestCounts(Path(os.devnull))
     monkeypatch.setattr(request_counts, "_counts", found)
     yield found
 
@@ -63,30 +67,97 @@ def test_the_messages_that_answer_a_read_of_several_keys_count_for_its_request(
 @pytest.mark.feature("bus-request-counts")
 def test_a_connection_is_left_alone_unless_the_counts_were_started(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(request_counts, "_counts", None)
-    request_counts.start("")
+    monkeypatch.delenv(request_counts.COUNTS_ENV, raising=False)
+    request_counts.start()
     client = object()
     request_counts.attach(client)
     request_counts.called()
     assert request_counts.CALLER.get() == request_counts.BACKGROUND
 
 
+def lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 @pytest.mark.unit
 @pytest.mark.feature("bus-request-counts")
-def test_a_line_names_its_process_and_starts_the_next_interval(
-    tmp_path: Path, counts: request_counts.RequestCounts
-) -> None:
+def test_a_line_names_its_program_and_starts_the_next_interval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "counts.jsonl"
+    monkeypatch.setattr(sys, "argv", ["/opt/bin/agentihooks", "msg", "send", "to@some-swarm", "a private text"])
+    counts = request_counts.RequestCounts(path)
     counts.add(("few", "a"), requests=1)
     counts.add(("many", "b"), requests=2, received=10, errors=1)
-    path = tmp_path / "counts.jsonl"
-    ended = request_counts.write(counts, path, 5.0, 6.0)
-    request_counts.write(counts, path, 5.0, ended)
-    first, second = map(json.loads, path.read_text().splitlines())
-    assert (first["started"], first["from"], first["to"]) == (5.0, 6.0, ended)
+    counts.write()
+    counts.add(("few", "a"), requests=1)
+    counts.write()
+    first, second = lines(path)
+    assert (first["program"], first["pid"]) == ("agentihooks msg send", os.getpid())
     assert first["rows"] == [
         {"caller": "many", "subject": "b", "requests": 2, "bytes": 10, "errors": 1},
         {"caller": "few", "subject": "a", "requests": 1, "bytes": 0, "errors": 0},
     ]
-    assert (second["from"], second["rows"]) == (ended, [])
+    assert first["started"] == first["from"] == second["started"]
+    assert second["from"] == first["to"]
+
+
+@pytest.mark.unit
+@pytest.mark.feature("bus-request-counts")
+def test_nothing_is_written_for_an_interval_without_a_request(tmp_path: Path) -> None:
+    path = tmp_path / "counts.jsonl"
+    request_counts.RequestCounts(path).write()
+    assert not path.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.feature("bus-request-counts")
+def test_a_call_writes_the_counts_once_the_interval_is_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "counts.jsonl"
+    counts = request_counts.RequestCounts(path)
+    monkeypatch.setattr(request_counts, "_counts", counts)
+    counts.add(("one", "a"), requests=1)
+    request_counts.called()
+    assert not path.exists()
+    counts.since -= request_counts.EVERY_S
+    request_counts.called()
+    assert [row["caller"] for row in lines(path)[0]["rows"]] == ["one"]
+
+
+SHORT = """
+import os, sys
+from scripts.events import request_counts
+request_counts.start()
+request_counts._counts.add(("short", "a"), requests=1)
+{fork}
+{end}
+"""
+FORKED = """
+if os.fork() == 0:
+    request_counts.flush()
+    os._exit(0)
+os.wait()
+"""
+
+
+@pytest.mark.unit
+@pytest.mark.feature("bus-request-counts")
+@pytest.mark.parametrize("fork", ["", FORKED])
+@pytest.mark.parametrize("end", ["sys.exit(0)", "from hooks._async import leave; leave(0)"])
+def test_a_program_that_ends_at_once_writes_its_counts_and_no_child_writes_them_again(
+    tmp_path: Path, end: str, fork: str
+) -> None:
+    path = tmp_path / "counts.jsonl"
+    environ = {**os.environ, request_counts.COUNTS_ENV: str(path), "PYTHONPATH": str(request_counts.ROOT)}
+    subprocess.run([sys.executable, "-c", SHORT.format(end=end, fork=fork)], env=environ, check=True, timeout=60)
+    [line] = lines(path)
+    assert [row["caller"] for row in line["rows"]] == ["short"]
+
+
+@pytest.mark.unit
+@pytest.mark.feature("bus-request-counts")
+def test_an_agent_counts_into_the_file_of_the_hive_that_starts_it() -> None:
+    name = request_counts.COUNTS_ENV
+    assert f"export {name}=/tmp/counts\n" in _swarm_exports({"AGENTIHOOKS_SWARM": "some", name: "/tmp/counts"})
+    assert name not in _swarm_exports({"AGENTIHOOKS_SWARM": "some"})
 
 
 @pytest.mark.unit

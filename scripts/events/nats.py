@@ -844,6 +844,7 @@ async def _first_connect(url: str, config: BusConfig) -> Client:
 
 class NatsBus:
     def __init__(self, config: BusConfig, url: str) -> None:
+        request_counts.start()
         self._config = config
         self._loop = _Loop()
         self._lock = threading.Lock()

@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NoReturn
 
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.logfile import append_text, rotate_if_full
@@ -169,6 +169,14 @@ def _worker_env() -> dict[str, str]:
     return env
 
 
+def leave(code: int) -> NoReturn:
+    """End the process at once, past Python's exit handlers, after the bus request counts are written."""
+    counts = sys.modules.get("scripts.events.request_counts")
+    if counts is not None:
+        counts.flush()
+    os._exit(code)
+
+
 def run_job(job: str, timeout_sec: str, task_name: str) -> None:
     """Entry point of the fresh interpreter ``fork_and_call`` execs; never returns."""
     try:
@@ -179,8 +187,8 @@ def run_job(job: str, timeout_sec: str, task_name: str) -> None:
         func(*args, **kwargs)
     except Exception as e:  # noqa: BLE001
         sys.stderr.write(_stamped(f"[async] {task_name}: FAILED: {type(e).__name__}: {e}"))
-        os._exit(1)
-    os._exit(0)
+        leave(1)
+    leave(0)
 
 
 def _best_effort_log(msg: str) -> None:

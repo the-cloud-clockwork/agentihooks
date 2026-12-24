@@ -799,11 +799,9 @@ def _refresh_root_bus() -> None:
 
 def _daemon(command: str) -> int:
     from scripts import mcp_daemon, serena_router_daemon
-    from scripts.events import request_counts
     from scripts.hive import daemon, lanes
 
     def run() -> object:
-        request_counts.start(os.environ.pop(request_counts.COUNTS_ENV, ""))
         daemon.fill_operator_env()
         _refresh_root_bus()
         serena_router_daemon.ensure()

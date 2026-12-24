@@ -1,10 +1,13 @@
 """Counts what a process asks the message servers for, by the function that asks and the subject it asks about.
 
-The hive service starts it when AGENTIHOOKS_BUS_COUNTS names a file, which gets one JSON line every EVERY_S seconds. A
-line names its process, so the counts of a service that restarts often stand side by side.
+Every program that opens the bus counts when AGENTIHOOKS_BUS_COUNTS names a file, which gets one JSON line at most every
+EVERY_S seconds while the program asks and one when it ends. A line names its process and program, so the counts of
+short programs and of a service that restarts often stand side by side.
 """
 
+import atexit
 import inspect
+import itertools
 import json
 import os
 import re
@@ -31,6 +34,8 @@ VARIES = re.compile(r"\d")
 FAILED = frozenset({"404", "408", "413", "503"})
 API_CALL = re.compile(r"\.((?:STREAM|CONSUMER|DIRECT)\..+)")
 PULL = "CONSUMER.MSG.NEXT."
+WORD = re.compile(r"[a-z][a-z-]*")
+WORDS = 3
 
 Key = tuple[str, str]
 CALLER: ContextVar[str] = ContextVar("bus_caller", default=BACKGROUND)
@@ -73,9 +78,18 @@ def size(data: bytes, headers: Mapping[str, str] | None) -> int:
     return len(data) + sum(len(name) + len(value) for name, value in (headers or {}).items())
 
 
+def program() -> str:
+    """This program's file, its folder for a package, and the command words that follow, never a value it was given."""
+    path = Path(sys.argv[0])
+    words = itertools.takewhile(WORD.fullmatch, sys.argv[1 : 1 + WORDS])
+    return " ".join([path.parent.name if path.name == "__main__.py" else path.name, *words])
+
+
 class RequestCounts:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.started = self.since = time.time()
+        self._lock = threading.RLock()
         self._rows: dict[Key, list[int]] = {}
         self._asked: OrderedDict[str, Key] = OrderedDict()
 
@@ -94,6 +108,19 @@ class RequestCounts:
             {"caller": caller, "subject": subject, "requests": row[0], "bytes": row[1], "errors": row[2]}
             for (caller, subject), row in sorted(rows.items(), key=lambda item: -item[1][0])
         ]
+
+    def write(self) -> None:
+        """Append what was counted since the last line, in one write, because many programs share the file."""
+        now, rows = time.time(), self.take()
+        since, self.since = self.since, now
+        if not rows:
+            return
+        line = {"pid": os.getpid(), "program": program(), "started": self.started, "from": since, "to": now}
+        try:
+            with self.path.open("ab", buffering=0) as out:
+                out.write(json.dumps({**line, "rows": rows}).encode() + b"\n")
+        except OSError as error:
+            print(f"bus: the request counts were not written to {self.path}: {error}", file=sys.stderr)
 
     def answered(self, key: Key, message: Any) -> None:
         data: bytes = message.data or b""
@@ -165,12 +192,11 @@ def _deliver(payload: bytes) -> str:
 _counts: RequestCounts | None = None
 
 
-def start(path: str) -> None:
-    """Count this process's requests from now on and append them to path; an empty path counts nothing."""
+def start() -> None:
+    """Count this process's requests from now on when COUNTS_ENV names a file."""
     global _counts
-    if path and _counts is None:
-        _counts = RequestCounts()
-        threading.Thread(target=_write, args=(_counts, Path(path)), name="bus-counts", daemon=True).start()
+    if _counts is None and (path := os.environ.get(COUNTS_ENV)):
+        _counts = RequestCounts(Path(path))
 
 
 def attach(client: Any) -> None:
@@ -182,24 +208,22 @@ def called() -> None:
     """Name the function that calls the bus for the coroutine it is about to run there."""
     if _counts is not None:
         CALLER.set(callers(inspect.currentframe()))
+        if time.time() - _counts.since >= EVERY_S:
+            _counts.write()
 
 
-def _write(counts: RequestCounts, path: Path) -> None:
-    from scripts.scheduler.process_timer import wait as scheduled_wait
-
-    started = since = time.time()
-    while True:
-        scheduled_wait(EVERY_S)
-        since = write(counts, path, started, since)
+def flush() -> None:
+    """Write what is not written yet, as a program does when it ends."""
+    if _counts is not None:
+        _counts.write()
 
 
-def write(counts: RequestCounts, path: Path, started: float, since: float) -> float:
-    """Append what was counted since the moment since, and answer the moment the next line begins at."""
-    now = time.time()
-    line: dict[str, Any] = {"pid": os.getpid(), "started": started, "from": since, "to": now, "rows": counts.take()}
-    try:
-        with path.open("a") as out:
-            out.write(json.dumps(line) + "\n")
-    except OSError as error:
-        print(f"bus: the request counts were not written to {path}: {error}", file=sys.stderr)
-    return now
+def _forked() -> None:
+    """A child starts at nothing, since its parent writes what was counted before the fork."""
+    global _counts
+    _counts = None
+
+
+atexit.register(flush)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forked)

@@ -1,13 +1,17 @@
 {
   "id": "bus-request-counts",
   "origin": "inventory",
-  "behaviour": "With AGENTIHOOKS_BUS_COUNTS naming a file, the hive service counts its requests to the message servers, the bytes it gets back and the answers that are errors, by the functions that asked and the subject they asked about, and appends one JSON line with its process to the file every 15 seconds. Without the setting no connection is touched. The setting is taken out of the environment, so nothing the service launches counts as well.",
-  "seam": "scripts.events.request_counts, started by scripts.hive.cli._daemon and attached by scripts.events.nats.NatsBus",
+  "behaviour": "With AGENTIHOOKS_BUS_COUNTS naming a file, every program that opens the message servers, the hive service, the hub, the controller, a hook or a command, counts its requests, the bytes it gets back and the answers that are errors, by the functions that asked and the subject they asked about. It appends one JSON line with its process and program to the file, every 15 seconds while it asks and once more when it ends. Without the setting no connection is touched. The agents a hive starts count into its file too.",
+  "seam": "scripts.events.request_counts, started and attached by scripts.events.nats.NatsBus; hooks._async.leave writes the last line of a hook",
   "tests": [
     "tests/events/test_request_counts.py::test_a_read_of_a_missing_record_counts_as_an_error_of_the_function_that_asked",
     "tests/events/test_request_counts.py::test_the_messages_that_answer_a_read_of_several_keys_count_for_its_request",
     "tests/events/test_request_counts.py::test_a_connection_is_left_alone_unless_the_counts_were_started",
-    "tests/events/test_request_counts.py::test_a_line_names_its_process_and_starts_the_next_interval",
-    "tests/events/test_request_counts.py::test_a_request_is_named_by_its_call_and_its_first_subject"
+    "tests/events/test_request_counts.py::test_a_line_names_its_program_and_starts_the_next_interval",
+    "tests/events/test_request_counts.py::test_nothing_is_written_for_an_interval_without_a_request",
+    "tests/events/test_request_counts.py::test_a_call_writes_the_counts_once_the_interval_is_over",
+    "tests/events/test_request_counts.py::test_a_program_that_ends_at_once_writes_its_counts_and_no_child_writes_them_again",
+    "tests/events/test_request_counts.py::test_a_request_is_named_by_its_call_and_its_first_subject",
+    "tests/events/test_request_counts.py::test_an_agent_counts_into_the_file_of_the_hive_that_starts_it"
   ]
 }

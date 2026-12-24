@@ -35,6 +35,7 @@ from hooks.observability import otel, presence
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from hooks._async import leave
 from hooks.common import log
 from hooks.context import file_read_cache, master_checkpoints, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
@@ -652,7 +653,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
         sys.stdout.flush()
         otel.flush()
     finally:
-        os._exit(0)
+        leave(0)
 
 
 def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
@@ -2945,7 +2946,7 @@ def main() -> None:
         otel.flush()
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(2)  # blocks the action — skip Python shutdown (OTEL threads)
+        leave(2)
     except json.JSONDecodeError:
         import re as _re
 
@@ -2964,23 +2965,23 @@ def main() -> None:
                 file=sys.stderr,
                 flush=True,
             )
-            os._exit(2)
+            leave(2)
         log("Failed to parse JSON payload")
     except KeyboardInterrupt:
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(130)  # standard SIGINT exit code
+        leave(130)
     except Exception as e:
         log(f"Hook manager error: {str(e)}")
         otel.flush()
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(1)
+        leave(1)
 
     otel.flush()
     sys.stdout.flush()
     sys.stderr.flush()
-    os._exit(0)
+    leave(0)
 
 
 if __name__ == "__main__":
