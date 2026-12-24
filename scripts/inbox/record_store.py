@@ -149,8 +149,9 @@ class Copies:
     def keep(self, body: Items, revision: int) -> None:
         """Keep the elements of body when it read them all."""
         parts = cast(Parts, body.parts)
-        elements = {name: parts.held.get(name) for name in map(str, range(body.first, body.after))}
-        if not all(isinstance(value, str) for value in elements.values()):
+        names = map(str, range(body.first, body.after))
+        elements = {name: value for name in names if isinstance(value := parts.held.get(name), str)}
+        if len(elements) < len(body):
             return
         size = sum(len(value.encode()) for value in elements.values())
         with self._lock:
