@@ -49,7 +49,9 @@ FastMCP 4 and MCP SDK 2. They run from the environment of the installed
 `agentihooks` command, which `agentihooks init` and `agentihooks deps sync` keep
 at the declared versions. The environment the hooks run from may be shared with
 other programs, so no hook loads an MCP package and that environment may keep an
-older one. Without an installed command, the server runs from the Python of the
+older one. The documented install into it therefore passes
+`--excludes scripts/packaging/hooks-env-excludes.txt`, and the venv guard refuses
+an install of agentihooks without it. Without an installed command, the server runs from the Python of the
 hooks.
 
 ### Which transport

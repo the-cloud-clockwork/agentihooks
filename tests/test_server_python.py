@@ -1,5 +1,6 @@
 """The MCP servers run from the environment of the agentihooks command; the hooks need no MCP package at all."""
 
+import importlib.metadata
 import inspect
 import json
 import subprocess
@@ -139,3 +140,27 @@ def test_the_inbox_channel_and_the_browser_proxy_run_from_the_command(command: P
 def test_every_hook_module_loads_with_no_mcp_package() -> None:
     done = subprocess.run([sys.executable, "-c", IMPORT_HOOKS], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.feature("mcp-server-python")
+def test_a_repair_of_a_shared_environment_leaves_the_server_packages_out(
+    command: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def absent(name: str) -> None:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(tool_deps.missing, "__defaults__", (absent,))
+    shared = {spec.split(">")[0] for spec in tool_deps.missing_here()}
+    monkeypatch.setattr(sys, "prefix", str(command.parents[1]))
+    own = {spec.split(">")[0] for spec in tool_deps.missing_here()}
+    assert own - shared == {"fastmcp", "mcp"}
+
+
+@pytest.mark.feature("mcp-server-python")
+def test_every_documented_install_leaves_the_server_packages_out() -> None:
+    pages = [ROOT / "CLAUDE.md", ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]
+    installs = [
+        line for page in pages for line in page.read_text().splitlines() if "uv pip install" in line and '-e ".[' in line
+    ]
+    assert len(installs) >= 6
+    assert [line for line in installs if f"--excludes {tool_deps.SERVER_PACKAGES}" not in line] == []

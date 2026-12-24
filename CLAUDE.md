@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # (~/.agentihooks/.venv must NEVER exist — the installer no longer looks there).
 # Call the venv's binaries directly. It is shared with the other editable repos,
 # so never `uv run --active` / `uv sync --active` against it (venv_guard blocks it):
-# that syncs it to this repo's lock and moves the other repos' packages.
+# that syncs it to this repo's lock and moves the other repos' packages. The install
+# below leaves out the MCP server packages, which run from the agentihooks command.
 V=~/dev/tcc-ecosystem/.venv/bin
 
-uv pip install --python $V/python -e ".[all]"                  # install/update deps
+uv pip install --python $V/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"                  # install/update deps
 $V/ruff check .                                                # lint
 $V/ruff format .                                               # format
 $V/python -m scripts.ci_prepush                                # before every push: lint, format, size

@@ -43,7 +43,7 @@ opens its agent panes in.
 git clone https://github.com/The-Cloud-Clockwork/agentihooks
 cd agentihooks
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 
 .venv/bin/agentihooks init                  # Claude Code, ~/.claude
 .venv/bin/agentihooks init --target codex   # Codex, ~/.codex

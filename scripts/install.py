@@ -3324,7 +3324,7 @@ def _resolve_hooks_python() -> Path:
             msg_parts.append(f"  - {p}")
         msg_parts.append(
             "Fix: install agentihooks editable into your venv, e.g.\n"
-            '  uv pip install --python <path-to-python> -e ".[all]"'
+            f'  uv pip install --python <path-to-python> --excludes {tool_deps.SERVER_PACKAGES} -e ".[all]"'
         )
         print("\n".join(msg_parts), file=sys.stderr)
         sys.exit(1)

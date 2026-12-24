@@ -245,7 +245,7 @@ Evaluation order: **deny > ask > allow** (first match wins).
 git clone https://github.com/The-Cloud-Clockwork/agentihooks
 cd agentihooks
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 
 # 2. Clone your tools repo and install with bundle
 git clone https://github.com/you/my-tools ~/dev/my-tools

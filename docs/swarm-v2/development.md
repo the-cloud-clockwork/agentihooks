@@ -7,7 +7,7 @@ Redis keys or deployment. This page is the contract every later Swarm v2 package
 
 - The interpreter is the shared workspace venv, `~/dev/tcc-ecosystem/.venv`. Call its binaries directly.
   Never `uv run --active` or `uv sync --active` against it: it is shared with the other editable repositories.
-- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python -e ".[all]"`.
+- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"`.
 - Lint and format fail independently and CI runs both:
   `~/dev/tcc-ecosystem/.venv/bin/ruff check .` and `~/dev/tcc-ecosystem/.venv/bin/ruff format --check .`.
 - Locally, run only the test files a change touches, with at most two workers:

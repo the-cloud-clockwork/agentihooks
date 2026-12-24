@@ -48,7 +48,7 @@ AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pi
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 ```
 
 The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `redis`, `pyyaml`, `playwright`, and others.

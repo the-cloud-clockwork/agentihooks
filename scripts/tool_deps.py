@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.metadata
 import re
 import subprocess
+import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 from scripts import dependency_environment
 
 SOURCE = Path(__file__).resolve().parents[1]
+SERVER_PACKAGES = "scripts/packaging/hooks-env-excludes.txt"
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
@@ -29,6 +31,12 @@ def command_python() -> Path | None:
     link = Path.home() / ".local" / "bin" / "agentihooks"
     python = link.resolve().parent / "python"
     return python if link.is_symlink() and python.exists() else None
+
+
+def servers_run_elsewhere() -> bool:
+    """Whether the installed command has an environment of its own, so this one must not take the server packages."""
+    python = command_python()
+    return python is not None and python.parents[1].resolve() != Path(sys.prefix).resolve()
 
 
 def declared(text: str) -> list[str]:
@@ -47,7 +55,13 @@ def missing(specs: list[str], found: Callable = importlib.metadata.distribution)
 
 def missing_here() -> list[str]:
     path = SOURCE / "pyproject.toml"
-    return missing(declared(path.read_text())) if path.is_file() else []
+    if not path.is_file():
+        return []
+    specs = declared(path.read_text())
+    if servers_run_elsewhere():
+        servers = (SOURCE / SERVER_PACKAGES).read_text().split()
+        specs = [spec for spec in specs if (name := _NAME.match(spec)) and name[1] not in servers]
+    return missing(specs)
 
 
 def call(argv: list[str]) -> str:

@@ -2,7 +2,7 @@
   "id": "mcp-server-python",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
-  "behaviour": "Every MCP server agentihooks starts runs from the Python of the agentihooks command, whose packages a pull and an install keep at the declared versions. The environment the hooks run from may be shared with programs that need an older MCP, so no hook module loads an MCP package, and init starts the server only after it has reinstalled the command.",
+  "behaviour": "Every MCP server agentihooks starts runs from the Python of the agentihooks command, whose packages a pull and an install keep at the declared versions. The environment the hooks run from may be shared with programs that need an older MCP, so no hook module loads an MCP package, the documented install and the dependency repair leave the server packages out, the venv guard refuses an install that brings them, and init starts the server only after it has reinstalled the command.",
   "seam": "scripts.tool_deps.command_python and the start of each server",
   "tests": [
     "tests/test_server_python.py::test_the_command_python_sits_beside_the_installed_command",
@@ -14,6 +14,10 @@
     "tests/test_server_python.py::test_a_launch_starts_the_missing_server_from_the_command",
     "tests/test_server_python.py::test_the_serena_router_starts_from_the_command",
     "tests/test_server_python.py::test_the_inbox_channel_and_the_browser_proxy_run_from_the_command",
-    "tests/test_server_python.py::test_every_hook_module_loads_with_no_mcp_package"
+    "tests/test_server_python.py::test_every_hook_module_loads_with_no_mcp_package",
+    "tests/test_server_python.py::test_a_repair_of_a_shared_environment_leaves_the_server_packages_out",
+    "tests/test_server_python.py::test_every_documented_install_leaves_the_server_packages_out",
+    "tests/context/test_venv_guard.py::test_an_install_that_brings_the_server_packages_into_a_shared_hooks_venv_is_refused",
+    "tests/context/test_venv_guard.py::test_an_install_into_the_one_environment_the_servers_run_from_passes"
   ]
 }

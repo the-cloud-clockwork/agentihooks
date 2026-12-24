@@ -104,11 +104,11 @@ def _start_pidfile(python: str) -> subprocess.Popen[bytes]:
     return proc
 
 
-def start() -> int:
+def start(python: str = "") -> int:
     if mcp_daemon.port_open(HOST, port()):
         print(f"serena router already running at {base_url()}")
         return 0
-    python = str(tool_deps.command_python() or sys.executable)
+    python = python or str(tool_deps.command_python() or sys.executable)
     if mcp_daemon._systemctl_usable():
         router, error = None, _start_systemd(python)
     else:

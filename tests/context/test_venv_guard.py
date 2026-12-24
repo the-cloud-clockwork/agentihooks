@@ -13,6 +13,7 @@ from hooks import hook_manager
 from hooks.context import quota_policy, venv_guard
 from hooks.context.venv_guard import check_venv_guard
 from hooks.hook_manager import BlockAction
+from scripts import tool_deps
 
 
 @pytest.fixture
@@ -192,6 +193,39 @@ def test_an_install_from_a_primary_checkout_whose_path_holds_a_space_passes(chec
     primary.mkdir()
     _git("-C", str(primary), "init", "-q")
     check_venv_guard(_bash(f"uv pip install --python {checkouts['venv']}/bin/python -e '{primary}'", primary))
+
+
+def _own_command_environment(tmp_path: Path) -> None:
+    tool = tmp_path / "tools" / "agentihooks" / "bin"
+    tool.mkdir(parents=True)
+    (tool / "agentihooks").touch()
+    (tool / "python").touch()
+    link = Path.home() / ".local" / "bin" / "agentihooks"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(tool / "agentihooks")
+
+
+@pytest.mark.feature("mcp-server-python")
+@pytest.mark.parametrize("extras", ["", "[all]"])
+def test_an_install_that_brings_the_server_packages_into_a_shared_hooks_venv_is_refused(
+    checkouts: dict[str, Path], tmp_path: Path, extras: str
+) -> None:
+    _own_command_environment(tmp_path)
+    excludes = checkouts["primary"] / tool_deps.SERVER_PACKAGES
+    excludes.parent.mkdir(parents=True)
+    excludes.touch()
+    install = f"uv pip install --python {checkouts['venv']}/bin/python"
+    with pytest.raises(BlockAction, match=f"--excludes {excludes} -e"):
+        check_venv_guard(_bash(f'{install} -e ".{extras}"', checkouts["primary"]))
+    check_venv_guard(_bash(f'{install} --excludes {tool_deps.SERVER_PACKAGES} -e ".{extras}"', checkouts["primary"]))
+
+
+@pytest.mark.feature("mcp-server-python")
+def test_an_install_into_the_one_environment_the_servers_run_from_passes(checkouts: dict[str, Path]) -> None:
+    excludes = checkouts["primary"] / tool_deps.SERVER_PACKAGES
+    excludes.parent.mkdir(parents=True)
+    excludes.touch()
+    check_venv_guard(_bash(f"uv pip install --python {checkouts['venv']}/bin/python -e .", checkouts["primary"]))
 
 
 @pytest.mark.feature("venv-guard-refuses-worktree-editable-install")
