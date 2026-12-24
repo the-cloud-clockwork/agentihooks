@@ -424,6 +424,7 @@ LOG_LOOKUPS = [
     "gh run view 123 --json jobs --jq '.jobs[]|select(.conclusion==\"failure\")|.databaseId'",
     "gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[]|[.id,.name]|@tsv'",
     "gh run view 123 --json status; gh run view 123 --log-failed",
+    "gh run view 123 --json status; gh run view 123 --log=true",
     "gh run view 123 --json status; gh api repos/o/r/actions/jobs/9/logs | tail -5",
 ]
 
@@ -563,7 +564,16 @@ def test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itse
 @pytest.mark.feature("waited-run-read-told")
 def test_a_codex_command_that_reads_a_covered_run_is_told(run_waiter: Any) -> None:
     told = nudge.nudge({"tool_name": "Bash", "tool_input": {"cmd": "gh run view 123 --json status"}})
-    assert "already covers run 123." in told
+    assert told == (
+        "=== SWARM WAIT ===\nYour open checks wait already covers run 123. It ends by itself when the run finishes or "
+        "turns red, and your inbox then names the result and the failed jobs, so read no status of it meanwhile: do "
+        "other work of your task or end the turn."
+    )
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_tool_that_runs_no_shell_command_is_not_told(run_waiter: Any) -> None:
+    assert nudge.nudge({"tool_name": "Write", "tool_input": {"command": "gh run view 123 --json status"}}) == ""
 
 
 @pytest.mark.feature("waited-run-read-told")

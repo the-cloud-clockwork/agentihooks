@@ -179,7 +179,7 @@ def _covered(slug: str, name: str) -> set[str]:
 def _covered_notice(slug: str, name: str, payload: dict[str, Any]) -> str:
     """What a worker is told that reads the status of a run its own open wait covers."""
     tool_input = payload.get("tool_input") or {}
-    command = str(tool_input.get("command") or tool_input.get("cmd") or "")
+    command = str(tool_input.get("command") or tool_input.get("cmd"))
     if payload.get("tool_name") not in WAIT_TOOLS or "gh" not in command:
         return ""
     read = _status_runs(_loop_commands(command))
