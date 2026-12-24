@@ -19,6 +19,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from tests.carried_jobs import carried
+from tests.swarm.hold_discovery import tracked
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ".github/test-requirements.lock"
@@ -502,7 +503,7 @@ def _python_names(tree: ast.Module, root: Path) -> dict[str, str | list[str]]:
 
 
 def _python_lists(path: Path, root: Path) -> Iterator[list[str]]:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(tracked(path, root).read_text())
     names = _python_names(tree, root)
     for node in ast.walk(tree):
         if isinstance(node, (ast.List, ast.Tuple)):

@@ -123,3 +123,66 @@ def test_the_engine_takes_every_selected_test_from_the_selection_file(
         monkeypatch.setitem(sys.modules, name, sys.modules[name])
     selection.run_selected(lines, (0, 1))
     assert seen == [["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"]]
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_the_install_walk_reads_the_tracked_module_beside_a_mutants_copy(tmp_path: Path) -> None:
+    from tests import test_ci_test_dependencies as walk
+
+    build = (
+        "def build(uv, tree):\n"
+        f"    constraints = ['--constraint', str(tree / {walk.LOCK!r})]\n"
+        "    return [uv, 'pip', 'install', *constraints, '-r', str(tree / 'pyproject.toml')]\n"
+    )
+    mutants = tmp_path / "mutants"
+    for root, text in ((tmp_path, build), (mutants, build + build.replace("build", "x_build__mutmut_1"))):
+        module = root / "scripts" / "ci_plant" / "venvs.py"
+        module.parent.mkdir(parents=True)
+        module.write_text(text)
+        (root / walk.LOCK).parent.mkdir(parents=True)
+        (root / walk.LOCK).write_text("ruff==0.15.12\n")
+    assert walk._floating_ci_installs(mutants) == walk._floating_ci_installs(tmp_path) == []
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
+def test_several_workers_collect_the_ids_one_worker_collects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation.selection import collect_test_ids
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    for name in "abc":
+        (tmp_path / f"test_{name}.py").write_text(
+            f"import os\nfrom pathlib import Path\nPath('{name}.pid').write_text(str(os.getpid()))\n"
+            "def test_one(): pass\ndef test_two(): pass\n"
+        )
+    runner = SimpleNamespace(_pytest_add_cli_args=[])
+    entries = ["test_c.py", "test_a.py::test_two", "test_b.py", "test_a.py::test_one"]
+    alone = collect_test_ids(runner, entries)
+    assert alone == [f"test_{name}.py::test_{case}" for name in "abc" for case in ("one", "two")]
+    assert collect_test_ids(runner, entries, 3) == alone
+    assert len({(tmp_path / f"{name}.pid").read_text() for name in "abc"}) == 3
+    with pytest.raises(SystemExit) as failed:
+        collect_test_ids(runner, [*entries, "test_c.py::test_missing"], 3)
+    assert failed.value.code == 1
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
+@pytest.mark.parametrize("limit, kept", [(-1.0, 0), (60.0, 2)])
+def test_a_cache_save_past_its_limit_keeps_every_collected_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: float, kept: int
+) -> None:
+    from scripts.ci_mutation import stats_cache
+
+    root, cache = tmp_path / "repo", tmp_path / "cache"
+    (root / "tests").mkdir(parents=True)
+    files = ["tests/test_a.py", "tests/test_b.py"]
+    for path in files:
+        (root / path).write_text("def test_one(): pass\n")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    fresh = {"status": 0, "tests": {}, "durations": {f"{path}::test_one": 1.0 for path in files}, "cpu": 2.0}
+    monkeypatch.setattr(stats_cache, "SAVE_SECONDS", limit)
+    results = stats_cache.collect_cached_stats(root, cache, {}, files, [], lambda chosen: [fresh])
+    assert results == [fresh]
+    assert len(list(cache.glob("*.index"))) == kept
+    assert ("save stopped at" in capsys.readouterr().out) is (kept == 0)
