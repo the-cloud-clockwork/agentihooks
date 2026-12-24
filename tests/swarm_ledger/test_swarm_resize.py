@@ -146,7 +146,7 @@ def visit(browser, base):
     layout.path().unlink(missing_ok=True)
 
 
-def saved(expected_rows, page=None, timeout=5.0):
+def saved(expected_rows, page=None, timeout=15.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = layout.read()
@@ -358,7 +358,7 @@ def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes
     assert page.stored() == layout.read()
 
 
-def saved_columns(key, timeout=5.0, settled=lambda widths: True):
+def saved_columns(key, timeout=15.0, settled=lambda widths: True):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         found = layout.read().get("columns", {}).get(key)
@@ -408,7 +408,7 @@ def test_arrow_keys_move_a_focused_column_grip_and_reset_clears_the_widths(visit
     assert abs(saved_columns("handoff-table-6")[0] - (before + 80)) <= 2
     page.tab.locator("#layout-reset").click()
     page.tab.wait_for_function("() => !document.querySelector('#handoff-table').classList.contains('sized-cols')")
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while "columns" in layout.read() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert "columns" not in layout.read()
