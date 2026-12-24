@@ -141,13 +141,16 @@ def test_an_edit_on_an_absent_path_needs_an_empty_before(repository: Path) -> No
         ["tests/ci_lab/absent.py"],
         ["tests/ci_lab/plants/test_absent.py"],
         ["tests/ci_lab/test_absent.py.json"],
+        ["tests/ci_lab/test_old.py"],
         ["tests/ci_lab/test_absent.py", "tests/ci_lab/test_absent.py"],
+        ["tests/ci_lab/test_absent.py", "tests/ci_lab/test_other.py"],
     ],
 )
 def test_an_empty_old_text_only_adds_a_new_lab_test_module(repository: Path, paths: list[str]) -> None:
     (repository / "sample.py").write_text("before\n")
     (repository / "empty.py").write_text("")
-    git(repository, "add", "sample.py", "empty.py")
+    (repository / "tests/ci_lab/test_old.py").write_text("")
+    git(repository, "add", "sample.py", "empty.py", "tests/ci_lab/test_old.py")
     git(repository, "commit", "-qm", "Seed existing files")
     fixture = repository / "tests/ci_lab/plants/lint.json"
     edits = [{"path": path, "before": "", "after": ""} for path in paths]
