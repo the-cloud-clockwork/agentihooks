@@ -864,6 +864,32 @@ def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
     return SimpleNamespace(redis=client, key=joined, agents=Mock(return_value=agents)), names, agents
 
 
+def local_session_names_one_read() -> bool:
+    """Whether a listing of the local sessions reads all their names at once and asks nothing for one without a name."""
+    from scripts import terminate_agent
+    from scripts.events import state
+    from scripts.swarm import name_state, naming
+
+    def unnamed(keys: list[str]) -> list[None]:
+        return [None] * len(keys)
+
+    names: Any = Mock(get_many=Mock(side_effect=unnamed), get=Mock(return_value=None))
+    argvs = (("claude", "--name", "one"), ("claude", "--name", "two"), ("claude",))
+    table = {
+        pid: terminate_agent.Process(pid, 1, pid, pid, 100, "S", "claude", argv) for pid, argv in enumerate(argvs, 2)
+    }
+    with (
+        patch.object(state, "backend", return_value="nats"),
+        patch.object(name_state, "shared_store", return_value=names),
+        patch.object(naming, "registry", return_value=naming.NameRegistry(None)),
+        patch.object(terminate_agent, "processes", return_value=table),
+    ):
+        listed = cast(Any, terminate_agent).sessions(Path("/nonexistent"), {}, "probe")
+    asked = [call.args[0] for call in names.get_many.call_args_list]
+    wanted = [name_state.state_key("alias", name) for name in ("one", "two")]
+    return [session.name for session in listed] == ["", "one", "two"] and asked == [wanted] and not names.get.called
+
+
 def status_batched_reads() -> bool:
     """Whether the status report reads the stored values of eight agents in as many requests as those of one."""
     from scripts.hive import scope
@@ -1528,6 +1554,49 @@ def prepush_line_limit() -> bool:
             pushed.write_text("pass\n" * lines)
             refusals.append(len(gate_lint.CHECKS["line limits"](Path(folder), Path(folder), {name})))
     return refusals == [0, 1]
+
+
+def prepush_untested_module() -> bool:
+    """Whether the prepush check refuses an added module no test reaches, by name, and passes one a test imports."""
+    from contextlib import chdir, redirect_stdout
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+
+    from scripts import ci_prepush
+    from scripts.ci_prepush import untested
+    from scripts.swarm import hold_expiry
+
+    lost, reached, module = "scripts/lost.py", "scripts/reached.py", "def load() -> int:\n    return 1\n"
+    added = {lost: module, reached: module, "tests/test_other.py": "from scripts.reached import load\n"}
+    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
+    options = [part for setting in plain for part in ("-c", setting)]
+    said = StringIO()
+    with TemporaryDirectory() as folder:
+        root = Path(folder) / "repo"
+        root.mkdir()
+
+        def git(*words: str) -> None:
+            subprocess.run(["git", *options, "-C", str(root), *words], check=True, capture_output=True, timeout=30)
+
+        def commit(files: dict[str, str]) -> None:
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            git("add", ".")
+            git("commit", "-q", "-m", "probe")
+
+        git("init", "-q", "-b", "base")
+        commit({"scripts/ci_prepush/untested.py": ""})
+        git("switch", "-q", "-c", "new")
+        commit(added)
+        with patch.object(ci_prepush, "_redis"), patch.object(hold_expiry, "live", return_value=True):
+            command = dict(ci_prepush.plan(root, "base", Path(folder) / "grade")).get("untested modules")
+        if command is None:
+            return False
+        with chdir(root), redirect_stdout(said):
+            refused = untested.main(command[3:])
+    found = said.getvalue()
+    return refused == 1 and f"::error::{lost}: " in found and f"::error::{reached}: " not in found
 
 
 def ops_commit_close() -> bool:

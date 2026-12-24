@@ -566,6 +566,41 @@ def test_the_kept_message_check_fails_once_a_timeout_is_not_kept_or_a_landed_sen
         assert not check()
 
 
+@pytest.mark.feature("session-names-one-read")
+def test_the_session_names_check_fails_once_each_name_is_read_alone_or_an_empty_one_is_asked_for() -> None:
+    from scripts.swarm import naming
+
+    at_once = naming.resolve_names
+
+    def alone(registry: Any, names: list[str]) -> dict[str, str]:
+        return {name: registry.resolve(name) for name in names}
+
+    def with_an_empty_one(names: list[str]) -> dict[str, str]:
+        return at_once([*names, ""])
+
+    check = fresh_proof.CHECKS["local-session-names-one-read"]
+    assert check()
+    with patch.object(naming.NameRegistry, "resolve_many", alone):
+        assert not check()
+    with patch.object(naming, "resolve_names", with_an_empty_one):
+        assert not check()
+
+
+@pytest.mark.feature("prepush-untested-module")
+def test_the_untested_module_check_fails_once_the_step_is_gone_or_refuses_none_or_every_module() -> None:
+    from scripts import ci_prepush
+    from scripts.ci_mutation import scope
+
+    check = fresh_proof.CHECKS["prepush-untested-module"]
+    assert check()
+    with patch.object(ci_prepush, "_untested_step", return_value=[]):
+        assert not check()
+    with patch.object(scope, "untested", return_value=""):
+        assert not check()
+    with patch.object(scope, "select_tests", return_value=[]):
+        assert not check()
+
+
 @pytest.mark.feature("swarm-status-batched-agent-reads")
 def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone() -> None:
     from scripts.hive import join_report

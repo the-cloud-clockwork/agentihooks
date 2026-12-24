@@ -12,6 +12,7 @@
     "tests/test_ci_prepush_untested.py::test_the_prepush_check_and_the_mutation_plan_refuse_by_the_same_function",
     "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_without_an_added_python_file_or_without_the_check",
     "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_once_its_hold_is_retired",
-    "tests/test_ci_prepush_untested.py::test_the_step_stays_planned_on_a_runner_without_a_redis_client"
+    "tests/test_ci_prepush_untested.py::test_the_step_stays_planned_on_a_runner_without_a_redis_client",
+    "tests/swarm/test_fresh_checks.py::test_the_untested_module_check_fails_once_the_step_is_gone_or_refuses_none_or_every_module"
   ]
 }
