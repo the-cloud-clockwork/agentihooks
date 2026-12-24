@@ -15182,6 +15182,7 @@
         "tests/ci_lab/test_executors.py::test_function_of_names_the_function_a_mutant_mutates",
         "tests/ci_lab/test_executors.py::test_executors_name_the_adapter_of_every_unit_kind",
         "tests/ci_lab/test_executors.py::test_settings_read_the_worker_contract_environment",
+        "tests/ci_lab/test_executors.py::test_settings_start_without_the_retired_manifest_variable",
         "tests/ci_lab/test_executors.py::test_main_runs_the_worker_over_the_adapters_until_sigterm_stops_it"
       ]
     },
