@@ -139,6 +139,23 @@ def test_a_second_move_order_replaces_the_first(swarm: RedisStore, world: str) -
     assert receiving.get(second["item"]).state == "pending"
 
 
+@pytest.mark.feature("swarm-inbox-reads-every-world")
+@WORLDS
+def test_an_order_its_reader_already_closed_is_withdrawn_without_a_refusal(swarm: RedisStore, world: str) -> None:
+    _, receiving = _seated(swarm, world)
+    swarm.update(SLUG, lanes={MASTER: {"agent": "codex"}})
+    orders = [affinity.order(swarm, SLUG, NOW), _move(swarm, "spare")]
+    for found in orders:
+        receiving.close(found["item"], FRONT, "done", "handled")
+    swarm.update(SLUG, lanes={MASTER: {"agent": "claude"}})
+
+    assert affinity.order(swarm, SLUG, NOW + 1) is None
+    assert _move(swarm, "other")["to"] == "other"
+
+    assert affinity.pending(swarm, SLUG) is None
+    assert [_closed(receiving, found["item"]) for found in orders] == ["done: handled"] * 2
+
+
 def _drain(swarm: RedisStore, value: str) -> list[str]:
     registry.update(swarm.redis, "m2", [f"draining={value}"], drain=registry.Drain("master", "maintenance"))
     return master_move.drain_orders(SLUG, swarm.config(SLUG), swarm, NOW)
