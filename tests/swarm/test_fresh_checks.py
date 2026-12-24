@@ -1013,9 +1013,12 @@ def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content()
             assert not check()
 
 
-def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0) -> RedisStore:
+def starvation_store(
+    calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0, refused: int = 0
+) -> RedisStore:
     """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
-    given calls, or none, ``lead_ms`` before the pass ended and ``newer`` rows of another step after it."""
+    given calls, or none, ``lead_ms`` before the pass ended, ``newer`` rows of another step after it and ``refused``
+    passes that ran no step behind it."""
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
@@ -1028,8 +1031,11 @@ def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 500
         for number, row in enumerate(rows, 1):
             entry = f"{end - lead_ms}-{number}"
             store.redis.xadd(store.key("probe", "tick:steps"), {"record": json.dumps(row)}, id=entry)
-        ended = {"record": json.dumps(of_pass | {"end_ms": end})}
-        store.redis.xadd(store.key("probe", "tick:passes"), ended, id=f"{end}-0")
+        ended = of_pass | {"start_ms": end - 50_000, "end_ms": end}
+        passes = [ended | {"critical_end_s": 40.0}]
+        passes += [ended | {"pass_id": f"{left} refused {number}", "start_ms": end} for number in range(refused)]
+        for number, row in enumerate(passes):
+            store.redis.xadd(store.key("probe", "tick:passes"), {"record": json.dumps(row)}, id=f"{end}-{number}")
     return store
 
 
@@ -1043,7 +1049,9 @@ def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 500
         ([23, 23, 23, 23, 201], {}, False),
         ([23, 23, 23, None, 23], {}, False),
         ([23, 23, 23, 23], {}, False),
-        ([23, 23, 23, 23, 23], {"lead_ms": 31_000}, False),
+        ([23, 23, 23, 23, 23], {"lead_ms": 31_000}, True),
+        ([23, 23, 23, 23, 23], {"refused": 3}, True),
+        ([23, 23, 23, None, 23], {"refused": 3}, False),
         ([23, 23, 23, 23, 23], {"ago_s": 3700}, False),
         ([], {}, False),
     ],
