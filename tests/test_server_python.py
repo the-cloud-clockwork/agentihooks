@@ -53,6 +53,22 @@ def command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return python
 
 
+def test_the_hooks_run_from_the_first_python_that_imports_them_away_from_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace" / "repo"
+    broken, working = (base / ".venv" / "bin" / "python" for base in (root.parent, root))
+    imports_from_the_filesystem_root = '#!/bin/sh\n[ "$1 $2" = "-c import hooks" ] && [ "$(pwd)" = / ]\n'
+    for python, script in ((broken, "#!/bin/sh\nexit 1\n"), (working, imports_from_the_filesystem_root)):
+        python.parent.mkdir(parents=True)
+        python.write_text(script)
+        python.chmod(0o755)
+    for name in ("AGENTIHOOKS_PYTHON", "VIRTUAL_ENV"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(install, "AGENTIHOOKS_ROOT", root)
+    assert install._detect_venv() == working
+
+
 @pytest.mark.feature("mcp-server-python")
 def test_the_command_python_sits_beside_the_installed_command(command: Path) -> None:
     assert tool_deps.command_python() == command

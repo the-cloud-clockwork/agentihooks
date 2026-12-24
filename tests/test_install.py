@@ -945,22 +945,6 @@ class TestDetectVenv:
                 with patch.dict("os.environ", {}, clear=True):
                     assert install._detect_venv() == repo_venv
 
-    def test_the_import_probe_runs_each_python_away_from_the_checkout(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        root = self._sandbox_root(monkeypatch, tmp_path)
-        workspace_venv, repo_venv = (base / ".venv" / "bin" / "python" for base in (root.parent, root))
-        imports_only_from_root = '#!/bin/sh\n[ "$1 $2" = "-c import hooks" ] && [ "$(pwd)" = / ]\n'
-        for python, script in ((workspace_venv, "#!/bin/sh\nexit 1\n"), (repo_venv, imports_only_from_root)):
-            python.parent.mkdir(parents=True)
-            python.write_text(script)
-            python.chmod(0o755)
-        fake_home = tmp_path / "home"
-        fake_home.mkdir()
-        with patch("pathlib.Path.home", return_value=fake_home):
-            with patch.dict("os.environ", {}, clear=True):
-                assert install._detect_venv() == repo_venv
-
     def test_resolver_passes_over_a_python_that_cannot_import_hooks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

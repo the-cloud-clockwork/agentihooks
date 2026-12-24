@@ -264,7 +264,7 @@ class Fence:
         if count > 1:
             self.decided.append((op["id"], writer, by, announcement(writer, op, owner), ctx.at / 1000))
 
-    def _seats(self, doc):
+    def _seats(self, doc: dict[str, Any]) -> Seats | None:
         from scripts.swarm.store import RedisStore, SwarmError
 
         store = RedisStore(self._redis)
