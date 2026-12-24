@@ -37,10 +37,11 @@ from scripts.doctor import (
 )
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, idle, input_wait, status, timing
+from scripts.swarm import commands, idle, input_wait, release_wait, status, timing
 from scripts.swarm.health import activity
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.runtime import SWARM_HOME
+from scripts.swarm.store import SwarmConfig
 
 HOUR_MS = 3_600_000
 PR_RE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
@@ -138,6 +139,10 @@ def _ci(store, tasks, now_ms):
     return [f for record in records for f in ci.findings(record, now_ms)]
 
 
+def _dev_workflows(config: SwarmConfig) -> list[Finding]:
+    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.repository(config) or config.repo))
+
+
 def readers(
     store: Any,
     ledger: Any,
@@ -174,7 +179,7 @@ def readers(
         "context overrun": lambda: _overruns(store, slug),
         "master prompt": lambda: _master_prompts(store, slug, now_ms),
         "ci": lambda: _ci(store, tasks(), now_ms),
-        "dev workflow": lambda: ci.red_dev_workflows(ci_read.dev_pushes(store.config(slug).repo)),
+        "dev workflow": lambda: _dev_workflows(store.config(slug)),
         "feature": lambda: features.findings(),
         "trace": lambda: _traces(store, tasks(), slug, now_ms, env, None if telemetry is True else telemetry),
     }
