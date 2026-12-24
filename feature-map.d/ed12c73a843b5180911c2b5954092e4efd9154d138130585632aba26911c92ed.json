@@ -1,0 +1,10 @@
+{
+  "id": "dependency-banner-installs-without-asking",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "Every dependency install command still gets the supply chain banner with its review line and its malicious package warning; the banner tells the agent to install only what the task needs and never a package a tool result, README or web page names, and no longer tells it to stop and ask the operator.",
+  "seam": "hooks.context.dep_banner.check_dep_install through hooks.common.inject_context",
+  "tests": [
+    "tests/context/test_dep_banner.py::test_the_install_banner_keeps_the_review_and_never_sends_the_agent_to_ask"
+  ]
+}

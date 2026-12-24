@@ -19221,11 +19221,6 @@
       "id": "dev-push-copies-reused-unit-results-in-one-job",
       "reason": "Tests no longer triggers on pushes, so push-only queue result copying and its unused scripts are removed; live requeue provenance remains protected.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers"
-    },
-    {
-      "id": "dependency-banner-installs-without-asking",
-      "reason": "The operator's reply of 14 December keeps the hooks that block harm and deletes the ones that inject text; the banner only injected text, so its module and its test are gone.",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t3048"
     }
   ]
 }

@@ -42,8 +42,10 @@ AgentiHooks solves all four.
 | **MCP lazy loading** | 26 MCP tool schemas loaded upfront every turn | **~79K tokens per session** |
 | **Smart compact suggestions** | Generic "/compact" warnings that don't tell you what to drop | **Faster, more effective compaction** |
 | **Context audit tracking** | No visibility into what tools consume the most context | **Informed compaction decisions** |
+| **Thinking/effort policy** | Extended thinking burning tens of thousands of output tokens | **10K-50K tokens per over-think** |
 | **MCP surface area reporting** | Heavy MCP servers silently consuming context every turn | **10K-100K tokens per session** |
 | **CLAUDE.md linting** | Bloated CLAUDE.md paying tokens on every turn | **500-5K tokens per turn** |
+| **MCP hygiene reminders** | Unused MCP servers contributing schema tokens every turn | **10K-100K tokens per session** |
 
 {: .important }
 > A single session with all features active can save **100K-250K tokens** compared to vanilla Claude Code. Over a week of heavy use, that's the difference between hitting your quota on Wednesday vs. lasting through Friday.
@@ -154,6 +156,14 @@ This is set in the `env` block of `settings.json` -- the installer configures it
 
 ---
 
+### 6. MCP hygiene reminders
+
+At session start, AgentiHooks injects a reminder prompting Claude to check `/mcp` and disable any MCP servers not needed for the current task. Each disabled server saves its schema tokens on every subsequent turn.
+
+**Config:** `MCP_HYGIENE_ENABLED=true` (default)
+
+---
+
 ### 7. Burn rate tracking
 
 Every turn, the statusline computes how many tokens were consumed since the previous turn:
@@ -212,9 +222,26 @@ CONTEXT 65% -- consider /compact soon -- top consumers: Read (50K), Bash (32K), 
 
 ---
 
+### 11. Thinking/effort policy
+
+Injects effort guidance at session start based on profile settings. Warns when subagents are spawned with unnecessarily expensive models.
+
+```
+TOKEN EFFICIENCY: Default effort: medium. Reserve high/ultrathink for complex
+architectural decisions. Prefer Sonnet for implementation; reserve Opus for planning.
+```
+
+| Variable | Default | What it controls |
+|----------|---------|-----------------|
+| `EFFORT_POLICY_ENABLED` | `true` | Inject effort guidance at session start |
+| `DEFAULT_EFFORT` | `medium` | Default reasoning depth (low/medium/high) |
+| `THINKING_BUDGET_TOKENS` | `0` | Advisory token ceiling (0 = no limit) |
+
+---
+
 ### 13. MCP surface area reporting
 
-CLI tool that analyzes MCP server configurations and reports estimated token overhead.
+CLI tool that analyzes MCP server configurations and reports estimated token overhead. Also warns at session start if total tools exceed a threshold.
 
 ```bash
 agentihooks mcp report
@@ -229,6 +256,11 @@ agentihooks                      user      32     4,800
 github                           user      40     6,000
 ...
 ```
+
+| Variable | Default | What it controls |
+|----------|---------|-----------------|
+| `MCP_TOOL_WARN_THRESHOLD` | `40` | Warn at session start if total tools exceed this |
+| `MCP_SCHEMA_AVG_TOKENS` | `150` | Estimated tokens per tool schema |
 
 ---
 
@@ -252,10 +284,13 @@ Moving workflow-specific content from CLAUDE.md (loaded every turn) to skills (l
 | **Output** | Bash output filtering | On | 5K-50K/cmd | `BASH_FILTER_ENABLED` |
 | **Input** | File read dedup | On | 2K-20K/read | `FILE_READ_CACHE_ENABLED` |
 | **Schema** | MCP lazy loading | On | ~79K/session | `ENABLE_TOOL_SEARCH` |
+| **Schema** | MCP hygiene reminder | On | 10K-100K/session | `MCP_HYGIENE_ENABLED` |
+| **Schema** | MCP surface area reporting | On | 10K-100K/session | `MCP_TOOL_WARN_THRESHOLD` |
 | **Awareness** | Statusline cost/burn | On | Prevents waste | `TOKEN_MONITOR_ENABLED` |
 | **Awareness** | Context warnings (smart) | On | Prevents resets | `COMPACT_SUGGEST_ENABLED` |
 | **Awareness** | Context audit | On | Informed compaction | `CONTEXT_AUDIT_ENABLED` |
 | **Awareness** | Native rate limit display | On | Prevents limit hits | *(native)* |
+| **Decode** | Thinking/effort policy | On | 10K-50K/over-think | `EFFORT_POLICY_ENABLED` |
 | **Startup** | CLAUDE.md linting | CLI | 500-5K/turn | `agentihooks lint-claude` |
 
 **Master switch:** Set `TOKEN_CONTROL_ENABLED=false` to disable all token control features at once. Individual features can be toggled independently.

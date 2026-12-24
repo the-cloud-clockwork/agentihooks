@@ -235,6 +235,7 @@ _GUARDRAIL_DESCRIPTIONS = {
     "file_dedup": "Blocks re-reading unchanged files already in context",
     "context_compression": "Token compression on injected content (only when CONTEXT_COMPRESSION_SCOPE=all)",
     "context_audit": "Tracks per-tool token consumption across the session",
+    "effort_policy": "Injects thinking/effort guidance, warns on expensive subagents",
     "compact_suggest": "Smart /compact suggestions based on audit data",
 }
 
@@ -248,6 +249,7 @@ def check_guardrails() -> dict[str, Any]:
             CONTEXT_AUDIT_ENABLED,
             CONTEXT_COMPRESSION_SCOPE,
             CONTEXT_REFRESH_COMPRESSION,
+            EFFORT_POLICY_ENABLED,
             FILE_READ_CACHE_ENABLED,
         )
 
@@ -260,6 +262,7 @@ def check_guardrails() -> dict[str, Any]:
             # compressed, so reporting "active" on level alone would mislead.
             "context_compression": CONTEXT_REFRESH_COMPRESSION != "off" and CONTEXT_COMPRESSION_SCOPE == "all",
             "context_audit": CONTEXT_AUDIT_ENABLED,
+            "effort_policy": EFFORT_POLICY_ENABLED,
             "compact_suggest": COMPACT_SUGGEST_ENABLED,
         }
     except Exception:
@@ -267,7 +270,7 @@ def check_guardrails() -> dict[str, Any]:
     active = sum(1 for v in flags.values() if v)
     return {
         "active": active,
-        "total": len(flags) or 5,
+        "total": len(flags) or 6,
         "details": flags,
         "descriptions": _GUARDRAIL_DESCRIPTIONS,
         "ok": active > 0,

@@ -41,6 +41,7 @@ logs/
 *.log
 
 # Tool memory (runtime state)
+.agenticore_tool_memory.ndjson
 .coverage
 
 # Generated profile build artifacts

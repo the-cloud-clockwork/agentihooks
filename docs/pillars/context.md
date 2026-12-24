@@ -14,7 +14,7 @@ AgentiHooks supports Claude Code and Codex; see the [Codex reference](../referen
 
 > "Your protection window stops being effective when Claude's context window pushes your rules toward the attention horizon. Context Intelligence keeps the highest-signal directives live in the recent window — without paying to re-emit what the harness already holds at position zero."
 
-> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, context audit — plus the brain drumbeat and the one-shot `agentihooks refresh-rules` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
+> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, tool memory, context audit, thinking policy — plus the brain drumbeat and the one-shot `agentihooks refresh-rules` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -35,7 +35,7 @@ This is the **number-one reliability killer for long agent sessions**:
 - Tool calling patterns revert to defaults
 - Security rules erode silently
 
-Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (brain arcs on a refresh cadence, enforcement one-liners told once at start and after each compaction) rather than a verbatim re-dump of files the harness already loaded at position zero.
+Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (brain arcs on a refresh cadence, enforcement one-liners told once at start and after each compaction, tool memory) rather than a verbatim re-dump of files the harness already loaded at position zero.
 
 ---
 
@@ -54,13 +54,13 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 │  │ hash-deduped │  │ start + compact │  │ with mask safety     │   │
 │  └──────────────┘  └─────────────────┘  └──────────────────────┘   │
 │                                                                     │
-│  ┌─────────────────┐                                                │
-│  │    Context      │                                                │
-│  │     Audit       │                                                │
-│  │                 │                                                │
-│  │ top consumers   │                                                │
-│  │ on session stop │                                                │
-│  └─────────────────┘                                                │
+│  ┌──────────────┐  ┌─────────────────┐  ┌──────────────────────┐   │
+│  │    Tool      │  │    Context      │  │   Thinking           │   │
+│  │   Memory     │  │     Audit       │  │    Policy            │   │
+│  │              │  │                 │  │                      │   │
+│  │ past errors  │  │ top consumers   │  │ effort guidance      │   │
+│  │ pre-tool use │  │ on session stop │  │ per model/profile    │   │
+│  └──────────────┘  └─────────────────┘  └──────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -200,9 +200,46 @@ CONTEXT_REFRESH_ABBREV_FILE=~/.claude/my-abbreviations.json
 | `CONTEXT_COMPRESSION_SCOPE` | Applies to |
 |----------------------------|-|
 | `refresh` (default) | **Nothing** — this value once scoped compression to the removed context-refresh payload; post-removal it is effectively `off` |
-| `all` | All `inject_context()` / `inject_banner()` calls + bash output filter `additionalContext` — session start banners, secrets warnings, circuit breaker messages, threshold warnings |
+| `all` | All `inject_context()` / `inject_banner()` calls + bash output filter `additionalContext` — session start banners, secrets warnings, tool memory, circuit breaker messages, threshold warnings |
 
 Compression only fires under `scope=all`; the default is inert. Set `all` to compound savings across every injection point in the hook system.
+
+---
+
+## Tool Memory
+
+Agents learn from mistakes — but only within a single session. Close the terminal and the lesson is gone. Tool Memory persists cross-session error learning so agents don't repeat the same failure twice.
+
+### How it works
+
+**At `PreToolUse`:** Before the agent invokes any tool, agentihooks injects a `TOOL MEMORY` banner with the last N error entries from the NDJSON store. The agent reads these before acting.
+
+**At `PostToolUse`:** If the tool response contains an error (non-zero exit code, `is_error: true` flag, or matched error patterns in Bash output), the error is recorded to the persistent store.
+
+**At `Stop`:** Session-end transcript scan catches MCP tool errors that Claude Code does **not** fire `PostToolUse` for — they're recorded retroactively so future sessions benefit.
+
+### Example injection
+
+```
+┌─ TOOL MEMORY: Lessons from past sessions ──────────────────────────┐
+│ [2026-04-03 14:22] Bash -- Permission denied: /var/run/docker.sock  │
+│   (input: docker ps -a)                                             │
+│ [2026-04-05 09:14] mcp__anton__unraid_ssh -- Connection refused     │
+│   (input: host=192.0.2.10)                                          │
+│ [2026-04-06 22:38] Bash -- kubectl: command not found               │
+│   (input: kubectl rollout status deploy/api -n prod)                │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+Deduplication: memory is injected **once per tool per session** — the same tool won't receive a repeated banner on every invocation. This prevents noise in long sessions while still providing the warning at first use.
+
+### Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTICORE_TOOL_MEMORY_PATH` | `~/.agenticore_tool_memory.ndjson` | Path to the NDJSON store |
+| `AGENTICORE_TOOL_MEMORY_MAX` | `100` | Maximum entries to retain (oldest dropped first) |
+| `AGENTICORE_TOOL_MEMORY_SHOW` | `15` | Entries to inject per `PreToolUse` event |
 
 ---
 
@@ -237,13 +274,41 @@ When the audit report is available, the generic `/compact` reminder is replaced 
 
 ---
 
+## Thinking Policy
+
+### The problem with unconstrained reasoning
+
+Extended thinking models accumulate reasoning tokens that count against the context window. An agent using `high` effort on every response — including trivial `git status` calls — can exhaust 10–20K tokens in pure reasoning per session before accomplishing anything.
+
+### How agentihooks governs it
+
+At `SessionStart`, agentihooks injects effort guidance calibrated to the configured `DEFAULT_EFFORT` profile:
+
+| Profile | Injected guidance |
+|---------|------------------|
+| `low` | Minimal reasoning for straightforward tasks. Escalate to medium/high only for complex architectural decisions. |
+| `medium` | Standard reasoning depth. Reserve high/ultrathink for complex decisions. Prefer Sonnet for implementation; Opus for planning. |
+| `high` | Full reasoning enabled. No constraint injected. |
+
+At `PostToolUse`, if an `Agent` tool is spawned with `model=opus` under a `low` or `medium` profile, a warning is emitted before the subagent runs.
+
+### Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `EFFORT_POLICY_ENABLED` | `true` | Inject effort guidance at session start |
+| `DEFAULT_EFFORT` | `medium` | Effort profile: `low`, `medium`, `high` |
+| `THINKING_BUDGET_TOKENS` | `0` | Advisory thinking token ceiling per response. `0` = no limit. |
+
+---
+
 ## Putting It Together
 
 A 200-turn session with a 10-file rule profile might look like this:
 
 | Turn | Context Intelligence activity |
 |------|-------------------------------|
-| 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; every enforcement told once |
+| 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; thinking policy injected, tool memory injected, every enforcement told once |
 | 30 | Brain drumbeat: hot arcs + signals re-published (hash-deduped — silent if unchanged) |
 | any | Rule file edited → `agentihooks refresh-rules` pushes the new content once to running sessions |
 | 60, 90… | Brain drumbeat re-fires on its counter-gated cadence |
@@ -268,6 +333,13 @@ BRAIN_REFRESH_TOOL_CALLS=20               # brain refresh cadence (tool calls)
 
 CONTEXT_AUDIT_ENABLED=true
 CONTEXT_AUDIT_THRESHOLD_PCT=70
+
+EFFORT_POLICY_ENABLED=true
+DEFAULT_EFFORT=medium                      # low | medium | high
+THINKING_BUDGET_TOKENS=0
+
+AGENTICORE_TOOL_MEMORY_MAX=100
+AGENTICORE_TOOL_MEMORY_SHOW=15
 ```
 
 > **Note:** `priority:` frontmatter on rule files no longer affects anything.

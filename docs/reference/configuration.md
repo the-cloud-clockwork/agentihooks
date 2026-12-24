@@ -114,9 +114,15 @@ Controls the Token Control Layer, which reduces context window consumption in ag
 | `BASH_FILTER_GIT_MAX_COMMITS` | `20` | Maximum commits to retain from `git log` output. |
 | `FILE_READ_CACHE_ENABLED` | `true` | Block redundant re-reads of unmodified files within a session. Files modified since last read are always allowed through (mtime guard). |
 | `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads of a session are kept after the last one (6 hours). A compaction clears them. |
+| `MCP_HYGIENE_ENABLED` | `true` | Inject an MCP server usage reminder at `SessionStart` prompting Claude to disable unused servers via `/mcp`. |
 | `CONTEXT_AUDIT_ENABLED` | `true` | Track cumulative byte output per tool type across the session. Emits an audit report on Stop when fill exceeds `CONTEXT_AUDIT_THRESHOLD_PCT`. |
 | `CONTEXT_AUDIT_THRESHOLD_PCT` | `70` | Context fill % threshold for emitting the audit report on Stop. |
 | `COMPACT_SUGGEST_ENABLED` | `true` | Replace generic "/compact" warnings with smart suggestions showing top context consumers from audit data. |
+| `EFFORT_POLICY_ENABLED` | `true` | Inject thinking/effort guidance at `SessionStart` based on `DEFAULT_EFFORT`. Warns on PostToolUse when Agent tool spawns with unnecessarily expensive models. |
+| `DEFAULT_EFFORT` | `medium` | Default reasoning effort level: `low`, `medium`, or `high`. Controls guidance injected at session start. |
+| `THINKING_BUDGET_TOKENS` | `0` | Advisory thinking token ceiling per response. 0 = no limit. |
+| `MCP_TOOL_WARN_THRESHOLD` | `40` | Warn at `SessionStart` if total MCP tools across all servers exceed this count. |
+| `MCP_SCHEMA_AVG_TOKENS` | `150` | Estimated tokens per MCP tool schema (used in `agentihooks mcp report`). |
 
 ---
 
@@ -271,6 +277,16 @@ own limits and arrival order.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HOOK_INJECTION_MAX_CHARS` | `9000` | Claude event budget in UTF-16 code units. Keep positive and below 10,000; zero or negative disables fitting and priority sorting. |
+
+---
+
+## Tool Memory
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTICORE_TOOL_MEMORY_PATH` | `~/.agenticore_tool_memory.ndjson` | Path to the tool error memory file. |
+| `AGENTICORE_TOOL_MEMORY_MAX` | `100` | Maximum number of error entries to store. |
+| `AGENTICORE_TOOL_MEMORY_SHOW` | `5` | Maximum selected entries per `PreToolUse` event, each limited to 160 characters before event budget fitting. |
 
 ---
 

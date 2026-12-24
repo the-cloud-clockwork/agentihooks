@@ -369,8 +369,9 @@ Two rules that matter:
   as equivalent digest text — the same rule the codex reader applies to
   `task_complete`.
 
-Unlike codex, Copilot states tool success explicitly, so its transcript
-records carry an error flag.
+Unlike codex, Copilot states tool success explicitly, so transcript error
+scanning works and `tool_memory` does not have to fall back to live PostToolUse
+recording.
 
 ## §7 Payload normalization
 

@@ -153,3 +153,26 @@ def generate_report(servers: dict[str, dict], avg_tokens: int = 150) -> str:
         lines.append(f"{name:<30} {source:>8} {tool_count:>7} {tokens:>9,}")
 
     return "\n".join(lines)
+
+
+def generate_warning(servers: dict[str, dict], threshold: int = 40, avg_tokens: int = 150) -> Optional[str]:
+    """Generate a warning string if total tools exceed threshold.
+
+    Returns:
+        Warning string with top 3 heaviest servers, or None.
+    """
+    counts = count_tools_per_server(servers)
+    total = sum(counts.values())
+
+    if total <= threshold:
+        return None
+
+    top3 = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:3]
+    total_tokens = estimate_schema_tokens(total, avg_tokens)
+    details = ", ".join(f"{name} ({n} tools)" for name, n in top3)
+
+    return (
+        f"MCP overhead: ~{total} tools (~{total_tokens:,} schema tokens). "
+        f"Heaviest: {details}. "
+        "Disable unused servers via /mcp to reduce context cost."
+    )

@@ -1,6 +1,7 @@
 """Transcript reading: agent.log search plus the unified transcript-record API.
 
-Both parse a JSONL conversation log into a usable record stream:
+Two responsibilities share this module because they are the same shape of
+problem — "parse a JSONL conversation log into a usable record stream":
 
 1. agent.log search/retrieval (the original content, below).
 2. ``iter_transcript_records`` — ONE parser for the ``transcript_path`` a hook
@@ -14,7 +15,9 @@ Both parse a JSONL conversation log into a usable record stream:
      ``function_call`` / ``function_call_output``, and ``event_msg`` payloads
      carry ``token_count`` / ``task_complete`` (with ``last_agent_message``).
 
-   The brain marker scan, memory auto-save and Stop metrics iterate these records.
+   Consumers (brain_writer marker scan, tool_memory error scan, memory
+   auto-save, Stop metrics) iterate records instead of hand-rolling the
+   Claude JSONL shape — which this repo had done six separate times.
 """
 
 import json
