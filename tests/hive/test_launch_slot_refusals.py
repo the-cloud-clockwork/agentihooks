@@ -293,8 +293,9 @@ def test_a_refused_slot_ends_a_codex_launch_as_a_routing_refusal(
 
 @pytest.mark.parametrize("reason", REFUSALS)
 @pytest.mark.feature("launch-slot-refusals")
-def test_neither_slot_refusal_steers_the_task_off_its_harness(rig: SimpleNamespace, reason: str) -> None:
-    said = f"agentihooks init-agent: {reason}"
+@pytest.mark.parametrize("route", ["", "codex-session launch refused: app-server could not start: "])
+def test_neither_slot_refusal_steers_the_task_off_its_harness(rig: SimpleNamespace, route: str, reason: str) -> None:
+    said = f"agentihooks init-agent: {route}{reason}"
     rig.admitter.admit(SLUG, ask())
     assert rig.admitter.failed(SLUG, ask(harness="claude", reason=said)) is True
     assert rig.store.launch_failure(SLUG, "t1") == said
