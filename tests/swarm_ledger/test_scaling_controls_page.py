@@ -27,9 +27,21 @@ def pressed(page):
 
 
 @pytest.mark.browser
-def test_auto_scaling_shows_the_ceilings_read_only_with_no_steppers(open_page):
+def test_auto_scaling_shows_the_ceilings_read_only_with_no_steppers(open_page: Callable[..., Any]) -> None:
     page = scaling_page(open_page, "auto", {"eng": 6, "ci": 2, "plan": 1})
-    assert pressed(page) == [["auto", "true"], ["manual", "false"]]
+    assert pressed(page) == [["auto", "true"], ["manual", "false"], ["quota", "false"]]
+    assert_ceilings_read_only(page)
+
+
+@pytest.mark.feature("ledger-page-quota-scaling")
+@pytest.mark.browser
+def test_quota_scaling_shows_quota_pressed_and_the_ceilings_read_only(open_page: Callable[..., Any]) -> None:
+    page = scaling_page(open_page, "quota", {"eng": 6, "ci": 2, "plan": 1})
+    assert pressed(page) == [["auto", "false"], ["manual", "false"], ["quota", "true"]]
+    assert_ceilings_read_only(page)
+
+
+def assert_ceilings_read_only(page: layout.Page) -> None:
     for lane, value in zip(LANES, ("6", "2", "1"), strict=True):
         field = page.tab.locator(f"#cap-{lane}")
         expect(field).to_have_value(value)
@@ -57,20 +69,22 @@ def test_auto_without_a_decision_reads_the_configured_caps(open_page):
 
 
 @pytest.mark.browser
-def test_manual_scaling_keeps_the_caps_editable(open_page):
+def test_manual_scaling_keeps_the_caps_editable(open_page: Callable[..., Any]) -> None:
     page = scaling_page(open_page, "manual", {"eng": 6, "ci": 2, "plan": 1})
-    assert pressed(page) == [["auto", "false"], ["manual", "true"]]
+    assert pressed(page) == [["auto", "false"], ["manual", "true"], ["quota", "false"]]
     expect(page.tab.locator("#cap-eng")).to_have_value("3")
     expect(page.tab.locator("#cap-eng")).to_be_editable()
     expect(page.tab.locator('[data-swarm="eng_up"]')).to_be_visible()
 
 
+@pytest.mark.feature("ledger-page-quota-scaling")
+@pytest.mark.parametrize(("current", "chosen"), [("auto", "manual"), ("auto", "quota"), ("quota", "auto")])
 @pytest.mark.browser
-def test_the_switch_sends_the_scaling_mode(open_page):
-    page = scaling_page(open_page, "auto", {"eng": 6, "ci": 2, "plan": 1})
-    page.tab.locator('#swarm-scaling button[data-scaling="manual"]').click()
+def test_the_switch_sends_the_scaling_mode(open_page: Callable[..., Any], current: str, chosen: str) -> None:
+    page = scaling_page(open_page, current, {"eng": 6, "ci": 2, "plan": 1})
+    page.tab.locator(f'#swarm-scaling button[data-scaling="{chosen}"]').click(timeout=5000)
     for _ in range(100):
         if page.puts:
             break
         page.tab.wait_for_timeout(100)
-    assert page.puts == [{"action": "set", "scaling": "manual"}]
+    assert page.puts == [{"action": "set", "scaling": chosen}]
