@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,16 +17,17 @@ import pytest
 from scripts.hive import daemon
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
+from tests.inbox.records_process import served
 from tests.swarm.test_runtime import _passed, _spawn_seen
 
 REPO = Path(__file__).resolve().parents[2]
-AWAY = "redis://127.0.0.1:1"
+AWAY = "nats://127.0.0.1:1"
 SEND = """
 import sys
-import redis
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
-store = InboxStore(redis.Redis.from_url(sys.argv[1], decode_responses=True))
+from tests.inbox.records_process import client
+store = InboxStore(client(sys.argv[1]))
 outbox.flush(store)
 for text in sys.argv[2:]:
     outbox.post(store, outbox.Post("planner@sw", "bob", text))
@@ -35,16 +35,9 @@ for text in sys.argv[2:]:
 
 
 @pytest.fixture
-def bus() -> Iterator[tuple[str, InboxStore]]:
-    import fakeredis
-    import redis
-
-    server = fakeredis.TcpFakeServer(("127.0.0.1", 0), server_type="redis")
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    host, port = server.server_address[:2]
-    yield f"redis://{host}:{port}", InboxStore(redis.Redis(host=str(host), port=int(port), decode_responses=True))
-    server.shutdown()
-    server.server_close()
+def bus(tmp_path: Path) -> Iterator[tuple[str, InboxStore]]:
+    with served(tmp_path) as (client, url):
+        yield url, InboxStore(client)
 
 
 def test_a_sandboxed_planner_queues_and_replays_while_its_repository_stays_read_only(

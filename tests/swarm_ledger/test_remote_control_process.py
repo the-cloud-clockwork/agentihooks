@@ -4,16 +4,18 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.swarm import cli, command_runner, commands
 from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.inbox.records_process import child_environ, served
 from tests.inbox.test_wake import FakeHerdr
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
@@ -65,21 +67,18 @@ def test_readiness_wait_returns_only_a_complete_reply(tmp_path):
 
 
 @pytest.fixture
-def remote_server(tmp_path, monkeypatch):
-    import fakeredis
+def remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    with served(tmp_path) as (client, url):
+        yield from _remote_server(tmp_path, monkeypatch, RedisStore(client), url)
 
-    backend = fakeredis.TcpFakeServer(("127.0.0.1", 0), server_type="redis")
-    monkeypatch.setattr(backend.RequestHandlerClass, "disable_nagle_algorithm", True)
-    thread = threading.Thread(target=backend.serve_forever, daemon=True)
-    thread.start()
-    url = f"redis://127.0.0.1:{backend.server_address[1]}/0"
-    saved = RedisStore(fakeredis.FakeRedis(server=backend.fake_server, decode_responses=True, protocol=3))
+
+def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: RedisStore, url: str) -> Iterator[Any]:
     saved.create(SwarmConfig("sw", str(ROOT), 0, 0, state="running"))
     commands.bind(saved, "sw", "home")
     commands.publish(saved, "sw", {"tasks": {}, "agents": []}, {})
     monkeypatch.setenv("SWARM_HIVE_ID", "home")
     ready = tmp_path / "ready.json"
-    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), "AGENTIHOOKS_SWARM_REDIS_URL": url}
+    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), **child_environ(tmp_path / "home", url)}
     log = (tmp_path / "server.log").open("w")
     process = subprocess.Popen(
         [sys.executable, "-c", BOOT, str(ROOT), str(tmp_path / "ledger"), str(ready)], env=env, stdout=log, stderr=log
@@ -102,9 +101,6 @@ def remote_server(tmp_path, monkeypatch):
         process.terminate()
         process.wait(timeout=5)
         log.close()
-        backend.shutdown()
-        backend.server_close()
-        thread.join(timeout=5)
 
 
 def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_server, monkeypatch):

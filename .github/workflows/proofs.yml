@@ -256,6 +256,10 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
 
+      - name: Install the pinned nats server
+        timeout-minutes: 3
+        uses: ./.github/actions/nats-server
+
       - name: Install the Codex and bubblewrap pair the worker image pins
         shell: bash
         run: |

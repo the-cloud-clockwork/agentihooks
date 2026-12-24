@@ -2,7 +2,6 @@ tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_
 tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
 tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
 tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
-tests/codex_session/test_push_process.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/conftest.py: loads it once for each worker; leaves with landing 12
 tests/drills/test_work_ledger.py: proves the work snapshot on the Redis backend beside the records one
 tests/events/test_atomic_scheduler_state.py: proves the Lua write of the scheduler's Redis state
@@ -16,8 +15,6 @@ tests/events/test_state_backend.py: proves the Redis state store beside the othe
 tests/events/test_state_copy.py: proves the copy of the Redis state to NATS
 tests/events/test_state_copy_hives.py: proves the copy of the Redis state of hives to NATS
 tests/events/test_state_projection.py: proves the views the Redis state store keeps
-tests/gates/test_claim_stop_executor.py: serves child processes over TCP; moves to a nats-server in landing 11
-tests/gates/test_push_stop_executor.py: serves child processes over TCP; moves to a nats-server in landing 11
 tests/hive/test_admission_step_nats.py: runs the Lua _RESERVE, _RECORD and _ADMITTED of scripts/hive/admission.py
 tests/hive/test_auth.py: proves the Redis logins of hive members and what each may reach
 tests/hive/test_bus_revocations.py: proves that a revoked member loses its Redis login beside its NATS one
@@ -51,11 +48,9 @@ tests/scheduler/test_process_timer.py: proves what the Redis login of a hive mem
 tests/scheduler/test_wake_reap.py: proves the cleanup of wake lists on Redis, with bytes answers
 tests/scheduler/test_wake_reap_concurrency.py: proves the cleanup of wake lists on Redis under races, with bytes answers
 tests/storage/conftest.py: proves the errors of the Redis client are ours
-tests/sv2_ctl01_cases.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py
 tests/swarm/test_archive_in_pages.py: proves the paged archive on the Redis backend beside the records one
 tests/swarm/test_capacity.py: proves what a Redis login with a key grant may count
-tests/swarm/test_codex_planner_sandbox.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/test_fenced_step_nats.py: runs the Lua FENCED_BATCH of scripts/tick/adapters/records_redis.py
 tests/swarm/test_fencing_reads.py: proves how many bytes a Redis connection is sent of an archive
 tests/swarm/test_held_key_nats.py: runs the Lua TAKE and DROP of scripts/swarm/held_key.py
@@ -71,8 +66,6 @@ tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/s
 tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
 tests/swarm_ledger/test_hive_watch_in_process.py: proves a ledger watch under the Redis login of a hive member
 tests/swarm_ledger/test_ledger_receipts_step_nats.py: runs the Lua RECEIPTS_SCRIPT of scripts/swarm_v2/hosted_ledger.py
-tests/swarm_ledger/test_remote_control_process.py: serves a child process over TCP; moves to a nats-server in landing 11
-tests/swarm_ledger/test_talk_executor.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/test_ci_select.py: plants a test file that loads it, as text
 tests/test_live_redis_guard.py: proves the key guard on the Redis client
 tests/test_swarm_redis_key_prefix.py: proves the key guard on the Redis client and inside a child pytest run
