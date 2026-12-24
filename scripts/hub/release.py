@@ -27,7 +27,7 @@ def unclaim(store: Any, slug: str, task_id: str, name: str, at: int) -> bool:
         f"the store refused to retire the agent, {refusal}",
         file=sys.stderr,
     )
-    if name not in launch_check.pending(store, slug):
+    if name not in cast(Any, launch_check).pending(store, slug):
         launch_check.begin(store, slug, AgentRecord(name, "", task_id), at, owner=launch_check.HUB)
     return False
 
