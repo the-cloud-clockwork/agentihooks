@@ -1,8 +1,8 @@
 {
   "id": "swarm-fix-fresh-session-proof",
   "origin": "inventory",
-  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass. The effective how we work instruction must say the swarm is open, and quota refresh execution must store the newest hive reading as its answer until a newer table replaces it. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable.",
-  "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart",
+  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. A fresh start whose store did not answer keeps its original start time on this machine, and later tool calls of that session start at most three detached tries, 1, 5 and 15 minutes apart, that record the receipt with that start until one succeeds; no tool call opens the store, and an answered, resumed or compacted start keeps nothing. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass. The effective how we work instruction must say the swarm is open, and quota refresh execution must store the newest hive reading as its answer until a newer table replaces it. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable.",
+  "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart and _fresh_receipt_retry on PostToolUse; hooks.context.fresh_receipt.run, retry and late",
   "tests": [
     "tests/swarm/test_fresh_proof.py::test_fable_swarm_check_rejects_broken_fallback",
     "tests/swarm/test_change_class.py::test_a_landed_fix_takes_its_first_check_then_keeps_it",
@@ -36,6 +36,12 @@
     "tests/swarm/test_fresh_proof.py::test_a_fix_waiting_on_its_receipt_is_held_from_claims",
     "tests/swarm/test_fresh_proof.py::test_the_session_start_hook_records_receipts_and_never_breaks_the_start",
     "tests/swarm/test_fresh_proof.py::test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes",
-    "tests/swarm/test_fresh_proof.py::test_slave_placement_check_rejects_broken_refusal_recording"
+    "tests/swarm/test_fresh_proof.py::test_slave_placement_check_rejects_broken_refusal_recording",
+    "tests/context/test_fresh_receipt.py::test_a_store_that_answers_late_gets_the_proof_with_the_original_start",
+    "tests/context/test_fresh_receipt.py::test_a_tool_call_starts_a_due_try_once_and_never_opens_the_store",
+    "tests/context/test_fresh_receipt.py::test_a_store_that_stays_away_is_tried_three_times",
+    "tests/context/test_fresh_receipt.py::test_a_checkout_that_moved_after_the_start_proves_nothing_late",
+    "tests/context/test_fresh_receipt.py::test_an_answered_or_resumed_start_is_never_tried_again",
+    "tests/swarm/test_fresh_checks.py::test_the_late_receipt_check_needs_a_kept_start_and_a_later_try"
   ]
 }
