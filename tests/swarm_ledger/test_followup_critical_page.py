@@ -6,7 +6,7 @@ from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger.ledger_page import chromium, ledger_state, shell_html, show
 
 
-@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.feature("swarm-followup-urgent-words")
 @pytest.mark.browser
 def test_critical_followups_show_a_bare_label_and_keep_ordinary_text() -> None:
     doc: dict[str, Any] = new_ledger.build_doc({"title": "Follow ups", "overview": "Work", "sources": [], "phases": []})

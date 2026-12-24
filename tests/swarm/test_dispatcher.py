@@ -152,7 +152,7 @@ def test_leverage_order_breaks_ties_by_the_bottleneck_lane_then_the_focus():
         task("w", phase="", depends_on=["x", "y", "z"]),
         task("v", phase="", depends_on=["x", "y", "z"]),
     ]
-    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}, {"id": "f2", "verb": "freeze", "target": "tasks/x"}]
+    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}]
     found = doc(tasks, phases=[], freezes=focus)
     assert dispatcher.ordered(found, "ci", dispatcher.leverage(found)) == ["y", "z", "x", "w", "v"]
     assert dispatcher.ordered(found, "engineering", dispatcher.leverage(found)) == ["z", "x", "y", "w", "v"]

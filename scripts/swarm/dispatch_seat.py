@@ -4,8 +4,8 @@ At full autonomy a trigger wakes the live seat through its inbox or, unless the 
 seat spawn helper; below full, once every trigger closes, or once the seat left the ledger, the seat is marked finished
 and the reap pass retires it. Triggers that a departed seat had received spawn no new seat; a new trigger spawns one
 primed with every open trigger. A trigger is a priority the sweep left unresolved for fifteen minutes, a bottleneck no
-lane rule covers named by three reports running, or a red dev holding blocked tasks, where a freeze or focus may be
-worth proposing. A priority that waits on an operator decision, or that a dispatcher seat handed to him by raising it
+lane rule covers named by three reports running, or a red dev holding blocked tasks, where a focus may be worth
+proposing. A priority that waits on an operator decision, or that a dispatcher seat handed to him by raising it
 again under its own name, is no trigger.
 """
 
@@ -50,8 +50,8 @@ LINES = {
     "priority": "- The priority on {item} is unresolved after {minutes} minutes: {text}",
     "inbox": "- Accepted inbox work {item}: read it and reply, close with an outcome, or explicitly transfer ownership.",
     "bottleneck": "- The bottleneck report named the same share {ticks} ticks running and no lane rule covers it: {text}",
-    "freeze": "- Dev Tests run {run} is red and holds these blocked tasks: {text}. Propose a freeze or a focus to the "
-    "master if one would help.",
+    "focus": "- Dev Tests run {run} is red and holds these blocked tasks: {text}. Propose a focus to the master if one "
+    "would help.",
 }
 
 
@@ -129,7 +129,7 @@ def red_dev(store, slug: str, doc: dict) -> list[dict]:
     if not blocked:
         return []
     run_id = max(int(held[task_id]) for task_id in blocked)
-    return [{"id": f"dev-red:{run_id}", "kind": "freeze", "run": run_id, "text": ", ".join(blocked)}]
+    return [{"id": f"dev-red:{run_id}", "kind": "focus", "run": run_id, "text": ", ".join(blocked)}]
 
 
 def line(trigger: dict) -> str:

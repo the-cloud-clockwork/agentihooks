@@ -11,7 +11,7 @@ from tests.swarm.test_tick import FakeLedger
 
 SLUG = "sw"
 EXECUTIONS = 20_000
-FREEZES = 2_000
+WAITING = 2_000
 TASKS = 6_000
 PHASES = 60
 OPEN = 60
@@ -20,7 +20,7 @@ CI_SEATS = 10
 CHUNK = 1_000
 LIVE = 30
 CLAIM_MS = 3_600_000
-STAMP = "2026-11-10T00:00:00Z"
+NEVER = 4_102_444_800_000
 DESCRIPTION = (
     "Launch the tick pass against the production sized store, keep every step inside its budget, record the proof "
     "on the ledger and close the task once the pull request merges into dev and the promotion run is green. "
@@ -109,9 +109,9 @@ def seed_live(store: RedisStore, ledger: "ScaleLedger", started_ms: int) -> list
 
 
 def task_row(index: int) -> dict[str, Any]:
-    """Return ledger task ``index``: the first ``OPEN`` open and claimable, the next ``FREEZES`` open and frozen,
-    the rest done."""
-    state = "open" if index < OPEN + FREEZES else "done"
+    """Return ledger task ``index``: the first ``OPEN`` open under a focus, the next ``WAITING`` open outside every
+    focus, the rest done."""
+    state = "open" if index < OPEN + WAITING else "done"
     return {
         "id": f"t-{index:05d}",
         "title": f"Scale task {index}",
@@ -126,27 +126,28 @@ def task_row(index: int) -> dict[str, Any]:
     }
 
 
-def freezes() -> list[dict[str, Any]]:
-    """Return ``FREEZES`` freeze records, one per open task after the claimable ones."""
+def focuses() -> list[dict[str, Any]]:
+    """Return one focus record without the operator's words per open task the claimable ones hold."""
     return [
         {
             "id": f"fz-{index:05d}",
-            "verb": "freeze",
-            "target": f"tasks/t-{OPEN + index:05d}",
-            "by": "operator",
-            "at": STAMP,
+            "verb": "focus",
+            "target": f"tasks/t-{index:05d}",
+            "by": "master@seed00-00001",
+            "at": 1,
+            "ends_at": NEVER,
         }
-        for index in range(FREEZES)
+        for index in range(OPEN)
     ]
 
 
 class ScaleLedger(FakeLedger):
-    """The fake ledger holding a full size view: every task, its phases and the freeze records."""
+    """The fake ledger holding a full size view: every task, its phases and the focus records."""
 
     def __init__(self) -> None:
         super().__init__([task_row(index) for index in range(TASKS)])
         self.phases = [{"id": f"p-{index:02d}", "title": f"Phase {index}"} for index in range(PHASES)]
-        self.freezes = freezes()
+        self.freezes = focuses()
         self.said: list[tuple[str, str | None]] = []
 
     def metadata(self, slug: str) -> dict[str, Any]:
@@ -166,5 +167,5 @@ class ScaleLedger(FakeLedger):
         return [{"id": "old", "by": "operator", "at": 50, "text": "old talk"}]
 
     def state(self, slug: str) -> dict[str, Any]:
-        """Return the ledger state with its freeze records."""
+        """Return the ledger state with its focus records."""
         return {**super().state(slug), "freezes": self.freezes}

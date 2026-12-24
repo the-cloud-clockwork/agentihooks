@@ -21,7 +21,7 @@ STATE = {
         {"id": "t4", "title": "Hive docs", "lane": "eng", "state": "done"},
         {"id": "t5", "title": "Hive chart", "lane": "eng", "state": "open", "out_of_scope": True},
     ],
-    "freezes": [{"id": "z1", "verb": "freeze", "target": "phases/p1", "by": "operator", "at": 1, "reason": ""}],
+    "freezes": [{"id": "z1", "verb": "focus", "target": "phases/p1", "by": "operator", "at": 1, "reason": ""}],
     "_meta": {"rev": 1},
 }
 

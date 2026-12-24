@@ -19,9 +19,13 @@ pytestmark = pytest.mark.unit
 
 
 def ledger_for(
-    rank: str, targets: list[str], frozen: tuple[str, ...] = (), others: tuple[dict[str, Any], ...] = ()
+    rank: str,
+    targets: list[str],
+    by: str = "master@a1b2c3-0001",
+    others: tuple[dict[str, Any], ...] = (),
+    **fields: Any,
 ) -> SimpleNamespace:
-    task = {"id": "t9", "phase": "p", "rank": rank, "lane": "eng", "pr_url": URL, "state": "pr"}
+    task = {"id": "t9", "phase": "p", "rank": rank, "lane": "eng", "pr_url": URL, "state": "pr", **fields}
 
     def ancestors(slug: str, node: str) -> list[dict[str, Any]]:
         if not targets:
@@ -36,14 +40,7 @@ def ledger_for(
         )
 
     def freezes(slug: str) -> list[dict[str, str]]:
-        return (
-            [
-                *({"verb": "focus", "target": target} for target in targets),
-                *({"verb": "freeze", "target": target} for target in frozen),
-            ]
-            if slug == "sw"
-            else []
-        )
+        return [{"verb": "focus", "target": target, "by": by} for target in targets] if slug == "sw" else []
 
     return SimpleNamespace(
         tasks_targeting=lambda slug, url: [task, *others] if (slug, url) == ("sw", URL) else [],
@@ -84,19 +81,23 @@ def test_queue_entry_applies_focus_or_urgency_without_interrupting_tests(
 
 
 @pytest.mark.feature("merge-priority-automatic-entry")
-@pytest.mark.parametrize(("focus", "frozen"), [("phases/p", "tasks/t9"), ("missions/m", "phases/p")])
-def test_a_freeze_nearer_than_the_focus_keeps_the_queue_order(
-    priority: SimpleNamespace, focus: str, frozen: str
+@pytest.mark.parametrize(
+    ("by", "order"),
+    [("master@a1b2c3-0001", ["P1", "P2", "P3", "P9"]), ("operator", ["P1", "P9", "P2", "P3"])],
+    ids=["unordered focus", "ordered focus"],
+)
+def test_a_follow_up_moves_ahead_only_under_an_ordered_focus(
+    priority: SimpleNamespace, by: str, order: list[str]
 ) -> None:
-    ledger = ledger_for("normal", [focus], (frozen,))
+    ledger = ledger_for("normal", ["phases/p"], by, follow_up=True)
     result = merge_queue.operate(
         "queue",
         URL,
         run=priority.queue.run,
         priority=lambda: queue_priority.automatic(priority.store, "sw", URL, ledger),
     )
-    assert result["priority"] is None
-    assert [entry["pullRequest"]["id"] for entry in priority.queue.entries] == ["P1", "P2", "P3", "P9"]
+    assert (result["priority"] is None) is (by != "operator")
+    assert [entry["pullRequest"]["id"] for entry in priority.queue.entries] == order
 
 
 @pytest.mark.feature("merge-priority-automatic-entry")

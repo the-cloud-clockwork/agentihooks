@@ -1,4 +1,4 @@
-"""The ledger read path a tick pass uses answers only live tasks, focused or free, with freeze and focus resolved."""
+"""The ledger read path a tick pass uses answers only live tasks, each with how near a focus covers it."""
 
 import copy
 import json
@@ -6,15 +6,16 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import freeze
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.api.client import patched
 from scripts.swarm_ledger.repository import fragments, hierarchy, live_rows
 from scripts.swarm_ledger.repository.rows import encode
 
+RANKS = {"a": None, "b": None, "c": None, "d": None, "e": 0, "f": 2}
 
-def _doc() -> dict:
-    """A ledger with a done task, a frozen phase and a focus inside it."""
+
+def _doc() -> dict[str, Any]:
+    """A ledger with a done task, two focuses and a stored row of the deleted freeze verb."""
     return {
         "_meta": {"events": []},
         "phases": [{"id": "p1"}, {"id": "p2"}],
@@ -40,83 +41,49 @@ def _ids(rows: list[dict]) -> list[str]:
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
-def test_marks_resolve_freeze_and_focus_per_task() -> None:
-    marks = live_rows.marks(_doc())
-    assert marks == {
-        "a": (False, None),
-        "b": (False, None),
-        "c": (True, None),
-        "d": (True, None),
-        "e": (False, 0),
-        "f": (False, 2),
+def test_focus_ranks_resolve_the_nearest_focus_per_task() -> None:
+    assert live_rows.focus_ranks(_doc()) == RANKS
+
+
+@pytest.mark.feature("swarm-tick-live-rows")
+def test_focus_ranks_agree_with_what_each_focus_covers() -> None:
+    doc = _doc()
+    graph = hierarchy.project(doc)[0]
+    targets = [record["target"] for record in doc["freezes"] if record["verb"] == "focus"]
+    ranks = live_rows.focus_ranks(doc)
+    for task in doc["tasks"]:
+        chain = live_rows.ancestry(task, graph)
+        covered = any(live_rows.covers(target, task, chain) for target in targets)
+        assert (ranks[task["id"]] is not None) is covered, task["id"]
+
+
+@pytest.mark.feature("swarm-tick-live-rows")
+def test_a_blocked_task_under_a_stored_freeze_stays_in_the_default_rows() -> None:
+    doc = _doc()
+    doc["tasks"].append({"id": "g", "state": "blocked", "phase": "p2", "lane": "eng"})
+    answer = live_rows.answer(doc, live_rows.Scope())
+    assert _ids(answer.rows) == ["a", "c", "d", "e", "f", "g"]
+    assert answer.frozen_ids == []
+
+
+@pytest.mark.feature("swarm-tick-live-rows")
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize(
+    ("closed", "ids"), [(False, ["a", "c", "d", "e", "f"]), (True, ["a", "b", "c", "d", "e", "f"])]
+)
+def test_rows_answer_closed_tasks_only_on_request_and_never_a_frozen_one(
+    closed: bool, frozen: bool, ids: list[str]
+) -> None:
+    rows = live_rows.answer(_doc(), live_rows.Scope(closed, frozen)).rows
+    assert _ids(rows) == ids
+    assert {row["id"]: (row["frozen"], row["focus_rank"]) for row in rows} == {
+        name: (False, RANKS[name]) for name in ids
     }
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
-def test_marks_agree_with_the_claim_gate_freeze() -> None:
-    doc = _doc()
-    graph = hierarchy.project(doc)[0]
-    marks = live_rows.marks(doc)
-    for task in doc["tasks"]:
-        expected = freeze.frozen(task, doc["freezes"], freeze.ancestry(task, graph))
-        assert marks[task["id"]][0] is expected, task["id"]
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-def test_the_claim_gate_reads_the_resolved_flag_as_its_own_walk_in_every_state() -> None:
-    doc = _doc()
-    graph = hierarchy.project(doc)[0]
-    for row in live_rows.answer(doc, live_rows.Scope(closed=True, frozen=True)).rows:
-        bare = {key: value for key, value in row.items() if key not in ("frozen", "focus_rank")}
-        walked = freeze.frozen(bare, doc["freezes"], freeze.ancestry(bare, graph))
-        assert freeze.frozen(row, [], []) is walked, row["id"]
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-def test_a_claimed_task_under_a_freeze_stays_in_the_default_rows() -> None:
-    rows = {row["id"]: row for row in live_rows.answer(_doc(), live_rows.Scope()).rows}
-    assert rows["d"]["state"] == "claimed"
-    assert rows["d"]["frozen"] is True
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-def test_a_blocked_task_under_a_freeze_leaves_the_default_rows() -> None:
-    doc = _doc()
-    doc["tasks"].append({"id": "g", "state": "blocked", "phase": "p2", "lane": "eng"})
-    answer = live_rows.answer(doc, live_rows.Scope())
-    assert "g" not in {row["id"] for row in answer.rows}
-    assert answer.frozen_ids == ["c", "g"]
-    assert "g" in {row["id"] for row in live_rows.answer(doc, live_rows.Scope(frozen=True)).rows}
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-@pytest.mark.parametrize(
-    ("closed", "frozen", "ids"),
-    [
-        (False, False, ["a", "d", "e", "f"]),
-        (True, False, ["a", "b", "d", "e", "f"]),
-        (False, True, ["a", "c", "d", "e", "f"]),
-        (True, True, ["a", "b", "c", "d", "e", "f"]),
-    ],
-)
-def test_rows_answer_closed_and_frozen_tasks_only_on_request(closed: bool, frozen: bool, ids: list[str]) -> None:
-    rows = live_rows.answer(_doc(), live_rows.Scope(closed, frozen)).rows
-    assert _ids(rows) == ids
-    assert {row["id"]: (row["frozen"], row["focus_rank"]) for row in rows}.items() <= {
-        "a": (False, None),
-        "b": (False, None),
-        "c": (True, None),
-        "d": (True, None),
-        "e": (False, 0),
-        "f": (False, 2),
-    }.items()
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-def test_the_default_scope_holds_neither_closed_nor_frozen_tasks() -> None:
+def test_the_default_scope_asks_for_neither_closed_nor_frozen_tasks() -> None:
     assert live_rows.Scope() == live_rows.Scope(closed=False, frozen=False)
-    assert live_rows.answer(_doc(), live_rows.Scope()).frozen_ids == ["c"]
-    assert live_rows.answer(_doc(), live_rows.Scope(frozen=True)).frozen_ids == []
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -124,7 +91,7 @@ def test_the_scoped_full_export_carries_only_the_scoped_task_rows() -> None:
     doc = _doc()
     answer = live_rows.answer(doc, live_rows.Scope())
     text = routes.export_text(fragments.document(doc), ("phases", "tasks"), answer)
-    assert json.loads(text) == {"data": {"tasks": answer.rows, "phases": doc["phases"], "frozen_ids": ["c"]}}
+    assert json.loads(text) == {"data": {"tasks": answer.rows, "phases": doc["phases"], "frozen_ids": []}}
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -138,7 +105,7 @@ def test_a_scoped_full_export_names_frozen_ids_only_when_it_carries_the_tasks() 
     doc = _doc()
     answer = live_rows.answer(doc, live_rows.Scope())
     whole = json.loads(routes.export_text(fragments.document(doc), (), answer))["data"]
-    assert whole["frozen_ids"] == ["c"]
+    assert whole["frozen_ids"] == []
     assert whole["tasks"] == answer.rows
     phases = json.loads(routes.export_text(fragments.document(doc), ("phases",), answer))["data"]
     assert phases == {"phases": doc["phases"]}
@@ -161,8 +128,8 @@ def test_scoped_changes_patch_the_held_rows_to_the_new_scoped_rows() -> None:
     reply = json.loads(routes.export_changes(after, paths, ("tasks",), answer) or "null")
     assert reply is not None
     result = patched(held, reply["changes"])
-    assert _ids(result["tasks"]) == ["d", "e", "f"]
-    assert result == {"tasks": answer.rows, "frozen_ids": ["c"]}
+    assert _ids(result["tasks"]) == ["c", "d", "e", "f"]
+    assert result == {"tasks": answer.rows, "frozen_ids": []}
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -177,7 +144,7 @@ def test_scoped_changes_patch_the_held_rows_to_the_new_scoped_rows() -> None:
         ("tasks", "phase"),
     ],
 )
-def test_a_freeze_or_hierarchy_change_answers_the_scoped_rows_in_full(part: str, field: str | None) -> None:
+def test_a_focus_or_hierarchy_change_answers_the_scoped_rows_in_full(part: str, field: str | None) -> None:
     doc = {**_doc(), "slices": [{"id": "s1", "phase": "phases/p1"}]}
     answer = live_rows.answer(doc, live_rows.Scope())
     item = ["id", doc[part][0]["id"], 0]
@@ -192,7 +159,7 @@ def test_a_phase_change_outside_its_plan_link_stays_a_delta() -> None:
     reply = json.loads(
         routes.export_changes(doc, {_path("phases", ["id", "p1", 0], "review")}, ("tasks",), answer) or "null"
     )
-    assert reply["changes"]["set"] == [[["frozen_ids"], ["c"]]]
+    assert reply["changes"]["set"] == [[["frozen_ids"], []]]
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -231,9 +198,11 @@ def test_a_read_names_its_scope_only_through_the_flags_it_sends(
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
-def test_marks_cover_every_task_of_a_ledger_without_freezes() -> None:
-    doc = {"tasks": [{"id": "a", "state": "open"}, {"id": "b", "state": "done"}, {"id": "c", "state": "open"}]}
-    assert live_rows.marks(doc) == {"a": (False, None), "b": (False, None), "c": (False, None)}
+@pytest.mark.parametrize("freezes", [[], [{"id": "f", "verb": "freeze", "target": "tasks/a"}]])
+def test_focus_ranks_cover_every_task_of_a_ledger_without_a_focus(freezes: list[dict[str, str]]) -> None:
+    tasks = [{"id": "a", "state": "open"}, {"id": "b", "state": "done"}, {"id": "c", "state": "open"}]
+    doc = {"tasks": tasks, "freezes": freezes}
+    assert live_rows.focus_ranks(doc) == {"a": None, "b": None, "c": None}
     assert [row["id"] for row in live_rows.answer(doc, live_rows.Scope()).rows] == ["a", "c"]
 
 
@@ -246,7 +215,7 @@ def test_an_empty_or_unrelated_path_never_reshapes_the_rows() -> None:
 
 @pytest.mark.feature("swarm-tick-live-rows")
 @pytest.mark.parametrize(
-    ("target", "frozen"),
+    ("target", "focused"),
     [
         ("lane:eng", {"a"}),
         ("kind:code", {"a"}),
@@ -256,33 +225,33 @@ def test_an_empty_or_unrelated_path_never_reshapes_the_rows() -> None:
         ("other:x", set()),
     ],
 )
-def test_a_selector_freeze_holds_the_tasks_its_lane_or_kind_names(target: str, frozen: set[str]) -> None:
+def test_a_selector_focus_covers_the_tasks_its_lane_or_kind_names(target: str, focused: set[str]) -> None:
     doc = {
         "tasks": [
             {"id": "a", "state": "open", "lane": "eng"},
             {"id": "o", "state": "open", "lane": "ci", "kind": "ops"},
         ],
-        "freezes": [{"id": "f", "verb": "freeze", "target": target}],
+        "freezes": [{"id": "f", "verb": "focus", "target": target}],
     }
-    assert {task_id for task_id, (cold, _) in live_rows.marks(doc).items() if cold} == frozen
+    assert {task_id for task_id, rank in live_rows.focus_ranks(doc).items() if rank is not None} == focused
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
 def test_a_selector_value_keeps_every_colon_after_the_selector() -> None:
     doc = {
         "tasks": [{"id": "a", "state": "open", "lane": "eng:x"}, {"id": "b", "state": "open", "lane": "eng"}],
-        "freezes": [{"id": "f", "verb": "freeze", "target": "lane:eng:x"}],
+        "freezes": [{"id": "f", "verb": "focus", "target": "lane:eng:x"}],
     }
-    assert live_rows.marks(doc) == {"a": (True, None), "b": (False, None)}
+    assert live_rows.focus_ranks(doc) == {"a": 1, "b": None}
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
 def test_a_selector_value_may_end_in_a_colon() -> None:
     doc = {
         "tasks": [{"id": "a", "state": "open", "lane": "eng:"}, {"id": "b", "state": "open", "lane": "eng"}],
-        "freezes": [{"id": "f", "verb": "freeze", "target": "lane:eng:"}],
+        "freezes": [{"id": "f", "verb": "focus", "target": "lane:eng:"}],
     }
-    assert live_rows.marks(doc) == {"a": (True, None), "b": (False, None)}
+    assert live_rows.focus_ranks(doc) == {"a": 1, "b": None}
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -291,7 +260,7 @@ def test_frozen_ids_ride_a_scoped_delta_only_when_it_names_the_tasks() -> None:
     answer = live_rows.answer(doc, live_rows.Scope())
     paths = {_path("tasks", ["id", "a", 0], "state")}
     whole = json.loads(routes.export_changes(doc, paths, (), answer) or "null")
-    assert [["frozen_ids"], ["c"]] in whole["changes"]["set"]
+    assert [["frozen_ids"], []] in whole["changes"]["set"]
     phases = json.loads(routes.export_changes(doc, paths, ("phases",), answer) or "null")
     assert phases["changes"]["set"] == []
 
@@ -338,10 +307,10 @@ def test_each_scope_keeps_its_own_answer_for_a_generation(monkeypatch: pytest.Mo
     entry = _Entry(_doc())
     repository = _repository(entry, monkeypatch, None)
     default = repository._answer(entry, live_rows.Scope())
-    frozen = repository._answer(entry, live_rows.Scope(frozen=True))
+    whole = repository._answer(entry, live_rows.Scope(closed=True))
     assert default == live_rows.answer(entry.state, live_rows.Scope())
-    assert frozen == live_rows.answer(entry.state, live_rows.Scope(frozen=True))
-    assert default.frozen_ids == ["c"] and frozen.frozen_ids == []
+    assert whole == live_rows.answer(entry.state, live_rows.Scope(closed=True))
+    assert (len(default.rows), len(whole.rows)) == (5, 6)
     assert repository._answer(entry, live_rows.Scope()) is default
 
 
@@ -368,6 +337,7 @@ def test_a_scoped_full_read_builds_the_export_from_the_scope_answer(monkeypatch:
     entry = _Entry(_doc())
     repository = _repository(entry, monkeypatch, None)
     _, text = repository.export_since("s", 0, routes.export_text, routes.export_changes, ("tasks",), live_rows.Scope())
-    assert json.loads(text)["data"]["frozen_ids"] == ["c"]
+    data = json.loads(text)["data"]
+    assert (_ids(data["tasks"]), data["frozen_ids"]) == (["a", "c", "d", "e", "f"], [])
     _, whole = repository.export_since("s", 0, routes.export_text, routes.export_changes, ("tasks",))
     assert [task["id"] for task in json.loads(whole)["data"]["tasks"]] == ["a", "b", "c", "d", "e", "f"]

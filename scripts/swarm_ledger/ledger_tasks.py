@@ -616,7 +616,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger import ledger_freezes
 
     if refusal := (ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or fold_refusal(task, tasks)) or (
-        task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)
+        task.get("follow_up") and ledger_freezes.filing_refusal(task, sent, ctx)
     ):
         ctx.refused.append(refusal)
         return False

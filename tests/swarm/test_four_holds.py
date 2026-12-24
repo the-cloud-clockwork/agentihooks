@@ -85,7 +85,7 @@ def test_each_hold_that_stays_names_its_reason(found: dict[str, Any], reason: st
         doc(task("a", awaiting="verify", contract={"after": "yes", "after_at": "99999999999999"})),
     ],
     ids=[
-        "freeze",
+        "stored freeze",
         "focus without his words",
         "phase order",
         "plan before claim",
@@ -123,7 +123,7 @@ def test_an_ordered_focus_with_no_open_work_holds_nothing_beside_another_focus()
         (doc(task("a", description="Thin.", enhancement="needed")), ENGINEER),
         (doc(task("a", lane="plan", kind="plan", enhances="b"), task("b", state="done")), PLANNER),
     ],
-    ids=["frozen", "thin", "settled enhancement"],
+    ids=["stored freeze", "thin", "settled enhancement"],
 )
 def test_the_ledger_accepts_the_claim_of_a_task_a_cut_hold_stopped(found: dict[str, Any], by: str) -> None:
     ctx: Any = SimpleNamespace(

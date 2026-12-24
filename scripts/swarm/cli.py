@@ -7,7 +7,7 @@ agentihooks swarm <id> start | pause | stop [--now] | status | probe | url
 agentihooks swarm <id> close [--note TEXT] [--now] | reopen | remove
 agentihooks swarm <id> snapshot | shutdown | restore [--from FILE]
 agentihooks swarm <id> take-master [--replace] | master up | master move --to HIVE
-agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | unfreeze
+agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | focus | unfreeze
 agentihooks swarm <id> learned [--all] | TEXT [--maturity data|note|insight|canon]  --all lists every seat's notes
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
 agentihooks swarm <id> renew SEAT NUMBER --reason TEXT [--ttl 2d] [--quote WORDS]
@@ -1706,13 +1706,13 @@ def cmd_status(store: Any, args: Any) -> None:
         )
 
 
-def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
+def write_focus(store: RedisStore, args: argparse.Namespace) -> None:
     writer = clearance.freezer(store, args.slug, Who.from_env())
     by = None if writer == clearance.OPERATOR else writer
     full = store.config(args.slug).autonomy == FULL
     if by and not args.quote and not full:
         raise SwarmError(
-            "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
+            "below full autonomy the master writes a focus only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
     lifetime = instruction_cli.ttl_ms(given.get("ttl", ""), operator=by is None)
@@ -1731,7 +1731,7 @@ def cmd_cover(store, args):
     print(json.dumps(stage_cover.cover(store, args.slug, doc, request, now_ms())))
 
 
-cmd_focus = cmd_unfreeze = focus_check.checked(cmd_freeze, lambda: LedgerClient())
+cmd_focus = cmd_unfreeze = focus_check.checked(write_focus, lambda: LedgerClient())
 
 
 def autoscale_lines(config: SwarmConfig, found: dict[str, Any] | None) -> list[str]:

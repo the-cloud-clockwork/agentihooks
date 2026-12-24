@@ -842,7 +842,7 @@ def test_a_bottleneck_whose_report_stopped_fifteen_minutes_ago_closes():
     assert run(store, runtime, doc(), fresh + 1) == [f"ended dispatcher {NAME}: its triggers closed"]
 
 
-def test_a_red_dev_holding_blocked_tasks_asks_for_a_freeze_or_focus():
+def test_a_red_dev_holding_blocked_tasks_asks_for_a_focus() -> None:
     from scripts.swarm import dev_red
 
     store, runtime = swarm(), FakeRuntime()
@@ -851,13 +851,13 @@ def test_a_red_dev_holding_blocked_tasks_asks_for_a_freeze_or_focus():
     tasks = [{"id": "t2", "state": "blocked"}, {"id": "t1", "state": "blocked"}, {"id": "t3", "state": "open"}]
     found = {**doc(), "tasks": tasks}
     assert dispatch_seat.red_dev(store, SLUG, found) == [
-        {"id": "dev-red:42", "kind": "freeze", "run": 42, "text": "t1, t2"}
+        {"id": "dev-red:42", "kind": "focus", "run": 42, "text": "t1, t2"}
     ]
     assert run(store, runtime, found) == [f"spawned dispatcher {NAME} for 1 trigger"]
     text = prompt.build(SLUG, "/repo", dispatch_seat.LANE, NAME, runtime.tasks[0], autonomy="full")
     assert (
-        "- Dev Tests run 42 is red and holds these blocked tasks: t1, t2. Propose a freeze or a focus to the master "
-        "if one would help.\n" in text
+        "- Dev Tests run 42 is red and holds these blocked tasks: t1, t2. Propose a focus to the master if one "
+        "would help.\n" in text
     )
     assert dispatch_seat.red_dev(store, SLUG, {**doc(), "tasks": tasks[2:]}) == []
     assert dispatch_seat.red_dev(swarm(), SLUG, found) == []

@@ -99,7 +99,7 @@ def open_body(ledger: dict | None = None, swarm: dict | None = None) -> str:
 
 
 def summary_of(view: dict) -> dict:
-    """The summary read of a served page view: every part but the paged sections and the freeze marks, with the
+    """The summary read of a served page view: every part but the paged sections and the focus marks, with the
     open counts of the paged sections."""
     from scripts.swarm_ledger.api import summary
 
@@ -109,14 +109,14 @@ def summary_of(view: dict) -> dict:
 
 
 def view_page(view: dict[str, Any], name: str) -> dict[str, Any]:
-    marks = {key: set((view.get("marks") or {}).get(key) or []) for key in ("frozen", "held")}
+    held = set((view.get("marks") or {}).get("held") or [])
     rows = []
     for at, row in enumerate(view.get(name) or []):
         if not isinstance(row, dict):
             continue
         item = {**row, "position": at}
         if name in ("plans", "phases", "slices", "tasks"):
-            item["marks"] = row.get("marks", {key: f"{name}/{row['id']}" in nodes for key, nodes in marks.items()})
+            item["marks"] = row.get("marks", {"held": f"{name}/{row['id']}" in held})
         rows.append(item)
     return {"data": rows, "revision": "r", "total": len(rows), "next_offset": None}
 
@@ -133,7 +133,7 @@ def served_ledger(ledger):
     plans = [{"phase": pid, "kind": "plan", "state": "done"} for pid in closed.get("tasks", {}).get("plan_phases", [])]
     full = {**ledger, "phases": [*ledger.get("phases", []), *hidden], "tasks": [*ledger.get("tasks", []), *plans]}
     status = {key: item for key, item in phase_state.status(full).items() if key not in {p["id"] for p in hidden}}
-    return {"marks": {"frozen": [], "held": []}, "phase_status": status, **ledger, "_meta": meta}
+    return {"marks": {"held": []}, "phase_status": status, **ledger, "_meta": meta}
 
 
 def is_events(url: str) -> bool:

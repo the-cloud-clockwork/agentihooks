@@ -97,22 +97,6 @@ def focus_passes(locked: int) -> int:
     return tasks.passes
 
 
-@pytest.mark.feature("ledger-focus-release-write-cost")
-def test_one_freeze_write_bounds_task_collection_passes_across_selectors() -> None:
-    assert freeze_passes(("lane:ci", "lane:plan", "kind:research", "kind:ops")) == freeze_passes(("lane:ci",))
-
-
-def freeze_passes(selectors: tuple[str, ...]) -> int:
-    doc = ledger(100)
-    tasks = TaskRows(doc["tasks"])
-    doc["tasks"] = tasks
-    doc["freezes"] = [{"verb": "focus", "target": target, "locked": True, "at": 1, "quote": ""} for target in selectors]
-    ctx = write(doc, "tasks/t99", "", verb="freeze")
-    assert ctx.refused == []
-    assert len(ctx.events) == 1
-    return tasks.passes
-
-
 def ledger(size: int, locked: int = 5) -> dict[str, Any]:
     return {
         "tasks": [
@@ -171,7 +155,7 @@ def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
-def test_a_clear_outside_the_plan_lane_projects_the_ledger_once(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_clear_outside_the_plan_lane_never_projects_the_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     projected: list[int] = []
     real = ledger_freezes.project
 
@@ -182,7 +166,7 @@ def test_a_clear_outside_the_plan_lane_projects_the_ledger_once(monkeypatch: pyt
     monkeypatch.setattr(ledger_freezes, "project", counted)
     ctx = write(ledger(8), "tasks/t0", "Clear Work item 0 now")
     assert ctx.refused == []
-    assert projected == [8]
+    assert projected == []
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
@@ -266,15 +250,3 @@ def test_shared_locked_titles_keep_addressed_release_scoped() -> None:
     ctx = write(doc, "tasks/t0", "Clear shared   work now")
     assert ctx.refused == []
     assert doc["freezes"] == before[1:]
-
-
-@pytest.mark.feature("ledger-focus-release-write-cost")
-def test_selector_focus_holds_the_merged_task_ancestry() -> None:
-    doc = ledger(8)
-    doc["tasks"][0]["merged_into"] = "t7"
-    doc["tasks"][0]["lane"] = "ci"
-    doc["freezes"] = [{"verb": "focus", "target": "lane:ci", "locked": True, "at": 1, "quote": ""}]
-    before = deepcopy(doc)
-    ctx = write(doc, "tasks/t7", "", verb="freeze")
-    assert ctx.refused == ["freeze_set refused: focus lane:ci is operator ordered"]
-    assert doc == before

@@ -56,7 +56,7 @@ def ticked(store, ledger):
 def test_the_doctor_drain_notice_names_each_watched_focus(store):
     ledger = doctor(
         store,
-        [record("plans/a", "focus"), record("plans/b"), record("lane:ci", "focus")],
+        [record("plans/a", "focus"), record("plans/b", "freeze"), record("lane:ci", "focus")],
         [{"id": "watch", "phase": "p1"}],
     )
     assert ticked(store, ledger) == []
@@ -70,7 +70,7 @@ def test_the_doctor_drain_notice_names_each_watched_focus(store):
 def test_watched_attaches_the_named_focuses_and_leaves_other_swarms_untouched(store):
     own = {"tasks": []}
     assert freeze.watched("sw", store, PairedLedger([], [record("plans/a", "focus")]), own) is own
-    ledger = doctor(store, [record("plans/b"), record("kind:research", "focus")])
+    ledger = doctor(store, [record("plans/b", "freeze"), record("kind:research", "focus")])
     assert freeze.watched("sw", store, ledger, own) == {
         "tasks": [],
         freeze.WATCHED: ["the focus on research tasks in the watched swarm"],

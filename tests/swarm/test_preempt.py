@@ -696,7 +696,7 @@ def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> No
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
-def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
+def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
     document = doc({"verb": "freeze", "target": "tasks/t2"})
     ready = full("t3")
     assert preempt.step(SLUG, store, ROWS, document, ready, 1) == []

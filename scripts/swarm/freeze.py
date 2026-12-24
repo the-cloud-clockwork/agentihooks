@@ -1,7 +1,6 @@
 """Whether an ordered focus on the ledger holds an open task back from a claim, and the drain notice naming it."""
 
 import operator
-import sys
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -59,33 +58,22 @@ def watched(slug: str, store: RedisStore, ledger: Any, doc: dict[str, Any]) -> d
     return {**doc, WATCHED: [f"the focus on {_named(peer_doc, target)} in the watched swarm" for target in focus]}
 
 
-def frozen(task: dict[str, Any], records: list[dict[str, Any]], chain: list[str]) -> bool:
-    if "frozen" in task:
-        return bool(task["frozen"])
-    return _nearest(records, "freeze", task, chain) < _nearest(records, "focus", task, chain)
-
-
-def _nearest(records: list[dict[str, Any]], verb: str, task: dict[str, Any], chain: list[str]) -> int:
-    nodes, selectors = _targets(records)[verb]
-    levels = [level for level, node in enumerate(chain) if node in nodes]
-    if any(SELECTORS[selector](task) == value for selector, value in selectors):
-        levels.append(len(chain))
-    return min(levels, default=sys.maxsize)
+def _covered(records: list[dict[str, Any]], task: dict[str, Any], chain: list[str]) -> bool:
+    nodes, selectors = _targets(records)
+    return not nodes.isdisjoint(chain) or any(SELECTORS[selector](task) == value for selector, value in selectors)
 
 
 _TARGETS: list[Any] = []
 
 
-def _targets(records: list[dict[str, Any]]) -> dict[str, tuple[frozenset[str], tuple[tuple[str, str], ...]]]:
-    """Each verb's node targets and lane or kind selector pairs, indexed once per freeze list."""
+def _targets(records: list[dict[str, Any]]) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
+    """The node targets and the lane or kind selector pairs of the focus records, indexed once per list."""
     if _TARGETS and _TARGETS[0] is records and _TARGETS[1] == len(records):
         return _TARGETS[2]
-    found: dict[str, tuple[frozenset[str], tuple[tuple[str, str], ...]]] = {}
-    for verb in ("freeze", "focus"):
-        targets = [r["target"] for r in records if r["verb"] == verb]
-        selected = [t for t in targets if _selects(t)]
-        pairs = tuple((selector, value) for selector, _, value in (t.partition(":") for t in selected))
-        found[verb] = (frozenset(targets) - frozenset(selected), pairs)
+    targets = [record["target"] for record in records]
+    selected = [target for target in targets if _selects(target)]
+    pairs = tuple((selector, value) for selector, _, value in (target.partition(":") for target in selected))
+    found = frozenset(targets) - frozenset(selected), pairs
     _TARGETS[:] = [records, len(records), found]
     return found
 
@@ -191,7 +179,7 @@ def reached(
 def _open_focus(task: dict[str, Any], records: list[dict[str, Any]], graph: dict[str, Any]) -> bool:
     if task.get("state") == "done" or task.get("out_of_scope"):
         return False
-    return _nearest(records, "focus", task, ancestry(task, graph)) != sys.maxsize
+    return _covered(records, task, ancestry(task, graph))
 
 
 def exempt(task: dict[str, Any], fix_phase: str) -> bool:
@@ -202,26 +190,26 @@ def _fix(task: dict[str, Any], fix_phase: str) -> bool:
     return bool(fix_phase) and task.get("phase") == fix_phase
 
 
-def marks(doc: dict, graph: dict, fix: str, watched: bool) -> dict:
-    records = doc.get("freezes") or []
-    focus = [r["target"] for r in records if r["verb"] == "focus"]
-    tasks = {f"tasks/{t.get('id')}": t for t in doc.get("tasks") or [] if isinstance(t, dict)}
-    chains = {node: _chain(node, graph, tasks) for node in graph}
+def marks(doc: dict[str, Any], graph: dict[str, Any], fix: str, watched: bool) -> dict[str, list[str]]:
+    """The nodes a focus holds back, for the page."""
+    records: list[dict[str, Any]] = doc.get("freezes") or []
+    focus: list[str] = [r["target"] for r in records if r["verb"] == "focus"]
+    rows: list[Any] = doc.get("tasks") or []
+    tasks: dict[str, dict[str, Any]] = {f"tasks/{t.get('id')}": t for t in rows if isinstance(t, dict)}
+    chains: dict[str, list[str]] = {node: _chain(node, graph, tasks) for node in graph}
     queue = admitted(doc, graph)
-    found, focused = {"frozen": [], "held": []}, queue is not None
-    for node, chain in chains.items():
+    held: list[str] = []
+    for node in chains:
         task = tasks.get(node)
-        if task is not None:
-            cold = frozen(task, records, chain)
+        if task is None:
+            hold = queue is not None and not any(_reaches(target, node, chains) for target in focus)
+        else:
             hold = task.get("state") == "open" and (
                 unfocused(task, doc, graph, fix, queue) or watched and not exempt(task, fix)
             )
-        else:
-            cold = any(r["verb"] == "freeze" and r["target"] in chain for r in records)
-            hold = focused and not any(_reaches(target, node, chains) for target in focus)
-        if cold or hold:
-            found["frozen" if cold else "held"].append(node)
-    return found
+        if hold:
+            held.append(node)
+    return {"held": held}
 
 
 def _chain(node: str, graph: dict, tasks: dict, below: tuple = ()) -> list:
@@ -240,17 +228,14 @@ def fix_phase(config: SwarmConfig) -> str:
     return loop.FIX_PHASE if config.template == priming.TEMPLATE else ""
 
 
-def names(doc: dict) -> list:
-    return [f"the {r['verb']} on {_named(doc, r['target'])}" for r in doc.get("freezes") or []]
-
-
 def notice(doc: dict[str, Any], tasks: Iterable[dict[str, Any]], phase: str) -> str:
     graph = hierarchy.project(doc)[0]
     waiting = [t for t in tasks if not t.get("out_of_scope") and held(t, doc, graph, phase)]
     if not waiting:
         return DRAINED
     records: list[dict[str, Any]] = [r for r in doc.get("freezes") or [] if r["verb"] == "focus" and ordered(r)]
-    holding = names({**doc, "freezes": records}) if any(unfocused(t, doc, graph, phase) for t in waiting) else []
+    unmet = any(unfocused(t, doc, graph, phase) for t in waiting)
+    holding = [f"the focus on {_named(doc, r['target'])}" for r in records] if unmet else []
     if any(outside_watched(t, doc, phase) for t in waiting):
         holding += doc[WATCHED]
     which = "1 open task is" if len(waiting) == 1 else f"{len(waiting)} open tasks are"

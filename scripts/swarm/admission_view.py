@@ -22,7 +22,6 @@ WAITING_FIELDS = (
     "claimed_by",
     "contract",
     "depends_on",
-    "frozen",
     "group_members",
     "hive",
     "kind",

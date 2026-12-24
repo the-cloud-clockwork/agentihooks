@@ -47,7 +47,7 @@ def freezer(store, slug, who):
     autonomy = store.config(slug).autonomy
     if autonomy != FULL:
         raise SwarmError(
-            f"the dispatcher of swarm {slug} writes freezes only at full autonomy, and its autonomy is {autonomy}"
+            f"the dispatcher of swarm {slug} writes a focus only at full autonomy, and its autonomy is {autonomy}"
         )
     return store.names.resolve(who.name)
 

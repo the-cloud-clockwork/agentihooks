@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm_ledger import ledger_core as core
@@ -41,8 +43,8 @@ def update(task_id, fields, n=1):
     return sync({"op": "task_update", "id": f"up-{n}", "by": MASTER, "item": f"tasks/{task_id}", "fields": fields})
 
 
-def freeze_phase_one():
-    return sync({"op": "freeze_set", "id": "fz-1", "verb": "freeze", "target": "phases/p1", "reason": "hold"})
+def focus_phase_two() -> tuple[dict[str, Any], list[str]]:
+    return sync({"op": "freeze_set", "id": "fc-1", "verb": "focus", "target": "phases/p2", "reason": "rush"})
 
 
 def test_a_high_rank_in_a_waiting_phase_still_lands():
@@ -70,14 +72,14 @@ def test_a_claimed_task_in_a_waiting_phase_may_still_be_made_urgent():
 
 def test_an_unrelated_update_to_a_held_urgent_task_still_lands():
     update("t1", {"rank": "urgent"})
-    freeze_phase_one()
+    focus_phase_two()
     state, rejected = update("t1", {"description": "renamed"}, 2)
     assert rejected == []
     assert next(t for t in state["tasks"] if t["id"] == "t1")["description"] == "renamed"
 
 
 def test_an_urgent_rank_outside_the_focus_lands_because_urgent_tasks_skip_the_focus():
-    _, rejected = sync({"op": "freeze_set", "id": "fc-1", "verb": "focus", "target": "phases/p2", "reason": "rush"})
+    _, rejected = focus_phase_two()
     assert rejected == []
     state, rejected = update("t1", {"rank": "urgent"})
     assert (rejected, rank_of(state, "t1")) == ([], "urgent")

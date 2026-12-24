@@ -7,7 +7,6 @@ from scripts.swarm_ledger import ledger_kinds
 from scripts.swarm_ledger.repository import hierarchy
 
 CLOSED = ("done",)
-HELD = ("open", "blocked")
 Row = dict[str, Any]
 
 
@@ -82,35 +81,25 @@ def nearest(targets: tuple[set[str], list[str]], task: dict[str, Any], chain: li
     return level
 
 
-def marks(doc: dict[str, Any]) -> dict[str, tuple[bool, int | None]]:
+def focus_ranks(doc: dict[str, Any]) -> dict[str, int | None]:
+    """How near the closest focus covering each task sits on its chain, None for a task no focus covers."""
     records: list[dict[str, Any]] = doc.get("freezes") or []
-    freezes, focuses = targets(records, "freeze"), targets(records, "focus")
-    graph: dict[str, Any] = hierarchy.project(doc)[0] if records else {}  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    found: dict[str, tuple[bool, int | None]] = {}
     tasks: list[Row] = doc.get("tasks") or []
+    focuses = targets(records, "focus")
+    if not any(focuses):
+        return {task["id"]: None for task in tasks}
+    graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    found: dict[str, int | None] = {}
     for task in tasks:
-        if not records:
-            found[task["id"]] = (False, None)
-            continue
-        chain = ancestry(task, graph)
-        cold, focus = nearest(freezes, task, chain), nearest(focuses, task, chain)
-        found[task["id"]] = (cold < focus, None if focus == sys.maxsize else focus)
+        focus = nearest(focuses, task, ancestry(task, graph))
+        found[task["id"]] = None if focus == sys.maxsize else focus
     return found
 
 
 def answer(doc: dict[str, Any], scope: Scope) -> Answer:
-    resolved = marks(doc)
-    kept: list[dict[str, Any]] = []
-    held: list[str] = []
-    sources: list[int] = []
+    """The task rows the scope asks for. No row is frozen, and hives of an earlier release still read that field."""
+    ranks = focus_ranks(doc)
     tasks: list[Row] = doc.get("tasks") or []
-    for index, task in enumerate(tasks):
-        cold, focus = resolved[task["id"]]
-        if not scope.closed and task.get("state") in CLOSED:
-            continue
-        if cold and task.get("state") in HELD and not scope.frozen:
-            held.append(task["id"])
-            continue
-        kept.append({**task, "frozen": cold, "focus_rank": focus})
-        sources.append(index)
-    return Answer(kept, held, sources)
+    kept = [(at, task) for at, task in enumerate(tasks) if scope.closed or task.get("state") not in CLOSED]
+    rows = [{**task, "frozen": False, "focus_rank": ranks[task["id"]]} for _, task in kept]
+    return Answer(rows, [], [at for at, _ in kept])

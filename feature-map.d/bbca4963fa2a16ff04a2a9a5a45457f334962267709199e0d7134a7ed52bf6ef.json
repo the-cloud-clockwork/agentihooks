@@ -6,10 +6,10 @@
   "seam": "scripts.swarm_ledger.ledger_freezes.apply on freeze_set focus and freeze_clear ops, read back through the ledger freezes and the claim gate scripts.swarm.freeze.held",
   "tests": [
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks_its_planner_adds",
-    "tests/swarm_ledger/test_ledger_freezes.py::test_other_focus_and_freeze_writes_keep_the_target_as_sent",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_plan_task_is_focused_on_its_phase_beside_a_task_named_none",
-    "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_a_plan_task_clears_the_focus_stored_for_it_and_no_freeze_on_its_phase",
-    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_outside_the_plan_lane_projects_the_ledger_once",
-    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_calls_the_same_writer_functions_whatever_the_freeze_row_count"
+    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_calls_the_same_writer_functions_whatever_the_freeze_row_count",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_a_plan_task_clears_the_focus_stored_for_it",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_other_focus_writes_keep_the_target_as_sent",
+    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_outside_the_plan_lane_never_projects_the_ledger"
   ]
 }

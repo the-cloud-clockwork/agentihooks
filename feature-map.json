@@ -296,19 +296,17 @@
       "id": "ledger-focus-release-write-cost",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
-      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, no write copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and focus rows, task collection passes stay the same whatever the count of locked rows or selector focuses, no write copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
       "seam": "scripts.swarm_ledger.ledger_freezes.apply",
       "tests": [
         "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_one_freeze_write_bounds_task_collection_passes_across_selectors",
         "tests/swarm_ledger/test_focus_release_cost.py::test_focus_writes_on_a_deidentified_live_ledger_copy",
         "tests/swarm_ledger/test_focus_release_cost.py::test_large_ledger_clears_one_named_locked_focus_within_budget",
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
         "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
         "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_freeze_write_never_copies_the_ledger",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
+        "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped"
       ]
     },
     {
@@ -1071,7 +1069,7 @@
       "id": "ledger-summary-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-cold-load-api",
-      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status and closed row counts equal to what the page view derives, and no freeze marks, which the marks section read carries, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
+      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status and closed row counts equal to what the page view derives, and no focus marks, which the marks section read carries, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
       "seam": "GET /api/v1/ledgers/<slug>/summary, GET /api/v1/ledgers/<slug>/<section>?state=open and scripts.swarm_ledger.api.summary.build",
       "tests": [
         "tests/swarm_ledger/test_api_v1.py::test_sdk_collections_and_tick_readers_cross_page_boundaries",
@@ -1088,7 +1086,6 @@
         "tests/swarm_ledger/test_summary_read.py::test_referenced_names_task_dependencies_parked_tasks_and_priority_targets",
         "tests/swarm_ledger/test_summary_read.py::test_page_order_sorts_unheld_open_rows_by_their_actual_rank",
         "tests/swarm_ledger/test_summary_read.py::test_page_order_defaults_a_missing_state_to_open_and_an_unknown_state_last",
-        "tests/swarm_ledger/test_summary_read.py::test_page_order_holds_only_the_rows_whose_task_id_is_frozen",
         "tests/swarm_ledger/test_summary_read.py::test_view_rows_drops_closed_rows_beyond_the_kept_window",
         "tests/swarm_ledger/test_summary_read.py::test_rows_holds_its_cached_tasks_object_under_the_ledger_slug",
         "tests/swarm_ledger/test_summary_read.py::test_done_reads_select_only_the_requested_repository_rows",
@@ -1100,8 +1097,6 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_includes_a_single_row_whose_reply_lands_exactly_at_the_reply_limit",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_stops_before_an_oversized_second_row_and_returns_the_rows_already_selected",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_refuses_an_oversized_first_row_with_resource_too_large",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_members_with_future_last_seen_and_drops_those_missing_it_at_the_window_boundary",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_a_member_seen_exactly_at_the_window_start",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows",
@@ -1115,7 +1110,9 @@
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_an_absent_section_with_the_empty_value_of_its_kind",
         "tests/swarm_ledger/test_artifact_sanity.py::test_swarm_route_answers_the_empty_data_and_collections_body",
         "tests/swarm_ledger/test_artifact_sanity.py::test_open_page_names_the_section_from_the_last_path_segment_and_numbers_its_rows",
-        "tests/swarm_ledger/test_artifact_sanity.py::test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r"
+        "tests/swarm_ledger/test_artifact_sanity.py::test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_tasks_path_reads_task_rows_and_folds_in_the_held_marks",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_graph_path_skips_marks"
       ]
     },
     {
@@ -2463,12 +2460,13 @@
       "id": "swarm-tasks-read-command",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-tasks-read-command",
-      "behaviour": "agentihooks swarm <slug> tasks prints one JSON document keyed tasks and freezes, holding every task row and every freeze and focus record the swarm's ledger client reads for that swarm, so a caller names only the swarm; an unreachable ledger exits 1 with the reason on stderr and nothing on stdout.",
+      "behaviour": "agentihooks swarm <slug> tasks prints one JSON document keyed tasks and freezes, holding every task row and every focus record the swarm's ledger client reads for that swarm, so a caller names only the swarm; an unreachable ledger exits 1 with the reason on stderr and nothing on stdout.",
       "seam": "agentihooks swarm <slug> tasks through scripts.swarm.cli.main, reading LedgerClient.tasks and LedgerClient.freezes",
       "tests": [
-        "tests/swarm/test_tasks_read.py::test_swarm_tasks_prints_every_task_row_and_freeze_of_the_swarm_as_one_json_document",
         "tests/swarm/test_tasks_read.py::test_swarm_tasks_exits_one_and_prints_no_rows_when_the_ledger_is_unreachable",
-        "tests/swarm/test_tasks_read.py::test_swarm_tasks_resolves_the_ledger_client_through_the_module_so_a_class_bound_at_an_earlier_import_cannot_persist"
+        "tests/swarm/test_tasks_read.py::test_swarm_tasks_resolves_the_ledger_client_through_the_module_so_a_class_bound_at_an_earlier_import_cannot_persist",
+        "tests/swarm/test_ledger_client_task.py::test_a_focus_read_asks_the_ledger_for_its_whole_freezes_collection",
+        "tests/swarm/test_tasks_read.py::test_swarm_tasks_prints_every_task_row_and_focus_of_the_swarm_as_one_json_document"
       ]
     },
     {
@@ -3408,14 +3406,14 @@
       "id": "swarm-spawn-order-once-per-pass",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-order-budget",
-      "behaviour": "A spawn pass builds one claim view and one launch order for every lane, and the readiness check indexes the ledger's freeze and focus targets once per freeze list instead of scanning every record per task, so a pass over the replayed rig-grade-swarm ledger of 997 open tasks and 1322 freeze records stays under a tenth of the spawn floor.",
+      "behaviour": "A spawn pass builds one claim view and one launch order for every lane, and the readiness check indexes the ledger's focus targets once per list instead of scanning every record per task, so a pass over the replayed rig-grade-swarm ledger of 997 open tasks and 1322 stored records stays under a tenth of the spawn floor.",
       "seam": "scripts.tick.steps.place._spawn_order over the pass rows and ledger document",
       "tests": [
-        "tests/swarm/test_spawn_order_budget.py::test_the_indexed_freeze_targets_find_the_level_a_full_scan_finds",
-        "tests/swarm/test_spawn_order_budget.py::test_the_freeze_index_is_built_once_per_freeze_list",
         "tests/swarm/test_spawn_order_budget.py::test_the_readiness_hold_keeps_the_fix_phase_and_open_dependencies",
         "tests/swarm/test_spawn_order_budget.py::test_ready_by_lane_passes_one_claim_view_and_its_pass_inputs_to_every_lane",
-        "tests/tick/steps/test_claim_order.py::test_ready_by_lane_orders_every_lane_from_one_claim_view"
+        "tests/tick/steps/test_claim_order.py::test_ready_by_lane_orders_every_lane_from_one_claim_view",
+        "tests/swarm/test_spawn_order_budget.py::test_the_indexed_focus_targets_cover_the_tasks_a_full_scan_covers",
+        "tests/swarm/test_spawn_order_budget.py::test_the_focus_index_is_built_once_per_focus_list"
       ]
     },
     {
@@ -6808,15 +6806,6 @@
       ]
     },
     {
-      "id": "swarm-freeze",
-      "origin": "inventory",
-      "behaviour": "A freeze holds no claim: a claimed task under a new freeze keeps its agent and an open one stays claimable.",
-      "seam": "scripts.swarm.freeze and agentihooks swarm freeze",
-      "tests": [
-        "tests/swarm/test_freeze.py::test_a_claimed_task_under_a_new_freeze_keeps_its_agent"
-      ]
-    },
-    {
       "id": "ledger-stats-admission-batch",
       "origin": "inventory",
       "behaviour": "Computing which pending tasks a focus holds back from the time-left estimate derives the admitted-focus queue once per ledger view and reuses it across every task instead of revalidating it once per task, and the dependency-chain propagation that follows it stops as soon as a pass adds nothing new.",
@@ -6832,7 +6821,7 @@
       "id": "ledger-page-marks-admission-once",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-ledger-follow-cpu",
-      "behaviour": "The page view's freeze marks derive the admitted-focus queue once per view and hand it to every open task, so publishing each new generation of a watched ledger costs work linear in its tasks instead of open tasks times all tasks.",
+      "behaviour": "The page view's focus marks derive the admitted-focus queue once per view and hand it to every open task, so publishing each new generation of a watched ledger costs work linear in its tasks instead of open tasks times all tasks.",
       "seam": "scripts.swarm.freeze.marks through unfocused and admitted",
       "tests": [
         "tests/swarm/test_freeze.py::test_marks_derives_the_admitted_queue_once_whatever_the_open_task_count"
@@ -6863,7 +6852,7 @@
     {
       "id": "swarm-focus",
       "origin": "inventory",
-      "behaviour": "A focus holds every other unfrozen task until the focus queue is empty, only Doctor fixes pass it, and focused work takes the whole lane before free work.",
+      "behaviour": "A focus holds every other task until the focus queue is empty, only Doctor fixes pass it, and focused work takes the whole lane before free work; the freeze verb is gone: the command is unknown, the ledger refuses the op without failing its batch, and a freeze row still stored holds nothing.",
       "seam": "scripts.swarm.freeze focus and scripts.swarm.focus_budget",
       "tests": [
         "tests/swarm/test_freeze.py::test_a_focus_elsewhere_holds_a_normal_task",
@@ -6872,7 +6861,13 @@
         "tests/swarm/test_events_placement.py::test_focused_offers_go_out_by_rank_band_then_focus_record_order",
         "tests/swarm/test_events_placement.py::test_a_focused_offer_goes_out_before_an_urgent_doctor_fix_outside_the_focus",
         "tests/swarm/test_events_placement.py::test_offers_without_a_focus_go_out_by_rank_band_keeping_ledger_order_inside_a_band",
-        "tests/swarm/test_focus_budget.py::test_the_focus_sort_puts_focused_tasks_ahead_of_an_unfocused_task_in_a_better_band"
+        "tests/swarm/test_focus_budget.py::test_the_focus_sort_puts_focused_tasks_ahead_of_an_unfocused_task_in_a_better_band",
+        "tests/swarm/test_freeze.py::test_each_focus_target_is_named_in_plain_words",
+        "tests/swarm/test_freeze.py::test_selector_values_and_node_ids_keep_every_later_separator",
+        "tests/swarm/test_freeze.py::test_a_claimed_task_outside_a_new_focus_keeps_its_agent",
+        "tests/swarm/test_swarm_freeze_cli.py::test_the_deleted_freeze_verb_is_an_unknown_command",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_freeze_is_refused_and_the_other_ops_of_its_batch_land",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_stored_freeze_neither_answers_an_unfreeze_nor_outlives_a_focus_write"
       ]
     },
     {
@@ -8612,13 +8607,13 @@
       "seam": "scripts.swarm.merge_queue.operate queue entry through cli.cmd_merge and ready initial and recovery queue paths",
       "tests": [
         "tests/swarm/test_queue_entry_priority.py::test_queue_entry_applies_focus_or_urgency_without_interrupting_tests",
-        "tests/swarm/test_queue_entry_priority.py::test_a_freeze_nearer_than_the_focus_keeps_the_queue_order",
         "tests/swarm/test_queue_entry_priority.py::test_automatic_priority_tells_a_displaced_split_pull_owner_as_the_swarm",
         "tests/swarm/test_queue_entry_priority.py::test_an_existing_queue_entry_does_not_repeat_automatic_priority",
         "tests/swarm/test_queue_entry_priority.py::test_a_busy_priority_leaves_the_new_entry_queued_and_names_the_refusal",
         "tests/swarm/test_queue_entry_priority.py::test_a_repository_without_a_queue_does_not_apply_automatic_priority",
         "tests/swarm/test_queue_entry_priority.py::test_cli_queue_entry_supplies_automatic_priority",
-        "tests/swarm/test_queue_entry_priority.py::test_watcher_queue_entry_supplies_automatic_priority"
+        "tests/swarm/test_queue_entry_priority.py::test_watcher_queue_entry_supplies_automatic_priority",
+        "tests/swarm/test_queue_entry_priority.py::test_a_follow_up_moves_ahead_only_under_an_ordered_focus"
       ],
       "rules": [
         "merge-priority-missing-entry-callback"
@@ -8921,11 +8916,11 @@
         "tests/swarm_ledger/test_page_live_rows.py::test_a_live_change_to_one_phase_rebuilds_only_its_row",
         "tests/swarm_ledger/test_page_live_rows.py::test_rank_and_state_changes_move_a_live_row_to_its_place",
         "tests/swarm_ledger/test_page_live_rows.py::test_a_live_change_keeps_a_comment_draft_and_its_focus",
-        "tests/swarm_ledger/test_page_live_rows.py::test_a_freeze_mark_reaches_a_row_whose_task_did_not_change",
         "tests/swarm_ledger/test_page_live_rows.py::test_a_new_task_in_a_slice_updates_its_phase_slice_count",
         "tests/swarm_ledger/test_page_live_rows.py::test_the_agents_stat_counts_a_new_commenter_after_a_live_change",
         "tests/swarm_ledger/test_page_live_rows.py::test_the_sync_badge_counts_agents_that_have_not_synced",
-        "tests/swarm_ledger/test_page_live_rows.py::test_a_burst_of_live_changes_on_a_production_size_ledger_rebuilds_only_the_changed_rows"
+        "tests/swarm_ledger/test_page_live_rows.py::test_a_burst_of_live_changes_on_a_production_size_ledger_rebuilds_only_the_changed_rows",
+        "tests/swarm_ledger/test_page_live_rows.py::test_a_focus_mark_reaches_a_row_whose_task_did_not_change"
       ]
     },
     {
@@ -9213,7 +9208,7 @@
     {
       "id": "ledger-item-reads",
       "origin": "inventory",
-      "behaviour": "agentihooks ledger get prints one task, phase, follow up, priority or focus target read through the ledger API, the tasks of a focus target read in pages to their end, or every task, freeze, focus or order as JSON, and refuses other items, naming the forms it takes; ledger tasks lists open tasks one line each.",
+      "behaviour": "agentihooks ledger get prints one task, phase, follow up, priority or focus target read through the ledger API, the tasks of a focus target read in pages to their end, or every task, focus record, focus or order as JSON, and refuses other items, naming the forms it takes; ledger tasks lists open tasks one line each.",
       "seam": "agentihooks ledger get and ledger tasks",
       "tests": [
         "tests/swarm_ledger/test_item_reads.py::test_get_prints_one_item_read_through_the_ledger_api",
@@ -9282,17 +9277,6 @@
         "tests/swarm/test_parser_equivalence.py::test_builder_resolves_current_cli_handlers",
         "tests/swarm/test_parser_equivalence.py::test_parser_is_separate_and_cli_has_size_headroom",
         "tests/swarm/test_parser_equivalence.py::test_headroom_counts_the_tracked_cli_beside_a_mutants_copy"
-      ]
-    },
-    {
-      "id": "ledger-freeze-controls",
-      "origin": "inventory",
-      "behaviour": "Every plan, phase, slice and task row carries a freeze button that sends the freeze and disables its rows, and unfreeze sends the clear and restores them.",
-      "seam": "The freeze buttons of the ledger page",
-      "tests": [
-        "tests/swarm_ledger/test_freeze_page.py::test_every_plan_phase_slice_and_task_row_carries_a_freeze_button",
-        "tests/swarm_ledger/test_freeze_page.py::test_freezing_a_plan_from_its_row_sends_the_freeze_and_disables_its_rows",
-        "tests/swarm_ledger/test_freeze_page.py::test_unfreeze_sends_the_clear_and_restores_the_rows"
       ]
     },
     {
@@ -9377,37 +9361,24 @@
       "id": "swarm-tick-live-rows",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-live-rows-only",
-      "behaviour": "The ledger read path a tick pass uses answers only tasks in a live state that are focused or free, each carrying its resolved freeze flag and focus rank, and answers closed or frozen tasks only when the reader passes the closed or frozen flag.",
+      "behaviour": "The ledger read path a tick pass uses answers only tasks in a live state, each carrying its resolved focus rank and, for hives of an earlier release, a frozen flag that is always false, and answers closed tasks only when the reader passes the closed flag.",
       "seam": "The live rows resolver, the export closed and frozen flags of the ledger API and the tick ledger view",
       "tests": [
-        "tests/swarm_ledger/test_live_rows.py::test_marks_resolve_freeze_and_focus_per_task",
-        "tests/swarm_ledger/test_live_rows.py::test_marks_agree_with_the_claim_gate_freeze",
-        "tests/swarm_ledger/test_live_rows.py::test_the_claim_gate_reads_the_resolved_flag_as_its_own_walk_in_every_state",
-        "tests/swarm_ledger/test_live_rows.py::test_a_claimed_task_under_a_freeze_stays_in_the_default_rows",
-        "tests/swarm_ledger/test_live_rows.py::test_a_blocked_task_under_a_freeze_leaves_the_default_rows",
-        "tests/swarm_ledger/test_live_rows.py::test_rows_answer_closed_and_frozen_tasks_only_on_request",
-        "tests/swarm_ledger/test_live_rows.py::test_the_default_scope_holds_neither_closed_nor_frozen_tasks",
         "tests/swarm_ledger/test_live_rows.py::test_the_scoped_full_export_carries_only_the_scoped_task_rows",
         "tests/swarm_ledger/test_live_rows.py::test_the_unscoped_full_export_keeps_every_task",
         "tests/swarm_ledger/test_live_rows.py::test_scoped_changes_patch_the_held_rows_to_the_new_scoped_rows",
-        "tests/swarm_ledger/test_live_rows.py::test_a_freeze_or_hierarchy_change_answers_the_scoped_rows_in_full",
         "tests/swarm_ledger/test_live_rows.py::test_a_phase_change_outside_its_plan_link_stays_a_delta",
         "tests/swarm_ledger/test_live_rows.py::test_unscoped_changes_still_carry_closed_task_rows",
         "tests/swarm_ledger/test_live_rows.py::test_the_export_schema_takes_boolean_closed_and_frozen_flags",
         "tests/swarm_ledger/test_live_rows.py::test_a_read_names_its_scope_only_through_the_flags_it_sends",
-        "tests/swarm_ledger/test_live_rows.py::test_marks_cover_every_task_of_a_ledger_without_freezes",
         "tests/swarm_ledger/test_live_rows.py::test_an_empty_or_unrelated_path_never_reshapes_the_rows",
-        "tests/swarm_ledger/test_live_rows.py::test_a_selector_freeze_holds_the_tasks_its_lane_or_kind_names",
         "tests/swarm_ledger/test_live_rows.py::test_frozen_ids_ride_a_scoped_delta_only_when_it_names_the_tasks",
         "tests/swarm_ledger/test_live_rows.py::test_each_scope_keeps_its_own_answer_for_a_generation",
         "tests/swarm_ledger/test_live_rows.py::test_a_scoped_delta_hands_the_scope_answer_to_the_changes",
         "tests/swarm_ledger/test_live_rows.py::test_a_scoped_full_read_builds_the_export_from_the_scope_answer",
         "tests/tick/test_live_rows_replay.py::test_the_replayed_ledger_holds_far_more_tasks_than_a_pass_may_read",
-        "tests/tick/test_live_rows_replay.py::test_a_default_scope_read_holds_only_the_live_unfrozen_tasks_of_the_replayed_ledger",
         "tests/tick/test_live_rows_replay.py::test_a_delta_pass_after_a_task_closes_reads_one_row_fewer",
-        "tests/tick/test_live_rows_replay.py::test_the_held_view_names_the_frozen_tasks_it_left_out",
         "tests/tick/test_live_rows_replay.py::test_the_tick_scope_pass_still_reads_every_task_until_its_readers_move",
-        "tests/tick/test_live_rows_replay.py::test_the_resolved_flag_matches_the_freeze_walk_for_every_replayed_task",
         "tests/tick/test_live_rows_replay.py::test_a_pass_that_reads_an_empty_view_counts_no_rows",
         "tests/tick/test_live_rows_replay.py::test_the_pass_view_reads_the_ledger_with_the_tick_scope",
         "tests/swarm/test_tick_report.py::test_report_names_the_most_task_rows_a_pass_read",
@@ -9415,7 +9386,17 @@
         "tests/tick/test_live_rows_replay.py::test_a_pass_keeps_the_most_rows_any_of_its_reads_held",
         "tests/swarm_ledger/test_live_rows.py::test_a_selector_value_keeps_every_colon_after_the_selector",
         "tests/swarm_ledger/test_live_rows.py::test_a_selector_value_may_end_in_a_colon",
-        "tests/tick/test_live_rows_replay.py::test_pass_state_filters_a_stand_in_read_only_for_a_scope_narrower_than_the_tick"
+        "tests/tick/test_live_rows_replay.py::test_pass_state_filters_a_stand_in_read_only_for_a_scope_narrower_than_the_tick",
+        "tests/tick/test_live_rows_replay.py::test_a_default_scope_read_holds_only_the_live_tasks_of_the_replayed_ledger",
+        "tests/tick/test_live_rows_replay.py::test_the_focus_rank_matches_what_the_focuses_cover_for_every_replayed_task",
+        "tests/swarm_ledger/test_live_rows.py::test_focus_ranks_resolve_the_nearest_focus_per_task",
+        "tests/swarm_ledger/test_live_rows.py::test_focus_ranks_agree_with_what_each_focus_covers",
+        "tests/swarm_ledger/test_live_rows.py::test_a_blocked_task_under_a_stored_freeze_stays_in_the_default_rows",
+        "tests/swarm_ledger/test_live_rows.py::test_rows_answer_closed_tasks_only_on_request_and_never_a_frozen_one",
+        "tests/swarm_ledger/test_live_rows.py::test_the_default_scope_asks_for_neither_closed_nor_frozen_tasks",
+        "tests/swarm_ledger/test_live_rows.py::test_a_focus_or_hierarchy_change_answers_the_scoped_rows_in_full",
+        "tests/swarm_ledger/test_live_rows.py::test_focus_ranks_cover_every_task_of_a_ledger_without_a_focus",
+        "tests/swarm_ledger/test_live_rows.py::test_a_selector_focus_covers_the_tasks_its_lane_or_kind_names"
       ]
     },
     {
@@ -12157,12 +12138,12 @@
       "id": "ledger-row-diff-keyed-lists",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2476",
-      "behaviour": "A freeze or focus insert, clear or only filter stores only the new and removed rows and the position rows of moved siblings: the row diff may visit the whole freezes list, and changes drops every row whose stored tuple is unchanged before write_rows writes.",
+      "behaviour": "A focus insert, clear or only filter stores only the new and removed rows and the position rows of moved siblings: the row diff may visit the whole freezes list, and changes drops every row whose stored tuple is unchanged before write_rows writes.",
       "seam": "scripts.swarm_ledger.repository.rows.changes over rows.diff, as write_rows stores it",
       "tests": [
-        "tests/swarm_ledger/test_row_diff.py::test_a_top_focus_insert_into_a_large_freeze_list_writes_only_the_new_row_and_the_moved_focus",
         "tests/swarm_ledger/test_row_diff.py::test_an_only_focus_filter_deletes_only_the_dropped_focus_rows",
-        "tests/swarm_ledger/test_row_diff.py::test_a_freeze_clear_in_the_middle_rewrites_no_field_row_of_a_kept_freeze"
+        "tests/swarm_ledger/test_row_diff.py::test_a_focus_insert_into_a_large_focus_list_writes_only_the_new_row_and_the_moved_focus",
+        "tests/swarm_ledger/test_row_diff.py::test_a_focus_clear_in_the_middle_rewrites_no_field_row_of_a_kept_focus"
       ]
     },
     {
@@ -12300,7 +12281,7 @@
       "id": "focused-urgent-master-queue",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-queue-focused-urgent",
-      "behaviour": "With no spawn stall finding open, swarm merge queue accepts the master seat for a pull request whose task is open, urgent and admitted by the open focus, or any urgent task when no focus has open work, on any head branch, and records the focused urgent route and task in the queue journal; the spawn stall and master freeze routes keep their names when they apply, a normal rank, a done task, a task outside the focus or a pull request no task names leaves the master refused, and the route never opens a dequeue.",
+      "behaviour": "With no spawn stall finding open, swarm merge queue accepts the master seat for a pull request whose task is open, urgent and admitted by the open focus, or any urgent task when no focus has open work, on any head branch, and records the focused urgent route and task in the queue journal; the spawn stall route keeps its name when it applies, a normal rank, a done task, a task outside the focus or a pull request no task names leaves the master refused, and the route never opens a dequeue.",
       "seam": "swarm merge queue through cli.cmd_merge and master_queue.route against ledger.tasks_targeting and freeze.admitted",
       "tests": [
         "tests/swarm/test_merge_queue.py::test_the_master_queues_a_focused_urgent_pull_request_on_any_branch_with_no_spawn_stall",
@@ -12313,21 +12294,6 @@
         "tests/swarm/test_focused_urgent.py::test_with_no_focus_open_any_urgent_task_is_the_task_of_its_pull_request",
         "tests/swarm/test_focused_urgent.py::test_the_ledger_state_is_read_only_when_an_urgent_task_names_the_pull_request",
         "tests/swarm/test_focused_urgent.py::test_focused_admits_a_task_inside_the_open_focus_or_any_task_with_no_focus_open"
-      ]
-    },
-    {
-      "id": "master-freeze-queue",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-subagent-queue-refused",
-      "behaviour": "swarm merge queue accepts the master seat for a pull request on a master sub agent branch when a task naming that pull request is not done and a master seat froze that task by name, and records the master freeze route and the task in the queue journal; a freeze set by anyone but a master, a freeze on the task's phase only, a focus, a done task, a pull request no task names or a branch that is not a master's leaves the master refused, the route never opens a dequeue, and the freeze records are read as the ledger's whole freeze collection.",
-      "seam": "swarm merge queue through cli.cmd_merge and master_queue.route against ledger.tasks_targeting, LedgerClient.freezes and pull_head.pull_branch",
-      "tests": [
-        "tests/swarm/test_merge_queue.py::test_the_master_seat_queues_a_sub_agent_pull_request_for_a_task_a_master_froze",
-        "tests/swarm/test_merge_queue.py::test_the_freeze_route_takes_the_frozen_task_among_the_tasks_naming_the_pull_request",
-        "tests/swarm/test_merge_queue.py::test_the_master_queues_without_a_route_when_no_master_freeze_names_the_sub_agent_pull_request",
-        "tests/swarm/test_merge_queue.py::test_the_freeze_route_never_opens_a_dequeue_for_the_master",
-        "tests/swarm/test_merge_queue.py::test_the_freeze_route_names_a_pull_request_github_does_not_confirm_open",
-        "tests/swarm/test_ledger_client_task.py::test_a_freeze_read_asks_the_ledger_for_its_whole_freeze_collection"
       ]
     },
     {
@@ -16941,7 +16907,7 @@
       "id": "swarm-focus-verdict",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-sanity-check",
-      "behaviour": "swarm focus and swarm unfreeze, after their write, print on standard error the claim gate verdict on every task under the target: claimable, or the freeze record that holds it, the dependency it waits on, its phase state, a focus elsewhere, its claimant, its pull request, out of scope or already done, with a NOTHING CLAIMABLE head when none is claimable, no such target for a target that does not exist, and a written but no verdict line when the ledger read fails after the write; freeze prints none, and the ledger refuses an unfreeze whose target is no plan node, no lane or kind selector and no record.",
+      "behaviour": "swarm focus and swarm unfreeze, after their write, print on standard error the claim gate verdict on every task under the target: claimable, or the dependency it waits on, its phase state, a focus elsewhere, its claimant, its pull request, out of scope or already done, with a NOTHING CLAIMABLE head when none is claimable, no such target for a target that does not exist, and a written but no verdict line when the ledger read fails after the write, and the ledger refuses an unfreeze whose target is no plan node, no lane or kind selector and no record.",
       "seam": "scripts.swarm.health.focus_check.checked wrapping cmd_focus and cmd_unfreeze, focus_check.read and lines, LedgerClient.focus_verdicts, and ledger_freezes._clear",
       "tests": [
         "tests/swarm/test_focus_check.py::test_every_task_under_a_focus_gets_its_claim_gate_verdict",
@@ -16949,7 +16915,6 @@
         "tests/swarm/test_focus_check.py::test_a_target_that_does_not_exist_has_no_verdict",
         "tests/swarm/test_focus_check.py::test_a_focus_with_nothing_claimable_prints_a_loud_head",
         "tests/swarm/test_focus_check.py::test_focus_and_unfreeze_print_the_verdict_after_the_write",
-        "tests/swarm/test_focus_check.py::test_freeze_prints_no_verdict",
         "tests/swarm/test_focus_check.py::test_a_written_focus_says_so_when_the_ledger_gives_no_verdict",
         "tests/swarm/test_focus_check.py::test_checked_runs_the_command_then_writes_the_verdict_on_its_target",
         "tests/swarm/test_focus_check.py::test_unfreeze_of_a_target_that_does_not_exist_is_refused",
@@ -18127,14 +18092,11 @@
       "id": "swarm-operator-focus-sticks",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-sticks",
-      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps the row his. The master's every-loop focus read says only his words clear his orders.",
+      "behaviour": "A focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps the row his. The master's every-loop focus read says only his words clear his orders.",
       "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; hooks.context.swarm_refocus.FOCUS_READ",
       "tests": [
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus",
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_is_displaced_by_a_masters_verified_only_focus",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_survives_a_masters_unverified_unfreeze",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_is_cleared_by_a_masters_verified_unfreeze",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_freeze_on_its_target",
         "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_himself_always_displaces_or_clears_his_own_ordered_focus",
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
@@ -18217,13 +18179,14 @@
       "id": "ledger-page-row-marks",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-marks-read-page-rows",
-      "behaviour": "Frozen and held marks travel on open page rows and the marks reply stays bounded as open items grow.",
+      "behaviour": "Held marks travel on open page rows and the marks reply stays bounded as open items grow.",
       "seam": "Ledger API marks and open collection reads, and page effective row states",
       "tests": [
-        "tests/swarm_ledger/test_marks_page_rows.py::test_frozen_and_held_marks_preserve_effective_ancestor_state",
         "tests/swarm_ledger/test_marks_page_rows.py::test_fixed_page_marks_bytes_stay_flat_as_open_items_grow",
         "tests/swarm_ledger/test_marks_page_rows.py::test_open_page_rows_carry_marks_within_the_reply_budget",
-        "tests/swarm_ledger/test_marks_page_browser.py::test_row_marks_survive_real_open_paging_and_a_freeze_refresh"
+        "tests/swarm_ledger/test_marks_page_browser.py::test_row_marks_survive_real_open_paging_and_a_focus_refresh",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_held_marks_preserve_effective_ancestor_state",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_a_stored_row_of_the_deleted_freeze_verb_marks_nothing"
       ]
     },
     {
@@ -19103,6 +19066,26 @@
     {
       "id": "swarm-thin-proof-clauses",
       "reason": "The operator cut phases with automatic planning (point E54 of his doc): the reader of proof clauses had no caller left once no code asked whether a text is build ready.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-freeze",
+      "reason": "The operator cut the freeze (point E54 of his doc): no command, page button or filing writes one, and a claim never asks for one.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "ledger-freeze-controls",
+      "reason": "The operator cut the freeze (point E54 of his doc): the page has no freeze button; ledger-focus-marks holds what the page still shows.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "master-freeze-queue",
+      "reason": "The operator cut the freeze (point E54 of his doc): the merge queue route for a task a master froze went with it; the spawn stall and focused urgent routes stay.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-followup-filing-frozen",
+      "reason": "The operator cut the freeze (point E54 of his doc): a new follow up task is filed open; swarm-followup-urgent-words keeps the rule that urgency needs his words.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     }
   ]

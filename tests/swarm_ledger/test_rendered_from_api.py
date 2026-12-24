@@ -73,7 +73,6 @@ def apply_ops(doc, ops):
     body = "\n".join(line.removeprefix("export ") for line in source.splitlines() if not line.startswith("import "))
     probe = (
         "const LS_KEY = 'k', checks = {}, doc = null, ops = [];\n"
-        "function setFreeze() {}\nfunction clearFreeze() {}\n"
         + body
         + f"\nconst d = withDefaults({json.dumps(doc)});\n"
         + f"for (const op of {json.dumps(ops)}) applyOp(d, op);\n"

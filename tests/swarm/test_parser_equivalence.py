@@ -60,9 +60,9 @@ def _refusal(parser: argparse.ArgumentParser, argv: list[str]) -> dict[str, Any]
 
 def _stale_builder(builder: str) -> str:
     return builder.replace(
-        'frozen.add_argument("--lock", choices=("on", "off"), default="")',
-        'frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
-        '            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
+        'focus.add_argument("--lock", choices=("on", "off"), default="")',
+        'focus.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
+        '    focus.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
     )
 
 

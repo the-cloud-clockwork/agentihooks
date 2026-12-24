@@ -1,6 +1,5 @@
 import { LS_KEY } from "./config.js";
 import { checks, doc, ops } from "./sync.js";
-import { clearFreeze, setFreeze } from "./freezes.js";
 import { PAGE_SIZE } from "./pages.js";
 
 export const tips = {};
@@ -21,7 +20,7 @@ function entries(list) {
 }
 
 function rowMarks(d) {
-  return Object.fromEntries(["frozen", "held"].map((name) => {
+  return Object.fromEntries(["held"].map((name) => {
     const previous = d.marks?.[name];
     const marked = new Set((Array.isArray(previous) ? previous : []).filter((key) => typeof key === "string"));
     for (const kind of ["plans", "phases", "slices", "tasks"]) for (const row of entries(d[kind])) {
@@ -54,7 +53,7 @@ export function withDefaults(d) {
     artifacts: (Array.isArray(d.artifacts) ? d.artifacts : []).filter((a) => a && typeof a.id === "string" && a.file && typeof a.file.id === "string"),
     artifact_trash: (Array.isArray(d.artifact_trash) ? d.artifact_trash : []).filter((a) => a && typeof a.id === "string" && a.file && typeof a.file.id === "string"),
     plans: entries(d.plans), slices: entries(d.slices), closed: (d._meta && d._meta.closed) || d.closed || {},
-    freezes: entries(d.freezes).filter((r) => ["freeze", "focus"].includes(r.verb) && typeof r.target === "string"),
+    freezes: entries(d.freezes).filter((r) => r.verb === "focus" && typeof r.target === "string"),
     phase_status: d.phase_status && typeof d.phase_status === "object" ? d.phase_status : {}, pending: {},
     marks: rowMarks(d),
     phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "release"], ["comments"]),
@@ -102,8 +101,6 @@ export function applyOp(d, op) {
     return;
   }
   if (key) return;
-  if (op.op === "freeze_set") return setFreeze(d, op, Date.now());
-  if (op.op === "freeze_clear") return clearFreeze(d, op);
   if (op.op === "title_set") {
     d.title = op.text.trim();
     return;

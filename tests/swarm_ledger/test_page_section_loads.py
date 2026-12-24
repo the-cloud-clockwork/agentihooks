@@ -431,7 +431,7 @@ def test_metadata_recovery_finishes_the_complete_open_sections(
     section_page: tuple[Any, dict[str, Any]], name: str
 ) -> None:
     page, state = section_page
-    state["view"][name] = [{"id": f"{name}-{at}", "verb": "freeze", "target": f"tasks/t{at}"} for at in range(120)]
+    state["view"][name] = [{"id": f"{name}-{at}", "verb": "focus", "target": f"tasks/t{at}"} for at in range(120)]
     state["failed"].add("sections/meta")
     page.goto(PAGE_URL)
     page.wait_for_selector('[data-read-error="meta"]', state="attached", timeout=15000)

@@ -415,7 +415,7 @@ def test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts(
         "_meta": {"rev": 1},
         "title": "Sanity",
         "notes": [{"id": "n1"}],
-        "marks": {"frozen": []},
+        "marks": {"held": []},
         "phase_status": {"p1": "open"},
     }
     url = "http://x/api/v1/ledgers/artifact-sanity/sections/meta"

@@ -133,7 +133,7 @@ def _refusal_detail(slug: str, state: dict[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class FreezeWords:
-    """The words and focus queue place a freeze write carries."""
+    """The words and queue place a focus write carries."""
 
     reason: str = ""
     quote: str = ""
@@ -259,11 +259,11 @@ class LedgerClient:
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
-        """The ledger's freeze and focus records, read without its tasks."""
+        """The ledger's focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
     def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
-        """The freeze and focus records whose target covers one task, read by a scoped query.
+        """The focus records whose target covers one task, read by a scoped query.
 
         A ledger server older than the task query refuses it as schema_invalid; only then is the whole freezes
         collection read, which holds every covering record.
@@ -281,7 +281,7 @@ class LedgerClient:
         return rows
 
     def focus_verdicts(self, slug: str, target: str) -> dict[str, Any] | None:
-        """The claim gate verdict on every task under a focus or freeze target, or None when no such target exists."""
+        """The claim gate verdict on every task under a focus target, or None when no such target exists."""
         try:
             return self._resource(slug, f"focus/{target}")
         except urllib.error.HTTPError as exc:
@@ -554,7 +554,7 @@ class LedgerClient:
 def pass_state(ledger: Any, slug: str, scope: "live_rows.Scope | None" = None) -> dict[str, Any]:
     """The tasks of ledger ``slug`` the tick reads, with its metadata and phases: the tick pass's held view patched
     with one delta read while the pass holds a view of that ledger, else the ledger's own whole read. ``scope``
-    names which closed or frozen tasks a reader needs; any scope but the tick's filters the whole read."""
+    names whether a reader needs the closed tasks; any scope but the tick's filters the whole read."""
     from scripts.swarm_ledger.repository import live_rows
     from scripts.tick import view
 

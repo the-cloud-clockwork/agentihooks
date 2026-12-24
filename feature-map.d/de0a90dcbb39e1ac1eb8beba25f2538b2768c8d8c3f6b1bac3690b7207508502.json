@@ -1,19 +1,21 @@
 {
   "id": "swarm-freeze-expiry",
   "origin": "inventory",
-  "behaviour": "Every new freeze or focus row, the follow up auto freeze included, ends seven days after it is written (scripts.ttl default). The swarm alone sends freeze_expire, which drops every row whose end date has come (a row written before rows carried one ends seven days after it was written), locked rows included, records one unfrozen event naming the cleared targets and stamps freezes. The tick step freeze expiry, on the slow lane every 600 seconds, sends it through the ledger port only when some row has ended. Freeze and focus take --ttl (ttl_ms on the freeze_set op); above seven days the row is refused unless the operator writes it.",
+  "behaviour": "Every new focus row ends seven days after it is written (scripts.ttl default). The swarm alone sends freeze_expire, which drops every row whose end date has come (a row written before rows carried one ends seven days after it was written), locked rows included, and every stored row of the deleted freeze verb; it records one unfrozen event naming the focus targets that ended and none for a stored freeze, and stamps freezes. The tick step freeze expiry, on the slow lane every 600 seconds, sends it through the ledger port only when some row has to leave. A focus takes --ttl (ttl_ms on the freeze_set op); above seven days the row is refused unless the operator writes it.",
   "seam": "scripts.swarm_ledger.ledger_freezes freeze_expire op and scripts.tick.steps.freeze_expiry._freeze_expiry registered as tick step freeze expiry",
   "tests": [
     "tests/tick/steps/test_freeze_expiry.py::test_freeze_expiry",
     "tests/tick/steps/test_freeze_expiry.py::test_an_ended_row_sends_one_swarm_freeze_expire",
     "tests/tick/steps/test_freeze_expiry.py::test_live_rows_send_nothing",
-    "tests/swarm_ledger/test_ledger_freezes.py::test_a_new_freeze_or_focus_row_ends_seven_days_after_it_was_written",
     "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_expire_drops_ended_and_old_legacy_rows_and_keeps_live_ones",
     "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_expire_with_every_row_live_changes_nothing",
     "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_expire_is_the_swarms_alone",
     "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_expire_from_another_author_is_refused_at_apply",
     "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_takes_freeze_expire_against_the_freezes_collection",
     "tests/swarm_ledger/test_ledger_freezes.py::test_only_the_operator_writes_a_row_living_past_seven_days",
-    "tests/swarm/test_swarm_freeze_cli.py::test_only_the_operator_writes_a_freeze_living_past_seven_days"
+    "tests/tick/steps/test_freeze_expiry.py::test_a_stored_freeze_row_is_sent_out_before_its_end_date",
+    "tests/swarm/test_swarm_freeze_cli.py::test_only_the_operator_writes_a_focus_living_past_seven_days",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_new_focus_row_ends_seven_days_after_it_was_written",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_expire_drops_a_stored_freeze_and_names_only_the_focus_that_ended"
   ]
 }

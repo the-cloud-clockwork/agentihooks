@@ -166,10 +166,10 @@ def test_a_live_change_keeps_a_comment_draft_and_its_focus(browser: Any) -> None
 
 @pytest.mark.feature("ledger-live-row-updates")
 @pytest.mark.browser
-def test_a_freeze_mark_reaches_a_row_whose_task_did_not_change(browser: Any) -> None:
+def test_a_focus_mark_reaches_a_row_whose_task_did_not_change(browser: Any) -> None:
     page = opened(browser, {"title": "Marks", "tasks": [task(n) for n in range(4)]})
-    apply(page, {"marks": {"frozen": ["tasks/t2"], "held": []}})
-    assert "frozen" in page.get_attribute("#item-tasks-t2", "class").split()
+    apply(page, {"marks": {"held": ["tasks/t2"]}})
+    assert "held" in page.get_attribute("#item-tasks-t2", "class").split()
     assert page.locator("#item-tasks-t2 > .snowflake").count() == 1
     page.close()
 

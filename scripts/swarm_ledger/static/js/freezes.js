@@ -22,18 +22,6 @@ export function byId(list, id) {
   return at === undefined ? undefined : list[at];
 }
 
-const ownIndexes = new WeakMap();
-
-export function ownFreeze(d, key) {
-  let index = ownIndexes.get(d.freezes);
-  if (!index || index.size !== d.freezes.length) {
-    index = { size: d.freezes.length, own: new Map() };
-    for (const r of d.freezes) if (r.verb === "freeze" && !index.own.has(r.target)) index.own.set(r.target, r);
-    ownIndexes.set(d.freezes, index);
-  }
-  return index.own.get(key);
-}
-
 const markSets = new WeakMap();
 
 function marked(list, key) {
@@ -42,25 +30,6 @@ function marked(list, key) {
   return set.has(key);
 }
 
-export function frozen(d, key) {
-  return marked(d.marks.frozen, key);
-}
-
 export function held(d, key) {
   return marked(d.marks.held, key);
-}
-
-export function snowflakeState(d, key) {
-  return frozen(d, key) ? "frozen" : held(d, key) ? "held" : "";
-}
-
-export function setFreeze(d, op, at) {
-  if (d.freezes.some((r) => r.verb === op.verb && r.target === op.target)) return;
-  d.freezes = [...d.freezes, { id: op.id, verb: op.verb, target: op.target, by: "operator", at, reason: op.reason || "" }];
-  if (op.verb === "freeze" && !d.marks.frozen.includes(op.target)) d.marks.frozen.push(op.target);
-}
-
-export function clearFreeze(d, op) {
-  d.freezes = d.freezes.filter((r) => r.target !== op.target);
-  d.marks.frozen = d.marks.frozen.filter((key) => key !== op.target);
 }

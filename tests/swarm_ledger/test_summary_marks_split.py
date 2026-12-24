@@ -1,4 +1,4 @@
-"""The summary read carries no freeze marks, so a ledger whose marks outgrow the reply budget keeps its Stats panel."""
+"""The summary read carries no focus marks, so a ledger whose marks outgrow the reply budget keeps its Stats panel."""
 
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,11 +23,11 @@ from tests.swarm_ledger.test_summary_read import document
 __all__ = ["authority_live", "live"]
 
 LIVE = "t-summary-marks-stay-out-of-the-summary-"
-FROZEN_ROW = """(id) => {
+HELD_ROW = """(id) => {
   const box = (document.getElementById("tasks") || document.body).closest("details");
   if (box && !box.open) box.open = true;
   const row = document.getElementById(id);
-  return !!row && row.classList.contains("frozen");
+  return !!row && row.classList.contains("held");
 }"""
 STATS_SHOWN = """() => {
   const shown = (key) => (document.querySelector(`[data-stat="${key}"] dd`)?.textContent || "").trim();
@@ -36,15 +36,16 @@ STATS_SHOWN = """() => {
 
 
 def marked_document() -> dict[str, Any]:
-    """A ledger whose frozen marks and chat each take more than half the reply budget, so a summary holding both
+    """A ledger whose held marks and chat each take more than half the reply budget, so a summary holding both
     exceeds the reply limit while either part fits on its own."""
     state = document()
     state["freezes"] = [
-        {"id": "fz-lane", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1, "reason": ""}
+        {"id": "fc-lane", "verb": "focus", "target": "lane:ci", "by": "operator", "at": 1, "reason": ""}
     ]
     state["tasks"] += [
         {"id": f"{LIVE}{n:04d}", "title": "Live", "state": "open", "lane": "eng", "phase": "p1"} for n in range(3000)
     ]
+    state["tasks"].append({"id": "t-focused", "title": "Focused", "state": "open", "lane": "ci", "phase": "p1"})
     state["chat"] = [{"id": f"m-{n}", "by": "eng", "at": n, "text": "Status line " * 85} for n in range(130)]
     return state
 
@@ -63,28 +64,28 @@ def test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them(
     status, reply = request(live, "GET", "summary")
     assert status == 200, reply
     assert "marks" not in reply["data"]
-    found: dict[str, set[str]] = {"frozen": set(), "held": set()}
+    held: set[str] = set()
     offset: int | None = 0
     total = 0
     while offset is not None:
         status, marks = request(live, "GET", f"sections/marks?offset={offset}&limit=100")
         assert status == 200, marks
         assert resources.reply_size(marks) <= resources.MAX_REPLY
-        for key in found:
-            found[key].update(marks["data"][key])
+        assert set(marks["data"]) == {"held"}
+        held.update(marks["data"]["held"])
         next_offset = marks["next_offset"]
         assert next_offset is None or next_offset > offset
         offset = next_offset
         total = marks["total"]
-    assert sum(len(nodes) for nodes in found.values()) == total
-    assert f"{LIVE}0000" in {node.partition("/")[2] for node in found["frozen"]}
-    holding = {**reply["data"], "marks": {key: sorted(nodes) for key, nodes in found.items()}}
+    assert len(held) == total
+    assert f"tasks/{LIVE}0000" in held
+    holding = {**reply["data"], "marks": {"held": sorted(held)}}
     assert resources.reply_size({"data": holding, "revision": resources.revision(holding)}) > resources.MAX_REPLY
 
 
 @pytest.mark.feature("ledger-page-reply-size")
 @pytest.mark.browser
-def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
+def test_the_page_shows_stats_and_focus_badges_when_marks_outgrow_the_summary(
     live: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fresh(monkeypatch)
@@ -103,11 +104,11 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
             page.on("response", note)
             page.goto(f"{base}/{SLUG}", wait_until="commit")
             try:
-                page.wait_for_function(FROZEN_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
+                page.wait_for_function(HELD_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
                 page.wait_for_function(STATS_SHOWN, timeout=10000)
             except Exception as exc:
                 stats = page.locator("[data-stat]").all_inner_texts()
-                raise AssertionError(f"no frozen task row or counts in {stats}; reads answered {statuses}") from exc
+                raise AssertionError(f"no held task row or counts in {stats}; reads answered {statuses}") from exc
             started = page.locator('[data-stat="started"] dd').inner_text()
             phases = page.locator('[data-stat="phases"] dd').inner_text()
             tasks = page.locator('[data-stat="tasks"] dd').inner_text()
@@ -122,9 +123,9 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
 
 @pytest.mark.feature("ledger-page-reply-size")
 @pytest.mark.browser
-def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
+def test_a_refused_marks_read_keeps_the_focus_badges_the_page_holds() -> None:
     doc = document()
-    doc["marks"] = {"frozen": ["tasks/t-open"], "held": []}
+    doc["marks"] = {"held": ["tasks/t-open"]}
     served_state = {"rev": doc["_meta"]["rev"], "marks": 200}
     reads = {"meta": 0, "marks": 0}
 
@@ -144,7 +145,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
             serve_modules(page)
             page.route(lambda url: is_events(url), answer)
             page.goto(PAGE_URL)
-            page.wait_for_function(FROZEN_ROW, arg="item-tasks-t-open", timeout=20000)
+            page.wait_for_function(HELD_ROW, arg="item-tasks-t-open", timeout=20000)
             page.wait_for_function(STATS_SHOWN, timeout=10000)
             seeded = dict(reads)
             served_state.update(rev=served_state["rev"] + 1, marks=500)
@@ -153,7 +154,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
                     break
                 page.wait_for_timeout(250)
             page.wait_for_timeout(500)
-            still = page.evaluate(FROZEN_ROW, "item-tasks-t-open")
+            still = page.evaluate(HELD_ROW, "item-tasks-t-open")
             started = page.locator('[data-stat="started"] dd').inner_text()
         finally:
             page.close()

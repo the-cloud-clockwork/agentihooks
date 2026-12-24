@@ -12,34 +12,45 @@ __all__ = ["authority_live", "live"]
 
 def marked_document(count: int) -> dict[str, Any]:
     state = document()
+    lanes = [*("eng" for _ in range(count - 1)), "ci"]
     state["tasks"] = [
-        {"id": f"t-{n:05}", "title": "Work", "state": "open", "lane": "eng", "phase": "p1"} for n in range(count)
+        {"id": f"t-{n:05}", "title": "Work", "state": "open", "lane": lane, "phase": "p1"}
+        for n, lane in enumerate(lanes)
     ]
-    state["freezes"] = [{"id": "freeze", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1}]
+    state["freezes"] = [{"id": "focus", "verb": "focus", "target": "lane:ci", "by": "operator", "at": 1}]
     return state
 
 
 @pytest.mark.feature("ledger-page-row-marks")
-def test_frozen_and_held_marks_preserve_effective_ancestor_state(
-    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_held_marks_preserve_effective_ancestor_state(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     state = document()
     state["phases"] = [{"id": name, "title": name} for name in ("p1", "p2", "p3")]
     state["tasks"] = [
-        {"id": "cold", "title": "Frozen", "state": "open", "phase": "p1"},
         {"id": "active", "title": "Focused", "state": "open", "phase": "p2"},
         {"id": "waiting", "title": "Held", "state": "open", "phase": "p3"},
     ]
-    state["freezes"] = [
-        {"id": "freeze", "verb": "freeze", "target": "phases/p1", "by": "operator", "at": 1},
-        {"id": "focus", "verb": "focus", "target": "phases/p2", "by": "operator", "at": 2},
-    ]
+    state["freezes"] = [{"id": "focus", "verb": "focus", "target": "phases/p2", "by": "operator", "at": 2}]
     stored(monkeypatch, state)
     status, reply = request(live, "GET", "sections/marks")
     assert status == 200
-    assert "tasks/cold" in reply["data"]["frozen"]
-    assert "tasks/waiting" in reply["data"]["held"]
-    assert "tasks/active" not in reply["data"]["frozen"] + reply["data"]["held"]
+    assert set(reply["data"]) == {"held"}
+    assert {"phases/p3", "tasks/waiting"} <= set(reply["data"]["held"])
+    assert not {"phases/p2", "tasks/active"} & set(reply["data"]["held"])
+
+
+@pytest.mark.feature("ledger-page-row-marks")
+def test_a_stored_row_of_the_deleted_freeze_verb_marks_nothing(
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = document()
+    state["freezes"] = [{"id": "freeze", "verb": "freeze", "target": "phases/p1", "by": "operator", "at": 1}]
+    stored(monkeypatch, state)
+    status, reply = request(live, "GET", "sections/marks")
+    assert (status, reply["data"], reply["total"]) == (200, {"held": []}, 0)
+    status, reply = request(live, "GET", "tasks?state=open")
+    assert status == 200
+    assert reply["data"]
+    assert all(row["marks"] == {"held": False} for row in reply["data"])
 
 
 @pytest.mark.feature("ledger-page-row-marks")
@@ -65,7 +76,7 @@ def test_open_page_rows_carry_marks_within_the_reply_budget(
     assert reply["total"] == 4000
     assert reply["next_offset"] == 40
     assert [row["id"] for row in reply["data"]] == [f"t-{n:05}" for n in range(20, 40)]
-    assert all(row["marks"] == {"frozen": True, "held": False} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
     assert resources.reply_size(reply) < resources.MAX_REPLY
 
 
@@ -90,7 +101,7 @@ def test_an_open_read_marks_every_row_of_its_page_window(
     status, reply = request(live, "GET", f"tasks?state=open{query}")
     assert status == 200
     assert [row["id"] for row in reply["data"]] == [f"t-{n:05}" for n in ids]
-    assert all(row["marks"] == {"frozen": True, "held": False} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (total, next_offset)
 
 
@@ -116,9 +127,9 @@ def test_an_open_read_leaves_rows_outside_its_window_unmarked(
     ids = [row["id"] for row in rows]
     assert sorted(ids) == [f"t-{n:05}" for n in range(100)]
     assert [n for n, row in enumerate(rows) if "marks" in row] == list(range(20, 80))
-    assert all(row["marks"] == {"frozen": True, "held": False} for row in rows[20:80])
+    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in rows[20:80])
     assert [row["id"] for row in reply["data"]] == ids[20:80]
-    assert all(row["marks"] == {"frozen": True, "held": False} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (100, 80)
     status, _ = request(live, "GET", "tasks?state=open&limit=20")
     assert status == 200
@@ -133,18 +144,8 @@ def test_an_open_read_preserves_mixed_marks_on_its_tail_page(
     phases = ("p1", "p2", "p3")
     state["phases"] = [{"id": phase, "title": phase} for phase in phases]
     state["tasks"] = [{"id": f"t-{n:05}", "title": "Work", "state": "open", "phase": phases[n % 3]} for n in range(12)]
-    state["freezes"] = [
-        {"id": "freeze", "verb": "freeze", "target": "phases/p1", "by": "operator", "at": 1},
-        {"id": "focus", "verb": "focus", "target": "phases/p2", "by": "operator", "at": 2},
-    ]
-    expected = {
-        "t-00010": {"frozen": False, "held": False},
-        "t-00011": {"frozen": False, "held": True},
-        "t-00000": {"frozen": True, "held": False},
-        "t-00003": {"frozen": True, "held": False},
-        "t-00006": {"frozen": True, "held": False},
-        "t-00009": {"frozen": True, "held": False},
-    }
+    state["freezes"] = [{"id": "focus", "verb": "focus", "target": "phases/p2", "by": "operator", "at": 2}]
+    expected = {f"t-{n:05}": {"held": phases[n % 3] != "p2"} for n in range(6, 12)}
     stored(monkeypatch, state)
     status, reply = request(live, "GET", "tasks?state=open&offset=6&limit=10")
     assert status == 200

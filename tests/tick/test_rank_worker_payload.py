@@ -66,7 +66,7 @@ def _document() -> dict[str, Any]:
             }
         ],
         slices=[{"id": "s1", "phase": "p1", "depends_on": [], "description": "unused slice"}],
-        freezes=[{"target": "tasks/completed", "verb": "freeze", "by": "operator", "quote": "hold", "at": 1}],
+        freezes=[{"target": "tasks/completed", "verb": "focus", "by": "operator", "quote": "hold", "at": 1}],
         watched_focus=["tasks/a"],
         frozen_ids=["completed"],
         _meta={
@@ -161,11 +161,10 @@ def test_payload_retains_terminal_relationships_and_only_consumed_document_field
         {k: v for k, v in source["phases"][0].items() if k not in ("description", "planning", "review")}
         | {"ordered": {"at": 1}}
     ]
-    assert projected["freezes"] == [{"target": "tasks/completed", "verb": "freeze", "by": "operator", "quote": "hold"}]
+    assert projected["freezes"] == [{"target": "tasks/completed", "verb": "focus", "by": "operator", "quote": "hold"}]
     assert projected["watched_focus"] == ["tasks/a"]
-    assert projected["frozen_ids"] == ["completed"]
     assert projected["_meta"] == {
         "stamps": {"tasks/a/rank": {"by": "operator"}, "tasks/b/rank": {"by": "swarm:dispatcher"}}
     }
-    assert set(projected) == {"tasks", "plans", "phases", "slices", "freezes", "watched_focus", "frozen_ids", "_meta"}
+    assert set(projected) == {"tasks", "plans", "phases", "slices", "freezes", "watched_focus", "_meta"}
     assert source == original

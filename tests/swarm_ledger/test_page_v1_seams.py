@@ -1,6 +1,7 @@
 import json
 import re
 from io import BytesIO
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -20,7 +21,7 @@ authority_live = _authority_live
 live = _live
 
 
-def record(target, verb="freeze"):
+def record(target: str, verb: str = "focus") -> dict[str, Any]:
     return {"id": f"{verb}-{target}", "verb": verb, "target": target, "by": "operator", "at": 1, "reason": ""}
 
 
@@ -46,53 +47,40 @@ DOC = {
 }
 
 
-def marks(freezes, fix_phase="", watched=False):
+def marks(freezes: list[dict[str, Any]], fix_phase: str = "", watched: bool = False) -> dict[str, set[str]]:
     doc = {**DOC, "freezes": freezes}
     found = freeze.marks(doc, hierarchy.project(doc)[0], fix_phase, watched)
-    return {key: set(found[key]) for key in ("frozen", "held")}
+    return {key: set(nodes) for key, nodes in found.items()}
 
 
-def test_a_frozen_plan_marks_every_node_under_it_and_the_tasks_folded_into_them():
-    assert marks([record("plans/p2")]) == {
-        "frozen": {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t4", "tasks/t5"},
-        "held": set(),
-    }
+def test_a_stored_row_of_the_deleted_freeze_verb_marks_nothing() -> None:
+    assert marks([record("plans/p2", "freeze"), record("lane:ci", "freeze")]) == {"held": set()}
+    assert marks([record("plans/p1", "freeze"), record("plans/p1")]) == marks([record("plans/p1")])
 
 
-def test_a_frozen_phase_marks_itself_and_its_slices_but_not_its_plan():
-    frozen = marks([record("phases/ph1")])["frozen"]
-    assert {"phases/ph1", "slices/s1", "tasks/t1", "tasks/t3"} <= frozen
-    assert "plans/p1" not in frozen
-
-
-def test_a_freeze_on_a_plan_gone_from_the_ledger_still_marks_the_phase_and_tasks_under_it():
+def test_a_focus_on_a_plan_gone_from_the_ledger_still_covers_the_phase_and_tasks_under_it() -> None:
     doc = {
         **DOC,
         "phases": [*DOC["phases"], {"id": "ph3", "title": "Orphan", "plan": "plans/gone"}],
         "tasks": [*DOC["tasks"], task("t9", "ph3")],
         "freezes": [record("plans/gone")],
     }
-    frozen = set(freeze.marks(doc, hierarchy.project(doc)[0], "", False)["frozen"])
-    assert frozen == {"phases/ph3", "tasks/t9"}
+    graph = hierarchy.project(doc)[0]
+    assert set(graph) - set(freeze.marks(doc, graph, "", False)["held"]) == {"phases/ph3", "tasks/t9"}
 
 
 def test_a_focus_holds_what_lies_outside_it_urgent_included_but_never_fix_phase_tasks():
-    assert marks([record("plans/p1", "focus")])["held"] == {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t4"}
-    assert marks([record("plans/p1", "focus")], fix_phase="ph2")["held"] == {"plans/p2", "phases/ph2"}
+    assert marks([record("plans/p1")])["held"] == {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t4"}
+    assert marks([record("plans/p1")], fix_phase="ph2")["held"] == {"plans/p2", "phases/ph2"}
 
 
 def test_a_task_focus_keeps_the_nodes_above_it_unheld():
     held = {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t3", "tasks/t4"}
-    assert marks([record("tasks/t1", "focus")])["held"] == held
+    assert marks([record("tasks/t1")])["held"] == held
 
 
 def test_lane_records_mark_only_tasks():
-    assert marks([record("lane:ci")])["frozen"] == {"tasks/t3"}
-    assert marks([record("lane:ci", "focus")])["held"] == {"tasks/t1", "tasks/t2", "tasks/t4", "tasks/t5"}
-
-
-def test_a_frozen_node_is_never_also_held():
-    assert marks([record("plans/p2"), record("plans/p1", "focus")])["held"] == set()
+    assert marks([record("lane:ci")])["held"] == {"tasks/t1", "tasks/t2", "tasks/t4", "tasks/t5"}
 
 
 def test_a_watched_swarm_focus_holds_every_task_but_urgent_and_fix_phase_ones():
@@ -116,9 +104,9 @@ def test_a_lane_focus_matching_no_task_holds_nothing():
 def test_the_streamed_ledger_view_carries_the_marks_and_the_server_limits():
     from scripts.swarm_ledger import ledger_artifacts, ledger_core, ledger_server
 
-    view = ledger_server.ledger_view(ledger_state({**DOC, "freezes": [record("plans/p2")]}))
-    assert set(view["marks"]["frozen"]) == {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t4", "tasks/t5"}
-    assert view["marks"]["held"] == []
+    view = ledger_server.ledger_view(ledger_state({**DOC, "freezes": [record("plans/p1")]}))
+    assert set(view["marks"]) == {"held"}
+    assert set(view["marks"]["held"]) == {"plans/p2", "phases/ph2", "tasks/t2", "tasks/t4"}
     cap, compact = [0, ledger_server.MAX_CAP], [ledger_server.MIN_COMPACT, ledger_server.MAX_COMPACT]
     assert view["_meta"]["limits"] == {
         "capacity": {
@@ -180,7 +168,7 @@ def test_a_focus_in_the_watched_swarm_holds_the_doctor_tasks_in_the_published_vi
 
     from scripts.swarm_ledger import ledger_server
 
-    doc = doctor_server(monkeypatch, peer_freezes=[record("plans/p1"), record("plans/p2", "focus")])
+    doc = doctor_server(monkeypatch, peer_freezes=[record("plans/p1", "freeze"), record("plans/p2")])
     published = []
     hub = SimpleNamespace(has=lambda slug: True, publish=lambda slug, kind, view: published.append(view))
     monkeypatch.setattr(ledger_server, "HUB", hub)
@@ -193,7 +181,7 @@ def test_a_focus_in_the_watched_swarm_holds_the_doctor_tasks_in_the_published_vi
 def test_a_freeze_alone_in_the_watched_swarm_holds_no_doctor_task(monkeypatch):
     from scripts.swarm_ledger import ledger_server
 
-    doc = doctor_server(monkeypatch, peer_freezes=[record("plans/p1")])
+    doc = doctor_server(monkeypatch, peer_freezes=[record("plans/p1", "freeze")])
     assert ledger_server.ledger_view(ledger_state(doc), "doctor")["marks"]["held"] == []
 
 
@@ -209,7 +197,7 @@ def test_an_unreadable_swarm_leaves_the_doctor_view_unheld(monkeypatch):
         raise SwarmError("no swarm")
 
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: SimpleNamespace(config=unreadable))
-    assert ledger_server.ledger_view(ledger_state(doc), "doctor")["marks"] == {"frozen": [], "held": []}
+    assert ledger_server.ledger_view(ledger_state(doc), "doctor")["marks"] == {"held": []}
 
 
 def test_page_saves_apply_through_version_one(live):
@@ -349,8 +337,8 @@ SWARM = {
 
 
 @pytest.mark.browser
-def test_the_page_renders_the_marks_the_server_sends_without_judging_freezes(browser):
-    ledger = ledger_state({**DOC, "freezes": [], "marks": {"frozen": ["tasks/t2"], "held": ["tasks/t3"]}})
+def test_the_page_renders_the_marks_the_server_sends_without_judging_focuses(browser: Any) -> None:
+    ledger = ledger_state({**DOC, "freezes": [], "marks": {"held": ["tasks/t3"]}})
     tab = rendered(browser, ledger, SWARM)
     try:
         tab.click("#tasks-box > summary")
@@ -358,7 +346,6 @@ def test_the_page_renders_the_marks_the_server_sends_without_judging_freezes(bro
         classes = tab.evaluate(
             "() => ['t1', 't2', 't3'].map((id) => document.getElementById(`item-tasks-${id}`).className)"
         )
-        assert ["frozen" in c for c in classes] == [False, True, False]
         assert ["held" in c for c in classes] == [False, False, True]
     finally:
         tab.close()

@@ -433,7 +433,7 @@ def test_an_open_follow_up_is_raised_again_after_fifteen_minutes_then_shown_to_t
     assert "Retries need a cap" in ledger.priorities[0][1]
 
 
-@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.feature("swarm-followup-urgent-words")
 def test_a_critical_follow_up_is_raised_with_its_critical_mark(store: RedisStore) -> None:
     run(store, recorded())
     doc = open_followup(0, critical=True)
