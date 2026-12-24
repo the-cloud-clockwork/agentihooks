@@ -62,39 +62,46 @@ def _parameters(name: str, target: Callable[..., Any]) -> set[str]:
     return known
 
 
+def _imported(tree: ast.Module) -> dict[str, str]:
+    """The local name of each thing imported from either package, with its dotted name."""
+    return {
+        alias.asname or alias.name: f"{node.module}.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("fastmcp", "mcp")
+        for alias in node.names
+    }
+
+
+def _called(node: ast.Call, imported: dict[str, str]) -> str | None:
+    """The dotted name a call reaches, None when it is not one of the two packages'."""
+    if isinstance(node.func, ast.Name):
+        return imported.get(node.func.id)
+    if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+        owner = {**OBJECTS, "server": "FastMCP"}.get(node.func.value.id)
+        return owner and f"{owner}.{node.func.attr}"
+    return None
+
+
+def _fault(name: str, keywords: list[str]) -> Iterator[str]:
+    try:
+        target = _resolve(name)
+    except (ImportError, AttributeError) as exc:
+        yield f"{name}: {exc}"
+        return
+    if keywords and callable(target):
+        known = _parameters(name, target)
+        yield from (f"{name} takes no {word}" for word in keywords if word not in known)
+
+
 def _call_faults(source: str) -> Iterator[str]:
     """Every import, attribute and keyword of a Python text that the installed packages do not have."""
     tree = ast.parse(source)
-    imported: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("fastmcp", "mcp"):
-            for alias in node.names:
-                imported[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    imported = _imported(tree)
     for name in imported.values():
-        try:
-            _resolve(name)
-        except (ImportError, AttributeError) as exc:
-            yield f"{name}: {exc}"
+        yield from _fault(name, [])
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if isinstance(node.func, ast.Name) and node.func.id in imported:
-            name = imported[node.func.id]
-        elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-            owner = {**OBJECTS, "server": "FastMCP"}.get(node.func.value.id)
-            if owner is None:
-                continue
-            name = f"{owner}.{node.func.attr}"
-        else:
-            continue
-        try:
-            target = _resolve(name)
-        except (ImportError, AttributeError) as exc:
-            yield f"{name}: {exc}"
-            continue
-        if callable(target):
-            known = _parameters(name, target)
-            yield from (f"{name} takes no {word.arg}" for word in node.keywords if word.arg and word.arg not in known)
+        if isinstance(node, ast.Call) and (name := _called(node, imported)):
+            yield from _fault(name, [word.arg for word in node.keywords if word.arg])
 
 
 def _gone(text: str) -> list[str]:
