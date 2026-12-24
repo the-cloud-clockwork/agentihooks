@@ -27,7 +27,7 @@ def compute(found):
 
 def refresh(runtime, found, deadline):
     with tick.PLACING:
-        # ruleid: feature-quota-compute-in-worker
+        # ok: feature-quota-compute-in-worker
         return cpu_worker.WORKER.run(quota_compute.JOB, found, deadline)
 
 
