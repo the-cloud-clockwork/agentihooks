@@ -19,7 +19,7 @@
     "tests/swarm/test_fresh_checks.py::test_the_exits_reads_check_fails_once_the_seat_or_the_inbox_home_of_each_agent_is_read_alone",
     "tests/swarm/test_current_task_mutants.py::test_the_row_of_an_agent_gives_its_task_until_its_execution_is_over",
     "tests/swarm/test_current_task_mutants.py::test_an_agent_has_no_task_for_a_seat_or_a_swarm_it_is_not_in",
-    "tests/inbox/test_exits_batch.py::test_only_mail_at_the_seat_an_agent_left_while_the_sweep_ran_stays_open",
+    "tests/inbox/test_exits_batch.py::test_a_sweep_goes_on_past_a_quiet_seat_a_seat_just_left_and_mail_its_occupant_took",
     "tests/inbox/test_exits_batch.py::test_a_sweep_takes_the_reopened_names_of_a_world_after_one_that_has_none"
   ]
 }

@@ -148,21 +148,22 @@ def test_mail_for_a_task_an_agent_picked_up_while_the_sweep_ran_stays_open(fleet
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
-def test_only_mail_at_the_seat_an_agent_left_while_the_sweep_ran_stays_open(fleet: Fleet) -> None:
+def test_a_sweep_goes_on_past_a_quiet_seat_a_seat_just_left_and_mail_its_occupant_took(fleet: Fleet) -> None:
     _, store, inbox = fleet
-    seats = {"sw-eng-1": SEAT, "sw-eng-2": "eng-2@sw"}
-    for number, (name, seat) in enumerate(seats.items(), 1):
-        store.put_agent("sw", AgentRecord(name, "eng", f"t{number}", seat=seat))
-        store.seats.occupy(seat, name, 1)
+    for number, seat in enumerate(("eng-4@sw", SEAT, "eng-2@sw")):
+        store.put_agent("sw", AgentRecord(f"sw-eng-{number}", "eng", f"t{number}", seat=seat))
+        store.seats.occupy(seat, f"sw-eng-{number}", 1)
     sent: list[str] = []
 
     def tasks() -> dict[str, dict[str, str]]:
         store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t3", seat="eng-3@sw"))
-        sent.extend(inbox.send("sender", seat, "about old work", task="old").id for seat in seats.values())
+        for seat in (SEAT, "eng-2@sw", "eng-2@sw"):
+            sent.append(inbox.send("sender", seat, "about old work", task="old").id)
+        inbox.deliver(sent[1], "sw-eng-2")
         return {}
 
     exits.sweep(inbox, "sw", store, tasks)
-    assert [inbox.get(item).state for item in sent] == ["pending", "cancelled"]
+    assert [inbox.get(item).state for item in sent] == ["pending", "delivered", "cancelled"]
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
