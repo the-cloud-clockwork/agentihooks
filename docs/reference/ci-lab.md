@@ -102,6 +102,12 @@ attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pend
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
 
+A unit whose worker raises posts why to `POST /crash` with `job`, `token` and `reason`: the exception, any URL query
+left out, and its last frames. The scheduler keeps at most 2000 characters of it for the live lease token only, `403`
+for any other, and the reaped attempt carries it as `crash` in `lease_history`. The pass that reaps the lease prints
+`crash of <job>: <json string>`. An attempt with no `crash` ended with no reason posted: its pod was killed, or the
+scheduler did not answer.
+
 The mounted file loader and validation command discard a legacy `budget` block before checking
 the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
 `delivery.runtime(document)` schema accepts only the new configuration. Historical daily Redis

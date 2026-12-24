@@ -29,7 +29,7 @@ from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
 from scripts.ci_lab import contract, requirements, worktrees
-from scripts.ci_lab.outcomes import COMPLETED, UNSERVED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
 
@@ -45,6 +45,7 @@ __all__ = [
     "Refused",
     "Worker",
     "build",
+    "crash_reason",
     "environment",
     "slots",
 ]
@@ -69,6 +70,8 @@ SERVER_ERROR = 500
 REDIS = "REDIS"
 STORAGE_CODE = re.compile(rb"<Code>([A-Za-z0-9]{1,64})</Code>")
 EXPIRED = b"<Message>Request has expired</Message>"
+CRASH_FRAMES = 5
+URL_QUERY = re.compile(r"\?[^\s'\"=]*=[^\s'\"]*")
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,14 @@ class Refused(RuntimeError):
 
 class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
+
+
+def crash_reason(error: BaseException) -> str:
+    """Return the exception's type and message, then its CRASH_FRAMES last frames, in at most CRASH_CHARS characters.
+    A URL's query is left out of the message, since a presigned URL or a lease token would be in it."""
+    frames = "".join(traceback.format_tb(error.__traceback__, limit=-CRASH_FRAMES))[-CRASH_CHARS // 2 :]
+    message = URL_QUERY.sub("", "".join(traceback.format_exception_only(error)).strip())
+    return f"{message[: CRASH_CHARS - len(frames) - 1]}\n{frames}"
 
 
 def _lease(grant: Mapping[str, Any]) -> Lease:
@@ -204,6 +215,10 @@ class Client:
         """Record the job's outcome; False when the token no longer holds the lease."""
         return self._held("/complete", {"job": job, "token": token, "outcome": outcome}) is not None
 
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Record why the lease's unit raised; False when the token no longer holds the lease."""
+        return self._held("/crash", {"job": job, "token": token, "reason": reason}) is not None
+
     def put(self, url: str, path: Path) -> None:
         """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
         still readable and a message that adds the error code of the S3 body, and that the request expired when the
@@ -295,7 +310,7 @@ class Worker:
             return []
         self.backoff_s = BACKOFF_SECONDS
         for lease in leases:
-            self.running[self.pool.submit(self._unit, lease)] = lease
+            self.running[self.pool.submit(self._reported, lease)] = lease
         return leases
 
     def _back_off(self, error: OSError | http.client.HTTPException) -> None:
@@ -324,6 +339,16 @@ class Worker:
         wait(list(self.running), timeout=self.grace_s)
         self.free()
         return list(self.running.values())
+
+    def _reported(self, lease: Lease) -> None:
+        """Run one unit; when it raises, post its crash reason under the lease and raise on. A scheduler that does not
+        take the reason changes nothing."""
+        try:
+            self._unit(lease)
+        except BaseException as error:
+            with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+                self.client.crash(lease.job, lease.token, crash_reason(error))
+            raise
 
     def _unit(self, lease: Lease) -> None:
         """Run one unit in its own fresh folder under runs while its lease heartbeats, then deliver it unless its

@@ -24,6 +24,7 @@ __all__ = [
     "RANKS",
     "Change",
     "claim",
+    "crash",
     "demote",
     "drop",
     "enqueue",
@@ -175,6 +176,15 @@ def extend(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     return 1
 
 
+def crash(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, leased = keys
+    job, token, reason = args
+    if not token or redis.hget(key, "token") != token or redis.zscore(leased, job) is None:
+        return 0
+    redis.hset(key, "crash", reason)
+    return 1
+
+
 def finish(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, leased, running, done = keys
     job, token, outcome, retention_ms = args
@@ -195,8 +205,12 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     held = redis.hgetall(key)
     history = json.loads(held.get("lease_history", "[]"))
     times = {name: int(held.get(name, 0)) for name in ("leased_ms", "heartbeat_ms")}
-    history.append({**times, "expires_ms": int(expires), "reaped_ms": now_ms, "worker": held.get("worker", "")})
+    crashed = {"crash": held["crash"]} if "crash" in held else {}
+    ended = {"expires_ms": int(expires), "reaped_ms": now_ms, "worker": held.get("worker", "")}
+    history.append({**times, **ended, **crashed})
     redis.hset(key, mapping={"lease_history": json.dumps(history), "expires_ms": int(expires)})
+    if crashed:
+        redis.hdel(key, "crash")
     redis.zrem(leased, job)
     if int(held.get("attempts", 0)) < requeues and held.get("retired") != "1":
         redis.hincrby(key, "attempts", 1)

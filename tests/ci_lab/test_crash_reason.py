@@ -86,6 +86,13 @@ def test_a_long_exception_is_cut_to_the_bound_and_keeps_its_type_and_deepest_fra
 
 
 @pytest.mark.feature("lab-unit-crash-reason")
+def test_a_url_query_in_the_message_never_reaches_the_reason() -> None:
+    error = OSError("PUT http://store/lab/report?X-Amz-Signature=abc&token=def refused, why?")
+
+    assert worker.crash_reason(error) == "OSError: PUT http://store/lab/report refused, why?\n"
+
+
+@pytest.mark.feature("lab-unit-crash-reason")
 def test_the_scheduler_bounds_the_reason_whatever_a_worker_sends(lab: Counted, jobs: queue.Queue, clock: Clock) -> None:
     jobs.enqueue([UNIT_A], "h1", {})
     [grant] = lab.lease("w1", 1, frozenset(), 0)

@@ -1825,8 +1825,8 @@ class Scheduler:
         return ref
 
     def _reap(self, now_ms: int) -> list[str]:
-        """Requeue each expired lease while the lost retries allow, else mark its unit lost, counting either, and clear
-        the deletion cost of a worker pod whose last lease it reaped."""
+        """Requeue each expired lease while the lost retries allow, else mark its unit lost, counting either, name the
+        crash reason its worker recorded, and clear the deletion cost of a worker pod whose last lease it reaped."""
         actions: list[str] = []
         for expired in self.queue.expired(now_ms):
             job = self.queue.job(expired)
@@ -1834,7 +1834,7 @@ class Scheduler:
                 state := self.queue.reap(job, now_ms, self.settings.retries.lost, self.settings.retention_ms)
             ):
                 self.registry.inc(REAPED[state])
-                actions.append(f"reaped {expired} {state}")
+                actions += job.reaped(state)
                 release(self.queue, self.ports.pods, job.worker)
         return actions
 

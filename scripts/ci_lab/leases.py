@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
@@ -191,6 +191,11 @@ class Leases:
             return False
         release(self.queue, self.pods, record.worker)
         return True
+
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Keep why the worker of a live lease raised, cut to CRASH_CHARS whatever its worker sent; the lease stays and
+        still reaps."""
+        return self.queue.crash(job, token, reason.encode(errors="replace").decode()[:CRASH_CHARS])
 
     def reap(self, now_ms: int) -> list[tuple[str, str]]:
         """Requeue each expired lease once; a job that expires again is lost."""

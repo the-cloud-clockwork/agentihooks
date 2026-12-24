@@ -8,6 +8,7 @@
     "tests/ci_lab/test_crash_reason.py::test_a_unit_that_raises_shows_its_exception_and_last_frames_after_its_lease_reaps",
     "tests/ci_lab/test_crash_reason.py::test_a_unit_that_finishes_cleanly_records_no_crash_reason",
     "tests/ci_lab/test_crash_reason.py::test_a_long_exception_is_cut_to_the_bound_and_keeps_its_type_and_deepest_frame",
+    "tests/ci_lab/test_crash_reason.py::test_a_url_query_in_the_message_never_reaches_the_reason",
     "tests/ci_lab/test_crash_reason.py::test_the_scheduler_bounds_the_reason_whatever_a_worker_sends",
     "tests/ci_lab/test_crash_reason.py::test_only_the_live_lease_token_records_a_reason",
     "tests/ci_lab/test_crash_reason.py::test_each_attempt_keeps_its_own_reason_on_redis_and_on_records",
