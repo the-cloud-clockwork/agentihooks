@@ -143,7 +143,7 @@ Every agent session starts with a delivery requirements summary of at most 50 wo
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. |
+| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. The merge queue counts a pull request GitHub reports above the cap again, by comparing its head with current `dev`, and judges that count, which its refusal names. |
 
 ---
 

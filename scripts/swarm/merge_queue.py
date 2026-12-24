@@ -43,6 +43,7 @@ MERGE = """mutation($id: ID!, $head: GitObjectID!) {
 POLL = 15
 TIMEOUT = 20
 ATTEMPTS = 40
+LISTED = 300
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")
 
 
@@ -209,7 +210,7 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
         return {"priority_error": str(exc)}
 
 
-def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
+def batching_admission(url: str, raw: dict[str, Any], journal: Any, run: Callable[..., Any]) -> dict[str, Any]:
     """The size evidence that admits the observed head, recorded on the journal: an exemption the journal context
     carries or a head the journal already admitted skips the check."""
     exempt = (getattr(journal, "context", None) or {}).get("exempt")
@@ -218,13 +219,24 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
     if exempt:
         evidence = {"head": raw["headRefOid"], "files": raw.get("changedFiles"), "exempt": exempt}
     else:
-        evidence = size_admission(url, raw, journal)
+        evidence = size_admission(url, raw, journal, run)
     if journal is not None:
         journal.context["batching"] = evidence
     return evidence
 
 
-def size_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, Any]:
+def current_files(raw: dict[str, Any], run: Callable[..., Any]) -> int:
+    """The files the head changes against the current tip of its base branch. A comparison lists at most ``LISTED``
+    files, so a full list never lowers the count GitHub reported."""
+    path = f"repos/{raw['repository']['nameWithOwner']}/compare/{raw['baseRefName']}...{raw['headRefOid']}"
+    compared = rest(path, run)
+    files = compared.get("files") if isinstance(compared, dict) else None
+    if not isinstance(files, list) or not files:
+        raise SwarmError("delivery size against current dev is unverified; GitHub listed no files for the comparison")
+    return len(files) if len(files) < LISTED else max(len(files), raw["changedFiles"])
+
+
+def size_admission(url: str, raw: dict[str, Any], journal: Any, run: Callable[..., Any]) -> dict[str, Any]:
     slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
     subjects: list[dict[str, Any]] = []
     members: list[dict[str, Any]] = []
@@ -239,7 +251,7 @@ def size_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, Any
         except (ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone) as exc:
             raise SwarmError(f"the tasks owning this pull request are unreadable: {exc}") from exc
     masters = {member["id"] for member in members if member.get("role") == "orchestrator"}
-    return delivery_batching.admission(raw, subjects, masters)
+    return delivery_batching.admission(raw, subjects, masters, lambda: current_files(raw, run))
 
 
 def operate(
@@ -266,14 +278,14 @@ def operate(
             if raw["isDraft"] or raw["reviewDecision"] not in (None, "APPROVED"):
                 raise SwarmError("squash merge requires a ready pull request with green checks and no pending review")
             settle(url, raw["headRefOid"], run, attempts)
-            evidence = batching_admission(url, raw, journal)
+            evidence = batching_admission(url, raw, journal, run)
             merged = {"merge_commit": squash(raw, run)}
         else:
             require_green(url, raw["headRefOid"], run)
             variables = {"id": raw["id"], "head": raw["headRefOid"]}
 
             def enqueue() -> dict[str, Any]:
-                evidence.update(batching_admission(url, raw, journal))
+                evidence.update(batching_admission(url, raw, journal, run))
                 return journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
 
             queued = queue_admission.enqueue(lambda: building(url, run), enqueue)
