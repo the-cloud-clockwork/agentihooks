@@ -21,6 +21,7 @@ from redis.exceptions import ResponseError
 
 from scripts.events.record_names import HEADS, PARTS, bucket_of, token
 from scripts.inbox.records import key_of
+from scripts.storage import redis_backend  # noqa: F401
 
 STRING, HASH, LIST, SET, ZSET, STREAM, NONE = "string", "hash", "list", "set", "zset", "stream", "none"
 WRONG_TYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"

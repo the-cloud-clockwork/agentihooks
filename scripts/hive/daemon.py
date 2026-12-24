@@ -298,6 +298,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
     from redis.exceptions import RedisError
 
     from scripts.hive import headroom, orders
+    from scripts.hive.daemon_failures import lost
 
     while not stop.is_set():
         try:
@@ -313,7 +314,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
-        except (RedisError, ValueError, KeyError, StateConflict) as exc:
+        except (RedisError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
         try:
@@ -405,13 +406,10 @@ def _persist_deployment() -> None:
 
 
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
-    from redis.exceptions import ConnectionError, TimeoutError
-
-    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
     _persist_deployment()
     writes = WriteFailures()
-    lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
     reconnect = _reconnect_seconds()
@@ -467,8 +465,9 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 writes.publish(redis, local_id)
                 if beaten:
                     failures = 0
-        except lost as exc:
+        except lost() as exc:
             stop.set()
+            reopen(exc)
             _back_off(exc, failures)
             failures += 1
         finally:
@@ -506,6 +505,7 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.retry import Retry
 
     from scripts.hive.redis_context import contextual
+    from scripts.storage import redis_backend  # noqa: F401
     from scripts.swarm.store import following
 
     pool = source.connection_pool

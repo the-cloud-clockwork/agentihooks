@@ -265,13 +265,13 @@ def judged_reply(
 
 def fix_phase(services: Services, slug: str) -> str:
     """The doctor fix phase of the ledger's swarm, empty when the swarm store cannot name one."""
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
     try:
         store: Any = services.swarm.store()
         return swarm.freeze.fix_phase(store.config(slug))
-    except (swarm.store.SwarmError, RedisError, ValueError, OSError):
+    except (swarm.store.SwarmError, StoreError, ValueError, OSError):
         return ""
 
 

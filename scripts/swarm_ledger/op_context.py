@@ -4,7 +4,7 @@ one sync.
 ``ledger_core.Context`` is the one concrete class. This module imports nothing of the ledger, so every op module
 names the type without an import cycle: the core imports the op modules, and they import this."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any, Concatenate, Protocol, runtime_checkable
 
 
@@ -32,3 +32,11 @@ class OpContext(Protocol):
     def author(self, name: str) -> str: ...
 
     def stamp(self, path: str, by: str) -> None: ...
+
+
+class WriteGate(Protocol):
+    """One gate of a ledger write: ``apply`` runs under the ledger's lock, ``publish`` after the write committed."""
+
+    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply: Callable[..., bool]) -> bool: ...
+
+    def publish(self, rejected: Collection[str]) -> None: ...

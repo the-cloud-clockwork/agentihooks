@@ -1,0 +1,13 @@
+{
+  "id": "reap-finished-and-left-over-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-foreign-lease",
+  "behaviour": "The reap step judges the agents whose record is finished while their session still runs first: masters and slaves, then every other lane, those the hub admitted through the hub's own stop. All of them come before the slow reads of the step. The agents a pass cut by its deadline left over come first in the next pass, and no agent is judged twice in a pass, so finished workers late by name are reached within a few passes instead of never.",
+  "seam": "scripts.tick.steps.agents._reap, scripts.tick.steps.agents._judge_all, scripts.hub.reconciler.hub_started",
+  "tests": [
+    "tests/swarm/test_reap_order.py::test_finished_planners_last_by_name_are_all_judged_after_two_cut_passes",
+    "tests/swarm/test_reap_order.py::test_the_agents_a_cut_pass_left_over_come_first_in_the_next",
+    "tests/swarm/test_reap_order.py::test_finished_masters_and_slaves_come_before_finished_workers_left_over",
+    "tests/swarm/test_reap_order.py::test_a_pass_that_reaches_every_agent_judges_each_once"
+  ]
+}

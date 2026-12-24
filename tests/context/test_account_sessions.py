@@ -562,23 +562,22 @@ def test_reserved_executions_count_only_unstarted_records_on_this_host_with_a_li
 
 @pytest.mark.feature("host-room-counts-reserved-executions")
 def test_reserved_executions_count_none_while_the_store_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.codex_session import binding
+    from scripts.storage.errors import StoreError
 
     def down() -> list[str]:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(binding, "transport_records", down)
     assert acc.reserved_executions() == 0
 
 
 def test_a_redis_failure_holds_what_the_store_last_held(monkeypatch):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     class Broken:
         def smembers(self, key):
-            raise RedisError("down")
+            raise StoreError("down")
 
     monkeypatch.setattr(acc, "_LAST_HELD", set())
     monkeypatch.setattr("hooks._redis.get_redis", lambda: Broken())

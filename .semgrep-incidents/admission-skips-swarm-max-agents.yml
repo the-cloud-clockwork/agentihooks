@@ -1,0 +1,21 @@
+rules:
+  - id: admission-skips-swarm-max-agents
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hub events admission claims a task without counting the swarm's live workers under the swarm turn, so hives
+      asking together take a swarm past its max agents. Refuse the offer with the swarm turn's full() before
+      self._claim.
+    paths:
+      include:
+        - /scripts/hub/
+        - admission-skips-swarm-max-agents.py
+    patterns:
+      - pattern-inside: |
+          def admit(self, ...):
+              ...
+      - pattern: self._claim(...)
+      - pattern-not-inside: |
+          if <... $SWARM.full() ...>:
+              ...
+          ...

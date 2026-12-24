@@ -82,7 +82,7 @@ jobs:
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   lab-plants:
-    if: inputs.proof == 'lab-plants'
+    if: inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'
     strategy:
       fail-fast: false
       matrix:

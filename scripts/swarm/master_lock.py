@@ -46,15 +46,15 @@ def held(store: Any, slug: str, starter: str) -> Generator[str]:
 def _renewing(store: Any, name: str, token: str) -> None:
     """One renewal of the lease at ``name`` while the lock still holds ``token``; a Redis error skips that one
     renewal, so a slow Redis never ends the renewing."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    with suppress(RedisError):
+    with suppress(StoreError):
         _renew(store, name, token)
 
 
 def _renew(store: Any, name: str, token: str) -> bool:
     """Reset the lease at ``name`` while it still holds ``token``; False once the lock changed hands or ended."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -64,14 +64,14 @@ def _renew(store: Any, name: str, token: str) -> bool:
             pipe.multi()
             pipe.pexpire(name, LEASE_MS)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return False
     return True
 
 
 def _release(store: Any, name: str, token: str) -> None:
     """Delete the lock at ``name`` only while it still holds ``token``."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -80,5 +80,5 @@ def _release(store: Any, name: str, token: str) -> None:
                 pipe.multi()
                 pipe.delete(name)
                 pipe.execute()
-        except WatchError:
+        except Changed:
             return

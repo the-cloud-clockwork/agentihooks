@@ -45,16 +45,23 @@ def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
     return event
 
 
-def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
-    agents = store.agents(slug)
+def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
+    """The names among ``agents`` of those the hub admitted, whose hive recorded their start on a real bus; none on the
+    memory bus, where no start counts as recorded."""
     config = BusConfig.from_environ()
     if config.backend == "memory" or not agents:
-        return agents
+        return frozenset()
     bus = open_bus(config)
     try:
-        return [agent for agent in agents if _start(bus, slug, agent) is None]
+        return frozenset(agent.name for agent in agents if _start(bus, slug, agent) is not None)
     finally:
         bus.close()
+
+
+def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
+    agents = store.agents(slug)
+    started = hub_started(slug, agents)
+    return [agent for agent in agents if agent.name not in started]
 
 
 def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[AgentRecord]:

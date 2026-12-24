@@ -1,0 +1,10 @@
+{
+  "id": "swarm-pace-docs",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-pace-docs",
+  "behaviour": "The published swarm page has a settings row for max-agents, naming its default, its readers and what 0 does, and one for scaling, naming every accepted mode, and its quota paced scaling section says how the paced budget is computed and links the master login reservation it leaves untouched.",
+  "seam": "docs/pillars/swarm.md, the Commands settings table and the Quota paced scaling section",
+  "tests": [
+    "tests/swarm/test_docs.py::test_the_agent_cap_and_quota_scaling_are_documented"
+  ]
+}

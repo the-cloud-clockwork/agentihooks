@@ -119,38 +119,59 @@ def _check_loop(command: str) -> bool:
     return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
 
 
-def _runs_read(tokens: list[str]) -> set[str]:
-    """The numbers of the Actions runs whose status one gh command reads."""
+def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
+    """The words each ``for`` loop of the commands gives its variable."""
+    loops = [tokens for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]]
+    return {name: words for _, name, _, *words in loops if name.isidentifier()}
+
+
+def _spelled(arg: str, lists: dict[str, list[str]]) -> list[str]:
+    """``arg`` once per word of the loop whose variable it names, or alone when it names none."""
+    for name, words in lists.items():
+        pieces = re.split(rf"\$(?:\{{{name}\}}|{name}(?!\w))", arg)
+        if len(pieces) > 1:
+            return [word.join(pieces) for word in words]
+    return [arg]
+
+
+def _runs_read(tokens: list[str], lists: dict[str, list[str]]) -> set[str]:
+    """The numbers of the Actions runs whose status one gh command reads, loop variables spelled out."""
     if not _check_read(tokens):
         return set()
     args = _gh_args(tokens)
+    spelled = [word for arg in args[1:] for word in _spelled(arg, lists)]
     if args[:2] == ["run", "view"]:
-        return {arg for arg in args[2:] if arg.isdigit()}
-    return {number for arg in args[1:] for number in RUN_PATH_RE.findall(arg)}
+        return {word for word in spelled if word.isdigit()}
+    return {number for word in spelled for number in RUN_PATH_RE.findall(word)}
 
 
 def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -> None:
-    """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it."""
+    """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it, and
+    one fail-open row for each run read while that wait cannot be read."""
     from scripts.gates.base import Who
     from scripts.swarm import run_wait
 
     log: Any = import_module("scripts.gates.log")
-    read = {number for tokens in found for number in _runs_read(tokens)}
+    lists = _loop_lists(found)
+    read = {number for tokens in found for number in _runs_read(tokens, lists)}
     if not read:
         return
     from scripts.swarm.store import SwarmError
     from scripts.swarm.store_faults import StoreError
 
+    who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
     try:
         wait: Any = declared_wait(slug, name)
         on: dict[str, Any] = (wait or {}).get("on") or {}
         urls = run_wait.targets(on) if on else []
         waited = {number for url in urls for _, number in run_wait.RUN_URL.findall(url)}
-        who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
-        for number in sorted(read & waited):
-            reason = f"read the status of run {number}, which its own declared wait covers"
-            log.append(slug, log.Row.of(WAITED_READ, "observe", who, tool, reason))
+        kind, runs, why = "observe", read & waited, ", which its own declared wait covers"
     except (SwarmError, StoreError, OSError, ValueError) as error:
+        kind, runs, why = "fail-open", read, f" while its own declared wait could not be read: {error}"
+    try:
+        for number in sorted(runs):
+            log.append(slug, log.Row.of(WAITED_READ, kind, who, tool, f"read the status of run {number}{why}"))
+    except OSError as error:
         print(f"waited run read not logged: {error}", file=sys.stderr)
 
 

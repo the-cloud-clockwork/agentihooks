@@ -6259,6 +6259,10 @@ commit identity and dates. It preserves the checkout, HEAD and normal index. `--
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
 `origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
 
+Each edit names a file of the base and an old text found there exactly once. A path missing in the
+base and an empty old text are refused. The one exception is a single edit with an empty old text that
+adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+
 Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
 The twin is pushed and must pass before the plant is pushed. A rerun on the same base
 reuses those commits; another base gets a separate branch. No plant pull request is opened.
@@ -6275,7 +6279,8 @@ gate must carry its expected diagnostic in the trusted check output text: Ruff `
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
 
 Dispatch both plants with
-`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. Each plant runs in its own
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when
+dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
 job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 

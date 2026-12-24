@@ -2306,10 +2306,10 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `placement` | Whether the asking hive may run the task |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | The root slot count, then waiting for the hive's admission turn |
-| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, one slot for each running expert lineage with no live expert |
+| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, one slot for each running expert lineage with no live expert, a free account seat, then waiting for the swarm's admission lock and counting its live workers against its max agents |
 | `claim` | Naming the agent and claiming the task in the swarm store |
 | `seat` | Choosing the seat |
-| `execution` | Starting the execution |
+| `execution` | Starting the execution, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
 | `continuation` | Holding the seat and resolving the continuation, its branch read included |
 | `seeds` | The overlaps, the group and the claim seeds |
@@ -2413,7 +2413,7 @@ The spoke reads its claim in `spoke-work` after the failure and acts on it. Whil
 | Outcome of the offer | Spoke claim after it | What the spoke asks the hub | The delivery |
 |---|---|---|---|
 | The `admit` ask gets no answer inside the 10,000 millisecond request wait | `asked`, owned by this hive; the launch slot in `spoke-pending` stays reserved | Nothing on this poll. The next poll asks `admit` again and receives the admission the hub kept | Nacked for `ack_wait_ms` |
-| The hub answers held: the hive is at its max agents, or another admission for the hive held its turn past the wait (`another admission for the hive is in progress`) | `ready`; the launch slot is freed | Nothing: the hub wrote no admission | Nacked for `ack_wait_ms`, so another hive may take it |
+| The hub answers held: the hive is at its max agents, or another admission for the hive held its turn past the wait (`another admission for the hive is in progress`), or the swarm runs its max agents across every hive (`40 of 40 agents in the swarm`), or another admission for the swarm held its lock past the wait (`another admission for the swarm is in progress`) | `ready`; the launch slot is freed | Nothing: the hub wrote no admission | Nacked for `ack_wait_ms`, so another hive may take it |
 | The hub answers the `admit` ask with an error | `ready`; the launch slot is freed | `reopen` | Nacked for the backoff step |
 | The hive cannot start its Serena router after the hub admitted the offer | `ready`; the launch slot is freed | `reopen` | Nacked for the backoff step |
 | The runtime refuses the launch with `refused`, `ambiguous` or `unsupported` | `ready`; the launch slot is freed | `failed` with the harness and the runtime's detail, then `reopen` | Nacked for the backoff step |

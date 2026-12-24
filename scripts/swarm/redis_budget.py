@@ -4,6 +4,7 @@ its state after a spent budget does so on the capped client, one more call of at
 
 import copy
 import time
+from typing import Any
 
 CALL_TIMEOUT_S = 5
 
@@ -32,10 +33,12 @@ class Budget:
         return call
 
 
-def capped(client):
+def capped(client: Any) -> Any:
     from redis import ConnectionPool, Redis
     from redis.backoff import NoBackoff
     from redis.retry import Retry
+
+    from scripts.storage import redis_backend  # noqa: F401
 
     if type(client) is not Redis:
         return client

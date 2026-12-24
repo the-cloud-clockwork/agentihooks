@@ -488,8 +488,12 @@ def review_close(
     bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, store: RedisStore, state: ReviewState
 ) -> list[str]:
     """Close the stale reviews of a swarm whose review lane cap is zero, consuming no event and queueing nothing."""
-    reads = ReviewReads(state, cache(lambda head: record.group_of(store, slug, head)))
-    return _backfill(bus, slug, doc, ledger, store, set(), reads)
+
+    @cache
+    def group_of(head: str) -> record.Group | None:
+        return record.group_of(store, slug, head)
+
+    return _backfill(bus, slug, doc, ledger, store, set(), ReviewReads(state, group_of))
 
 
 def _oldest(created: int | None, now_ms: int) -> int:

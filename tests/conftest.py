@@ -194,6 +194,7 @@ def pytest_configure(config):
     # A cold import that a request thread interrupts drops redis.asyncio but keeps its submodules, breaking fakeredis.
     importlib.import_module("redis.asyncio")
     importlib.import_module("fakeredis")
+    importlib.import_module("scripts.storage.redis_backend")
     _reused(config)
     config.args.sort(key=lambda arg: (Path(arg.split("::", 1)[0]).parent.parts, arg))
     workers = getattr(config.option, "numprocesses", None)
@@ -418,6 +419,7 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.ledger_decision.STATE_DIR", fake_state_dir / "ledger-decision")
     monkeypatch.setattr("hooks.context.branch_guard.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.prod_lockdown.AGENTIHOOKS_HOME", fake_state_dir)
+    monkeypatch.setattr("hooks.context.claude_md_sanity._LIMIT_DIR", fake_state_dir / "claude_md_limits")
     monkeypatch.setattr("hooks.context.controls_toggle._FLAG_DIR", fake_state_dir / "controls_flags")
     monkeypatch.setattr("hooks.context.controls_toggle._GLOBAL_FLAG", fake_state_dir / "controls_flags" / "active.flag")
     monkeypatch.setattr("hooks.context.voice_output._FLAG_DIR", fake_state_dir / "voice_flags")
@@ -668,6 +670,13 @@ def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import config_probes
 
     monkeypatch.setattr(config_probes, "RUNNING", {})
+
+
+@pytest.fixture(autouse=True)
+def _reap_starts_with_no_agent_left_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.tick.steps import agents
+
+    monkeypatch.setattr(agents, "_LEFT", {})
 
 
 @pytest.fixture(autouse=True)
