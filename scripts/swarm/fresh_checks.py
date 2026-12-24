@@ -602,6 +602,27 @@ def lab_stale_test_names() -> bool:
     return [unit.members for unit in found] == [(f"{kept}::test_a",), (changed,)]
 
 
+def lab_unbuilt_head_refused() -> bool:
+    """Whether the first unit that misses a package ends its lease at once and refuses every open unit of its head by
+    the name of that package."""
+    from scripts.ci_lab import unbuilt
+    from scripts.ci_lab.leases import Leases
+    from scripts.ci_lab.scheduler import Slot
+
+    queue = MagicMock()
+    queue.configure_mock(**{"holds.return_value": False, "members.return_value": set[str]()})
+    ended = Leases(queue, 1, lambda: 0, lambda _: None, 1).crash("tried", "token", "probe", ["probe-package"])
+    queue.job.return_value = SimpleNamespace(crash=queue.crash.call_args.args[2])
+    tried = Slot("test", "tried", [], job="tried", outcome=queue.finish.call_args.args[2])
+    slots = [tried, Slot("test", "other", [], job="other", held=True)]
+    state = SimpleNamespace(run="probe", repo="probe", head="head", refusal="", superseded=False)
+    state.units = {slot.key: slot for slot in slots}
+    replies: dict[str, Any] = {"queue": queue, "grades_of.return_value": []}
+    unbuilt.end(Mock(**replies), cast(Any, state))
+    named = "does not hold: probe-package." in unbuilt.lines(state.refusal, True, slots)
+    return ended and named and [slot.outcome for slot in slots] == ["unbuilt", "unbuilt"]
+
+
 def lab_unexpanded_grade() -> bool:
     """Whether a head pushed to a lab grade ref that cannot expand answers one failed grade naming its error, with no
     check run posted."""

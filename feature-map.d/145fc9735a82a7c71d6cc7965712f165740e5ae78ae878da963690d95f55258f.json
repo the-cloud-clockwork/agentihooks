@@ -16,6 +16,7 @@
     "tests/ci_lab/test_unbuilt_head.py::test_only_the_live_lease_token_refuses_a_head",
     "tests/ci_lab/test_unbuilt_head.py::test_a_refused_unit_is_never_retried_whatever_the_policy",
     "tests/ci_lab/test_unbuilt_head.py::test_a_worker_whose_cache_lacks_a_package_ends_its_lease_at_once_with_the_names",
-    "tests/ci_lab/test_unbuilt_head.py::test_a_node_that_never_finished_warming_refuses_no_head"
+    "tests/ci_lab/test_unbuilt_head.py::test_a_node_that_never_finished_warming_refuses_no_head",
+    "tests/swarm/test_fresh_checks.py::test_the_unbuilt_head_check_fails_once_the_other_units_of_the_head_stay_open"
   ]
 }

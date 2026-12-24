@@ -418,6 +418,16 @@ def test_the_stale_test_name_check_fails_once_a_changed_module_is_not_run_whole(
         assert not check()
 
 
+@pytest.mark.feature("lab-unbuilt-head-refused")
+def test_the_unbuilt_head_check_fails_once_the_other_units_of_the_head_stay_open() -> None:
+    from scripts.ci_lab import unbuilt
+
+    check = fresh_proof.CHECKS["lab-unbuilt-head-refused"]
+    assert check()
+    with patch.object(unbuilt, "_close"):
+        assert not check()
+
+
 @pytest.mark.feature("lab-grade-ref-unexpanded-grade")
 def test_the_unexpanded_grade_check_fails_once_a_refused_grade_ref_head_keeps_no_grade() -> None:
     from scripts.ci_lab import unexpanded
