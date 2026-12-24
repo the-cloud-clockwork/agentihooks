@@ -244,6 +244,7 @@ def test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod(
 ) -> None:
     code_names.assign(redis, Herdr())
     registry.beat(redis, "late", {"name": "swarm-hive-003-1"})
+    registry.update(redis, "late", ["ui=no"])
     monkeypatch.setattr(code_names.scope, "member", lambda: fleet["vm"])
     monkeypatch.setattr(auth, "members", lambda client: pytest.fail("a joined hive reads no member records"))
     herdr = Herdr("swarm-hive-003-0", "swarm-hive-003-1")
