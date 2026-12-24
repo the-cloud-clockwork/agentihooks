@@ -59,7 +59,7 @@ class GitHub:
         elif "/runs?" in path:
             rows = self.runs
         elif "/compare/" in path:
-            rows = self.commits
+            rows = [*self.commits, *({"filename": name} for name in self.touching if "filename" in argv[-1])]
         else:
             rows = [{"sha": sha} for sha in self.touching.get(path.split("path=")[1].split("&")[0], [])]
         return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(row) for row in rows), "")
@@ -124,6 +124,56 @@ def test_every_lander_of_the_round_hears_of_an_error_no_landing_changed_the_file
     for seat in seats:
         (text,) = swarm.mail(seat)
         assert TEST_ERROR in text and "one of the 2" in text
+
+
+def _pytest_log(**failures: str) -> str:
+    """The log of a job whose tests failed, each with the text its section of the pytest report holds."""
+    sections = [
+        f"{f' {name} ':_^80}\n[gw1] linux -- Python 3.12.15 /opt/venv/bin/python\n"
+        f"tests/test_two.py:7: in {name.split('[')[0]}\n    assert found == []\n{text}"
+        for name, text in failures.items()
+    ]
+    ends = [f"FAILED tests/test_two.py::{name} - assert" for name in failures]
+    warned = "= warnings summary =\n  /home/runner/_work/r/r/scripts/two.py:1: DeprecationWarning: old"
+    lines = "\n".join(["= FAILURES =", *sections, warned, "= short test summary info =", *ends]).splitlines()
+    return "".join(f"2026-12-24T12:00:00.1234567Z {line}\n" for line in lines)
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+@pytest.mark.parametrize(
+    "named",
+    [
+        "scripts/one.py:3: in find\n    raise KeyError(name)\nE   KeyError: 'x'",
+        "E     Left contains one more item: '/home/runner/_work/r/r/scripts/one.py:838: x'",
+        "E   AssertionError: {'redis': 'scripts.one'}",
+    ],
+    ids=["traceback", "runner-path", "dotted-name"],
+)
+def test_only_the_lander_of_the_module_a_failure_names_hears_of_it(swarm: Swarm, named: str) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a", "older"], "scripts/two.py": ["b"]}
+    swarm.github.round(900, {7: _pytest_log(**{"test_it[a b]": named})})
+    swarm.refresh()
+    (text,) = swarm.mail(mine)
+    assert TEST_ERROR in text and "one of the 1" in text
+    assert swarm.mail(other) == []
+    assert not any("path=scripts/two.py" in path for path in swarm.github.asked)
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_failure_that_names_no_module_of_the_round_still_reaches_every_lander(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
+    unnamed = (
+        "E   AssertionError: scripts/unchanged.py tests/scripts/one.py scripts.one_more scripts/one.pyi\n"
+        "----------------------------- Captured stdout call -----------------------------\nscripts/one.py ran"
+    )
+    swarm.github.round(900, {7: _pytest_log(test_named="E   KeyError: scripts.one.find", test_unnamed=unnamed)})
+    swarm.refresh()
+    heard = "".join(swarm.mail(mine))
+    assert "::test_named" in heard and "::test_unnamed" in heard
+    (text,) = swarm.mail(other)
+    assert "::test_unnamed" in text and "::test_named" not in text and "one of the 2" in text
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
