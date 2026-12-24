@@ -1,4 +1,5 @@
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -36,6 +37,12 @@ AUTOMATION = {
 @pytest.fixture(autouse=True)
 def no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(monitor.ports, "presence", lambda: SimpleNamespace(read=lambda environ, now_s: None))
+
+
+@pytest.fixture(autouse=True)
+def no_stored_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(monitor, "READINGS", getattr(monitor, "Readings", object)(), raising=False)
+    monkeypatch.setattr(monitor, "FIRST_S", 10.0, raising=False)
 
 
 class Redis:
@@ -234,7 +241,85 @@ def test_route_reads_the_view_at_the_current_millisecond(monkeypatch: pytest.Mon
     monkeypatch.setattr(monitor, "view", lambda store, now_ms: seen.append((store, now_ms)) or {"agents": 1})
     reply = monitor.route(SimpleNamespace(swarm=SimpleNamespace(store=lambda: "store")))
     assert seen == [("store", 1_234_500)]
-    assert reply == {"data": {"agents": 1}, "revision": monitor.resources.revision({"agents": 1})}
+    assert reply["data"] == {"agents": 1}
+    assert reply["revision"] == monitor.resources.revision({"agents": 1})
+
+
+SERVICES = SimpleNamespace(swarm=SimpleNamespace(store=lambda: "store"))
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_a_slow_host_read_answers_with_the_stored_rows_and_their_age(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = {"hives": {"rows": [{"name": "swarm-master", "agents": 40}]}}
+    started, release, reads = Event(), Event(), []
+
+    def slow(store: object, now_ms: int) -> dict[str, Any]:
+        reads.append(now_ms)
+        if len(reads) == 1:
+            return rows
+        started.set()
+        release.wait(10)
+        return {"hives": {"rows": []}}
+
+    monkeypatch.setattr(monitor, "EVERY_S", 0.0, raising=False)
+    monkeypatch.setattr(monitor, "view", slow)
+    monitor.route(SERVICES)
+    try:
+        replies = [monitor.route(SERVICES), monitor.route(SERVICES)]
+        assert started.wait(10)
+    finally:
+        release.set()
+    assert [reply["data"] for reply in replies] == [rows, rows]
+    assert all(0 <= reply["age_ms"] < 10_000 for reply in replies)
+    assert len(reads) == 2
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_its_start() -> None:
+    now = [100.0]
+    readings = monitor.Readings(clock=lambda: now[0])
+    reads: list[float] = []
+
+    def read() -> dict[str, Any]:
+        reads.append(now[0])
+        now[0] += 2.0
+        return {"agents": 1}
+
+    readings.take(read, Event())
+    now[0] = 100.0 + monitor.EVERY_S - 0.5
+    assert readings.answer(read) == ({"agents": 1}, int((monitor.EVERY_S - 0.5) * 1000))
+    assert reads == [100.0]
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+@pytest.mark.parametrize("error", [monitor.RedisError("nats did not answer"), KeyError("name")])
+def test_a_failed_read_keeps_the_stored_rows_and_is_logged(
+    error: Exception, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readings = monitor.Readings()
+    ended = Event()
+    readings.take(lambda: {"agents": 40}, Event())
+    readings.take(mock.Mock(side_effect=error), ended)
+    assert ended.is_set()
+    assert readings.answer(mock.Mock())[0] == {"agents": 40}
+    logged = capsys.readouterr().err.splitlines()
+    assert "monitor reading took" in logged[0]
+    assert "monitor reading failed after" in logged[1]
+    assert type(error).__name__ in logged[1]
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_a_slow_first_read_answers_503_within_its_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = Event()
+    monkeypatch.setattr(monitor, "FIRST_S", 0.01, raising=False)
+    monkeypatch.setattr(monitor, "view", lambda store, now_ms: {"late": release.wait(10)})
+    try:
+        with pytest.raises(APIError) as caught:
+            monitor.route(SERVICES)
+    finally:
+        release.set()
+    assert (caught.value.status, caught.value.code) == (503, "storage_error")
+    assert str(caught.value) == "The first reading of the swarm store is still being taken"
 
 
 def test_a_swarm_store_error_answers_503_storage_error() -> None:

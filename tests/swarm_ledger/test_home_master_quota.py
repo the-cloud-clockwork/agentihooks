@@ -86,3 +86,21 @@ def test_home_shows_the_front_door_master_quota_from_the_monitor_read(
     browser: Any, masters: list[dict[str, str]] | None, rows: list[list[str]]
 ) -> None:
     assert monitor_rows(browser, masters) == (rows, "ellipsis")
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+@pytest.mark.parametrize(("age_ms", "stale"), [(4000, "no"), (45000, "yes")])
+def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
+    browser: Any, age_ms: int, stale: str
+) -> None:
+    reply = {"data": MONITOR, "age_ms": age_ms, "revision": "r"}
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json=reply))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale]')")
+        agents = page.text_content(".monitor .fm[data-key=agents] dd")
+        shown = page.eval_on_selector(".monitor", "el => [el.dataset.stale, el.title || el.dataset.tip || '']")
+        page.close()
+    assert agents == "1"
+    assert shown == [stale, f"Read {age_ms // 1000} seconds ago"]
