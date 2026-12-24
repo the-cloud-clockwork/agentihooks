@@ -231,6 +231,43 @@ def hive_store_outage() -> bool:
     return False
 
 
+def message_step_expiry() -> bool:
+    """Whether each message step lets the pass succeed once its deadline expired and fails it on any other error."""
+    from contextlib import redirect_stderr
+    from importlib import import_module
+    from io import StringIO
+
+    from scripts.tick import registry
+    from scripts.tick.deadline import Deadline
+
+    for module in ("focus_push", "master_loop", "pending_scope"):
+        import_module(f"scripts.tick.steps.{module}")
+    steps = {step.name: cast(Any, step) for step in registry.steps()}
+
+    def fails(name: str, error: Exception, seconds: float) -> bool:
+        replies: dict[str, Any] = {"marked.side_effect": error, "update_task.side_effect": error}
+        port = Mock(**replies)
+        box: dict[str, Any] = {}
+        state: dict[str, Any] = {
+            "tools": SimpleNamespace(coordination=port, ledger=port, inbox=port),
+            "deadline": Deadline.after(seconds),
+            "slug": "probe",
+            "doc": {"tasks": [{"id": "probe", "pending_scope": ["probe"]}]},
+            "view": Mock(),
+            "box": box,
+        }
+        with redirect_stderr(StringIO()):
+            steps[name].call(None, state.__getitem__)
+        return box.get("raised") is error
+
+    return all(
+        not fails(name, TimeoutError("probe"), 0)
+        and fails(name, TimeoutError("probe"), 60)
+        and fails(name, ValueError("probe"), 0)
+        for name in ("focus id push", "master loop", "deliver pending scope")
+    )
+
+
 def worker_question_route() -> bool:
     """Whether a worker's question to an absent operator goes to the master once, and a routed or answered one passes."""
     import os
