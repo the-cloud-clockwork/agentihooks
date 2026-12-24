@@ -2,14 +2,16 @@
   "id": "prepush-deleted-skills",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-missing-skill-keeps-seats",
-  "behaviour": "The check before a push refuses a push that deletes a skill while a linked local profile still lists it and nothing in its chain ships it, naming each such profile and the nearest match; it passes when another layer ships the skill or nothing is linked.",
-  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.deleted_skills.main",
+  "behaviour": "The check before a push warns of a push that deletes a skill while a linked local profile still lists it and nothing in its chain ships it, naming each such profile and the nearest match, and lets the push go, also when the check itself fails; it says nothing when another layer ships the skill or nothing is linked. Publishing and landing show the warnings of a green check.",
+  "seam": "scripts.ci_prepush.run and scripts.ci_prepush.deleted_skills.main; scripts.swarm.publish.grade_and_push and scripts.swarm.landing.onto_dev",
   "tests": [
     "tests/test_ci_prepush_deleted_skills.py::test_a_push_that_deletes_or_renames_a_skill_plans_the_check_with_each_name",
     "tests/test_ci_prepush_deleted_skills.py::test_a_push_that_deletes_no_skill_or_holds_no_check_plans_nothing",
-    "tests/test_ci_prepush_deleted_skills.py::test_the_check_refuses_and_names_every_linked_profile_that_lists_the_skill",
     "tests/test_ci_prepush_deleted_skills.py::test_the_check_passes_when_no_linked_profile_misses_the_skill",
     "tests/test_ci_prepush_deleted_skills.py::test_the_check_passes_on_a_host_with_nothing_linked",
-    "tests/test_ci_prepush_deleted_skills.py::test_a_retired_deleted_skills_hold_plans_no_step"
+    "tests/test_ci_prepush_deleted_skills.py::test_a_push_that_deletes_a_named_skill_warns_of_every_linked_profile_and_ends_green",
+    "tests/test_ci_prepush_deleted_skills.py::test_a_skill_check_that_fails_never_refuses_the_push",
+    "tests/swarm/test_landing.py::test_a_landing_shows_the_warnings_of_its_green_check",
+    "tests/swarm/test_publish.py::test_a_publication_shows_the_warnings_of_its_green_check"
   ]
 }

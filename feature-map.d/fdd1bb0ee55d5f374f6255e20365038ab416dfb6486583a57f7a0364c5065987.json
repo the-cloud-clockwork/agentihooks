@@ -25,6 +25,10 @@
     "tests/swarm/test_delivery_week.py::test_render_names_the_three_numbers_and_completeness",
     "tests/tick/steps/test_delivery_week.py::test_delivery_week",
     "tests/tick/steps/test_delivery_week.py::test_a_due_week_starts_the_report_and_a_kept_one_starts_nothing",
-    "tests/tick/steps/test_delivery_week.py::test_the_host_job_starts_the_detached_computation_once"
+    "tests/tick/steps/test_delivery_week.py::test_the_host_job_starts_the_detached_computation_once",
+    "tests/swarm/test_delivery_week.py::test_red_runs_per_landing_counts_only_landings_whose_run_was_not_cancelled",
+    "tests/swarm/test_delivery_week.py::test_a_window_whose_runs_all_passed_has_no_red_run_per_landing",
+    "tests/swarm/test_delivery_week.py::test_red_runs_per_landing_is_not_measured_without_a_finished_landing_or_a_whole_listing",
+    "tests/swarm/test_delivery_week.py::test_red_runs_per_landing_is_not_measured_when_github_fails"
   ]
 }

@@ -32,6 +32,8 @@ with (folder / "checks").open("a") as out:
 if Path("red.txt").exists():
     print("ci_prepush: size limits failed")
     sys.exit(1)
+if Path("warn.txt").exists():
+    print("ci_prepush: deleted skills\\n::warning::a profile lists the skill")
 if not (folder / "unstamped").exists():
     (folder / "ci_prepush").write_text(head)
 """
@@ -130,6 +132,16 @@ def test_a_quiet_dev_takes_one_attempt_and_names_the_commit(bench: Bench) -> Non
 
     assert landed["commit"] == f"{bench.remote}/commit/{bench.dev()}"
     assert [set(row) for row in landed["attempts"]] == [{"attempt", "fetch", "rebase", "check", "push"}]
+
+
+@pytest.mark.feature("prepush-deleted-skills")
+def test_a_landing_shows_the_warnings_of_its_green_check(bench: Bench, capsys: pytest.CaptureFixture[str]) -> None:
+    commit(bench.root, "warn.txt", "x\n")
+
+    bench.land()
+
+    assert bench.dev() == git(bench.root, "rev-parse", "HEAD")
+    assert capsys.readouterr().err == "::warning::a profile lists the skill\n"
 
 
 @pytest.mark.feature("one-landing-step")
