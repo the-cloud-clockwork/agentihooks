@@ -122,9 +122,10 @@ def sessions(
         if target == "claude" and any(value in {"-p", "--print"} for value in process.argv[1:]):
             continue
         result.append(Session("", target, name, process, "", "unregistered"))
-    from scripts.swarm.naming import resolve_name
+    from scripts.swarm.naming import resolve_names
 
-    result = [replace(item, name=resolve_name(item.name)) for item in result]
+    names = resolve_names([*dict.fromkeys(item.name for item in result if item.name)])
+    result = [replace(item, name=names.get(item.name, item.name)) for item in result]
     return sorted(result, key=lambda item: (item.target, item.name, item.session_id, item.process.pid))
 
 
