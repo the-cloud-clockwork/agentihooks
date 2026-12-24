@@ -177,6 +177,16 @@ def test_a_failure_that_names_no_module_of_the_round_still_reaches_every_lander(
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_failure_that_names_more_modules_than_a_pass_reads_reaches_every_lander(swarm: Swarm) -> None:
+    seats = [swarm.lander("a", "t-one"), swarm.lander("b", "t-two")]
+    swarm.github.touching = {f"scripts/m{n}.py": ["a"] for n in range(watch.PATHS_A_PASS)}
+    swarm.github.round(900, {7: _pytest_log(test_it="E   " + " ".join(swarm.github.touching))})
+    swarm.refresh()
+    assert [len(swarm.mail(seat)) for seat in seats] == [1, 1]
+    assert sum("path=" in path for path in swarm.github.asked) == watch.PATHS_A_PASS
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_an_error_the_last_finished_round_held_is_not_told_again_until_it_was_repaired(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
     swarm.github.round(900, {7: TYPE_LOG})

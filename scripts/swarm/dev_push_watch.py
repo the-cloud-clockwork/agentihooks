@@ -2,8 +2,8 @@
 
 The promotion refresh of the tick calls it. It reads the failed jobs of a round while the round still runs, so a repair
 can join the next one. An error the last finished round already held is not told again. An error in a file that landings
-of the round changed goes to those landings, any other to every landing of the round; the master hears of an error when
-one of its landings has no live agent or names no task.
+of the round changed goes to those landings, else to those that changed a module its failure text names, else to every
+landing of the round; the master hears of an error when one of its landings has no live agent or names no task.
 """
 
 from __future__ import annotations
@@ -32,11 +32,17 @@ RUNS_JQ = (
     " | {id, status, conclusion, head_sha, html_url} | @json"
 )
 FAILED_JQ = '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | {id, name} | @json'
-LANDED_JQ = ".commits[] | {sha, message: .commit.message} | @json"
+LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filename}) | @json"
 SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
 FILE = re.compile(r"\S+?\.py\b")
+STAMP = re.compile(r"^\S+Z ", re.MULTILINE)
+SECTION = re.compile(
+    r"^_+ (?:ERROR (?:at \w+ of|collecting) )?(\S+?)(?:\[.*)? _+\n(.*?)(?=^(?:_+ .* _+$|=+ |-+ Captured ))",
+    re.MULTILINE | re.DOTALL,
+)
+CHECKOUT = re.compile(r"/[^\s'\"]*/([^\s'\"/]+)/\1/")
 OUTAGES = (*promotion_watch.OUTAGE_SIGNS, "failed to do request")
 OUTAGE_LINES = 15
 REFRESH_MS = 120_000
@@ -79,7 +85,14 @@ def _read(repo: str, endpoint: str, jq: str, run: Callable[..., Any], pages: tup
     return [json.loads(line) for line in _api(repo, run, endpoint, *pages, "--jq", jq).splitlines() if line]
 
 
-def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Callable[..., Any]) -> set[str]:
+def _failure_text(error: str, sections: list[tuple[str, str]]) -> str:
+    """What the pytest report says of a failed test, which heads its section with the test's name and no file."""
+    title = ".".join(error.split("::")[1:]) or error
+    return "".join(body for name, body in sections if name == title)
+
+
+def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Callable[..., Any]) -> dict[str, str]:
+    """The errors a job's log names, each with its failure text."""
     try:
         log = _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
     except dev_red.READ_ERRORS:
@@ -89,28 +102,49 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
         if count < LOG_TRIES:
             raise
         log = ""
-    return errors_of(job["name"].split(" / execute")[0], log)
+    sections = SECTION.findall(STAMP.sub("", log))
+    return {error: _failure_text(error, sections) for error in errors_of(job["name"].split(" / execute")[0], log)}
 
 
-def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> dict[str, set[str]]:
-    """The tasks each commit of the round names, by commit; one that names none counts as a landing no agent holds."""
+def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tuple[dict[str, set[str]], list[str]]:
+    """The tasks each commit of the round names, by commit, and the files the round changed; a commit that names no
+    task counts as a landing no agent holds."""
     found = _read(repo, f"repos/{{owner}}/{{repo}}/compare/{before}...{head}", LANDED_JQ, run)
-    return {commit["sha"]: set(TASK.findall(commit["message"])) or {UNNAMED} for commit in found}
+    tasks = {row["sha"]: set(TASK.findall(row["message"])) or {UNNAMED} for row in found if "sha" in row}
+    return tasks, [row["filename"] for row in found if "filename" in row]
+
+
+def _named(text: str, files: Iterable[str]) -> list[str]:
+    """The modules among the files that a failure text names, by path or by dotted name."""
+    text = CHECKOUT.sub("", text)
+    modules = [path for path in files if "/" in path and path.endswith(".py")]
+    return [
+        path
+        for path in modules
+        if re.search(rf"(?<![\w./-])(?:{re.escape(path)}|{re.escape(path[:-3].replace('/', '.'))})(?!\w)", text)
+    ]
 
 
 def _suspects(
-    repo: str, head: str, errors: Iterable[str], landings: dict[str, set[str]], run: Callable[..., Any]
+    repo: str, head: str, errors: dict[str, list[str]], landings: dict[str, set[str]], run: Callable[..., Any]
 ) -> dict[str, set[str]]:
-    """The tasks that can have caused each error: those that changed its file, else every task of the round."""
+    """The tasks that can have caused each error, given with the modules its text names: those that changed its file,
+    else those that changed such a module, else every task of the round."""
     changed: dict[str, set[str]] = {}
-    suspects: dict[str, set[str]] = {}
-    for error in errors:
-        path = found[0] if (found := FILE.search(error.removeprefix("type errors in "))) else ""
-        if path and path not in changed and len(changed) < PATHS_A_PASS:
-            commits = _read(repo, f"repos/{{owner}}/{{repo}}/commits?sha={head}&path={path}&per_page=30", SHA_JQ, run)
-            changed[path] = {task for commit in commits for task in landings.get(commit["sha"], ())}
-        suspects[error] = changed.get(path) or {task for tasks in landings.values() for task in tasks}
-    return suspects
+
+    def landed(paths: list[str]) -> set[str]:
+        for path in paths:
+            if path not in changed:
+                if len(changed) == PATHS_A_PASS:
+                    return set()
+                asked = f"repos/{{owner}}/{{repo}}/commits?sha={head}&path={path}&per_page=30"
+                commits = _read(repo, asked, SHA_JQ, run)
+                changed[path] = {task for commit in commits for task in landings.get(commit["sha"], ())}
+        return {task for path in paths for task in changed[path]}
+
+    own = {error: landed(FILE.findall(error.removeprefix("type errors in "))[:1]) for error in errors}
+    everyone = {task for tasks in landings.values() for task in tasks}
+    return {error: own[error] or landed(modules) or everyone for error, modules in errors.items()}
 
 
 def _tell(mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]]) -> list[str]:
@@ -147,15 +181,16 @@ def _round(
     done: set[str] = redis.smembers(read)
     unread = [job for job in failed if str(job["id"]) not in done]
     now = unread[:LOGS_A_PASS]
-    found: set[str] = set()
+    found: dict[str, str] = {}
     for job in now:
         found |= _job_errors(redis, slug, repo, job, run)
-    new = sorted(found - redis.smembers(key(slug, "open")) - redis.smembers(errors))
+    new = sorted(found.keys() - redis.smembers(key(slug, "open")) - redis.smembers(errors))
     actions: list[str] = []
     if new:
-        landings = _landings(repo, before, last["head_sha"], run)
+        landings, files = _landings(repo, before, last["head_sha"], run)
+        named = {error: _named(found[error], files) for error in new}
         mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
-        actions = _tell(mail, doc, last, _suspects(repo, last["head_sha"], new, landings, run))
+        actions = _tell(mail, doc, last, _suspects(repo, last["head_sha"], named, landings, run))
     if now:
         redis.sadd(read, *(str(job["id"]) for job in now))
         redis.expire(read, KEEP_S)
