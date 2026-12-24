@@ -780,7 +780,7 @@ def test_a_retiring_master_hands_its_open_message_to_the_lead_once_from_the_inbo
 
     at_lead = [item for world in InboxStore(store.redis).worlds() for item in world.inbox(LEAD)]
     assert [(item.text, item.state) for item in at_lead if item.id == waiting.id] == [("a question", "pending")]
-    assert held.open_items(SECOND) == []
+    assert [item.id for item in held.inbox(SECOND)] == [ask.id]
     assert (held.get(ask.id).state, held.get(ask.id).reason) == ("cancelled", f"master seat {SECOND} retired")
 
 
