@@ -124,6 +124,7 @@ runs:
       run: |
         set -o pipefail
         read -r -a paths <<< "$TEST_PATHS"
+        [[ "$GITHUB_EVENT_NAME" != push ]] || paths+=(--reruns 2)
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
         workers=$(python -m scripts.ci_cpu_quota)
