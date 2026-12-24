@@ -380,6 +380,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,
+    "hive-store-outage": fresh_checks.hive_store_outage,
     "hold-expiry-verdict": _hold_expiry,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,

@@ -34,6 +34,10 @@ def shared_store(client: Any) -> StateStore:
     return _OPENED[BUCKET]
 
 
+def forget() -> None:
+    _OPENED.clear()
+
+
 def value(entry: StateEntry | None) -> Any:
     if entry is None:
         return MISSING

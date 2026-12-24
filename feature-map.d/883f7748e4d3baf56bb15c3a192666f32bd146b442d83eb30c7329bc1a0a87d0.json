@@ -11,6 +11,7 @@
     "tests/hive/test_store_outage.py::test_another_error_still_ends_the_daemon",
     "tests/hive/test_store_outage.py::test_only_a_client_closed_for_good_is_opened_anew",
     "tests/hive/test_store_outage.py::test_the_readiness_marker_is_refreshed_again_after_an_unanswered_headroom_write",
-    "tests/hive/test_store_outage.py::test_a_hive_without_the_message_server_client_still_reconnects_to_redis"
+    "tests/hive/test_store_outage.py::test_a_hive_without_the_message_server_client_still_reconnects_to_redis",
+    "tests/swarm/test_fresh_checks.py::test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_is_kept"
   ]
 }

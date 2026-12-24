@@ -167,3 +167,18 @@ def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_ar
         assert not check()
     with patch.object(state_file, "update"):
         assert not check()
+
+
+@pytest.mark.feature("hive-survives-store-outage")
+def test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_is_kept() -> None:
+    from redis import exceptions
+
+    from scripts.hive import daemon_failures
+
+    check = fresh_proof.CHECKS["hive-store-outage"]
+    assert check()
+    with patch.object(daemon_failures, "lost", return_value=(exceptions.ConnectionError, exceptions.TimeoutError)):
+        with pytest.raises(Exception, match="503"):
+            check()
+    with patch.object(daemon_failures, "lost", return_value=(Exception,)):
+        assert not check()

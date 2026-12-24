@@ -1,3 +1,4 @@
+import builtins
 import sys
 import threading
 import time
@@ -7,8 +8,41 @@ from typing import Any, TypedDict
 
 from redis.exceptions import ConnectionError, ResponseError, TimeoutError
 
+from scripts.events import state
 from scripts.events.bus import StateConflict
-from scripts.hive import registry
+from scripts.hive import hive_state, registry
+from scripts.swarm import name_state
+
+
+def lost() -> tuple[type[Exception], ...]:
+    """The errors of a Redis or a message server that is unavailable, timed out or lost the connection."""
+    silent = (ConnectionError, TimeoutError, builtins.ConnectionError, builtins.TimeoutError)
+    try:
+        from nats import errors
+        from nats.js.errors import NoStreamResponseError, ServiceUnavailableError
+    except ImportError:
+        return silent
+    return (
+        *silent,
+        errors.ConnectionClosedError,
+        errors.ConnectionReconnectingError,
+        errors.NoRespondersError,
+        errors.NoServersError,
+        errors.OutboundBufferLimitError,
+        NoStreamResponseError,
+        ServiceUnavailableError,
+    )
+
+
+def reopen(error: Exception) -> None:
+    """Drops the kept message server stores once their client closed for good, so the next step opens new ones."""
+    try:
+        from nats.errors import ConnectionClosedError
+    except ImportError:
+        return
+    if isinstance(error, ConnectionClosedError):
+        for kept in (hive_state, name_state, state):
+            kept.forget()
 
 
 class Failure(TypedDict):
@@ -27,15 +61,15 @@ class RecoveryWait:
 class WriteFailures:
     active: dict[str, Failure] = field(default_factory=dict)
     dirty: bool = False
-    transport: ConnectionError | TimeoutError | None = None
+    transport: Exception | None = None
 
     def step(self, name: str, action: Callable[[], None], recovery: RecoveryWait | None = None) -> bool:
         self.transport = None
         try:
             action()
-        except (ResponseError, StateConflict, ConnectionError, TimeoutError) as exc:
+        except (ResponseError, StateConflict, *lost()) as exc:
             self.settle(name, exc)
-            if isinstance(exc, (ConnectionError, TimeoutError)):
+            if isinstance(exc, lost()):
                 self.transport = exc
             else:
                 print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)

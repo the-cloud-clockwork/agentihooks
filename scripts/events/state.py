@@ -60,6 +60,11 @@ def _root(config: BusConfig) -> "Bus":
     return bus
 
 
+def forget() -> None:
+    """Drops the kept root connection, so the next store opened through the bucket list opens a new one."""
+    _root.cache_clear()
+
+
 def _listed(bucket: str, env: Mapping[str, str]) -> StateStore:
     config = BusConfig.from_environ(env)
     bus = _root(replace(config, scoped=False))

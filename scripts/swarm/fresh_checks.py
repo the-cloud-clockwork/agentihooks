@@ -206,3 +206,26 @@ def hook_caches_without_redis() -> bool:
         os.utime(guard._pr_signal_flag("probe"), (0, 0))
         ended = not guard._has_pr_signal("probe")
         return held == [True, True] and refused() == [False, False] and armed and ended and not asked.called
+
+
+def hive_store_outage() -> bool:
+    """Whether a hive step keeps the daemon through an unanswered message server and still raises any other error."""
+    from nats.errors import ConnectionClosedError
+    from nats.errors import TimeoutError as Unanswered
+    from nats.js.errors import ServiceUnavailableError
+
+    from scripts.hive import daemon_failures
+
+    writes = daemon_failures.WriteFailures()
+
+    def survives(error: Exception) -> bool:
+        kept = not writes.step("probe", Mock(side_effect=error)) and writes.transport is error
+        return kept and isinstance(error, daemon_failures.lost())
+
+    if not all(map(survives, (ServiceUnavailableError(code=503), Unanswered(), ConnectionClosedError()))):
+        return False
+    try:
+        writes.step("probe", Mock(side_effect=ValueError("probe")))
+    except ValueError:
+        return writes.active["probe"]["count"] == 3
+    return False
