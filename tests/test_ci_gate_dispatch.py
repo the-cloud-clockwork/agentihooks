@@ -192,6 +192,42 @@ def test_a_github_answer_is_read_from_one_bounded_command(monkeypatch: pytest.Mo
     assert ran == [(("gh", "version"), options), (("gh", "api", "repos/o/r/commits/dev"), options)]
 
 
+@pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
+@pytest.mark.parametrize(
+    ("failure", "failures", "waits", "read"),
+    [
+        ("gh: Server Error (HTTP 502)", 1, [5], True),
+        ("connection reset by peer", 2, [5, 10], True),
+        ("gh: Server Error (HTTP 502)", 3, [5, 10], False),
+        ("gh: Not Found (HTTP 404)", 1, [], False),
+    ],
+)
+def test_a_failed_read_is_asked_again_unless_github_refused_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+    failures: int,
+    waits: list[int],
+    read: bool,
+) -> None:
+    left, waited = [failure] * failures, list[float]()
+
+    def answer(command: tuple[str, ...], **_: Any) -> subprocess.CompletedProcess[str]:
+        if left:
+            raise subprocess.CalledProcessError(1, command, stderr=left.pop())
+        return subprocess.CompletedProcess(command, 0, stdout='{"sha": "abc"}')
+
+    monkeypatch.setattr(subprocess, "run", answer)
+    monkeypatch.setattr(gate.time, "sleep", waited.append)
+    if read:
+        assert gate._api("repos/o/r/commits/dev") == {"sha": "abc"}
+    else:
+        with pytest.raises(subprocess.CalledProcessError):
+            gate._api("repos/o/r/commits/dev")
+    assert waited == waits
+    assert capsys.readouterr().err == f"{failure}\n" * failures
+
+
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
 def test_the_start_action_prints_what_became_of_the_gate(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path

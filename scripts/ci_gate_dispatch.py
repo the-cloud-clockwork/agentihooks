@@ -9,6 +9,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -23,6 +25,9 @@ PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 CANDIDATES = 100
 READERS = 16
 TIMEOUT_S = 60
+ATTEMPTS = 3
+BACKOFF_S = 5
+REFUSED = re.compile(r"HTTP 4\d\d")
 
 
 def _run(*command: str) -> str:
@@ -30,7 +35,16 @@ def _run(*command: str) -> str:
 
 
 def _api(path: str) -> Any:
-    return json.loads(_run("gh", "api", path))
+    """GitHub's answer to a read, asked again after a failure that is no refusal of the request itself."""
+    for attempt in range(ATTEMPTS):
+        try:
+            return json.loads(_run("gh", "api", path))
+        except subprocess.CalledProcessError as error:
+            print(error.stderr, file=sys.stderr)
+            if attempt + 1 == ATTEMPTS or REFUSED.search(error.stderr):
+                raise
+            time.sleep(BACKOFF_S * 2**attempt)
+    raise AssertionError("unreachable")
 
 
 def contains(head: str, commit: str) -> bool:
