@@ -18,6 +18,7 @@ rules:
         - /hooks/**
         - /deploy/**
         - /profiles/**
+        - /.github/**
         - hive-code-names.test.py
       exclude:
         - /scripts/ci_runner_reachability.py

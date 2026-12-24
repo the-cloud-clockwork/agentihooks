@@ -12,7 +12,7 @@ from typing import Any
 
 from scripts.events import state
 from scripts.hive import hive_state, names, scope
-from scripts.hive.auth import NAME_ENV, HiveError, members
+from scripts.hive.auth import NAME_ENV, HiveError, member, members
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm_v2.keyspace import INSTALLATION_FILE
 
@@ -255,11 +255,30 @@ def _own_name(client: Any, hive_id: str, stored: dict[str, Any], merged: dict[st
         return asked
     if name := _delivered(hive_id):
         return name
-    if merged.get("ui") == "yes" and not scope.member():
-        from scripts.hive import machine
+    return _first_name(client, hive_id) if merged.get("ui") == "yes" else hive_id
 
-        return names.fresh(machine.recorded(client))
-    return hive_id
+
+def _first_name(client: Any, hive_id: str) -> str:
+    """The name of a hive that has none yet: its member's code, or a fresh one for a hive that is no member; the id
+    where this process cannot tell, or while the member still carries an old name."""
+    if scope.member():
+        return hive_id
+    if found := member(client, hive_id):
+        return str(found["name"]) if names.valid(str(found["name"])) else hive_id
+    from scripts.hive import machine
+
+    return names.fresh(machine.recorded(client))
+
+
+def name_once(client: Any, hive_id: str) -> None:
+    """Names a hive that beats without a name of its own."""
+
+    def write(stored: dict[str, Any] | None) -> object:
+        if not stored or stored.get("name", hive_id) != hive_id:
+            return hive_state.KEEP
+        return {**stored, "name": _first_name(client, hive_id)}
+
+    _amend(client, hive_id, write)
 
 
 @dataclass(frozen=True)
@@ -375,9 +394,11 @@ def register(client: Any, hive_id: str, name: str, repos: list[str]) -> None:
     """Records the name and repos hive create gave a hive; every later heartbeat keeps those repos listed."""
 
     def write(stored: dict[str, Any] | None) -> dict[str, Any]:
-        merged = {**_seeded(hive_id), **(stored or {})}
-        kept = name if merged["name"] == hive_id else merged["name"]
-        return {**merged, "name": kept, "registered_repos": repos, "repos": sorted({*merged["repos"], *repos})}
+        held = stored or {}
+        own = str(held.get("name", hive_id))
+        asked = {**_seeded(hive_id), **held, "name": name if own == hive_id else own}
+        merged = {**asked, "name": _own_name(client, hive_id, held, asked)}
+        return {**merged, "registered_repos": repos, "repos": sorted({*merged["repos"], *repos})}
 
     _amend(client, hive_id, write)
     _index(client, hive_id)

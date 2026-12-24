@@ -101,6 +101,8 @@ def test_a_name_inside_the_rule_is_accepted() -> None:
         ("swarm-hive-1792604647", True),
         ("swarm-master", True),
         ("swarm-master-2", True),
+        ("swarm-hive-003-2", True),
+        ("swarm-hive-001-b", True),
         ("hive-jr63", False),
         ("devbox", False),
         ("swarm-hive-tools", False),
@@ -152,6 +154,30 @@ def test_a_name_another_hive_holds_is_refused_live_or_not(redis: Any, beating: b
 
 
 @pytest.mark.feature("hive-code-names")
+def test_a_created_hive_never_registers_a_name_another_member_or_a_removed_hive_holds(redis: Any) -> None:
+    other = auth.mint(redis, "hive-jr63", PUBLIC)["id"]
+    machine.removal(redis, "hive-kt42", "hive removed")
+    for name, holder in (("hive-jr63", f"hive {other}"), ("hive-kt42", "a removed hive")):
+        with pytest.raises(auth.HiveError, match=f"{name} is already the name of {holder}"):
+            registry.register(redis, "new", name, [])
+
+
+@pytest.mark.feature("hive-code-names")
+def test_an_unnamed_hive_that_beats_is_named_once_and_a_member_takes_its_members_code(redis: Any) -> None:
+    member = auth.mint(redis, "hive-jr63", PUBLIC)["id"]
+    old = auth.mint(redis, "swarm-hive-003", PUBLIC)["id"]
+    for hive_id in ("root", member, old):
+        registry.beat(redis, hive_id, {"heartbeat_at": 5})
+        registry.name_once(redis, hive_id)
+    first = shown(redis, "root")["name"]
+    registry.name_once(redis, "root")
+    assert names.valid(first) and shown(redis, "root")["name"] == first
+    assert shown(redis, member)["name"] == "hive-jr63"
+    assert shown(redis, old)["name"] == old
+    assert registry.update(redis, old, ["ui=yes"])["name"] == old
+
+
+@pytest.mark.feature("hive-code-names")
 def test_a_new_headed_hive_gets_its_own_code_and_headed_is_read_from_its_record(redis: Any) -> None:
     first = registry.update(redis, "root", ["ui=yes"])
     second = registry.update(redis, "vm", ["ui=yes"])
@@ -165,11 +191,12 @@ def test_a_new_headed_hive_gets_its_own_code_and_headed_is_read_from_its_record(
 @pytest.mark.feature("hive-code-names")
 def test_an_old_name_reads_and_stays_until_the_one_command_changes_it(redis: Any) -> None:
     for hive_id in ("root", "vm"):
-        registry.register(redis, hive_id, "swarm-master", [])
+        registry.beat(redis, hive_id, {"name": "swarm-master", "heartbeat_at": registry.wall_ms()})
         registry.update(redis, hive_id, ["ui=yes"])
         registry.beat(redis, hive_id, {"heartbeat_at": registry.wall_ms()})
+        registry.name_once(redis, hive_id)
         assert shown(redis, hive_id)["name"] == "swarm-master"
-    registry.register(redis, "pod", "swarm-hive-003", [])
+    registry.beat(redis, "pod", {"name": "swarm-hive-003"})
     with pytest.raises(auth.HiveError, match="keeps its name swarm-hive-003 for life.*agentihooks hive code-names"):
         registry.update(redis, "pod", ["name=hive-jr63"])
 

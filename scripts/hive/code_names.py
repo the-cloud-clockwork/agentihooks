@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 DONE = "every hive already has its code"
+SHARED = ""
 
 
 def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
@@ -34,10 +35,9 @@ def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
         code = next(filter(names.valid, shown), None) or names.fresh(held)
         held.add(code)
         old = [name for name in shown if name != code]
-        given = "" if member is None and record and record["ui"] == "yes" else next(iter(old), "")
-        made_as = str((record or {}).get("made_as") or (member or {}).get("made_as") or given)
-        if made_as not in ("", code):
-            labels[made_as] = code
+        made_as = str((record or {}).get("made_as") or (member or {}).get("made_as") or next(iter(old), ""))
+        for name in {made_as, *old} - {"", code}:
+            labels[name] = code if labels.get(name, code) == code else SHARED
         if not old and (record is None or record["name"] == code):
             continue
         before = " and ".join(dict.fromkeys(old)) or hive_id
@@ -58,7 +58,7 @@ def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
 def _machines(redis: "Redis", labels: dict[str, str], dry_run: bool) -> list[str]:
     """Moves the name hive add keeps for each machine to its hive's code."""
     client: Any = redis
-    old = {node: name for node, name in client.hgetall(machine.MACHINES).items() if name in labels}
+    old = {node: name for node, name in client.hgetall(machine.MACHINES).items() if labels.get(name)}
     if old and not dry_run:
         client.hset(machine.MACHINES, mapping={node: labels[name] for node, name in old.items()})
     verb = "would name" if dry_run else "named"
@@ -71,7 +71,7 @@ def _herdr(labels: dict[str, str], held: set[str] | None, run: Run, dry_run: boo
     lines: list[str] = []
     for label, saved in sorted(machine.saved_machines(run).items()):
         code = labels.get(label, "")
-        if not code and held is not None and names.COUNTED.fullmatch(label):
+        if label not in labels and held is not None and names.COUNTED.fullmatch(label):
             code = names.fresh(held)
             held.add(code)
         if not code:
