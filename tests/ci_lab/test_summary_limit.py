@@ -64,6 +64,27 @@ def test_github_accepts_the_completed_check_runs_of_a_grade_with_a_thousand_unit
         assert f" and {UNITS - outcomes.KEYS_NAMED} more. " in body["output"]["summary"]
 
 
+def shown(summary: str) -> checks.Output:
+    """Return an output of no units with the summary."""
+    return checks.Output("title", summary, (), "run-7", "b" * 40, "https://lab.example/grades/run-7")
+
+
+@pytest.mark.feature("lab-check-summary-limit")
+@pytest.mark.parametrize("letter", ["a", "\u2500", '"'])
+@pytest.mark.parametrize("budget", [checks.CHECK_RUN_BUDGET, checks.DISPATCH_BUDGET])
+def test_a_rendered_summary_over_its_budget_is_cut_with_a_note_and_keeps_the_grade_s_facts(
+    budget: checks.Budget, letter: str
+) -> None:
+    facts = checks.render(shown(""))["summary"]
+    room = (budget.summary - budget.size(facts)) // budget.size(letter)
+    whole = checks.render(shown(letter * room), budget)["summary"]
+    assert whole == letter * room + facts
+    cut = checks.render(shown(letter * (LIMIT + 1)), budget)["summary"]
+    assert budget.summary - budget.size(letter) < budget.size(cut) <= budget.summary <= LIMIT
+    assert cut.startswith(letter * 1000)
+    assert cut.endswith(checks.SUMMARY_CUT + facts)
+
+
 @pytest.mark.feature("lab-check-summary-limit")
 @pytest.mark.parametrize(("extra", "tail"), [(0, ""), (1, " and 1 more")])
 def test_a_check_summary_names_unit_keys_up_to_its_cap_and_counts_the_rest(extra: int, tail: str) -> None:
