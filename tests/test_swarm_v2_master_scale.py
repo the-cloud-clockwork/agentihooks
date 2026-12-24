@@ -2,9 +2,11 @@ import json
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from scripts.hive import auth
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, metrics_outbox, prompt
 from scripts.swarm import tick as tick_module
@@ -709,6 +711,46 @@ def test_a_regrowth_leaves_an_ask_that_moved_elsewhere(swarm):
     staffed(store, 20)
     run(store, runtime, NOW + 2 * MINUTE + HOLD)
     assert (inbox.get(ask.id).address, inbox.get(ask.id).state) == (LEAD, "pending")
+
+
+@pytest.mark.feature("master-scale-withdraws-asks-of-every-inbox")
+def test_a_regrowth_withdraws_an_ask_held_in_the_hive_inbox_of_the_seat_master(swarm: Any) -> None:
+    store, runtime = swarm
+    second, *_ = grown(swarm)
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    store.put_agent(SLUG, replace(second, hive="m1"))
+    store.seats.occupy(SECOND, second.name, 1)
+    staffed(store, 5)
+    run(store, runtime, NOW + MINUTE)
+    run(store, runtime, NOW + MINUTE + HOLD)
+    hive = InboxStore(store.redis, world="m1")
+    [ask] = hive.pending_items(SECOND)
+    staffed(store, 20)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    assert (hive.get(ask.id).state, hive.get(ask.id).reason) == (
+        "cancelled",
+        f"the swarm grew again, so seat {SECOND} stays",
+    )
+    assert store.redis.hget(masters.MasterSeats(store.redis).key(SLUG), master_scale.RETIRING) is None
+
+
+@pytest.mark.feature("master-scale-withdraws-asks-of-every-inbox")
+def test_a_regrowth_passes_over_an_ask_whose_record_is_gone_and_still_raises_the_count(swarm: Any) -> None:
+    store, runtime = swarm
+    inbox = InboxStore(store.redis)
+    asked(swarm)
+    [gone], [kept] = inbox.pending_items(SECOND), inbox.pending_items(THIRD)
+    store.redis.delete(inbox.key("item", gone.id))
+    staffed(store, 25)
+
+    run(store, runtime, NOW + 2 * MINUTE + HOLD)
+
+    assert inbox.get(kept.id).state == "cancelled"
+    assert count(store) == 5
+    assert masters.seats(SLUG, 5)[4] in [agent.seat for agent in extras(store)]
 
 
 def test_a_retired_seat_names_why_it_moved_and_withdrew_items_and_skips_closed_ones(swarm):
