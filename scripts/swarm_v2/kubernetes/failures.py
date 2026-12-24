@@ -278,7 +278,7 @@ class Recovery:
             return None
         agent = self.store.execution(self.slug, execution_id)
         latest = self._checkpoint(execution_id)
-        tried = self._refused(execution_id)
+        tried = self._refused(self._source(execution_id))
         decision = self.decision(execution_id)
         return {
             "execution_id": execution_id,
@@ -386,8 +386,8 @@ class Recovery:
     def remaining(self, execution_id: str) -> list[dict[str, Any]]:
         """The checkpoints an attempt can still recover from: its source's, less those a worker of this image refused
         to restore."""
-        refused = self._refused(execution_id)
-        entries = self.checkpoints.list(self._source(execution_id))
+        source = self._source(execution_id)
+        refused, entries = self._refused(source), self.checkpoints.list(source)
         return [entry for entry in entries if entry["checkpoint_id"] not in refused]
 
     def _source(self, execution_id: str) -> str:
@@ -400,12 +400,12 @@ class Recovery:
 
     def _session(self, agent: AgentRecord) -> str:
         source = self._source(agent.execution_id)
-        if agent.conversation_id or source == agent.execution_id:
+        if source == agent.execution_id:
             return agent.conversation_id
         return (self.fence(source) or {}).get("native_session", "")
 
-    def _refused(self, execution_id: str) -> set[str]:
-        wanted = (self._source(execution_id), RESTORE_REFUSED, self.compatibility)
+    def _refused(self, source: str) -> set[str]:
+        wanted = (source, RESTORE_REFUSED, self.compatibility)
         rows = [json.loads(raw) for raw in self.store.redis.hvals(self._key(ATTEMPTS))]
         return {row["checkpoint_id"] for row in rows if (row["source"], row["result"], row["compatibility"]) == wanted}
 
@@ -599,11 +599,12 @@ class Recovery:
         A refused restore keeps the continuity it was accepted with."""
         if not self.automatic or self.paused() or reason == IMAGE_PULL:
             return {}, ""
+        source = self._source(agent.execution_id)
         if reason != RESTORE_REFUSED:
-            native = self._checkpoint(agent.execution_id, native_only=True) if agent.conversation_id else {}
-            return native, restoring.NATIVE
+            own = bool(agent.conversation_id) and source == agent.execution_id
+            return self._checkpoint(source, native_only=True) if own else {}, restoring.NATIVE
         refused = self.restore(agent.execution_id)
-        if refused is None or len(self._refused(agent.execution_id)) >= RESTORE_TRIES:
+        if refused is None or len(self._refused(source)) >= RESTORE_TRIES:
             return {}, ""
         recovery = refused["recovery"]
         return self._checkpoint(agent.execution_id, native_only=recovery == restoring.NATIVE), recovery

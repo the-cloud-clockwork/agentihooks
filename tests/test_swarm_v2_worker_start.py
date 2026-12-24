@@ -692,7 +692,7 @@ def test_a_checkpoint_restore_without_a_store_refuses_the_start_and_registers_no
 
 @pytest.mark.feature("restore-retry-older-checkpoint")
 def test_only_a_refused_checkpoint_ends_the_start_with_the_restore_exit_code(monkeypatch, capsys):
-    refusals = [restore.CheckpointRefused("version_changed"), restore.RestoreRefused(restore.STORE_MISSING)]
+    refusals = [restore.CheckpointRefused("corrupt_object"), restore.RestoreRefused(restore.STORE_MISSING)]
 
     def refused(attempt, launch):
         raise refusals.pop(0)
@@ -701,7 +701,7 @@ def test_only_a_refused_checkpoint_ends_the_start_with_the_restore_exit_code(mon
     monkeypatch.setattr(start, "prepare", refused)
     monkeypatch.setattr(start.supervision_runtime, "main", lambda argv: pytest.fail("supervisor ran"))
     assert start.main(["a", "b"]) == 65
-    assert capsys.readouterr().err == "ERROR worker start refused: version_changed\n"
+    assert capsys.readouterr().err == "ERROR worker start refused: corrupt_object\n"
     assert start.main(["a", "b"]) == 64
     assert capsys.readouterr().err == f"ERROR worker start refused: {restore.STORE_MISSING}\n"
 

@@ -74,8 +74,8 @@ Only the operator, or a registered master of the swarm whose credential is bound
 other caller is refused with `forbidden_scope`; the choice is never inferred from a display name.
 
 - `resume` picks the newest complete, compatible checkpoint of the fenced attempt. For a replacement that failed
-  before it confirmed its restore, that is the newest checkpoint of the attempt that lost its work, less the ones a
-  worker of the current image refused. Native continuity is chosen when that checkpoint is native and the attempt held
+  before it confirmed its restore and captured no checkpoint of its own, that is the newest checkpoint of the attempt
+  that lost its work, less the ones a worker of the current image refused. Native continuity is chosen when that checkpoint is native and the attempt held
   a session id; otherwise the replacement is reconstructed from context. With no usable checkpoint the request is refused with `no complete compatible checkpoint to resume from`
   and the seat keeps waiting.
 - `fresh` admits a replacement with no checkpoint. The replacement's task row is read from the ledger so it starts
@@ -163,16 +163,16 @@ agentihooks swarm example restore-decision eng-2 resume
 ```
 
 It takes the newest checkpoint no worker of the current image has refused, and is refused itself when none is left.
-A checkpoint refused under one worker image is offered again after the image changes, so a fix to the worker's
-harness version makes it usable.
+A checkpoint refused under one worker image is offered again after the image changes.
 
-Every restore attempt is one row of the swarm's `attempt-restore-attempts` hash in Redis, keyed by the replacement's
+Every attempt to restore a checkpoint, never a fresh start, is one row of the swarm's `attempt-restore-attempts` hash in Redis, keyed by the replacement's
 execution id: the lost attempt (`source`), the checkpoint, the continuity, the worker image, when it was accepted, and
 its result: `accepted`, then `verified` or the failure reason.
 
 A worker launch that fails for a cause no other checkpoint can cure exits with code 64 as before and waits for a
-decision: no checkpoint store, a malformed directive, a registration that does not match, or a project the worker is
-not granted.
+decision: no checkpoint store, a malformed directive, a registration that does not match, a project the worker is
+not granted, or a worker harness version that cannot resume natively (`unqualified_version`, `version_changed`). For a
+version fault choose `context`, or repair the worker image and choose `resume`.
 
 ### Checkpoint validation and generations
 
@@ -252,8 +252,8 @@ never delete them as caches during a rollback.
 - **The card reads Continue from context instead of Resume native.** The newest usable checkpoint is context only,
   or the attempt never recorded a native session id.
 - **Resume was chosen but the worker did not start.** The worker refused the restore; its log names the reason from
-  the table above. The controller retries from older checkpoints on its own, see
-  [When a restore is refused](#when-a-restore-is-refused). When the seat waits again, run
+  the table above. When the checkpoint is at fault the controller retries from older ones on its own, see
+  [When a restore is refused](#when-a-restore-is-refused). When the seat waits, run
   `agentihooks swarm example restore-decision eng-2 resume` for the next one, or `fresh` when none is left.
 - **A choice was refused as no longer pending.** A decision was already accepted for that attempt, either
   automatically or by an earlier request. Read the card or the task's `recovery` field for the accepted type.
