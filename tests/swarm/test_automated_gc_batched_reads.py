@@ -44,7 +44,7 @@ def started(store: RedisStore, number: int, automated: bool = True) -> AgentReco
     return agent
 
 
-def runtime_of(busy: set[str] = frozenset()) -> Mock:
+def runtime_of(busy: set[str] | frozenset[str] = frozenset()) -> Mock:
     runtime = Mock()
     runtime.observe.side_effect = lambda agent: SimpleNamespace(
         state="working" if agent.name in busy else "idle", typed="", prompt_title="", provider_error=""

@@ -1,5 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -466,7 +467,7 @@ def test_unrelated_activity_answers_are_not_recorded(world, wrong):
     _, _, agent, _, _ = world
     record = {"request": "question", "answers": [], "idle_answers": 0}
     inbox = Mock()
-    found = {
+    found: dict[str, Any] = {
         "question": (inbox, SimpleNamespace(id="question", reason=automated_gc.REPLY_PREFIX + "answer")),
         "answer": (inbox, SimpleNamespace(ref="other" if wrong == "reference" else "question", sender="stranger")),
     }
