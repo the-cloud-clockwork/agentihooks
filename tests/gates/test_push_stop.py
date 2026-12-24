@@ -1,4 +1,3 @@
-import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -763,55 +762,46 @@ def second_tree_with_work(rig):
     return second
 
 
-def slow_origin(rig, seconds):
+def slow_origin(rig: Any, seconds: int) -> None:
+    """Holds a push of the agent's first branch at origin; its second worktree's push goes through."""
     hook = rig.origin / "hooks" / "pre-receive"
-    hook.write_text(f"#!/bin/sh\nsleep {seconds}\n")
+    hook.write_text(f'#!/bin/sh\nread old new ref\n[ "$ref" != "refs/heads/{BRANCH}" ] || sleep {seconds}\n')
     hook.chmod(0o755)
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_gate_is_killed_with_the_reserve_left_inside_the_stop_condition(monkeypatch, rig):
+def test_under_a_slow_push_a_later_gate_is_killed_with_the_reserve_left_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
-    log = install_gate(rig, 0, before="import time\ntime.sleep(30)\n")
-    slow_origin(rig, 2)
+    install_gate(rig, 0, before="import time\ntime.sleep(30)\n")
     timeout = RESERVE_S + FLOOR_S + 4
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop()
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=30, push=2, write=0.5, second_push=2)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
+    assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=2.5)}")
     assert rig.remote_head() == ""
-    assert log.read_text() == f"{rig.tree} \n"
-    slow = re.fullmatch(
-        re.escape(f"{TEMPLATE} The pre push gate did not finish in ")
-        + r"(\d+(?:\.\d)?)"
-        + re.escape(
-            f" s in {rig.tree}, so the stop hook did not push it. Run python -m scripts.ci_prepush there and commit."
-        ),
-        decision.reason,
-    )
-    assert slow
-    assert FLOOR_S <= float(slow.group(1)) <= timeout - RESERVE_S - 2
-    assert 2 <= took <= timeout - RESERVE_S + 0.5
+    assert waits == pytest.approx([timeout - FLOOR_S, timeout - 2 - 0.5 - RESERVE_S])
+    assert clock[0] == pytest.approx(timeout - RESERVE_S)
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_gate_with_less_than_the_floor_left_never_starts(monkeypatch, rig):
+def test_under_a_slow_push_a_later_gate_with_less_than_the_floor_left_never_starts(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     log = install_gate(rig, 0)
-    slow_origin(rig, 1)
     timeout = RESERVE_S + FLOOR_S + 0.5
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop()
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=1, push=1, write=0, second_push=1)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
     assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {GATE_LATE.format(path=rig.tree)}")
     assert rig.remote_head() == ""
     assert not log.exists()
-    assert 1 <= took <= timeout
+    assert waits == pytest.approx([timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(1)
 
 
 def test_a_gate_left_exactly_the_floor_is_started_with_that_budget(monkeypatch, rig):
@@ -892,7 +882,7 @@ class CostedProcess:
 
 
 def charge(
-    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float
+    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float, second_push: float = 0.0
 ) -> tuple[list[float], list[float]]:
     """The clock the stop gate reads, moved only by these costs, and the time each process was given."""
     clock: list[float] = [0.0]
@@ -900,7 +890,7 @@ def charge(
     comment = rig.ledger.comment
 
     def start(argv: list[str], **options: Any) -> CostedProcess:
-        cost = push if "push" in argv else gate
+        cost = gate if "push" not in argv else second_push if f"{BRANCH}-2" in argv[-1] else push
         return CostedProcess(subprocess.Popen(argv, **options), cost, clock, waits)
 
     def slow_comment(*args: Any, **fields: Any) -> None:
@@ -990,21 +980,21 @@ def test_a_passing_gate_is_followed_by_the_push_time_check(monkeypatch, rig):
     assert rig.remote_head() == ""
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_worktree_without_a_gate_is_not_pushed_past_the_stop_condition(monkeypatch, rig):
+def test_under_a_slow_push_a_later_worktree_without_a_gate_is_not_pushed_past_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     rig.commit()
-    slow_origin(rig, 3)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop(started=started)
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=0, push=1, write=0, second_push=3)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
     assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {PUSH_LATE.format(path=rig.tree)}")
     assert rig.remote_head() == ""
-    assert 3 <= took <= timeout
+    assert waits == pytest.approx([timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(3)
 
 
 def test_a_pre_push_gate_killed_by_a_signal_keeps_the_branch_off_origin(rig):
@@ -1026,61 +1016,60 @@ def test_a_pushed_head_with_dirty_files_never_runs_the_gate(rig):
 
 
 @pytest.mark.parametrize("with_gate", [False, True])
-@pytest.mark.wall_clock
-def test_a_push_slower_than_the_budget_is_cut_off_inside_the_stop_condition(monkeypatch, rig, with_gate):
+def test_a_push_slower_than_the_budget_is_cut_off_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, with_gate: bool
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     if with_gate:
         install_gate(rig, 0)
     else:
         rig.commit()
-    slow_origin(rig, 8)
+    slow_origin(rig, 30)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop(started=started)
-    took = time.monotonic() - started
-    assert not decision.allowed
-    assert took < timeout
+    clock, waits = charge(monkeypatch, rig, gate=1, push=8, write=0.5)
+    decision = rig.stop(started=0.0)
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
     assert rig.remote_head() == ""
     assert rig.ledger.comments == []
+    assert waits == pytest.approx([2, timeout - 1 - FLOOR_S] if with_gate else [timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(timeout - FLOOR_S)
+
+
+@pytest.mark.wall_clock
+def test_a_slow_push_is_cut_off_in_real_time(monkeypatch: pytest.MonkeyPatch, rig: Any) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    rig.commit()
+    slow_origin(rig, 60)
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S)
+    monkeypatch.setattr(rig.gate, "_clock", lambda: 0.0)
+    started = time.monotonic()
+    decision = rig.stop(started=0.0)
+    took = time.monotonic() - started
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+    assert rig.remote_head() == ""
+    assert RESERVE_S - FLOOR_S <= took < 30
 
 
 @pytest.mark.parametrize(("spent", "late"), [(1.0, False), (2.5, True)])
-@pytest.mark.wall_clock
-def test_a_second_push_is_cut_off_by_the_budget_the_first_push_left(monkeypatch, rig, spent, late):
+def test_a_second_push_is_cut_off_by_the_budget_the_first_push_left(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, spent: float, late: bool
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     rig.commit()
-    slow = 8
-    hook = rig.origin / "hooks" / "pre-receive"
-    hook.write_text(f'#!/bin/sh\nread old new ref\nif [ "$ref" != "refs/heads/{BRANCH}-2" ]; then sleep {slow}; fi\n')
-    hook.chmod(0o755)
+    slow_origin(rig, 30)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    clock, real_push, pushes = [0.0], push_stop.push, []
-
-    def charged_push(tree, branch, seconds):
-        began = time.monotonic()
-        pushed = real_push(tree, branch, seconds if branch == BRANCH else push_stop.GIT_TIMEOUT_S)
-        pushes.append((seconds, pushed, time.monotonic() - began))
-        clock[0] += spent
-        return pushed
-
-    monkeypatch.setattr(rig.gate, "_clock", lambda: clock[0])
-    monkeypatch.setattr(push_stop, "push", charged_push)
+    clock, waits = charge(monkeypatch, rig, gate=0, push=8, write=0, second_push=spent)
     decision = rig.stop(started=0.0)
-    assert not decision.allowed
+    refused = f"{TEMPLATE} {PUSH_LATE.format(path=rig.tree)}" if late else TEMPLATE
+    assert (decision.allowed, decision.reason) == (False, refused)
     assert rig.remote_head() == ""
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    assert remote(rig, f"{BRANCH}-2")
     assert len(rig.ledger.comments) == 1
-    assert pushes[0][:2] == (pytest.approx(timeout - FLOOR_S), True)
-    assert (PUSH_LATE.format(path=rig.tree) in decision.reason) is late
-    assert len(pushes) == (1 if late else 2)
-    if not late:
-        seconds, pushed, took = pushes[1]
-        assert seconds == pytest.approx(timeout - spent - FLOOR_S)
-        assert not pushed
-        assert took < slow
+    assert waits == pytest.approx([timeout - FLOOR_S] if late else [timeout - FLOOR_S, timeout - spent - FLOOR_S])
+    assert clock[0] == pytest.approx(spent if late else timeout - FLOOR_S)
 
 
 @pytest.mark.parametrize(("seconds", "expected"), [(75, 60), (2, 2)])
