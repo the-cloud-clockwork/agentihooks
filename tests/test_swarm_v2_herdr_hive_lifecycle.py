@@ -776,8 +776,7 @@ def test_removing_a_hive_removes_both_pod_terminals_and_restores_neither(tmp_pat
 @pytest.mark.feature("herdr-hive-pod-terminals")
 def test_a_hive_named_like_a_pod_outlives_the_removal_of_the_hive_it_resembles(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, None)
-    registry.update(store.redis, "hive-old", ["name=swarm-hive-003-1"])
-    registry.beat(store.redis, "hive-old", {"heartbeat_at": NOW})
+    auth.mint(store.redis, "swarm-hive-003-1", "redis://hive.example:6380/2")
     client.machines[0]["label"] = "swarm-hive-003-1"
     machine.removal(store.redis, "swarm-hive-003", "hive removed")
 
