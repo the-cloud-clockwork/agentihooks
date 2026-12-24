@@ -1311,6 +1311,31 @@ def quick_room_after_read() -> bool:
         return [first, tick.tell(folder, seat, herdr), tick.tell(folder, seat, herdr)] == ["room", "room", "idle"]
 
 
+def recall_own_project() -> bool:
+    """Whether task recall asks the brain for the session's project, or for the repositories its task declares."""
+    from hooks import _brain_http
+    from hooks.context import brain_adapter, project_identity
+    from scripts.swarm_ledger import storage
+
+    bound = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_TASK": "t1"}
+    session, declared = (
+        project_identity.ProjectIdentity(name, name, project_id=f"github.com/probe/{name}")
+        for name in ("session", "declared")
+    )
+
+    def asked(repositories: list[str]) -> str:
+        row = {"id": "t1", "title": "saturated hive", "repositories": repositories}
+        with (
+            patch.object(storage, "read_ledger", return_value={"tasks": [row]}),
+            patch.object(project_identity, "resolve_project", return_value=declared),
+            patch.object(_brain_http, "get", return_value=None) as search,
+        ):
+            brain_adapter.task_recall(bound, session)
+        return str(search.call_args.kwargs["params"].get("project"))
+
+    return [asked([]), asked(["/probe"])] == [session.project_id, declared.project_id]
+
+
 def master_seat_words() -> bool:
     """Whether the last live run of the master's seat words passed for both kinds of swarm on the code loaded here."""
     from scripts.swarm import seat_words_smoke

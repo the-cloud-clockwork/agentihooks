@@ -1389,3 +1389,14 @@ def test_the_refresh_job_check_fails_once_the_job_hangs_or_logs_too_little_or_bl
         patch.object(ci_read, "TEST", unbounded if fault == "slow line" else ci_read.TEST),
     ):
         assert fresh_proof.CHECKS["refresh-job-ends-itself"]() is not bool(fault)
+
+
+@pytest.mark.feature("brain-task-recall")
+def test_the_recall_check_fails_once_the_search_names_no_project_or_only_the_session_one() -> None:
+    from hooks.context import brain_adapter
+
+    check = fresh_proof.CHECKS["recall-own-project"]
+    assert check()
+    for asked in ("", "github.com/probe/session", "github.com/probe/declared"):
+        with patch.object(brain_adapter, "_task_projects", return_value=asked):
+            assert not check()

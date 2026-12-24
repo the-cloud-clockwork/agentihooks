@@ -442,6 +442,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
+    "recall-own-project": fresh_checks.recall_own_project,
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,

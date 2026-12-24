@@ -10225,7 +10225,8 @@
         "tests/context/test_task_recall.py::test_the_repositories_a_task_declares_replace_the_session_project",
         "tests/context/test_task_recall.py::test_a_project_that_cannot_be_named_filters_nothing",
         "tests/context/test_task_recall.py::test_a_repository_without_a_name_leaves_the_filter_to_the_named_ones",
-        "tests/context/test_task_recall.py::test_session_start_recalls_for_the_project_it_resolved"
+        "tests/context/test_task_recall.py::test_session_start_recalls_for_the_project_it_resolved",
+        "tests/swarm/test_fresh_checks.py::test_the_recall_check_fails_once_the_search_names_no_project_or_only_the_session_one"
       ]
     },
     {
