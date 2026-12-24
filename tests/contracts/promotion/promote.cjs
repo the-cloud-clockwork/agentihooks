@@ -740,7 +740,25 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
   assert.equal(f.pages.find(args => args.run_id === 42).filter, 'latest');
 });
 
-for (const name of ['mutation-stats-seed', 'test-summary']) {
+const BESIDE = ['mutation-stats-seed', 'mutation-plan', 'mutation-stats (3)', 'mutation-refine', 'mutation-probe (0)',
+  'mutation-replan', 'mutation-shard (47)', 'mutation', 'mutation-outcome'];
+
+for (const [label, job] of [
+  ['a red unit shard', { name: 'unit (3.12, 4)', status: 'completed', conclusion: 'failure' }],
+  ['a unit shard that still runs', { name: 'unit (3.12, 4)', status: 'in_progress', conclusion: null }],
+  ['an unknown red job', { name: 'mutation-extra', status: 'completed', conclusion: 'failure' }],
+  ['an unknown red matrix job', { name: 'extra (mutation)', status: 'completed', conclusion: 'failure' }],
+]) {
+  test(`${label} beside red mutation jobs blocks promotion`, async () => {
+    const f = unstableFixture();
+    BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
+    f.jobs.push({ id: 75, run_id: 42, ...job });
+    await assert.rejects(promote(f));
+    assert.deepEqual(f.writes, []);
+  });
+}
+
+for (const name of [...BESIDE, 'test-summary']) {
   for (const outcome of ['queued', 'in_progress', 'failure', 'cancelled']) {
     test(`an exempt side job never holds the release: ${name} ${outcome}`, async () => {
       const f = unstableFixture();
