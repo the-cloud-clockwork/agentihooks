@@ -1,0 +1,19 @@
+{
+  "id": "mcp-server-python",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "Every MCP server agentihooks starts runs from the Python of the agentihooks command, whose packages a pull and an install keep at the declared versions. The environment the hooks run from may be shared with programs that need an older MCP, so no hook module loads an MCP package, and init starts the server only after it has reinstalled the command.",
+  "seam": "scripts.tool_deps.command_python and the start of each server",
+  "tests": [
+    "tests/test_server_python.py::test_the_command_python_sits_beside_the_installed_command",
+    "tests/test_server_python.py::test_without_an_installed_command_there_is_no_command_python",
+    "tests/test_server_python.py::test_without_an_installed_command_the_server_runs_from_the_hooks_python",
+    "tests/test_server_python.py::test_init_starts_the_server_from_the_command_and_not_the_shared_environment",
+    "tests/test_server_python.py::test_the_service_unit_names_the_command_python",
+    "tests/test_server_python.py::test_init_starts_the_server_after_it_reinstalled_the_command",
+    "tests/test_server_python.py::test_a_launch_starts_the_missing_server_from_the_command",
+    "tests/test_server_python.py::test_the_serena_router_starts_from_the_command",
+    "tests/test_server_python.py::test_the_inbox_channel_and_the_browser_proxy_run_from_the_command",
+    "tests/test_server_python.py::test_every_hook_module_loads_with_no_mcp_package"
+  ]
+}
