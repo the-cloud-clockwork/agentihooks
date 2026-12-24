@@ -81,10 +81,10 @@ def test_a_python_push_with_no_proof_is_told_the_command_after_one_question(
 def test_a_green_proof_of_the_same_tree_is_silent_whatever_its_branch(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    _github(monkeypatch, [_proof(2, _tree(push), "SUCCESS", "eng/two"), _proof(1, _tree(push), "FAILURE")])
+    reads = _github(monkeypatch, [_proof(2, _tree(push), "SUCCESS", "eng/two"), _proof(1, _tree(push), "FAILURE")])
 
     assert _warned(push, capfd) == []
-    assert _logged() == []
+    assert (len(reads), _logged()) == (1, [])
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
@@ -101,7 +101,7 @@ def test_a_red_proof_newer_than_a_green_one_warns_with_its_link(
 @pytest.mark.feature("prepush-type-proof-notice")
 @pytest.mark.parametrize(
     ("conclusion", "said"),
-    [(None, "unfinished type proof of tree {tree}, {runs}/2"), ("SKIPPED", "no type proof of tree {tree}")],
+    [(None, "unfinished type proof of tree {tree}, {runs}/2"), ("SKIPPED", "red type proof of tree {tree}, {runs}/1")],
 )
 def test_a_running_proof_is_named_and_a_run_of_another_proof_counts_for_nothing(
     push: Path,
@@ -111,7 +111,7 @@ def test_a_running_proof_is_named_and_a_run_of_another_proof_counts_for_nothing(
     said: str,
 ) -> None:
     runs = [_proof(2, _tree(push), conclusion)]
-    _github(monkeypatch, runs)
+    _github(monkeypatch, [*runs, _proof(1, _tree(push), "FAILURE")])
 
     told = said.format(tree=_tree(push)[:12], runs=RUNS)
     assert _warned(push, capfd) == [f"::warning::{told}; run it and land on green: {COMMAND}"]
@@ -164,12 +164,16 @@ def test_a_log_that_cannot_be_written_holds_nothing(
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
-@pytest.mark.parametrize("answer", [SwarmError("GitHub API: timed out"), None], ids=["no-answer", "no-such-workflow"])
+@pytest.mark.parametrize(
+    "answer",
+    [SwarmError("GitHub API: timed out"), None, [{"url": RUNS, "checkSuite": None}]],
+    ids=["no-answer", "no-such-workflow", "half-an-answer"],
+)
 def test_github_not_answering_warns_of_nothing_and_holds_nothing(
     push: Path,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
-    answer: SwarmError | None,
+    answer: list[dict[str, Any]] | SwarmError | None,
 ) -> None:
     reads = _github(monkeypatch, answer)
 
@@ -184,13 +188,13 @@ def test_a_slow_github_is_waited_for_no_longer_than_two_seconds(
     from scripts.ci_prepush import type_proof
 
     held = Event()
-    assert type_proof.WAIT_S == 2
-    monkeypatch.setattr(type_proof, "WAIT_S", 0.1)
     monkeypatch.setattr(merge_queue, "graphql", lambda *_, **__: {"resource": None} if held.wait(60) else {})
 
+    asked = type_proof.Asked(type_proof.Push(("team", "repo"), "head", "tree", "eng/one", False))
     began = time.monotonic()
+    assert asked.warning() == ""
+    assert 1.9 < time.monotonic() - began < 10
     assert _warned(push, capfd) == []
-    assert time.monotonic() - began < 30
     held.set()
 
 

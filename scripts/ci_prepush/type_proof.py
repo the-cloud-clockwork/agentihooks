@@ -27,8 +27,8 @@ class Push:
 
 
 def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
-    """Return the state and link of the newest finished proof of the pushed tree, else of one still running, else of the
-    newest green one its branch had on an earlier tree."""
+    """Return the state and link of the newest finished proof of the pushed tree, of a newer one still running when that
+    one is red or missing, else of the newest green one its branch had on an earlier tree."""
     unfinished = earlier = ("", "")
     for run in runs:
         suite, link = run["checkSuite"], run["url"]
@@ -38,9 +38,9 @@ def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
                 if green and not earlier[0] and (suite["branch"] or {}).get("name") == push.branch:
                     earlier = ("earlier", link)
             elif job["status"] != "COMPLETED":
-                unfinished = ("unfinished", link)
+                unfinished = unfinished if unfinished[0] else ("unfinished", link)
             elif job["conclusion"] not in ("SKIPPED", "CANCELLED"):
-                return (GREEN if green else "red", link)
+                return (GREEN, link) if green else unfinished if unfinished[0] else ("red", link)
     return unfinished if unfinished[0] else earlier if earlier[0] else ("no", "")
 
 
@@ -57,10 +57,10 @@ class Asked:
         url = f"https://github.com/{'/'.join(self.push.repository)}/actions/workflows/proofs.yml"
         try:
             workflow = merge_queue.graphql(QUERY, {"url": url}, timeout=READ_S)["resource"]
-        except SwarmError:
-            return
-        if workflow:
-            self.found.append(newest(workflow["runs"]["nodes"], self.push))
+            if workflow:
+                self.found.append(newest(workflow["runs"]["nodes"], self.push))
+        except (SwarmError, KeyError, TypeError) as error:
+            print(f"ci_prepush: type proof not read; GitHub did not answer: {error}")
 
     def warning(self) -> str:
         """Return the one warning line of a push without a green proof and log it, or nothing when the proof is green or
@@ -79,11 +79,11 @@ def _keep(push: Push, state: str, link: str) -> None:
     """Add the push to the gate log of the swarm it is made in, where the pushes without a proof are counted."""
     from scripts.gates import base, log
 
-    who, rows = cast(Any, base).Who.from_env(), cast(Any, log)
-    if not who.swarm:
-        return
+    rows, tool = cast(Any, log), "landing" if push.landing else "push"
     reason = f"{state} head={push.head} tree={push.tree} branch={push.branch} {link}".rstrip()
     try:
-        rows.append(who.swarm, rows.Row.of("type-proof", "observe", who, "landing" if push.landing else "push", reason))
-    except OSError as error:
+        who = cast(Any, base).Who.from_env()
+        if who.swarm:
+            rows.append(who.swarm, rows.Row.of("type-proof", "observe", who, tool, reason))
+    except Exception as error:
         print(f"ci_prepush: type proof notice not logged: {error}")
