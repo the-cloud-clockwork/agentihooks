@@ -1,13 +1,12 @@
 ---
 name: swarm-engineer
 description: >
-  Runs a swarm engineer's loop on one claimed task: join the ledger and keep
-  its watch, answer the inbox, record the issue and pull request, wait on
-  checks, close with the proof the task kind needs, hand off near the context
-  limit, or block when stuck. Use when a session is spawned as a swarm
-  engineer, when the operator says "work this swarm task", "you are an
-  engineer in swarm", or when a task, inbox item or handoff directive arrives
-  for an engineer seat.
+  Runs a swarm engineer's loop on one claimed task: join the ledger, answer the
+  inbox, record the issue and pull request, wait on checks, close with the
+  proof the task kind needs, hand off near the context limit, or block when
+  stuck. Use when a session is spawned as a swarm engineer, when the operator
+  says "work this swarm task", "you are an engineer in swarm", or when a task,
+  inbox item or handoff directive arrives for an engineer seat.
 argument-hint: "<slug> <name>"
 ---
 
@@ -27,9 +26,9 @@ step and to `proof.md` per piece of evidence.
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your task, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your task, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Recon

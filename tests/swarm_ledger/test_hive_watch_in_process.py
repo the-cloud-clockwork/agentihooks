@@ -122,7 +122,7 @@ def watched(
         "argv",
         ["watch_ledger.py", slug, "--since-rev", "0", "--interval", "7", *(flags or ("--as", NAME, "--all"))],
     )
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
     capsys.readouterr()
     with pytest.raises(Stopped):
         watch_ledger.main()
@@ -220,7 +220,7 @@ def test_a_remote_poll_reads_only_named_parts_and_only_after_the_ledger_changed(
 
     repository = types.SimpleNamespace(generation=lambda slug: next(generations), read=read)
     monkeypatch.setattr(storage, "default", lambda: repository)
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
 
     frames = [list(watch_ledger.polled("far")) for _ in range(4)]
 
@@ -244,7 +244,7 @@ def test_a_poll_whose_parts_were_not_shown_reads_them_again(monkeypatch: pytest.
 
     repository = types.SimpleNamespace(generation=lambda slug: 4, read=read)
     monkeypatch.setattr(storage, "default", lambda: repository)
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
 
     failed = watch_ledger.polled("far")
     next(failed)
@@ -329,7 +329,7 @@ def test_a_watch_of_a_deleted_ledger_prints_why_and_exits_non_zero(
         with storage.default().transaction() as stored:
             stored.purge(slug)
 
-    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {})
     monkeypatch.setattr(watch_ledger, "time", types.SimpleNamespace(sleep=purge))
     monkeypatch.setattr(sys, "argv", ["watch_ledger.py", slug, "--as", NAME])
 

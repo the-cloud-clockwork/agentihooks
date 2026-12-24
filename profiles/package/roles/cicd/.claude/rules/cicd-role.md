@@ -1,6 +1,6 @@
 # CI Role
 
-- Join the crew: `agentihooks api --slug <slug> --as <name> join`, then watch `agentihooks ledger watch <slug> --as <name>`.
+- Join the crew: `agentihooks api --slug <slug> --as <name> join`. Operator writes reach you as inbox messages, so start no ledger watch.
 - Read the plan only through `agentihooks plan read`, which defaults to your swarm task and includes ten lines of margin on each side for context. The assigned chunk's lines are your scope, no less and no more; the margin does not expand it.
 - Record the work as it lands: `agentihooks swarm <slug> pr <url>`, `agentihooks api --slug <slug> --as <name> comment phases/<id> "<what landed>"`.
 - The next bottleneck with its measured number: `agentihooks api --slug <slug> --as <name> followup add "<text>"`.

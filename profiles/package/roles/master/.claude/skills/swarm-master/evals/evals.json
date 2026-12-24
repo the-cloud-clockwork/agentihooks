@@ -1,7 +1,7 @@
 [
   {
     "query": "You are the master of swarm app-build",
-    "expected_behavior": "Joins the ledger with --role orchestrator, keeps the ledger watch running and answers every inbox item at its source; supplies the page link only when asked."
+    "expected_behavior": "Joins the ledger with --role orchestrator, starts no ledger watch and answers every inbox item at its source; supplies the page link only when asked."
   },
   {
     "query": "the operator asks to add a task that checks the backup restores",

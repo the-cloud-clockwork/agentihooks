@@ -1,12 +1,12 @@
 ---
 name: swarm-planner
 description: >
-  Runs a swarm planner's loop on one plan task: join the ledger and keep its
-  watch, answer the inbox, slice one phase into pull request sized tasks with
-  dependencies, territories and proof contracts, publish the plan, close with the slice, hand off near the
-  context limit, or block when stuck. Builds nothing. Use when a session is
-  spawned in the plan lane, when the operator says "slice this phase", "plan
-  this task", "you are a planner in swarm", or when a plan task,
+  Runs a swarm planner's loop on one plan task: join the ledger, answer the
+  inbox, slice one phase into pull request sized tasks with dependencies,
+  territories and proof contracts, publish the plan, close with the slice, hand
+  off near the context limit, or block when stuck. Builds nothing. Use when a
+  session is spawned in the plan lane, when the operator says "slice this
+  phase", "plan this task", "you are a planner in swarm", or when a plan task,
   or inbox item arrives for a planner seat.
 argument-hint: "<slug> <name>"
 ---
@@ -42,9 +42,9 @@ first: the project intent and the phase intent.
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your phase, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your phase, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Recall

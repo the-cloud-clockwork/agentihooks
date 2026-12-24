@@ -24,7 +24,7 @@ session, telemetry and install state files).
 | ledger_bin.delete, restore, entries, restored, marks, purge_expired; ledger_clock.turn | bin, archive, active, paused and restore marks | repository.delete, restore; bin_storage over the registry table |
 | ledger_hook.main | gate reads for a bound session | read_ledger(LEDGER_DIR, slug, GATE_READS), read only connection |
 | ledger_hook.serve_ledgers | whether any ledger exists | database file or a legacy JSON waiting for import |
-| watch_ledger.main | existence, event stream | repository.exists, then the v1 event stream |
+| watch_ledger.main | existence, event stream, generation, events, members, warnings, chat instructions and the tasks a new operator write targets | repository.exists, the v1 event stream, then repository.generation and repository.read |
 | swarm_refocus._read_ledger | title, overview, phases, task or priorities | read_ledger, read only |
 | plan_read_guard._plans | artifacts, phases and task of this ledger, artifacts of every ledger | read_ledger, read_ledgers, read only |
 | recall.reindex.reindex, binned, all_slugs; recall.cli.main | whole ledger with events, bin registry, stored slugs | read_document, read_registry, read_slugs, read only; explicit backfill command |

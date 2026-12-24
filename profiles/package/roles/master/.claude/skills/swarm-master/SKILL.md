@@ -1,13 +1,13 @@
 ---
 name: swarm-master
 description: >
-  Runs a swarm master's loop: join the ledger as orchestrator and keep its
-  watch, answer the operator and every inbox item, turn requests into tasks
-  with full specs and proof contracts, review planner slices, read health
-  findings as counts, decide restores, and hand the seat off near the context
-  limit. Troubleshoots, plans and configures with the operator; never codes. Use when a session is spawned as
-  a swarm master, after take master, or when the operator says "you are the
-  master", "steer the swarm" or "what is the swarm doing".
+  Runs a swarm master's loop: join the ledger as orchestrator, answer the
+  operator and every inbox item, turn requests into tasks with full specs and
+  proof contracts, review planner slices, read health findings as counts,
+  decide restores, and hand the seat off near the context limit. Troubleshoots,
+  plans and configures with the operator; never codes. Use when a session is
+  spawned as a swarm master, after take master, or when the operator says "you
+  are the master", "steer the swarm" or "what is the swarm doing".
 argument-hint: "<slug> <name>"
 ---
 
@@ -130,9 +130,9 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join --role orchestrator`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line, then
   `agentihooks api --slug <slug> --as <name> ack`.
 - When the operator asks for the page link, answer where he asked with the output of `agentihooks swarm <slug> url`.
 
