@@ -643,3 +643,17 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
     for authorizes in (master_alone, lambda comment: True):
         with patch.object(trace_plan, "_authorizes", authorizes):
             assert not check()
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
+    from scripts.hub.admission import Admission
+    from scripts.swarm import expert_lineage
+
+    check = fresh_proof.CHECKS["expert-room-hold"]
+    assert check()
+    for held in (False, True):
+        with patch.object(expert_lineage, "room_held", return_value=held):
+            assert not check()
+    with patch.object(Admission, "_expert_hold", return_value="room for 1 more on the hive with 1 kept"):
+        assert not check()

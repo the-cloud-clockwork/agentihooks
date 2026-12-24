@@ -1139,3 +1139,40 @@ def scope_ruling_verdict() -> bool:
     cleared = [ruled(master), ruled("slave@a1b2c3-0002")]
     refused = [ruled("engineer@a1b2c3-0003"), ruled(master, covers=0.1), ruled(master, weakens=0.9)]
     return cleared == ["fail pass"] * 2 and refused == ["fail fail"] * 3
+
+
+def expert_room_hold() -> bool:
+    """Whether a hive with measured room for one agent, far below its cap, keeps that room from ordinary agents while
+    an expert waits, only until the hold runs out, and keeps none with room for one more or with no expert waiting."""
+    from scripts.hive import registry
+    from scripts.hub.admission import Admission
+    from scripts.swarm import expert_lineage
+
+    held: dict[str, int] = {}
+    now = [1]
+
+    def keep(key: str, value: int, nx: bool, px: int) -> None:
+        held.setdefault(key, value)
+
+    def key(slug: str, *parts: str) -> str:
+        return ":".join((slug, *parts))
+
+    redis = SimpleNamespace(set=keep, get=held.get, hget=Mock(return_value=None))
+    agents = SimpleNamespace(agents=Mock(return_value=[]))
+    store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
+    unread = cast(Any, SimpleNamespace())
+    admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
+
+    def refusal(room: int, lineages: list[Any]) -> str:
+        with (
+            patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
+            patch.object(expert_lineage, "running", return_value=lineages),
+            patch.object(Admission, "_expert_room", return_value=room),
+        ):
+            return admission._full("probe", 0)
+
+    waiting = [SimpleNamespace(id="expert-1")]
+    kept = "room for 1 more on the hive with 1 kept" in refusal(1, waiting)
+    spare = refusal(2, waiting) or refusal(1, [])
+    now[0] += expert_lineage.HOLD_MS
+    return kept and not spare and not refusal(1, waiting)
