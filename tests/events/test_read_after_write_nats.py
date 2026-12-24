@@ -6,12 +6,17 @@ import json
 import os
 import time
 from collections import Counter
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from nats.errors import Error as NatsError
+from nats.errors import TimeoutError as BusTimeout
+from nats.js import api
 
 from scripts.events import nats, nats_batch
 from scripts.events.config import BusConfig
@@ -21,7 +26,10 @@ BUCKET, KEY = "readback", "record"
 STREAM, SUBJECT = f"KV_{BUCKET}", f"$KV.{BUCKET}.{KEY}"
 ROUNDS = 1000
 SETTLE_S = 30
-DIRECT, LEADER, BATCH = PATHS = ("direct get", "leader get", "get_many")
+DIRECT, LEADER, BATCH, WIDE = PATHS = ("direct get", "leader get", "get_many", "get_many through a consumer")
+BESIDE = [f"beside-{number}" for number in range(nats_batch.READERS)]
+KEYS = {BATCH: [KEY], WIDE: [*BESIDE, KEY]}
+BEHIND, COPIED = "BEHIND", "copied"
 
 
 def _write(bus: Any, value: int) -> int:
@@ -37,9 +45,9 @@ def _write_and_get(bus: Any, value: int, direct: bool) -> tuple[int, int, int]:
     return bus._loop.run(both())
 
 
-def _write_and_get_many(bus: Any, value: int) -> tuple[int, int, int]:
+def _write_and_get_many(bus: Any, value: int, keys: list[str]) -> tuple[int, int, int]:
     written = _write(bus, value)
-    [entry] = bus.state(BUCKET).get_many([KEY])
+    entry = bus.state(BUCKET).get_many(keys)[-1]
     if entry is None:
         return written, 0, 0
     return written, entry.revision, int(entry.value)
@@ -54,7 +62,8 @@ def _settle(bus: Any, gone: str) -> None:
     stop = time.monotonic() + SETTLE_S
     while True:
         try:
-            _write_and_get_many(bus, 0)
+            for keys in KEYS.values():
+                _write_and_get_many(bus, 0, keys)
             if _leader(bus) not in (None, gone):
                 return
         except (NatsError, asyncio.TimeoutError):
@@ -95,6 +104,8 @@ def test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_
             config = first._loop.run(first._js.stream_info(STREAM)).config
             assert config.num_replicas == 3
             first._loop.run(first._js.update_stream(config=replace(config, allow_direct=True)))
+            for key in BESIDE:
+                first.state(BUCKET).create(key, b"0")
             gone = _leader(first)
             assert gone is not None
             stopped = servers[int(gone.rpartition("-")[2])]
@@ -109,8 +120,8 @@ def test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_
                 for step, path in enumerate(PATHS, 1):
                     value = number * len(PATHS) + step
                     consumers.clear()
-                    if path == BATCH:
-                        written, seq, read = _write_and_get_many(bus, value)
+                    if keys := KEYS.get(path):
+                        written, seq, read = _write_and_get_many(bus, value, keys)
                     else:
                         written, seq, read = _write_and_get(bus, value, path == DIRECT)
                     server = "not named" if path == DIRECT else leader
@@ -137,4 +148,61 @@ def test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_
             for bus in buses.values():
                 bus.close()
     assert reads == dict.fromkeys(PATHS, ROUNDS)
-    assert (old[LEADER], old[BATCH]) == (0, 0), f"{counts}: {[row for row in rows if row['old']][:10]}"
+    wrong = [row for row in rows if row["old"] and row["path"] != DIRECT]
+    assert (old[LEADER], old[BATCH], old[WIDE]) == (0, 0, 0), f"{counts}: {wrong[:10]}"
+
+
+@contextmanager
+def _behind(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Any, Callable[[int], Any]]]:
+    """A bus whose consumers read a second stream, which holds the first write of each key under the same name and
+    sequence but not the last write of KEY, as a server behind the leader does; and what stores a value of KEY there."""
+    create = nats_batch._consumer
+
+    async def elsewhere(js: Any, stream: str, *rest: Any) -> tuple[Any, dict[str, Any]]:
+        sub, info = await create(js, BEHIND, *rest)
+        return sub, {**info, "cluster": {"leader": "behind"}}
+
+    with nats_server.running(folder / "one") as url:
+        bus: Any = nats.open_bus(BusConfig(backend="nats", url=url))
+
+        def store(subject: str, value: int) -> int:
+            return bus._loop.run(bus._js.publish(subject, str(value).encode())).seq
+
+        try:
+            bus.state(BUCKET)
+            copy = api.StreamConfig(
+                name=BEHIND,
+                subjects=[f"{COPIED}.>"],
+                subject_transform=api.SubjectTransform(src=f"{COPIED}.>", dest=">"),
+                max_msgs_per_subject=1,
+            )
+            bus._loop.run(bus._js.add_stream(copy))
+            for key in KEYS[WIDE]:
+                subject = f"$KV.{BUCKET}.{key}"
+                assert store(subject, 1) == store(f"{COPIED}.{subject}", 1)
+            store(SUBJECT, 2)
+            monkeypatch.setattr(nats_batch, "_consumer", elsewhere)
+            yield bus, lambda value: store(f"{COPIED}.{SUBJECT}", value)
+        finally:
+            bus.close()
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_batch_read_from_a_server_behind_the_leader_waits_for_the_last_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _behind(tmp_path, monkeypatch) as (bus, catch_up), ThreadPoolExecutor(1) as pool:
+        read = pool.submit(bus.state(BUCKET).get_many, KEYS[WIDE])
+        early = wait([read], timeout=0.5).done
+        catch_up(2)
+        entries = read.result(10)
+    assert [entry and entry.value for entry in entries] == [*[b"1"] * len(BESIDE), b"2"]
+    assert not early
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_batch_read_from_a_server_that_stays_behind_the_leader_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _behind(tmp_path, monkeypatch) as (bus, _), pytest.raises(BusTimeout):
+        bus.state(BUCKET).get_many(KEYS[WIDE])

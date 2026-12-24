@@ -775,6 +775,20 @@ def test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_i
             assert not check()
 
 
+@pytest.mark.feature("bus-state-batch")
+def test_the_batch_read_check_fails_once_a_server_behind_is_believed_or_few_keys_come_from_one() -> None:
+    from scripts.events import nats_batch
+
+    async def believed(js: Any, stream: str) -> tuple[int, str]:
+        return 0, "behind"
+
+    check = fresh_proof.CHECKS["batch-read-current"]
+    assert check()
+    for name, broken in (("_newest", believed), ("READERS", 0)):
+        with patch.object(nats_batch, name, broken):
+            assert not check()
+
+
 @pytest.mark.feature("plan-shared-slice-own-document")
 def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link() -> None:
     from scripts.swarm_ledger import plan_read

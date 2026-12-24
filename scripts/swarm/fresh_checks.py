@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 
 def how_we_work_open() -> bool:
@@ -1396,6 +1396,36 @@ def record_sweep_pages() -> bool:
     swept = Sweeper(records).sweep()
     listed = call(PARTS) in records.names.call_args_list
     return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
+
+
+def batch_read_current() -> bool:
+    """Whether a batch read goes on until a server behind the leader sent the last write, and few keys come from the
+    leader itself."""
+    import asyncio
+
+    from scripts.events import nats_batch
+
+    def sent(seq: int, data: bytes) -> Any:
+        place = SimpleNamespace(sequence=SimpleNamespace(stream=seq, consumer=seq))
+        return SimpleNamespace(subject="probe.key", data=data, headers={}, metadata=place)
+
+    async def request(subject: str, payload: bytes, timeout: float) -> Any:
+        behind = {"num_pending": 1, "delivered": {"consumer_seq": 0}, "cluster": {"leader": "behind"}}
+        leader = {"state": {"last_seq": 2}, "cluster": {"leader": "leader"}}
+        return SimpleNamespace(data=json.dumps(leader if ".STREAM.INFO." in subject else behind))
+
+    async def read() -> tuple[bytes, Any]:
+        sub = AsyncMock(subject="inbox", next_msg=AsyncMock(side_effect=[sent(1, b"old"), sent(2, b"new")]))
+        nc = Mock(
+            max_payload=1_000_000, new_inbox=lambda: "inbox", subscribe=AsyncMock(return_value=sub), request=request
+        )
+        held = SimpleNamespace(data=b"held", headers={}, seq=2)
+        js = cast(Any, SimpleNamespace(_nc=nc, _prefix="$JS.API", get_msg=AsyncMock(return_value=held)))
+        found = await nats_batch.last_per_subject(js, "probe", ["probe.key"])
+        few = await nats_batch.read_entries(js, "probe", ["key"], "probe.{}".format, AsyncMock(), lambda last: last.seq)
+        return found["probe.key"].data, few[0] and few[0].value
+
+    return asyncio.run(read()) == (b"new", b"held")
 
 
 def plan_own_document() -> bool:
