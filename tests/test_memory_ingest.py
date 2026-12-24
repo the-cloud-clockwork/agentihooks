@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.memory import archive
 from hooks.memory import catalog as catalog_module
 from hooks.memory.api import ingest as ingest_module
 from hooks.memory.api.ingest import RECORD_KINDS, SCHEMA_VERSION, Grant, event_identity, ingest
@@ -16,6 +17,7 @@ pytestmark = pytest.mark.unit
 
 EVIDENCE = Path(__file__).parent.parent / "evidence" / "SV2-SES-04"
 GRANT = Grant("collector", "corpus-a", frozenset({"project-a", "project-b"}))
+PROJECT_B = Grant("collector-b", "corpus-a", frozenset({"project-b"}))
 
 
 def event(sequence, start=None, end=None, project="project-a", text=None):
@@ -167,6 +169,47 @@ def test_unattributed_and_every_granted_project_are_accepted(catalog):
         "project-b",
         "project-a",
     ]
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+@pytest.mark.parametrize(
+    ("sequence", "project", "generation"),
+    [(3, "project-b", "gen-1"), (3, None, "gen-1"), (1, "project-b", "gen-1"), (1, "project-b", "gen-2")],
+    ids=["own-project", "no-project", "occupied-sequence", "other-generation"],
+)
+def test_a_session_of_another_project_is_refused_without_a_trace_of_what_it_holds(
+    catalog: Catalog, sequence: int, project: str | None, generation: str
+) -> None:
+    assert ingest(catalog, GRANT, request([event(1), event(2)]))["state"] == "committed"
+    before = catalog.snapshot()
+    body = request([event(sequence, project=project)], batch_id="batch-2", source_generation=generation)
+    assert ingest(catalog, PROJECT_B, body) == {
+        "schema_version": SCHEMA_VERSION,
+        "operation_id": f"ingest:{ingest_module.digest(body)[:16]}",
+        "state": "rejected",
+        "error": {"class": "evidence_unavailable", "retry": "never", "detail": archive.UNAVAILABLE},
+    }
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+def test_a_replay_into_a_session_that_gained_another_project_is_refused(catalog: Catalog) -> None:
+    body = request([event(1, project="project-b")])
+    assert ingest(catalog, PROJECT_B, body)["state"] == "committed"
+    assert ingest(catalog, GRANT, request([event(2)], batch_id="batch-2"))["state"] == "committed"
+    before = catalog.snapshot()
+    assert error(ingest(catalog, PROJECT_B, body)) == ("evidence_unavailable", archive.UNAVAILABLE)
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+@pytest.mark.parametrize("first", ["project-b", None], ids=["attributed", "unattributed"])
+def test_a_writer_appends_to_its_own_session_beside_a_foreign_one(catalog: Catalog, first: str | None) -> None:
+    ingest(catalog, GRANT, request([event(1)], batch_id="foreign", session_uid="corpus-a:claude:host:s2"))
+    assert ingest(catalog, PROJECT_B, request([event(1, project=first)]))["state"] == "committed"
+    response = ingest(catalog, PROJECT_B, request([event(2, project="project-b")], batch_id="batch-2"))
+    assert response["state"] == "committed" and response["durable_through"] == 2
+    assert len(catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")) == 2
 
 
 def test_record_kinds_are_the_normalized_transcript_kinds():

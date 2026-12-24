@@ -14,10 +14,11 @@ import urllib.error
 import urllib.request
 from http.server import HTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from hooks.memory import service
+from hooks.memory import archive, service
 from hooks.memory.api import records
 from hooks.memory.api import search as search_api
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant
@@ -199,6 +200,27 @@ def test_http_ingest_refuses_scope_widening(served, bank, inputs, outside):
     assert status == 200
     assert result["error"]["class"] == "forbidden_scope"
     assert bank.tools.catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+@pytest.mark.parametrize("own", [False, True], ids=["foreign-session", "own-session"])
+def test_http_ingest_appends_only_to_a_session_of_the_writers_project(
+    served: str, bank: Bank, inputs: dict[str, Any], own: bool
+) -> None:
+    foreign, narrow = inputs["grant"]["projects"][0], inputs["narrow_grant"]["projects"][0]
+    first, second = ingest_body(inputs), ingest_body(inputs)
+    first["events"][0]["project_id"] = narrow if own else foreign
+    second["batch_id"] = "http-ingest-2"
+    second["events"][0].update(sequence=2, byte_start=10, byte_end=20, project_id=narrow)
+    assert call(served, service.INGEST_PATH, first, TOKEN)[2]["state"] == "committed"
+    before = bank.tools.catalog.snapshot()
+    status, _, result = call(served, service.INGEST_PATH, second, NARROW_TOKEN)
+    assert status == 200
+    if own:
+        assert result["state"] == "committed" and result["durable_through"] == 2
+    else:
+        assert result["error"] == {"class": "evidence_unavailable", "retry": "never", "detail": archive.UNAVAILABLE}
+        assert "durable_through" not in result and bank.tools.catalog.snapshot() == before
 
 
 def test_http_ingest_reuses_bounded_json_validation(served):
