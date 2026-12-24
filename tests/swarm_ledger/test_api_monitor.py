@@ -289,6 +289,10 @@ def test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_it
     now[0] = 100.0 + monitor.EVERY_S - 0.5
     assert readings.answer(read) == ({"agents": 1}, int((monitor.EVERY_S - 0.5) * 1000))
     assert reads == [100.0]
+    again = Event()
+    now[0] = 100.0 + monitor.EVERY_S
+    assert readings.answer(lambda: {"again": again.set()})[0] == {"agents": 1}
+    assert again.wait(10)
 
 
 @pytest.mark.feature("monitor-answers-stored-reading")

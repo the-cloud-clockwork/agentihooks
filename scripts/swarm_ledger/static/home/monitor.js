@@ -84,7 +84,7 @@ export function monitor() {
     try {
       const resp = await readMonitor();
       if (!resp.ok) throw new Error(String(resp.status));
-      const { data, age_ms: age = 0 } = await resp.json();
+      const { data, age_ms: age } = await resp.json();
       paint(box, data);
       box.dataset.stale = age > OLD_MS ? "yes" : "no";
       box.dataset.tip = age > OLD_MS ? `These figures were read ${Math.round(age / 1000)} seconds ago` : "";
