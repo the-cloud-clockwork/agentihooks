@@ -24,6 +24,7 @@ from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease, release
 from scripts.routing import master_account
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
+from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
@@ -245,13 +246,18 @@ class Admission:
         if self._unclaimable(slug, request, view.rows):
             return None
         timer.mark("cap")
-        account_hold = self._aside(partial(self._account_hold, slug, lane, view.rows[task_id]))
+        accounts = self._aside(self._accounts)
         reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
                 return kept
-            if full := busy or self._full(request["hive"], reserved) or account_hold.result() or swarm.full():
+            if (
+                full := busy
+                or self._full(request["hive"], reserved)
+                or self._account_hold(slug, lane, view.rows[task_id], accounts)
+                or swarm.full()
+            ):
                 refused(slug, request, full)
                 held: dict[str, str] = {hive_admission.HELD: full}
                 return held
@@ -272,11 +278,14 @@ class Admission:
             return True
         return False
 
-    def _account_hold(self, slug: str, lane: str, task: dict[str, Any]) -> str:
-        environ = dict(os.environ)
+    def _accounts(self) -> list[Account]:
+        """The account rows of every hive, the live masters looked up once for all of them."""
         with master_account.one_reading():
-            rows = offer_quota.accounts(environ, time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
-        return ACCOUNT_HOLD if not offer_quota.available(self.store.config(slug), lane, task, rows, environ) else ""
+            return offer_quota.accounts(dict(os.environ), time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
+
+    def _account_hold(self, slug: str, lane: str, task: dict[str, Any], accounts: Future[list[Account]]) -> str:
+        config, rows = self.store.config(slug), accounts.result()
+        return ACCOUNT_HOLD if not offer_quota.available(config, lane, task, rows, dict(os.environ)) else ""
 
     def _held(self, offer: str) -> dict[str, Any] | None:
         """The admission kept for the offer, whichever hive asked for it; None when none is kept."""
