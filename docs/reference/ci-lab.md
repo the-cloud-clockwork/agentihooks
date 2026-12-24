@@ -3310,6 +3310,21 @@ A failed static or test unit with no log to show is named in the summary with th
 stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer
 served its commit. A passing unit adds no log, and the required check shows only unit keys.
 
+A unit the lab lost, one that ended `lost` or `crash` once its lost retry was spent, shows a
+log too, after those of the failed units and within the same limits. It says that the lab reached no
+verdict on the unit, names the worker of each attempt and how the attempt ended, with the first line
+of any crash reason, and ends with the retries spent:
+
+```
+The lab lost this unit and reached no verdict on it: this is not a failed test or check.
+Attempt 1 on worker-a: its worker stopped renewing the lease
+Attempt 2 on worker-b: its worker stopped renewing the lease
+Retries spent: 1
+```
+
+The scheduler writes that log from the unit's record in `lab/grades/<run>/units/<key>.json` and stores
+no `log.txt` for it. A dropped unit, whose job record was gone, shows none.
+
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
 units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
 url grades them again.

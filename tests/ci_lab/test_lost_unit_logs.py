@@ -63,20 +63,32 @@ def test_a_failed_unit_s_log_comes_before_the_log_of_a_lost_one_on_a_red_check(l
     assert "Retries spent: 0\n" in shown
 
 
-@pytest.mark.feature("lab-lost-unit-log")
 def test_the_log_of_a_unit_whose_worker_crashed_names_each_crash_with_secrets_redacted(lab: Callable[..., Run]) -> None:
-    item = unit(1)
-    run = opened(lab, item)
-    first = leased(run, "worker-a")
-    assert run.leases(100).crash(first.job, first.token, f"OSError: no disk {TOKEN}")
-    run.tick(1300)
-    run.finish(leased(run, "worker-b"), outcomes.CRASH)
-    run.tick(1310)
+    run = opened(lab, unit(1))
+    for worker, at in (("worker-a", 1100), ("worker-b", 1300)):
+        grant = leased(run, worker)
+        assert run.leases(100).crash(grant.job, grant.token, f"OSError: no disk {TOKEN} {'x' * 1900}\n  frame")
+        run.tick(at)
 
     shown = text(run)
-    assert f"Attempt 1 on worker-a: {EXPIRED} after a crash: OSError: no disk [REDACTED:github_token]\n" in shown
-    assert "Attempt 2 on worker-b: its worker reported crash\nRetries spent: 1\n" in shown
+    assert NO_VERDICT in shown
+    for attempt, worker in ((1, "worker-a"), (2, "worker-b")):
+        crash = f"{EXPIRED} after a crash: OSError: no disk [REDACTED:github_token] x"
+        assert f"Attempt {attempt} on {worker}: {crash}" in shown
+    assert "xx\nRetries spent: 1\n" in shown
     assert TOKEN not in shown
+    assert "frame" not in shown
+
+
+@pytest.mark.feature("lab-lost-unit-log")
+def test_a_unit_whose_worker_reports_a_crash_after_the_retry_names_both_workers(lab: Callable[..., Run]) -> None:
+    run = opened(lab, unit(1))
+    run.finish(leased(run, "worker-a"), outcomes.CRASH)
+    run.tick(1010)
+    run.finish(leased(run, "worker-b"), outcomes.CRASH)
+    run.tick(1020)
+    ended = "its worker reported crash"
+    assert f"Attempt 1 on worker-a: {ended}\nAttempt 2 on worker-b: {ended}\nRetries spent: 1\n" in text(run)
 
 
 @pytest.mark.feature("lab-lost-unit-log")

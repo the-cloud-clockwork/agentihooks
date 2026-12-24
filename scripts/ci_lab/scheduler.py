@@ -2058,7 +2058,7 @@ class Scheduler:
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
-        logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, slots)
+        logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
         summary += unread
         page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None

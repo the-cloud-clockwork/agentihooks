@@ -16,16 +16,18 @@ from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
 from scripts.ci_lab.contract import METRICS_PORT
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
-from scripts.ci_lab.outcomes import PASSED, UNGRADED, UNSTORED
+from scripts.ci_lab.outcomes import LOST, PASSED, UNGRADED, UNSTORED
 from scripts.ci_lab.queue import Job
 
-__all__ = ["address", "keep", "read", "report"]
+__all__ = ["address", "keep", "loss", "read", "report"]
 
 SERVED = re.compile(
     r"lab/(?:(?!grades/)[a-z]+/[0-9a-f]{64}/(?:report\.json|log\.txt)"
     r"|grades/[A-Za-z0-9-]+/(?:units/[a-z]+-v[0-9]+-[0-9a-f]{64}\.json|checks/[a-z0-9-]+\.txt))"
 )
 GONE = "the job record was gone when the scheduler collected the unit"
+NO_VERDICT = "The lab lost this unit and reached no verdict on it: this is not a failed test or check."
+REASON_CHARS = 500
 
 
 class Graded(Protocol):
@@ -78,6 +80,33 @@ def keep(objects: Objects, grade: Graded, unit: Final, job: Job | None, uploaded
             "lease_history": list(job.lease_history),
         }
     _replace(objects, f"{_records(grade.run)}{unit.key}.json", json.dumps(record, indent=2).encode())
+
+
+def _ending(attempt: dict[str, Any]) -> str:
+    """Return how one attempt of a lost unit ended, with the first line of the crash reason its worker sent, cut to
+    REASON_CHARS once redacted; only a reaped lease keeps when it was reaped."""
+    if "reaped_ms" not in attempt:
+        return f"its worker reported {attempt['outcome']}"
+    reason = redact(str(attempt.get("crash") or "").partition("\n")[0], mode="strict")[:REASON_CHARS]
+    return "its worker stopped renewing the lease" + (f" after a crash: {reason}" if reason else "")
+
+
+def loss(objects: Objects, run: str, key: str) -> str:
+    """Return the log of a unit a run lost, from the record kept of it: that it reached no verdict, each attempt's worker
+    and ending, and the retries spent; empty when no job record was kept."""
+    path = f"{_records(run)}{key}.json"
+    record: dict[str, Any] = json.loads(objects.read(path)) if objects.exists(path) else {}
+    if "job" not in record:
+        return ""
+    attempts = list(record["lease_history"])
+    if record["outcome"] != LOST:
+        attempts.append(record)
+    lines = [
+        NO_VERDICT,
+        *(f"Attempt {number} on {each['worker']}: {_ending(each)}" for number, each in enumerate(attempts, 1)),
+        f"Retries spent: {record['attempts']}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def _line(unit: Final, path: str, base: str) -> str:
