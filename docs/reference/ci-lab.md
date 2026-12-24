@@ -4061,6 +4061,11 @@ a pull request into `dev` runs as follows:
 A name that is no job of the base's workflows fails the authority step with
 `lab.authoritative names unknown gates: <names>`.
 
+A listed job, in `lab.authoritative` or `lab.queue.authoritative`, that holds a static gate reading a context
+name the lab cannot supply fails the authority step too, and `python -m scripts.ci_wiring` in the lint job, with
+`<list> names <job>, but the lab cannot grade <gate> (<missing names>).` naming every such gate. The scheduler
+builds no unit for such a gate, so the listed job would lose that part of its grade.
+
 #### The check run the lab posts
 
 The scheduler posts each skipped gate on the grade's first pass, beside the `queued` posts of the
@@ -4151,6 +4156,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
 | The authority step fails with `lab.authoritative names unknown gates: <names>` | A listed name is no job id of the base's workflows | Correct the name in `delivery.yaml` by pull request |
+| The authority step fails with `<list> names <job>, but the lab cannot grade <gate> (<missing names>).` | A static gate of the listed job reads a context name outside `static_gates.LEASE_FIELDS` | Take the job off the list, or make the gate read a name the lab supplies |
 | The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Run `agentihooks ci lab rerequest` on the check run url, as the message says |
 
 ## Worker executors

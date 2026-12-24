@@ -33,6 +33,7 @@ __all__ = [
     "discover",
     "gate_commit_ids",
     "main",
+    "ungradable",
 ]
 
 COMMIT_ID_FIELDS: tuple[str, ...] = (
@@ -348,7 +349,7 @@ def discover(
         for label, body in _jobs(job, jobs[job], reusable or {}):
             if "uses" in body:
                 continue
-            steps, held = body["steps"], _matrix(body)
+            steps, held = body.get("steps", ()), _matrix(body)
             for index, step in enumerate(steps):
                 found = _workers(label, step, registry or {}, steps[:index], held)
                 single = None if found else _gate(label, step, registry or {}, steps[:index], held)
@@ -357,6 +358,24 @@ def discover(
                         raise ValueError(f"{gate.name} names two gate steps")
                     gates[gate.name] = gate
     return tuple(gates.values())
+
+
+def ungradable(root: Path, listed: Mapping[str, Sequence[str]]) -> list[str]:
+    """Return one line per authority list of listed and job it names that holds a static gate the lab cannot grade,
+    naming each such gate of the tree at root with its missing context names. Lists keep their order; jobs and gates
+    are sorted. A tree with no Tests workflow holds no static gate."""
+    path = root / WORKFLOW
+    if not path.is_file() or not any(set(STATIC_JOBS).intersection(jobs) for jobs in listed.values()):
+        return []
+    lacking: dict[str, list[str]] = {}
+    for gate in discover(path.read_text(), reusable=ci_wiring.load(root)):
+        if gate.missing:
+            lacking.setdefault(gate.job.partition("/")[0], []).append(f"{gate.name} ({', '.join(gate.missing)})")
+    return [
+        f"{key} names {job}, but the lab cannot grade {', '.join(sorted(lacking[job]))}."
+        for key, jobs in listed.items()
+        for job in sorted(lacking.keys() & set(jobs))
+    ]
 
 
 def commit_ids(graded_commit: str, head: str, base: str) -> dict[str, str]:

@@ -10,7 +10,7 @@ from typing import Any, cast
 import jsonschema
 import yaml
 
-from scripts.ci_lab import static_exclusions
+from scripts.ci_lab import static_exclusions, static_gates
 from scripts.ci_lab.units import Priority
 
 DELIVERY = "delivery.yaml"
@@ -93,7 +93,8 @@ def gates(root: Path) -> frozenset[str]:
 
 
 def lab(root: Path) -> Mapping[str, Any]:
-    """Return the lab block of the tree's delivery.yaml, validated against the schema and the tree's own gates."""
+    """Return the lab block of the tree's delivery.yaml, validated against the schema, the tree's own gates and the
+    context names the lab supplies to the static gates of each listed job."""
     document = yaml.safe_load((root / DELIVERY).read_text())
     _validate(document, DELIVERY_SCHEMA, DELIVERY)
     block = document["lab"]
@@ -106,6 +107,9 @@ def lab(root: Path) -> Mapping[str, Any]:
         unknown = sorted(set(names) - known)
         if unknown:
             raise DeliveryError(f"{key} names unknown gates: {', '.join(unknown)}")
+    refused = static_gates.ungradable(root, listed)
+    if refused:
+        raise DeliveryError(" ".join(refused))
     return block
 
 

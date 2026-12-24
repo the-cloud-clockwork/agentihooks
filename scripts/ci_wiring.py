@@ -132,6 +132,13 @@ def _declaration_problems(declared: dict[str, dict[str, Any]], fields: tuple[str
     ]
 
 
+def _listed(lab: Lab) -> dict[str, list[str]]:
+    return {
+        "lab.authoritative": lab.get("authoritative", []),
+        "lab.queue.authoritative": lab.get("queue", {}).get("authoritative", []),
+    }
+
+
 def _lab_problems(workflows: dict[str, dict[Any, Any]], declared: dict[str, dict[str, Any]], lab: Lab) -> list[str]:
     jobs = {f"{file}/{job_id}" for file, workflow in workflows.items() for job_id in workflow.get("jobs") or ()}
     problems = _declaration_problems(declared, LAB_FIELDS)
@@ -145,13 +152,9 @@ def _lab_problems(workflows: dict[str, dict[Any, Any]], declared: dict[str, dict
         for key, entry in declared.items()
         if entry.get("replaces") and entry["replaces"] not in jobs
     ]
-    listed = {
-        "lab.authoritative": lab.get("authoritative", []),
-        "lab.queue.authoritative": lab.get("queue", {}).get("authoritative", []),
-    }
     return problems + [
         f"{key} names {gate}, but {CONFIG} declares no {LAB_PREFIX}{gate} lab gate."
-        for key, gates in listed.items()
+        for key, gates in _listed(lab).items()
         for gate in gates
         if f"{LAB_PREFIX}{gate}" not in declared
     ]
@@ -217,6 +220,8 @@ def _promotion_problems(root: Path, workflows: dict[str, dict[Any, Any]], lab: L
 
 
 def main(argv: list[str] | None = None) -> int:
+    from scripts.ci_lab import static_gates
+
     parser = argparse.ArgumentParser(description=f"fail unless every pull request job is a need of {GATE}")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
@@ -225,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     delivery = args.root / DELIVERY
     lab: Lab | None = yaml.safe_load(delivery.read_text())["lab"] if delivery.is_file() else None
     problems = check(workflows, config, lab) + _promotion_problems(args.root, workflows, lab)
+    problems += static_gates.ungradable(args.root, _listed(lab or Lab()))
     jobs = sum(len(workflow.get("jobs") or cast(dict[Any, Any], {})) for workflow in workflows.values())
     print(f"{len(workflows)} workflows, {jobs} jobs, {len(problems)} wiring problems")
     for problem in problems:
