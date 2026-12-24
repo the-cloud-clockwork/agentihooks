@@ -52,6 +52,11 @@ ENTRIES = (
 )
 
 
+def tracked(path: Path, root: Path = ROOT) -> Path:
+    """The tracked file for ``path``: beside a mutants copy, whose trampolines repeat each function once per mutant."""
+    return root.parent / path.relative_to(root) if root.name == "mutants" else path
+
+
 @cache
 def source(module: str) -> str:
     """The text of a module of this repository, empty for one outside it."""
@@ -60,7 +65,7 @@ def source(module: str) -> str:
     except (ImportError, ValueError):
         return ""
     inside = spec is not None and spec.origin and Path(spec.origin).is_relative_to(ROOT)
-    return Path(str(spec.origin)).read_text() if spec and inside else ""
+    return tracked(Path(str(spec.origin))).read_text() if spec and inside else ""
 
 
 @cache

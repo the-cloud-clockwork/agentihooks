@@ -7,7 +7,6 @@ register entry, which gives its number, the way that number should move and the 
 """
 
 import ast
-from pathlib import Path
 
 import pytest
 
@@ -226,7 +225,7 @@ def unregistered(found: set[str]) -> set[str]:
 
 
 def claim_source() -> str:
-    return Path(claim_hold.__file__).read_text()
+    return hold_discovery.source(claim_hold.__name__)
 
 
 def planted_source() -> str:

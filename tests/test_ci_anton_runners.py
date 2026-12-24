@@ -24,10 +24,11 @@ TRUSTED = (
 
 LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch", "anton-oss-queue"
 QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
+DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
 def pool(label):
-    route = label if label == QUEUED else f"'{label}'"
+    route = label if label in (QUEUED, DOCKER_ROUTED) else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
@@ -116,7 +117,7 @@ MOVED = {
     ("test.yml", "mutation-probe"): BATCH,
     ("test.yml", "mutation-replan"): LIGHT,
     ("test.yml", "mutation-shard"): BATCH,
-    ("test.yml", "mutation-stats"): BATCH,
+    ("test.yml", "mutation-stats"): DOCKER_ROUTED,
     ("test.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
@@ -271,6 +272,7 @@ def resolve(runs_on, **github):
         return runs_on
     expression = body.group(1).replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
+    expression = re.sub(r"needs\.[\w-]+\.outputs\.[\w-]+", "''", expression)
     names = {
         "github": Context(github),
         "fromJSON": json.loads,

@@ -779,7 +779,7 @@ def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
         "FIRST_REPORT": report,
         "FIRST_EXIT": str(first_exit),
     }
-    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, capture_output=True, text=True)
+    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, cwd=tmp_path, capture_output=True, text=True)
     return done.returncode, len((tmp_path / "calls").read_text().splitlines())
 
 
