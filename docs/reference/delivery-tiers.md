@@ -23,19 +23,19 @@ The control catalog, levels, thresholds and `delivery.yaml` declaration the tier
 
 Each tier has a wall time budget. A check outside the minimum moves to promotion.
 
-## Pull requests into dev
-
-Work on this repository lands on `dev` by direct push, so no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Three files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `test.yml`, `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
-
-A pull request from an outside contributor or a fork runs nothing on our own runners, and a master reads it.
-
-`Gate — Protected` also works without a pull request run of Tests. When the `test.yml` on the base branch has no `pull_request` trigger, `scripts.ci_tests_start` does not wait for that run and `scripts.gate_required_status` follows the protected grade. While the base branch has the trigger, a head without the run stays held, also when the head removes the trigger itself.
-
 The sections below describe the jobs of this repository's workflows as they run today.
 
 How a green promotion run merges `dev` into `main` and creates the release is in [Promotion and releases](promotion.md).
 
 Removing the queue tier, so that a pull request merges on its pull request verdict and a red `dev` grade reverts its culprit, was evaluated with a no go verdict in [Post merge testing with automatic revert](../research/post-merge-testing.md).
+
+## Pull requests into dev
+
+Work on this repository lands on `dev` by direct push, so no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Three files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `test.yml`, `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
+
+A pull request from an outside contributor or a fork never runs on our own runners: its jobs run on GitHub's hosted runners only, and in a swarm a master reads it.
+
+`Gate — Protected` also works without a pull request run of Tests. When the `test.yml` on the base branch has no `pull_request` trigger, `scripts.ci_tests_start` does not wait for that run and `scripts.gate_required_status` follows the protected grade. While the base branch has the trigger, a head without the run stays held, also when the head removes the trigger itself.
 
 ## Lab authority and back pressure
 
