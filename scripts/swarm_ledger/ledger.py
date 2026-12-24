@@ -1358,13 +1358,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     from scripts.gates import Who
     from scripts.gates.identity import refusal
-
-    resolve_name = ports.swarm().naming.resolve_name
+    from scripts.tick.adapters import writer_client
 
     args = build_parser().parse_args()
     if text := refusal(args.name, Who.from_env()):
         sys.exit(f"agentihooks ledger: {text}")
-    args.name = resolve_name(args.name) if args.name else args.name
+    args.name = writer_client.resolved(args.name, REQUEST_TIMEOUT) if args.name else args.name
     if not args.slug or not (args.name or args.command in ("url", "show", "tree", "hierarchy", "get", "tasks")):
         sys.exit("--slug and --as are required")
     handler = vars(args).get("handler") or globals()[f"cmd_{args.command.replace('-', '_')}"]

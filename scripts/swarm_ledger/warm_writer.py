@@ -17,11 +17,11 @@ from typing import Any
 
 from scripts.gates import talk
 from scripts.scheduler.service import ROOT, revision
-from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger import ledger_server, ports
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.repository import host_entries, postgres
 from scripts.tick.adapters import database_ledger
-from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
+from scripts.tick.adapters.writer_client import NAMES, RAISED, connected, socket_path
 
 CHECK_S = 5.0
 PROBE_S = 1.0
@@ -65,6 +65,16 @@ def watched(sock: socket.socket, path: str) -> Generator[None]:
         os.close(answered)
 
 
+def replied(asked: dict[str, Any]) -> tuple[int, bytes]:
+    """The status and body of one request: the name the swarm holds an asked name under now, else the in process
+    ledger API answer."""
+    if asked["path"] == NAMES:
+        swarm: Any = ports.swarm()
+        return 200, json.dumps({"name": swarm.naming.resolve_name(asked["payload"]["name"])}).encode()
+    _, status, body = database_ledger.replied(asked["slug"], asked["path"], asked["payload"], asked["headers"])
+    return status, body
+
+
 class Answering(socketserver.StreamRequestHandler):
     """One ledger API request on the writer socket, answered as the caller it names."""
 
@@ -78,9 +88,7 @@ class Answering(socketserver.StreamRequestHandler):
         asked = json.loads(sent)
         with database_ledger.acting(asked["principal"]), watched(self.connection, asked["path"]):
             try:
-                _, status, body = database_ledger.replied(
-                    asked["slug"], asked["path"], asked["payload"], asked["headers"]
-                )
+                status, body = replied(asked)
             except Exception as exc:
                 self.wfile.write(raised(exc))
                 raise

@@ -1,0 +1,14 @@
+{
+  "id": "ledger-name-from-warm-writer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-latency",
+  "behaviour": "A ledger command asks this host's warm writer for the name the swarm holds its agent under and opens no names store connection of its own; it looks the name up itself inside a tick pass, when no writer listens or when the writer does not answer the question. A session acting under its own name passes the identity pin with no lookup.",
+  "seam": "scripts.swarm_ledger.ledger.main over the host writer socket, warm_writer.replied and scripts.gates.identity.refusal",
+  "tests": [
+    "tests/swarm_ledger/test_writer_client.py::test_a_ledger_command_asks_the_host_writer_for_its_name_and_opens_no_names_store",
+    "tests/swarm_ledger/test_writer_client.py::test_a_name_no_writer_answers_is_looked_up_from_the_command",
+    "tests/swarm_ledger/test_writer_client.py::test_a_name_asked_inside_a_tick_pass_never_goes_to_the_writer",
+    "tests/swarm_ledger/test_warm_writer.py::test_the_writer_answers_the_name_the_swarm_holds_now",
+    "tests/gates/test_identity.py::TestRefusal::test_own_name_passes_without_a_names_store_lookup"
+  ]
+}

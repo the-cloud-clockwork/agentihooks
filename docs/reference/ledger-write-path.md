@@ -77,12 +77,22 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Cost | Time | State |
 |---|---|---|
 | Client imports in each command | about 0.9 s of CPU | Open |
-| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once |
+| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once; since 24 December the client asks the writer, 0.01 s |
 | The write itself in the writer | 0.26 to 0.54 s | Every write |
-| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Some writes |
+| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records, 0.03 s |
 | Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
 | Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
+
+A command's name is the one question to the writer that is no ledger API request: `writer_client.resolved` sends the
+path `names` and the writer answers the name the swarm holds now, over the names store connection it keeps open. The
+client looks the name up itself inside a tick pass, when no writer listens, or when an older writer answers `404`.
+
+On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writes 0.7 s apart took a median of 0.73 s,
+11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower
+ones were the first write of a new writer, 2.6 s, which reads the host copy and makes its own copy of it, a 1.7 s wait
+for the ledger lock, and a pause of the host. Two processes that write to the same thread also slow each other: a
+revision conflict costs a retry, and the refused write used up the writer's private copy, 0.6 s to make again.
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
