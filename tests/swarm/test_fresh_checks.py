@@ -268,3 +268,14 @@ def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_a
         assert not check()
     with patch.object(join_report, "read_each", reports_alone):
         assert not check()
+
+
+@pytest.mark.feature("storage-own-errors")
+@pytest.mark.parametrize("name", ["StoreGone", "BadValue"])
+def test_the_storage_errors_check_fails_once_either_store_raises_another_class(name: str) -> None:
+    from scripts.storage import errors
+
+    check = fresh_proof.CHECKS["storage-own-errors"]
+    assert check()
+    with patch.object(errors, name, KeyError):
+        assert not check()

@@ -413,3 +413,26 @@ def status_batched_reads() -> bool:
         return len(client.mock_calls) + len(names.mock_calls)
 
     return requests(8) == requests(1)
+
+
+def storage_own_errors() -> bool:
+    """Whether a failed call on Redis and one on NATS records each raise our class and still the Redis client's."""
+    from redis import exceptions as client
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
+
+    from scripts.inbox import record_commands
+    from scripts.storage import errors
+    from scripts.storage.redis_backend import redis
+
+    def raises(call: Callable[[], object], ours: type[Exception], theirs: type[Exception]) -> bool:
+        try:
+            call()
+        except Exception as error:
+            return isinstance(error, ours) and isinstance(error, theirs)
+        return False
+
+    gone = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
+    return raises(lambda: gone.get("probe"), errors.StoreGone, client.ConnectionError) and raises(
+        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, client.DataError
+    )
