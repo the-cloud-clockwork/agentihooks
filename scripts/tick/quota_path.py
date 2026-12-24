@@ -1,4 +1,7 @@
+import sys
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from contextvars import copy_context
 from copy import copy
 from typing import Any
@@ -58,6 +61,25 @@ def gather_by(
     return {**found, "fields": changed, "seated": seated(store, slug)}
 
 
+@contextmanager
+def comments_after() -> Generator[None, None, None]:
+    """Hold back the ledger comments of the quota decisions stored in the block and send them once it ends, so a block
+    that takes the placement lock lets go of it first. A comment that fails is printed and dropped."""
+    later: list[Callable[[], None]] = []
+    token = capacity.COMMENTS_LATER.set(later)
+    try:
+        yield
+    finally:
+        capacity.COMMENTS_LATER.reset(token)
+        for comment in later:
+            with timing.step("quota comment", report=False):
+                try:
+                    comment()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"quota comment dropped, the step goes on: {exc}", file=sys.stderr)
+
+
+@comments_after()
 def refresh(
     slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int, deadline: Deadline
 ) -> list[str]:

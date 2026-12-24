@@ -765,6 +765,10 @@ was placed in between. When its time ends during a reading, it lets go of the
 lock at once and the late reading ends alone, so the placing steps that wait for
 the lock go on.
 
+The ledger comment about a changed decision goes out after the lock is let go,
+timed as the row `quota comment` inside the step. A comment that fails is
+printed and dropped, and the step goes on.
+
 ### The flat pass graph
 
 `engine.run_graph(steps, ctx, apply=None, finished=None, gate=None)` runs

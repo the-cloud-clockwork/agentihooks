@@ -1,6 +1,7 @@
 import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -22,6 +23,7 @@ SCALED_LANES = ("eng", "ci", "plan")
 LABELS = {"claude": "Claude", "codex": "Codex"}
 CODEX_SHARE = 0.3
 SHARED_LANES = ("eng", "ci")
+COMMENTS_LATER: ContextVar[list[Callable[[], None]] | None] = ContextVar("quota_comments_later", default=None)
 
 
 @dataclass(frozen=True)
@@ -1031,11 +1033,19 @@ def apply(
     store.redis.set(store.key(slug, "quota-capacity"), json.dumps(decision))
     if changed and rows:
         task = next((row for row in rows.values() if not row.get("done")), next(iter(rows.values())))
-        try:
-            if hasattr(ledger, "capacity_comment"):
-                ledger.capacity_comment(slug, task["id"], text, now_ms)
-            else:
-                ledger.comment(slug, task["id"], text, by="swarm")
-        except LedgerRefused as exc:
-            print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
+
+        def comment() -> None:
+            try:
+                if hasattr(ledger, "capacity_comment"):
+                    ledger.capacity_comment(slug, task["id"], text, now_ms)
+                else:
+                    ledger.comment(slug, task["id"], text, by="swarm")
+            except LedgerRefused as exc:
+                print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
+
+        later = COMMENTS_LATER.get()
+        if later is None:
+            comment()
+        else:
+            later.append(comment)
     return found["skipped"] + ([text] if changed else [])
