@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.ci_lab.units import Priority, priority_of
-from scripts.ci_lab.webhooks import NOTICE, PLANT, HeadEvent, pull_lane
+from scripts.ci_lab.webhooks import GATE, NOTICE, PLANT, HeadEvent, pull_lane
 from scripts.ci_runner_trust import ACTORS, validate_actors
 
 __all__ = [
@@ -34,7 +34,7 @@ RECONCILE = "reconcile"
 PULL_REQUEST = "pull_request"
 PROMOTER = "tcc-main-ci[bot]"
 PROMOTION = re.compile("promotion/([0-9a-f]{40})")
-TIER_EVENTS = {"check_run": PULL_REQUEST, NOTICE: PULL_REQUEST, PLANT: PULL_REQUEST}
+TIER_EVENTS = {"check_run": PULL_REQUEST, NOTICE: PULL_REQUEST, PLANT: PULL_REQUEST, GATE: PULL_REQUEST}
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class GradeRequest:
     """One head of one repository the lab is asked to grade against its base, in a tier, for an actor. A pull
     request head carries its pull request number, 0 for every other event, and, once resolved, the test merge
     GitHub built for it, empty until then. A promotion pull request into main names the graded dev revision it
-    carries, empty for every other head."""
+    carries, empty for every other head. A gate request is the head of a gate run on dev."""
 
     repo: str
     head: str
@@ -54,6 +54,7 @@ class GradeRequest:
     pull_number: int = 0
     graded_commit: str = ""
     promotion: str = ""
+    gate: bool = False
 
 
 def request_from(event: HeadEvent) -> GradeRequest:
@@ -67,6 +68,7 @@ def request_from(event: HeadEvent) -> GradeRequest:
         bypass_negative=event.action == RERUN,
         plant=event.event == "plant",
         pull_number=event.pull_number,
+        gate=event.event == GATE,
     )
 
 

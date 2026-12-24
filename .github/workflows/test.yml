@@ -1,4 +1,5 @@
 name: Tests
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}
 
 on:
   pull_request:
@@ -494,6 +495,7 @@ jobs:
           AUTHORITATIVE: ${{ steps.authority.outputs.authoritative }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           LAB_APP: ${{ vars.AGENTIHOOKS_LAB_APP }}
+          GATE_BASE: ${{ inputs.base }}
         run: python -m scripts.ci_lab_verdict verdict . "$AUTHORITATIVE" "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"
 
   # Pull requests run only the tests their change reaches; the merge queue still runs every shard before merge.
