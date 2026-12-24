@@ -19,7 +19,6 @@ from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.api.errors import APIError
 from tests.hive import test_controller_launch
 from tests.hub import test_admission
-from tests.store_double import StoreDouble
 from tests.swarm_ledger.api_fakes import as_services
 
 controller = test_controller_launch.setup
@@ -47,6 +46,8 @@ def ledger_reads(store: RedisStore) -> Iterator[None]:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[RedisStore]:
+    from tests.store_double import StoreDouble
+
     monkeypatch.delenv(SWITCH, raising=False)
     placements().logged.cache_clear()
     held = RedisStore(StoreDouble())
