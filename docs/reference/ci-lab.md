@@ -3821,10 +3821,12 @@ and time follow the size of the change.
 | `stats` | One stats request over the unit's test file, with the copy as root and `CI_LAB_MUTATION_CACHE` | The runner exits 0 |
 | `mutant` | A stats request over the test files the unit's manifest names with the same cache, then a mutant request with the unit's mutant names, the tests those stats records show reaching its function with their seconds, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET` and `CI_LAB_MUTATION_CAP` | The runner exits 0 and every row reads `killed` |
 
-A mutant unit whose lease carries no manifest raises `mutant unit <key> carries no manifest of the
-test files to trace`, and one with a member the copy holds behind no trampoline raises `mutant unit
-<key> names mutants its tree holds behind no trampoline`, both before the runner starts: the
-scheduler and the worker disagree on the change, which must not grade as a surviving mutant.
+A mutant unit whose stored manifest is gone when it is leased completes as `missing_manifest` before
+any tree is made, as a test unit does: its gate fails, the check summary names the unit, no verdict
+is stored and a requeue or a new push grades it again. A mutant unit with a member the copy holds
+behind no trampoline raises `mutant unit <key> names mutants its tree holds behind no trampoline`
+before the runner starts: the scheduler and the worker disagree on the change, which must not grade
+as a surviving mutant.
 
 The stats request of a mutant unit reuses every record in `CI_LAB_MUTATION_CACHE` whose inputs
 still match, such as those the grade's stats units stored, and measures only the other test files.

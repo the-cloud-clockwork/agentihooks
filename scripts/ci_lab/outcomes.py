@@ -3,7 +3,7 @@
 A worker completes a lease with one of COMPLETED; the queue sets lost on an expired lease and the scheduler sets
 dropped on a job a newer head removed, so neither is ever a completion. UNGRADED names the outcomes that end a unit
 without a verdict: the store keeps none for them, a gate never fails on them and the queue starts such a job again.
-MISSING_MANIFEST fails a test unit whose stored dependency manifest was gone at lease; UNSTORED names the outcomes
+MISSING_MANIFEST fails a test or mutant unit whose stored manifest was gone at lease; UNSTORED names the outcomes
 the store keeps no verdict for and the queue starts again, UNGRADED and it. UNSERVED ends a unit whose commit the
 remote no longer serves: it fails its gate closed and the store keeps no verdict for it; the scheduler retires it
 only when no ref GitHub serves reaches its head, and the queue never restarts a retired one.
@@ -67,12 +67,12 @@ def lost_units(keys: Sequence[str]) -> str:
 
 
 def missing_manifests(keys: Sequence[str]) -> str:
-    """Return the line a check's summary adds for its units that ended missing their stored dependency manifest, empty
+    """Return the line a check's summary adds for its units that ended missing their stored manifest, empty
     when none did."""
     if not keys:
         return ""
     return (
-        f"\n{len(keys)} units failed because their stored dependency manifest expired before their lease: "
+        f"\n{len(keys)} units failed because their stored manifest expired before their lease: "
         f"{key_list(keys)}. A rerun of this check does not grade them again; a requeue or a new push regrades them."
     )
 

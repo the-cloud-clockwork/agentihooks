@@ -329,8 +329,8 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
 
 
 def _missing_manifest(root: Path, unit: Unit) -> Finished:
-    """Return a test unit's explicit failure for a lease that carries no stored dependency manifest, with a report
-    naming the unit and a log saying so, before any tree, venv or test run."""
+    """Return the explicit failure of a test or mutant unit whose lease carries no stored manifest, with a report
+    naming the unit and a log saying so, before any tree, venv or run."""
     report = _report(root, {"missing_manifest": unit.key, "seconds": 0.0})
     log = report.parent / "log.txt"
     log.write_text(f"{unit.key}: missing manifest\n")
@@ -380,10 +380,8 @@ def _trampolined(tree: Path, base: str, head: str) -> list[str]:
 
 
 def _traced(unit: Unit, written: Sequence[str]) -> list[str]:
-    """Return the test files a mutant unit's manifest names for its stats, refusing a unit that carries none and one
-    with a member the tree holds behind no trampoline."""
-    if not unit.manifest:
-        raise ValueError(f"mutant unit {unit.key} carries no manifest of the test files to trace")
+    """Return the test files a mutant unit's manifest names for its stats, refusing a unit with a member the tree holds
+    behind no trampoline."""
     missing = sorted(set(unit.members).difference(written))
     if missing:
         raise ValueError(f"mutant unit {unit.key} names mutants its tree holds behind no trampoline: {missing}")
@@ -420,8 +418,11 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     tree of the head that holds behind trampolines the functions the head changes against the lease's base,
     graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root;
     the report counts the git and uv cache lookups it made. A lease that names a graded commit runs in that
-    commit's tree and traces its changes against the lease's base instead of the bare head."""
+    commit's tree and traces its changes against the lease's base instead of the bare head. A mutant unit whose lease
+    carries no manifest ends missing_manifest before any of that."""
     unit = lease.unit
+    if unit.kind == MUTANT and not unit.manifest:
+        return _missing_manifest(root, unit)
     take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
