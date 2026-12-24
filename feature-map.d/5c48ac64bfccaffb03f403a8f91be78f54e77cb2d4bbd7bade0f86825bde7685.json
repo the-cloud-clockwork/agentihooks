@@ -1,6 +1,6 @@
 {
   "id": "swarm-tick-store-calls",
-  "origin": "task",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
   "behaviour": "A finished tick step record names how many record store requests the step made and how long it waited on them, those of nested steps and fanned out work included, and a quota snapshot times its prepared half apart from its accounts.",
   "seam": "timing.step over records.Records and quota_path.gather",
