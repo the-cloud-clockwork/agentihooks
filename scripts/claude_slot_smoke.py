@@ -125,7 +125,7 @@ class World:
 
     def environ(self, name: str = "", login: tuple[Path, Path] | None = None) -> dict[str, str]:
         """The environment of a launch: ``name`` is its agent name, ``login`` the config and login folder it starts in."""
-        return {
+        found = {
             "HOME": str(self.root / "home"),
             "AGENTIHOOKS_HOME": str(self.store),
             "PYTHONPATH": str(self.code),
@@ -135,9 +135,12 @@ class World:
             "TERM": "dumb",
             "LANG": "C.UTF-8",
             "DISABLE_AUTOUPDATER": "1",
-            **({"AGENTIHOOKS_AGENT_NAME": name} if name else {}),
-            **(dict(zip(LOGIN_KEYS, map(str, login), strict=True)) if login else {}),
         }
+        if name:
+            found["AGENTIHOOKS_AGENT_NAME"] = name
+        if login:
+            found.update(zip(LOGIN_KEYS, [str(folder) for folder in login], strict=True))
+        return found
 
     def run(self, command: list[str], environ: Mapping[str, str]) -> tuple[int, str]:
         with subprocess.Popen(
@@ -343,7 +346,8 @@ def play(world: World, numbers: list[int]) -> list[Step]:
     ]
     for wave in waves:
         with ThreadPoolExecutor(len(wave)) as pool:
-            steps += pool.map(lambda named: timed(*named), wave)
+            running = [pool.submit(timed, label, step) for label, step in wave]
+            steps += [step.result() for step in running]
     return sorted(steps, key=lambda step: step.label)
 
 
