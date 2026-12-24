@@ -415,12 +415,12 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_released_map_step(root, base, grade))
     steps.extend(_size_step(root, merge_base, grade, own))
     if moved is None or not _comments_stand(root, moved, own):
         steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
+    steps.extend(_released_map_step(root, base, grade))
     steps.extend(_untested_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
