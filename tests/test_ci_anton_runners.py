@@ -191,6 +191,7 @@ CLASSED = {
     ("gate-required.yml", "report"),
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),

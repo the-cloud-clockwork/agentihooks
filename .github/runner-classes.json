@@ -36,6 +36,7 @@
   "promote.yml/promote": "hosted",
   "proofs.yml/branch-type-gate": "standard",
   "proofs.yml/lab-plants": "light",
+  "proofs.yml/planner-sandbox": "hosted",
   "proofs.yml/queue-evidence": "light",
   "protected-execution-fixture.yml/admission": "hosted",
   "protected-execution-fixture.yml/execute": "hosted",
