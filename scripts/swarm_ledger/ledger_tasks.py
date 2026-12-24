@@ -1010,12 +1010,12 @@ def _leave_phase_plan(doc: dict[str, Any], task: dict[str, Any], fields: dict[st
 
 
 def _name_held_slice(doc: dict[str, Any], task: dict[str, Any], fields: dict[str, Any]) -> bool:
-    """Name the slice the task holds when the write links another plan and names none, with the slice record of the
-    phase's plan when that is the plan."""
+    """Name the slice the write names, else the one the task holds, when the write links another plan, with the slice
+    record of the phase's plan when that is the plan."""
     from scripts.swarm_ledger import plan_read
 
     held = fields.get("plan_slice", task.get("plan_slice"))
-    if "plan_url" not in fields or fields.get("slice") or not held:
+    if "plan_url" not in fields or not held:
         return False
     if not plan_read.moves_plan(doc, task, {**task, **fields}):
         return False
@@ -1048,13 +1048,13 @@ def _set_slice(doc: dict, op: dict, ctx: OpContext) -> bool:
     _leave_phase_plan(doc, task, fields, phase)
     if fields.get("follow_up"):
         return _follow_up(op, ctx)
-    relinked = not supplied_slice and _name_held_slice(doc, task, fields)
+    relinked = _name_held_slice(doc, task, fields)
     if not supplied_slice and not relinked:
         return True
     from scripts.swarm_ledger import plan_ranges, plan_read
 
     link = fields.get("plan_url", task.get("plan_url", ""))
-    if relinked:
+    if not supplied_slice:
         link = plan_read.published_link(doc, link)
     try:
         fields["plan_lines"] = plan_ranges.task_slice(doc, phase, fields["plan_slice"], link)

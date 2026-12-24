@@ -115,6 +115,53 @@ def _slave_lane_held() -> bool:
     return False
 
 
+def _relinked(named: dict[str, str], others: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    """What a task on the plan of its phase holds after a link to its own plan and after the link back."""
+    from unittest.mock import MagicMock, patch
+
+    from scripts.swarm_ledger import ledger_tasks, plan_ranges
+
+    texts = {
+        "probe:phase": "# Plan\n<!-- slice: first -->\nStep\n",
+        "probe:own": "# Own\nIntro\n<!-- slice: first -->\nStep\n",
+    }
+    task: dict[str, Any] = {"id": "t", "lane": "eng", "phase": "p", "plan_url": "probe:phase", "plan_slice": "first"}
+    task |= {"plan_lines": "2-3", "slice": "slices/phase.first"}
+    ref = {"artifact": "probe:phase", "lines": "1-3"}
+    doc: dict[str, Any] = {
+        "plans": [{"id": name, "artifact": f"probe:{name}"} for name in ("phase", "own")],
+        "phases": [{"id": "p", "plan": "plans/phase", "plan_ref": ref}],
+        "slices": [{"id": "phase.first", "phase": "phases/p", "anchor": "first", "lines": "2-3"}],
+        "tasks": [task, *others],
+    }
+
+    def stored(ref: dict[str, str], doc: dict[str, Any]) -> str:
+        return texts[ref["artifact"]]
+
+    context: Any = MagicMock(refused=[], meta={}, stamps={}, slug="probe", dirty=False)
+    seen: list[tuple[Any, ...]] = []
+    with patch.object(plan_ranges, "stored_text", side_effect=stored):
+        for link in ("probe:own", "probe:phase"):
+            write = {"op": "task_update", "by": "planner", "item": "tasks/t", "fields": {"plan_url": link, **named}}
+            seen.append((ledger_tasks.apply(doc, write, context), task["plan_lines"], task["slice"]))
+    return seen
+
+
+def _plan_relinked_slice() -> bool:
+    """Whether a task linked to its own plan and back takes its slice's lines in each, and its slice record back."""
+    return _relinked({}, []) == [(True, "3-4", ""), (True, "2-3", "slices/phase.first")]
+
+
+def _plan_relinked_named_slice() -> bool:
+    """Whether a link back to the phase's plan that names the held slice gives its slice record, and is refused while
+    another open task holds that slice."""
+    named = {"plan_slice": "first"}
+    holder = {"id": "o", "phase": "p", "plan_slice": "first", "plan_lines": "2-3"}
+    free, held = _relinked(named, []), _relinked(named, [holder])
+    away = (True, "3-4", "")
+    return free == [away, (True, "2-3", "slices/phase.first")] and held == [away, (False, "3-4", "")]
+
+
 def _receipt_rule() -> bool:
     published = Runtime("o/r", "abc", 1000)
     return not admits(published, 1000) and admits(published, 1001)
@@ -687,7 +734,8 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "plan-own-document": fresh_checks.plan_own_document,
     "plan-own-slice-record": fresh_checks.plan_own_slice_record,
-    "plan-relinked-slice": fresh_checks.plan_relinked_slice,
+    "plan-relinked-named-slice": _plan_relinked_named_slice,
+    "plan-relinked-slice": _plan_relinked_slice,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "prepush-type-proof": fresh_checks.prepush_type_proof,

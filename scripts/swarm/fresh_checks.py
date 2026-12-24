@@ -1829,36 +1829,6 @@ def plan_own_slice_record() -> bool:
     return [task.get("slice") for task in tasks] == ["slices/phase.first", "slices/phase.first", None]
 
 
-def plan_relinked_slice() -> bool:
-    """Whether a task linked to its own plan and back takes its slice's lines in each, and its slice record back."""
-    from scripts.swarm_ledger import ledger_tasks, plan_ranges
-
-    texts = {
-        "probe:phase": "# Plan\n<!-- slice: first -->\nStep\n",
-        "probe:own": "# Own\nIntro\n<!-- slice: first -->\nStep\n",
-    }
-    task: dict[str, Any] = {"id": "t", "lane": "eng", "phase": "p", "plan_url": "probe:phase", "plan_slice": "first"}
-    task |= {"plan_lines": "2-3", "slice": "slices/phase.first"}
-    ref = {"artifact": "probe:phase", "lines": "1-3"}
-    doc: dict[str, Any] = {
-        "plans": [{"id": name, "artifact": f"probe:{name}"} for name in ("phase", "own")],
-        "phases": [{"id": "p", "plan": "plans/phase", "plan_ref": ref}],
-        "slices": [{"id": "phase.first", "phase": "phases/p", "anchor": "first", "lines": "2-3"}],
-        "tasks": [task],
-    }
-
-    def stored(ref: dict[str, str], doc: dict[str, Any]) -> str:
-        return texts[ref["artifact"]]
-
-    context: Any = MagicMock(refused=[], meta={}, stamps={}, slug="probe", dirty=False)
-    seen: list[tuple[Any, ...]] = []
-    with patch.object(plan_ranges, "stored_text", side_effect=stored):
-        for link in ("probe:own", "probe:phase"):
-            write = {"op": "task_update", "by": "planner", "item": "tasks/t", "fields": {"plan_url": link}}
-            seen.append((ledger_tasks.apply(doc, write, context), task["plan_lines"], task["slice"]))
-    return seen == [(True, "3-4", ""), (True, "2-3", "slices/phase.first")]
-
-
 def documentation_own_evidence() -> bool:
     """Whether a documentation task takes the commits its own source closed with, else that source's pull request."""
     from hooks.context import documentation_evidence
