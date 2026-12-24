@@ -1839,6 +1839,19 @@ def step_starvation_rounds() -> bool:
     return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)
 
 
+def join_reports_open_only() -> bool:
+    """Whether the join report table this session's hive reads on every beat has rows and holds no report that ended
+    over a minute ago. A beat clears the row an older release's session leaves, so a younger one is not judged."""
+    from scripts.hive import join_report
+    from scripts.swarm import store as stores
+    from scripts.swarm.commands import hive_id
+
+    store: Any = cast(Any, stores).connect()
+    rows = join_report.listing(store.redis, hive_id())
+    cleared = int(time.time() * 1000) - 60_000
+    return bool(rows) and all(row.get("ended_at", cleared) >= cleared for row in rows)
+
+
 def fix_check_names_command() -> bool:
     """Whether the ledger command prints every registered check, and the master and planner skills name it and copy none."""
     from contextlib import redirect_stdout
