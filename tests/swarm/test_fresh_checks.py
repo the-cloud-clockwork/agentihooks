@@ -1020,3 +1020,23 @@ def test_the_login_folder_check_fails_once_the_session_reads_a_copy(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "s-1")
     assert not check()
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_age() -> None:
+    from scripts.swarm_ledger.api import monitor
+
+    answer = monitor.Readings.answer
+
+    def waits(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        age_ms = answer(readings, read)[1]
+        return read(), age_ms
+
+    def ageless(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        return answer(readings, read)[0], 0
+
+    check = fresh_proof.CHECKS["monitor-stored-reading"]
+    assert check()
+    for wrong in (waits, ageless):
+        with patch.object(monitor.Readings, "answer", wrong):
+            assert not check()
