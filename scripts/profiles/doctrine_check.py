@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -28,6 +29,8 @@ GUARD = re.compile(r"([a-z][a-z0-9_]*_(?:guard|lockdown|breaker))(?:\.py)?")
 LINK = re.compile(r"\]\(<?([^)\s>]+)")
 SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 CITED = re.compile(r"((?:[A-Z][\w-]*\s+)*Manifesto)\s+§\s*(\d+(?:\.\d+)*)")
+HEADED = re.compile(r"^#{2,6} (\d+(?:\.\d+)*)", re.M)
+Slot = Callable[[dict[str, Any], Mapping[str, str]], Path | None]
 WORD = re.compile(r"[a-z0-9]+")
 TITLE_WEIGHT = 3
 K1, B = 1.2, 0.75
@@ -80,12 +83,15 @@ def measured(home: Path) -> dict[str, int]:
 
 def _layers(home: Path) -> list[Path]:
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
-    held = dict(profile_chain.bundle_roots(state))
+    bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
+    shared = cast(Slot, profile_chain.shared_bundle_path)(state, os.environ)
+    user = cast(Slot, profile_chain.user_bundle_path)(state, os.environ)
     linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
     chain = ",".join(profile_chain.rendered_chain(home))
-    dirs = profile_chain.profile_dirs(held.get("root"), chain, linked, held.get("user"), held.get("shared"))
-    layers = [profile_chain.layer_root(root) for root in held.values()]
-    return layers + [path for _, path in profile_chain.unlayered(dirs, held.values())]
+    dirs = profile_chain.profile_dirs(bundle, chain, linked, user, shared)
+    roots = [root for root in (bundle, shared, user) if root is not None]
+    layers = [sidecar.PACKAGE, *(profile_chain.layer_root(root) for root in roots)]
+    return layers + [path for _, path in profile_chain.unlayered(dirs, roots)]
 
 
 def _prose(text: str) -> str:
@@ -117,17 +123,29 @@ def _link_faults(name: str, text: str, skill: Path) -> Iterator[str]:
             yield f"{name} links the missing file {path}"
 
 
-def _citation_faults(name: str, text: str, ids: Collection[str], aliases: Mapping[str, Sequence[str]]) -> Iterator[str]:
+def _numbers(found: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, set[str]]:
+    held: dict[str, set[str]] = {}
+    for row in _rows(found):
+        held.setdefault(row["group"], set()).update(HEADED.findall(texts[row["id"]]))
+    return held
+
+
+def _citation_faults(name: str, text: str, found: Mapping[str, Any], held: Mapping[str, set[str]]) -> Iterator[str]:
+    aliases = doctrine.aliases_of(found)
+    ids = {item for row in _rows(found) for item in (row["id"], row["group"])}
     for title, number in dict.fromkeys(CITED.findall(text)):
         words = title.split()
-        for start in range(len(words)):
-            try:
-                doctrine.resolve(f"{' '.join(words[start:])} §{number}", ids, aliases)
-            except doctrine.AmbiguousCitation as exc:
-                yield f"{name}: {exc}"
-            except DoctrineError:
-                continue
-            break
+        phrases = [" ".join(words[start:]) for start in range(len(words))]
+        cited = next((phrase for phrase in phrases if doctrine.citation_alias(phrase) in aliases), None)
+        if cited is None:
+            continue
+        try:
+            doctrine.resolve(f"{cited} §{number}", ids, aliases)
+        except doctrine.AmbiguousCitation as exc:
+            yield f"{name}: {exc}"
+        except DoctrineError:
+            if not any(number in held.get(stem, ()) for stem in aliases[doctrine.citation_alias(cited)]):
+                yield f"{name} cites {cited} §{number}, which it does not hold"
 
 
 def _sidecar_faults(home: Path, found: Mapping[str, Any], registry: Collection[str]) -> Iterator[str]:
@@ -147,7 +165,9 @@ def _skill_folder(home: Path, name: str) -> Path:
 
 def _documents(home: Path, found: Mapping[str, Any] | None) -> dict[str, str]:
     if found is not None:
-        return {row["id"]: (home / row["file"]).read_text() for row in _rows(found)}
+        texts = {row["id"]: (home / row["file"]).read_text() for row in _rows(found)}
+        digests = {f"the digest of {key}": str(row["digest"]) for key, row in _sections(found).items()}
+        return {**texts, **digests, "the instructions text": str(_sidecar(found).get("instructions", ""))}
     skills = sorted((home / "skills").glob("*/SKILL.md"))
     return {"persona": _persona(home), **{f"skill/{path.parent.name}": path.read_text() for path in skills}}
 
@@ -157,13 +177,14 @@ def faults(home: Path) -> list[str]:
     _persona(home)
     found = _record(home)
     registry = sidecar.registered(_layers(home))
-    ids = {item for row in _rows(found) for item in (row["id"], row["group"])} if found else set[str]()
-    aliases = doctrine.aliases_of(found) if found else {}
+    texts = _documents(home, found)
+    held = _numbers(found, texts) if found else {}
     problems: list[str] = []
-    for name, text in _documents(home, found).items():
+    for name, text in texts.items():
         prose = _prose(text)
         problems += _guard_faults(name, prose, registry)
-        problems += _citation_faults(name, prose, ids, aliases)
+        if found is not None:
+            problems += _citation_faults(name, prose, found, held)
         if name.startswith("skill/"):
             problems += _link_faults(name, prose, _skill_folder(home, name.removeprefix("skill/")))
     return problems + list(_sidecar_faults(home, found, registry) if found else ())

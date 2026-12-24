@@ -282,6 +282,10 @@ def _known(pairs: Iterable[tuple[str, str]]) -> set[str]:
     return {item for pair in pairs for item in pair}
 
 
+def citation_alias(title: str) -> str:
+    return _slug(MANIFESTO.sub("", title))
+
+
 def _same_number(wanted: str, ids: Collection[str]) -> list[str]:
     repeated = re.compile(rf"{re.escape(wanted)}(?:-\d+)?")
     return sorted(doc_id for doc_id in ids if repeated.fullmatch(doc_id))
@@ -294,7 +298,7 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
         return wanted
     title, mark, number = wanted.rpartition("§")
     if mark and (title := title.rstrip()) and "\n" not in title and SECTION_NUMBER.fullmatch(number := number.lstrip()):
-        wanted = f"{_slug(MANIFESTO.sub('', title))}#{number}"
+        wanted = f"{citation_alias(title)}#{number}"
     head, joiner, tail = wanted.partition("#")
     stems = aliases.get(_slug(head), ()) if joiner else ()
     found = [candidate for stem in stems for candidate in _same_number(f"{stem}#{tail}", ids)]

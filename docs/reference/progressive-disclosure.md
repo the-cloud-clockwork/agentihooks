@@ -91,11 +91,11 @@ sections:
 
 | Field | Meaning |
 |---|---|
-| `instructions` | The server instructions text, kept in the home's record; a later layer replaces it |
+| `instructions` | Text for a doctrine server's instructions, kept in the home's record; a later layer replaces it. No server reads it yet |
 | `digest` | One line that says what the section asks |
 | `triggers` | [Tool matchers](../mcp-tools/index.md) in the grammar conditions and enforcements use |
 | `enforcements` | Enforcement IDs, condition names or hook module names that hold the section |
-| `assets` | Files inside the layer, copied to `doctrine/assets/` in the home |
+| `assets` | Files inside the layer, copied to `doctrine/assets/` in the home; the record names each copy. No command prints them yet |
 
 A section key is a document ID or a citation. When two layers describe the same section, the later layer replaces
 the whole entry. A section of the layer's own manifesto that a role does not receive is skipped, and there the key
@@ -123,11 +123,11 @@ A size over budget is marked and does not fail the check. These faults do, with 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the
   home's layers has;
 - a file a skill links that is missing or outside the skill;
-- a citation that two documents answer;
+- a citation that two documents answer, or of a number the cited manifesto has no heading for;
 - an enforcement or asset of a sidecar that no longer exists.
 
-The check does not report a citation of a section that has no ID of its own, such as a `###` heading. A home without
-disclosure needs `--home`.
+The digests and the instructions text of a sidecar are checked like the documents. A citation of a manifesto the role
+does not receive is not reported. A home without disclosure needs `--home`, and there citations are not checked.
 
 ## Measuring the start load
 

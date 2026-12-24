@@ -45,6 +45,9 @@ def test_a_clean_home_passes_and_reports_every_budget(
     persona = len((home / "CLAUDE.md").read_text())
     kernel, role, trigger = (int(rows[name].split()[1]) for name in ("kernel", "role", "trigger"))
     assert kernel + role + trigger == persona
+    text = (home / "CLAUDE.md").read_text()
+    loaded = text[text.index("<!-- profile: package:engineer -->") : text.index("# Rules for matching paths")]
+    assert role == len(loaded.removesuffix("\n\n---\n\n"))
     assert role > 0 and trigger > 0
     assert rows["digest"].split()[1] == str(len("Fix in a worktree, never on the target."))
     assert out.splitlines()[-1] == "0 faults"
@@ -140,6 +143,51 @@ def test_an_ambiguous_citation_in_a_doc_is_a_fault(
     assert len(faults) == 1
     assert "rule/named" in faults[0]
     assert "ANTON-CORE-CI-MANIFESTO#2.1, BASE-CI-MANIFESTO#2.1" in faults[0]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_citation_of_a_number_its_manifesto_does_not_hold_is_a_fault(
+    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
+    manifesto.write_text(manifesto.read_text().replace("### Sub\n", "### 2.1.4 Sub\n"))
+    cited = "See the CI Manifesto §99, CI Manifesto §2.1.4, CI Manifesto §5 and Other Manifesto §7.\n"
+
+    code, out = _check(_with_rule(doctrine_world, cited), capsys)
+
+    assert code == 1
+    assert [line for line in out.splitlines() if line.startswith("FAULT")] == [
+        "FAULT: rule/named cites CI Manifesto §99, which it does not hold"
+    ]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_layer_named_only_by_the_environment_holds_its_guards(
+    doctrine_world: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.context import profile_chain
+
+    shared = tmp_path / "shared-layer"
+    _write(shared / ".claude" / "conditions" / "pre-bash-shared_here_guard.py", "print('{}')\n")
+    monkeypatch.setenv(profile_chain.SHARED_BUNDLE_ENV, str(shared))
+    home = _with_rule(doctrine_world, "`shared_here_guard` refuses it.\n")
+
+    assert _check(home, capsys)[0] == 0
+    monkeypatch.delenv(profile_chain.SHARED_BUNDLE_ENV)
+    assert _check(home, capsys)[0] == 1
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_digest_and_the_instructions_are_checked_as_documents(
+    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = SIDECAR.replace("never on the target.", "says `gone_guard`.").replace("Read a", "Mind `old_guard`. Read a")
+
+    code, out = _check(_render(doctrine_world, text), capsys)
+
+    assert code == 1
+    assert "FAULT: the digest of ANTON-CORE-CI-MANIFESTO#2.1 names the guard gone_guard, which no layer has" in out
+    assert "FAULT: the instructions text names the guard old_guard, which no layer has" in out
 
 
 @pytest.mark.feature("profile-doctrine-check")
