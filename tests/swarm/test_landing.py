@@ -1,0 +1,320 @@
+import json
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.swarm import landing, publish
+from scripts.swarm.store import AgentRecord, SwarmError
+
+pytestmark = pytest.mark.unit
+
+GATE = """import argparse, json, subprocess, sys
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--landing", action="store_true")
+landing = parser.parse_args().landing
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+folder = Path(git("rev-parse", "--absolute-git-dir"))
+head = git("rev-parse", "HEAD")
+with (folder / "checks").open("a") as out:
+    out.write(json.dumps({"head": head, "landing": landing}) + "\\n")
+if Path("red.txt").exists():
+    print("ci_prepush: size limits failed")
+    sys.exit(1)
+if not (folder / "unstamped").exists():
+    (folder / "ci_prepush").write_text(head)
+"""
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def commit(root: Path, name: str, text: str) -> str:
+    (root / name).write_text(text)
+    git(root, "add", name)
+    git(root, "commit", "-qm", f"write {name}")
+    return git(root, "rev-parse", "HEAD")
+
+
+class Bench(SimpleNamespace):
+    root: Path
+    other: Path
+    remote: Path
+
+    def checks(self) -> list[dict[str, Any]]:
+        path = Path(git(self.root, "rev-parse", "--absolute-git-dir"), "checks")
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+    def dev(self) -> str:
+        return git(self.remote, "rev-parse", "dev")
+
+    def move(self, name: str, text: str = "theirs\n") -> str:
+        git(self.other, "pull", "-q", "--rebase", "origin", "dev")
+        head = commit(self.other, name, text)
+        git(self.other, "push", "-q", "origin", "HEAD:dev")
+        return head
+
+    def moving(self, times: int) -> Callable[[Path, str], None]:
+        left = iter(range(times))
+
+        def guard(root: Path, slug: str) -> None:
+            if (index := next(left, None)) is not None:
+                self.move(f"theirs{index}.txt")
+
+        return guard
+
+    def land(self, guard: Callable[[Path, str], None] | None = None, attempts: int = 5) -> dict[str, Any]:
+        return landing.onto_dev(self.root, sys.executable, "sw", attempts, guard or (lambda root, slug: None))
+
+
+@pytest.fixture
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
+    config = tmp_path / "gitconfig"
+    config.write_text("[user]\nname = t\nemail = t@example.com\n[core]\nhooksPath = /dev/null\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM_TASK", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    remote, first = tmp_path / "remote.git", tmp_path / "first"
+    git(tmp_path, "init", "-q", "--bare", "-b", "dev", str(remote))
+    git(tmp_path, "clone", "-q", str(remote), str(first))
+    git(first, "checkout", "-q", "-B", "dev")
+    gate = first / "scripts" / "ci_prepush"
+    gate.mkdir(parents=True)
+    (first / "scripts" / "__init__.py").write_text("")
+    (gate / "__init__.py").write_text("")
+    (gate / "__main__.py").write_text(GATE)
+    (first / "shared.txt").write_text("base\n")
+    git(first, "add", "scripts", "shared.txt")
+    git(first, "commit", "-qm", "base")
+    git(first, "push", "-q", "origin", "dev")
+    other, root = tmp_path / "other", tmp_path / "work"
+    git(tmp_path, "clone", "-q", "-b", "dev", str(remote), str(other))
+    git(first, "worktree", "add", "-q", "-b", "engineer-test", str(root), "origin/dev")
+    commit(root, "mine.txt", "mine\n")
+    return Bench(root=root, other=other, remote=remote)
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_push_refused_because_dev_moved_is_rebased_checked_again_and_landed(bench: Bench) -> None:
+    landed = bench.land(bench.moving(2))
+
+    head = git(bench.root, "rev-parse", "HEAD")
+    assert bench.dev() == head == landed["head"]
+    assert git(bench.remote, "log", "--format=%s", "dev").splitlines() == [
+        "write mine.txt",
+        "write theirs1.txt",
+        "write theirs0.txt",
+        "base",
+    ]
+    checks = bench.checks()
+    assert [row["attempt"] for row in landed["attempts"]] == [1, 2, 3]
+    assert [row["landing"] for row in checks] == [True] * 3
+    assert len({row["head"] for row in checks}) == 3 and checks[-1]["head"] == head
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_quiet_dev_takes_one_attempt_and_names_the_commit(bench: Bench) -> None:
+    landed = bench.land()
+
+    assert landed["commit"] == f"{bench.remote}/commit/{bench.dev()}"
+    assert [set(row) for row in landed["attempts"]] == [{"attempt", "fetch", "rebase", "check", "push"}]
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_head_already_checked_on_an_unmoved_dev_is_pushed_without_another_check(bench: Bench) -> None:
+    subprocess.run([sys.executable, "-m", "scripts.ci_prepush"], cwd=bench.root, check=True)
+
+    bench.land()
+
+    assert len(bench.checks()) == 1
+    assert bench.dev() == git(bench.root, "rev-parse", "HEAD")
+
+
+@pytest.mark.feature("one-landing-step")
+def test_the_attempts_are_bounded_and_nothing_lands_when_dev_never_rests(bench: Bench) -> None:
+    with pytest.raises(SwarmError, match="dev moved during each of 3 attempts, so nothing landed"):
+        bench.land(bench.moving(9), attempts=3)
+
+    assert len(bench.checks()) == 3
+    assert "write mine.txt" not in git(bench.remote, "log", "--format=%s", "dev")
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_conflict_stops_the_landing_with_the_file_and_leaves_the_worktree_as_it_was(bench: Bench) -> None:
+    mine = commit(bench.root, "shared.txt", "mine\n")
+    theirs = bench.move("shared.txt")
+
+    with pytest.raises(SwarmError, match="the rebase on dev conflicts in shared.txt"):
+        bench.land()
+
+    assert git(bench.root, "rev-parse", "HEAD") == mine
+    assert git(bench.root, "status", "--porcelain") == ""
+    assert (bench.dev(), bench.checks()) == (theirs, [])
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_red_check_stops_the_landing_with_its_reason(bench: Bench) -> None:
+    commit(bench.root, "red.txt", "red\n")
+    dev = bench.dev()
+
+    with pytest.raises(SwarmError, match="(?s)the prepush check is red.*size limits failed"):
+        bench.land()
+
+    assert bench.dev() == dev
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_check_that_turns_red_on_a_retry_stops_the_landing(bench: Bench) -> None:
+    def guard(root: Path, slug: str) -> None:
+        bench.move("red.txt")
+
+    with pytest.raises(SwarmError, match="the prepush check is red"):
+        bench.land(guard)
+
+    assert "write mine.txt" not in git(bench.remote, "log", "--format=%s", "dev")
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_check_that_leaves_no_evidence_pushes_nothing(bench: Bench) -> None:
+    dev = bench.dev()
+    Path(git(bench.root, "rev-parse", "--absolute-git-dir"), "unstamped").touch()
+
+    with pytest.raises(SwarmError, match="no passing prepush evidence"):
+        bench.land()
+
+    assert bench.dev() == dev
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_push_refused_while_dev_stands_still_is_not_tried_again(bench: Bench) -> None:
+    hook = bench.remote / "hooks" / "update"
+    hook.write_text("#!/bin/sh\necho 'dev is locked' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    git(bench.remote, "config", "core.hooksPath", str(hook.parent))
+
+    with pytest.raises(SwarmError, match="(?s)dev did not move.*dev is locked"):
+        bench.land()
+
+    assert len(bench.checks()) == 1
+
+
+@pytest.mark.feature("one-landing-step")
+def test_uncommitted_changes_and_an_empty_landing_are_refused(bench: Bench) -> None:
+    (bench.root / "mine.txt").write_text("dirty\n")
+    with pytest.raises(SwarmError, match="set aside the tracked changes"):
+        bench.land()
+    git(bench.root, "checkout", "-q", "mine.txt")
+    bench.land()
+
+    with pytest.raises(SwarmError, match="nothing to land"):
+        bench.land()
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_fetch_that_loses_the_shared_ref_to_a_parallel_one_runs_again(bench: Bench, tmp_path: Path) -> None:
+    hooks, seen = tmp_path / "hooks", tmp_path / "seen"
+    hooks.mkdir()
+    hook = hooks / "reference-transaction"
+    hook.write_text(
+        f'#!/bin/sh\n[ "$1" = prepared ] || exit 0\ngrep -q refs/remotes/origin/dev || exit 0\n'
+        f"[ -e '{seen}' ] && exit 0\ntouch '{seen}'\nexit 1\n"
+    )
+    hook.chmod(0o755)
+    git(bench.root, "config", "core.hooksPath", str(hooks))
+    bench.move("theirs.txt")
+
+    bench.land()
+
+    assert seen.exists()
+    assert bench.dev() == git(bench.root, "rev-parse", "HEAD")
+
+
+@pytest.mark.feature("one-landing-step")
+def test_every_attempt_is_judged_by_the_guards_of_a_typed_push(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+    from hooks.context import blocker_window, prepush_guard
+
+    seen: list[tuple[str, str]] = []
+    judged = prepush_guard.check_prepush
+    move = bench.moving(1)
+
+    def check(payload: dict[str, Any]) -> None:
+        seen.append((payload["tool_input"]["command"], git(bench.root, "rev-parse", "HEAD")))
+        judged(payload)
+        move(bench.root, "sw")
+
+    monkeypatch.setattr(prepush_guard, "check_prepush", check)
+    monkeypatch.setattr(blocker_window, "held_push", lambda root, branch, slug: None)
+    monkeypatch.setattr(blocker_window, "checked", lambda payload: None)
+
+    bench.land(landing.judge)
+
+    assert [command for command, _ in seen] == [f"cd {bench.root} && git push origin HEAD:dev"] * 2
+    assert [head for _, head in seen] == [row["head"] for row in bench.checks()]
+    dev = commit(bench.root, "more.txt", "more\n")
+    monkeypatch.setattr(blocker_window, "held_push", lambda root, branch, slug: f"{slug} holds {branch}")
+    with pytest.raises(SwarmError, match="sw holds dev"):
+        bench.land(landing.judge)
+    monkeypatch.setattr(blocker_window, "held_push", lambda root, branch, slug: None)
+
+    def refuse(payload: dict[str, Any]) -> None:
+        raise hook_manager.BlockAction("BLOCKED: a guard said no")
+
+    monkeypatch.setattr(landing, "_check_shell_guards", refuse)
+    with pytest.raises(SwarmError, match="a guard said no"):
+        bench.land(landing.judge)
+    assert bench.dev() != dev
+
+
+@pytest.mark.feature("one-landing-step")
+def test_a_push_that_reached_dev_before_its_answer_was_lost_counts_as_landed(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = landing.git_https.run
+
+    def lost(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        done = run(argv, **options)
+        return subprocess.CompletedProcess(argv, 1, "", "connection lost") if argv[1] == "push" else done
+
+    monkeypatch.setattr(landing.git_https, "run", lost)
+
+    assert bench.land()["head"] == bench.dev()
+    assert len(bench.checks()) == 1
+
+
+@pytest.mark.feature("one-landing-step")
+def test_the_push_is_never_forced_and_only_names_dev() -> None:
+    assert landing.PUSH == ("git", "push", "origin", "HEAD:dev")
+
+
+@pytest.mark.feature("one-landing-step")
+@pytest.mark.parametrize("lost", [False, True])
+def test_the_command_lands_the_worktree_of_the_agents_task_while_the_agent_holds_it(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, lost: bool
+) -> None:
+    held = {"id": "t1", "claimed_by": "engineer@test", "state": "claimed", "branch": "engineer-test"}
+    answers = iter([held, {**held, "claimed_by": "engineer@next"} if lost else held])
+    ledger: Any = SimpleNamespace(task=lambda slug, task_id: next(answers))
+    monkeypatch.setattr(publish, "gate_python", lambda primary: sys.executable)
+    monkeypatch.setattr(landing, "judge", lambda root, slug: None)
+    monkeypatch.chdir(bench.root)
+    dev, agent, repo = bench.dev(), AgentRecord("engineer@test", "eng", "t1"), str(bench.root.parent / "first")
+
+    if lost:
+        with pytest.raises(SwarmError, match="requires this agent's claimed task"):
+            landing.land("sw", agent, repo, ledger)
+        assert bench.dev() == dev
+    else:
+        assert landing.land("sw", agent, repo, ledger)["head"] == bench.dev() != dev

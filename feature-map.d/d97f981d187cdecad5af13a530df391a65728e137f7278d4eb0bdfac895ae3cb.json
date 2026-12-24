@@ -1,0 +1,24 @@
+{
+  "id": "one-landing-step",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-landing-step",
+  "behaviour": "agentihooks swarm <id> land fetches, rebases on dev, runs the prepush check, asks the guards of a typed push and pushes HEAD to dev; when dev moved it starts again, at most five times, and a conflict, a red check, a guard's refusal or a push refused with dev unmoved stops it with the reason and nothing pushed.",
+  "seam": "scripts.swarm.landing.onto_dev on a temporary repository whose remote moves between check and push",
+  "tests": [
+    "tests/swarm/test_landing.py::test_a_push_refused_because_dev_moved_is_rebased_checked_again_and_landed",
+    "tests/swarm/test_landing.py::test_a_quiet_dev_takes_one_attempt_and_names_the_commit",
+    "tests/swarm/test_landing.py::test_a_head_already_checked_on_an_unmoved_dev_is_pushed_without_another_check",
+    "tests/swarm/test_landing.py::test_the_attempts_are_bounded_and_nothing_lands_when_dev_never_rests",
+    "tests/swarm/test_landing.py::test_a_conflict_stops_the_landing_with_the_file_and_leaves_the_worktree_as_it_was",
+    "tests/swarm/test_landing.py::test_a_red_check_stops_the_landing_with_its_reason",
+    "tests/swarm/test_landing.py::test_a_check_that_turns_red_on_a_retry_stops_the_landing",
+    "tests/swarm/test_landing.py::test_a_check_that_leaves_no_evidence_pushes_nothing",
+    "tests/swarm/test_landing.py::test_a_push_refused_while_dev_stands_still_is_not_tried_again",
+    "tests/swarm/test_landing.py::test_uncommitted_changes_and_an_empty_landing_are_refused",
+    "tests/swarm/test_landing.py::test_a_fetch_that_loses_the_shared_ref_to_a_parallel_one_runs_again",
+    "tests/swarm/test_landing.py::test_every_attempt_is_judged_by_the_guards_of_a_typed_push",
+    "tests/swarm/test_landing.py::test_a_push_that_reached_dev_before_its_answer_was_lost_counts_as_landed",
+    "tests/swarm/test_landing.py::test_the_push_is_never_forced_and_only_names_dev",
+    "tests/swarm/test_landing.py::test_the_command_lands_the_worktree_of_the_agents_task_while_the_agent_holds_it"
+  ]
+}

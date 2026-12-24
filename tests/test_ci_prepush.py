@@ -585,9 +585,14 @@ def test_passed_is_false_outside_a_repository(tmp_path):
 @pytest.mark.parametrize(
     ("argv", "base", "options"),
     [
-        ([], "origin/dev", {"branch": "", "required": False}),
-        (["--base", "base"], "base", {"branch": "", "required": False}),
-        (["--branch", "eng/one", "--require-fragment"], "origin/dev", {"branch": "eng/one", "required": True}),
+        ([], "origin/dev", {"branch": "", "required": False, "landing": False}),
+        (["--base", "base"], "base", {"branch": "", "required": False, "landing": False}),
+        (["--landing"], "origin/dev", {"branch": "", "required": False, "landing": True}),
+        (
+            ["--branch", "eng/one", "--require-fragment"],
+            "origin/dev",
+            {"branch": "eng/one", "required": True, "landing": False},
+        ),
     ],
 )
 def test_main_runs_in_the_repository_top_level(
