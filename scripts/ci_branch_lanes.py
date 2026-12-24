@@ -131,7 +131,8 @@ def deletes_path_filters(base: object, head: object) -> bool:
 
 
 def same_events(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
-    if events(baseline) == events(workflow) or drops_dev_push(baseline, workflow) or takes_head(baseline, workflow):
+    allowed = (drops_dev_push, drops_pull_request, takes_head)
+    if events(baseline) == events(workflow) or any(change(baseline, workflow) for change in allowed):
         return True
     # Deleting a pull request path filter from an otherwise identical workflow only runs it on more pull requests.
     return without_path_filters(baseline) == without_path_filters(workflow) and all(
@@ -146,6 +147,17 @@ def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
         baseline.get("name") == "Tests"
         and old.get("push") == {"branches": ["dev"]}
         and new == {event: value for event, value in old.items() if event != "push"}
+    )
+
+
+def drops_pull_request(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Tests workflow only stops running on pull requests, which starts fewer runs."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    return (
+        baseline.get("name") == "Tests"
+        and "pull_request" in old
+        and "merge_group" in old
+        and new == {event: value for event, value in old.items() if event != "pull_request"}
     )
 
 

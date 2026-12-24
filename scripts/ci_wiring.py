@@ -8,14 +8,15 @@ import yaml
 
 GATE = "Gate — Required"
 PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target", "merge_group")
-GATE_EVENTS = ("pull_request", "merge_group")
+GATE_EVENTS = ("merge_group",)
+TESTS = "test.yml"
+DEV_PULL_REQUEST_WORKFLOWS = ("equivalence.yml", "gate-protected.yml", TESTS)
 FILTERED_EVENTS = ("pull_request", "push")
 FILTERS = ("paths", "paths-ignore", "types")
 CONFIG = ".github/gate-wiring.json"
 FIELDS = ("reason", "owner")
 LAB_FIELDS = (*FIELDS, "replaces")
 LAB_PREFIX = "lab/"
-LAB_GATE_EVENTS = ("merge_group",)
 DELIVERY = "delivery.yaml"
 PROMOTION = "promote.yml"
 SCRIPTS = ".github/scripts"
@@ -69,9 +70,44 @@ def load(root: Path) -> dict[str, dict[Any, Any]]:
     return {path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths}
 
 
-def _gate_problems(file: str, workflow: dict[Any, Any], events: tuple[str, ...]) -> list[str]:
+def pull_requests_start_tests(root: Path) -> bool:
+    """Whether the Tests workflow of the checkout at ``root`` starts on pull requests."""
+    return "pull_request" in triggers(yaml.load((root / ".github/workflows" / TESTS).read_text(), Loader=LOADER))
+
+
+def _matches_dev(filters: str | list[str]) -> bool:
+    """Whether GitHub's branch filter matches dev, where the last pattern that matches decides."""
+    found = False
+    for pattern in [filters] if isinstance(filters, str) else filters:
+        expression = re.sub(r"\*+", ".*", pattern.removeprefix("!").replace(".", r"\."))
+        if re.fullmatch(expression, "dev"):
+            found = not pattern.startswith("!")
+    return found
+
+
+def _starts_on_dev_pull_request(event: str, config: dict[Any, Any]) -> bool:
+    if event not in ("pull_request", "pull_request_target") or (
+        event == "pull_request_target" and config.get("types") == ["dequeued"]
+    ):
+        return False
+    if "branches" in config:
+        return _matches_dev(config["branches"])
+    return not _matches_dev(config.get("branches-ignore", []))
+
+
+def _dev_pull_request_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
+    return [
+        f"{file} starts on a pull request into dev; finished work lands on dev by direct push, "
+        "so nothing may run there."
+        for file, workflow in workflows.items()
+        if file not in DEV_PULL_REQUEST_WORKFLOWS
+        and any(_starts_on_dev_pull_request(event, config) for event, config in triggers(workflow).items())
+    ]
+
+
+def _gate_problems(file: str, workflow: dict[Any, Any]) -> list[str]:
     on = triggers(workflow)
-    problems = [f"{file} holds {GATE} but does not run on {event}." for event in events if event not in on]
+    problems = [f"{file} holds {GATE} but does not run on {event}." for event in GATE_EVENTS if event not in on]
     for event in FILTERED_EVENTS:
         for key in FILTERS:
             if key in on.get(event, cast(dict[Any, Any], {})):
@@ -184,8 +220,7 @@ def check(workflows: dict[str, dict[Any, Any]], config: Wiring, lab: Lab | None 
         return [*problems, f"{len(gates)} jobs are named {GATE}; exactly one must be."]
     gate_file, gate_id = gates[0]
     jobs = workflows[gate_file]["jobs"]
-    events = LAB_GATE_EVENTS if lab.get("gate_required") else GATE_EVENTS
-    problems += _gate_problems(gate_file, workflows[gate_file], events)
+    problems += _gate_problems(gate_file, workflows[gate_file])
     problems += _job_problems(gate_file, gate_id, jobs, not_gates)
     if "feature-suite" in jobs:
         problems += [
@@ -230,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     delivery = args.root / DELIVERY
     lab: Lab | None = yaml.safe_load(delivery.read_text())["lab"] if delivery.is_file() else None
     problems = check(workflows, config, lab) + _promotion_problems(args.root, workflows, lab)
+    problems += _dev_pull_request_problems(workflows)
     problems += static_gates.ungradable(args.root, _listed(lab or Lab()))
     jobs = sum(len(workflow.get("jobs") or cast(dict[Any, Any], {})) for workflow in workflows.values())
     print(f"{len(workflows)} workflows, {jobs} jobs, {len(problems)} wiring problems")
