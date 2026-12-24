@@ -129,7 +129,7 @@ def test_an_order_published_before_the_registration_is_answered_and_never_revoke
     agent = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(agent, state="working"))
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
-    setup.launcher.orders.finish("remote", "0-0", order, Ack("live", agent.runtime_target))
+    setup.launcher.orders.finish(order, Ack("live", agent.runtime_target))
     user = tmp_path / "user-bundle"
     user.mkdir()
     _register(user)
