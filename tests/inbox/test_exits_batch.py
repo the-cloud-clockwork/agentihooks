@@ -154,6 +154,7 @@ def test_mail_for_a_task_an_agent_picked_up_while_the_sweep_ran_stays_open(fleet
         ({}, "", "t1"),
         ({"task": ""}, "", ""),
         ({"state": "finished"}, "", None),
+        ({"state": "ended"}, "", None),
         ({}, SEAT, "t1"),
         ({}, "eng-2@sw", None),
     ],
@@ -166,3 +167,16 @@ def test_the_current_task_is_that_of_an_agent_at_work_on_the_seat(
     redis.hset(store.key("sw", "agents"), "current", json.dumps(row))
     assert store.execution_registry.current_task("sw", "current", seat) == expected
     assert store.execution_registry.current_task("sw", "absent", seat) is None
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_a_notice_to_an_agent_whose_execution_ended_goes_to_its_master(fleet: Fleet) -> None:
+    from dataclasses import replace
+
+    _, store, inbox = fleet
+    sender = occupy(store, 1)
+    item = inbox.send(sender, "eng-2@sw", "contract")
+    assert exits.notice_address(inbox, item) == sender
+    [agent] = store.agents("sw")
+    store.execution_registry.update("sw", replace(agent, state="ended"))
+    assert exits.notice_address(inbox, item) == "master@sw"

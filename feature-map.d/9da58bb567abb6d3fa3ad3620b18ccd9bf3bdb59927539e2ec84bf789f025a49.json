@@ -12,6 +12,7 @@
     "tests/inbox/test_exits_batch.py::test_mail_of_an_occupant_admitted_while_the_sweep_reads_the_ledger_stays_open",
     "tests/inbox/test_exits_batch.py::test_mail_for_a_task_an_agent_picked_up_while_the_sweep_ran_stays_open",
     "tests/inbox/test_exits_batch.py::test_the_current_task_is_that_of_an_agent_at_work_on_the_seat",
+    "tests/inbox/test_exits_batch.py::test_a_notice_to_an_agent_whose_execution_ended_goes_to_its_master",
     "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
     "tests/tick/steps/test_exits_sweep.py::test_a_quiet_sweep_makes_at_most_fifteen_round_trips_for_any_number_of_agents",
     "tests/tick/steps/test_exits_sweep.py::test_a_sweep_with_open_seat_mail_makes_the_same_round_trips_for_any_number_of_agents"
