@@ -6,6 +6,7 @@
   "seam": "scripts.ci_lab.queue.Queue.reap observed on Queue.pending and Queue.ordered, on Redis and on NATS records",
   "tests": [
     "tests/ci_lab/test_queue.py::test_reaped_jobs_lease_next_in_their_class_in_reap_order_and_a_retried_one_last",
-    "tests/ci_lab/test_queue.py::test_a_reaped_mutation_job_leads_the_mutation_jobs_and_stays_behind_the_rest_of_its_class"
+    "tests/ci_lab/test_queue.py::test_a_reaped_mutation_job_leads_the_mutation_jobs_and_stays_behind_the_rest_of_its_class",
+    "tests/ci_lab/test_queue_steps_nats.py::test_a_reaped_job_is_placed_a_quarter_band_ahead_and_a_retried_one_at_its_new_sequence_number"
   ]
 }
