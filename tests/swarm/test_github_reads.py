@@ -584,7 +584,12 @@ def _recorder(calls: list[tuple[list[str], dict[str, Any]]]) -> Callable[..., su
 
 @pytest.fixture
 def app_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Mock, Mock]:
-    """A process holding the App key whose installation token mint and rate limit read are answered offline."""
+    """A process holding the App key, on a host with the system client, whose token mint and rate limit read are
+    answered offline."""
+    client = tmp_path / "system" / "gh"
+    client.parent.mkdir()
+    client.touch(0o755)
+    monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     for name, value in APP_KEY.items():
         monkeypatch.setenv(name, value)
@@ -613,8 +618,8 @@ def test_a_process_holding_the_app_key_runs_gh_on_its_own_cached_app_token(app_k
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], run, env={**os.environ, "GH_REPO": "o/r"}, text=True)
     github_reads.rest("tick", ["api", "rate_limit"], run)
     assert [command for command, _ in calls] == [
-        ["/usr/bin/gh", "api", "repos/o/r/pulls/1"],
-        ["/usr/bin/gh", "api", "rate_limit"],
+        [github_app_cli.CLIENT, "api", "repos/o/r/pulls/1"],
+        [github_app_cli.CLIENT, "api", "rate_limit"],
     ]
     first, second = (options for _, options in calls)
     assert first["env"]["GH_TOKEN"] == second["env"]["GH_TOKEN"] == "minted"
@@ -623,6 +628,26 @@ def test_a_process_holding_the_app_key_runs_gh_on_its_own_cached_app_token(app_k
     assert first["text"] is True
     assert post.call_count == 1
     assert get.call_count == 1
+
+
+@pytest.mark.feature("controller-gh-token-in-process")
+@pytest.mark.parametrize("state", ["missing", "directory", "not-executable"])
+def test_a_host_without_the_system_client_leaves_gh_to_its_wrapper(
+    app_key: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str
+) -> None:
+    post, _ = app_key
+    monkeypatch.setenv("PATH", str(Path(github_app_cli.CLIENT).parent))
+    client = tmp_path / "absent" / "gh"
+    client.parent.mkdir()
+    if state == "directory":
+        client.mkdir()
+    elif state == "not-executable":
+        client.touch(0o644)
+    monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
+    assert calls == [(["gh", "api", "repos/o/r/pulls/1"], {"text": True})]
+    post.assert_not_called()
 
 
 @pytest.mark.feature("controller-gh-token-in-process")
