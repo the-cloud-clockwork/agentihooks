@@ -509,7 +509,10 @@ def test_coverage_shards_ship_the_reused_tests_dev_coverage_to_sonar_and_the_rat
         'git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"\n'
         'cd "$RUNNER_TEMP/grader"\npython -m scripts.reused_coverage --repo'
     )
-    assert kept["env"]["GRADER"] == "${{ github.event_name == 'pull_request' && 'origin/dev' || github.sha }}"
+    assert (
+        kept["env"]["GRADER"]
+        == "${{ github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}"
+    )
     assert '--out "$GITHUB_WORKSPACE/reused-coverage/.coverage"' in kept["run"]
     assert '--captures-out "$GITHUB_WORKSPACE/js-coverage"' in kept["run"]
     assert "github.event_name != 'merge_group'" in kept["if"]

@@ -10,6 +10,7 @@
     "tests/contracts/ci_tiers/test_graded_head.py::test_every_checkout_the_gate_reaches_reads_the_graded_commit",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_promotion_code_comes_from_the_run_and_not_from_the_head_it_checks",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_run_title_names_the_graded_commit_only_when_it_is_not_the_runs_own",
-    "tests/contracts/ci_tiers/test_graded_head.py::test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files"
+    "tests/contracts/ci_tiers/test_graded_head.py::test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files",
+    "tests/test_ci_gate_workflow.py::test_the_run_of_a_base_is_the_one_that_graded_it_and_not_the_one_that_started_on_it"
   ]
 }
