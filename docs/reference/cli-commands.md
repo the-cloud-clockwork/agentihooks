@@ -1101,8 +1101,8 @@ archive in 8 hours`) and none near it orders work. Past the deadline the
 master's guard refuses a builder until an expert was started. The swarm comes from the
 session, or from `--slug`. The master of a quick swarm has the same command: its limits
 stay in the quick folder, the quick tick tells it at half the time and at the deadline,
-in one message when a short limit ended between two checks, and `--slug` takes that folder. In a repository without `dev` its limits close on the
-default branch.
+in one message when a short limit ended between two checks, and `--slug`
+takes that folder. In a repository without `dev` its limits close on the default branch.
 
 ```bash
 agentihooks seat limits
