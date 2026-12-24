@@ -343,7 +343,8 @@ def main() -> int:
     if left:
         named = ", ".join(map(str, left))
         print(
-            f"::warning::Shards {named} have no coverage after {timer.now() - began:.0f} s; the merge fails on the first."
+            f"::warning::Shards {named} had neither coverage nor a flake report after {timer.now() - began:.0f} s; "
+            "the merge fails on the first shard without coverage."
         )
     else:
         print(f"All {shards} shards ended.", flush=True)

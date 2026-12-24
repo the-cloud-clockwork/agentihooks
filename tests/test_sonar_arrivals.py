@@ -595,8 +595,18 @@ def test_the_wait_without_a_runtime_token_fails_loudly(
     assert "::error::No artifact service token reached the coverage wait" in capsys.readouterr().out
 
 
+@pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
+@pytest.mark.parametrize(
+    ("listing", "named"),
+    [(None, "1, 2"), ({"flakes-3.12-1": "1"}, "2")],
+    ids=["no-listing", "flake-report-beside-a-lost-leg"],
+)
 def test_the_wait_names_the_shards_it_gave_up_on(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    listing: dict[str, str] | None,
+    named: str,
 ) -> None:
     monkeypatch.setenv("ACTIONS_RUNTIME_TOKEN", _token("run-1", "job-2"))
     monkeypatch.setenv("ACTIONS_RESULTS_URL", "http://127.0.0.1:9/")
@@ -605,5 +615,8 @@ def test_the_wait_names_the_shards_it_gave_up_on(
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setattr(arrivals, "WAIT", 0)
     monkeypatch.setattr(arrivals, "OUT", tmp_path / "shards")
+    monkeypatch.setattr(arrivals, "Results", lambda base, token: Service([listing]))
     assert arrivals.main() == 0
-    assert "::warning::Shards 1, 2 have no coverage after " in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert f"::warning::Shards {named} had neither coverage nor a flake report after " in printed
+    assert "the merge fails on the first shard without coverage." in printed

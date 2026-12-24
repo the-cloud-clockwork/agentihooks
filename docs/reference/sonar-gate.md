@@ -274,7 +274,7 @@ gh run download "$RUN_ID" \
 | Failure or symptom | Inspection |
 |---|---|
 | `Missing coverage for shard N` | Read `Take each shard's coverage as it lands` for the artifacts it logged as landed, and compare the expected count with them; an optional reused report does not replace the required primary database. |
-| `Shards N have no coverage after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. |
+| `Shards N had neither coverage nor a flake report after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. A shard that left only a flake report is not in this list; the merge still names it when it is the first without coverage. |
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |
