@@ -96,6 +96,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/quarantine.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | None seen. Proof: the block in a quick seat's transcript. Kept by the front door master's ruling of 24 December: it hands a quick swarm seat its plan and counts its waiting messages | unknown |
 | `hooks/context/quota_policy.py` | Refuses work after a quota handoff; adds the quota alerts | None seen. Proof: one refused call after a handoff | unknown |
+| `hooks/context/quota_refresh.py` | Tells a session once that its quota was refreshed, so older quota warnings no longer count | None seen. Proof: one `QUOTA REFRESHED` message in a transcript | unknown |
 | `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | None seen. Proof: one swapped model in a transcript | unknown |
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | None seen. Proof: one hard stop in a transcript | unknown |

@@ -1051,6 +1051,17 @@ def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str
     return [("alert", refreshed)] if refreshed else []
 
 
+def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str, str]]:
+    """What a tool call tells its session: a refreshed quota, the inbox and the refocus lines."""
+    agent_id = payload.get("agent_id", "")
+    return [
+        *_quota_refresh_blocks(session_id, agent_id),
+        *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
+        *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
+        *(("refocus", b) for b in _wait_nudge_blocks(payload)),
+    ]
+
+
 def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
     from hooks.common import inject_context
 
@@ -1865,10 +1876,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             log("broadcast pretool failed", {"error": str(e)})
 
     if _can_inject_pretool:
-        _pretool_blocks.extend(_quota_refresh_blocks(session_id, payload.get("agent_id", "")))
-        _pretool_blocks.extend(("inbox", b) for b in _seat_inbox_blocks(payload, session_id))
-        _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
-        _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
+        _pretool_blocks.extend(_session_blocks(payload, session_id))
 
     from hooks.context import enforcement as _enforcement
 

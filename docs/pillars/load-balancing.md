@@ -770,18 +770,20 @@ printed with that spelling:
 | Every user prompt | Always, when quota numbers are available |
 | PreToolUse | Every `QUOTA_USAGE_TOOL_CALLS` tool calls of the session, counted by the enforcement tool call counter; skipped on a call that already carries a quota policy directive |
 
-Where the numbers come from, first match wins:
+Where the numbers come from, the newest reading of the session's account wins:
 
 1. **The session's own snapshot.** The status line writes the `rate_limits`
    Claude Code reports to `~/.agentihooks/quota_usage/<session id>.json`
-   (folder mode 0700, file mode 0600). SessionEnd deletes it.
+   (folder mode 0700, file mode 0600). SessionEnd deletes it. The snapshot is
+   as old as the last model answer: a repaint of an idle status line, seen by
+   an unchanged `cost.total_api_duration_ms`, does not renew it.
 2. **The router cache.** When the session carries exactly one
    `AH_CC_TOKEN_<slug>`, the banner reads that account's entry from
    `~/.agentihooks/claude-router-cache.json`.
 
-A reading older than `QUOTA_USAGE_STALE_SEC` is ignored. With no fresh reading,
-or a reading missing either window, no banner is shown; a fresh snapshot missing
-a window also keeps the router cache from being read. A reset time under an
+A reading older than `QUOTA_USAGE_STALE_SEC` is ignored, and with no fresh
+reading no banner is shown. A window the reading does not carry has no line: a
+Claude Max account shows the week alone. A reset time under an
 hour prints as `resets in 42m`, under a day as `resets in 1h59m`, later as the
 UTC weekday and time, and as `reset unknown` when the reading has no reset
 time.
@@ -826,6 +828,29 @@ patches the cadence to 1, then the banner rendering test, both in one
 subprocess interpreter with the xdist and cache plugins disabled, and passes
 only when both exit 0. The banner test's result therefore does not depend on
 which tests a CI shard ran before it.
+
+## Quota refreshed
+
+A quota warning stays in the conversation after the quota was refreshed, also
+when the operator refreshed it by hand and the reset date stayed the same.
+`hooks/context/quota_refresh.py` keeps the highest use a session saw in
+`~/.agentihooks/quota_policy/<session id>.seen`. Use only rises until a window
+starts again, so a live reading ten points or more below it is a refresh, and
+the session gets one message at its next prompt or tool call:
+
+```text
+QUOTA REFRESHED — account work now has 92% of its 7-day quota left. Every earlier quota warning or percentage in this conversation is out of date: ignore it, go by this reading and keep working.
+```
+
+It needs no swarm and no router: a session on the native login compares its own
+readings. A subagent never gets the message, because the warnings are in the
+main conversation. The record outlives the session's end, since a resumed
+conversation still carries the warnings, and is removed after 30 days.
+`QUOTA_POLICY_ENABLED=false` turns the message off with the policy.
+
+A prompt blocked by a spent Fable week goes through again once a later probe of
+the account finds room for Fable, and otherwise one prompt every 15 minutes
+measures it again.
 
 ## Early swarm quota warnings
 

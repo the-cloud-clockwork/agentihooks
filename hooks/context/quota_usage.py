@@ -301,7 +301,7 @@ def guard_model_limit(payload: dict[str, Any]) -> None:
     reason = model_limit_block(payload)
     if reason is None:
         return
-    refused_at = _refused_at(_transcript_limit(Path(payload["transcript_path"])) or {})
+    refused_at = _refused_at(_transcript_limit(Path(payload.get("transcript_path") or "")) or {})
     if refused_at is None or time.time() - refused_at < FABLE_RETRY_S:
         raise BlockAction(reason)
 
