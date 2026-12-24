@@ -1430,12 +1430,7 @@ def test_capacity_apply_preserves_saved_options_and_controller_evidence(tmp_path
     saved = {"profile": "engineer", "harness": "codex", "model": "sol", "effort": "high"}
     store.redis.hset(store.key("sw", "launch-assignments"), "saved", json.dumps(saved))
     envelope = {"launch": {"profile": "frontend", "harness": "claude"}}
-
-    def handoff(slug, task):
-        assert slug == "sw" and task in {"fixed", "saved"}
-        return envelope if task == "fixed" else {}
-
-    monkeypatch.setattr(store, "handoff_envelope", handoff)
+    store.redis.set(store.key("sw", "handoff-envelope", "fixed"), json.dumps(envelope))
     rt = module.HerdrRuntime(home=tmp_path)
     monkeypatch.setattr(module.plugins, "claude_only", lambda profile: profile == "frontend")
     original = rt.quota_requirements
@@ -1443,7 +1438,7 @@ def test_capacity_apply_preserves_saved_options_and_controller_evidence(tmp_path
     def requirements(cfg, ready):
         assert cfg == config
         assert ready["eng"][0] == {**doc.rows["fixed"], "handoff_envelope": envelope, "launch_assignment": {}}
-        assert ready["eng"][1] == {**doc.rows["saved"], "handoff_envelope": {}, "launch_assignment": saved}
+        assert ready["eng"][1] == {**doc.rows["saved"], "handoff_envelope": None, "launch_assignment": saved}
         return original(cfg, ready)
 
     monkeypatch.setattr(rt, "quota_requirements", requirements)

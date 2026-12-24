@@ -291,8 +291,11 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(
     )
     monkeypatch.setattr(
         reservation,
-        "slot_gate",
-        lambda harness, env: reservation.SlotGate(harness, frozenset({"one"}) if harness == "claude" else frozenset()),
+        "slot_gates",
+        lambda harnesses, env: [
+            reservation.SlotGate(harness, frozenset({"one"}) if harness == "claude" else frozenset())
+            for harness in harnesses
+        ],
     )
     rows = capacity.accounts(environ, 100)
     assert rows == [
@@ -324,7 +327,7 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(
             }
         ),
     )
-    monkeypatch.setattr(reservation, "slot_gate", lambda harness, env: reservation.SlotGate(harness, frozenset()))
+    monkeypatch.setattr(reservation, "slot_gates", lambda harnesses, env: [])
     assert capacity.accounts(environ, 100) == [capacity.Account("claude", "one", "OPEN", 2, 100, 100, 12)]
 
 
