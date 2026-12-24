@@ -34,10 +34,10 @@ def test_promotion_requires_all_push_checks_and_never_runs_for_a_red_grade():
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     promote = workflow["jobs"]["promote"]
     assert promote["uses"] == "./.github/workflows/promote.yml"
-    assert {"gate-required", "refresh-durations", "coverage-baseline", "flake-budget"} <= set(promote["needs"])
+    assert {"promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"} <= set(promote["needs"])
     assert "github.event_name == 'workflow_dispatch'" in promote["if"]
     assert "github.ref == 'refs/heads/dev'" in promote["if"]
-    assert "needs.gate-required.result == 'success'" in promote["if"]
+    assert "needs.promotion-ready.result == 'success'" in promote["if"]
     assert "!contains(needs.*.result, 'failure')" in promote["if"]
     assert "!contains(needs.*.result, 'cancelled')" in promote["if"]
 
@@ -49,11 +49,11 @@ def test_every_graded_job_gates_promotion_or_sits_on_the_promote_script_exempt_l
     listed = subprocess.run(
         ["node", "-p", f"JSON.stringify(require({script}).EXEMPT)"], capture_output=True, text=True, check=True
     )
-    exempt = set(json.loads(listed.stdout))
+    exempt = {"gate-required" if name == ci_budget.GATE else name for name in json.loads(listed.stdout)}
     gating = _needed(jobs, "promotion-ready")
     assert sorted(set(jobs) - gating - exempt - {"promotion-ready", "promote"}) == []
     assert sorted((exempt - set(jobs)) | (exempt & gating)) == []
-    assert sorted(name for name in exempt if {"name", "strategy", "uses"} & set(jobs[name])) == []
+    assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == ["gate-required"]
     assert sorted(job for job, spec in jobs.items() if job not in exempt and spec.get("name") in exempt) == []
 
 
@@ -164,7 +164,7 @@ def test_a_red_or_cancelled_promotion_dependency_prevents_all_promotion_writes(j
 
 
 @pytest.mark.feature("launch-hotfix-promotion")
-@pytest.mark.parametrize("job", ["gate-required", "coverage-baseline", "flake-budget", "sonar", "promotion-ready"])
+@pytest.mark.parametrize("job", ["coverage-baseline", "flake-budget", "sonar", "promotion-ready"])
 def test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode(job: str) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     promote = jobs["promote"]

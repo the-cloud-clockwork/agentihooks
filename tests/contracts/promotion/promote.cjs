@@ -26,7 +26,7 @@ function fixture(options = {}) {
   const runUrl = `https://github.com/owner/repo/actions/runs/${context.runId}`;
   const jobs = [{ id: 71, run_id: context.runId, name: 'promote / promote', status: 'in_progress',
     check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/900' },
-    { id: 72, run_id: context.runId, name: 'Gate — Required', status: 'completed', conclusion: 'success' }];
+    { id: 72, run_id: context.runId, name: 'Promotion ready', status: 'completed', conclusion: 'success' }];
   const checks = [
     { id: 901, name: 'Gate — Required', status: 'completed', conclusion: 'success', details_url: `${runUrl}/job/72` },
     { id: 900, name: 'promote / promote', status: 'in_progress', conclusion: null,
@@ -153,8 +153,8 @@ test('logs every changed grade poll once with all unsettled job statuses', async
   await promote(f);
   assert.equal(f.now(), 20000);
   assert.deepEqual(f.infos.filter(message => message.startsWith('Promotion grade poll:')), [
-    'Promotion grade poll: current promote jobs=1; unsettled jobs=Gate — Required queued, lint queued, promote / promote in_progress',
-    'Promotion grade poll: current promote jobs=1; unsettled jobs=Gate — Required queued, lint in_progress, promote / promote queued',
+    'Promotion grade poll: current promote jobs=1; unsettled jobs=Promotion ready queued, lint queued, promote / promote in_progress',
+    'Promotion grade poll: current promote jobs=1; unsettled jobs=Promotion ready queued, lint in_progress, promote / promote queued',
     'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote queued',
   ]);
 });
@@ -168,7 +168,7 @@ for (const count of [0, 2]) {
     f.sleep = async ms => {
       await sleep(ms);
       if (f.now() === 10000) {
-        f.jobs.splice(0, f.jobs.length, f.jobs.find(job => job.name === 'Gate — Required'), { ...current, status: 'queued' });
+        f.jobs.splice(0, f.jobs.length, f.jobs.find(job => job.name === 'Promotion ready'), { ...current, status: 'queued' });
       }
     };
     await promote(f);
@@ -198,7 +198,7 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   const polls = f.infos.filter(message => message.startsWith('Promotion grade poll:'));
   assert.equal(polls.length, 2);
   assert.match(polls[0], /current promote jobs=1;/);
-  assert.ok(polls[0].includes('Gate — Required queued'));
+  assert.ok(polls[0].includes('Promotion ready queued'));
   assert.ok(polls[0].includes('promote / promote in_progress'));
   for (let id = 0; id < 110; id++) assert.ok(polls[0].includes(`extra-${id} queued`));
   assert.equal(polls[1], 'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote in_progress');
@@ -740,7 +740,25 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
   assert.equal(f.pages.find(args => args.run_id === 42).filter, 'latest');
 });
 
-for (const name of ['mutation-stats-seed', 'test-summary']) {
+const BESIDE = ['mutation-stats-seed', 'mutation-plan', 'mutation-stats (3)', 'mutation-refine', 'mutation-probe (0)',
+  'mutation-replan', 'mutation-shard (47)', 'mutation', 'Gate — Required'];
+
+for (const [label, job] of [
+  ['a red unit shard', { name: 'unit (3.12, 4)', status: 'completed', conclusion: 'failure' }],
+  ['a unit shard that still runs', { name: 'unit (3.12, 4)', status: 'in_progress', conclusion: null }],
+  ['an unknown red job', { name: 'mutation-extra', status: 'completed', conclusion: 'failure' }],
+  ['an unknown red matrix job', { name: 'extra (mutation)', status: 'completed', conclusion: 'failure' }],
+]) {
+  test(`${label} beside red mutation jobs blocks promotion`, async () => {
+    const f = unstableFixture();
+    BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
+    f.jobs.push({ id: 75, run_id: 42, ...job });
+    await assert.rejects(promote(f));
+    assert.deepEqual(f.writes, []);
+  });
+}
+
+for (const name of [...BESIDE, 'test-summary']) {
   for (const outcome of ['queued', 'in_progress', 'failure', 'cancelled']) {
     test(`an exempt side job never holds the release: ${name} ${outcome}`, async () => {
       const f = unstableFixture();
@@ -918,7 +936,7 @@ test('promotes a launch hotfix past an unrelated red promotion check', async () 
 test('never promotes a red grade outside the launch hotfix route', async () => {
   const f = fixture();
   hotfixRun(f, 'success', 'skipped');
-  await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure, coverage-baseline failure$/);
+  await assert.rejects(promote(f), /Graded run jobs did not pass: Promotion ready failure, coverage-baseline failure$/);
   assert.equal(f.now(), 0);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
   assert.ok(f.grades.every(grade => grade.state !== 'success'));
@@ -928,7 +946,7 @@ test('never promotes a launch hotfix whose own grade failed', async () => {
   const f = fixture();
   hotfixRun(f, 'failure');
   await assert.rejects(promote(f),
-    /Graded run jobs did not pass: Gate — Required failure, Launch hotfix grade failure, coverage-baseline failure$/);
+    /Graded run jobs did not pass: Promotion ready failure, Launch hotfix grade failure, coverage-baseline failure$/);
   assert.equal(f.now(), 0);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
@@ -986,7 +1004,7 @@ test('waits for a grade still running behind the protected executor', async () =
   f.jobs[1].status = 'in_progress';
   f.jobs[1].conclusion = null;
   movedRun(f);
-  const grade = f.jobs.find(job => job.name === 'Gate — Required / execute_job');
+  const grade = f.jobs.find(job => job.name === 'Promotion ready / execute_job');
   const sleep = f.sleep;
   f.sleep = async ms => {
     assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
@@ -1011,8 +1029,8 @@ for (const [from, called] of [['a run that never called the executor', []],
 test('never promotes on a lookalike grade beside the failed plain one', async () => {
   const f = fixture();
   movedRun(f);
-  f.jobs.push({ id: 72, run_id: 42, name: 'Gate — Required', status: 'completed', conclusion: 'failure' });
-  await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure$/);
+  f.jobs.push({ id: 72, run_id: 42, name: 'Promotion ready', status: 'completed', conclusion: 'failure' });
+  await assert.rejects(promote(f), /Graded run jobs did not pass: Promotion ready failure$/);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
 

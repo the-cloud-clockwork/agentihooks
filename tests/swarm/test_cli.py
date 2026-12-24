@@ -372,6 +372,7 @@ def test_block_on_dev_red_records_the_failing_dev_run(env, seat, capsys, monkeyp
     monkeypatch.setattr(
         dev_red, "latest", lambda repo, run=None: read.append(repo) or {"id": 41, "conclusion": "failure"}
     )
+    monkeypatch.setattr(dev_red, "passed", lambda repo, last, run=None: last["conclusion"] == "success")
     store.redis.hset(store.key("sw", "started-lives"), "t2", 2)
     capsys.readouterr()
     assert run("sw", "--as", "ci@a1b2c3-0001", "block", "--dev-red", "dev Tests is red on a test I never touched") == 0
@@ -395,6 +396,7 @@ def test_block_on_dev_red_refunds_nothing_once_the_agent_no_longer_holds_its_cla
     run("sw", "create", "--repo", "/repo")
     started(env, seat)
     monkeypatch.setattr(dev_red, "latest", lambda repo, run=None: {"id": 41, "conclusion": "failure"})
+    monkeypatch.setattr(dev_red, "passed", lambda repo, last, run=None: last["conclusion"] == "success")
     store.redis.hset(store.key("sw", "started-lives"), "t2", 2)
     assert store.release("sw", "t2", "ci@a1b2c3-0001")
     assert run("sw", "--as", "ci@a1b2c3-0001", "block", "--dev-red", "dev Tests is red on a test I never touched") == 0

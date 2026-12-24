@@ -6,15 +6,33 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING, Any
 
+from scripts.ci_budget import GATE
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import FINISHED, WORKFLOW
 from scripts.swarm.store import PREFIX
 
+if TYPE_CHECKING:
+    from scripts.swarm.ledger_client import LedgerClient
+    from scripts.swarm.store import RedisStore, SwarmConfig
+
 ENDPOINT = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
 JQ = ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"
 REOPENED = "Dev Tests passed again after the red run that blocked this task, so the swarm reopened it."
+BESIDE = (
+    "mutation-stats-seed",
+    "mutation-plan",
+    "mutation-stats",
+    "mutation-refine",
+    "mutation-probe",
+    "mutation-replan",
+    "mutation-shard",
+    "mutation",
+)
+RED_JOBS = "repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
+RED_JQ = '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name'
 READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError)
 
 
@@ -37,9 +55,37 @@ def latest(repo_dir: str, run: Callable = subprocess.run) -> dict | None:
     return max((r for r in runs if r["conclusion"] in FINISHED), key=lambda r: r["id"], default=None)
 
 
+def beside(name: str) -> bool:
+    """Whether the job runs beside the release, so its result holds no release and files no task."""
+    return name.split(" (")[0] in BESIDE
+
+
+def only_beside(red: Iterable[str]) -> bool:
+    """Whether at least one job is red and each red one runs beside the release, Gate Required apart, which repeats them."""
+    names = [name for name in red if name != GATE]
+    return bool(names) and all(map(beside, names))
+
+
+def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> bool:
+    """Whether a finished dev gate run passed, one whose only red jobs run beside the release included."""
+    if last["conclusion"] != "failure":
+        return last["conclusion"] == "success"
+    output = github_reads.rest(
+        "swarm.dev_red",
+        ["api", RED_JOBS.format(run_id=last["id"]), "--paginate", "--jq", RED_JQ],
+        run,
+        **github_reads.location(repo_dir),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    return only_beside(output.splitlines())
+
+
 def failing_run(repo_dir: str, run: Callable = subprocess.run) -> int | None:
     last = latest(repo_dir, run)
-    return last["id"] if last is not None and last["conclusion"] == "failure" else None
+    return None if last is None or passed(repo_dir, last, run) else last["id"]
 
 
 def hold(redis, slug: str, task_id: str, run_id: int | None) -> None:
@@ -49,7 +95,14 @@ def hold(redis, slug: str, task_id: str, run_id: int | None) -> None:
         redis.hset(key(slug), task_id, str(run_id))
 
 
-def reopen_pass(slug, config, store, ledger, rows, run: Callable = subprocess.run) -> list[str]:
+def reopen_pass(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    ledger: LedgerClient,
+    rows: dict[str, dict[str, Any]],
+    run: Callable[..., Any] = subprocess.run,
+) -> list[str]:
     held = {}
     for task_id, red in store.redis.hgetall(key(slug)).items():
         if rows.get(task_id, {}).get("state") == "blocked":
@@ -60,11 +113,11 @@ def reopen_pass(slug, config, store, ledger, rows, run: Callable = subprocess.ru
         return []
     try:
         last = latest(config.repo, run)
+        green = last["id"] if last is not None and passed(config.repo, last, run) else 0
     except READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"dev red reopen skipped, reading dev Tests runs failed: {error}", file=sys.stderr)
         return []
-    green = last["id"] if last is not None and last["conclusion"] == "success" else 0
     actions = []
     for task_id in [task_id for task_id, red in held.items() if green >= red]:
         live = ledger.update_task(slug, task_id, {"state": "open", "claimed_by": ""}, if_state=("blocked",))
