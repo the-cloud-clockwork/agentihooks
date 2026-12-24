@@ -624,16 +624,14 @@ users files and compares the grants agentihooks renders with the antoncore users
 
 It also holds the `swarm-ci-lab-scheduler` user to the names the lab scheduler binds, its own durable and the lab
 relay's. It reads `LAB_STREAM`, `LAB_CONSUMER` and `RELAY_CONSUMER` from `scripts/events/lab_names.py`, a module with
-no imports, without running it; tests hold that
-module equal to the stream, durables and subjects `scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and
-`scripts/ci_lab/relay.py` bind. Every
-binding of each name must be a top level non-empty string literal assignment, and the last one is graded; a
-binding made only at run time, through `globals()`, `exec` or `setattr` on the module, is outside what this read sees.
-For each of the two durables the user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
-`$JS.ACK.<stream>.<durable>.>`, and also `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the user stay
-allowed. A missing user, or a name bound any other way, fails with
-`::error::The swarm NATS grants cannot be read (...)`, so renaming the stream or either durable fails the check until
-the users file grants the new name.
+no imports, without running it; tests hold that module equal to the stream, durables and subjects
+`scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and `scripts/ci_lab/relay.py` bind. Every binding of each name
+must be a top level non-empty string literal assignment, and the last one is graded; a binding made only at run time,
+through `globals()`, `exec` or `setattr` on the module, is outside what this read sees. For each of the two durables
+the user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
+`$JS.ACK.<stream>.<durable>.>`, and also `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the
+user stay allowed. A missing user, or a name bound any other way, fails with `::error::The swarm NATS grants cannot be
+read (...)`, so renaming the stream or either durable fails the check until the users file grants the new name.
 
 Run it from an agentihooks checkout beside an antoncore checkout:
 
