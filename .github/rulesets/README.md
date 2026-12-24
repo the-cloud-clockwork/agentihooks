@@ -56,10 +56,10 @@ antoncore dev push or a dispatch of that workflow. The reconcile requires the
 required check to name its source, `integration_id` 15368 for GitHub Actions.
 The same workflow applies `main-prod-lockdown.json` and reads back the
 effective main rules. Main requires `Gate — Required` from the `tcc-main-ci`
-App, `integration_id` 5243008, which the promotion workflow reports on the
-snapshot commit it opens as the promotion pull request head, so promotion
-cannot merge with the grade missing, pending or red.
-`python -m scripts.ci_wiring` is red unless that grade has exactly one producer.
+App, `integration_id` 5243008. The CI lab posts it on the snapshot commit the
+promotion workflow opens as the promotion pull request head, so promotion
+cannot merge with the grade missing, pending or red. The lab is its only
+producer; `python -m scripts.ci_wiring` is red with two producers or none.
 Agents cannot mutate remote rulesets.
 
 Verify the effective rules and bypass lists:
