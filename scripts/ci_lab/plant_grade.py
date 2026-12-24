@@ -14,6 +14,8 @@ from scripts.ci_lab import plant_proofs, plant_publish
 from scripts.ci_lab.digests import GradeInputs, grade_key
 from scripts.ci_lab.remote.checkout import at
 
+NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+
 
 @dataclass(frozen=True)
 class Ports:
@@ -68,13 +70,12 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
     required = checks.pop("required")
     gate = pair.gate.partition("/")[0]
     expected = "failure" if planted else "success"
-    failed = {gate for gate, check in checks.items() if check["conclusion"] != "success"}
+    failed = {gate for gate, check in checks.items() if check["conclusion"] not in NOT_FAILED}
     if (
         required["conclusion"] != expected
         or gate not in checks
         or failed != ({gate} if planted else set())
-        or planted
-        and checks[gate]["conclusion"] != "failure"
+        or checks[gate]["conclusion"] != expected
     ):
         raise ValueError(f"{pair.name} {'plant' if planted else 'twin'} grade has the wrong verdict: {failed}")
     if planted:
