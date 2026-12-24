@@ -44,10 +44,11 @@ def _section(fields: str) -> str:
 def test_a_sidecar_adds_its_triggers_to_the_persona_and_its_assets_to_the_home(
     doctrine_world: dict[str, Path],
 ) -> None:
-    from scripts.profiles import doctrine
+    from scripts.profiles import doctrine, measure
 
     home = _render(doctrine_world, SIDECAR)
 
+    assert any(line.startswith("  trigger index") for line in measure.static(home))
     persona = (home / "CLAUDE.md").read_text()
     assert "# Doctrine triggers" in persona
     assert f"- bash.kubectl+bash.helm, edit: {SECTION} — Fix in a worktree, never on the target." in persona

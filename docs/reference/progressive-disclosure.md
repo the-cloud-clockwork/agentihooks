@@ -67,6 +67,68 @@ Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILO
 `doctrine_index(home)` and `doctrine_read(id, home)` use the same lookup under stdio. On a shared network server,
 pass the caller's home explicitly. The server cannot infer it from its own environment.
 
+When two manifestos answer the same citation, `read` refuses it and names every candidate ID. An exact ID always
+works.
+
+`agentihooks doctrine lookup <words>` ranks the home's documents for the words with BM25 and prints the five closest,
+or the number given with `--limit`. It reads only the files of the home.
+
+## Describing sections in a sidecar
+
+A layer can ship a `doctrine.yaml` beside its rules: the package folder, a bundle's layer folder or a profile
+folder. It is optional, and it is read only for a chain that declares `disclosure`.
+
+```yaml
+version: 1
+instructions: Read a doctrine section before the first change it covers.
+sections:
+  CI-MANIFESTO#2.1:
+    digest: Fix in a worktree, never on the target.
+    triggers: [bash.kubectl+bash.helm]
+    enforcements: [kubectl_mutation_guard]
+    assets: [templates/change.md]
+```
+
+| Field | Meaning |
+|---|---|
+| `instructions` | The server instructions text, kept in the home's record; a later layer replaces it |
+| `digest` | One line that says what the section asks |
+| `triggers` | [Tool matchers](../mcp-tools/index.md) in the grammar conditions and enforcements use |
+| `enforcements` | Enforcement IDs, condition names or hook module names that hold the section |
+| `assets` | Files inside the layer, copied to `doctrine/assets/` in the home |
+
+A section key is a document ID or a citation. When two layers describe the same section, the later layer replaces
+the whole entry. A section of the layer's own manifesto that a role does not receive is skipped, and there the key
+must be the ID. Sections with triggers add a `Doctrine triggers` list to the persona.
+
+The render refuses a sidecar with an unknown field, another version, an unknown section, a broken trigger, an
+enforcement no layer has, or an asset that is missing or outside its layer. A home with no sidecar renders the same
+bytes as before.
+
+## Checking a home
+
+`agentihooks doctrine check` prints the size of each part in characters beside its budget:
+
+| Part | Budget | What it counts |
+|---|---|---|
+| `kernel` | 12,000 | The persona without its role and its trigger list; the whole persona when disclosure is off |
+| `role` | 4,000 | The role's instructions and rules |
+| `trigger` | 2,000 | The trigger list |
+| `digest` | 400 | The longest digest |
+| `instructions` | 2,000 | The instructions text |
+| `opening` | 512 | The first paragraph of the instructions text |
+
+A size over budget is marked and does not fail the check. These faults do, with exit code 1:
+
+- a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the
+  home's layers has;
+- a file a skill links that is missing or outside the skill;
+- a citation that two documents answer;
+- an enforcement or asset of a sidecar that no longer exists.
+
+The check does not report a citation of a section that has no ID of its own, such as a `###` heading. A home without
+disclosure needs `--home`.
+
 ## Measuring the start load
 
 `agentihooks profile measure --static engineer` renders a scratch Claude home without starting a harness. It reports

@@ -13,6 +13,7 @@
     "tests/profiles/test_doctrine_check.py::test_an_ambiguous_citation_in_a_doc_is_a_fault",
     "tests/profiles/test_doctrine_check.py::test_a_sidecar_enforcement_or_asset_gone_after_the_render_is_a_fault",
     "tests/profiles/test_doctrine_check.py::test_an_inline_home_is_checked_too",
+    "tests/profiles/test_doctrine_check.py::test_every_packaged_role_passes_with_no_bundle",
     "tests/profiles/test_doctrine_check.py::test_a_folder_that_is_no_profile_home_is_refused"
   ]
 }

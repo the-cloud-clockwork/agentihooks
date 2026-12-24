@@ -17,6 +17,8 @@ from typing import Any, cast
 
 from hooks import config
 from hooks.context import profile_chain
+from scripts.profiles import sidecar
+from scripts.profiles.sidecar import DoctrineError
 
 KEY = "disclosure"
 FIELDS = ("start", "skills")
@@ -33,9 +35,10 @@ MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
 PACKAGE_LABEL = "package: "
 CLASSES = ("start", "role", "path", "index")
+TRIGGER = "trigger"
 
 
-class DoctrineError(ValueError):
+class AmbiguousCitation(DoctrineError):
     pass
 
 
@@ -46,12 +49,19 @@ class Disclosure:
 
 
 @dataclass(frozen=True)
+class Sidecars:
+    instructions: str
+    sections: dict[str, sidecar.Section]
+
+
+@dataclass(frozen=True)
 class Plan:
     parts: list[str]
     docs: list[Doc]
     placed: dict[str, str]
-    aliases: dict[str, str]
+    aliases: dict[str, list[str]]
     load: dict[str, list[int]]
+    sidecars: Sidecars | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +81,7 @@ class Layers:
     manifestos: Sequence[Path]
     skills: Mapping[str, Path]
     commands: Sequence[Path]
+    roots: Sequence[Path] = ()
 
 
 def _slug(text: str) -> str:
@@ -239,8 +250,8 @@ def _check_skill(skill: Path) -> None:
     visit(root)
 
 
-def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
-    """Every doc a chain carries, split into ids, and the manifesto aliases a citation resolves through."""
+def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
+    """Every doc a chain carries, split into ids, and the manifestos each citation alias names."""
     docs: list[Doc] = []
     for label, root in layers.bundles.items():
         path = profile_chain.doctrine(root) if root is not None else None
@@ -251,14 +262,15 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
             docs += _documents(f"profile/{_slug(profile)}", "/", _headed((path / "CLAUDE.md").read_bytes().decode()))
     for name, (_, text) in layers.rules.items():
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
-    aliases: dict[str, str] = {}
+    aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
         _, body = _front(path.read_bytes().decode())
         layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
         docs += [
             replace(doc, description=layer + doc.description) for doc in _documents(path.stem, "#", _numbered(body))
         ]
-        aliases.update({alias: path.stem for alias in _aliases(path.stem, body) if alias not in aliases})
+        for alias in _aliases(path.stem, body):
+            aliases.setdefault(alias, []).append(path.stem)
     for name, path in layers.skills.items():
         _check_skill(path)
         text = (path / "SKILL.md").read_bytes().decode()
@@ -270,7 +282,12 @@ def _known(pairs: Iterable[tuple[str, str]]) -> set[str]:
     return {item for pair in pairs for item in pair}
 
 
-def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, str]) -> str:
+def _same_number(wanted: str, ids: Collection[str]) -> list[str]:
+    repeated = re.compile(rf"{re.escape(wanted)}(?:-\d+)?")
+    return sorted(doc_id for doc_id in ids if repeated.fullmatch(doc_id))
+
+
+def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[str]]) -> str:
     """The doc or group id a reference names: an id, ``<alias>#<n>`` or a citation such as ``CI Manifesto §2.1``."""
     wanted = doc_id.strip()
     if wanted in ids:
@@ -279,14 +296,69 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, str]) -> st
     if mark and (title := title.rstrip()) and "\n" not in title and SECTION_NUMBER.fullmatch(number := number.lstrip()):
         wanted = f"{_slug(MANIFESTO.sub('', title))}#{number}"
     head, joiner, tail = wanted.partition("#")
-    if joiner and _slug(head) in aliases:
-        wanted = f"{aliases[_slug(head)]}#{tail}"
-    if wanted in ids:
-        return wanted
+    stems = aliases.get(_slug(head), ()) if joiner else ()
+    found = [candidate for stem in stems for candidate in _same_number(f"{stem}#{tail}", ids)]
+    if len(found) > 1:
+        raise AmbiguousCitation(f"ambiguous citation {doc_id}: {', '.join(found)}; name one of these ids")
+    if found:
+        return found[0]
     near = difflib.get_close_matches(doc_id, sorted(ids), n=5, cutoff=0.4)
     raise DoctrineError(
         f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; list them with agentihooks doctrine index"
     )
+
+
+def _withheld(root: Path, doc_id: str) -> bool:
+    """Whether the layer's own manifesto holds this section, so a role filter or a later layer left it out."""
+    stem, _, number = doc_id.partition("#")
+    path = root / "manifestos" / f"{stem}.md"
+    return path.is_file() and number in {key for key, _, _ in _numbered(_front(path.read_text())[1])}
+
+
+def _section_ids(
+    found: sidecar.Sidecar, docs: Sequence[Doc], aliases: Mapping[str, Sequence[str]]
+) -> dict[str, sidecar.Section]:
+    ids = {doc.id for doc in docs}
+    named: dict[str, sidecar.Section] = {}
+    for key, section in found.sections.items():
+        if key not in ids and _withheld(found.path.parent, key):
+            continue
+        try:
+            doc_id = resolve(key, _known((doc.id, doc.group) for doc in docs), aliases)
+        except DoctrineError as exc:
+            raise DoctrineError(f"{found.path}: {exc}") from exc
+        if doc_id not in ids:
+            raise DoctrineError(f"{found.path}: section {key} names a group; name one document")
+        if doc_id in named:
+            raise DoctrineError(f"{found.path}: names {doc_id} twice")
+        named[doc_id] = section
+    return named
+
+
+def _sidecars(layers: Layers, docs: Sequence[Doc], aliases: Mapping[str, Sequence[str]]) -> Sidecars | None:
+    """The layers' sidecars merged, a later layer replacing a whole section, or None when no layer ships one."""
+    if not any((root / sidecar.NAME).is_file() for root in layers.roots):
+        return None
+    registry = sidecar.registered(layers.roots)
+    instructions = ""
+    sections: dict[str, sidecar.Section] = {}
+    for found in filter(None, (sidecar.load(root, registry) for root in layers.roots)):
+        instructions = found.instructions or instructions
+        sections.update(_section_ids(found, docs, aliases))
+    return Sidecars(instructions, {doc.id: sections[doc.id] for doc in docs if doc.id in sections})
+
+
+def trigger_text(rows: Iterable[tuple[str, Sequence[str], str]]) -> str:
+    """The trigger index: one line per triggered doc with its tool matchers and digest, or nothing."""
+    lines = [
+        f"- {', '.join(triggers)}: {doc_id}" + (f" — {digest}" if digest else "")
+        for doc_id, triggers, digest in rows
+        if triggers
+    ]
+    if not lines:
+        return ""
+    lead = "Before a tool call one of these matchers names, read the document beside it."
+    return "\n".join(["# Doctrine triggers", "", lead, "", *lines])
 
 
 def role_layer(dirs: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
@@ -297,7 +369,9 @@ def role_layer(dirs: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
     return [(name, path) for name, path in dirs if path.parent == profile_chain.PACKAGE_ROLES or name == role]
 
 
-def place(plan: Disclosure, docs: Sequence[Doc], layers: Layers, aliases: Mapping[str, str]) -> dict[str, str]:
+def place(
+    plan: Disclosure, docs: Sequence[Doc], layers: Layers, aliases: Mapping[str, Sequence[str]]
+) -> dict[str, str]:
     """Where each doc goes: start, role, path, front (a front door skill) or demand."""
     ids = _known((doc.id, doc.group) for doc in docs)
     groups: dict[str, list[str]] = {}
@@ -393,11 +467,29 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     index[0] += _command_lines(layers)
     load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
-    return Plan([*start, *role, *path, *index], docs, placed, aliases, load)
+    merged = _sidecars(layers, docs, aliases)
+    rows = [(doc_id, item.triggers, item.digest) for doc_id, item in merged.sections.items()] if merged else []
+    trigger = [text for text in [trigger_text(rows)] if text]
+    if trigger:
+        load[TRIGGER] = _measure(trigger)
+    return Plan([*start, *role, *path, *index, *trigger], docs, placed, aliases, load, merged)
 
 
 def _file(position: int) -> str:
     return f"{DIR}/docs/{position:03d}.md"
+
+
+def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
+    sections: dict[str, object] = {}
+    for position, (doc_id, section) in enumerate(merged.sections.items()):
+        assets: dict[str, str] = {}
+        for name, source in section.assets.items():
+            assets[name] = f"{DIR}/assets/{position:03d}/{name}"
+            (home / assets[name]).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, home / assets[name])
+        lists = {"triggers": list(section.triggers), "enforcements": list(section.enforcements)}
+        sections[doc_id] = {"digest": section.digest, **lists, "assets": assets}
+    return {"instructions": merged.instructions, "sections": sections}
 
 
 def write(home: Path, compiled: Plan) -> None:
@@ -415,7 +507,10 @@ def write(home: Path, compiled: Plan) -> None:
         (home / file).write_text(doc.text if doc.id.startswith("rule/") else quarantine.passages(doc.text))
         rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placement})
         rows[-1]["file"] = file
-    record = {"home": str(home), "aliases": compiled.aliases, "load": compiled.load, "docs": rows}
+    aliases = {alias: stems[0] if len(stems) == 1 else stems for alias, stems in compiled.aliases.items()}
+    record: dict[str, object] = {"home": str(home), "aliases": aliases, "load": compiled.load, "docs": rows}
+    if compiled.sidecars is not None:
+        record["sidecar"] = _write_sidecars(home, compiled.sidecars)
     (root / INDEX).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
 
 
@@ -427,13 +522,17 @@ def record(home: Path) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(path.read_text()))
 
 
+def aliases_of(found: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The record's citation aliases; an alias one manifesto holds is stored as its plain stem."""
+    aliases = cast(dict[str, str | list[str]], found.get("aliases") or {})
+    return {alias: [stems] if isinstance(stems, str) else stems for alias, stems in aliases.items()}
+
+
 def read(home: Path, doc_id: str) -> str:
     """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte."""
     found = record(home)
     rows = cast(list[dict[str, str]], found["docs"])
-    wanted = resolve(
-        doc_id, _known((row["id"], row["group"]) for row in rows), cast(dict[str, str], found.get("aliases") or {})
-    )
+    wanted = resolve(doc_id, _known((row["id"], row["group"]) for row in rows), aliases_of(found))
     field = "id" if any(row["id"] == wanted for row in rows) else "group"
     root = (home / DIR).resolve()
     members: list[str] = []
@@ -469,7 +568,11 @@ def main(argv: list[str] | None = None) -> int:
     reading = commands.add_parser("read", help="Print one doc, a group or a cited manifesto section whole")
     reading.add_argument("id")
     listing = commands.add_parser("index", help="List the doctrine this home keeps on demand")
-    for command in (reading, listing):
+    checking = commands.add_parser("check", help="Report budgets and refuse references that do not resolve")
+    looking = commands.add_parser("lookup", help="Rank this home's documents for words")
+    looking.add_argument("words", nargs="+")
+    looking.add_argument("--limit", type=int, default=5)
+    for command in (reading, listing, checking, looking):
         command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
     args = parser.parse_args(argv)
     home: Path | None = args.home or session_home(os.environ)
@@ -477,6 +580,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: no profile home with doctrine; pass --home or set one of {', '.join(HOMES)}", file=sys.stderr)
         return 1
     try:
+        if args.command in ("check", "lookup"):
+            from scripts.profiles import doctrine_check
+
+            if args.command == "check":
+                return doctrine_check.check(home)
+            return doctrine_check.lookup(home, " ".join(args.words), args.limit)
         text = read(home, args.id) if args.command == "read" else index(home)
     except (DoctrineError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from scripts.profiles import doctrine
+from hooks import config
+from scripts.profiles import doctrine, manifestos, sidecar
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
@@ -173,6 +175,23 @@ def test_an_inline_home_is_checked_too(doctrine_world: dict[str, Path], capsys: 
 
     assert code == 1
     assert "FAULT: persona names the guard gone_guard, which no layer has" in out
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("role", manifestos.roles())
+def test_every_packaged_role_passes_with_no_bundle(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str
+) -> None:
+    from scripts.profiles import render
+
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", sidecar.PACKAGE / "manifestos")
+    world["install"]._save_state({})
+    home = render.render_claude(role)
+    assert home is not None
+
+    code, out = _check(home, capsys)
+
+    assert (code, out.splitlines()[-1]) == (0, "0 faults")
 
 
 @pytest.mark.feature("profile-doctrine-check")

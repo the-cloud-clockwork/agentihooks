@@ -459,6 +459,7 @@ def _persona(
             manifestos.paths(bundle, dirs, user, shared),
             skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
             list(_features("commands", _is_doc, bundle, dirs).values()),
+            [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
         )
         rules = doctrine.plan(disclosure, layers, preview_home or root / target)
         if preview_home is None:
