@@ -1926,3 +1926,14 @@ def test_the_changed_tests_check_needs_the_whole_list_from_one_fetch(
     elif fault == "a test left out":
         monkeypatch.setattr(scope, "branch_tests", lambda *args: listed(*args)[1:])
     assert fresh_proof._observe("changed-tests-one-fetch") is not bool(fault)
+
+
+@pytest.mark.parametrize("fault", ["", "start not kept", "never tried again"])
+def test_the_late_receipt_check_needs_a_kept_start_and_a_later_try(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from hooks.context import fresh_receipt
+
+    if fault == "start not kept":
+        monkeypatch.setattr(fresh_receipt, "_keep", lambda session, started_ms: None)
+    elif fault == "never tried again":
+        monkeypatch.setattr(fresh_receipt, "retry", lambda payload: None)
+    assert fresh_proof._observe("late-store-receipt") is not bool(fault)
