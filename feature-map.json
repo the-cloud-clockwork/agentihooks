@@ -19124,6 +19124,11 @@
       "id": "sonar-queue-watch-dev-push-bound-token",
       "reason": "The gate's Sonar job starts after every unit leg has ended, so the queue watch and its token step are gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-scan-watch-remove"
+    },
+    {
+      "id": "lab-leaves-browser-tests-out",
+      "reason": "The lab's worker image holds Chromium and its units now receive the path to it, so the lab runs the browser tests; lab-runs-browser-tests holds that and the marker rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-browser-units"
     }
   ]
 }

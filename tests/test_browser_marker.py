@@ -29,20 +29,22 @@ def tab(browser):
 """
 
 
-def _run(folder: Path, body: str) -> str:
+def _run(folder: Path, body: str, **sandbox: str) -> str:
     (folder / "playwright").mkdir()
     (folder / "playwright" / "__init__.py").write_text("")
     (folder / "playwright" / "sync_api.py").write_text("class Browser:\n    pass\n")
     (folder / "pytest.ini").write_text("[pytest]\nmarkers =\n    browser: needs Chromium\n")
     (folder / "test_sample.py").write_text(FIXTURES + body)
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join((str(folder), str(ROOT)))}
-    environment.pop("PYTEST_ADDOPTS", None)
+    for name in ("PYTEST_ADDOPTS", "CI_LAB_PORT_FIRST"):
+        environment.pop(name, None)
+    environment.update(sandbox)
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.browser_marker"]
     done = subprocess.run([*command, "test_sample.py"], cwd=folder, env=environment, capture_output=True, text=True)
     return done.stdout
 
 
-@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.feature("lab-runs-browser-tests")
 @pytest.mark.parametrize(
     "body",
     [SKIPS, ABSENT, HOLDS, f"{MARK}class TestRows:\n    def test_page(self):\n        pass\n"],
@@ -55,7 +57,7 @@ def test_a_chromium_test_without_its_own_browser_mark_fails(tmp_path: Path, body
     assert "skipped" not in printed.splitlines()[-1]
 
 
-@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.feature("lab-runs-browser-tests")
 @pytest.mark.parametrize(
     ("body", "outcome"),
     [(MARK + SKIPS, "1 skipped"), (MARK + HOLDS, "1 passed"), (OTHER, "1 skipped"), (PLAIN, "1 passed")],
@@ -63,3 +65,15 @@ def test_a_chromium_test_without_its_own_browser_mark_fails(tmp_path: Path, body
 )
 def test_a_marked_chromium_test_and_a_plain_test_keep_their_outcome(tmp_path: Path, body: str, outcome: str) -> None:
     assert _run(tmp_path, body).splitlines()[-1].startswith(outcome)
+
+
+@pytest.mark.feature("lab-runs-browser-tests")
+@pytest.mark.parametrize(
+    ("body", "outcome"),
+    [(MARK + SKIPS, "1 failed"), (MARK + ABSENT, "1 failed"), (MARK + HOLDS, "1 passed"), (OTHER, "1 skipped")],
+    ids=["no-chromium", "no-playwright", "marked-fixture", "other-skip"],
+)
+def test_a_marked_test_without_chromium_fails_in_a_lab_unit(tmp_path: Path, body: str, outcome: str) -> None:
+    printed = _run(tmp_path, body, CI_LAB_PORT_FIRST="20000")
+    assert printed.splitlines()[-1].startswith(outcome)
+    assert ("This lab unit found no Chromium" in printed) == (outcome == "1 failed")

@@ -1524,6 +1524,14 @@ def test_the_node_cache_reaches_only_the_venv_build(tmp_path: Path) -> None:
     assert executors.settings(environ_of(tmp_path))[0].build.node_cache is None
 
 
+@pytest.mark.feature("lab-runs-browser-tests")
+def test_the_browser_path_of_the_image_reaches_every_unit(tmp_path: Path) -> None:
+    environ = environ_of(tmp_path)
+    assert "PLAYWRIGHT_BROWSERS_PATH" not in executors.settings(environ)[0].whitelist
+    pod, _, _ = executors.settings({**environ, "PLAYWRIGHT_BROWSERS_PATH": "/opt/playwright"})
+    assert pod.whitelist == {"LANG": "C.UTF-8", "PLAYWRIGHT_BROWSERS_PATH": "/opt/playwright"}
+
+
 @pytest.mark.feature("lab-worker-executors")
 def test_settings_start_without_the_retired_manifest_variable(tmp_path: Path) -> None:
     environ = environ_of(tmp_path)

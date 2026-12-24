@@ -493,9 +493,9 @@ def test_unlisted_units_key_each_changed_test_module_the_manifest_lacks_as_a_bro
 MIXED = """import pytest
 
 
-@pytest.mark.browser
+@pytest.mark.docker
 @pytest.mark.parametrize("wide", [True, False])
-def test_page(browser, wide):
+def test_stack(wide):
     pass
 
 
@@ -504,52 +504,62 @@ def test_plain():
 
 
 class TestRows:
-    @pytest.mark.browser
-    def test_row(self, browser):
+    @pytest.mark.docker
+    def test_row(self):
         pass
 
     def test_plain(self):
         pass
 """
-PAGES = "import pytest\n\n\n@pytest.mark.browser\ndef test_page(browser):\n    pass\n"
+STACKS = "import pytest\n\n\n@pytest.mark.docker\ndef test_stack():\n    pass\n"
 
 
-@pytest.mark.feature("lab-leaves-browser-tests-out")
-def test_browser_marked_tests_leave_the_units_and_plain_tests_of_the_same_module_stay() -> None:
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
+def test_docker_marked_tests_leave_the_units_and_plain_tests_of_the_same_module_stay() -> None:
     tree = {name: text.encode() for name, text in FILES.items()}
-    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_pages.py": PAGES.encode()})
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_stacks.py": STACKS.encode()})
     manifest = {
         "units": [],
         **_manifest(
-            "tests/test_mixed.py::test_page[True]",
-            "tests/test_mixed.py::test_page[False]@group",
+            "tests/test_mixed.py::test_stack[True]",
+            "tests/test_mixed.py::test_stack[False]@group",
             "tests/test_mixed.py::test_plain",
             "tests/test_mixed.py::TestRows::test_row",
             "tests/test_mixed.py::TestRows::test_plain",
-            "tests/test_pages.py::test_page",
-            "tests/test_gone.py::test_page",
+            "tests/test_stacks.py::test_stack",
+            "tests/test_gone.py::test_stack",
         ),
     }
     found = expand_tests.units(manifest, tree, {}, {}, TOOLCHAIN)
     assert [unit.members for unit in found] == [
-        ("tests/test_gone.py::test_page",),
+        ("tests/test_gone.py::test_stack",),
         ("tests/test_mixed.py::TestRows::test_plain", "tests/test_mixed.py::test_plain"),
     ]
 
 
-@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
 def test_an_unlisted_module_makes_a_unit_only_when_it_holds_a_plain_test() -> None:
     tree = {name: text.encode() for name, text in FILES.items()}
-    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_pages.py": PAGES.encode()})
-    found = expand_tests.unlisted_units(MANIFEST, tree, ["tests/test_mixed.py", "tests/test_pages.py"], TOOLCHAIN)
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_stacks.py": STACKS.encode()})
+    found = expand_tests.unlisted_units(MANIFEST, tree, ["tests/test_mixed.py", "tests/test_stacks.py"], TOOLCHAIN)
     assert [unit.members for unit in found] == [("tests/test_mixed.py",)]
 
 
-@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.feature("lab-runs-browser-tests")
+def test_a_module_of_browser_tests_alone_makes_a_unit_listed_or_not() -> None:
+    path = "tests/test_pages.py"
+    source = "import pytest\n\n\n@pytest.mark.browser\ndef test_page(browser):\n    pass\n"
+    tree = {**{name: text.encode() for name, text in FILES.items()}, path: source.encode()}
+    (listed,) = expand_tests.units({"units": [], **_manifest(f"{path}::test_page")}, tree, {}, {}, TOOLCHAIN)
+    (unlisted,) = expand_tests.unlisted_units(MANIFEST, tree, [path], TOOLCHAIN)
+    assert (listed.members, unlisted.members) == ((f"{path}::test_page",), (path,))
+
+
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
 def test_the_lab_units_name_the_tests_the_lab_pytest_run_selects(tmp_path: Path) -> None:
-    called = "if True:\n    @pytest.mark.browser()\n    def test_called(browser):\n        pass\n"
+    called = "if True:\n    @pytest.mark.docker()\n    def test_called():\n        pass\n"
     (tmp_path / "tests").mkdir()
-    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    browser: needs Chromium\n")
+    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    docker: needs a Docker daemon\n")
     (tmp_path / "tests/test_mixed.py").write_text(f"{MIXED}\n\n{called}")
     lab = expand_tests.PYTEST_INVOCATION
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]

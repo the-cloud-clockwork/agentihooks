@@ -72,13 +72,14 @@ def test_a_head_runs_a_test_module_changed_since_the_manifest_whole(tmp_path: Pa
 
 
 ENVIRONMENTS = "\n\n".join(
-    f"@pytest.mark.{mark}\ndef test_{mark}():\n    raise AssertionError\n" for mark in ("browser", "docker", "network")
+    f"@pytest.mark.{mark}\ndef test_{mark}():\n    raise AssertionError\n" for mark in ("docker", "network")
 )
 
 
 @pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
-def test_docker_and_network_marked_tests_leave_the_units_and_the_run(tmp_path: Path) -> None:
-    source = f"import pytest\n\n\n{ENVIRONMENTS}\n\ndef test_plain():\n    pass\n"
+def test_docker_and_network_marked_tests_leave_the_units_and_the_run_and_browser_tests_stay(tmp_path: Path) -> None:
+    runs = "@pytest.mark.browser\ndef test_browser():\n    pass\n\n\ndef test_plain():\n    pass\n"
+    source = f"import pytest\n\n\n{ENVIRONMENTS}\n\n{runs}"
     path = "tests/test_marked.py"
     manifest = _records(*(f"{path}::test_{name}" for name in ("browser", "docker", "network", "plain")))
 
@@ -87,8 +88,9 @@ def test_docker_and_network_marked_tests_leave_the_units_and_the_run(tmp_path: P
     tree = _tree(tmp_path / "tree", {path: source, "pytest.ini": markers})
     verdict = run_tests.run((path,), tree, VENV, 1, _lab(tmp_path, _manifest({}), {}))
 
-    assert unit.members == (f"{path}::test_plain",)
-    assert (verdict.outcome, set(verdict.durations)) == ("passed", {f"{path}::test_plain"}), verdict.log.read_text()
+    kept = {f"{path}::test_browser", f"{path}::test_plain"}
+    assert set(unit.members) == kept
+    assert (verdict.outcome, set(verdict.durations)) == ("passed", kept), verdict.log.read_text()
 
 
 @pytest.mark.feature("lab-stale-test-names")
