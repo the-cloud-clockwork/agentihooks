@@ -18,7 +18,7 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/")
+SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/", ".hypothesis/")
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",

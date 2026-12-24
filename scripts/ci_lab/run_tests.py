@@ -33,7 +33,7 @@ COVERAGE = (
 )
 COVERAGE_CONFIG = ".github/coverage/coverage.ini"
 NO_TESTS = 5
-SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/")
+SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/", ".hypothesis/")
 SITE = (
     "import importlib.util\n"
     "_spec = importlib.util.spec_from_file_location('ci_lab_open_capture', {path!r})\n"
