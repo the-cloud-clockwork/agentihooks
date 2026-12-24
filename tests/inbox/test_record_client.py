@@ -14,7 +14,6 @@ from scripts.inbox.record_step import Moved, apart, as_one
 from scripts.inbox.records import GATE, Record, Step
 from scripts.swarm.keyspace import ROOT
 from tests.inbox.test_record_copies import Held
-from tests.store_double import StoreDouble, StoreServer
 
 ROW, LIST, OTHER = (f"{ROOT}:swarm:rig:{part}" for part in ("agents", "history", "config"))
 LONG = {f"agent-{number}": "working" for number in range(500)}
@@ -235,13 +234,12 @@ def test_a_client_without_joined_steps_runs_the_commands_of_a_body_one_by_one() 
 
 
 @pytest.mark.feature("joined-record-step")
-def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored() -> None:
-    server = StoreServer()
-    first, second = StoreDouble(server=server), StoreDouble(server=server)
+def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored(client: StoreClient, held: Moving) -> None:
+    second = StoreClient(None, lambda: held)
 
     def body() -> str | None:
-        first.set(OTHER, "joined")
+        client.set(OTHER, "joined")
         return second.get(OTHER)
 
-    assert as_one(first, body, [OTHER]) is None
+    assert as_one(client, body, [OTHER]) is None
     assert second.get(OTHER) == "joined"
