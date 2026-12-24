@@ -35,8 +35,7 @@ GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
-PAGE = 2000
-PAGE_BYTES = 4 * 1024 * 1024
+PAGE = 10_000
 REPEATS = 5
 REPEAT_S = 0.3
 LAGS = 64
@@ -325,16 +324,14 @@ class Records:
         Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
         leader's. It is -1 when there is no such answer: too many subjects match, or none does. ANSWERS of them run at
         once on a connection, so that they and one paced listing stay below what the server lets wait."""
-        return await self._answer({"multi_last": subjects, "max_bytes": ANSWER_BYTES})
-
-    async def _answer(self, request: Mapping[str, Any]) -> tuple[dict[str, nats_batch.Last], int, int]:
         async with nats_batch.room(self._bus._nc, "answers", ANSWERS):
-            return await self._sent(json.dumps(request).encode())
+            return await self._answer(subjects)
 
-    async def _sent(self, asked: bytes) -> tuple[dict[str, nats_batch.Last], int, int]:
+    async def _answer(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
+            asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES}).encode()
             direct = f"{self._api}.DIRECT.GET.{self._stream}"
             nats_payload.validate(nc, direct, asked)
             await nc.publish(direct, asked, reply=answers.subject)
@@ -451,19 +448,19 @@ class Records:
         return found
 
     def stored(self, begin: int) -> tuple[dict[str, int], int]:
-        """The names of a page of records with their sequences, in the order they were stored from the sequence begin on,
-        and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
+        """The names of at most PAGE records with their sequences, in the order they were stored from the sequence begin
+        on, and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
 
-        A page ends at PAGE records or PAGE_BYTES. It asks for every name, because for any other wildcard the server
-        matches all names of a block again for each message."""
-        asked = {"seq": max(begin, 1), "next_by_subj": ">", "batch": PAGE, "max_bytes": PAGE_BYTES}
-        found, _, left = self._run(self._answer(asked))
+        It asks for every name of the bucket, because for a narrower wildcard the server matches the names of a block
+        again for each message."""
+        read = nats_batch.page_from(self._bus._js, self._stream, f"{self._prefix}>", max(begin, 1), PAGE)
+        found, after = self._run(read)
         names = {
             subject.removeprefix(self._prefix): last.seq
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None
         }
-        return names, max(last.seq for last in found.values()) + 1 if left else 0
+        return names, after
 
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""

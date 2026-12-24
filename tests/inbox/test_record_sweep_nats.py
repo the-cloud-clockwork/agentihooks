@@ -236,16 +236,23 @@ def test_a_sweep_over_more_names_than_a_page_never_lists_every_part(
     publish, asked = Client.publish, list[dict[str, Any]]()
 
     async def noted(self: Client, subject: str, payload: bytes = b"", *args: Any, **kwargs: Any) -> None:
-        if ".STREAM.INFO." in subject or ".DIRECT.GET." in subject:
+        if ".STREAM.INFO." in subject:
             asked.append(json.loads(payload or b"{}"))
         await publish(self, subject, payload, *args, **kwargs)
 
+    stored, sizes = records.stored, list[int]()
+
+    def page(begin: int) -> tuple[dict[str, int], int]:
+        names, after = stored(begin)
+        sizes.append(len(names))
+        return names, after
+
     monkeypatch.setattr(Client, "publish", noted)
+    monkeypatch.setattr(records, "stored", page)
     assert Sweeper(records).sweep() == Swept(1500, 1500, False)
     root = f"$KV.{records.bucket}."
     assert [body for body in asked if body.get("subjects_filter") in (f"{root}>", f"{root}{PARTS}.>")] == []
-    pages = [body["batch"] for body in asked if "batch" in body]
-    assert len(pages) >= 15 and set(pages) == {100}
+    assert len(sizes) >= 15 and max(sizes) == 100
     assert records.under(PARTS) == {}
 
 

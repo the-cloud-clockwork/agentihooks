@@ -51,15 +51,18 @@ class Last:
     seq: int
 
 
-def _body(stream: str, subjects: list[str], deliver: str, headers_only: bool = False, paced: bool = False) -> bytes:
+def _body(
+    stream: str, subjects: list[str], deliver: str, headers_only: bool = False, paced: bool = False, begin: int = 0
+) -> bytes:
     config = {
-        "deliver_policy": "last_per_subject",
+        "deliver_policy": "by_start_sequence" if begin else "last_per_subject",
         "ack_policy": "none",
         "filter_subjects": subjects,
         "deliver_subject": deliver,
         "inactive_threshold": INACTIVE_NS,
         "mem_storage": True,
         "num_replicas": 1,
+        **({"opt_start_seq": begin} if begin else {}),
         **({"headers_only": True} if headers_only else {}),
         **({"flow_control": True, "idle_heartbeat": BEAT_NS} if paced else {}),
     }
@@ -123,14 +126,15 @@ async def _spread(
 
 
 async def _consumer(
-    js: JetStreamContext, stream: str, group: list[str], headers_only: bool, paced: bool
+    js: JetStreamContext, stream: str, group: list[str], headers_only: bool, paced: bool, begin: int = 0
 ) -> tuple[Subscription, dict[str, Any]]:
-    """A subscription that is sent the last message of each subject of group, and what the server says about it."""
+    """A subscription that is sent the last message of each subject of group, or with begin every message from that
+    sequence on, and what the server says about it."""
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     create = f"{js._prefix}.CONSUMER.CREATE.{stream}"  # pyright: ignore[reportPrivateUsage]
     sub = await nc.subscribe(nc.new_inbox())  # pyright: ignore[reportUnknownMemberType]
     try:
-        body = _body(stream, group, sub.subject, headers_only, paced)
+        body = _body(stream, group, sub.subject, headers_only, paced, begin)
         nats_payload.validate(nc, create, body)
         reply = await nc.request(create, body, timeout=TIMEOUT_S)
         info: dict[str, Any] = json.loads(reply.data)
@@ -204,6 +208,27 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
         finally:
             await sub.unsubscribe()
     return found
+
+
+async def page_from(
+    js: JetStreamContext, stream: str, subject: str, begin: int, size: int
+) -> tuple[dict[str, Last], int]:
+    """At most size messages of subject, without data and in the order they were stored from the sequence begin on, and
+    the sequence the next page begins at, 0 after the last one. begin is 1 or more."""
+    found: dict[str, Last] = {}
+    async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        sub, info = await _consumer(js, stream, [subject], True, True, begin)
+        total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
+        try:
+            for number in range(1, min(total, size) + 1):
+                if (msg := await _numbered(js, sub, number, after)) is None:
+                    return found, 0
+                found.pop(msg.subject, None)
+                found[msg.subject] = _read(msg)
+                after = found[msg.subject].seq
+        finally:
+            await sub.unsubscribe()
+    return found, after + 1 if total > size else 0
 
 
 async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:
