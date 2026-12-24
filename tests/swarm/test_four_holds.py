@@ -126,7 +126,7 @@ def test_an_ordered_focus_with_no_open_work_holds_nothing_beside_another_focus()
     ids=["frozen", "thin", "settled enhancement"],
 )
 def test_the_ledger_accepts_the_claim_of_a_task_a_cut_hold_stopped(found: dict[str, Any], by: str) -> None:
-    ctx = SimpleNamespace(
+    ctx: Any = SimpleNamespace(
         meta={}, refused=[], dirty=False, record=lambda *_, **__: None, stamp=lambda *_: None, slug="sw"
     )
     fields = {"state": "claimed", "claimed_by": by}
