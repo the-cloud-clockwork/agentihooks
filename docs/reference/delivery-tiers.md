@@ -287,7 +287,7 @@ def test_store_round_trip():
     ...
 ```
 
-Keep the import of the double, and any other import that loads `redis`, inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
+The double may be imported at the top of a test module too: it loads `redis` only once it is used. Keep any other import that loads `redis` inside the test or a fixture. Leave the `xdist_group` mark out of `pytestmark`.
 
 | A test wants | It does |
 |---|---|
