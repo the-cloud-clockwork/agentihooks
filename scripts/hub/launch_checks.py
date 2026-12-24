@@ -10,6 +10,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from importlib import import_module
+from itertools import chain
 from typing import Any, cast
 
 from scripts.events.bus import Bus
@@ -103,19 +104,20 @@ class LaunchChecks:
         self._due = now + INTERVAL_MS
 
     def check(self, slug: str, now: int) -> list[str]:
-        """Judges every hub owned launch check in the swarm, and every session its admission left without one, and
+        """Judges every hub owned launch check in the swarm, then every session its admission left without one, and
         returns what it did."""
         store = self._connected()
         pending = cast(dict[str, dict[str, Any]], launch_check.pending(store, slug))
         waiting = {name: entry for name, entry in pending.items() if entry.get("owner") == launch_check.HUB}
         listed: list[AgentRecord] = cast(Any, store).agents(slug)
-        for agent in listed:
-            if agent.name not in pending and self._unchecked(slug, agent, now):
-                entry = {"task": agent.task, "at": agent.started_at, "relaunch": True, "owner": launch_check.HUB}
-                waiting[agent.name] = self._save(slug, agent.name, entry)
         agents = {agent.name: agent for agent in listed}
+        unchecked = (
+            (agent.name, self._take_on(slug, agent))
+            for agent in listed
+            if agent.name not in pending and self._unchecked(slug, agent, now)
+        )
         actions: list[str] = []
-        for name, entry in waiting.items():
+        for name, entry in chain(waiting.items(), unchecked):
             agent = agents.get(name)
             if agent is None:
                 launch_check.forget(store, slug, name)
@@ -125,6 +127,11 @@ class LaunchChecks:
             elif (verdict := self._verdict(slug, agent, entry, now)) is not None:
                 actions.append(self._judge(slug, agent, entry, verdict, now))
         return actions
+
+    def _take_on(self, slug: str, agent: AgentRecord) -> dict[str, Any]:
+        """The launch check ``agent``'s admission never wrote, timed from that admission."""
+        entry = {"task": agent.task, "at": agent.started_at, "relaunch": True, "owner": launch_check.HUB}
+        return self._save(slug, agent.name, entry)
 
     def _unchecked(self, slug: str, agent: AgentRecord, now: int) -> bool:
         """True for a session the hub admitted one hung window ago that never launched: its pending life still names its

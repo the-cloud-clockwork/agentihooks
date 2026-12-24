@@ -291,16 +291,38 @@ def test_an_unchecked_session_its_hive_is_preparing_keeps_a_full_window(rig: Sim
 
     [action] = checks.check(SLUG, seen + HUNG_MS)
 
-    assert action.startswith(f"freed {admitted['name']} ")
+    assert action == (
+        f"freed {admitted['name']} and reopened t1 because its launch check failed on launched and no hive started it"
+    )
 
 
 @pytest.mark.feature("events-launch-check-hung-spawn")
-@pytest.mark.parametrize("running", ["started", "listed", "counted"])
-def test_an_unchecked_session_that_runs_is_never_taken_on(rig: SimpleNamespace, bus: Any, running: str) -> None:
+def test_a_session_left_without_a_check_that_cannot_be_read_holds_back_no_waiting_check(
+    rig: SimpleNamespace, bus: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unchecked(rig)
+    waiting = rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))
+    checks = checker(rig, bus)
+
+    def unreadable(slug: str, agent: AgentRecord, now: int) -> bool:
+        raise ConnectionError("bus gone")
+
+    monkeypatch.setattr(checks, "_unchecked", unreadable)
+    with pytest.raises(ConnectionError):
+        checks.check(SLUG, 7_000 + HUNG_MS)
+
+    assert waiting["name"] not in [agent.name for agent in rig.store.agents(SLUG)]
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+@pytest.mark.parametrize("sign", ["started", "listed", "no pending life"])
+def test_an_unchecked_session_that_runs_or_has_no_pending_life_is_never_taken_on(
+    rig: SimpleNamespace, bus: Any, sign: str
+) -> None:
     admitted = unchecked(rig)
-    if running == "started":
+    if sign == "started":
         spawned(bus, admitted)
-    elif running == "listed":
+    elif sign == "listed":
         report = {"names": [admitted["name"]], "observed_at": 10_000}
         rig.store.redis.set(reports.key("hive-a"), json.dumps(report))
     else:
