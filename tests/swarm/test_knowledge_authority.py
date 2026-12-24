@@ -364,6 +364,7 @@ def test_only_the_master_checks_name_the_lanes_that_count_as_a_master() -> None:
         "cmd_demote",
         "cmd_learned",
         "cmd_promote",
+        "cmd_renew",
         "cmd_restore_decision",
         "cmd_retire",
     }
