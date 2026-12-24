@@ -162,6 +162,13 @@ def test_the_sibling_takes_the_handed_off_task_at_once(rig: SimpleNamespace, mon
 
 
 @pytest.mark.feature("hive-pod-identity")
+def test_the_stopping_pod_cannot_take_its_own_task_back(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    again = handed_off(rig, monkeypatch)
+
+    assert rig.admitter.admit(SLUG, {**again, "member": "pod-0"}) == {"held": "the hive is draining"}
+
+
+@pytest.mark.feature("hive-pod-identity")
 def test_the_minute_starts_when_the_agent_ended_if_that_came_after_its_handoff(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

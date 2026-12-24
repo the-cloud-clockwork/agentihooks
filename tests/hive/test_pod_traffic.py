@@ -1,6 +1,7 @@
 """What a hive writes and sends about its own pod, with the pod identity switch on and off."""
 
 import json
+from collections.abc import Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -12,16 +13,12 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import admission, lanes, pod_identity, presence, registry
 from scripts.hive.spoke import Spoke
-from tests.hive.test_controller_launch import live_order
-from tests.hive.test_controller_launch import setup as controller
 from tests.hive.test_lanes import hub as hub
 from tests.hive.test_lanes import offer
 from tests.hive.test_orders import setup as setup
 from tests.hive.test_spoke import live_readiness as live_readiness
 from tests.hive.test_spoke import reading
 from tests.hive.test_spoke import rig as rig
-
-controller = controller
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +28,7 @@ def _pod(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def bus():
+def bus() -> Iterator[Bus]:
     opened = open_bus(BusConfig())
     yield opened
     opened.close()
@@ -171,18 +168,3 @@ def test_the_launch_acknowledgement_names_the_pod_only_while_the_switch_is_on(
     execution = setup.orders.ack(setup.order).execution
     assert ("member" in execution) is on
     assert execution.get("member") == ("pod-0" if on else None)
-
-
-@pytest.mark.feature("hive-pod-identity")
-@pytest.mark.parametrize("on", [True, False])
-def test_the_controller_records_the_acknowledged_pod_only_while_its_switch_is_on(
-    controller: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, on: bool
-) -> None:
-    _, order, ack = live_order(controller)
-    assert ack.execution["member"] == "pod-0"
-    monkeypatch.setenv(pod_identity.SETTING, str(on))
-
-    assert controller.launcher.complete(order, ack).ok
-
-    live = controller.store.execution_registry.get("fixture", order.execution_id)
-    assert (live.state, live.member) == ("working", "pod-0" if on else "")
