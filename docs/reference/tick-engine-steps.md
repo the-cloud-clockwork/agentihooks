@@ -537,6 +537,11 @@ A kept step (`kept=True`), such as `status publish`, waits at most its own
 budget for the steps it needs and runs even when one of them was dropped,
 unless the pass ended before it started.
 
+`orphans` is kept too. It is the only step that frees a claimed task whose
+agent has no store record, so a `reap` cut at the end of the critical lane no
+longer leaves such tasks claimed. It may run beside that reap, which is why
+every reopen names the claimant and claim generation the pass read.
+
 While it waits, the dependent holds no pass worker; see the last paragraphs of
 [Pass executors](#pass-executors). Each handed off step is tracked on the
 active `scripts.tick.pool.Pass`:

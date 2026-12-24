@@ -174,7 +174,7 @@ def _orphans(slug: Any, store: Any, ledger: Any, rows: Any) -> Any:
 
 
 def _reopen_orphan(slug: Any, ledger: Any, rows: Any, task_id: str) -> bool:
-    """Reopen an orphaned row only while it still holds the claimant and claim generation the pass read."""
+    """Reopen a row whose agent is gone only while it still holds the claimant and claim generation the pass read."""
     row = rows[task_id]
     expected = {"claimed_by": row.get("claimed_by", ""), "claim_generation": row.get("claim_generation", 0)}
     return tick._reopen(slug, ledger, rows, task_id, expected)
@@ -278,7 +278,7 @@ def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
         and not tick.awaiting_merge(row)
     )
     if goes_on:
-        goes_on = tick._reopen(slug, ledger, rows, agent.task)
+        goes_on = _reopen_orphan(slug, ledger, rows, agent.task)
     tick.exits.settle(tick.InboxStore(store.redis), agent.name, agent.seat if goes_on else "", "exited")
     return [f"retired {agent.name}"]
 
@@ -833,6 +833,7 @@ STEPS = (
         frozenset({"reap", "drained resume"}),
         frozenset({TASKS}) | pass_domains("config", "rows"),
         frozenset({TASKS}),
+        kept=True,
         feature="swarm-tick-events-orphans",
     ),
     CallStep("conversations", "close", _conversations_step, lane=SLOW),
