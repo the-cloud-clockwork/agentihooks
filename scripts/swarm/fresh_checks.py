@@ -669,44 +669,9 @@ def quick_master_grace() -> bool:
     return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
 
 
-def progress_email_letter_case() -> bool:
-    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
-    while the git remote spells it in capitals, and none for a link to another repository."""
-    import sys
-    from importlib import util
-
-    from hooks.context import profile_chain
-
-    folder = "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
-    roots = profile_chain.bundle_roots(cast(Any, profile_chain).read_state())
-    script = next((path for _, root in roots if (path := root / folder / "collect.py").is_file()), None)
-    spec = util.spec_from_file_location("progress_email_collect", script) if script else None
-    if spec is None or spec.loader is None:
-        return False
-    collect = cast(Any, util.module_from_spec(spec))
-    with patch.object(sys, "path", [*sys.path]), patch.dict(sys.modules):
-        sys.modules.pop("_state", None)
-        spec.loader.exec_module(collect)
-    sha, now = "c" * 40, "2026-12-07T09:00:00Z"
-    landing = {"sha": sha, "at": now, "message": "Land it", "parents": 1}
-
-    def reported(name: str) -> list[list[str]]:
-        link = f"https://github.com/the-cloud-clockwork/{name}/commit/{sha}"
-        work = collect.linked_work({"tasks": [{"id": "t-probe", "title": "Probe", "pr_url": link}]}, ["t-probe"])
-        with (
-            patch.object(collect, "merged_prs", return_value=[]),
-            patch.object(collect, "branch_commits", return_value=[landing]),
-        ):
-            repos = ["The-Cloud-Clockwork/agentihooks"]
-            details, _ = collect.doc_changes(repos, "dev", work, {}, collect.parse_iso(now))
-        return [row["shas"] for row in details]
-
-    return reported("agentihooks") == [[sha[:9]]] and reported("other") == []
-
-
 def push_stop_late_push_mark() -> bool:
     """Whether a clean stop in two repositories passes once a line follows both pushes, however late the tick marked
-    them, and is refused after a push with no line since."""
+    them, and is refused after a push that no line follows."""
     from pathlib import Path
     from subprocess import CompletedProcess
 

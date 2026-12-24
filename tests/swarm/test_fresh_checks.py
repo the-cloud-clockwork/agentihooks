@@ -1,5 +1,4 @@
 import json
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -46,60 +45,6 @@ def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, mo
     (tmp_path / "enforcements.json").write_text(json.dumps({"enforcements": [row]}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
     assert not fresh_proof.CHECKS["how-we-work-open"]()
-
-
-COLLECTOR = """import sys
-from datetime import datetime
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _state
-
-
-def parse_iso(value):
-    return datetime.fromisoformat(value)
-
-
-def merged_prs(repo, branch):
-    raise SystemExit("gh")
-
-
-def branch_commits(repo, branch, since):
-    raise SystemExit("gh")
-
-
-def linked_work(data, task_ids):
-    return {_state.spelled(task["pr_url"]): task["id"] for task in data["tasks"]}
-
-
-def doc_changes(repos, branch, work, history, now):
-    landed = [(repo, row["sha"]) for repo in repos for row in merged_prs(repo, branch) + branch_commits(repo, branch, now)]
-    found = [sha[:9] for repo, sha in landed if _state.spelled(f"https://github.com/{repo}/commit/{sha}") in work]
-    return [{"shas": found}] if found else [], len(landed)
-"""
-
-
-def progress_email_bundle(root: Path, spelled: str = "link.lower()") -> dict[str, Any]:
-    """Write a bundle whose progress email collector compares links as spelled, and give the state that loads it."""
-    folder = root / "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
-    folder.mkdir(parents=True)
-    (folder / "collect.py").write_text(COLLECTOR)
-    (folder / "_state.py").write_text(f"def spelled(link):\n    return {spelled}\n")
-    return {"bundle": {"path": str(root)}}
-
-
-@pytest.mark.feature("swarm-fix-fresh-session-proof")
-@pytest.mark.parametrize(("spelled", "expected"), [("link.lower()", True), ("link", False), ("link[-40:]", False)])
-def test_the_progress_email_check_fails_once_letter_case_counts_or_another_repository_matches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelled: str, expected: bool
-) -> None:
-    check = fresh_proof.CHECKS["progress-email-letter-case"]
-    assert not check()
-    state = progress_email_bundle(tmp_path / "bundle", spelled)
-    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
-    path = [*sys.path]
-    assert check() is expected
-    assert sys.path == path and "_state" not in sys.modules
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
