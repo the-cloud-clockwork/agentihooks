@@ -110,7 +110,15 @@ def ci_behind_minutes(environ: Mapping[str, str] | None = None) -> int:
     return int(raw) if raw and raw.isdigit() and int(raw) > 0 else CI_BEHIND_MINUTES
 
 
-def findings(ledger, agents, activity, limits, waiting=frozenset(), green=frozenset(), talk=None):
+def findings(
+    ledger: dict[str, Any],
+    agents: list[dict[str, Any]],
+    activity: dict[str, dict[str, Any]],
+    limits: Limits,
+    waiting: frozenset[str] = frozenset(),
+    green: frozenset[str] = frozenset(),
+    talk: dict[str, int] | None = None,
+) -> list[Finding]:
     events = ledger.get("_meta", {}).get("events", [])
     tasks = {t["id"]: t for t in ledger.get("tasks", [])}
     return [
