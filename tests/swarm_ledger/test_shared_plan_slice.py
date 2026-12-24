@@ -41,7 +41,7 @@ PADDED = (
 PLANS = "https://github.com/acme/app/issues"
 SHARED = (
     "plan slice first already belongs to open task a: give each task its own slice anchor, "
-    "a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
+    "a <!-- slice: name --> line above its own row or section"
 )
 
 
