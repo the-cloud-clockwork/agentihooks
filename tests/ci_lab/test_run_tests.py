@@ -130,9 +130,11 @@ def _stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture(autouse=True)
-def bubblewrap(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    if not _bwrap_isolates():
+def bubblewrap(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> bool:
+    isolates = _bwrap_isolates()
+    if not isolates:
         _stand_in(tmp_path_factory.mktemp("bubblewrap"), monkeypatch)
+    return isolates
 
 
 def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str]) -> run_tests.Lab:
@@ -168,9 +170,9 @@ def test_a_batch_runs_with_its_source_tree_bound_read_only(
 
 @pytest.mark.parametrize("net", [False, True])
 def test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write(
-    tmp_path: Path, net: bool
+    tmp_path: Path, net: bool, bubblewrap: bool
 ) -> None:
-    if not _bwrap_isolates():
+    if not bubblewrap:
         pytest.skip("bubblewrap cannot create namespaces on this runner")
     test = "tests/test_copies.py::test_copies"
     origin = _tree(tmp_path / "origin", {"tests/test_copies.py": COPIES, "data/deep/listed.txt": "listed"})
