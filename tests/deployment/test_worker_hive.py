@@ -5,8 +5,10 @@ import signal
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -937,6 +939,67 @@ def test_a_failed_gws_delivery_and_check_still_run_the_hive(tmp_path: Path) -> N
     assert "worker-hive: agentihooks gws install failed; gws keeps the credentials it has\n" in result.stderr
     assert "worker-hive: gws is not signed in; agents cannot read Google documents\n" in result.stderr
     assert commands.endswith("hive run\n")
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_with_missing_master_inputs_names_them_and_still_runs_the_hive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao claude-login")
+    monkeypatch.setenv("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "true")
+    monkeypatch.setenv("OPENBAO_URL", "https://bao.example.test")
+    monkeypatch.delenv("OPENBAO_TOKEN", raising=False)
+    result, commands, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "openbao: OPENBAO_TOKEN is missing\n" in result.stderr
+    assert "claude-login: OPENBAO_TOKEN is missing\n" in result.stderr
+    assert "bao.example.test" not in result.stderr
+    assert commands.splitlines()[1:] == RUN
+    assert (home / "master-services" / "pending").is_file()
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_restores_the_declared_openbao_access_without_printing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    class Lookup(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            accepted = self.path == "/v1/auth/token/lookup-self" and self.headers["X-Vault-Token"] == "fixture-bao"
+            self.send_response(200 if accepted else 403)
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Lookup)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao")
+    monkeypatch.setenv("OPENBAO_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("OPENBAO_TOKEN", "fixture-bao")
+    try:
+        result, _, home, _ = startup(tmp_path)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.returncode == 0, result.stderr
+    access = home / "master-services" / "access.env"
+    assert dotenv_values(access)["OPENBAO_TOKEN"] == "fixture-bao"
+    assert access.stat().st_mode & 0o777 == 0o600
+    assert not (home / "master-services" / "pending").exists()
+    assert "OPENBAO_TOKEN" not in (home / "hive-container.env").read_text()
+    assert "fixture-bao" not in result.stdout + result.stderr
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_that_declares_no_master_service_needs_no_master_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("HIVE_MASTER_SERVICES", "OPENBAO_URL", "OPENBAO_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    result, commands, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "OPENBAO" not in result.stderr
+    assert commands.splitlines()[1:] == RUN
+    assert not (home / "master-services").exists()
 
 
 def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path: Path) -> None:

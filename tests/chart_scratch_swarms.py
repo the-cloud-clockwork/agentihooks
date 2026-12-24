@@ -17,6 +17,7 @@ REFUSED = [
     ),
     ({"controller": {"scratchSwarms": [SCRATCH, SCRATCH]}}, "lists a swarm more than once"),
     ({"workers": {"masterSwarms": ["a,b"]}}, "each workers.masterSwarms entry must be a swarm slug"),
+    ({"workers": {"masterServices": ["gmail"]}}, "each workers.masterServices entry must be openbao, gws or"),
 ]
 START = '"master-swarms=${HIVE_MASTER_SWARMS-}"'
 
@@ -81,6 +82,14 @@ def problems(chart: str) -> list[str]:
         found.append("the default release sets scratch swarms on the controller")
     if env(default.stdout, "-worker-hive", "worker-hive").get("HIVE_MASTER_SWARMS") != "":
         found.append("the default hive names a master swarm")
+    if "HIVE_MASTER_SERVICES" in env(default.stdout, "-worker-hive", "worker-hive"):
+        found.append("the default hive declares a master service")
+    declared = render(chart, {"workers": {"masterServices": ["openbao", "gws", "claude-login"]}})
+    if declared.returncode:
+        return [*found, f"the declared master services fail to render: {declared.stderr.strip()}"]
+    services = env(declared.stdout, "-worker-hive", "worker-hive").get("HIVE_MASTER_SERVICES")
+    if services != "openbao gws claude-login":
+        found.append(f"the hive reads master services {services!r}")
     listed = render(
         chart, {"controller": {"scratchSwarms": [SCRATCH]}, "workers": {"masterSwarms": [SCRATCH["swarm"], "b"]}}
     )
