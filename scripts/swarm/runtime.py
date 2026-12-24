@@ -1751,8 +1751,13 @@ class HerdrRuntime:
         }
         return {**local, **managed}
 
+    def _holds(self, agent: AgentRecord) -> bool:
+        """Whether the agent's pane is open on this pod and is its own; pods of one hive number their panes alike."""
+        found = self._get(pane_target(agent))
+        return found is not None and _owns(found, agent)
+
     def nudge(self, agent: AgentRecord, text: str) -> str | None:
-        from scripts.hive import reports
+        from scripts.hive import pod_identity, reports
         from scripts.hive.orders import Orders
         from scripts.swarm.delivery import marked
 
@@ -1771,6 +1776,8 @@ class HerdrRuntime:
 
                 InboxStore(connect().redis).send(BY, agent.name, text, fyi=True)
                 return
+            if pod_identity.enabled() and not self._holds(agent):
+                return f"pane {pane_target(agent)} does not hold {agent.name}"
             self.herdr(["agent", "prompt", pane_target(agent), marked(text)])
         except Exception as exc:
             return str(exc) or type(exc).__name__

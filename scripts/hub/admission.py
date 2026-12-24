@@ -20,7 +20,7 @@ from packaging.version import InvalidVersion, Version
 from scripts import updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
-from scripts.hive import account_slots, agent_hives
+from scripts.hive import account_slots, agent_hives, pod_owner
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
@@ -301,7 +301,7 @@ class Admission:
         admitted = self._held(offer)
         if admitted:
             live = self._active(slug, admitted)
-            if live and admitted["hive"] == request["hive"]:
+            if live and pod_owner.asked(admitted, request):
                 return _Offered(answer=admitted)
             if live:
                 refused(slug, request, f"already admitted to hive {admitted['hive']}")
@@ -375,7 +375,7 @@ class Admission:
         if claiming == request["hive"]:
             return {hive_admission.HELD: hive_admission.ADMITTING}
         admitted = self._held(offer)
-        if admitted and admitted["hive"] == request["hive"] and self._active(slug, admitted):
+        if admitted and pod_owner.asked(admitted, request) and self._active(slug, admitted):
             return admitted
         return None
 
@@ -669,7 +669,8 @@ class Admission:
             "admitted_execution_id": agent.execution_id,
             "execution_generation": agent.generation,
         }
-        unreleased = {"hive": request["hive"], "name": name, "task": {**row, **started}}
+        asking = {"hive": request["hive"], **pod_owner.field(request.get("member", ""))}
+        unreleased = {**asking, "name": name, "task": {**row, **started}}
         try:
             beside = timer, heads.result(), seeds.result(), memory.result()
             placed.result()
@@ -728,6 +729,7 @@ class Admission:
         task["transfer"] = transfers.attach(self.store, slug, agent)
         admitted = {
             "hive": request["hive"],
+            **pod_owner.field(request.get("member", "")),
             "name": name,
             "task": {**task, **identity, **({"avoid_harness": avoid} if avoid else {})},
         }
@@ -879,7 +881,7 @@ class Admission:
                 self._advance(slug, request)
             return False
         admitted: dict[str, Any] = json.loads(held)
-        if admitted["hive"] != request["hive"]:
+        if not pod_owner.asked(admitted, request):
             return False
         opened = self._release(slug, request["task"], admitted["name"])
         redis.delete(key)

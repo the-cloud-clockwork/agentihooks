@@ -14,7 +14,16 @@ from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, workstation
+from scripts.hive import (
+    account_slots,
+    admission,
+    execution_stop,
+    nats_grant,
+    pod_owner,
+    presence,
+    registry,
+    workstation,
+)
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
@@ -153,6 +162,7 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
                     fit=fit(store, hive),
                     committed=committed,
                     swarm_room=partial(swarm_room, store, slug),
+                    alone=partial(pod_owner.alone, getattr(store, "redis", None), hive),
                 )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
@@ -171,7 +181,7 @@ def stop_once(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, exe
     outcomes: list[str] = []
     for slug in readiness.Source(store).slugs():
         if slug not in held:
-            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime)
+            held[slug] = execution_stop.Stopper(bus, slug, hive, runtime, getattr(store, "redis", None))
         outcomes += held[slug].poll()
     return outcomes
 
