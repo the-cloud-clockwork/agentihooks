@@ -1049,11 +1049,12 @@ def host_copy_in_pieces() -> bool:
 
     from scripts.swarm_ledger.repository import host_entries
 
+    entries = cast(Any, host_entries)
     state = {"tasks": [{"id": f"t{index}", "text": f"probe {index} " * 1000} for index in range(100)]}
     with TemporaryDirectory() as home:
         file = Path(home) / "probe"
         file.write_text(f"1\n{json.dumps(state)}")
-        size, stored, copies = file.stat().st_size, host_entries.read(file, 1), host_entries.Copies(Path(home), "probe")
+        size, stored, copies = file.stat().st_size, entries.read(file, 1), entries.Copies(Path(home), "probe")
         if stored is None:
             return False
         tracemalloc.start()
