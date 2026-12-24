@@ -104,6 +104,28 @@ def test_the_gate_run_of_dev_reads_the_pull_request_gates_and_none_while_the_lab
     assert verdict.authority(grader, "workflow_dispatch", {"AGENTIHOOKS_LAB_OFF": "true"}) == {"authoritative": "{}"}
 
 
+@pytest.mark.feature("lab-decides-only-the-commit-the-gate-run-is-on")
+@pytest.mark.parametrize(
+    ("inputs", "authoritative"),
+    [
+        (None, '{"lint": true}'),
+        ({"base": "b" * 40}, '{"lint": true}'),
+        ({"head": ""}, '{"lint": true}'),
+        ({"head": "a" * 40}, '{"lint": true}'),
+        ({"head": "c" * 40}, "{}"),
+    ],
+)
+def test_the_lab_decides_no_gate_for_a_commit_the_gate_run_is_not_on(
+    tmp_path: Path, inputs: dict[str, str] | None, authoritative: str
+) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": inputs}))
+    environ = {"GITHUB_EVENT_PATH": str(event), "GITHUB_SHA": "a" * 40}
+    grader = tree(tmp_path, ["lint"])
+    assert verdict.authority(grader, "workflow_dispatch", environ) == {"authoritative": authoritative}
+    assert verdict.authority(grader, "pull_request", environ) == {"authoritative": '{"lint": true}'}
+
+
 def test_merge_group_authority_publishes_the_base_queue_gates(tmp_path: Path) -> None:
     grader = tree(tmp_path, ["lint"], queue=["unit", "type-gate"])
     assert verdict.authority(grader, "merge_group", {}) == {"authoritative": '{"type-gate": true, "unit": true}'}
