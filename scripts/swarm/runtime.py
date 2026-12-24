@@ -845,7 +845,7 @@ class HerdrRuntime:
             return "subscription"
         return "subscription" if self._master_account_spent() else "interactive"
 
-    def _master_account_spent(self):
+    def _master_account_spent(self) -> bool:
         from scripts.routing import master_account
         from scripts.storage.errors import StoreError
         from scripts.swarm import quota_handoff
