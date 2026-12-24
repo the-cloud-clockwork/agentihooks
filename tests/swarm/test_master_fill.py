@@ -201,10 +201,10 @@ def test_a_seat_is_free_only_once_its_master_finished_and_left(
     if live:
         runtime.live.add("old")
     if stuck:
-        runtime.stuck.add("old")
+        runtime.duplicates.add("old")
     master_fill.run("sw", store.config("sw"), store, runtime, {}, 1)
     assert len(runtime.masters) == launched
-    assert runtime.killed == (["old"] if live and launched else [])
+    assert runtime.killed == (["old"] if live and state == "finished" else [])
 
 
 def test_a_seat_launch_gets_the_swarm_config_and_the_phases_and_hives_its_seat_owns(store):
