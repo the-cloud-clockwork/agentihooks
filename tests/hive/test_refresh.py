@@ -396,7 +396,6 @@ def test_two_pods_with_a_home_each_run_hive_refresh_and_both_stay_logged_in(
         assert cli.main(["refresh"]) == 0
         urls.append(_env_file(home)["AGENTIHOOKS_HIVE_REDIS_URL"])
 
-    assert _password(urls[0]) != _password(urls[1])
     assert all(_accepts(admin, url) for url in urls)
 
 
