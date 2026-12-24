@@ -5,14 +5,13 @@ import json
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import replace
 from typing import Any, NoReturn
 
 from scripts.handoff import transfers
 from scripts.hive import handoff_order, placement, registry
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import affinity, master_start, seat_fence
+from scripts.swarm import affinity, master_start, operator_grace, seat_fence
 from scripts.swarm.operator_grace import HANDED_OFF
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import masters
@@ -150,7 +149,7 @@ def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecor
         found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
         login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
         store.redis.set(_key(store, slug), json.dumps({**found, **login}))
-    store.put_agent(slug, replace(master, state="finished"))
+    operator_grace.end(store, slug, master)
     return f"moved master {master.name} off lost hive {master.hive}"
 
 
@@ -212,7 +211,7 @@ def supersede(store: RedisStore, slug: str, live: set[str], now_ms: int) -> list
             _order_end(slug, store, agent, now_ms)
         stale = bool(agent.execution_id) and (current is None or agent.execution_id != current.execution_id)
         if name in listed and agent.state not in ("finished", "ended") and not stale:
-            store.put_agent(slug, replace(agent, state="finished"))
+            operator_grace.end(store, slug, agent)
     return sorted(gone)
 
 

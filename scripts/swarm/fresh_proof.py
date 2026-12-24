@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address, ledger_light_imports, server_reload, slave_seat_mail
+from scripts.feature_checks import (
+    front_door_taken_back,
+    home_by_address,
+    ledger_light_imports,
+    server_reload,
+    slave_seat_mail,
+)
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -865,6 +871,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fix-check-asks-service": fresh_checks.fix_check_asks_service,
     "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
+    "front-door-taken-back": front_door_taken_back.counted,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hand-started-master-record": fresh_checks.hand_started_master_record,
     "hive-code-names": fresh_checks.hive_code_names,

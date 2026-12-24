@@ -2,12 +2,12 @@
 seat with a recovery handoff. A proof swarm whose parent task is blocked stops itself instead."""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.gates import quiet as quiet_gate
 from scripts.handoff import envelope, transfers
-from scripts.swarm import affinity, launch_check, master_retire, naming
+from scripts.swarm import affinity, launch_check, master_retire, naming, operator_grace
 from scripts.swarm.health import activity
 from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import pass_state
@@ -136,4 +136,4 @@ def recycle(
     found = envelope.with_orders(found, store, ledger, master)
     store.put_handoff(slug, MASTER, text, seat=master.seat, envelope=found)
     transfers.record(store, slug, master, reason, text, now_ms)
-    store.put_agent(slug, replace(master, state="finished"))
+    operator_grace.end(store, slug, master)
