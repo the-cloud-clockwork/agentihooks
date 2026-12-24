@@ -141,12 +141,29 @@ def test_the_private_pools_check_fails_once_a_pool_or_the_canary_cache_names_ora
     assert not check()
 
 
-COLLECTOR = """import sys
+COLLECTOR = """import json
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _state
+
+DOC_PHASE = "p-probe"
+owner_repo = read_doc = swarm_data = swarm_paused = None
+
+
+def main(argv):
+    in_flight, tasks = [], swarm_data("probe")["tasks"]
+    for row in [{"title": task["title"], "url": task["pr_url"]} for task in tasks if task["pr_url"]]:
+        state = subprocess.run(["gh", "pr", "view", row["url"]]).stdout
+        if state == "OPEN":
+            in_flight.append(row)
+        elif not state:
+            in_flight.append({**row, "unread": True})
+    blockers = [task for task in tasks if task["state"] == "blocked" and not task["out_of_scope"]]
+    print(json.dumps({"in_flight": in_flight, "blockers": blockers}))
 
 
 def parse_iso(value):
@@ -172,13 +189,38 @@ def doc_changes(repos, branch, work, history, now):
 """
 
 
-def progress_email_bundle(root: Path, spelled: str = "link.lower()") -> dict[str, Any]:
+def progress_email_bundle(root: Path, spelled: str = "link.lower()", collector: str = COLLECTOR) -> dict[str, Any]:
     """Write a bundle whose progress email collector compares links as spelled, and give the state that loads it."""
     folder = root / "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
     folder.mkdir(parents=True)
-    (folder / "collect.py").write_text(COLLECTOR)
-    (folder / "_state.py").write_text(f"def spelled(link):\n    return {spelled}\n")
+    (folder / "collect.py").write_text(collector)
+    state = "repo_name_from_cwd = read_state = read_history = None\n"
+    (folder / "_state.py").write_text(f"{state}\n\ndef spelled(link):\n    return {spelled}\n")
     return {"bundle": {"path": str(root)}}
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(
+    ("kept", "broken", "expected"),
+    [
+        ("", "", True),
+        ('state == "OPEN"', "state", False),
+        ('state == "OPEN"', "False", False),
+        ("elif not state", "elif False", False),
+        (', "unread": True', "", False),
+        (' and not task["out_of_scope"]', "", False),
+        ('task["state"] == "blocked"', "False", False),
+    ],
+)
+def test_the_status_mail_check_fails_once_a_merged_pull_or_a_cut_task_is_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str, broken: str, expected: bool
+) -> None:
+    check = fresh_proof.CHECKS["status-mail-open-pulls"]
+    assert not check()
+    assert kept in COLLECTOR
+    state = progress_email_bundle(tmp_path / "bundle", collector=COLLECTOR.replace(kept, broken) if kept else COLLECTOR)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    assert check() is expected
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

@@ -1474,9 +1474,8 @@ def master_seat_words() -> bool:
     return seat_words_smoke.proven()
 
 
-def progress_email_letter_case() -> bool:
-    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
-    while the git remote spells it in capitals, and none for a link to another repository."""
+def _progress_email_collector() -> Any:
+    """Load the loaded bundle's progress email collector, None when no bundle holds one."""
     import sys
     from importlib import util
 
@@ -1487,11 +1486,72 @@ def progress_email_letter_case() -> bool:
     script = next((path for _, root in roots if (path := root / folder / "collect.py").is_file()), None)
     spec = util.spec_from_file_location("progress_email_collect", script) if script else None
     if spec is None or spec.loader is None:
-        return False
-    collect = cast(Any, util.module_from_spec(spec))
+        return None
+    collect = util.module_from_spec(spec)
     with patch.object(sys, "path", [*sys.path]), patch.dict(sys.modules):
         sys.modules.pop("_state", None)
         spec.loader.exec_module(collect)
+    return collect
+
+
+def status_mail_open_pulls() -> bool:
+    """Whether the loaded bundle's progress email keeps an open pull request in flight, keeps one whose state cannot be
+    read and marks it, drops a merged one, and names no task the operator cut as a blocker."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from os import environ
+
+    collect = _progress_email_collector()
+    if collect is None:
+        return False
+    link = "https://github.com/probe/probe/pull/"
+    states = {f"{link}1": "MERGED", f"{link}2": "OPEN", f"{link}3": ""}
+    rows = [("Merged", "open", f"{link}1", False), ("Open", "open", f"{link}2", False)]
+    rows += [("Unreadable", "open", f"{link}3", False), ("Cut", "blocked", "", True), ("Held", "blocked", "", False)]
+    names = ("title", "state", "pr_url", "out_of_scope")
+    tasks = [
+        {"id": f"t-probe-{row[0]}", "phase": collect.DOC_PHASE, **dict(zip(names, row, strict=True))} for row in rows
+    ]
+    settings = {"enabled": False, "cadence_hours": None, "recipient": "", "branch": "dev"}
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        state = next(states[word] for word in argv if word in states)
+        return subprocess.CompletedProcess(argv, 0 if state else 1, state, "")
+
+    printed = StringIO()
+    with (
+        patch.multiple(
+            collect,
+            subprocess=Mock(run=run),
+            owner_repo=Mock(return_value="probe/probe"),
+            read_doc=Mock(return_value={"body": {}}),
+            swarm_data=Mock(return_value={"tasks": tasks}),
+            swarm_paused=Mock(return_value=False),
+            doc_changes=Mock(return_value=([], 0)),
+        ),
+        patch.multiple(
+            collect._state,
+            repo_name_from_cwd=Mock(return_value="probe"),
+            read_state=Mock(return_value=settings),
+            read_history=Mock(return_value={}),
+        ),
+        patch.dict(environ, AGENTIHOOKS_SWARM="probe"),
+        redirect_stdout(printed),
+    ):
+        collect.main([])
+    report = json.loads(printed.getvalue())
+    in_flight = [(row["title"], bool(row.get("unread"))) for row in report["in_flight"]]
+    return in_flight == [("Open", False), ("Unreadable", True)] and [row["title"] for row in report["blockers"]] == [
+        "Held"
+    ]
+
+
+def progress_email_letter_case() -> bool:
+    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
+    while the git remote spells it in capitals, and none for a link to another repository."""
+    collect = _progress_email_collector()
+    if collect is None:
+        return False
     sha, now = "c" * 40, "2026-12-07T09:00:00Z"
     landing = {"sha": sha, "at": now, "message": "Land it", "parents": 1}
 
