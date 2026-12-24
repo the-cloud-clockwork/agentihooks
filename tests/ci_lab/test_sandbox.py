@@ -241,12 +241,17 @@ def test_the_port_range_returns_to_the_allocator_after_each_run(tmp_path: Path) 
 
 
 @pytest.mark.feature("lab-sandbox-short-temp-root")
-@pytest.mark.parametrize("net", [False, True])
-def test_a_unit_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path, net: bool) -> None:
-    if not net and not _bwrap_isolates():
+def test_a_unit_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path) -> None:
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcome = unit.run([sys.executable, "-c", BIND], timeout=30, net=True)
+    assert (outcome.code, outcome.log.read_text().strip()) == (0, "bound")
+
+
+def test_a_unit_inside_bubblewrap_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path) -> None:
+    if not _bwrap_isolates():
         pytest.skip("bubblewrap cannot create a network namespace on this runner")
     unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
-    outcome = unit.run([sys.executable, "-c", BIND], timeout=30, net=net)
+    outcome = unit.run([sys.executable, "-c", BIND], timeout=30)
     assert (outcome.code, outcome.log.read_text().strip()) == (0, "bound")
 
 
