@@ -125,6 +125,8 @@ def needs(plan: str = "success", stats: str = "success", merged: str = "success"
         (needs(merged="failure"), False),
         (needs(merged="skipped"), False),
         (needs(merged="skipped", shards="[0]"), True),
+        ({**needs(), "lab-verdict": {"result": "failure", "outputs": {}}}, False),
+        ({**needs(), "lab-verdict": {"result": "skipped", "outputs": {}}}, True),
         (needs(merged="skipped", shards="[0]", stats_parts="[0, 1]"), False),
         ({**needs(merged="skipped"), "lab-verdict": {"result": "success", "outputs": {"authoritative": '{"mutation": true}', "lab_mutation": "success"}}}, True),
         ({**needs(), "lab-verdict": {"result": "success", "outputs": {"authoritative": '{"mutation": true}', "lab_mutation": "failure"}}}, False),

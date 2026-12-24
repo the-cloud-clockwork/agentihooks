@@ -28,6 +28,8 @@ def results(needs: Mapping[str, Any]) -> dict[str, str]:
 
 def outcome(needs: Mapping[str, Any]) -> tuple[bool, str]:
     """Return whether every changed file was graded with no survivor left, and the line that says so or why not."""
+    if (lab := needs["lab-verdict"]["result"]) not in ("success", "skipped"):
+        return False, f"Not graded: lab-verdict ended {lab}, so no lab result can be read."
     outputs = needs[PLAN].get("outputs") or {}
     inline = outputs.get("shards") == outputs.get("stats_parts") == "[0]"
     ended = results(needs)
