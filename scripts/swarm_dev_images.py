@@ -254,7 +254,7 @@ def last_lab_move() -> LabMove | None:
     if "lab" not in tags(LAB):
         return None
     body, _ = _ask(LAB, f"/v2/{OWNER}/{LAB}/manifests/lab")
-    notes = body.get("annotations") or {}
+    notes: dict[str, str] = body.get("annotations") or {}
     if "agentihooks/commit" not in notes:
         return None
     return LabMove(notes["agentihooks/commit"], datetime.fromisoformat(notes["agentihooks/moved-at"]))
