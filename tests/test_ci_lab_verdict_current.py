@@ -16,8 +16,6 @@ from scripts import ci_lab_verdict as verdict
 from scripts.dep_manifest import _git
 from tests.ci_lab.gate_required_cases import load, materialize
 
-pytestmark = pytest.mark.feature("lab-gate-reads-late-grades")
-
 ROOT = Path(__file__).resolve().parents[1]
 ANNOUNCED = "ee748418d833764c1940a5c64db3025422ccf212"
 GATES = ("lint", "test-count", "type-gate")
@@ -110,6 +108,7 @@ def read_again(
     return value, asked
 
 
+@pytest.mark.feature("lab-gate-reads-late-grades")
 def test_a_grade_that_turns_green_after_the_wait_is_read_as_green(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -120,6 +119,7 @@ def test_a_grade_that_turns_green_after_the_wait_is_read_as_green(
     assert asked == [f"lab/{gate}" for gate in GATES]
 
 
+@pytest.mark.feature("lab-gate-reads-late-grades")
 @pytest.mark.parametrize("state", ["failure", "neutral", "missing", "pending", "another-app", "another-base"])
 def test_a_grade_that_is_not_green_when_the_gate_sums_up_is_read_as_red(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
@@ -130,6 +130,7 @@ def test_a_grade_that_is_not_green_when_the_gate_sums_up_is_read_as_red(
     assert summed(event, current, flags) == 1
 
 
+@pytest.mark.feature("lab-gate-reads-late-grades")
 def test_the_late_read_changes_only_the_lab_grades(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     event, needs, flags = gate_needs("failure")
     needs["docs"]["result"] = "failure"
@@ -140,6 +141,7 @@ def test_the_late_read_changes_only_the_lab_grades(tmp_path: Path, monkeypatch: 
     assert summed(event, current, flags) == 1
 
 
+@pytest.mark.feature("lab-gate-reads-late-grades")
 def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
     _, needs, _ = gate_needs("failure")
     environ = {"GITHUB_OUTPUT": str(tmp_path / "output"), "NEEDS": json.dumps(needs)}
@@ -148,6 +150,7 @@ def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
     assert not (tmp_path / "output").exists()
 
 
+@pytest.mark.feature("lab-gate-reads-late-grades")
 def test_the_announced_grader_admits_the_late_read_on_a_gate_run_and_no_other_form() -> None:
     grader = announced_grader()
     base = ci_wiring.load(ROOT)
