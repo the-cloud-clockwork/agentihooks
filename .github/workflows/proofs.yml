@@ -41,25 +41,24 @@ permissions:
 jobs:
   tests:
     if: inputs.proof == 'tests'
-    name: mutation-plan (${{ matrix.case }}-${{ matrix.repeat }})
+    name: paired cache save (${{ matrix.repeat }})
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        case: [before, after]
-        repeat: [1, 2, 3]
-        include:
-        - case: before
-          engine: 255ebfea378c8ca1c54c9f7a19d091cf56b24498
-        - case: after
-          engine: bcec11fd14fd91431fe3e18b2e90590b3720fd2d
+        repeat: [1, 2]
     steps:
     - uses: actions/checkout@v4
     - uses: actions/checkout@v4
       with:
-        ref: ${{ matrix.engine }}
-        path: engine
+        ref: 255ebfea378c8ca1c54c9f7a19d091cf56b24498
+        path: before
+        fetch-depth: 1
+    - uses: actions/checkout@v4
+      with:
+        ref: bcec11fd14fd91431fe3e18b2e90590b3720fd2d
+        path: after
         fetch-depth: 1
     - uses: actions/checkout@v4
       with:
@@ -80,54 +79,21 @@ jobs:
         BAKED_VENV: /opt/agentihooks-venv
         WHEELHOUSE: /opt/wheelhouse
       run: "editable=\"$RUNNER_TEMP/editable\"\nmkdir -p \"$editable\"\nif [[ -x \"$BAKED_VENV/bin/python\" ]] \\\n  && \"$BAKED_VENV/bin/python\" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' \"$editable\" >&2 \\\n  && wheels=(\"$editable\"/agentihooks-*.whl) && [[ -f \"${wheels[0]}\" ]] \\\n  && uv pip install --offline --no-index --find-links \"$WHEELHOUSE\" --python \"$BAKED_VENV/bin/python\" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt \"agentihooks[dev,all] @ file://${wheels[0]}\"; then\n  echo \"$BAKED_VENV/bin\" >> \"$GITHUB_PATH\"\n  echo \"::notice title=Baked venv hit::The runner venv served the install offline\"\nelse\n  echo \"::warning title=Baked venv miss::The runner venv cannot serve the install; fetching from PyPI\"\n  uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'\nfi\n"
-      working-directory: engine
+      working-directory: after
     - name: Restore the unchanged replay result arrays
       run: |
         mkdir -p probe-parts/group-0
         gunzip -c tests/mutation_stats_cost/part-0.json.gz > probe-parts/group-0/part-0.json
         gunzip -c tests/mutation_stats_cost/part-1.json.gz > probe-parts/group-0/part-1.json
-    - name: Collect every stats part as a parallel process
+    - name: Interleave the cache save of both engines on one runner
       env:
         PYTHONHASHSEED: '0'
         PYTHONUNBUFFERED: '1'
-      run: "pids=()\nfor part in 0 1; do\n  python tests/mutation_stats_cost_probe.py save --engine engine --root inputs --part \"probe-parts/group-0/part-$part.json\" --output \"benchmark/part-$part\" > \"$RUNNER_TEMP/cost-$part.log\" 2>&1 &\n  pids+=(\"$!\")\ndone\nfailed=0\nfor part in 0 1; do\n  wait \"${pids[$part]}\" || failed=1\n  echo \"::group::Mutation stats part $part\"\n  cat \"$RUNNER_TEMP/cost-$part.log\"\n  echo \"::endgroup::\"\ndone\nexit \"$failed\"\n"
-    - name: Restore the records of the two parts as the inline cache
+      run: python tests/mutation_stats_pair_probe.py
+    - name: Profile the remaining cache save
+      env:
+        PYTHONHASHSEED: '0'
       run: |
-        mkdir -p engine/.mutation-stats-cache
-        cp benchmark/part-0/cache/* engine/.mutation-stats-cache/
-        cp benchmark/part-1/cache/* engine/.mutation-stats-cache/
-        find engine/.mutation-stats-cache -type f | wc -l
-    - name: Prepare the committed inline sample
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage prepare
-    - name: Collect inline mutation statistics
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage stats
-    - name: Keep only the test stats the parts wrote
-      id: fresh-stats
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage probe
-    - name: Save the merged test stats
-      if: steps.fresh-stats.outputs.save == 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: engine/.mutation-stats-cache
-        key: mutation-stats-save-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.case }}-${{ matrix.repeat }}
-    - name: Mutate the only shard in the plan job
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage shard
-    - name: Retain the measured records and inline results
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: mutation-stats-cost-${{ matrix.case }}-${{ matrix.repeat }}
-        path: 'benchmark/**/result.json
-
-          engine/.probe-inline.json
-
-          engine/.probe-stats/report.json
-
-          engine/.probe-shard/report.json
-
-          engine/.mutation-stats/group-0/part-0.json
-
-          '
-        include-hidden-files: true
-        if-no-files-found: error
-        retention-days: 7
+        python -m cProfile -o save.prof tests/mutation_stats_cost_probe.py save --engine after --root inputs --part probe-parts/group-0/part-0.json --output pair/profile > /dev/null
+        python -c 'import pstats; pstats.Stats("save.prof").sort_stats("cumulative").print_stats(35)'
+        python -c 'import pstats; pstats.Stats("save.prof").sort_stats("tottime").print_stats(15)'
