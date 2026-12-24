@@ -404,6 +404,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "how-we-work-open": fresh_checks.how_we_work_open,
     "inbox-every-hive": fresh_checks.inbox_every_hive,
     "intent-own-text": fresh_checks.intent_own_text,
+    "join-check-small-read": fresh_checks.join_check_small_read,
     "join-reports-open-only": fresh_checks.join_reports_open_only,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,

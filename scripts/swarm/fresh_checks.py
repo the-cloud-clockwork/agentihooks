@@ -335,6 +335,41 @@ def launch_check_store_error() -> bool:
     )
 
 
+def join_check_small_read() -> bool:
+    """Whether the hive join check receives under ten kilobytes of a swarm with a large status, and still reports a
+    store that does not answer and a login that may not read."""
+    from redis.exceptions import NoPermissionError
+    from redis.exceptions import TimeoutError as StoreTimeout
+
+    from scripts.hive import join_checks
+    from scripts.swarm.store import RedisStore
+
+    received: list[int] = []
+
+    def answer(name: str) -> str:
+        found = "x" * 4_000_000 if name.endswith((":published", ":agents")) else "1"
+        received.append(len(found))
+        return found
+
+    def checked(read: Any) -> dict[str, Any]:
+        redis = Mock(get=Mock(side_effect=read), hgetall=Mock(side_effect=read), hget=Mock(return_value="join"))
+        return join_checks.redis_checks(redis, "probe", "probe")
+
+    with (
+        patch.object(RedisStore, "claim", return_value=True),
+        patch.object(RedisStore, "release", return_value=True),
+    ):
+        passed = checked(answer)
+        failed = [checked(error) for error in (StoreTimeout("late"), NoPermissionError("refused"))]
+    reasons = [found.get("errors", {}).get("redis_status", {}).get("error") for found in failed]
+    return (
+        passed["redis_status"] is True
+        and 0 < sum(received) < 10_000
+        and [found["redis_status"] for found in failed] == [False, False]
+        and reasons == ["TimeoutError", "NoPermissionError"]
+    )
+
+
 def login_quota_account() -> bool:
     """Whether a login session from a shell naming another account stores its quota reading under its own login."""
     from pathlib import Path

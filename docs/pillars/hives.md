@@ -4173,7 +4173,9 @@ also names `kubectl` and `git_identity`; see
 
 A failed store check (`redis_claim`, `redis_release`, `redis_status` or `redis_verdict`) keeps its error class, a
 scrubbed message and `duration_ms` under `checks.errors` in the join report, next to any ledger error, until the
-check passes. The hub names them when it stops the agent:
+check passes. `redis_status` reads one small value of the swarm, the time of its last tick activity, so it shows that
+the store answers and that this login may read, without receiving the whole status. The hub names the failed checks
+when it stops the agent:
 
 ```text
 its launch check failed on hive_redis_status (TimeoutError Timeout reading from socket after 5003 ms)

@@ -11,6 +11,8 @@ from hooks.secrets import redact
 if TYPE_CHECKING:
     from redis import Redis
 
+    from scripts.swarm.store import RedisStore
+
 MESSAGE_LIMIT = 200
 COMMAND_TIMEOUT_S = 20
 STATUS = re.compile(r"(?:server refused|credential): (\d{3})")
@@ -128,9 +130,11 @@ def pane_ready(pane: str) -> bool:
     return bool(pane) and pane in {row["pane_id"] for row in herdr_call(["pane", "list"])["panes"]}
 
 
-def _status(redis, store, slug):
-    redis.get(store.key(slug, "published"))
-    redis.hgetall(store.key(slug, "agents"))
+def _status(store: "RedisStore", slug: str) -> bool:
+    """Read one small key of the swarm, which any login that may read its status may read; a missing one passes."""
+    from scripts.swarm import tick_activity
+
+    tick_activity.read(store, slug)
     return True
 
 
@@ -153,7 +157,7 @@ def redis_checks(redis: "Redis", slug: str, execution: str) -> dict[str, Any]:
         "redis_release": timed_failure(lambda: store.release(slug, task, execution)),
     }
     checked(lambda: redis.delete(store.key(slug, "claim", task, "generation")))
-    found["redis_status"] = timed_failure(lambda: _status(redis, store, slug))
+    found["redis_status"] = timed_failure(lambda: _status(store, slug))
     found["redis_verdict"] = timed_failure(lambda: _verdict(redis, store, slug, execution))
     errors = {name: error for name, error in found.items() if error}
     passed = {name: name not in errors for name in found}
