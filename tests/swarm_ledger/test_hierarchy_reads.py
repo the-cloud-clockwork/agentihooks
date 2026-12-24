@@ -167,7 +167,7 @@ def test_the_hierarchy_resource_names_phase_lifecycles_and_skips_items_without_a
     )
     reply = resources.hierarchy_read(found, SLUG, "hierarchy", {})
     assert [(row["node"], row["state"]) for row in reply["data"]] == [
-        ("phases/p1", "to_plan"),
+        ("phases/p1", "building"),
         ("slices/s1", "done"),
         ("phases/p2", "waiting"),
     ]

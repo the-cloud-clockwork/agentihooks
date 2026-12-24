@@ -29,9 +29,11 @@ ROUTING = (
     "small in context, vague, or wider than one delivery",
     "before any engineer or ci agent claims it",
     "description has 40 words or more, a stated proof, a territory and, for code and ci work, a named seam is build ready",
-    "It skips the planner, the plan pass and the slice check",
+    "It skips the planner",
     "The master may write such a spec itself, operator orders and follow ups included",
-    '`agentihooks api --slug <slug> --as <name> phase add <id> "<title>" --planning auto`',
+    '`agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane plan --kind plan --phase <phase> '
+    '--description "<work to slice>"`',
+    "The swarm queues no planner on its own",
     "`max-plan-agents` above zero while plan work is open",
     "`agentihooks swarm <slug> focus phases/<id> --bottom`",
     "publishes it with slice markers",

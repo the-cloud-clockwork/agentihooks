@@ -2,10 +2,9 @@
   "id": "plan-check-no-area-limit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3047",
-  "behaviour": "The slice check puts no limit on the areas a code or ci task names: a slice with nine areas passes, AGENTIHOOKS_PLAN_MAX_AREAS is no longer read, and no doc, rule, skill or prompt tells a planner to stop at six areas (operator answer to C2, 14 December). A code or ci task with no territory is still named.",
-  "seam": "scripts.swarm.slice_check.check, task_problems and Limits.from_env; scripts.swarm.prompt.plan_steps and the swarm-planner skill",
+  "behaviour": "No code limits the areas a code or ci task names, and no doc, rule, skill or prompt tells a planner to stop at six areas (operator answer to C2, 14 December).",
+  "seam": "scripts.swarm.prompt.plan_steps and the swarm-planner skill",
   "tests": [
-    "tests/swarm/test_slice_check.py::test_a_slice_with_nine_areas_passes",
     "tests/profiles/test_fix_protections.py::test_no_text_limits_the_areas_of_a_planned_task"
   ]
 }

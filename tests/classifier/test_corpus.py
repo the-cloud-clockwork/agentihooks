@@ -32,7 +32,6 @@ KNOWN_MISSES = {
         "rig-grade-swarm-doctor-fx-30373668-cause",
         "rig-grade-swarm-doctor-t9",
     ],
-    "phase-slice": ["rig-grade-swarm-p21-12", "rig-grade-swarm-p21-6"],
     "priority-resolve": [
         "okay-we-re-going-to-mossy-rabin-2026-10-05-auto-followups-add_item-85b8a48e1d",
         "okay-we-re-going-to-mossy-rabin-2026-10-05-auto-followups-add_item-a5a642ab31",

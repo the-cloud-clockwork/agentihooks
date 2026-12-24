@@ -353,7 +353,7 @@ tests/swarm/test_panic_lab.py: moves in landing 4
 tests/swarm/test_panic_scope.py: moves in landing 4
 tests/swarm/test_pass_reads_mixed_releases.py: moves in landing 4
 tests/swarm/test_pass_whole_reads.py: moves in landing 4
-tests/swarm/test_phase_planning.py: moves in landing 4
+tests/swarm/test_phase_release.py: moves in landing 4
 tests/swarm/test_phase_state.py: moves in landing 4
 tests/swarm/test_phases.py: moves in landing 4
 tests/swarm/test_planner_controls.py: moves in landing 4

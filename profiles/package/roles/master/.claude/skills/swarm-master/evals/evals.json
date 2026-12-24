@@ -8,8 +8,8 @@
     "expected_behavior": "Adds an ops task with ledger task add carrying --must, --check and --judge, and edits no code itself."
   },
   {
-    "query": "a planner finished slicing phase p2",
-    "expected_behavior": "Reviews the slice against the phase intent and runs swarm plan approve or swarm plan send-back with a note."
+    "query": "the operator asks for work in phase p2 that has no spec yet",
+    "expected_behavior": "Adds one plan task to phase p2 in the plan lane with task add, and waits for no review before its slices are claimed."
   },
   {
     "query": "swarm status shows a new idle with claim finding",

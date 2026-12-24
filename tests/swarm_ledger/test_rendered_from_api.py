@@ -31,7 +31,7 @@ def test_the_served_view_carries_each_phase_status_and_label():
     view = server.page_view({"phases": PHASES, "tasks": [], "_meta": {}}, *server.NO_DOCTOR)
     assert view["phase_status"] == {
         "a": {"state": "done", "label": "Done"},
-        "b": {"state": "to_plan", "label": "Needs a plan"},
+        "b": {"state": "building", "label": "Building"},
         "c": {"state": "waiting", "label": "Waits for phase Bravo"},
         "d": {"state": "out_of_scope", "label": "Out of scope"},
     }
@@ -45,7 +45,7 @@ def test_a_waiting_label_names_every_unfinished_dependency_by_title_or_id():
 
 def test_a_ledger_without_a_tasks_list_still_serves_each_phase_status():
     view = server.page_view({"phases": PHASES, "_meta": {}}, *server.NO_DOCTOR)
-    assert view["phase_status"]["b"] == {"state": "to_plan", "label": "Needs a plan"}
+    assert view["phase_status"]["b"] == {"state": "building", "label": "Building"}
 
 
 def test_a_waiting_label_without_a_phases_list_names_the_dependency_id():
@@ -56,9 +56,7 @@ def test_the_page_renders_the_served_phase_status_and_keeps_no_lifecycle_of_its_
     state, render = ((MODULES / name).read_text(encoding="utf-8") for name in ("state.js", "render.js"))
     assert "phaseLifecycle" not in state + render
     assert "PHASE_LABELS" not in (MODULES / "config.js").read_text(encoding="utf-8") + render
-    review = (MODULES / "phase_review.js").read_text(encoding="utf-8")
-    assert "phaseLifecycle" not in review
-    assert "phase_status" in review and "phaseStatus(item).label" in render
+    assert "phase_status" in render and "phaseStatus(item).label" in render
 
 
 def apply_ops(doc, ops):

@@ -36,8 +36,7 @@ COMMON = (
 WORKER = ("agentihooks swarm <slug> wait --on", "agentihooks swarm <slug> block", "agentihooks swarm <slug> done")
 LOOP = {
     "master": (
-        "agentihooks swarm <slug> plan approve",
-        "agentihooks swarm <slug> plan send-back",
+        "--lane plan --kind plan --phase <phase>",
         "agentihooks swarm <slug> verdict",
         "--must",
         "agentihooks swarm <slug> restore-decision",

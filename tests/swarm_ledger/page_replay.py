@@ -384,7 +384,6 @@ def steps():
         ("ledger tab", lambda page: page.click("#tab-ledger")),
         ("sections all", lambda page: page.click("#sections-all")),
         ("comments all", lambda page: page.click("#comments-all")),
-        ("approve plan", lambda page: page.click("#item-phases-p2 .phase-review button >> nth=0")),
         ("check phase", lambda page: page.click('[data-focus="check:phases/p2"]')),
         ("add comment", lambda page: page.click("#item-phases-p3 button.add")),
         ("type comment", lambda page: type_line(page, '[data-focus="compose:phases/p3/comments"]', "Looks **good**")),

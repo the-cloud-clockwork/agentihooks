@@ -14,7 +14,6 @@ RULES = {
     "intent-check-plan": "scripts.gates.intent:RULE",
     "intent-check-tests-first": "scripts.gates.intent:RULE",
     "ledger-duplicate": "scripts.swarm_ledger.ledger_duplicates:RULE",
-    "phase-slice": "scripts.swarm.slice_screen:RULE",
     "priority-resolve": "scripts.swarm.priority_sweep:RULE",
     "task-difficulty": "scripts.swarm.difficulty:RULE",
     "task-grouping": "scripts.swarm.grouping:RULE",

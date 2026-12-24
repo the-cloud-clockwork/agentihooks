@@ -92,104 +92,20 @@ def test_a_phase_row_never_folds_and_always_shows_its_description(context):
     assert page.locator("#item-phases-p3 .phase-body .desc").is_visible()
 
 
-REVIEW_DOC = {
-    **DOC,
-    "phases": [{**DOC["phases"][0], "planning": "auto", "review": {"state": "pending"}}, *DOC["phases"][1:]],
-    "tasks": [
-        *DOC["tasks"],
-        {"id": "plan-p1", "title": "Plan inbox", "phase": "p1", "kind": "plan", "lane": "plan", "state": "done"},
-    ],
-}
-
-
-@pytest.fixture
-def review_page(browser):
-    context = browser.new_context(viewport={"width": 1600, "height": 900})
-    html = shell_html()
-    sent = []
-
-    def answer(route):
-        if route.request.url == URL:
-            return route.fulfill(body=html, content_type="text/html")
-        if route.request.method == "PUT":
-            sent.extend(route.request.post_data_json["ops"])
-        return route.abort()
-
-    context.route("**/*", answer)
-    serve_modules(context, ledger_state(REVIEW_DOC))
-    page = context.new_page()
-    page.goto(URL)
-    loaded(page)
-    yield page, sent
-    context.close()
-
-
-def review_ops(page, sent):
-    for _ in range(40):
-        if sent:
-            break
-        page.wait_for_timeout(50)
-    return [{k: v for k, v in op.items() if k != "id"} for op in sent if op["op"] == "phase_review"]
-
-
 @pytest.mark.browser
-def test_only_a_phase_in_review_shows_the_review_buttons(review_page):
-    page, _ = review_page
-    assert page.locator("#item-phases-p1 .phase-review button").all_text_contents() == ["Approve plan", "Send back"]
-    assert page.locator("#item-phases-p2 .phase-review, #item-phases-p3 .phase-review").count() == 0
-
-
-@pytest.mark.browser
-def test_approve_sends_the_review_op_as_the_operator_and_waits_for_the_served_status(review_page):
-    page, sent = review_page
-    page.click("#item-phases-p1 .phase-review button:has-text('Approve plan')")
-    page.wait_for_function(
-        "() => document.querySelector('#item-phases-p1 .phase-review').textContent === 'review sent'"
-    )
-    assert page.locator("#item-phases-p1 .phase-state").text_content() == "Plan in review"
-    assert page.locator("#item-phases-p1 .phase-review button").count() == 0
-    assert review_ops(page, sent) == [
-        {"op": "phase_review", "by": "operator", "item": "phases/p1", "state": "approved"}
-    ]
-
-
-@pytest.mark.browser
-def test_send_back_needs_a_note_and_sends_it(review_page):
-    page, sent = review_page
-    back = "#item-phases-p1 .phase-review button:has-text('Send back')"
-    page.click(back)
-    assert page.evaluate("() => document.activeElement.classList.contains('phase-note')")
-    assert review_ops(page, sent) == []
-    page.fill("#item-phases-p1 .phase-note", "Split the parser task")
-    page.click(back)
-    page.wait_for_function(
-        "() => document.querySelector('#item-phases-p1 .phase-review').textContent === 'review sent'"
-    )
-    assert review_ops(page, sent) == [
-        {
-            "op": "phase_review",
-            "by": "operator",
-            "item": "phases/p1",
-            "state": "sent_back",
-            "note": "Split the parser task",
-        }
-    ]
-
-
-@pytest.mark.parametrize("escalated, shown", [(True, 1), (False, 0)])
-@pytest.mark.browser
-def test_a_sent_back_phase_shows_the_buttons_only_once_escalated(browser, escalated, shown):
-    review = {"state": "sent_back", "rounds": 3, "escalated": escalated}
-    doc = {**REVIEW_DOC, "phases": [{**REVIEW_DOC["phases"][0], "review": review}, *REVIEW_DOC["phases"][1:]]}
+@pytest.mark.feature("swarm-phase-release-task")
+def test_a_phase_stored_with_a_plan_review_builds_and_offers_no_review_button(browser) -> None:
+    reviewed = {**DOC["phases"][0], "planning": "auto", "review": {"state": "pending"}}
     context = browser.new_context(viewport={"width": 1600, "height": 900})
     html = shell_html()
     context.route(
         "**/*",
         lambda route: route.fulfill(body=html, content_type="text/html") if route.request.url == URL else route.abort(),
     )
-    serve_modules(context, ledger_state(doc))
+    serve_modules(context, ledger_state({**DOC, "phases": [reviewed, *DOC["phases"][1:]]}))
     page = context.new_page()
     page.goto(URL)
     loaded(page)
-    assert page.locator("#item-phases-p1 .phase-review").count() == shown
+    assert page.locator("#item-phases-p1 .phase-state").text_content() == "Building"
+    assert page.locator(".phase-body button").count() == 0
     context.close()

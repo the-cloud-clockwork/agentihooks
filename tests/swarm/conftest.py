@@ -11,7 +11,6 @@ from scripts.swarm import (
     priority_sweep,
     profile_choice,
     runtime,
-    slice_screen,
     trace_plan,
 )
 from scripts.tick import engine
@@ -29,7 +28,6 @@ def isolate_classifier(monkeypatch):
     monkeypatch.setattr(model_pick, "decide", unavailable)
     monkeypatch.setattr(profile_choice, "decide", engineer)
     monkeypatch.setattr(profile_choice, "installed", lambda name: True)
-    monkeypatch.setattr(slice_screen, "decide", unavailable)
     monkeypatch.setattr(trace_plan, "decide", unavailable)
     monkeypatch.setattr(priority_sweep, "decide", unavailable)
     monkeypatch.setattr(priority_sweep.ledger_events, "view", lambda url: None)

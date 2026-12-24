@@ -5,7 +5,7 @@ import pytest
 from scripts.gates import intent, push_stop
 from scripts.inbox import wake
 from scripts.inbox.store import Item
-from scripts.swarm import capacity, done_gate, grouping, notice_text, phase_planning, priority_sweep, trace_plan
+from scripts.swarm import capacity, done_gate, grouping, notice_text, priority_sweep, trace_plan
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, _ledger
 from scripts.swarm.store import SwarmConfig
 from scripts.swarm_ledger import ledger_comments
@@ -44,7 +44,6 @@ def templates() -> list[tuple[str, str, str]]:
         ("plan followup", "item", trace_plan.followup_text("stall1", NOISE)),
         ("intent failed", "comment", intent.FAIL_COMMENT),
         ("intent shortfall", "comment", intent.SHORTFALL_COMMENT),
-        ("slice check", "comment", phase_planning._comment([NOISE] * 9, 12, tail=NOISE)),
         ("unread mail", "item", wake._operator_text(_unread())),
         ("reopened", "comment", done_gate.REOPENED.format(url="https://github.com/o/r/pull/1961", state="closed")),
         ("priority cleared", "comment", priority_sweep.CLEARED.format(reason=NOISE)),

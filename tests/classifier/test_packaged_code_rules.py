@@ -2,7 +2,7 @@ import pytest
 
 from hooks.classifier import code_rules, definitions, runner
 from hooks.classifier.result import Answer
-from scripts.swarm import difficulty, grouping, priority_sweep, slice_screen, trace_plan
+from scripts.swarm import difficulty, grouping, priority_sweep, trace_plan
 from scripts.swarm_ledger import ledger_duplicates
 
 
@@ -23,11 +23,11 @@ def verdicts(module, name, answers, params=None):
 
 
 def test_asked_builds_the_runner_questions_from_the_params():
-    definition = definitions.load("phase-slice")
-    params = {"tasks": [{"id": "t1", "title": "one"}, {"id": "t2", "title": "two"}]}
+    definition = definitions.load("task-grouping")
+    params = {"groups": ["t1 and t2", "t3 and t4"]}
     asked = code_rules.asked(definition, {}, params)
     assert asked == runner.questions_for(definition, params)
-    assert sorted(asked) == ["serves_0", "serves_1", "size_0", "size_1"]
+    assert sorted(asked) == ["group_0", "group_1"]
 
 
 @pytest.mark.parametrize(
@@ -60,25 +60,6 @@ def test_task_grouping_needs_every_group_confirmed(second, expected):
 @pytest.mark.parametrize(("value", "expected"), [(0.5, True), (0.49, False), (None, False)])
 def test_priority_resolve_needs_the_probability(value, expected):
     assert verdicts(priority_sweep, "priority-resolve", {"resolves": noul(value)}) == {"resolves": expected}
-
-
-TASKS = [{"id": "t1", "title": "one"}]
-
-
-@pytest.mark.parametrize(
-    ("size", "serves", "confidence", "expected"),
-    [
-        (score(2, 0.7), 0.9, 0.7, True),
-        (score(2, 0.69), 0.9, 0.7, False),
-        (score(1, 0.9), 0.29, 0.7, True),
-        (score(1, 0.9), 0.3, 0.7, False),
-        (score(2, 0.8), 0.9, 0.9, False),
-    ],
-)
-def test_phase_slice_flags_a_big_or_off_intent_task(size, serves, confidence, expected):
-    answers = {"size_0": size, "serves_0": noul(serves)}
-    result = verdicts(slice_screen, "phase-slice", answers, {"tasks": TASKS, "confidence": confidence})
-    assert result == {"flagged": expected}
 
 
 def pieces(*rulings, sized=True):

@@ -168,7 +168,7 @@ def test_apply_links_phases_and_slices_then_a_rerun_is_already_ingested(
     assert result == {
         "plan": plan,
         "phases": ["alpha", "beta"],
-        "lifecycle": {"alpha": "to_plan", "beta": "waiting"},
+        "lifecycle": {"alpha": "building", "beta": "waiting"},
         "swarm": "absent",
         "ingested": True,
         "published_to": "artifact",
@@ -189,7 +189,7 @@ def test_apply_links_phases_and_slices_then_a_rerun_is_already_ingested(
     assert again == {
         "plan": plan,
         "phases": ["alpha", "beta"],
-        "lifecycle": {"alpha": "to_plan", "beta": "waiting"},
+        "lifecycle": {"alpha": "building", "beta": "waiting"},
         "swarm": "absent",
         "ingested": False,
         "note": "already ingested",
