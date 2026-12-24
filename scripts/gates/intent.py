@@ -19,7 +19,7 @@ from typing import Any, Callable
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from hooks.classifier.questions import MAX_QUESTIONS
 from scripts.gates import intent_history, lift, log
-from scripts.gates.base import Decision, Who
+from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm import tick_activity, trace_plan
@@ -1459,7 +1459,15 @@ class IntentGate:
             return None
         return _with_pull(words, number, url) if number else [*words, url]
 
-    def _decide_record(self, call, who, state, mode, record, bound=False):
+    def _decide_record(
+        self,
+        call: Call,
+        who: Who,
+        state: Verdicts,
+        mode: str,
+        record: dict[str, Any] | None,
+        bound: bool = False,
+    ) -> Decision:
         if not bound and _other_half(call.command, record):
             return Decision.deny(
                 f"intent for task {who.task} was judged on {record['url']}, not this pull request. Record this half "
