@@ -77,11 +77,13 @@ def pods(report: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
 
 def judged(report: dict[str, Any] | None, agent: "AgentRecord") -> dict[str, Any] | None:
     """The report ``agent`` is judged by: the part of the pod its record names. None while that pod is live and has
-    reported nothing, an empty part once it left the hive. An agent that names no pod is judged by all of them, and by
-    none while a live one is silent."""
+    reported nothing, an empty part once its own lapsed. An agent that names no pod is judged by all of them, and by
+    none while a live one is silent. A report that tells no pods apart comes from a pod with the switch off, which knows
+    nothing of an agent of another pod."""
     told = pods(report)
     if report is None or not told:
-        return report
+        other = report and pod_identity.enabled() and agent.member and agent.name not in report.get("names", [])
+        return None if other else report
     if not agent.member:
         return None if report["silent"] and agent.name not in report["names"] else report
     if agent.member in told:

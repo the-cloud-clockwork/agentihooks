@@ -20,7 +20,7 @@ WORKING = {"pane": {"state": "working"}}
 @pytest.fixture
 def hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     """A hub that answers the seat requests of hive one, sent by the pod ``acting`` names."""
-    bus = open_bus(BusConfig(scoped=True), clock=lambda: found.now)
+    bus: Any = open_bus(BusConfig(scoped=True), clock=lambda: found.now)
     found = SimpleNamespace(bus=bus, acting="pod-0", now=1000, report=reading(cap=3))
     monkeypatch.setenv(pod_identity.SETTING, "true")
     monkeypatch.setattr(registry, "member_name", lambda: found.acting)

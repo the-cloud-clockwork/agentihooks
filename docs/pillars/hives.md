@@ -6363,8 +6363,9 @@ then writes the document joined from the parts of all live pods under the hive's
 and placement see one hive.
 
 - **Agents.** A pod reports, counts and publishes only the agents it runs. An agent whose record names a pod is judged
-  by that pod's part alone. A live pod that has reported nothing yet ends nobody. A pod whose heartbeat is older than 90
-  seconds is no longer joined, and its agents read as gone.
+  by that pod's part alone. A live pod that has reported nothing yet ends nobody. A pod that stops beating keeps its last
+  report for 5 minutes, and then its agents read as gone. Turn the setting on for a hive before it gets a second pod: a
+  pod with it off still writes the shared report alone.
 - **Headroom.** Memory, CPU and agents of the pods add up, the figures of the server count once, and each pod measures
   its load against its own earlier reading.
 - **Account seats and logins.** Each account holds one seat row per pod under the same ceiling. Each master login row

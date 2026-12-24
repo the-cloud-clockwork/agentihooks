@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import daemon, headroom, parts, pod_identity, registry
-from scripts.hive.orders import Consumer, Orders
+from scripts.hive.orders import Ack, Consumer, Orders
 from scripts.master_claude_login import ROUTE
 from scripts.swarm import commands, overrun
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -198,7 +198,7 @@ def test_an_order_past_its_answer_margin_is_answered_by_the_pod_that_reads_it(or
 
     ordered.consumer.poll()
 
-    assert Orders(ordered.redis).ack(late).failure == "expired"
+    assert Orders(ordered.redis).ack(late) == Ack("failed", {}, "expired")
 
 
 @pytest.mark.feature("hive-pod-parts")

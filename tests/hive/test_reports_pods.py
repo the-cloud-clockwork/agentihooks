@@ -80,6 +80,11 @@ def test_neither_pods_agents_read_as_gone_and_a_dead_pods_agents_do(pods: Pods) 
 
     pods.lose("pod-1")
     whole = publish(pods, "pod-1", part("pod-1", "two", at=pods.now))
+    assert (whole["names"], whole["silent"]) == (["one", "two"], [])
+    assert not read.gone(first) and not read.vanished(first, pods.now)
+
+    pods.redis.delete(parts.key(reports.key(HIVE), "pod-0"))
+    whole = publish(pods, "pod-1", part("pod-1", "two", at=pods.now))
     assert whole["names"] == ["two"]
     assert read.gone(first) and read.vanished(first, pods.now)
     assert not read.gone(second)
@@ -178,6 +183,31 @@ def test_the_switch_off_writes_and_judges_as_a_hive_of_one_pod(pods: Pods, monke
 
 
 @pytest.mark.feature("hive-pod-parts")
+def test_a_report_of_a_pod_with_the_switch_off_ends_no_agent_of_another_pod(pods: Pods) -> None:
+    pods.redis.set(reports.key(HIVE), json.dumps(part("pod-1", "two")))
+    read = reports.Reports(pods.redis)
+
+    assert not read.gone(agent("one", "pod-0")) and not read.vanished(agent("one", "pod-0"), NOW)
+    assert read.gone(agent("two", "pod-1", runtime_target={"host_id": HIVE, "process_namespace": "older"}))
+    assert read.gone(agent("old", ""))
+
+
+@pytest.mark.feature("hive-pod-parts")
+@pytest.mark.parametrize(("switch", "expected"), [("true", False), ("false", True)])
+def test_a_leaving_pod_never_takes_an_agent_whose_record_names_its_silent_sibling(
+    pods: Pods, monkeypatch: pytest.MonkeyPatch, switch: str, expected: bool
+) -> None:
+    from scripts.hive import remove
+
+    monkeypatch.setenv(pod_identity.SETTING, switch)
+    leaving = remove.Leaving("pod-0", "space-pod-0", NOW, LAUNCHED)
+    unplaced: dict[str, Any] = {"runtime_target": {}}
+
+    assert remove._runs_on(pods.redis, agent("one", "pod-0", **unplaced), leaving, frozenset())
+    assert remove._runs_on(pods.redis, agent("two", "pod-1", **unplaced), leaving, frozenset()) is expected
+
+
+@pytest.mark.feature("hive-pod-parts")
 @pytest.mark.parametrize(("switch", "reported"), [("true", {"one", "stray"}), ("false", {"one", "two", "stray"})])
 def test_a_pod_reports_only_the_agents_it_runs(
     pods: Pods, monkeypatch: pytest.MonkeyPatch, switch: str, reported: set[str]
@@ -234,6 +264,7 @@ def test_the_sessions_of_both_pods_add_up_for_every_reader(pods: Pods) -> None:
         "pod-0": {"claude:a": 2, "interactive:claude:a": 1, "_executions": {"claude:a": ["one"]}},
         "pod-1": {"claude:a": 1, "codex:b": 1, "_executions": {"claude:a": ["two"]}},
     }
+    whole: dict[str, Any] = {}
     for pod, own in counts.items():
         pods.acting = pod
         whole = parts.joined(pods.redis, HIVE, document, own, parts.summed)

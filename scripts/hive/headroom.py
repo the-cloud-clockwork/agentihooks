@@ -171,7 +171,7 @@ def shared(redis: "Redis", hive: str, measured: parts.Part, now_ms: int, keep: b
 
     if keep:
         return parts.joined(redis, hive, key(hive), measured, join)
-    pod = pod_identity.name()
+    pod = _pod_name(redis, hive)
     return join({pod: measured, **parts.others(redis, hive, key(hive))}) if pod else measured
 
 
@@ -195,9 +195,16 @@ def _fresh(measured: parts.Part, now_ms: int) -> bool:
 
 
 def earlier(redis: "Redis", hive: str, now_ms: int) -> dict[str, Any] | None:
-    """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time."""
-    pod = pod_identity.name()
+    """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time, and the
+    hive's for a process that is none of its pods."""
+    pod = _pod_name(redis, hive)
     return of_pod(redis, hive, pod, now_ms) if pod else read(redis, hive, now_ms)
+
+
+def _pod_name(redis: "Redis", hive: str) -> str:
+    """This process's pod while the hive lists it; empty for the controller and while the switch is off."""
+    pod = pod_identity.name()
+    return pod if pod and pod in (registry.show(redis, hive) or {}).get("members", {}) else ""
 
 
 def of_pod(redis: "Redis", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
