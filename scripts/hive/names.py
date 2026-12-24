@@ -29,6 +29,9 @@ def check(name: str) -> str:
     return name
 
 
+# Important operator order. Do not change. Every hive carries a random four
+# character code like jr63, on the page, in herdr and everywhere else, every
+# time. Never a number or a count.
 def fresh(held: Collection[str]) -> str:
     """A random name inside the rule that is not held."""
     while True:

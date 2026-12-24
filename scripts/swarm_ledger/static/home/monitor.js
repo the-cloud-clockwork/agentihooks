@@ -33,6 +33,10 @@ function gauge(row, detail, part) {
   row.querySelector(".bar").setAttribute("aria-valuenow", String(Math.round(part * 100)));
 }
 
+// Important operator order. Do not change. A hive always shows the total of
+// its agents. An agent counts as running from the moment it is triggered and
+// its new Claude or Codex session starts, even while it still reads its
+// instructions. Never any mathematics on this page.
 function paint(box, d) {
   const cell = (key) => box.querySelector(`[data-key="${key}"]`);
   const set = (key, text) => { cell(key).querySelector("dd").textContent = text; };

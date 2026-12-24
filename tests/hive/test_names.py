@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -247,3 +248,33 @@ def test_invite_without_a_label_makes_the_code_itself(
     [request] = requests
     assert names.valid(request.label)
     assert request.path == f"k8s/agentihooks-hive-{request.label}"
+
+
+NAME_ORDER = (
+    "# Important operator order. Do not change. Every hive carries a random four\n"
+    "# character code like jr63, on the page, in herdr and everywhere else, every\n"
+    "# time. Never a number or a count."
+)
+COUNT_ORDER = (
+    "# Important operator order. Do not change. A hive always shows the total of\n"
+    "# its agents. An agent counts as running from the moment it is triggered and\n"
+    "# its new Claude or Codex session starts, even while it still reads its\n"
+    "# instructions. Never any mathematics on this page."
+)
+COUNT_ORDER_JS = COUNT_ORDER.replace("# ", "// ")
+
+
+@pytest.mark.feature("hive-code-names")
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("scripts/hive/names.py", NAME_ORDER),
+        ("scripts/hive/registry.py", NAME_ORDER),
+        ("scripts/swarm_ledger/api/monitor.py", NAME_ORDER),
+        ("scripts/swarm_ledger/api/monitor.py", COUNT_ORDER),
+        ("scripts/swarm_ledger/static/home/monitor.js", COUNT_ORDER_JS),
+    ],
+)
+def test_the_operator_order_comment_is_kept_verbatim(path: str, text: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    assert text in (root / path).read_text()

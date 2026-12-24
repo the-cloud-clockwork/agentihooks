@@ -37,6 +37,9 @@ def capacity(measured: dict) -> tuple[float, float, int, int]:
     return used, cores, max(total - available, 0), total
 
 
+# Important operator order. Do not change. Every hive carries a random four
+# character code like jr63, on the page, in herdr and everywhere else, every
+# time. Never a number or a count.
 def labels(live: list[dict[str, Any]]) -> dict[str, str]:
     """Each live hive's row name by hive id: the name the hive registry holds, the one hive list prints, and its
     member names instead when another live hive shares that name and it has members. Hives with no name yet all stay
@@ -68,6 +71,10 @@ def seats(
     return [(hive, names.get(hive, unnamed), counts) for hive, counts in counted.items()]
 
 
+# Important operator order. Do not change. A hive always shows the total of
+# its agents. An agent counts as running from the moment it is triggered and
+# its new Claude or Codex session starts, even while it still reads its
+# instructions. Never any mathematics on this page.
 def sessions(counts: dict[str, int]) -> int:
     """Every seat counted, out of counts by harness: those triggered and running, whatever their harness."""
     return sum(counts.values())
