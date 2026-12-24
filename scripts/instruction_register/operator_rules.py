@@ -159,8 +159,8 @@ def _flat(text: str) -> str:
 
 
 def _spaced(words: str) -> re.Pattern[str]:
-    """The words as a pattern that takes any run of whitespace between them."""
-    return re.compile(r"\s+".join(map(re.escape, words.split())) or r"(?!)")
+    """The words as a pattern that takes any run of whitespace between them and never starts or ends inside a word."""
+    return re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words.split())) or '(?!)'}(?!\w)")
 
 
 def _now_ms() -> int:

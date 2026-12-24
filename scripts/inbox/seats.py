@@ -528,7 +528,8 @@ class SeatMemory:
         self, address: str, number: int, by: str, reason: str, at: int, retired: dict[str, Any]
     ) -> dict[str, Any]:
         """Bring retired learned note `number` (1 based) back to the seat while its retired record is still the one
-        given, keeping who restored it, why and the record it undid."""
+        given, keeping who restored it, why, the record it undid and an end the operator forced that is still ahead."""
+        from scripts import ttl
 
         def restored(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
             if "retired" not in entry:
@@ -539,7 +540,9 @@ class SeatMemory:
                 raise SeatError("a restoration needs a reason")
             step = {"by": by, "reason": reason, "at": at, "retired": retired}
             kept = {name: value for name, value in entry.items() if name != "retired"}
-            return _judged({**kept, "restorations": [*entry.get("restorations", []), step]}, at)
+            kept["restorations"] = [*entry.get("restorations", []), step]
+            holds = kept["maturity"] == CANON and ttl.forced(kept) and not ttl.standing_ended(kept, at)
+            return kept if holds else _judged(kept, at)
 
         return self._rewrite(address, number, restored)
 
