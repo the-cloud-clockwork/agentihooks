@@ -9,7 +9,6 @@ from scripts.hive import auth, handoff_order, registry
 from scripts.inbox.store import CLOSED, InboxStore, Item
 from scripts.swarm import affinity, dispatch_seat, doc_report, master_move, master_wake
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from tests.store_double import StoreDouble
 from tests.swarm.test_master_hive_failover import NOW, hive
 from tests.swarm.test_tick import FakeRuntime
 
@@ -22,6 +21,8 @@ WORLDS = pytest.mark.parametrize("world", ["", "m2"])
 @pytest.fixture
 def swarm() -> RedisStore:
     """A running swarm whose hives m1 and m2 joined as members."""
+    from tests.store_double import StoreDouble
+
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     store.update(SLUG, state="running", autonomy="full")
@@ -52,6 +53,7 @@ def test_an_affinity_order_ends_when_its_master_hands_off(swarm: RedisStore, wor
     _, receiving = _seated(swarm, world)
     swarm.update(SLUG, lanes={MASTER: {"agent": "codex"}})
     found = affinity.order(swarm, SLUG, NOW)
+    assert found
 
     affinity.handed_off(swarm, SLUG)
 
@@ -64,6 +66,7 @@ def test_an_affinity_set_back_withdraws_its_order(swarm: RedisStore, world: str)
     _, receiving = _seated(swarm, world)
     swarm.update(SLUG, lanes={MASTER: {"agent": "codex"}})
     found = affinity.order(swarm, SLUG, NOW)
+    assert found
     swarm.update(SLUG, lanes={MASTER: {"agent": "claude"}})
 
     assert affinity.order(swarm, SLUG, NOW + 1) is None
