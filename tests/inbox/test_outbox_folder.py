@@ -3,7 +3,6 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 
-import fakeredis
 import pytest
 
 from hooks import config
@@ -13,6 +12,8 @@ from scripts.inbox.store import InboxStore
 
 @pytest.fixture
 def store() -> InboxStore:
+    import fakeredis
+
     return InboxStore(fakeredis.FakeRedis(decode_responses=True))
 
 
