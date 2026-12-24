@@ -1027,6 +1027,23 @@ def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_s
         assert not check()
 
 
+@pytest.mark.feature("agent-record-member-read-only")
+def test_the_agent_member_check_fails_once_an_empty_member_is_written_or_a_named_one_is_lost() -> None:
+    from dataclasses import asdict
+
+    from scripts.swarm.store import AgentRecord
+
+    def nameless(agent: AgentRecord) -> dict[str, Any]:
+        return {key: value for key, value in asdict(agent).items() if key != "member"}
+
+    check = fresh_proof.CHECKS["agent-member-unwritten"]
+    assert check()
+    with patch.object(AgentRecord, "row", asdict):
+        assert not check()
+    with patch.object(AgentRecord, "row", nameless):
+        assert not check()
+
+
 @pytest.mark.feature("quick-master-operator-grace")
 @pytest.mark.parametrize("answer", [True, False])
 def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts(answer: bool) -> None:

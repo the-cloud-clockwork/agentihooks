@@ -11,6 +11,7 @@
     "tests/swarm/test_execution_identity.py::test_an_execution_written_now_holds_no_member_key_for_an_older_strict_reader",
     "tests/swarm/test_execution_identity.py::test_a_renamed_agent_row_holds_no_member_key",
     "tests/swarm/test_execution_identity.py::test_a_parked_stop_holds_no_member_key",
-    "tests/swarm/test_execution_identity.py::test_a_failed_launch_cleanup_holds_no_member_key"
+    "tests/swarm/test_execution_identity.py::test_a_failed_launch_cleanup_holds_no_member_key",
+    "tests/swarm/test_fresh_checks.py::test_the_agent_member_check_fails_once_an_empty_member_is_written_or_a_named_one_is_lost"
   ]
 }

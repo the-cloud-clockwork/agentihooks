@@ -759,6 +759,33 @@ def _seat_launch_lines_kept() -> bool:
         launch_lines.REMOVALS.reset(token)
 
 
+def _agent_member_unwritten() -> bool:
+    """Whether an updated agent record without a pod name is stored with no member key, which an older reader refuses,
+    and one with a name keeps it."""
+    from dataclasses import replace
+    from unittest.mock import Mock, patch
+
+    from scripts.swarm import lease
+    from scripts.swarm.execution import ExecutionRegistry
+    from scripts.swarm.store import AgentRecord
+
+    def stored(member: str) -> dict[str, Any]:
+        agent = AgentRecord(
+            "probe", "eng", "probe", seat="eng-1@probe", execution_id="probe", generation=1, member=member
+        )
+        doc: dict[str, Any] = {"executions": {"probe": agent.row()}, "archive": {}, "intents": {}}
+
+        def fenced(_store: object, _slug: str, _epoch: object, change: Callable[[dict[str, Any]], Any]) -> Any:
+            return change(doc)
+
+        with patch.object(lease, "fenced", fenced):
+            ExecutionRegistry(Mock()).update("probe", replace(agent, pane_id="w1:p1"))
+        return cast(dict[str, Any], doc["executions"]["probe"])
+
+    bare, named = stored(""), stored("probe-0")
+    return "member" not in bare and bare["pane_id"] == "w1:p1" and AgentRecord(**named).member == "probe-0"
+
+
 def _doctor_dev_workflow_no_checkout() -> bool:
     """Whether the Doctor finds a red dev workflow by the repository name in the settings of a swarm whose checkout
     folder is missing, and reports a failed read as a failed detector."""
@@ -791,6 +818,7 @@ def _doctor_dev_workflow_no_checkout() -> bool:
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
+    "agent-member-unwritten": _agent_member_unwritten,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
