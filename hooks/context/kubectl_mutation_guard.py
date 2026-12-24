@@ -455,13 +455,20 @@ def _service_pod_programs(command: str) -> list[tuple[str, str, str]]:
 def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
     """Leave one event for each program started in a service pod and, in a swarm session, one observe row in the
     swarm's gate log. Log only: the call always runs."""
+    programs = _service_pod_programs(command)
+    if not programs:
+        return
     from hooks.observability import otel
     from scripts.gates import log
     from scripts.gates.base import Who
 
     slug = os.environ.get("AGENTIHOOKS_SWARM")
     who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
-    for namespace, pod, program in _service_pod_programs(command):
+    for namespace, pod, program in programs:
+        reason = (
+            f"{program} started through kubectl exec in {namespace or 'the current namespace'}/{pod}, inside the "
+            "memory limit of that service; run it in a separate pod or job with its own memory limit"
+        )
         otel.emit_event(
             _OTEL_KUBECTL_MUTATION,
             {
@@ -471,14 +478,11 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
                 "pod": pod,
                 "program": program,
                 "action": "observe",
+                "reason": reason,
             },
         )
         if not slug:
             continue
-        reason = (
-            f"{program} started through kubectl exec in {namespace or 'the current namespace'}/{pod}, inside the "
-            "memory limit of that service; run it in a separate pod or job with its own memory limit"
-        )
         try:
             log.append(slug, log.Row.of(SERVICE_POD_PROGRAM, "observe", who, tool, reason))
         except OSError as error:
