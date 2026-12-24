@@ -1623,7 +1623,8 @@ Each unit the killed worker held goes through these steps:
    (`worker.HEARTBEAT_SECONDS`), and each heartbeat moves the lease's expiry 120 seconds ahead
    (`scheduler.LEASE_TTL_MS`), so the lease expires between 110 and 120 seconds after the kill.
 2. The first scheduler pass after the expiry, at most 2 seconds later, reaps it in
-   `Scheduler._reap`; a scheduler that started less than 120 seconds ago waits until that time is over. `queue.Queue.reap` moves the job back to pending with one more attempt while
+   `Scheduler._reap`; a scheduler whose first pass was less than 120 seconds ago waits until that
+   time is over. `queue.Queue.reap` moves the job back to pending with one more attempt while
    its attempts are below `lab.retry.lost`, one by default (see
    [Configure the counts](#configure-the-counts)). The pass counts the job in
    `ci_lab_units_redelivered_total` and the service prints `reaped <job> pending`. A job that
@@ -1797,7 +1798,7 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `Forbidden` and `the chaos account deletes only lab worker pods` | The pod the Job chose lacks a worker selector label, or one differs | `kubectl -n ci-lab get pod <pod> --show-labels` against the three worker labels |
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
-| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes, or four and a half when the scheduler restarted meanwhile; then the `reaped` lines in the scheduler log |
+| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait until two and a half minutes after the kill or after the scheduler's last start, whichever is later; then the `reaped` lines in the scheduler log |
 | `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
 | The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
@@ -4592,10 +4593,10 @@ doubling up to 10, and keeps the lease's heartbeat going until the delivery ends
 still run 300 seconds after the delivery began (`worker.DELIVERY_SECONDS`, less the client's 60 second timeout), so
 the delivery fits the termination grace; the unit then crashes with the last error and its lease reaps. A refused lease token or the end of the termination grace stops the delivery with no crash.
 
-A scheduler that starts reaps no lease for one lease life, 120 seconds (`leases.Hold` over
+A scheduler that starts reaps no lease for one lease life, 120 seconds (`leases.ReapHold` over
 `scheduler.LEASE_TTL_MS`), counted from its first pass. A lease that expired while no scheduler ran is still its
-worker's: the next heartbeat the new scheduler answers renews it, so a unit in flight during a roll is delivered once
-and is neither requeued nor lost. A lease no worker renews is reaped by the first pass after that time.
+worker's: a heartbeat the new scheduler answers in that time renews it, and the unit is neither requeued nor lost. A
+lease no worker renews is reaped by the first pass after that time.
 
 Workers ask the scheduler's lease API on port `8800`:
 

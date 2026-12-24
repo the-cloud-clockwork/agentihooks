@@ -75,7 +75,7 @@ from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
-from scripts.ci_lab.leases import Hold, Leases, release, solo
+from scripts.ci_lab.leases import Leases, ReapHold, release, solo
 from scripts.ci_lab.manifest_cache import Bases, noted, shared_values
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered, load, parsed
 from scripts.ci_lab.merges import no_merges, unasked
@@ -940,7 +940,7 @@ class Scheduler:
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
-        self.hold = Hold()
+        self.reap_hold = ReapHold()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1816,7 +1816,9 @@ class Scheduler:
         counting either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose
         last lease it reaped."""
         actions: list[str] = []
-        for expired in self.queue.expired(now_ms) if self.hold.over(now_ms) else ():
+        if not self.reap_hold.over(now_ms):
+            return actions
+        for expired in self.queue.expired(now_ms):
             job = self.queue.job(expired)
             if job is not None and (
                 state := self.queue.reap(job, now_ms, self.settings.retries.lost, self.settings.retention_ms)
@@ -2817,7 +2819,8 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     retries, reports = expander.retries(repository), unit_reports.address(environ.get(contract.LAB_URL, ""))
     settings = Settings(expander.trusted(repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
-    scheduler.store, scheduler.hold = store, Hold(LEASE_TTL_MS)
+    scheduler.store = store
+    scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)

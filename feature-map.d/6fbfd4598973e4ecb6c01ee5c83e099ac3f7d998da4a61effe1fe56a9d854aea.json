@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_lab/test_scheduler_roll.py::test_a_unit_that_runs_while_the_scheduler_is_replaced_ends_with_one_verdict_and_no_requeue",
     "tests/ci_lab/test_scheduler_roll.py::test_a_lease_that_expired_while_no_scheduler_ran_is_renewed_by_its_worker_s_next_heartbeat",
-    "tests/ci_lab/test_scheduler_roll.py::test_a_lease_no_worker_renews_is_reaped_when_one_lease_life_after_the_start_ends"
+    "tests/ci_lab/test_scheduler_roll.py::test_a_lease_no_worker_renews_is_reaped_when_one_lease_life_after_the_start_ends",
+    "tests/ci_lab/test_scheduler_roll.py::test_an_ended_hold_stays_ended_when_the_clock_steps_back"
   ]
 }

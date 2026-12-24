@@ -12,7 +12,7 @@ from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Hold", "Leases", "Manifests", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "release", "solo", "unstored"]
 
 REQUEUES = 1
 
@@ -229,16 +229,18 @@ def release(queue: Queue, pods: Pods, worker: str) -> None:
 
 
 @dataclass
-class Hold:
-    """The time after a scheduler's first pass in which it reaps nothing, so a worker whose heartbeats no scheduler
+class ReapHold:
+    """The time from a scheduler's first pass in which it reaps nothing, so a worker whose heartbeats no scheduler
     answered renews its expired lease first; no time at all unless one is given."""
 
     ms: int = 0
-    until_ms: int = 0
+    until_ms: int | None = None
+    ended: bool = False
 
     def over(self, now_ms: int) -> bool:
-        """Whether the hold, counted from the first call, has ended; once ended it stays so."""
-        self.until_ms = self.until_ms or now_ms + self.ms
-        if now_ms >= self.until_ms:
-            self.ms = 0
-        return self.ms == 0
+        """Whether the hold, which starts at the first call, has ended; an ended hold stays so if the clock steps
+        back."""
+        if self.until_ms is None:
+            self.until_ms = now_ms + self.ms
+        self.ended = self.ended or now_ms >= self.until_ms
+        return self.ended

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci_lab import contract, scheduler, worker
+from scripts.ci_lab.leases import ReapHold
 from scripts.ci_lab.objects import LocalObjects, upload_path
 from scripts.ci_lab.retry import Policy
 from tests.ci_lab.test_delivery_across_a_roll import Port
@@ -142,3 +143,10 @@ def test_a_lease_no_worker_renews_is_reaped_when_one_lease_life_after_the_start_
     assert reaped(second, STARTED + TTL) == [f"reaped {grant.job} pending"]
     (again,) = second.lease(ttl_ms=100)
     assert reaped(second, STARTED + TTL + 100) == [f"reaped {again.job} lost"]
+
+
+@pytest.mark.feature("lab-lease-hold-after-a-scheduler-start")
+def test_an_ended_hold_stays_ended_when_the_clock_steps_back() -> None:
+    hold = ReapHold(100)
+    assert [hold.over(now) for now in (-100, -1, 0, -100)] == [False, False, True, True]
+    assert ReapHold().over(0)
