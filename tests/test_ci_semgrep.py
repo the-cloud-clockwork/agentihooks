@@ -109,11 +109,11 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     coordinator = scan["steps"][-1]
     assert coordinator["name"] == PARALLEL
     assert coordinator["run"] == "exec bash .github/scripts/semgrep-parallel.sh parallel"
-    assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
+    assert coordinator["timeout-minutes"] == 6 < scan["timeout-minutes"]
     assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
         "RULES": ".semgrep",
         "TIMEOUT": "30",
-        "WORKER_SECONDS": "180",
+        "WORKER_SECONDS": "300",
         "WORKER_GRACE": "5",
     }
     parallel = _mode("parallel")
