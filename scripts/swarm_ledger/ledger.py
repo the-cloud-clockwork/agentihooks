@@ -445,11 +445,13 @@ def cmd_leave(args):
     print(json.dumps({"left": args.name}))
 
 
-def cmd_events(args):
-    import watch_ledger
+def cmd_events(args: argparse.Namespace) -> None:
+    from scripts.swarm_ledger import watch_ledger
 
-    for event in mine(call(args.slug), args.name):
-        print(watch_ledger.line(event))
+    line: Any = cast(Any, watch_ledger).line
+    unhandled: Any = mine(call(args.slug), args.name)
+    for event in unhandled:
+        print(line(event))
 
 
 def cmd_show(args):

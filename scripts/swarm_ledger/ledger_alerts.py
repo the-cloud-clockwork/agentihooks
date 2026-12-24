@@ -247,12 +247,21 @@ def message(slug, alert, tier="", doc=None):
     )
 
 
-def deliver(inbox, slug, alerts, rev, master, since=None, render=message):
+def deliver(
+    inbox: Any,
+    slug: str,
+    alerts: list[dict[str, Any]],
+    rev: int,
+    master: str,
+    since: int | None = None,
+    render: Any = message,
+) -> list[Any]:
     """Send each alert raised from since through rev to its target's inbox, once."""
-    from scripts.inbox import outbox
+    from scripts.inbox import outbox as sends
 
+    outbox: Any = sends
     since = rev if since is None else since
-    sent = []
+    sent: list[Any] = []
     for alert in alerts:
         if alert["state"] != OPEN or not since <= alert.get("rev", -1) <= rev:
             continue
