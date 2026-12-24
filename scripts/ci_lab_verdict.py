@@ -39,6 +39,7 @@ LOST = (
     "::error::The lab lost a unit of {check} and posted no verdict: "
     "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
 )
+UNREAD = "::error::The GitHub API rate limit kept {check} unread, so its gate counts as failed."
 POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
@@ -172,11 +173,16 @@ def fetcher(repo: str, sha: str) -> Fetch:
     return fetch
 
 
-def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, wait: float) -> dict[str, str]:
-    """Return lab_<gate> for every authoritative gate, named by the base's check prefix."""
+def lab_checks(grader_root: Path, authoritative: str) -> dict[str, str]:
+    """Return the check of every authoritative gate, named by the base's check prefix."""
     gates = sorted(gate for gate, held in json.loads(authoritative or "{}").items() if held is True)
     prefix = lab(grader_root)["check_prefix"]
-    results = verdicts({gate: f"{prefix}/{gate}" for gate in gates}, fetch, app, wait)
+    return {gate: f"{prefix}/{gate}" for gate in gates}
+
+
+def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, wait: float) -> dict[str, str]:
+    """Return lab_<gate> for every authoritative gate."""
+    results = verdicts(lab_checks(grader_root, authoritative), fetch, app, wait)
     return {f"lab_{gate}": result for gate, result in results.items()}
 
 
@@ -200,24 +206,26 @@ def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
 def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     """Run `authority <grader root> <event>`, `verdict <grader root> <authoritative> <repo> <sha> <app>` or
     `current <grader root> <repo> <sha> <app>`; the verdict and current steps end with one error line for each check
-    the lab left neutral."""
+    the lab left neutral or GitHub did not list."""
     step, grader, *rest = argv
     notes: list[str] = []
     if step == "authority":
         [event] = rest
         outputs = authority(Path(grader), event, environ)
     elif step in ("verdict", "current"):
-        *given, repo, sha, app = rest
+        needs: dict[str, Any] = json.loads(environ["NEEDS"]) if step == "current" else {}
+        given = [needs["lab-verdict"]["outputs"]["authoritative"], *rest] if needs else rest
+        authoritative, repo, sha, app = given
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
         fetch = remembering(against(fetcher(repo, sha), gate_base(Path(grader), environ)), seen)
-        if step == "verdict":
-            [authoritative] = given
-            outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)
+        if needs:
+            outputs = {"needs": json.dumps(current(Path(grader), needs, fetch, app))}
         else:
-            outputs = {"needs": json.dumps(current(Path(grader), json.loads(environ["NEEDS"]), fetch, app))}
-        notes = [LOST.format(check=check) for check in lost(seen, app)]
+            outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)
+        unread = [check for check in lab_checks(Path(grader), authoritative).values() if check not in seen]
+        notes = [LOST.format(check=check) for check in lost(seen, app)] + [UNREAD.format(check=c) for c in unread]
     else:
         raise ValueError(f"unknown step {step!r}; expected authority, verdict or current")
     publish(outputs, environ)

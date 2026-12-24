@@ -3,9 +3,9 @@
 import copy
 import json
 import os
+import runpy
 import subprocess
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -24,12 +24,9 @@ APP = "lab-app"
 SHELL = ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c")
 
 
-def announced_grader() -> ModuleType:
-    """Return the announced protected grader that admits the late read on a gate run."""
-    path = ROOT / ci_frozen.CANDIDATES / ANNOUNCED
-    module = ModuleType("announced_grader")
-    exec(compile(path.read_text(), str(path), "exec"), module.__dict__)
-    return module
+def announced_grader() -> dict[str, Any]:
+    """Return the names of the announced protected grader that admits the late read on a gate run."""
+    return runpy.run_path(str(ROOT / ci_frozen.CANDIDATES / ANNOUNCED))
 
 
 def grader_checkout(root: Path) -> str:
@@ -150,24 +147,80 @@ def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
     assert not (tmp_path / "output").exists()
 
 
-@pytest.mark.feature("lab-gate-reads-late-grades")
-def test_the_announced_grader_admits_the_late_read_on_a_gate_run_and_no_other_form() -> None:
-    grader = announced_grader()
+def late_read_forms(grader: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Return today's workflows, the same with the late read before the summing step, and that job's steps."""
     base = ci_wiring.load(ROOT)
     head = copy.deepcopy(base)
-    config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
-    actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
     job = head["test.yml"]["jobs"]["gate-required"]
     [aggregate] = [step for step in job["steps"] if step.get("name") == "Require every gate to succeed"]
     aggregate["env"]["NEEDS"] = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
-    job["steps"] = [*grader._lab_refresh_steps(), aggregate]
-    assert grader.grade(base, config, head, config, actors) == []
-    assert grader.grade(head, config, head, config, actors) == []
-    read = job["steps"][4]
-    assert read["run"] == 'python -m scripts.ci_lab_verdict current . "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"'
+    job["steps"] = [*grader["_lab_refresh_steps"](), aggregate]
+    return base, head, job["steps"]
+
+
+def protected_problems(grader: dict[str, Any], base: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    """Return what the announced grader refuses in the head's workflows."""
+    config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    return grader["grade"](base, config, head, config, actors)
+
+
+@pytest.mark.feature("lab-gate-reads-late-grades")
+def test_the_announced_grader_admits_the_late_read_on_a_gate_run() -> None:
+    grader = announced_grader()
+    base, head, steps = late_read_forms(grader)
+    assert protected_problems(grader, base, head) == []
+    assert protected_problems(grader, head, head) == []
+    assert steps[4]["run"] == 'python -m scripts.ci_lab_verdict current . "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"'
     lab = base["test.yml"]["jobs"]["lab-verdict"]
-    assert job["steps"][0]["with"] == lab["steps"][0]["with"]
-    assert read["env"]["HEAD"] == next(step for step in lab["steps"] if step.get("id") == "verdict")["env"]["HEAD"]
-    assert all(lab["if"] in step["if"] for step in job["steps"][:-1])
-    read["env"] = {**read["env"], "HEAD": "${{ github.ref }}"}
-    assert grader.grade(base, config, head, config, actors)
+    assert steps[0]["with"] == lab["steps"][0]["with"]
+    assert steps[4]["env"]["HEAD"] == next(step for step in lab["steps"] if step.get("id") == "verdict")["env"]["HEAD"]
+    assert all(lab["if"] in step["if"] for step in steps[:-1])
+
+
+@pytest.mark.feature("lab-gate-reads-late-grades")
+@pytest.mark.parametrize(
+    ("step", "field", "value"),
+    [
+        (0, "with", {"ref": "${{ github.sha }}", "path": "grader", "persist-credentials": False}),
+        (3, "with", {"permission-checks": "write"}),
+        (4, "if", "${{ always() }}"),
+        (4, "env", {"HEAD": "${{ github.ref }}"}),
+        (4, "run", 'echo needs={} >> "$GITHUB_OUTPUT"'),
+        (5, "env", {"NEEDS": "${{ toJSON(needs) }}"}),
+    ],
+)
+def test_the_announced_grader_refuses_an_altered_late_read(step: int, field: str, value: object) -> None:
+    grader = announced_grader()
+    base, head, steps = late_read_forms(grader)
+    steps[step][field] = value
+    assert protected_problems(grader, base, head)
+
+
+@pytest.mark.feature("lab-gate-reads-late-grades")
+def test_a_rate_limited_late_read_fails_and_names_the_unread_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    event, needs, flags = gate_needs("success")
+    output = tmp_path / "output"
+
+    def limited(name: str) -> list[dict[str, Any]]:
+        raise subprocess.CalledProcessError(1, ["gh", "api", name], stderr="API rate limit exceeded")
+
+    def fetcher(repo: str, sha: str) -> verdict.Fetch:
+        return limited
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    environ = {"GITHUB_OUTPUT": str(output), "NEEDS": json.dumps(needs)}
+    assert verdict.main(["current", str(ROOT), "org/repo", HEAD, APP], environ) == 0
+    assert summed(event, output.read_text().removeprefix("needs=").strip(), flags) == 1
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        f"::error::The GitHub API rate limit kept lab/{gate} unread, so its gate counts as failed." for gate in GATES
+    ]
+
+
+@pytest.mark.feature("lab-gate-reads-late-grades")
+def test_the_late_read_refuses_an_extra_argument() -> None:
+    _, needs, _ = gate_needs("failure")
+    with pytest.raises(ValueError, match="too many values to unpack"):
+        verdict.main(["current", str(ROOT), "{}", "org/repo", HEAD, APP], {"NEEDS": json.dumps(needs)})
