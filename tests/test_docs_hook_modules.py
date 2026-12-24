@@ -12,6 +12,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/reference/hook-modules.md"
 MARKS = {"works", "fails", "unknown"}
+OUTSIDE = {"hooks/secrets.py", "hooks/filters", "hooks/lifecycle/guard.py"}
 COMMIT = re.compile(r"\[`[0-9a-f]{9}`\]\(https://github\.com/the-cloud-clockwork/agentihooks/commit/[0-9a-f]{40}\)")
 
 
@@ -28,9 +29,9 @@ def holds_code(path: Path) -> bool:
 
 
 def modules(root: Path) -> set[str]:
-    """Return every hook module of the context folder that holds code, with the secret scanner and the filters folder."""
+    """Return every context module that holds code, with the modules outside that folder that refuse a call."""
     found = {path.relative_to(root).as_posix() for path in (root / "hooks/context").glob("*.py") if holds_code(path)}
-    return (found - {"hooks/context/__init__.py"}) | {"hooks/secrets.py", "hooks/filters"}
+    return (found - {"hooks/context/__init__.py"}) | OUTSIDE
 
 
 def conditions(root: Path) -> set[str]:
@@ -150,7 +151,7 @@ def test_an_emptied_module_needs_no_row(tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     (folder / "emptied.py").write_text('"""Emptied."""\n', encoding="utf-8")
     (folder / "guard.py").write_text('"""Refuses."""\n\nLIMIT = 1\n', encoding="utf-8")
-    assert modules(tmp_path) == {"hooks/context/guard.py", "hooks/secrets.py", "hooks/filters"}
+    assert modules(tmp_path) == {"hooks/context/guard.py"} | OUTSIDE
 
 
 @pytest.mark.feature("hook-modules-marked")

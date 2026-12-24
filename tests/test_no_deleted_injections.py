@@ -19,13 +19,8 @@ DELETED_TEXT = (
     "TOKEN CONTROL ACTIVE",
     "MCP overhead",
 )
-DELETED_MODULES = (
-    "hooks.tool_memory",
-    "hooks.context.dep_banner",
-    "hooks.context.seat_notes",
-    "hooks.context.thinking_policy",
-    "hooks.context.pane_guard",
-)
+DELETED_MODULES = ("hooks.tool_memory", "hooks.context.seat_notes")
+EMPTIED_MODULES = ("dep_banner", "pane_guard", "thinking_policy")
 CALLS = [
     ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
     ("Agent", {"subagent_type": "Explore", "model": "opus", "prompt": "look"}, {"content": "done"}),
@@ -103,9 +98,12 @@ def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
 @pytest.mark.feature("hook-modules-marked")
 @pytest.mark.parametrize("module", DELETED_MODULES)
 def test_a_deleted_hook_module_is_gone(module: str) -> None:
-    """The comment gate still lists three of them, so those stay as files that hold a docstring and no code."""
-    spec = importlib.util.find_spec(module)
-    if spec is not None and spec.origin is not None:
-        tree = ast.parse(Path(spec.origin).read_text(encoding="utf-8"))
-        assert [type(node).__name__ for node in tree.body] == ["Expr"]
-        assert ast.get_docstring(tree)
+    assert importlib.util.find_spec(module) is None
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("name", EMPTIED_MODULES)
+def test_an_emptied_hook_module_holds_no_code(name: str) -> None:
+    path = Path(__file__).resolve().parents[1] / f"hooks/context/{name}.py"
+    if path.exists():
+        assert [type(node) for node in ast.parse(path.read_text(encoding="utf-8")).body] == [ast.Expr]

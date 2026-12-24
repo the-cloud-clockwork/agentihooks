@@ -21,12 +21,17 @@ The evidence is a scan of 3221 session transcripts on one swarm hive, taken on
 24 December 2026. It counts only text the harness wrote for a refusal or an
 injection. Masters do not run on that hive, so 5572 transcripts of the
 operator's workstation, where they run, were scanned the same day for the rows
-the hive could not show. No row is marked fails. On 5 December
+the hive could not show. The scanner is in
+[the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16245). No row is marked fails. On 5 December
 `one_push` timed out three times, and `identity_pin`, `intent_gate` and
 `watch_budget` failed to start twice each; all four have refused since. A support
 module takes the mark of the module it serves.
 
 ## Hook modules
+
+The table holds every module of `hooks/context` with code in it, the secret
+scanner, the filters folder and the lifecycle guard. The rest of `hooks` is
+dispatch, storage and upkeep: it refuses nothing by itself.
 
 | Module | Effect | Live evidence | Mark |
 |---|---|---|---|
@@ -116,6 +121,7 @@ module takes the mark of the module it serves.
 | `hooks/context/voice_output.py` | Speaks a summary of a reply | None seen. Proof: one spoken reply in the hook log | unknown |
 | `hooks/context/worker_mode.py` | Support of `swarm_refocus` | Takes the mark of `swarm_refocus` | works |
 | `hooks/filters` | Runs the `.filter.yaml` conditions that send text back | 3 live refusals, last on 1 December, from `ledger_ui` | works |
+| `hooks/lifecycle/guard.py` | Refuses a call in a worktree or scratch folder that is being removed; adds a low disk warning | None seen. Proof: one refused call in a transcript | unknown |
 | `hooks/secrets.py` | Refuses a write that holds a credential | 11 live refusals, last on 23 December | works |
 
 ## Conditions
