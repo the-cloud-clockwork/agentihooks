@@ -180,6 +180,6 @@ TOOLS = (
 )
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     for tool in TOOLS:
         mcp.tool(output_schema=None)(tool)

@@ -8,6 +8,7 @@ docs/hooks/broadcast.md#channel-subscriptions for the full layering.
 
 import json
 import re
+from typing import Any
 
 from hooks.common import log
 
@@ -23,7 +24,7 @@ def _validate_channel(channel: str) -> str | None:
     return None
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     @mcp.tool(output_schema=None)
     def channel_publish(channel: str, message: str, severity: str = "info", ttl_seconds: int = 3600) -> str:
         """Publish a message to a named broadcast channel.

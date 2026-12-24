@@ -12,7 +12,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
@@ -88,7 +88,7 @@ def _cursor(cursor: str) -> dict:
     return {"cursor": cursor} if cursor else {}
 
 
-def _alias(mcp, name: str, target: str) -> None:
+def _alias(mcp: Any, name: str, target: str) -> None:
     def alias(request: str = "{}") -> str:
         return respond(name, lambda: json.loads(request))
 
@@ -96,7 +96,7 @@ def _alias(mcp, name: str, target: str) -> None:
     mcp.tool(name=name, output_schema=None)(alias)
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     if not os.getenv(CATALOG_ENV):
         return
 

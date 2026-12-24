@@ -229,7 +229,7 @@
  },
  "hooks/memory/transcript_reader.py": {
   "S110": 1,
-  "S112": 3
+  "S112": 2
  },
  "hooks/observability/agent_trace.py": {
   "BLE001": 1,

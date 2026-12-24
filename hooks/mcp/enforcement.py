@@ -8,6 +8,7 @@ Mirrors the channel_* tool surface but for the enforcement system:
 
 import json
 from pathlib import Path
+from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_folder, caller_path
@@ -17,7 +18,7 @@ def _scope_cwd(cwd: str) -> str:
     return caller_path(cwd) if cwd else caller_folder()
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     @mcp.tool(output_schema=None)
     def enforcement_set(
         message: str = "",
