@@ -1860,7 +1860,7 @@ Nothing is appended when `failing_tests` is absent or empty, so a run with no cl
 
 ### Reading the names from a run
 
-Open the run page to read the job summary, or download the evidence. Each artifact below holds each group's `run.log` on failure:
+Open the run page to read the job summary, or download the evidence. On failure each group's `run.log` is in the artifact named below:
 
 | Workflow | Failed job | Artifact |
 |---|---|---|
@@ -1876,7 +1876,7 @@ jq -r '.failing_tests[]?' mutation-evidence/report.json
 jq -r '.not_mutated[] | "\(.path): \(.reason)"' mutation-evidence/report.json
 ```
 
-The `see` path at the end of the reason is the absolute path on the runner, shown above with `WORKSPACE` for the job checkout; its last two parts, the group folder and `run.log`, locate the log inside the artifact. Read it for the full traceback.
+The `see` path at the end of the reason is the absolute path on the runner, shown above with `WORKSPACE` for the job checkout; its last two parts, the group folder and `run.log`, locate the log inside the artifact, which is `mutation-log-<shard>` for a `mutation-shard` part. Read it for the full traceback.
 
 ### Clean baseline troubleshooting
 
