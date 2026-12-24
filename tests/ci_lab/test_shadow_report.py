@@ -536,6 +536,51 @@ def test_only_a_report_with_a_gate_is_the_acceptance_rule_report() -> None:
     assert shadow_report.claims([]) is False
 
 
+def gate_window(title: str, graded_against: str, lab_name: str = "lab/lint") -> dict[str, dict[str, Any]]:
+    runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event=workflow_dispatch&status=completed&branch=dev"
+    summary = f"14 units of lint on {HEAD} against {graded_against}\n\nRun: r"
+    stale = {**lab("lint", "failure", 4, run_id=9), "output": {"summary": f"1 units of lint on {HEAD} against {THIRD}"}}
+    check = {**lab("lint", minute=6), "name": lab_name, "external_id": "g", "output": {"summary": summary}}
+    return {
+        f"{runs}&per_page=100&page=1": {
+            "workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2, "display_title": title}]
+        },
+        f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1": {
+            "jobs": [job("lint", minute=10), waiting(0)]
+        },
+        f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1": {"check_runs": [check, stale]},
+    }
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("title", "graded_against", "lab_name", "present"),
+    [
+        (f"Tests since {OTHER}", OTHER, "lab/lint", 1),
+        (f"Tests since {OTHER}", OTHER, "lab-shadow/lint", 1),
+        (f"Tests since {OTHER}", "d" * 40, "lab/lint", 0),
+        (f"Tests since {OTHER}", "", "lab/lint", 0),
+        ("Tests", OTHER, "lab/lint", 0),
+    ],
+    ids=["same-base", "same-base-shadow", "another-base", "verdict-without-base", "run-without-base"],
+)
+def test_a_gate_run_counts_a_lab_verdict_only_on_its_own_base(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    title: str,
+    graded_against: str,
+    lab_name: str,
+    present: int,
+) -> None:
+    monkeypatch.setattr(shadow, "static_jobs", lint_is_static)
+    argv = ["--gate", "lint", "--heads", "1", "--app", APP, "--event", "workflow_dispatch"]
+    fetch = gate_window(title, graded_against, lab_name).__getitem__
+    assert shadow_report.main(argv, {"GITHUB_REPOSITORY": REPOSITORY}, fetch) == 1 - present
+    out = capsys.readouterr().out
+    assert f"lab verdict present {present} of at least 1\nmismatches 0 of at most 0\n" in out
+    assert ("grade g\n" if present else "lab check missing grade missing\n") in out
+
+
 @pytest.mark.feature("lab-shadow-acceptance-report")
 def test_a_paged_list_stops_at_a_short_page_or_after_ten_pages() -> None:
     asked: list[str] = []
