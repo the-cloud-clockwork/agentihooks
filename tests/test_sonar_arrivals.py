@@ -193,6 +193,15 @@ def test_a_leg_that_ended_without_an_artifact_stops_the_wait_within_a_minute(
     assert clock.moment == 60
 
 
+@pytest.mark.feature("sonar-takes-small-unit-coverage")
+def test_a_leg_with_only_its_full_upload_is_named_as_missing_within_a_minute(tmp_path: Path) -> None:
+    service = Service([{"coverage-3.12-1": "1", "sonar-coverage-3.12-2": "2"}])
+    left, clock = _arrive(tmp_path, service, 2, seconds=44 * 60)
+    assert left == [1]
+    assert service.fetched == ["sonar-coverage-3.12-2"]
+    assert clock.moment == 60
+
+
 @pytest.mark.feature("sonar-wait-ends-for-a-lost-leg")
 def test_an_artifact_that_lands_late_restarts_the_minute(tmp_path: Path) -> None:
     early = {"sonar-coverage-3.12-1": "1"}
