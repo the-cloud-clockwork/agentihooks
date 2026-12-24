@@ -35,7 +35,7 @@ def test_existing_manifest_version_change_blocked(tmp_path):
 
 _BLOCKED = (
     "BLOCKED: Version field modification in {} is not allowed. "
-    "Version bumping is handled by the release workflow (gh workflow run release.yml -f bump=patch|minor|major). "
+    "In agentihooks, CI tags and versions the release when it promotes dev to main. "
     "Do not edit version fields manually."
 )
 
