@@ -198,6 +198,7 @@ def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
         scheduler.MINIO_SECRET_KEY: "secret",
         scheduler.MINIO_BUCKET: "bucket",
         "CI_LAB_REDIS_GRACE_S": "12",
+        scheduler.REINDEX_ON_START: "true",
     } | APP_SETTINGS
 
     def run(step: str, refusals: int) -> tuple[list[str], list[float]]:
@@ -209,6 +210,7 @@ def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
 
         monkeypatch.setattr(lab_records, "time", clock, raising=False)
         monkeypatch.setattr(lab_records, "opened", lambda found: answer("opened", client))
+        monkeypatch.setattr(built.store, "reindex", lambda: answer("reindexed", 0))
         monkeypatch.setattr(scheduler.Scheduler, "index_heads", lambda self: answer("indexed", None))
         monkeypatch.setattr(scheduler.service, "serve", lambda *found: answer("bound", SimpleNamespace()))
         monkeypatch.setattr(scheduler.lease_api, "serve_control", lambda *found: SimpleNamespace())
@@ -232,8 +234,9 @@ def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
 @pytest.mark.parametrize(
     ("step", "ran"),
     [
-        ("opened", ["opened", "opened", "opened", "indexed", "bound", "served"]),
-        ("indexed", ["opened", "indexed", "indexed", "indexed", "bound", "served"]),
+        ("opened", ["opened", "opened", "opened", "reindexed", "indexed", "bound", "served"]),
+        ("reindexed", ["opened", "reindexed", "reindexed", "reindexed", "indexed", "bound", "served"]),
+        ("indexed", ["opened", "reindexed", "indexed", "indexed", "indexed", "bound", "served"]),
     ],
 )
 def test_the_start_waits_out_a_store_that_does_not_answer(
@@ -243,7 +246,7 @@ def test_the_start_waits_out_a_store_that_does_not_answer(
     ran: list[str],
 ) -> None:
     assert store_start(step, 2) == (ran, [2.0, 2.0])
-    lines = capsys.readouterr().out.splitlines()
+    lines = [line for line in capsys.readouterr().out.splitlines() if line != "reindexed 0 verdicts"]
     assert len(lines) == 2
     assert all("again in 2s" in line and "nats did not answer: nats: timeout" in line for line in lines)
 
@@ -256,4 +259,24 @@ def test_the_start_ends_once_store_errors_outlast_the_grace_window(
 
     with pytest.raises(StoreTimeout, match="nats did not answer"):
         store_start("indexed", 100)
-    assert len(capsys.readouterr().out.splitlines()) == 6
+    assert capsys.readouterr().out.count("starting again in 2s") == 6
+
+
+@pytest.mark.feature("lab-scheduler-start-store-retry")
+def test_a_store_that_fails_to_open_leaves_no_bus_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    from redis.exceptions import TimeoutError as StoreTimeout
+
+    from scripts.events import factory
+    from scripts.inbox import record_store
+
+    closed: list[str] = []
+
+    def refuse(_step: Any) -> None:
+        raise StoreTimeout("nats did not answer: nats: timeout")
+
+    monkeypatch.setattr(factory, "open_bus", lambda found: SimpleNamespace(close=lambda: closed.append("bus")))
+    monkeypatch.setattr(record_store, "Answering", lambda bus, bucket: SimpleNamespace(run=refuse))
+    environ = {"CI_LAB_RECORDS": "true", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://lab"}
+    with pytest.raises(StoreTimeout, match="nats did not answer"):
+        lab_records.opened(environ)
+    assert closed == ["bus"]

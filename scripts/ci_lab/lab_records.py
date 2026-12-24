@@ -36,8 +36,13 @@ def opened(environ: Mapping[str, str]) -> Any:
 
     config = replace(BusConfig.from_environ(environ), provision=False, scoped=False, reconnect=True)
     with as_redis():
-        records = Answering(open_bus(config), LAB_BUCKET)
-        records.run(gated)
+        bus = open_bus(config)
+        try:
+            records = Answering(bus, LAB_BUCKET)
+            records.run(gated)
+        except Exception:
+            bus.close()
+            raise
     return StoreClient(None, lambda: records)
 
 

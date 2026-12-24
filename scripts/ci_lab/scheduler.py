@@ -2953,7 +2953,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
-        print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
+        print(f"reindexed {lab_records.reached(scheduler.store.reindex, grace_s)} verdicts", flush=True)
     manifests = partial(stored_manifest, storage(environ, LEASE_STORE_LIMITS))
     leases = Leases(
         scheduler.queue,

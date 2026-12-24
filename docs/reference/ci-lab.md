@@ -69,9 +69,9 @@ While the start reads `dev`, a git call that still runs past its bound (30 secon
 listing) does not end it: the scheduler prints `reading <repository> again in 2s: <error>`,
 waits and reads again until the remote answers. The listeners stay closed and the pod is not ready
 until then. A call the remote refuses still ends the start.
-A store that does not answer while the start opens it or indexes the live grades does not end the
-start either: the scheduler prints `starting again in 2s: <error>` and runs that step again until
-the errors have lasted `CI_LAB_REDIS_GRACE_S`, and only then exits.
+A store that does not answer while the start opens it, rebuilds the verdict index or indexes the
+live grades does not end the start either: the scheduler prints `starting again in 2s: <error>`
+and runs that step again. It exits once the errors of one step have lasted `CI_LAB_REDIS_GRACE_S`.
 
 The swarm image includes the locked `git` package. A different image or a host running the
 installed wheel must provide `git` on `PATH`: the mirror expander invokes it during startup.
