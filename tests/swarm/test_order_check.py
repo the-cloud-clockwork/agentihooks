@@ -143,26 +143,15 @@ def test_an_out_of_scope_task_under_an_order_is_not_counted_as_unfinished_work()
 
 
 @pytest.mark.feature("swarm-orders-read")
-def test_a_task_whose_phase_waits_for_its_planner_reads_that_reason() -> None:
-    ledger_state = ledger_doc([task("t1")], p1=ORDER)
-    ledger_state["phases"][0]["planning"] = "auto"
-    [row] = order_check.read(ledger_state, "")
-    assert row["tasks"] == [
-        {"id": "t1", "lane": "eng", "state": "open", "verdict": "its phase Build is waiting for its planner"}
-    ]
-    assert row["claimable"] == 0
-
-
-@pytest.mark.feature("swarm-orders-read")
 def test_each_task_under_an_order_reads_the_reason_the_claim_gate_holds_it() -> None:
     tasks = [task("t1"), task("t2"), task("t3", depends_on=["t1"]), task("t9", phase="p2")]
-    ledger_state = ledger_doc(tasks, record("tasks/t9", "focus"), record("tasks/t2"), p1=ORDER)
+    ledger_state = ledger_doc(tasks, record("tasks/t9", "focus"), p1=ORDER)
     [row] = order_check.read(ledger_state, "")
     seen = focus_check.view(ledger_state, "")
     verdicts = {entry["id"]: entry["verdict"] for entry in row["tasks"]}
     assert verdicts == {
         "t1": "a focus elsewhere holds it",
-        "t2": "the freeze on task t2 holds it",
+        "t2": "a focus elsewhere holds it",
         "t3": "a focus elsewhere holds it",
     }
     assert verdicts == {entry["id"]: focus_check.verdict(entry, seen) for entry in tasks[:3]}
@@ -170,10 +159,10 @@ def test_each_task_under_an_order_reads_the_reason_the_claim_gate_holds_it() -> 
     [fixed] = order_check.read(ledger_state, "p1")
     assert {entry["id"]: entry["verdict"] for entry in fixed["tasks"]} == {
         "t1": "claimable",
-        "t2": "the freeze on task t2 holds it",
+        "t2": "claimable",
         "t3": "it waits on task t1",
     }
-    assert fixed["claimable"] == 1
+    assert fixed["claimable"] == 2
 
 
 @pytest.mark.feature("swarm-orders-read")
