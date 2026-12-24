@@ -1099,3 +1099,15 @@ def test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_
     for wrong in (waits, ageless, rereads):
         with patch.object(monitor.Readings, "answer", wrong):
             assert not check()
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_the_size_cap_check_fails_once_the_reported_count_judges_or_no_count_refuses() -> None:
+    from scripts.swarm import merge_queue
+
+    check = fresh_proof.CHECKS["size-cap-current-dev"]
+    assert check()
+    with patch.object(merge_queue, "current_files", lambda raw, run: raw["changedFiles"]):
+        assert not check()
+    with patch.object(merge_queue, "current_files", lambda raw, run: 3):
+        assert not check()

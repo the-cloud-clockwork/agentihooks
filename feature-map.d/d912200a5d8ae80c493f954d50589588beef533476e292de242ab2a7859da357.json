@@ -2,8 +2,8 @@
   "id": "delivery-queue-admission",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-queue-admission",
-  "behaviour": "The merge queue refuses a delivery whose changed file count is unread or above the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap unless the current master recorded an over cap decision for the observed head and count on a task that owns the pull request, and a delivery no task of the swarm owns, before it enqueues or squashes. No smallest size holds a delivery. It checks inside the final enqueue step and reads the owning tasks from the journal's swarm. A master hotfix and a head the queue journal already admitted skip the check, and the journal records every admission and exemption, priority moves included. The delivery summary and the packaged planner guidance name the cap and never say split.",
-  "seam": "merge_queue.operate queue path through batching_admission and size_admission, delivery_batching.admission and oversize, queue_record.Journal.admitted, ledger_tasks over cap decision writer check, cli.cmd_merge hotfix exemption, merge_queue.prioritize journal and delivery_requirements.render",
+  "behaviour": "The merge queue refuses a delivery whose changed file count is unread or above the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap, a count GitHub reports above the cap being read again from the comparison of the head with the current tip of dev, unless the current master recorded an over cap decision for the observed head and count on a task that owns the pull request, and a delivery no task of the swarm owns, before it enqueues or squashes. No smallest size holds a delivery. It checks inside the final enqueue step and reads the owning tasks from the journal's swarm. A master hotfix and a head the queue journal already admitted skip the check, and the journal records every admission and exemption, priority moves included. The delivery summary and the packaged planner guidance name the cap and never say split.",
+  "seam": "merge_queue.operate queue path through batching_admission, size_admission and current_files, delivery_batching.admission and oversize, queue_record.Journal.admitted, ledger_tasks over cap decision writer check, cli.cmd_merge hotfix exemption, merge_queue.prioritize journal and delivery_requirements.render",
   "tests": [
     "tests/swarm/test_delivery_batching.py::test_compliant_file_counts_keep_existing_enqueue",
     "tests/swarm/test_delivery_batching.py::test_twenty_one_file_delivery_is_refused_before_mutation",
@@ -29,7 +29,13 @@
     "tests/swarm_ledger/test_task_state_guard.py::test_an_unchecked_over_cap_decision_is_refused",
     "tests/swarm_ledger/test_task_state_guard.py::test_a_master_writer_that_is_not_the_current_master_cannot_admit_an_over_cap_head",
     "tests/swarm/test_delivery_batching.py::test_a_small_delivery_is_queued_without_a_swarm",
-    "tests/swarm/test_delivery_batching.py::test_a_decision_on_a_second_owning_task_admits_the_head"
+    "tests/swarm/test_delivery_batching.py::test_a_decision_on_a_second_owning_task_admits_the_head",
+    "tests/swarm/test_delivery_batching.py::test_a_count_reported_from_an_old_base_is_judged_against_current_dev",
+    "tests/swarm/test_delivery_batching.py::test_a_head_truly_above_the_cap_is_refused_with_its_current_count",
+    "tests/swarm/test_delivery_batching.py::test_a_comparison_without_a_file_list_refuses_the_queue",
+    "tests/swarm/test_delivery_batching.py::test_a_reported_count_within_the_cap_reads_no_comparison",
+    "tests/swarm/test_delivery_batching.py::test_a_master_decision_names_the_count_against_current_dev",
+    "tests/swarm/test_fresh_checks.py::test_the_size_cap_check_fails_once_the_reported_count_judges_or_no_count_refuses"
   ],
   "rules": [
     "delivery-cli-journal-scope-bypass",

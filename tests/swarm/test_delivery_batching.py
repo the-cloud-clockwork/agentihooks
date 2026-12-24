@@ -246,15 +246,21 @@ class BatchLedger:
 
 
 class SizedGitHub(GitHub):
-    def __init__(self, count: int) -> None:
+    def __init__(self, count: int, compared: Any = None, code: int = 0) -> None:
         super().__init__(queue={"id": "queue"}, rollup=True)
         self.count = count
+        self.compared = {"files": [{}] * count} if compared is None else compared
+        self.code = code
+        self.comparisons = 0
 
     def __call__(self, command: list[str], **kwargs: Any) -> Any:
         if command[2] == "graphql" and command[4] == f"query={merge_queue.ENTRIES}":
             return self.answer(
                 command, {"data": {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": []}}}}}}
             )
+        if command[2] == "repos/o/r/compare/dev...abc":
+            self.comparisons += 1
+            return self.answer(command, self.compared, self.code, "gh: Server Error (HTTP 502)")
         return super().__call__(command, **kwargs)
 
     def pull(self) -> dict[str, Any]:
@@ -294,12 +300,79 @@ def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
     github = SizedGitHub(21)
     with pytest.raises(
         SwarmError,
-        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 changed files;"
+        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 changed files with 21 against current dev;"
         " send it to the master, whose checked decision for this head admits it$",
     ):
         merge_queue.operate("queue", URL, github)
     assert github.enqueued == []
     assert github.merged == []
+
+
+@pytest.mark.parametrize("queue", [{"id": "queue"}, None])
+@pytest.mark.parametrize("current", [3, 100])
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_count_reported_from_an_old_base_is_judged_against_current_dev(
+    current: int, queue: dict[str, str] | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 100)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    github = SizedGitHub(129, {"files": [{}] * current})
+    github.queue = queue
+    journal = recorded(tmp_path)
+    merge_queue.operate("queue", URL, github, journal=journal)
+    assert (len(github.enqueued), len(github.merged)) == ((1, 0) if queue else (0, 1))
+    assert journal.context["batching"] == {"head": "abc", "files": current}
+
+
+@pytest.mark.parametrize(
+    ("cap", "reported", "listed", "judged"), [(100, 129, 101, 101), (100, 129, 129, 129), (300, 450, 300, 450)]
+)
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_head_truly_above_the_cap_is_refused_with_its_current_count(
+    cap: int, reported: int, listed: int, judged: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", cap)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    github = SizedGitHub(reported, {"files": [{}] * listed})
+    with pytest.raises(SwarmError, match=f"cap of {cap} changed files with {judged} against current dev;"):
+        merge_queue.operate("queue", URL, github)
+    assert (github.enqueued, github.merged) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("compared", "code", "reason"),
+    [
+        ({"files": [{}]}, 1, "HTTP 502"),
+        ({}, 0, "^delivery size against current dev is unverified"),
+        ({"files": []}, 0, "^delivery size against current dev is unverified"),
+        ({"files": None}, 0, "^delivery size against current dev is unverified"),
+        ([{}], 0, "^delivery size against current dev is unverified"),
+    ],
+)
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_comparison_without_a_file_list_refuses_the_queue(
+    compared: Any, code: int, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    github = SizedGitHub(21, compared, code)
+    with pytest.raises(SwarmError, match=reason):
+        merge_queue.operate("queue", URL, github)
+    assert (github.comparisons, github.enqueued, github.merged) == (1, [], [])
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_reported_count_within_the_cap_reads_no_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    github = SizedGitHub(20)
+    assert merge_queue.operate("queue", URL, github)["queued"]
+    assert github.comparisons == 0
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_master_decision_names_the_count_against_current_dev(monkeypatch: pytest.MonkeyPatch) -> None:
+    _batched(monkeypatch, [related("first", pr_url=URL, batching_oversize=DECISION)])
+    result = merge_queue.operate("queue", URL, SizedGitHub(129, {"files": [{}] * 21}))
+    assert result["batching"] == {"head": "abc", "files": 21, "oversize": DECISION}
 
 
 @pytest.mark.feature("delivery-queue-admission")
@@ -309,7 +382,7 @@ def test_the_file_cap_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> No
     over = SizedGitHub(8)
     with pytest.raises(
         SwarmError,
-        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 7 changed files;"
+        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 7 changed files with 8 against current dev;"
         " send it to the master, whose checked decision for this head admits it$",
     ):
         merge_queue.operate("queue", URL, over)
@@ -559,7 +632,7 @@ def test_the_newest_queue_or_priority_admission_is_read(tmp_path: Path) -> None:
 
 DECISION = {"head": "abc", "files": 21, "approved_by": "master@sw"}
 OVER_CAP = (
-    "^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 changed files;"
+    "^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 changed files with 21 against current dev;"
     " send it to the master, whose checked decision for this head admits it$"
 )
 
