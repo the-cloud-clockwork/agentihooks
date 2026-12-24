@@ -154,7 +154,6 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
 
 
 def _run_init(args: Namespace, installer: ModuleType) -> None:
-    from hooks.context.delivery_requirements import summary
     from scripts import reinstall_snapshot
     from scripts.herdr_setup import init_step
     from scripts.swarm_ledger import ledger_ca
@@ -204,4 +203,3 @@ def _run_init(args: Namespace, installer: ModuleType) -> None:
     with capture_details(args.verbose):
         init_step(args.init_herdr, sys.stdin.isatty())
         print(ledger_ca.install())
-    print(summary())

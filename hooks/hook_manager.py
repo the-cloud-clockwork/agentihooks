@@ -393,19 +393,15 @@ def on_session_start(payload: dict) -> None:
         from hooks.config import PROJECT_BRIDGE_ENABLED
 
         if PROJECT_BRIDGE_ENABLED:
-            from hooks.context.project_bridge import inject_project_context
+            from hooks.context.project_bridge import link_repo_skills
 
-            inject_project_context(payload.get("cwd", ""))
+            link_repo_skills(payload.get("cwd", ""))
     except Exception as e:
         log("project_bridge failed", {"error": str(e)})
 
     from hooks.context.enforcement import inject_at_start
 
     inject_at_start(payload)
-
-    from hooks.context.delivery_requirements import inject_on_session_start as _inject_delivery_requirements
-
-    _inject_delivery_requirements()
 
     try:
         from hooks.context.injection_trace import record_session_start
@@ -426,18 +422,6 @@ def on_session_start(payload: dict) -> None:
             _auto_dev(payload.get("cwd", ""))
     except Exception as e:
         log("auto_dev_switch session_start failed", {"error": str(e)})
-
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED
-
-        if CI_MANIFESTO_ENABLED:
-            from hooks.context.ci_manifesto import (
-                inject_on_session_start as inject_ci_manifesto,
-            )
-
-            inject_ci_manifesto()
-    except Exception as e:
-        log("ci_manifesto session_start failed", {"error": str(e)})
 
     try:
         from hooks.context.brain_adapter import inject_on_session_start
@@ -690,7 +674,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     if BROADCAST_ENABLED:
         run("broadcasts", _prompt_broadcasts, session_id)
     run("refocus", _inject_refocus, session_id, "prompt")
-    run("ledger_decision", _inject_ledger_decision, payload)
 
 
 def _prompt_quota_usage(session_id: str) -> None:
@@ -957,18 +940,6 @@ def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
                     )
     except Exception as e:
         log("controls_toggle signal detection failed", {"error": str(e)})
-
-
-def _inject_ledger_decision(payload: dict) -> None:
-    try:
-        from hooks.common import inject_context
-        from hooks.context.ledger_decision import directive
-
-        context = directive(payload)
-        if context:
-            inject_context(context, also_log=False, skip_compression=True, kind="alert")
-    except Exception as e:
-        log("ledger decision failed", {"error": str(e)})
 
 
 def _inbox_blocks(session_id: str, cwd: str = "") -> list[str]:
@@ -2082,8 +2053,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement posttool fallback failed", {"error": str(e)})
 
-    _inject_ledger_decision(payload)
-
     if tool_name == "AskUserQuestion":
         _trace_mark("ask_user_question_signals", tool_name, _trace_session_id)
         try:
@@ -2520,18 +2489,6 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
             "otel_hooks_enabled": os.environ.get("OTEL_HOOKS_ENABLED", _UNSET),
         },
     )
-
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED
-
-        if CI_MANIFESTO_ENABLED:
-            from hooks.context.ci_manifesto import (
-                inject_on_session_start as inject_ci_manifesto,
-            )
-
-            inject_ci_manifesto()
-    except Exception as e:
-        log("ci_manifesto subagent_start failed", {"error": str(e)})
 
     from hooks.context.enforcement import inject_at_start
 

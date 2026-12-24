@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hooks.context.ledger_decision import _bound
 from hooks.context.scheduled_prompts import AUTOMATED
 
 REMINDER = (
@@ -187,13 +186,20 @@ def present(session_id, environ=None, now=None):
 def _attached(env, session_id):
     from hooks.context import master_coding
 
-    return bool(env.get("AGENTIHOOKS_SWARM") or _bound(env, session_id) or master_coding.seat(session_id))
+    return bool(
+        env.get("AGENTIHOOKS_SWARM") or _session_file(env, session_id).exists() or master_coding.seat(session_id)
+    )
+
+
+def _session_file(env: Mapping[str, str], session_id: str) -> Path:
+    """Name the file that binds a session to a ledger."""
+    ledgers = Path(env.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
+    return ledgers / ".sessions" / f"{session_id}.json"
 
 
 def _binding(env, session_id):
     try:
-        ledgers = Path(env.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
-        bound = json.loads((ledgers / ".sessions" / f"{session_id}.json").read_text())
+        bound = json.loads(_session_file(env, session_id).read_text())
     except (OSError, ValueError):
         from hooks.context import master_coding
 

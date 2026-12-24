@@ -235,7 +235,6 @@ _GUARDRAIL_DESCRIPTIONS = {
     "file_dedup": "Blocks re-reading unchanged files already in context",
     "context_compression": "Token compression on injected content (only when CONTEXT_COMPRESSION_SCOPE=all)",
     "context_audit": "Tracks per-tool token consumption across the session",
-    "compact_suggest": "Smart /compact suggestions based on audit data",
 }
 
 
@@ -244,7 +243,6 @@ def check_guardrails() -> dict[str, Any]:
     try:
         from hooks.config import (
             BASH_FILTER_ENABLED,
-            COMPACT_SUGGEST_ENABLED,
             CONTEXT_AUDIT_ENABLED,
             CONTEXT_COMPRESSION_SCOPE,
             CONTEXT_REFRESH_COMPRESSION,
@@ -260,14 +258,13 @@ def check_guardrails() -> dict[str, Any]:
             # compressed, so reporting "active" on level alone would mislead.
             "context_compression": CONTEXT_REFRESH_COMPRESSION != "off" and CONTEXT_COMPRESSION_SCOPE == "all",
             "context_audit": CONTEXT_AUDIT_ENABLED,
-            "compact_suggest": COMPACT_SUGGEST_ENABLED,
         }
     except Exception:
         pass
     active = sum(1 for v in flags.values() if v)
     return {
         "active": active,
-        "total": len(flags) or 5,
+        "total": len(flags) or 4,
         "details": flags,
         "descriptions": _GUARDRAIL_DESCRIPTIONS,
         "ok": active > 0,
