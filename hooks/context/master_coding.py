@@ -41,6 +41,18 @@ METHOD = re.compile(r"(?:--(?:request|method)(?=$|=)|-[sSkLfiIvgGNaj#0-9]*X)=?(.
 BODY = re.compile(r"--(?:data(?:-[a-z]+)?|json|form(?:-string)?|upload-file)(?:$|=)|-[sSkLfiIvgNaj#0-9]*[dFT]")
 AS_QUERY = re.compile(r"--get$|-[sSkLfiIvgNaj#0-9]*G")
 GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
+QUERY_FIELD = re.compile(r"^(?:--(?:raw-)?field=|-[fF])?query=")
+FIELD_OPTION = re.compile(r"--(?:raw-)?field|-[fF]")
+VARIABLE_FIELD = re.compile(r"(--(?:raw-)?field=|-[fF])?(?!query=)[^=\s]+=")
+TEXT_VALUE = re.compile(r'"""(?:\\"""|(?!""").)*+"""|"(?:\\.|[^"\\\n])*+"|#[^\n]*', re.DOTALL)
+DOCUMENT = re.compile(
+    r"\s*(?:\{|(?:query|mutation|subscription|fragment)\b)(?:[(\[:,]\s*+(?:\$\w+)?+|\$\w+\s*:|[^\"\\`$(\[:,])*+"
+)
+BODY_WITH_QUERY = re.compile(r'\s*\{.*"query"\s*:\s*"', re.DOTALL)
+UNICODE_ESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")
+WHITESPACE_ESCAPE = re.compile(r"\\+[nrt]")
+QUOTING = re.compile(r"[\\'\"]")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)^\t*\2$", re.DOTALL | re.MULTILINE)
 FILE_MARKS = re.compile(r"[=@<]")
 SHELL_BREAKS = re.compile(r"[\s'\"`();|&]+")
 NOTICES = {
@@ -179,8 +191,8 @@ def _resolved(calls: list[list[str]], command: str) -> list[list[str]]:
 
 
 def _changes_protection(command: str, cwd: str) -> bool:
-    """Whether a command sends a request that changes protection, or calls the GraphQL API and holds a mutation of the
-    list in its own text, which covers heredocs and pipes, or in a file it names."""
+    """Whether a command sends a request that changes protection, or calls the GraphQL API and a query in its words, its
+    heredocs or a file it names holds a mutation of the list, or the rest of the command names one."""
     pieces = SHELL_BREAKS.split(command)
     try:
         calls = located(command)
@@ -191,9 +203,59 @@ def _changes_protection(command: str, cwd: str) -> bool:
         return True
     if not any(map(_is_graphql, judged)):
         return False
-    words = {word for found in (*(found for found, _ in calls), *judged) for word in found}
-    texts = _files(words | set(pieces), cwd, {tuple(folders) for _, folders in calls})
-    return any(PROTECTION_MUTATION.search(text) for text in (command, *words, *texts))
+    said = [*(found for found, _ in calls), *judged]
+    values = {word for found in said for word in _values(found)}
+    words = {word for found in said for word in found} - values
+    named = words | (set(pieces) - {piece for word in values for piece in SHELL_BREAKS.split(word)})
+    texts = {*words, *(found[3] for found in HEREDOC.finditer(command))}
+    files = _files(named, cwd, {tuple(folders) for _, folders in calls})
+    return any(map(_names_change, (*texts, *files))) or _rest_names_change(command, values | set(filter(_query, texts)))
+
+
+def _values(words: list[str]) -> list[str]:
+    """The words of a gh call to the GraphQL API that set a variable of its query, which is a text value."""
+    calls = _calls(words, "gh") if _is_graphql(words) else []
+    pairs = [pair for call in calls for pair in zip(["", *call], call, strict=False)]
+    fields = [(before, word, VARIABLE_FIELD.match(word)) for before, word in pairs]
+    return [word for before, word, found in fields if found and (found[1] or FIELD_OPTION.fullmatch(before))]
+
+
+def _body(text: str) -> object:
+    """The JSON value a text holds, or nothing for a text that is no JSON."""
+    try:
+        return json.loads(text, strict=False)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _query(text: str) -> str:
+    """The GraphQL query a text sends, bare, as a field or in a JSON body, without its text values and comments, or
+    nothing for a text that is no whole query."""
+    body = _body(text)
+    source = str(body.get("query")) if isinstance(body, dict) else QUERY_FIELD.sub("", text)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    query = TEXT_VALUE.sub(" ", source)
+    return query if DOCUMENT.fullmatch(query) else ""
+
+
+def _names_change(text: str) -> bool:
+    """Whether a text sends a mutation of the list, names one in a form that is no whole query, or holds a JSON body
+    with a query that does not decode."""
+    broken = BODY_WITH_QUERY.match(text) and _body(text) is None
+    return bool(broken or PROTECTION_MUTATION.search(_query(text) or _unescaped(text)))
+
+
+def _unescaped(text: str) -> str:
+    """A text with its JSON escapes decoded."""
+    return WHITESPACE_ESCAPE.sub(" ", UNICODE_ESCAPE.sub(lambda found: chr(int(found[1], 16)), text))
+
+
+def _rest_names_change(command: str, read: set[str]) -> bool:
+    """Whether a command names a mutation of the list outside the texts already read, compared without the quotes and
+    backslashes the shell takes away."""
+    rest = QUOTING.sub("", _unescaped(command))
+    for text in sorted(read, key=len, reverse=True):
+        rest = rest.replace(QUOTING.sub("", _unescaped(text)), " ", 1)
+    return bool(PROTECTION_MUTATION.search(rest))
 
 
 def _calls(words: list[str], program: str) -> list[list[str]]:

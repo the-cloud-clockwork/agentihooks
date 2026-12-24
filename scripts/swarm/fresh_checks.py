@@ -2185,25 +2185,29 @@ def blocked_task_reopens() -> bool:
 
 def graphql_protection_refused() -> bool:
     """Whether the master is refused a ruleset or branch protection change sent through GraphQL inline, from a query
-    file and through a pipe, the same change sent with curl and the deletion of a repository, while reads pass."""
+    file and through a pipe, the same change sent with curl, plain or with JSON escapes, and the deletion of a
+    repository, while reads and a comment that only mentions a change pass."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
     from hooks.context import master_coding
 
     change = "mutation { updateRepositoryRuleset(input: {}) { clientMutationId } }"
+    escaped = r'{"query": "mutation { update\u0052epositoryRuleset(input: {}) { clientMutationId } }"}'
     api = "https://api.github.com"
     refused = (
         f"gh api graphql -f query='{change}'",
         "gh api graphql -F query=@change.graphql",
         "cat change.graphql | gh api graphql -F query=@-",
         f"curl {api}/graphql -d '{change}'",
+        f"curl {api}/graphql -d '{escaped}'",
         f"curl -X PUT {api}/repos/o/r/rulesets/1",
         f"curl -X DELETE {api}/repos/o/r",
         "gh api -X DELETE repos/o/r",
     )
     reads = (
         "gh api graphql -f query='{ repository { branchProtectionRules { nodes { id } } } }'",
+        "gh api graphql -f query='mutation { addComment(input: {body: \"no updateRepositoryRuleset\"}) { id } }'",
         f"curl {api}/repos/o/r/rulesets/1",
     )
     with TemporaryDirectory() as folder, patch.object(master_coding, "is_master", return_value=True):
