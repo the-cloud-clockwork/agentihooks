@@ -1,0 +1,12 @@
+{
+  "id": "tick-equivalence-replays-head-helpers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-equivalence-replay-helpers",
+  "behaviour": "The tick equivalence check, which runs once a day on the batch pool for the newest dev head against the released main and on dispatch, replays a scenario whose test helper the base lacks by giving the base that helper and the test modules it loads, and a real difference in a tick's result still turns it red.",
+  "seam": "tests/swarm/tick_equivalence.sh run over a base and a head tree, and the tick equivalence passages of docs/ci-timing.md and docs/reference/tick-pattern-gate.md",
+  "tests": [
+    "tests/test_ci_tick_guards.py::test_a_scenario_whose_helper_the_base_lacks_is_replayed",
+    "tests/test_ci_tick_guards.py::test_a_planted_difference_turns_the_replay_red_when_the_base_lacks_the_helper",
+    "tests/test_ci_tick_guards.py::test_the_pages_name_the_daily_run_on_the_batch_pool"
+  ]
+}
