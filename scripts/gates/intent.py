@@ -22,7 +22,7 @@ from scripts.gates import intent_history, lift, log
 from scripts.gates.base import Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
-from scripts.swarm import tick_activity
+from scripts.swarm import tick_activity, trace_plan
 from scripts.swarm_ledger import ledger_splits, plan_read
 
 NAME = "intent"
@@ -60,6 +60,10 @@ BASE_QUESTIONS = ("usable", "aligned", "delivers", "reachable", "weakens")
 PLAN_QUESTIONS = ("aligned", "covers", "weakens")
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
+RETRACE = (
+    "If a master has put the work in scope on the task since, run agentihooks swarm {slug} trace-plan "
+    "to have the plan judged again on that ruling."
+)
 TESTS_FIRST_GUIDANCE = (
     "What would meet intent: Accept both old and new gate states in the preparatory tests "
     "without changing gate behaviour. Deliver the gate implementation in the later pull request."
@@ -522,14 +526,16 @@ def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
     }
 
 
-def plan_state(doc, task, kept):
+def plan_state(doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, Any]]) -> dict[str, Any]:
     task = _task_contract(doc, task)
+    rulings = [c["text"] for c in trace_plan.rulings(task)]
     return {
         "stage": "plan",
         **_parent(doc, task),
         "planned_pieces": [f"{row['what']} | {', '.join(row['areas'])} | {row['why']}" for row in kept],
         "planned_areas": sorted({area for row in kept for area in row["areas"]}),
         **_plan_chunk(doc, task),
+        **({"scope_rulings": rulings} if rulings else {}),
     }
 
 
@@ -735,11 +741,22 @@ def _plan_verdict(state, answers, thresholds):
     return FAIL, "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)]), faults[0][0]
 
 
-def _verdicts(definition, state, params, answers):
+def _misses_work(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> bool:
+    """Return whether a plan leaves out work its task text or its plan lines ask for."""
+    if _stage(state) != "plan":
+        return False
+    left_out = bool(_rows(state)) and answers["underdelivers"].noul >= thresholds["chunk"]
+    return left_out or answers["covers"].noul < thresholds["fail"]
+
+
+def _verdicts(
+    definition: definitions.Definition, state: dict[str, Any], params: dict[str, Any], answers: dict[str, Any]
+) -> dict[str, Any]:
     thresholds = definition.thresholds if definition.name == PURPOSE else definitions.load(PURPOSE).thresholds
     verdict, reason, criterion = _verdict(state, answers, thresholds)
     shared = f"; {state['shared_slice']}" if state.get("shared_slice") else ""
-    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion}
+    missing = {"missing_work": True} if _misses_work(state, answers, thresholds) else {}
+    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion, **missing}
 
 
 RULE = code_rules.CodeRule(_questions, _verdicts, {"verdict": (PASS, FAIL, UNCHECKED)}, {"verdict": FAIL})
@@ -811,32 +828,63 @@ def _remember(slug, task, now_ms, state, answer, home):
     intent_history.append(slug, record, home)
 
 
-def plan_check(slug, doc, task_id, traced, mode, now_ms, home=None):
+def _ruled(task: dict[str, Any]) -> int | None:
+    """Return when the newest scope ruling on ``task`` was made or amended, None without one."""
+    return max((max(c.get("at") or 0, c.get("edited_at") or 0) for c in trace_plan.rulings(task)), default=None)
+
+
+def _stands(record: dict[str, Any], ruled: int | None, pieces: list[str]) -> bool:
+    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, and so
+    does a fail about work missing from the same kept ``pieces``."""
+    return record["verdict"] == PASS or record.get("ruled") == ruled or record.get("missing_work") == pieces
+
+
+def plan_check(
+    slug: str,
+    doc: dict[str, Any],
+    task_id: str,
+    traced: dict[str, Any],
+    mode: str,
+    now_ms: int,
+    home: Path | None = None,
+) -> dict[str, str] | None:
+    """Judge a traced plan once, and a failed one again on a scope ruling it was not judged on."""
     task = next((t for t in doc["tasks"] if t.get("id") == task_id), None)
     if mode == "off" or task is None or task.get("pr_url"):
         return None
     verdicts = Verdicts(slug, NAME, home)
     previous = verdicts.read(task_id)
-    inputs = _fingerprint(doc, task)
-    if (
+    inputs, ruled = _fingerprint(doc, task), _ruled(task)
+    kept = [row for row in traced["pieces"] if row["kept"]]
+    pieces = [row["what"] for row in kept]
+    unchanged = (
         previous
         and previous.get("planned") == traced["plan_hash"]
         and previous.get("inputs") == inputs
         and _same_phase(previous, task)
-    ):
+    )
+    if unchanged and _stands(previous, ruled, pieces):
         return {"verdict": previous["verdict"], "reason": previous["reason"]}
-    kept = [row for row in traced["pieces"] if row["kept"]]
     state = intent_history.prepare(plan_state(doc, task, kept))
     answer = judged(state)
     verdict, reason = answer["verdict"], answer["reason"]
     _remember(slug, task, now_ms, state, answer, home)
-    fields = {"phase": task.get("phase"), "planned": traced["plan_hash"], "inputs": inputs, **_detail(answer)}
-    verdicts.write(task_id, verdict, reason, now_ms, **fields)
     who = Who(name=task.get("claimed_by", ""), task=task_id)
     if verdict == UNCHECKED:
         log.append(slug, log.Row.of(NAME, "count", who, reason=reason), home)
+        if unchanged and previous["verdict"] == FAIL:
+            return {"verdict": FAIL, "reason": previous["reason"]}
     elif verdict == FAIL:
         log.append(slug, log.Row.of(NAME, _fail_kind(mode), who, reason=reason), home)
+    fields = {
+        "phase": task.get("phase"),
+        "planned": traced["plan_hash"],
+        "inputs": inputs,
+        **_detail(answer),
+        **({"ruled": ruled} if ruled is not None else {}),
+        **({"missing_work": pieces} if answer.get("missing_work") else {}),
+    }
+    verdicts.write(task_id, verdict, reason, now_ms, **fields)
     return {"verdict": verdict, "reason": reason}
 
 
@@ -1436,6 +1484,8 @@ class IntentGate:
                 log.append(state.slug, log.Row.of(NAME, "count", who, call.tool, reason), state.home)
                 return Decision()
             text = f"intent check failed for task {who.task}: {record['reason']}. {fix_steps(who.swarm)}"
+            if record.get("planned"):
+                text += f" {RETRACE.format(slug=who.swarm)}"
             if mode == "coach":
                 text += f" Run fix round {rounds + 1} of 2."
             return Decision.deny(text)
