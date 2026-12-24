@@ -1,0 +1,15 @@
+{
+  "id": "slave-seat-mail-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-seat-mail-kept",
+  "behaviour": "When a slave stops, the open mail it took from its seat and the mail sent to its own name wait at the seat for the next slave, on whatever hive that one runs, and no sender gets a cancel notice. A notice meant for the slave that left ends with it. Once the slave seat is closed for good, its swarm gone, stopping or stopped or its master seat retired or no longer counted, the mail is withdrawn and its sender told.",
+  "seam": "scripts.inbox.exits.settle, scripts.inbox.exits.sweep, scripts.inbox.exits.MOVING_SEAT",
+  "tests": [
+    "tests/inbox/test_exits.py::test_seat_mail_a_stopped_slave_took_waits_for_the_next_slave",
+    "tests/inbox/test_exits.py::test_mail_sent_to_a_stopped_slaves_own_name_moves_to_its_seat",
+    "tests/inbox/test_exits.py::test_a_quota_notice_a_slave_took_from_its_seat_ends_with_that_slave",
+    "tests/inbox/test_exits.py::test_seat_mail_a_slave_took_is_withdrawn_when_its_seat_is_closed_for_good",
+    "tests/inbox/test_exits.py::test_mail_waiting_at_a_slave_seat_is_withdrawn_once_the_seat_closes_for_good",
+    "tests/inbox/test_exits.py::test_mail_waiting_at_a_slave_seat_follows_the_next_slave_to_its_hive"
+  ]
+}
