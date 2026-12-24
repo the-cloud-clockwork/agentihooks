@@ -93,7 +93,7 @@ def test_inventory_pages_are_complete_and_stalled_pages_fail() -> None:
     assert js.streams_info_iterator.await_args_list == [call(offset=0), call(offset=1)]
     empty = MagicMock(streams=[], total=1)
     empty.__iter__.return_value = iter([])
-    js = SimpleNamespace(streams_info_iterator=AsyncMock(return_value=empty))
+    js = SimpleNamespace(streams_info_iterator=AsyncMock(side_effect=[empty]))
     with pytest.raises(RuntimeError, match="^NATS stream inventory did not advance$"):
         asyncio.run(inventory(js))
 
