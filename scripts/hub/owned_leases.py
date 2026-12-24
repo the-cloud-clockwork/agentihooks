@@ -68,35 +68,32 @@ class Renewal:
 class Running:
     """A ``Renewal`` renewing on a thread of its own, started by ``start``, until ``stop`` ends it.
 
-    ``stop`` only signals: it never joins the thread and never raises, so ending a pass never waits for a renewal
+    ``stop`` only signals: it never joins a thread and never raises, so ending a pass never waits for a renewal
     and never fails because of one. A refresh already sent when ``stop`` runs lands late if at all; it only extends
     a claim its own agent still holds (``RedisStore.refresh``'s own holder check), so a late one is harmless, and
-    the thread itself is a daemon that runs out on its own once it next wakes or returns from a slow call.
+    every thread here is a daemon that runs out on its own once it next wakes or returns from a slow call.
     """
 
     renewal: Renewal
-    stopping: Any
+    interval: Any
 
     def stop(self) -> None:
-        """Signal the renewal and its thread to stop; returns at once, whether or not either has."""
+        """Signal the renewal and its interval to stop; returns at once, whether or not either has."""
         self.renewal.revoke()
-        self.stopping.set()
+        self.interval.signal_stop()
 
 
 def start(store: Any, slug: str, lease_ms: int) -> Running:
-    """Renew every unfinished agent's claim lease of ``slug`` now, then every ``RENEW_INTERVAL_S``, on one thread
-    of its own, until ``Running.stop`` ends it. Starting this never waits on a renewal, slow or not, and neither
-    does ``Running.stop``: both run the renewal, and wait between renewals, off the caller's own thread.
+    """Renew every unfinished agent's claim lease of ``slug`` now, on its own short daemon thread, then every
+    ``RENEW_INTERVAL_S`` on the thread of the ``Interval`` that calls it, until ``Running.stop`` ends it. Starting
+    this never waits on a renewal, slow or not, and neither does any pass step.
     """
-    from threading import Event, Thread
+    from threading import Thread
+
+    from scripts.scheduler.process_interval import Interval
 
     renewal = Renewal(store, slug, lease_ms)
-    stopping = Event()
-
-    def loop() -> None:
-        renewal()
-        while not stopping.wait(RENEW_INTERVAL_S):
-            renewal()
-
-    Thread(target=loop, daemon=True).start()
-    return Running(renewal, stopping)
+    Thread(target=renewal, daemon=True).start()
+    interval = Interval(renewal, every=RENEW_INTERVAL_S)
+    interval.start()
+    return Running(renewal, interval)
