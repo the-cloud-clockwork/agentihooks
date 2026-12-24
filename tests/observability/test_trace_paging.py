@@ -1,9 +1,13 @@
 import json
+from pathlib import Path
 
 import pytest
 from opentelemetry.sdk.trace.export import SpanExportResult
 
 from hooks.observability import agent_trace, otel, transcript
+from tests.swarm.memory_fixture import tmp_path
+
+__all__ = ["tmp_path"]
 
 CAP = 24_000
 
@@ -174,6 +178,11 @@ def quiet(monkeypatch):
     monkeypatch.setattr("hooks.context.context_usage.session_cost", lambda session: None)
 
 
+@pytest.mark.feature("trace-paging-off-the-runner-disk")
+def test_the_paging_tests_sync_their_progress_without_the_runner_disk(tmp_path: Path) -> None:
+    assert tmp_path.stat().st_dev == Path("/dev/shm").stat().st_dev
+
+
 def test_one_long_streamed_generation_keeps_paging_bounded(tmp_path, monkeypatch, quiet):
     monkeypatch.setattr("hooks.config.LANGFUSE_FIELD_MAX_CHARS", 500)
     records = _claude(1, 80)
@@ -191,7 +200,10 @@ def test_one_long_streamed_generation_keeps_paging_bounded(tmp_path, monkeypatch
     assert paged.observations[generation_id].start_time == reference.observations[generation_id].start_time
 
 
-def test_repeated_streamed_generations_page_without_lost_or_doubled_observations(tmp_path, monkeypatch, quiet):
+@pytest.mark.feature("trace-paging-off-the-runner-disk")
+def test_repeated_streamed_generations_page_without_lost_or_doubled_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: None
+) -> None:
     monkeypatch.setattr("hooks.config.LANGFUSE_FIELD_MAX_CHARS", 500)
     records = _claude(40, 3)
     for record in records:
