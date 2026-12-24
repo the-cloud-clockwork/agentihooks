@@ -157,6 +157,44 @@ def test_the_image_checks_refuse_an_image_that_still_has_sudo(tmp_path: Path) ->
     assert result.stderr == "sudo is still installed\n"
 
 
+def _tool_checks(tmp_path: Path, installed: tuple[str, ...]) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    assert _smoke(tmp_path, "worker:candidate", "ab12").returncode == 0
+    checks = (tmp_path / "docker.stdin").read_text().split("/usr/bin/tini --version\n")[1]
+    script = checks.split('if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)"')[0]
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    log = tmp_path / "tools.log"
+    for name in installed:
+        tool = tools / name
+        tool.write_text(f'#!/usr/bin/env bash\ntouch "$HOME/written"\necho "{name} $* $HOME" >> "{log}"\n')
+        tool.chmod(0o755)
+    script = script.replace("/opt/agentihooks-venv/bin", str(tmp_path / "venv")).replace("/usr/local/bin", str(tools))
+    env = {**os.environ, "HOME": "/proc", "TMPDIR": str(tmp_path)}
+    result = subprocess.run(
+        ["bash", "-s"], input=f"set -euo pipefail\n{script}", env=env, capture_output=True, text=True, check=False
+    )
+    return result, log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.feature("lab-worker-image-holds-the-static-tools")
+def test_the_image_checks_run_semgrep_and_helm_with_a_writable_temporary_home(tmp_path: Path) -> None:
+    result, calls = _tool_checks(tmp_path, ("semgrep", "helm"))
+    assert result.returncode == 0, result.stderr
+    ran = [call.rsplit(" ", 1) for call in calls]
+    assert [command for command, _ in ran] == ["semgrep --version", "helm version"]
+    assert {Path(home).parent for _, home in ran} == {tmp_path}
+
+
+@pytest.mark.feature("lab-worker-image-holds-the-static-tools")
+@pytest.mark.parametrize(("installed", "missing"), [(("helm",), "semgrep"), (("semgrep",), "helm")])
+def test_the_image_checks_refuse_an_image_without_semgrep_or_helm(
+    tmp_path: Path, installed: tuple[str, ...], missing: str
+) -> None:
+    result, _ = _tool_checks(tmp_path, installed)
+    assert result.returncode == 127
+    assert missing in result.stderr
+
+
 def test_the_smoke_stops_when_the_self_test_fails(tmp_path: Path) -> None:
     result = _smoke(tmp_path, "worker:candidate", "ab12", exit_code=3)
     assert result.returncode == 3
