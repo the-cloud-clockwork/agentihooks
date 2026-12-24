@@ -12,7 +12,7 @@ import pytest
 
 from scripts.profiles import sidecar
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("fastmcp-text-names-exist")]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 SKILL = sidecar.PACKAGE / "skills" / "fastmcp-build"
 MIGRATION = SKILL / "references" / "migration.md"
@@ -102,6 +102,7 @@ def _gone(text: str) -> list[str]:
 
 
 @pytest.mark.parametrize("path", TEXTS, ids=lambda path: path.name)
+@pytest.mark.feature("fastmcp-text-names-exist")
 def test_every_name_in_the_prose_exists(path: Path) -> None:
     text = path.read_text()
     gone = set(_gone(text)) if path == MIGRATION else set()
@@ -117,6 +118,7 @@ def test_every_name_in_the_prose_exists(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", [*TEXTS, SERVER], ids=lambda path: path.name)
+@pytest.mark.feature("fastmcp-text-names-exist")
 def test_every_import_call_and_keyword_in_the_examples_exists(path: Path) -> None:
     text = path.read_text()
     sources = [text] if path == SERVER else BLOCK.findall(text)
@@ -124,6 +126,7 @@ def test_every_import_call_and_keyword_in_the_examples_exists(path: Path) -> Non
     assert [fault for source in sources for fault in _call_faults(source)] == []
 
 
+@pytest.mark.feature("fastmcp-text-names-exist")
 def test_every_name_the_migration_page_calls_gone_is_gone() -> None:
     from fastmcp import FastMCP
 
@@ -149,16 +152,19 @@ def test_every_name_the_migration_page_calls_gone_is_gone() -> None:
         ("mcp.run(hots='x')\n", "FastMCP.run takes no hots"),
     ],
 )
+@pytest.mark.feature("fastmcp-text-names-exist")
 def test_a_planted_false_name_is_found(planted: str, fault: str) -> None:
     assert any(fault in found for found in _call_faults(planted))
 
 
 @pytest.mark.parametrize("path", sorted((SKILL / "references").glob("*.md")), ids=lambda path: path.name)
+@pytest.mark.feature("fastmcp-text-names-exist")
 def test_every_example_runs(path: Path) -> None:
     for source in BLOCK.findall(path.read_text()):
         exec(compile(source, str(path), "exec"), {"__name__": "example"})
 
 
+@pytest.mark.feature("fastmcp-text-names-exist")
 async def test_the_server_template_answers_and_refuses(tmp_path: Path) -> None:
     from fastmcp import Client
     from fastmcp.exceptions import ToolError
