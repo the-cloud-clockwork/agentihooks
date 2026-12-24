@@ -634,7 +634,7 @@ class Handshake(Exception):
 class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = socketserver.ThreadingMixIn.daemon_threads
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.active = 0
         self.idle = threading.Condition()
         super().__init__(*args, **kwargs)
