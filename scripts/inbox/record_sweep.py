@@ -4,7 +4,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from itertools import batched, groupby
 from typing import Any
@@ -16,13 +16,13 @@ from redis.exceptions import NoPermissionError
 from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.bus import StateConflict
-from scripts.events.record_names import HEADS, LAB_BUCKET, PARTS
+from scripts.events.record_names import CHECKS, HEADS, LAB_BUCKET, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_store import Answering, as_redis
-from scripts.inbox.records import WRITTEN, Records, Step
+from scripts.inbox.records import WRITTEN, Records, Step, Write, parts_of
 
 UNNAMED_MS = 15 * 60_000
-KEYS_AT_ONCE = 50
+PLACE = f"{CHECKS}.sweep"
 PARTS_AT_ONCE = 250
 MOST = 5_000
 LONGEST_S = 20.0
@@ -85,12 +85,13 @@ def _old(unused: Unused, written: Mapping[str, int], now: int) -> list[str]:
 
 
 class Sweeper:
-    """Sweeps one bucket, going on where the last call stopped. gate is the bucket that says where its keys are."""
+    """Sweeps one bucket, going on where the last call stopped, which the bucket itself keeps under PLACE. gate is the
+    bucket that says where its keys are."""
 
     def __init__(self, records: Records, gate: Records | None = None) -> None:
         self.records, self.gate = records, gate or records
         self.failed: dict[str, str] = {}
-        self._after = ""
+        self._from = 0
 
     def sweep(self, may_go_on: Callable[[], bool] = lambda: True) -> Swept | None:
         """Drop about MOST unused parts in about LONGEST_S; None when the bucket is missing or its keys are not in NATS.
@@ -114,6 +115,14 @@ class Sweeper:
         return side_of(self.gate.get(GATE).value) == ON_RECORDS
 
     def _sweep(self, may_go_on: Callable[[], bool]) -> Swept:
+        kept = self.records.get(PLACE).value
+        self._from = int(kept) if kept else 0
+        try:
+            return self._walk(may_go_on)
+        finally:
+            self.records.load({PLACE: Write(str(self._from).encode())})
+
+    def _walk(self, may_go_on: Callable[[], bool]) -> Swept:
         stop, now = time.monotonic() + LONGEST_S, self.records.now_ms()
         looked = gone = 0
         self.failed = {}
@@ -157,29 +166,46 @@ class Sweeper:
         self.failed.setdefault(key, f"{type(error).__name__}: {error}")
 
     def _pages(self) -> Generator[list[Unused], None, None]:
-        """The unused parts by generation, about PARTS_AT_ONCE together, from the key after the last one that was done.
-        A generation of more parts is a page of its own."""
-        owned: dict[str, list[str]] = {}
-        for name in self.records.names(PARTS):
-            owned.setdefault(_key_of(name), []).append(name)
-        for keys in batched(sorted(key for key in owned if key > self._after), KEYS_AT_ONCE):
-            heads = self.records.many([f"{HEADS}.{key}" for key in keys])
+        """The unused parts by generation, about PARTS_AT_ONCE together, in the order they were stored from _from on.
+        A generation of more parts is a page of its own. One that no head names comes whole and once, whichever of its
+        parts is met first. After each page of names comes an empty list, so a call that finds nothing can stop too."""
+        judged = set[str]()
+        while True:
+            names, after = self.records.stored(self._from)
+            owned: dict[str, list[str]] = {}
+            for name in names:
+                if name.startswith(f"{PARTS}."):
+                    owned.setdefault(_key_of(name), []).append(name)
+            heads = self.records.many([f"{HEADS}.{key}" for key in owned])
             page: list[Unused] = []
-            for key in keys:
+            for key, held in owned.items():
                 try:
-                    found = _unused_of(key, owned[key], _head(heads[f"{HEADS}.{key}"].value))
+                    unused_ones = _unused_of(key, held, _head(heads[f"{HEADS}.{key}"].value))
+                    found = [self._whole(unused) for unused in unused_ones if unused.root not in judged]
                 except Exception as error:
                     self._leave_out(key, error)
                     continue
                 for unused in found:
-                    if page and sum(len(held.names) for held in page) + len(unused.names) > PARTS_AT_ONCE:
+                    if not unused.named:
+                        judged.add(unused.root)
+                    if page and sum(len(other.names) for other in page) + len(unused.names) > PARTS_AT_ONCE:
                         yield page
                         page = []
+                    if not page:
+                        self._from = names[held[0]]
                     page.append(unused)
             if page:
                 yield page
-            self._after = keys[-1]
-        self._after = ""
+            self._from = after
+            if not after:
+                return
+            yield []
+
+    def _whole(self, unused: Unused) -> Unused:
+        """A generation no head names with all its parts, those outside the page of names too."""
+        if unused.named:
+            return unused
+        return replace(unused, names=sorted(self.records.names(*parts_of(unused.root))))
 
     def _drop(self, key: str, names: tuple[str, ...], step: Step) -> int | None:
         """How many of a key's parts went, None once its keys are not in NATS any more."""

@@ -152,7 +152,6 @@ def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     leave_parts(records, "a", "b", "c")
-    monkeypatch.setattr(record_sweep, "KEYS_AT_ONCE", 1)
     sweeper = Sweeper(records)
     assert sweeper.sweep(lambda: False) == Swept(0, 0, True)
     monkeypatch.setattr(record_sweep, "LONGEST_S", -1.0)
@@ -186,7 +185,7 @@ def test_a_key_that_could_not_be_changed_loses_no_later_part_in_that_call(
     sweeper = Sweeper(records)
     assert sweeper.sweep() == Swept(1000, 500, False)
     assert {name.split(".")[1] for name in records.under(PARTS)} == {"a"}
-    assert sweeper.sweep() == Swept(1000, 500, False)
+    assert sweeper.sweep() == Swept(500, 500, False)
 
 
 @pytest.mark.feature("swarm-record-sweep")
@@ -233,7 +232,7 @@ def test_a_sweep_over_more_names_than_a_page_never_lists_every_part(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     leave_parts(records, "a", "b", "c")
-    monkeypatch.setattr(records_module, "PAGE", 100, raising=False)
+    monkeypatch.setattr(records_module, "PAGE", 100)
     publish, asked = Client.publish, list[dict[str, Any]]()
 
     async def noted(self: Client, subject: str, payload: bytes = b"", *args: Any, **kwargs: Any) -> None:
@@ -265,7 +264,7 @@ def test_a_new_sweeper_goes_on_where_the_last_one_stopped(records: Answering, mo
 def test_a_generation_cut_by_a_page_end_is_judged_whole(
     records: Answering, monkeypatch: pytest.MonkeyPatch, young: str
 ) -> None:
-    monkeypatch.setattr(records_module, "PAGE", 100, raising=False)
+    monkeypatch.setattr(records_module, "PAGE", 100)
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
     now = records.now_ms()
     ages = {name: 0 if name == young else 3_600_000 for name in map("f{:03}".format, range(500))}
