@@ -1,4 +1,5 @@
-"""Deliver the operator's gws sign in from OpenBao into the gws config folder and check that gws reads it as signed in."""
+"""The operator's gws sign in from OpenBao: written to the gws config folder and checked there, or opened in memory for
+the holder of a master session."""
 
 import argparse
 import base64
@@ -7,8 +8,14 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from scripts import openbao_kv
 
@@ -19,6 +26,12 @@ FILES = dict(zip(FIELDS, NAMES, strict=True))
 ENCODED = FIELDS[2]
 STATUS = ["gws", "auth", "status"]
 STATUS_TIMEOUT_S = 30
+SHARED = (*NAMES, "credentials.json", "token_cache.json", "sa_token_cache.json")
+PROGRAM = Path("/usr/local/libexec/gws")
+TOKEN_ENV = "GOOGLE_WORKSPACE_CLI_TOKEN"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+REFRESH_TIMEOUT_S = 20
+NONCE_BYTES = 12
 NO_JSON = "gws: gws auth status printed no JSON object"
 
 
@@ -37,6 +50,33 @@ def contents(record: Mapping[str, str]) -> dict[str, bytes]:
     except binascii.Error:
         raise ValueError(f"gws: the OpenBao record {RECORD} holds a {ENCODED} that is not base64") from None
     return {name: encrypted if field == ENCODED else record[field].encode() for field, name in FILES.items()}
+
+
+def access_token(record: Mapping[str, str]) -> str:
+    """A short lived Google access token of the sign in a record holds, opened and refreshed in memory only."""
+    files = contents(record)
+    encrypted = files[FILES[ENCODED]]
+    try:
+        key = base64.b64decode(files[".encryption_key"].strip(), validate=True)
+        opened = json.loads(AESGCM(key).decrypt(encrypted[:NONCE_BYTES], encrypted[NONCE_BYTES:], None))
+        form = {name: opened[name] for name in ("client_id", "client_secret", "refresh_token")}
+    except (InvalidTag, KeyError, TypeError, ValueError):
+        raise ValueError(f"gws: the OpenBao record {RECORD} holds no sign in its key opens") from None
+    data = urllib.parse.urlencode({**form, "grant_type": "refresh_token"}).encode()
+    try:
+        with urllib.request.urlopen(TOKEN_URL, data=data, timeout=REFRESH_TIMEOUT_S) as answer:
+            return json.loads(answer.read())["access_token"]
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"gws: Google refused the sign in with HTTP {exc.code}") from None
+    except (OSError, KeyError, ValueError) as exc:
+        raise ValueError(f"gws: Google gave no access token ({type(exc).__name__})") from None
+
+
+def remove(home: Path) -> None:
+    """Delete the shared sign in and its token caches from the gws config folder."""
+    for name in SHARED:
+        for path in (folder(home) / name, folder(home) / f"{name}.next"):
+            path.unlink(missing_ok=True)
 
 
 def write(target: Path, files: Mapping[str, bytes]) -> None:

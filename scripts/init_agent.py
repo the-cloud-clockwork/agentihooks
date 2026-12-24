@@ -592,7 +592,7 @@ def _write_launcher(
     viewer = ["--viewer"] if app_server else []
     exit_command = shlex.join([sys.executable, "-P", "-m", "scripts.session_exit", *viewer, str(exit_record)])
     exit_identity = shlex.join([spec.agent, identity])
-    command_text = shlex.join(command)
+    command_text = shlex.join([*master_services.holder(environ), *command])
     if environ.get("HIVE_GITHUB_AUTH_MODE"):
         command_text = f"{shlex.join([sys.executable, '-P', '-m', 'scripts.github_app_cli', 'exec'])} {command_text}"
     inputs = [*([str(prompt_file)] if prompt_file is not None else []), str(_route_report(launcher))]

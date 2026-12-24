@@ -65,10 +65,13 @@ def herdr(environ: Mapping[str, str]) -> list[str]:
 
 def gws(environ: Mapping[str, str]) -> list[str]:
     from scripts import gws_credentials
+    from scripts.hive import master_services
 
     exe = shutil.which("gws")
     if exe is None:
         return ["installed=no"]
+    if master_services.asks_hub(environ):
+        return ["installed=yes", "login=per master"]
     problem = gws_credentials.check(lambda argv: _run([exe, *argv[1:]], dict(environ)).stdout)
     return ["installed=yes", f"login={'signed out' if problem else 'ok'}"]
 

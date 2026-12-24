@@ -68,7 +68,7 @@ COPY --link=true --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --link=true --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --link=true --from=uv /uv /uvx /usr/local/bin/
 COPY --link=true --from=gh /usr/bin/gh /usr/bin/gh
-COPY --link=true --from=gws /usr/local/bin/gws /usr/local/bin/gws
+COPY --link=true --chown=0:0 --chmod=0711 --from=gws /usr/local/bin/gws /usr/local/libexec/gws
 COPY --link=true --from=overlay /links/ /usr/local/bin/
 COPY --link=true --from=overlay /opt/venv/ /opt/venv/
 ENV NPM_CONFIG_PREFIX=/home/worker/.local \
@@ -76,6 +76,7 @@ ENV NPM_CONFIG_PREFIX=/home/worker/.local \
     PATH=/opt/venv/bin:/home/worker/.local/bin:$PATH
 COPY --link=true --chmod=0755 deploy/worker/start.sh /opt/worker-hive/start.sh
 COPY --link=true --chmod=0755 deploy/worker/gh /usr/local/bin/gh
+COPY --link=true --chmod=0755 deploy/worker/gws /usr/local/bin/gws
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/tini", "--", "/opt/worker-hive/start.sh"]
 CMD []

@@ -412,7 +412,8 @@ workers:
   # Swarms whose masters this hive takes although it excludes master; every other swarm still sees masters excluded.
   masterSwarms: []
   # Services this hive restores at every start for the masters it takes, from the references in envFromSecrets: openbao
-  # (OPENBAO_URL and OPENBAO_TOKEN), gws and claude-login. With rollout enabled the pod is not ready until all are back.
+  # (OPENBAO_URL and OPENBAO_TOKEN), gws (each master asks the hub for its own Google sign in, and the shared one is
+  # deleted) and claude-login. With rollout enabled the pod is not ready until all are back.
   masterServices: []
   # Placement rank per role, role:rank pairs such as eng:1,ci:1; the lowest rank takes a role's agents first while it has room.
   prefer: ""

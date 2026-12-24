@@ -1072,7 +1072,7 @@ Five more sections carry states, never values:
 | Section | Entries |
 |---|---|
 | `herdr` | `installed=no`, or `server=answers` or `server=silent` and `version=<version>` |
-| `gws` | `installed=no`, or `installed=yes` and `login=ok` or `login=signed out` |
+| `gws` | `installed=no`, or `installed=yes` and `login=ok`, `login=signed out` or, where `workers.masterServices` names `gws`, `login=per master` |
 | `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
 | `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
 | `crons` | shared lifecycle, swarm tick and standing seat schedule declarations as `<owner> <expression>`, plus `scheduler=ready` after a successful backend read |
@@ -4924,7 +4924,7 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
 4. Runs `agentihooks init` with the bundle linked, then `agentihooks deps ensure`. The role is rendered at spawn.
    Init imports from the image's locked venv; see
    [Python dependencies in the worker image](#python-dependencies-in-the-worker-image).
-   Next it installs and checks the gws sign in, then restores the services named in `workers.masterServices`; see
+   Next it restores the services named in `workers.masterServices`; see
    [Master services on a worker hive](#master-services-on-a-worker-hive).
 5. Sets itself `ui=no ephemeral=yes draining=no excluded=<workers.excluded> master-swarms=<workers.masterSwarms>
    prefer=<workers.prefer>`, by default `excluded=master master-swarms= prefer=`, keeping a stored excluded list, ui and ephemeral.
@@ -5054,11 +5054,11 @@ workers:
 | Service | Restored when | Inputs |
 |---|---|---|
 | `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
-| `gws` | `gws auth status` reads `token_valid` true; a signed in gws is left alone, otherwise the OpenBao record `gws` is installed | the same two, and a token that may read `secret/gws` |
-| `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | the same two, and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
+| `gws` | the shared gws sign in files and their token caches are deleted; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
+| `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL`, `OPENBAO_TOKEN` and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
 
 The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,
-`OPENBAO_TOKEN` and the gws keyring setting to `master-services/access.env` under the agentihooks home, mode 600 in a
+`OPENBAO_TOKEN` to `master-services/access.env` under the agentihooks home, mode 600 in a
 folder of mode 700. Only the launcher of a master reads that file, so a master opened from an SSH session has the same
 access as one the hive opened. Agents of one pod run as one user, so the file keeps the values out of worker
 environments and is no wall between agents.
@@ -5091,6 +5091,39 @@ A member signed before this release lacks the `grants` subject. Run
 `agentihooks hive scope` on the hub, then `agentihooks hive refresh` on the member. For members
 in a NATS account of their own, the account's `services` must name `grants.*.*`, handed to the servers with
 `agentihooks hive push-accounts`.
+
+### The Google sign in of a master session
+
+On a hive that declares `gws`, the launcher of a master runs its session under a holder process,
+`scripts.hive.master_google`. No start installs a shared sign in, so a worker launch asks for nothing and has no token,
+holder or socket.
+
+1. The holder closes its memory and environment to the other processes of its user, makes a key pair in memory and
+   asks the hub on the hive's own subject, for at most 10 seconds, before the session starts.
+2. It renews the OpenBao token every 5 minutes while the session lives, and revokes it when the session ends. The token
+   role must let a token renew and revoke itself, and give it a life of more than 5 minutes.
+3. Inside the session, `gws` hands its arguments, folder and streams to the holder over a socket named in
+   `AGENTIHOOKS_MASTER_GOOGLE_SOCKET`. The holder answers only a process that descends from its session. For each
+   command it reads the OpenBao record `gws`, opens it in memory and runs the real program with a Google access token
+   that lives an hour at most.
+
+The token never enters a file, an argument or the session's environment. The image keeps the real program at
+`/usr/local/libexec/gws`, owned by root with mode 0711: a program its user cannot read runs as a private process too. The
+holder gives no token to a program others can read.
+
+A refused grant, or a hub that answers `not configured`, still starts the master. The pane prints
+`agentihooks: this master has no Google sign in: <reason>`, and every `gws` command prints the reason again and runs signed
+out. A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
+does not check a token it is handed, so prove the sign in with a read.
+
+| Who can read the Google record | |
+|---|---|
+| Before | every agent on a hive that holds the shared files |
+| On a hive that declares `gws` | only the session of the live master |
+
+All agents of a hive run as one user, so this does not stop a worker that changes the master's own files or pane, or asks
+the hub in the master's place while it launches. In the last case the master's own request is refused as a second one,
+which ends the first token and is journalled.
 
 ### Python dependencies in the worker image
 

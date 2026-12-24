@@ -314,10 +314,30 @@ def test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest() -> No
     assert "RUN tar -xzf /gws.tar.gz -C /usr/local/bin ./gws\n" in stage
     dockerfile = (ROOT / "deploy/worker/Dockerfile").read_text()
     hive = dockerfile[dockerfile.rindex("\nFROM ${WORKER_IMAGE}\n") + 1 :]
-    assert "COPY --link=true --from=gws /usr/local/bin/gws /usr/local/bin/gws\n" in hive
+    program = "--chown=0:0 --chmod=0711 --from=gws /usr/local/bin/gws /usr/local/libexec/gws\n"
+    assert f"COPY --link=true {program}" in hive
+    assert "COPY --link=true --chmod=0755 deploy/worker/gws /usr/local/bin/gws\n" in hive
     assert "    GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file \\\n" in hive
     tools = [line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '")]
     assert '&& test "$(gws --version | head -1)" = "gws 0.22.5" ' in tools[0]
+    assert '&& test "$(stat -c "%a %u" /usr/local/libexec/gws)" = "711 0" ' in tools[0]
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize("asks", [True, False])
+def test_the_image_gws_command_runs_through_the_holder_only_inside_a_master_session(tmp_path: Path, asks: bool) -> None:
+    wrapper = (ROOT / "deploy/worker/gws").read_text()
+    for path in ("/opt/venv/bin/python3", "/usr/local/libexec/gws"):
+        fake = tmp_path / Path(path).name
+        fake.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "{fake.name}" "$@"\n')
+        fake.chmod(0o755)
+        assert path in wrapper
+        wrapper = wrapper.replace(path, str(fake))
+    env = {"PATH": os.environ["PATH"], **({"AGENTIHOOKS_MASTER_GOOGLE_SOCKET": "fixture"} if asks else {})}
+    ran = subprocess.run(["bash", "-c", wrapper, "gws", "docs", "a b"], env=env, capture_output=True, text=True)
+    holder = ["python3", "-P", "-m", "scripts.hive.master_google", "gws", "--"]
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.splitlines() == [*(holder if asks else ["gws"]), "docs", "a b"]
 
 
 @pytest.mark.feature("image-gh-reads-job-logs")

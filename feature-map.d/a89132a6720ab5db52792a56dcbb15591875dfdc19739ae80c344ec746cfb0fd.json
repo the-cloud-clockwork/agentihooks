@@ -15,6 +15,9 @@
     "tests/hive/test_master_google.py::test_a_gws_program_others_can_read_gets_no_token",
     "tests/hive/test_master_google.py::test_a_signal_to_the_session_group_ends_the_session_and_its_token",
     "tests/hive/test_master_google.py::test_a_launch_that_needs_no_holder_keeps_its_command",
-    "tests/hive/test_master_google.py::test_a_token_renews_and_revokes_itself"
+    "tests/hive/test_master_google.py::test_a_token_renews_and_revokes_itself",
+    "tests/deployment/test_worker_hive_image.py::test_the_image_gws_command_runs_through_the_holder_only_inside_a_master_session",
+    "tests/test_gws_credentials.py::test_a_record_its_key_does_not_open_is_refused_without_a_value",
+    "tests/test_gws_credentials.py::test_a_refusal_of_google_is_named_without_a_value"
   ]
 }
