@@ -8204,6 +8204,10 @@ The tick's `quota notice` step runs the capacity pass and writes the quota capac
 `quota-capacity` key. For each pinned lane the decision holds one entry under `pins`; `agentihooks swarm <id> status
 --json` shows it as `quota_capacity.pins.<lane>`. With no pinned lane the decision has no `pins` key.
 
+A quota step that runs out of time, or whose inputs change while it computes, stores nothing. The pass goes on with the
+last stored decision and lists `skipped quota notice` among its actions. The reason is on the controller's standard
+error, and the pass record lists `scripts.swarm.quota_notice.refresh` among its `failed_steps`.
+
 | Field | Value |
 |---|---|
 | `agent` | The pinned harness, `claude` or `codex`. |

@@ -3,6 +3,7 @@
 # pyright: reportUnusedFunction=false, reportUnusedClass=false
 
 import json
+import sys
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import replace
@@ -16,7 +17,9 @@ from scripts.tick.adapters.calls import (
     LocalMetrics,
     MetricsCalls,
 )
+from scripts.tick.cpu_worker import Expired
 from scripts.tick.engine import SLOW
+from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
@@ -41,7 +44,11 @@ PASS_METRICS: ContextVar[MetricsCalls | None] = ContextVar("spawn_pass_metrics",
 def _quota_notice(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "runtime", "now_ms")
     deadline = get(DEADLINE).child(budgets.floored("quota notice", budgets.floor_of("quota notice")))
-    return tick.skip_refused(quota_notice.refresh, *map(get, keys), deadline)
+    try:
+        return tick.skip_refused(quota_notice.refresh, *map(get, keys), deadline)
+    except (Expired, RevisionConflict) as exc:
+        print(f"quota notice skipped, the pass keeps the last stored quota decision: {exc}", file=sys.stderr)
+        return ["skipped quota notice: the pass keeps the last stored quota decision"]
 
 
 def _lost_runner(tick: Any, get: Get) -> Any:
