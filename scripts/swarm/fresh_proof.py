@@ -920,18 +920,21 @@ def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_
     return f"tasks/{task['id']} {WAITS.format(check=check)}"
 
 
+def _observe(check: str) -> bool:
+    try:
+        return CHECKS[check]() is True
+    except lab_start_check.CannotTell:
+        raise
+    except Exception:
+        return False
+
+
 def _answer(check: str) -> dict[str, Any]:
     """Return what a receipt records of a check: whether it passed, and why when this machine cannot tell."""
     try:
-        return {"passed": CHECKS[check]() is True}
+        return {"passed": _observe(check)}
     except lab_start_check.CannotTell as reason:
         return {"passed": False, "cannot_tell": str(reason)}
-    except Exception:
-        return {"passed": False}
-
-
-def _observe(check: str) -> bool:
-    return _answer(check)["passed"]
 
 
 def record(
