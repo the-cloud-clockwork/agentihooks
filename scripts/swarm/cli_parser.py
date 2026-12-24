@@ -139,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--via", choices=["lab"], default="", help="grade HEAD on the lab remote before origin")
     publish.add_argument("--direct", action="store_true", help="with --via lab, push origin without the lab grade")
     publish.add_argument("files", nargs="*")
+    sub.add_parser("land")
     sub.add_parser("branch")
     sub.add_parser("review")
     resolve_cmd = sub.add_parser("resolve")

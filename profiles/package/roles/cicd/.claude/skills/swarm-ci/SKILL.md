@@ -87,8 +87,9 @@ empty.
 ## Close with the proof
 
 In agentihooks and agentihooks-bundle land on dev with no pull request; any
-other repository keeps its own way in. As soon as the local
-prepush check passes, rebase on `origin/dev` and `git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed`, run
+other repository keeps its own way in. Land with
+`agentihooks swarm <slug> land`: it rebases on `origin/dev`, runs the prepush check, does
+`git push origin HEAD:dev` and starts again when dev moved. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task from a
 commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.

@@ -63,6 +63,7 @@ ci_prepush: size limits failed; fix them, commit and run again before pushing.
 |---|---|---|
 | `--base REF` | `origin/dev` | The branch the push targets. With the default the gate first runs `git fetch --no-tags origin dev main`, or `dev` alone where the origin holds no `main`; any other ref is used as it stands locally. |
 | `--branch NAME` | the tracked remote branch, else the checked out branch | The branch the push writes, which the changelog fragment stage names the fragment after. |
+| `--landing` | off | The caller has just fetched and rebased, as `agentihooks swarm <id> land` does: skip the fetch and grade only what can have changed since the last green head. See [Landing check](#landing-check). |
 | `--require-fragment` | off | The changelog fragment stage also refuses a branch that adds no `changelog.d/<branch>.md`, as the pull request run does. Without the option it does so once a pull request is open from the branch. |
 
 Every environment variable whose name contains `REDIS`, and
@@ -83,6 +84,24 @@ the cgroup CPU quota. A loaded host checks two runs at once instead of one after
 another; a process allowed one CPU keeps one. Each checker holds about 1.1 GB at
 its peak. A caller that exports `AGENTIHOOKS_TYPE_WORKERS` keeps its own count,
 for example `1` on a host short of memory.
+
+## Landing check
+
+A pass also writes the graded commit and its merge base to `ci_prepush.graded` beside the stamp. With `--landing` the
+gate reads that record and lists the files that differ between the recorded head and `HEAD`, and between the recorded
+merge base and the new one. Then:
+
+- the size stage grades only those files, with the grader's `--files` option; it grades the whole tree when the branch
+  changes `tests/SIZE_ALLOWLIST.json`, or when the merge base's grader has no such option;
+- the Python comment stage is left out when the branch changes none of those files, none of them is gone and the branch
+  leaves `tests/COMMENT_FREE_PATHS.json` alone, since every other file then equals its copy at the merge base;
+- every other stage runs as in a full check.
+
+Every stage runs in full when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
+`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists.
+
+On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
+rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 seconds at the median.
 
 ## Push spacing
 

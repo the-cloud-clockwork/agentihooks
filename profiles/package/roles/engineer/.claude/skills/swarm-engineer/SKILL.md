@@ -174,8 +174,9 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 Fast to dev, gate at main (the delivery-tiers rule). In agentihooks and agentihooks-bundle land
 on dev with no pull request and no merge queue; any other repository keeps its
-own way in. When the local prepush check passes, rebase on `origin/dev` and
-`git push origin HEAD:dev`; never a merge commit, never a force push, never
+own way in. Land with `agentihooks swarm <slug> land`: it rebases on
+`origin/dev`, runs the prepush check, does `git push origin HEAD:dev` and starts again when dev
+moved; a conflict or a red check stops it with the reason. Never a merge commit, never a force push, never
 main. The type gate and the tests of what changed run on dev after it; a red
 one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task yourself

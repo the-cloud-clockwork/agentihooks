@@ -2126,6 +2126,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
+def cmd_land(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import landing
+
+    print(json.dumps(landing.land(args.slug, _worker(store, args), _local_repo(store, args.slug), LedgerClient())))
+
+
 def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
