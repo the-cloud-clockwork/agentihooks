@@ -2993,6 +2993,12 @@ or `swarm-tick.log` in the runtime directory for a scheduled tick. The run is no
 is dropped on the next pass because no live task carries it. The next pass by the owner, or by a new owner after a
 handover, files the same `promo-<run id>-<n>` task once.
 
+When the log of a failed unit job cannot be read, the watch leaves the run unhandled and reads it again on the next
+pass. It counts those passes per run and job in `<prefix>:swarm:<id>:promotion:unread-logs`. After three passes it stops
+reading that log, files the fixer by job name with the words `its log could not be read in 3 passes`, and raises the
+promotion alert naming the run and the job. The counts are deleted when the run is marked handled. The number of passes
+is fixed in `scripts.swarm.promotion_watch` (`UNREAD_PASSES`). No setting changes it.
+
 A run whose failed jobs all failed only at the `Check dev still points at this commit` step, with the annotation that
 `dev` advanced before Sonar analysis, is still reported as superseded and files nothing. Failed jobs that lost their
 runner, or failed on another CI infrastructure fault, share one [infrastructure outage](#runner-outage-runs) that
@@ -3057,6 +3063,7 @@ Run both for the owner and for every swarm in the owner record's `swarm:<id>` fi
 | A red run filed nothing, and its job's cause is held by a `claimed` or `pr` task | Expected. The fixer is at work | Let its holder finish it; the next red pass after it is done files again |
 | A red run filed nothing, and its job's cause is held by an `open` or `blocked` task | No green dev gate run has been handled since the task was filed or left `claimed` or `pr` | Expected. Work the task, or wait for a green run, which releases the hold |
 | A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or it was reported superseded | Read `seen` in the owner record and the tick journal line for the run |
+| A red run filed nothing for up to three passes, and the tick journal says reading dev gate runs failed | The log of a failed unit job cannot be read | Expected. The third unreadable pass files the job by name |
 | A held entry belongs to a `blocked` task after a green run | The task was `claimed` or in `pr` when that green run read the ledger, and was blocked later | The next green dev gate run releases it |
 
 #### Delivery evidence

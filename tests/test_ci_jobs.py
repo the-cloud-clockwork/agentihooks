@@ -530,7 +530,7 @@ def test_the_promotion_watch_reads_the_failed_tests_of_a_carried_shard(
 
     assert promotion_watch.failing_tests(str(tmp_path), shard, gh) == tests
     causes = [(shard["name"], "red")]
-    grouped = [name for name, _ in promotion_watch.test_causes(causes, {shard["name"]: shard}, str(tmp_path), gh)]
+    grouped = [name for name, _ in promotion_watch.test_causes(causes, {shard["name"]: shard}, {shard["name"]: tests})]
     assert grouped == ([f"unit test {test}" for test in tests] or [shard["name"]])
 
 
