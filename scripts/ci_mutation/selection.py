@@ -377,7 +377,8 @@ def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> li
 
 
 def copy_sandbox_files(runner: Any) -> None:
-    """Copy the configured extra paths under mutants/ like mutmut, which would turn every link into a plain file."""
+    """Copy the configured extra paths under mutants/ like mutmut, which would turn every link into a plain file.
+    Configured folders may nest, so a link an earlier folder made is left as it is."""
 
     def linked(folder: str, names: list[str]) -> set[str]:
         return {name for name in names if (Path("mutants") / folder / name).is_symlink()}
@@ -385,7 +386,6 @@ def copy_sandbox_files(runner: Any) -> None:
     for name in runner.Config.get().also_copy:
         source, target = Path(name), Path("mutants") / name
         if source.is_dir():
-            # Configured folders may nest, and copytree cannot replace a link an earlier one made.
             shutil.copytree(source, target, symlinks=True, ignore=linked, dirs_exist_ok=True)
         elif source.exists():
             shutil.copy2(source, target)

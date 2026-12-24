@@ -443,8 +443,8 @@ def test_a_process_run_measures_its_peak_resident_memory(
     command = [sys.executable, "-c", ALLOCATE, str(size), pause]
     result, peak = runner.measure_process(command, tmp_path, timeout, tmp_path / "log")
     assert result == code
-    # A child starts with the peak of the process that forks it, and one long test round grows past any fixed bound.
-    assert size <= peak < 4 * max(size, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+    inherited = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    assert size <= peak < 4 * max(size, inherited)
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
