@@ -451,7 +451,9 @@ def test_a_lane_spoke_skips_an_offer_pinned_to_another_hive_without_asking_the_h
     monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 32, "load5": 0})
     readiness.publish(scoped.for_swarm(SLUG), snapshot(doc([task("pinned", hive="hive-b")])), NOW)
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=lambda _slug: [],
     )
 
     assert lanes.run_once(configs, scoped, Mock(), "hive-a", ("eng",), 0, {}) == ["empty"]
@@ -500,7 +502,9 @@ def test_a_workstation_task_under_events_is_offered_admitted_and_launched_on_the
     found = doc([task("desk", workstation=True)])
     assert readiness.publish(scoped.for_swarm(SLUG), snapshot(found), NOW) == [f"ready:{SLUG}:desk:0:{ROOT}"]
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
     )
     runtime = _launching()
 
@@ -547,7 +551,9 @@ def test_root_with_one_free_slot_launches_the_workstation_task_on_the_poll_after
     found = doc([task("plain"), task("desk", workstation=True)])
     readiness.publish(scoped.for_swarm(SLUG), snapshot(found), NOW)
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
     )
     runtime = _launching()
 
@@ -575,6 +581,7 @@ def test_a_task_whose_offer_dead_lettered_at_its_current_generation_is_placed_on
     configs = SimpleNamespace(
         slugs=lambda: [SLUG],
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
         redis=rig.redis,
     )
     runtime = Mock()
@@ -622,6 +629,7 @@ def test_a_workstation_task_whose_claim_was_withdrawn_at_its_current_generation_
     configs = SimpleNamespace(
         slugs=lambda: [SLUG],
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
         redis=rig.redis,
     )
     runtime = Mock()

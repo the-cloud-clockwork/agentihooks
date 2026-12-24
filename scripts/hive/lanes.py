@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from scripts import serena_router_daemon
@@ -17,6 +18,8 @@ from scripts.hive import account_slots, admission, execution_stop, nats_grant, p
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
+from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -121,6 +124,19 @@ def scoped(store: Any, credentials: str | None) -> Any:
     return store if swarms is None else InScope(store, swarms)
 
 
+def swarm_room(store: Any, slug: str, launching: str) -> tuple[int, int]:
+    """The swarm's live workers across every hive, without the agent being launched, and its max agents."""
+    ceiling = store.config(slug).max_agents
+    if not ceiling:
+        return 0, 0
+    running = sum(
+        1
+        for agent in store.agents(slug)
+        if agent.name != launching and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
+    )
+    return running, ceiling
+
+
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
     committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
@@ -129,7 +145,14 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
+                spoke_config = SpokeConfig(
+                    config,
+                    lane,
+                    hive,
+                    fit=fit(store, hive),
+                    committed=committed,
+                    swarm_room=partial(swarm_room, store, slug),
+                )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)

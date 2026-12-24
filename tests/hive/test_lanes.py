@@ -201,7 +201,9 @@ def configs(engines):
     from scripts.swarm.store import SwarmConfig
 
     return SimpleNamespace(
-        slugs=lambda: list(engines), config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine=engines[slug])
+        slugs=lambda: list(engines),
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine=engines[slug]),
+        agents=lambda _slug: [],
     )
 
 
