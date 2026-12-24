@@ -662,6 +662,15 @@ def test_a_plant_head_a_pull_request_carries_is_taken_in_once(lab: Callable[...,
 
 
 @pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_head_two_plant_branches_carry_is_taken_in_once(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    reader.tips[f"{PLANT_PREFIX}twin"] = HEAD_A
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
+    assert run.tick(NOW) == _lost(HEAD_A)
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
 def test_a_plant_whose_base_cannot_be_resolved_is_tried_again(lab: Callable[..., Run]) -> None:
     reader = FakeReader()
     reader.plant(HEAD_A, NOW - 1000)

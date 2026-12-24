@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
-from scripts.ci_lab.intake import RECONCILE, reconcile
+from scripts.ci_lab.git_auth import GITHUB
+from scripts.ci_lab.intake import RECONCILE, reconcile, slug
 from scripts.ci_lab.webhooks import PLANT, HeadEvent
 
 CADENCE_MS = 120_000
@@ -19,7 +20,6 @@ RECENT_MS = 3_600_000
 FRESH_MS = 86_400_000
 PER_PASS = 4
 PLANT_READS = 20
-GITHUB = "https://github.com/"
 
 Tip = tuple[str, str, str]
 
@@ -92,13 +92,14 @@ class PlantPushes:
         tips, lines = self._listed(reader, served)
         lines += self._read(reader, tips)
         pushed = [(*self.pushes[tip], tip) for tip in tips if tip in self.pushes]
-        taken: list[HeadEvent] = []
+        taken: dict[tuple[str, str], HeadEvent] = {}
         for pushed_ms, actor, (repo, _, head) in sorted(pushed, reverse=True):
             if len(taken) == PER_PASS or not fresh(pushed_ms, now_ms):
                 break
-            if not known(f"{GITHUB}{repo}", head):
-                taken.append(HeadEvent(PLANT, f"{GITHUB}{repo}", head, "", actor, RECONCILE))
-        return taken, lines
+            url = f"{GITHUB}{repo}"
+            if (url, head) not in taken and not known(url, head):
+                taken[url, head] = HeadEvent(PLANT, url, head, "", actor, RECONCILE)
+        return list(taken.values()), lines
 
     def _listed(self, reader: Reader, served: frozenset[str]) -> tuple[list[Tip], list[str]]:
         """Return the plant branch heads of the served repositories and one line for each listing that failed; the
@@ -168,8 +169,10 @@ class Reconciliation:
                 taken.append(event)
             if len(taken) == PER_PASS:
                 break
-        pulled = {event.head for event in taken}
-        plants, named = self.plants.run(reader, now_ms, served, lambda repo, head: head in pulled or known(repo, head))
+        pulled = {(slug(event.repo), event.head) for event in taken}
+        plants, named = self.plants.run(
+            reader, now_ms, served, lambda repo, head: (slug(repo), head) in pulled or known(repo, head)
+        )
         return [*taken, *plants], [*lines, *named]
 
     def _committed_ms(self, reader: Reader, head: tuple[str, str]) -> int:

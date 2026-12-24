@@ -18,6 +18,7 @@
     "tests/ci_lab/test_open_pulls.py::test_a_push_is_the_newest_activity_that_left_the_head_on_the_branch",
     "tests/ci_lab/test_open_pulls.py::test_a_push_that_cannot_be_read_raises_an_os_error",
     "tests/ci_lab/test_open_pulls.py::test_a_plant_listing_that_cannot_be_read_raises_an_os_error",
-    "tests/swarm/test_fresh_checks.py::test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_counts"
+    "tests/swarm/test_fresh_checks.py::test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_counts",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_head_two_plant_branches_carry_is_taken_in_once"
   ]
 }
