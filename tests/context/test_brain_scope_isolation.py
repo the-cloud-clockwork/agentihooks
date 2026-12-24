@@ -410,8 +410,13 @@ def test_the_publish_span_names_the_scoped_feed_channel(brains, monkeypatch):
     assert brain_adapter.feed_channel() == f"brain@{brain_adapter.brain_id()}"
 
 
-ALERT = {"active": True, "severity": "critical", "title": "Disk full", "content": "vault disk full"}
-QUIET = {"active": False}
+ALERT: dict[str, object] = {
+    "active": True,
+    "severity": "critical",
+    "title": "Disk full",
+    "content": "vault disk full",
+}
+QUIET: dict[str, object] = {"active": False}
 Signals = dict[str, dict[str, object] | None]
 
 
