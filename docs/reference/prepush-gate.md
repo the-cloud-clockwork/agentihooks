@@ -9,7 +9,8 @@ nav_order: 44
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
-check and the gate lint stage. The strict type gate and the touched tests run only with
+check, the gate lint stage and, for a push that adds a Python file, the
+[untested modules stage](#untested-modules-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
@@ -301,6 +302,24 @@ through. The stage is left out silently for a push without Python files and in a
 repository without these graders, and with
 `ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.`
 where no release can be read, as in the lint job of a dev push.
+
+## Untested modules stage
+
+The mutation plan of the gate to `main` refuses a changed file that holds a function when no test module matches or
+imports it. This stage asks the same function, `untested` in `scripts/ci_mutation/scope.py`, about the Python files the
+branch adds, so a new module without a test is refused before the push:
+
+```bash
+python -m scripts.ci_prepush.untested --base origin/dev <added Python files>
+```
+
+```text
+untested modules: 1 errors in 1 added files
+::error::scripts/lost.py: not mutated, no matching or importing test modules; add a test module named after it or importing it
+```
+
+It compares names and imports and runs no test. A file without functions, a changed or renamed old module and a file
+outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
 
 ## Troubleshooting
 

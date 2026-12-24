@@ -34,6 +34,7 @@ COMMENT_FREE = "tests/COMMENT_FREE_PATHS.json"
 PACKAGE = "scripts/ci_prepush/"
 WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
+UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -311,6 +312,16 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
+def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file or the
+    repository holds no such check. A renamed file is not an added one."""
+    added = _git(root, "diff", "--name-only", "--find-renames", "--diff-filter=A", f"{base}...HEAD").splitlines()
+    names = [name for name in added if name.endswith(".py")]
+    if not names or not (root / UNTESTED_GRADER).is_file():
+        return []
+    return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
+
+
 def _differing(root: Path, older: str, newer: str) -> set[str]:
     return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
 
@@ -349,6 +360,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
         steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
+    steps.extend(_untested_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():

@@ -343,6 +343,17 @@ def select_tests(root: Path, source: Path, helpers: bool = True) -> list[str]:
     return list(chosen[source, helpers])
 
 
+def untested(root: Path, path: str, chosen: list[str]) -> str:
+    """Return why the gate refuses a changed file that holds a function while no test module is chosen for it, or
+    nothing when it does not."""
+    if chosen or not any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        for node in ast.walk(ast.parse((root / path).read_text()))
+    ):
+        return ""
+    return f"{path}: not mutated, no matching or importing test modules"
+
+
 def read_tests(root: Path) -> dict[Path, str]:
     """Return the text of every Python file under root's tests folder in path order."""
     return {path: path.read_text() for path in sorted((root / "tests").rglob("*.py")) if path.is_file()}

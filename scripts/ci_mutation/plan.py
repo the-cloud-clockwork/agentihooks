@@ -100,11 +100,8 @@ def estimate(
         if selection is not None:
             selection[path] = chosen
         if not chosen:
-            if any(
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                for node in ast.walk(ast.parse((root / path).read_text()))
-            ):
-                raise SystemExit(f"{path}: not mutated, no matching or importing test modules")
+            if refusal := scope.untested(root, path, chosen):
+                raise SystemExit(refusal)
             continue
         tests.update(chosen)
         found, ungraded = mutation_counts(path, (root / path).read_text(), lines)
