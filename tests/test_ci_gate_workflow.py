@@ -444,7 +444,7 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
 
 
 @pytest.mark.feature("dev-count-record-line-never-fills")
-def test_the_newest_waiting_dev_head_records_its_count_outside_the_promotion_queue() -> None:
+def test_the_dev_count_workflow_is_set_to_hold_one_waiting_run_outside_the_promotion_queue() -> None:
     from scripts.ci_branch_lanes import problems
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text())
