@@ -127,6 +127,7 @@ def test_a_sweep_stops_before_its_next_agent_once_revoked(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("hub-claim-lease-pass-timer")
+@pytest.mark.wall_clock
 def test_starting_the_renewal_does_not_wait_on_a_slow_first_call(monkeypatch: pytest.MonkeyPatch) -> None:
     import time
     from threading import Event

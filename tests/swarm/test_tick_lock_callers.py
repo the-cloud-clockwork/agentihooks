@@ -137,6 +137,7 @@ def test_place_master_names_itself_on_take_and_release(
 
 
 @pytest.mark.feature("hub-claim-lease-pass-timer")
+@pytest.mark.wall_clock
 def test_release_tick_lock_returns_at_once_despite_a_stuck_renewal(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
