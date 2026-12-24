@@ -1,0 +1,12 @@
+{
+  "id": "lab-lease-hold-after-a-scheduler-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-roll-keeps-units",
+  "behaviour": "A CI lab unit in flight while the scheduler is replaced ends with one verdict. The scheduler the service builds reaps no expired lease until one lease life, 120 seconds, after its first pass, so a worker whose heartbeats went unanswered renews its lease first and its unit is neither requeued nor lost; a lease no worker renews is reaped when that time ends, and later leases reap as soon as they expire.",
+  "seam": "scripts.ci_lab.scheduler build and Scheduler.tick over the records of an earlier scheduler, with scripts.ci_lab.worker Worker.run_once and drain against scripts.ci_lab.lease_api.serve",
+  "tests": [
+    "tests/ci_lab/test_scheduler_roll.py::test_a_unit_that_runs_while_the_scheduler_is_replaced_ends_with_one_verdict_and_no_requeue",
+    "tests/ci_lab/test_scheduler_roll.py::test_a_lease_that_expired_while_no_scheduler_ran_is_renewed_by_its_worker_s_next_heartbeat",
+    "tests/ci_lab/test_scheduler_roll.py::test_a_lease_no_worker_renews_is_reaped_when_one_lease_life_after_the_start_ends"
+  ]
+}
