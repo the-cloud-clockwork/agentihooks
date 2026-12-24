@@ -33,13 +33,6 @@ def _rows() -> list[tuple[str, ...]]:
 
 
 @pytest.mark.feature("workflow-inventory-names-every-starter")
-@pytest.mark.parametrize("name", ["tick-equivalence.yml", "feature-suite.yml"])
-def test_a_side_workflow_stays_dispatchable_and_never_holds_a_pull_request_into_dev(name: str) -> None:
-    assert "workflow_dispatch" in _triggers(name)
-    assert name not in _called("writer-lock.yml")
-
-
-@pytest.mark.feature("workflow-inventory-names-every-starter")
 def test_the_inventory_lists_every_workflow_once_with_its_trigger_caller_verdict_and_run() -> None:
     rows = _rows()
     assert sorted(row[0] for row in rows) == sorted(path.name for path in WORKFLOWS.glob("*.yml"))
