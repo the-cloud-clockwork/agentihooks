@@ -6275,7 +6275,8 @@ gate must carry its expected diagnostic in the trusted check output text: Ruff `
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
 
 Dispatch both plants with
-`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. Each plant runs in its own
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when
+dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
 job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 
