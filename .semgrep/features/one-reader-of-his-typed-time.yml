@@ -1,0 +1,21 @@
+rules:
+  - id: feature-one-reader-of-his-typed-time
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, the time he last typed decides in one place whether a master may leave:
+      scripts.swarm.operator_grace. The files left out here read it only to keep a delivery out of a pane he types in.
+      Ask operator_grace.held, keeps or talks instead.
+    pattern: $M.last_prompt(...)
+    paths:
+      include:
+        - /hooks
+        - /scripts
+        - '*.test.py'
+      exclude:
+        - /scripts/herdr_gc.py
+        - /scripts/inbox/wake.py
+        - /scripts/swarm/master_prompt_stall.py
+        - /scripts/swarm/master_wake.py
+        - /scripts/swarm/operator_grace.py
+        - /scripts/tick/steps/agents.py
