@@ -832,6 +832,54 @@ def master_start_keeps_session() -> bool:
         return [kept({name}), kept(SwarmError("probe")), kept(gone)] == [True, True, False]
 
 
+def tick_master_start_keeps_session() -> bool:
+    """Whether an automatic master start whose spawn call raised keeps its record while the session lives or cannot be
+    read, and drops it once the session is gone."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+
+    from scripts.handoff import transfers
+    from scripts.swarm import affinity, master_launch, master_move, master_start, master_tick_launch, seat_spawn
+    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm_v2 import finished_seats
+    from scripts.tick.steps import masters
+
+    record = AgentRecord("master@abcdef-0001", MASTER, MASTER, state="starting", seat="master@probe")
+    gone: set[str] = set()
+
+    def place(*launch: Any) -> None:
+        launch[-1](record)
+        raise seat_spawn.SeatFailed(record, SwarmError("probe"))
+
+    def kept(answer: Any) -> bool:
+        listed: dict[str, Any] = {"agents.return_value": []}
+        calls: dict[str, Any] = {"live_names.side_effect": [answer]}
+        store: Any = Mock(**listed)
+        runtime: Any = Mock(**calls)
+        cast(Any, masters)._launch_master("probe", SimpleNamespace(state="running"), store, runtime, 1, False)
+        return not store.drop_agent.called
+
+    with (
+        patch.object(transfers, "attach"),
+        patch.object(transfers, "failed"),
+        patch.object(affinity, "handed_off"),
+        patch.object(affinity, "failed"),
+        patch.object(finished_seats, "end", return_value=[]),
+        patch.object(master_launch, "_filled", return_value={"id": MASTER}),
+        patch.object(master_move, "pinned"),
+        patch.object(master_start, "read", return_value={"task": {"id": MASTER}}),
+        patch.object(master_start, "begin"),
+        patch.object(master_start, "failed", return_value=[]),
+        patch.object(master_tick_launch, "pending", return_value=False),
+        patch.object(seat_spawn, "placed_elsewhere", return_value=""),
+        patch.object(seat_spawn, "no_slot", return_value=""),
+        patch.object(seat_spawn, "place", side_effect=place) as placed,
+        redirect_stderr(StringIO()),
+    ):
+        answers = [kept({record.name}), kept(SwarmError("probe")), kept(gone)]
+        return answers == [True, True, False] and placed.call_count == len(answers)
+
+
 def launch_slot_refusals() -> bool:
     """Whether an account keeps the hub's ceiling beside a hive that reports a smaller one, and a launch whose slot
     request got no answer asks again until its deadline."""

@@ -510,8 +510,14 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
     except tick.seat_spawn.SeatFailed as spawn_failure:
         exc, record = spawn_failure.error, spawn_failure.record
+        no_room = tick.seat_spawn.room_refused(exc)
+        if launched and not no_room and tick.seat_spawn.may_live(runtime, record.name):
+            from scripts.swarm import master_launch
+
+            store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
+            return [master_launch.KEPT.format(name=record.name, error=exc)]
         store.drop_agent(slug, record.name)
-        if tick.seat_spawn.room_refused(exc):
+        if no_room:
             tick.transfers.detach(store, slug, record)
             tick.master_start.withdraw(store, slug, pending)
             return master_refusals.record(store, slug, tick.MASTER, f"the master waits: {exc}", now_ms)
