@@ -46,7 +46,7 @@ from tests.shards import (
 )
 from tests.workflow_commands import refuse_commands
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
 REDIS_PORT = 6379
 _real_connect = socket.socket.connect

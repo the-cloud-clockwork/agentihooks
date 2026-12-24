@@ -42,6 +42,7 @@ def _tagged_wheel(tmp_path):
     return next((tmp_path / "dist").glob("agentihooks-*.whl"))
 
 
+@pytest.mark.network
 def test_wheel_contains_every_hidden_profile_file(tmp_path):
     profiles = REPO / "profiles"
     hidden_files = [
@@ -88,6 +89,7 @@ def _processes_under(root: Path) -> list[int]:
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
+@pytest.mark.network
 def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
     bin_dir = _venv_with(tmp_path, _tagged_wheel(tmp_path))
     home = tmp_path / "home"
@@ -113,6 +115,7 @@ def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
     )
 
 
+@pytest.mark.network
 def test_copied_package_build_accepts_tag_derived_metadata(tmp_path, monkeypatch):
     source = tmp_path / "package"
     source.mkdir()

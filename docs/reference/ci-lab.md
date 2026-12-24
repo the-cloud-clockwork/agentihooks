@@ -3440,14 +3440,24 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
+The manifest is older than the head, so it can name tests the head no longer holds, and one such name
+ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
+its blob at the manifest's commit. A module that changed runs whole, as one unit whose member is the
+module's path, and a module the head lacks makes no unit. A merge group picks a whole module unit when
+its entries invalidate any test the manifest lists for that module. Parameter ids can change while
+their module does not: `run_tests.run` runs a batch that ended before any test ran again on its whole
+modules. When those lack a name the batch holds, that run counts as the first attempt, not as the
+retry of a flake. A whole module that holds no test passes.
+
 A unit runs with an environment that names no browser path, so Playwright finds no Chromium there: a
-test that needs it would skip and its batch would still pass.
-Such a test carries `@pytest.mark.browser` itself, never through its module or class.
-`expand_tests.without_browser_tests` reads the marker from the head's test sources and leaves those tests out of the
+test that needs it would skip and its batch would still pass. It has no Docker daemon and no network
+either. Such a test carries `@pytest.mark.browser`, `@pytest.mark.docker` or `@pytest.mark.network`
+itself, never through its module or class; `expand_tests.LEFT_OUT` lists the three.
+`expand_tests.without_left_out_tests` reads the markers from the head's test sources and leaves those tests out of the
 batches and out of the merge group choice, while the plain tests of the same module stay.
-`PYTEST_INVOCATION` also deselects the marker, for a module that runs whole. A module that holds only
-marked tests makes no unit, since a run that collects no test fails. The marked tests run in the
-Tests jobs on GitHub Actions, which install Chromium.
+`PYTEST_INVOCATION` also deselects the markers, for a module that runs whole. A module that holds only
+marked tests makes no unit. The marked tests run in the Tests jobs on GitHub Actions, which install
+Chromium and have Docker and the network.
 
 `tests/browser_marker.py` holds the rule on every test run: a test without its own marker fails when
 it skips for a missing Chromium, or when a fixture it uses is an open browser. A test that opens the
@@ -5869,7 +5879,8 @@ Each test unit attempt runs on its own writable view of that venv. `run_tests._a
 attempt's sandbox run ends, so a retry builds a fresh one. The view holds real folders only on
 the way to `bin` and each `lib/python*/site-packages` (`venvs.VIEWED`). Every other entry, and
 every entry inside those folders, is a link that keeps the venv entry's own link text. The
-attempt runs the view's `bin/python` with the view's `bin` first on `PATH`, so Python reads the
+attempt runs the view's `bin/python` with the view's `bin` first on `PATH`, then `/usr/local/bin`,
+where the worker image installs `nats-server`, then `/bin:/usr/bin`, so Python reads the
 view's `pyvenv.cfg` link and takes the view as `sys.prefix`. A new file a test writes directly into
 `sysconfig.get_path("purelib")` or `bin`, such as the `.pth` file `tests/dep_inputs.py` writes
 before it starts a child pytest, lands in the view: the shared venv, read only for the baked venv,

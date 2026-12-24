@@ -2494,8 +2494,9 @@ class MirrorExpander:
         if request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, merge_base or request.base):
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
-            suite = expand_tests.units(manifest, contents, head, json.loads(contents.get(DURATIONS, b"{}")), toolchain)
-            listing = expand_tests.without_browser_tests(manifest, contents)
+            durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
+            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former)
+            listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
             if request.tier >= Priority.PROMOTION:
@@ -2610,7 +2611,8 @@ class MirrorExpander:
         unlisted = expand_tests.unlisted_units(manifest, contents, changed, toolchain)
         if chosen == interaction.FULL:
             return suite + unlisted
-        return tuple(unit for unit in suite if chosen.intersection(unit.members)) + unlisted
+        picked = chosen.union(map(expand_tests.module_of, chosen))
+        return tuple(unit for unit in suite if picked.intersection(unit.members)) + unlisted
 
     def _plant_tests(
         self,
