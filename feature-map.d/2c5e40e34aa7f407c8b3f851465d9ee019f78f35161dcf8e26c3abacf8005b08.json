@@ -6,6 +6,7 @@
   "seam": "Session end worker completion with two finished source tasks, and the queued documentation task",
   "tests": [
     "tests/test_documentation_session.py::test_a_commit_a_source_only_mentions_is_no_delivered_change",
+    "tests/test_documentation_session.py::test_every_recorded_commit_adds_its_change_and_a_shared_file_is_named_once",
     "tests/test_documentation_session.py::test_two_finished_sources_each_document_only_their_own_recorded_change"
   ]
 }

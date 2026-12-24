@@ -202,6 +202,21 @@ def test_a_commit_a_source_only_mentions_is_no_delivered_change(
     assert "LandedWidget" not in description
 
 
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_every_recorded_commit_adds_its_change_and_a_shared_file_is_named_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository(tmp_path)
+    second = LANDED.replace("a" * 40, "b" * 40)
+    section = "diff --git a/policy.py b/policy.py\n--- a/policy.py\n+++ b/policy.py\n@@ -0,0 +1 @@\n+class "
+    diffs = {LANDED: f"{section}FirstWidget:\n", second: f"{section}SecondWidget:\n"}
+    evidence = documentation_session.documentation_evidence
+    monkeypatch.setattr(evidence, "commit_diff", diffs.__getitem__)
+    result = evidence.collect(tmp_path, "", {"id": "t1", "proof": {"evidence": f"{LANDED} {second}"}})
+    assert result["files"] == ["policy.py"]
+    assert result["changes"] == diffs[LANDED] + diffs[second]
+
+
 @pytest.mark.parametrize("task", ["master", "t9"])
 def test_a_session_named_for_no_ledger_task_queues_no_documentation_task(world, monkeypatch, task):
     root, _, ledger, jobs = world
