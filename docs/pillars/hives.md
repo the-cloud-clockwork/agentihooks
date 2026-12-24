@@ -2560,7 +2560,9 @@ admission adds them on every claim.
 #### What the admission adds
 
 The admission takes the seat of a saved launch assignment, else the seat the handoff names; a preferred seat that is
-taken gives way to the lowest free seat of the lane. After it occupies the seat, it reads the task's stored handoff.
+taken gives way to the lowest free seat of the lane. A seat whose agent is starting but not listed yet counts as taken for
+two minutes. When another hive's admission starts an agent on the seat during the choice, the admission is refused and
+its claim released, so that agent is never replaced. After it occupies the seat, it reads the task's stored handoff.
 
 | Stored for the task | The spawn task carries |
 |---|---|

@@ -464,6 +464,7 @@ class Admission:
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
+        from scripts.swarm.master_start import DEADLINE_MS
 
         task_id, lane, now = request["task"], request["lane"], self.clock()
         row = rows[task_id]
@@ -471,12 +472,17 @@ class Admission:
         if not self.store.claim(slug, task_id, name, tick.LEASE_MS):
             return None
         timer.mark("claim")
-        taken = {agent.seat for agent in self.store.agents(slug)}
+        occupants = self.store.execution_occupants(slug)
+        taken = {agent.seat for agent in self.store.agents(slug)} | {
+            seat
+            for seat, occupant in occupants.items()
+            if occupant.state == "starting" and now - occupant.started_at < DEADLINE_MS
+        }
         saved = cast(Any, self.store).redis.hget(self.store.key(slug, "launch-assignments"), task_id)
         preferred = cast(str, json.loads(saved)["seat"] if saved else self.store.handoff_seat(slug, task_id))
         seat = tick._free_seat(slug, lane, taken, preferred)
         record = AgentRecord(name, lane, task_id, seat=seat, state="starting", started_at=now, hive=request["hive"])
-        previous = self.store.execution_occupants(slug).get(seat)
+        previous = occupants.get(seat)
         timer.mark("seat")
         try:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
