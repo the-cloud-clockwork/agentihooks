@@ -375,8 +375,8 @@ Run the MCP server directly (useful for testing):
 MCP_CATEGORIES=channels,enforcement <your venv>/bin/python -m hooks.mcp
 ```
 
-That runs it in the foreground on stdio, which is only useful for testing. To run
-it as a daemon for a network transport, use `agentihooks mcp start` — it resolves
+That runs it in the foreground over HTTP on the port the machine's own server
+uses; set `MCP_PORT` to a free one. To run it as a daemon, use `agentihooks mcp start` — it resolves
 the interpreter, picks a supervisor, and records the pid. See
 [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 

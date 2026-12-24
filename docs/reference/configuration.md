@@ -48,21 +48,20 @@ These variables control how `agentihooks init` installs and configures Claude Co
 
 ## MCP Transport
 
-Only relevant when running `agentihooks` as a network server instead of a
-per-session stdio subprocess -- for clients that filter stdio MCP servers out at
-load time. See [MCP Transport](../hooks/mcp-transport.md) for the full setup.
+The `agentihooks` MCP server is one process per machine that every session
+reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MCP_TRANSPORT` | `stdio` | `stdio`, `sse`, or `streamable-http`. An unrecognised value warns on stderr and falls back to `stdio`. |
+| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default; an unrecognised value warns on stderr and falls back to it. |
 | `MCP_HOST` | `localhost` | Bind address for network transports, and the host written into the `~/.claude.json` url. The loopback bind is the only access boundary -- neither transport carries authentication. Spelled `localhost` rather than `127.0.0.1` deliberately: an enterprise policy was observed dropping a dotted-quad entry from the client's configured-server set outright. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/). |
 | `MCP_SCHEME` | `http` | Scheme in the `~/.claude.json` url. The daemon serves plaintext, which is correct for a loopback bind; set `https` only when a TLS reverse proxy fronts it. |
-| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |
+| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; `none` leaves the server to whoever runs the container; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |
 | `MCP_PORT` | `8642` | Bind port for network transports. |
 | `MCP_SSE_PATH` | `/sse` | Event-stream path under `sse`. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | Endpoint path under `streamable-http`. |
-| `MCP_STATELESS_HTTP` | `false` | Stateless HTTP mode. Only relevant behind a non-sticky reverse proxy. |
-| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). Required under a network transport, where one process serves every session and the environment cannot identify the caller. |
+| `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
+| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). One process serves every session, so its environment cannot identify the caller. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Read by `agentihooks init` only, overriding `MCP_TRANSPORT` for that run. Use for a one-off install without editing `~/.agentihooks/.env`. |
 
 ---

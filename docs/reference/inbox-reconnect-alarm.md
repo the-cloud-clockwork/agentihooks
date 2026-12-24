@@ -55,7 +55,7 @@ listed by the workflow in `CI_CHANGED_TESTS`:
 |---|---|
 | `tests/inbox/test_channel_reconnect.py` | Runs the inbox channel under the reconnect alarm |
 | `tests/test_profile_browser.py` | Patches `mcp.server.stdio.stdio_server` |
-| `tests/test_profile_connectors.py`, `tests/test_mcp_registry.py`, `tests/test_mcp_lazy.py`, `tests/test_mcp_session.py`, `tests/test_serena_router.py` | Import or patch the mcp SDK |
+| `tests/test_profile_connectors.py`, `tests/test_mcp_registry.py`, `tests/test_mcp_session.py`, `tests/test_serena_router.py` | Import or patch the mcp SDK |
 | Others marked `xdist_group("mcp-sdk")` | Run `grep -rl 'xdist_group("mcp-sdk")' tests` for the current list |
 
 The sequence on a cold worker:
