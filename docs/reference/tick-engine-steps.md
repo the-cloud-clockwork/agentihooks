@@ -736,10 +736,9 @@ plus `orphans`. Three steps need exactly that set:
 
 `registry.latest_start(name, steps)` follows the longest needs path to a step
 and sums the floors on that path, or the budget of a step that declares no
-floor. `SPAWN_START_S` is 40 seconds, `CRITICAL_S` less
-`scripts.tick.pool.SPAWN_RESERVE_S`. `tests/tick/test_budgets.py` builds
-`settle` with only its seven prerequisites and asserts a latest start of 22
-seconds, the `reap` floor, below `SPAWN_START_S` whatever the live budgets.
+floor. `tests/tick/test_budgets.py` builds `settle` with only its seven
+prerequisites and asserts a latest start of 22 seconds, the `reap` floor, below
+forty seconds whatever the live budgets.
 This bounds when a step that needs the set can start once each prerequisite
 finishes or is left behind by its budget; it does not bound that step's
 completion.
@@ -748,6 +747,15 @@ The flat pass graph keeps a barrier between each site and the next (see
 [The flat pass graph](#the-flat-pass-graph)), so unrelated earlier sites can
 still add waiting time. Forty seconds is a prerequisite graph bound, not a
 measured wall time guarantee for the pass.
+
+### The time held back for dispatch seat
+
+`scripts.tick.pool.RESERVE_SHARES` holds back the last twentieth of the
+critical lane, three of its sixty seconds, for `dispatch seat`. Every step it
+needs, directly or through another, `quota notice` among them, runs against the
+lane less those seconds. One cut there does not drop `dispatch seat`, which
+then runs on the last stored quota decision. `settle` has no such reserve: it
+marks an empty swarm drained, so it runs only when the steps it needs ended.
 
 ### The flat pass graph
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +32,19 @@ UNREAD = (
 HOST = "github.com"
 SECONDS = 15
 FAILURES = (OSError, subprocess.SubprocessError, TimeoutError, ValueError, KeyError, TypeError)
+
+
+PASS: ContextVar[dict[tuple[str, str], list[str]] | None] = ContextVar("release_tags_pass", default=None)
+
+
+@contextmanager
+def one_pass() -> Iterator[None]:
+    """Keep each repository's tags after their first good read until the block ends."""
+    token = PASS.set({})
+    try:
+        yield
+    finally:
+        PASS.reset(token)
 
 
 def version(tag: str) -> tuple[int, ...] | None:
@@ -59,8 +74,14 @@ def repository(config: SwarmConfig) -> str:
 
 
 def tags(config: SwarmConfig) -> list[str]:
-    """The repository's tag names, empty when the lookup failed."""
-    return lookup(config)[0]
+    """The repository's tag names, read once inside ``one_pass``, empty when the lookup failed."""
+    kept, key = PASS.get(), (config.repo_origin, config.repo)
+    if kept is not None and key in kept:
+        return kept[key]
+    found, why = lookup(config)
+    if kept is not None and not why:
+        kept[key] = found
+    return found
 
 
 def lookup(config: SwarmConfig) -> tuple[list[str], str]:

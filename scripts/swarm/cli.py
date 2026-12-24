@@ -114,6 +114,7 @@ from scripts.swarm import (
     ready,
     reaper,
     reboot,
+    release_wait,
     remote_control,
     restore_parts,
     review_rounds,
@@ -672,6 +673,7 @@ def _end_hold(store: RedisStore, slug: str, token: str, keeping: Token[Any], rev
 
 @timing.instrument_tick
 @scope.one_pass()
+@release_wait.one_pass()
 @outage.guard_tick
 @ledger_route.tick
 def run_tick(

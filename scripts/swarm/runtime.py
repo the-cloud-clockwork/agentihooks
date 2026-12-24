@@ -466,6 +466,10 @@ class HerdrRuntime:
         )
         return f"no {' or '.join(harnesses)} account has placeable quota seats" + (f": {warnings}" if warnings else "")
 
+    def quota_rows(self, now: float, refresh: bool = False) -> list[capacity.Account]:
+        read = self.quota_accounts or capacity.accounts
+        return read(dict(os.environ), now, refresh=refresh)
+
     def quota_snapshot(
         self,
         config: SwarmConfig,
@@ -474,11 +478,11 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
+        rows: list[capacity.Account] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         from scripts.tick import quota_compute
 
-        read = self.quota_accounts or capacity.accounts
-        self._quota_accounts = read(dict(os.environ), now, refresh=refresh)
+        self._quota_accounts = self.quota_rows(now, refresh) if rows is None else rows
         self._quota_spawn_owned = False
         self._quota_held = {}
         accounts = self._quota_successor_accounts(requirements) if requirements else None
