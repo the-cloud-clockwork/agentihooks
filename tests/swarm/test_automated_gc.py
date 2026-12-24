@@ -459,6 +459,7 @@ def test_activity_history_retains_only_the_last_three_answers(world):
     assert automated_gc.state(store, SLUG, agent)["answers"] == replies[-3:]
 
 
+@pytest.mark.parametrize("wrong", ["reference", "sender"])
 def test_unrelated_activity_answers_are_not_recorded(world, wrong):
     from scripts.swarm import automated_gc
 
@@ -475,6 +476,7 @@ def test_unrelated_activity_answers_are_not_recorded(world, wrong):
     inbox.close.assert_not_called()
 
 
+@pytest.mark.parametrize("hold", ["heartbeat", "wait", "outage"])
 def test_activity_holds_prevent_collection(world, hold):
     from scripts.swarm import automated_gc
 
@@ -490,6 +492,7 @@ def test_activity_holds_prevent_collection(world, hold):
         runtime.observe.assert_called_once_with(agent)
 
 
+@pytest.mark.parametrize("source", ["heartbeat", "prompt"])
 def test_recent_idle_activity_postpones_the_next_question(world, source):
     from scripts.swarm import idle
 

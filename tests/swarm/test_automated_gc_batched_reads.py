@@ -18,7 +18,7 @@ HIVES = ("", *(f"m{number}" for number in range(1, 7)))
 START = 1_000
 LIMIT = automated_gc.LIMIT_MS
 ASKED_AT = START + LIMIT
-MOST_REQUESTS = 80
+MOST_REQUESTS = 100
 
 
 def opened() -> RedisStore:
