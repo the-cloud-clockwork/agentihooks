@@ -97,22 +97,43 @@ def _lead(task: dict) -> str:
     return task.get("merged_into") or task["id"]
 
 
-def sharers(doc: dict, task: dict) -> list[str]:
+def sharers(doc: dict[str, Any], task: dict[str, Any]) -> list[str]:
     if not task.get("plan_lines"):
         return []
-    held = _region(task)
+    tasks: list[dict[str, Any]] = doc.get("tasks") or []
+    held = _document(doc, task)
     return [
-        other["id"]
-        for other in doc.get("tasks", [])
+        str(other["id"])
+        for other in tasks
         if other["id"] != task["id"]
         and other.get("state") != "done"
-        and _region(other) == held
+        and other.get("plan_lines") == task["plan_lines"]
+        and (other.get("phase") or "") == (task.get("phase") or "")
+        and _document(doc, other) == held
         and _lead(other) != _lead(task)
     ]
 
 
-def _region(task: dict[str, Any]) -> tuple[Any, Any]:
-    return task.get("phase") or task.get("plan_url"), task.get("plan_lines")
+def _document(doc: dict[str, Any], task: dict[str, Any]) -> str:
+    """The plan a task's lines count in: its slice's plan, which a republish moves while the task's link stays, else the
+    plan its own link names, else its phase's plan."""
+    if held := str(task.get("slice") or ""):
+        return f"plans/{held.split('/')[1].split('.')[0]}"
+    link = str(task.get("plan_url") or "")
+    if own := _plan_of(doc, link):
+        return own
+    if not task.get("phase"):
+        return link
+    phase: dict[str, Any] = _phase(doc, task["phase"]) or {}
+    ref: dict[str, str] = phase.get("plan_ref") or {}
+    return str(
+        phase.get("plan") or _plan_of(doc, ref.get("artifact", "")) or _plan_of(doc, str(phase.get("plan_url") or ""))
+    )
+
+
+def _plan_of(doc: dict[str, Any], link: str) -> str:
+    rows: list[dict[str, Any]] = doc.get("plans") or []
+    return next((f"plans/{row['id']}" for row in rows if link and link in (row.get("url"), row.get("artifact"))), "")
 
 
 def own_rows(text: str, lines: str, task: dict) -> list[tuple[int, str]]:
