@@ -1099,6 +1099,23 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
     ]
 
 
+@pytest.mark.feature("hive-roll-loses-no-work")
+@pytest.mark.parametrize(("wait_s", "recovery_at"), [(30, 30), (180, 180), (300, 180), (375, 195), (1200, 1020)])
+def test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wait_s: int, recovery_at: int
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 99)
+    monkeypatch.setattr(remove, "_recover", lambda store, hive, wait, remaining, host: f"recovered after {wait}")
+
+    assert remove.settle(store, member, wait_s, _host(clock, Run(), tmp_path)) == f"recovered after {recovery_at}"
+
+    assert clock.now == recovery_at
+    [entry] = registry.show(store.redis, member)["drains"]
+    assert entry["deadline_at"] == 1_793_500 + wait_s * 1000
+
+
 @pytest.mark.feature("master-handoff-carries-orders")
 def test_a_master_still_running_at_the_deadline_gets_a_recovery_envelope_naming_its_orders_unknown(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
