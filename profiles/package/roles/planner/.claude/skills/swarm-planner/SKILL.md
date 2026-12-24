@@ -92,7 +92,7 @@ in step 3. Never publish that plan again.
    Mark every fix as a fix: an unmarked fix skips the new session proof,
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-   add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`,
+   add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`, `bundle-enforcement-ends`,
    `cleanup-batched-reads`, `commit-close-outcome`, `delivery-week-median`,
    `documentation-own-evidence`, `done-recheck-dev-commit`, `expert-room-hold`, `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`, `graphql-protection-refused`, `hand-started-master-record`,
    `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `inbox-every-hive`, `intent-own-text`, `ledger-life-leftovers`,
