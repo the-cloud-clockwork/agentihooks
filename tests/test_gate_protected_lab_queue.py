@@ -10,6 +10,7 @@ import pytest
 
 from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 from tests.ci.lab_wiring import legacy_lab_wiring
+from tests.gate_workflow_forms import legacy_gate_workflows
 
 pytestmark = pytest.mark.unit
 
@@ -25,8 +26,6 @@ _PINNED = (
 )
 _WIDENED = ('if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .')
 _GATE_EVENTS = f"{_EVENTS} || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
-from tests.gate_workflow_forms import legacy_gate_workflows
-
 Workflows = dict[str, dict[str, Any]]
 
 
@@ -41,7 +40,6 @@ def _gated(job: dict[str, Any]) -> dict[str, Any]:
     _step(rendering, "actions/checkout@v4")["with"]["ref"] = _GATE_BASE
     _step(rendering, "verdict")["env"]["HEAD"] = _GATE_HEAD
     return rendering
-
 
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
