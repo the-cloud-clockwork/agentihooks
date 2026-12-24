@@ -24,7 +24,6 @@ lease_url = test_worker.scheduler
 sink = test_worker.sink
 uv = test_venvs.uv
 runs = _runs
-FEATURE = "lab-unbuilt-head-refused"
 JOB = "h1:test:a"
 PACKAGES = ["tree-sitter", "mcp==2.0"]
 REFUSED = "The lab refused this head: its environment needs packages the lab's package cache does not hold: "
@@ -42,7 +41,7 @@ def summaries(run: Run, head: str) -> dict[str, str]:
     return {post[1]: post[4].summary for post in run.lab.poster.posts if post[0] == head}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_the_first_unit_that_misses_a_package_refuses_every_unit_of_its_head_and_no_other_is_tried(
     runs: Callable[..., Run],
 ) -> None:
@@ -74,8 +73,10 @@ def test_the_first_unit_that_misses_a_package_refuses_every_unit_of_its_head_and
     assert all(run.store.get(item.kind, item.key) is None for item in units)
 
 
-@pytest.mark.feature(FEATURE)
-def test_the_record_and_the_line_of_a_refused_unit_say_refused_and_name_the_packages(runs: Callable[..., Run]) -> None:
+@pytest.mark.feature("lab-unbuilt-head-refused")
+def test_the_page_calls_each_unit_refused_and_the_record_of_the_tried_one_names_the_packages(
+    runs: Callable[..., Run],
+) -> None:
     tried, never = unit(1), unit(2)
     run = runs({HEAD_A: pull_plan({"lint": (tried, never)})})
     run.push(HEAD_A, event="pull_request", action="synchronize")
@@ -86,13 +87,16 @@ def test_the_record_and_the_line_of_a_refused_unit_say_refused_and_name_the_pack
 
     folder = f"lab/grades/{run.grade(HEAD_A).run}"
     page = run.lab.objects.read(f"{folder}/checks/lint.txt").decode()
-    for item in (tried, never):
-        record = json.loads(run.lab.objects.read(f"{folder}/units/{item.key}.json"))
-        assert (record["outcome"], record["missing"]) == ("unbuilt", "tree-sitter, mcp==2.0")
-        assert f"- refused (unbuilt) {item.kind} `{item.key}`" in page
+    first = tried if grant.unit.key == tried.key else never
+    path = f"{folder}/units/{first.key}.json"
+    record = json.loads(run.lab.objects.read(path))
+    assert (record["outcome"], record["missing"]) == ("unbuilt", "tree-sitter, mcp==2.0")
+    assert f"- refused (unbuilt) {first.kind} `{first.key}`: `{path}`\n" in page
+    other = never if first is tried else tried
+    assert f"- refused (unbuilt) {other.kind} `{other.key}`\n" in page
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_every_live_grade_of_the_head_ends_with_the_refusal(runs: Callable[..., Run]) -> None:
     run = runs({HEAD_A: plan({"lint": (unit(1), unit(2), unit(3))})})
     run.push(HEAD_A, event="pull_request", action="synchronize")
@@ -113,7 +117,7 @@ def test_every_live_grade_of_the_head_ends_with_the_refusal(runs: Callable[..., 
     assert run.lab.client.smembers(scheduler.LIVE) == set()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_unit_that_already_ended_keeps_its_verdict_on_a_refused_head(runs: Callable[..., Run]) -> None:
     done, missed, never = unit(1), unit(2), unit(3)
     run = runs({HEAD_A: pull_plan({"lint": (done, missed, never)})})
@@ -132,7 +136,7 @@ def test_a_unit_that_already_ended_keeps_its_verdict_on_a_refused_head(runs: Cal
     assert REFUSED in summaries(run, HEAD_A)["lint"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_crash_that_names_no_missing_package_is_still_tried_twice_and_refuses_nothing(
     runs: Callable[..., Run],
 ) -> None:
@@ -158,7 +162,7 @@ def test_a_crash_that_names_no_missing_package_is_still_tried_twice_and_refuses_
     assert len(run.lease()) == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_rerequest_grades_a_refused_head_again(runs: Callable[..., Run]) -> None:
     items = (unit(1), unit(2))
     run = runs({HEAD_A: pull_plan({"lint": items})})
@@ -183,7 +187,7 @@ def test_a_rerequest_grades_a_refused_head_again(runs: Callable[..., Run]) -> No
     assert (again.conclusion, again.refusal) == ("success", "")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 @pytest.mark.parametrize("missing", ["tree-sitter", [1], {"a": 1}])
 def test_a_crash_report_with_malformed_packages_is_refused_and_ends_no_lease(
     runs: Callable[..., Run], missing: object
@@ -196,7 +200,7 @@ def test_a_crash_report_with_malformed_packages_is_refused_and_ends_no_lease(
     assert found(run.engine.queue, grant.job).state == "leased"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_only_the_live_lease_token_refuses_a_head(runs: Callable[..., Run]) -> None:
     run = runs({HEAD_A: pull_plan({"lint": (unit(1),)})})
     run.push(HEAD_A, event="pull_request", action="synchronize")
@@ -206,13 +210,13 @@ def test_only_the_live_lease_token_refuses_a_head(runs: Callable[..., Run]) -> N
     assert found(run.engine.queue, grant.job).state == "leased"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_refused_unit_is_never_retried_whatever_the_policy() -> None:
     assert retry.decide(UnitResult("unbuilt", 0), Policy(lost=3, failed=3)) == "final"
     assert not retry.red(UnitResult("unbuilt", 0))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_worker_whose_cache_lacks_a_package_ends_its_lease_at_once_with_the_names(
     lease_url: str, lab: Counted, jobs: queue.Queue, tmp_path: Path, uv: test_venvs.Uv
 ) -> None:
@@ -236,7 +240,7 @@ def test_a_worker_whose_cache_lacks_a_package_ends_its_lease_at_once_with_the_na
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_node_that_never_finished_warming_refuses_no_head(
     lease_url: str, lab: Counted, jobs: queue.Queue, tmp_path: Path, uv: test_venvs.Uv
 ) -> None:

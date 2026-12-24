@@ -6,7 +6,7 @@
   "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and a recording poster, POST /crash of scripts.ci_lab.lease_api, and scripts.ci_lab.worker.Worker.run_once with scripts.ci_lab.venvs.venv_for over a stand in uv",
   "tests": [
     "tests/ci_lab/test_unbuilt_head.py::test_the_first_unit_that_misses_a_package_refuses_every_unit_of_its_head_and_no_other_is_tried",
-    "tests/ci_lab/test_unbuilt_head.py::test_the_record_and_the_line_of_a_refused_unit_say_refused_and_name_the_packages",
+    "tests/ci_lab/test_unbuilt_head.py::test_the_page_calls_each_unit_refused_and_the_record_of_the_tried_one_names_the_packages",
     "tests/ci_lab/test_unbuilt_head.py::test_every_live_grade_of_the_head_ends_with_the_refusal",
     "tests/ci_lab/test_unbuilt_head.py::test_a_unit_that_already_ended_keeps_its_verdict_on_a_refused_head",
     "tests/ci_lab/test_unbuilt_head.py::test_a_crash_that_names_no_missing_package_is_still_tried_twice_and_refuses_nothing",
