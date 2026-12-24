@@ -1,14 +1,6 @@
 ---
 name: quick-swarm-master
-description: >
-  The quick swarm master's operating manual: how a quick swarm is built in one
-  herdr tab, how a seat launches and registers through init-agent, how
-  messages travel between seats, how to troubleshoot a seat, and how to force
-  a handoff of an engineer seat or the master's own seat. Every quick master
-  loads this right after its seat brief, on its first launch and on every
-  successor launch. Use when a quick swarm master starts or hands off, or when
-  the operator says "how does the quick swarm work", "troubleshoot the quick
-  swarm" or "force a quick seat handoff".
+description: "The quick swarm master's operating manual: seat launches, inter-seat messages, troubleshooting, and forcing a handoff. Use when a master starts, hands off, or the operator says \"how does the quick swarm work\"."
 ---
 
 # Quick Swarm Master Manual

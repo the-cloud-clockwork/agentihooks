@@ -1,6 +1,6 @@
 ---
 name: task-completion-reviewer
-description: Checks whether the tasks of a list, in a Google Doc, a swarm ledger or a file, are really finished, against proof it finds itself. Answers one line per task - not done, half done, done, proven or not checked. READ-ONLY, never changes or starts anything.
+description: Checks whether listed tasks (doc, ledger or file) are really finished, against proof it finds itself. Reports one line per task's state. READ-ONLY, never changes or starts anything.
 model: sonnet
 tools:
   - Read

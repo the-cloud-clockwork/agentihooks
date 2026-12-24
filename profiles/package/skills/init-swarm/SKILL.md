@@ -1,13 +1,6 @@
 ---
 name: init-swarm
-description: >
-  Turn an accepted plan into a running swarm: a name the operator picks, ledger content with phases, phase
-  dependencies and manual or automatic planning, one swarm init command that creates the swarm and its ledger,
-  PR sized tasks in the eng and ci lanes, then start. Takes
-  code plans and plans for ops, troubleshooting, tuning or research work, whose
-  tasks carry a kind and a proof contract. Use when the operator says
-  "init swarm", "init-swarm", "start a swarm for this plan", or asks for an
-  accepted plan to be run by agents.
+description: "Turns an accepted plan into a running swarm: a ledger with phases and PR-sized tasks, then start. Covers code, ops and research. Use when the operator says \"init swarm\", \"init-swarm\", or \"start a swarm for this plan\"."
 argument-hint: "<plan-file> --repo DIR [--template NAME]"
 ---
 

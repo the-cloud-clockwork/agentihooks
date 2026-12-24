@@ -5,12 +5,12 @@ description: A swarm tick step is added or changed only through the tick pattern
 
 # Tick Pattern
 
-A tick task loads the `tick-step` skill first. A tick step is:
+Tick task → `tick-step` skill first. A tick step is:
 
-1. A registered step in `scripts/tick/steps/<module>.py` declaring name, group, lane, needs, reads, writes, effects and feature, with a floor row in `budgets.FLOORS` at an interval of 60, 120 or 600.
-2. A body declaring what it reads and writes, reaching other systems only through the ports in `effects`; no new function in `scripts/swarm/tick.py`. One exception: a health check keeps its own value between passes through `scripts/swarm/health/kept.py`, read and written by that check's module alone and undeclared; a value another module reads is a declared domain through a port.
-3. A scenario row in `tests/swarm/tick_scenarios/steps.json`, a feature test in `tests/tick/steps/` and a `feature-map.json` entry.
-4. A catalogue entry: `python -m scripts.tick.catalogue check` holds the registry against the feature map and the scenario index.
-5. One kind of change per landing; a move cites the tick equivalence and planted fault run ids.
+1. Registered step: `scripts/tick/steps/<module>.py` (name/group/lane/needs/reads/writes/effects/feature); floor row in `budgets.FLOORS`, interval 60/120/600.
+2. Reads/writes declared; other systems only via `effects` ports; no new `scripts/swarm/tick.py` function. Exception: a health check's own kept value (`scripts/swarm/health/kept.py`) stays undeclared, module-owned; else a declared port.
+3. Scenario: `tests/swarm/tick_scenarios/steps.json`; feature test: `tests/tick/steps/`; entry: `feature-map.json`.
+4. Catalogue: `python -m scripts.tick.catalogue check` vs feature map/index.
+5. One change-kind per landing; a move cites tick equivalence and planted fault ids.
 
-Scaffold with `python -m scripts.tick.new_step <name> --group --lane --interval --effects --feature --module`; grade with `python -m scripts.tick_pattern --base <origin/dev checkout>`.
+Scaffold: `python -m scripts.tick.new_step <name> --group --lane --interval --effects --feature --module`. Grade: `python -m scripts.tick_pattern --base <origin/dev checkout>`.

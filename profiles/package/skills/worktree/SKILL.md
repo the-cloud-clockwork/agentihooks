@@ -1,12 +1,6 @@
 ---
 name: worktree
-description: >
-  Create, list and remove the git worktree an agentic session works in, the same
-  way in every repo: ~/dev/worktrees/REPO/NAME, branch NAME cut from fresh
-  origin/BASE, where BASE is the WT_BASE_BRANCH setting (default dev). Run it as the first act of any development cycle, before the first
-  edit. Use when a session starts work in a repo, when the operator says
-  "worktree", "new worktree", "wt new", "list worktrees", "clean up the worktree",
-  or when overlapping sub-agent work needs its own isolated checkout.
+description: "Creates, lists and removes the git worktree a session works in, cut from origin/BASE. Run first in any cycle. Use when the operator says \"worktree\", \"new worktree\", \"wt new\", \"list worktrees\", or \"clean up the worktree\"."
 argument-hint: "new [--from REF] | tmp [--from REF] | ls [--all] | done <name> [--force | --pushed]"
 ---
 

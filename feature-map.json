@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "doctrine-size-ratchet",
+      "origin": "inventory",
+      "behaviour": "Every package manifesto and rule measures at or below the size stored in tests/DOCTRINE_SIZE_BASELINE.json; the baseline only shrinks, written by scripts/doctrine_size.py --write after a reduction, and a file the baseline names must exist.",
+      "seam": "scripts/doctrine_size.py measure over profiles/package/manifestos and profiles/package/rules",
+      "tests": [
+        "tests/profiles/test_doctrine_size.py::test_every_package_doctrine_file_stays_within_its_baseline",
+        "tests/profiles/test_doctrine_size.py::test_a_grown_file_is_named"
+      ]
+    },
+    {
       "id": "worker-no-typed-pane-waits",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-no-typed-waits",

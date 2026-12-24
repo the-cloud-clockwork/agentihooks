@@ -1,11 +1,6 @@
 ---
 name: get-agents-quota
-description: >
-  Show the quota left for every configured agent harness (each Claude account
-  and Codex) and name the Claude account the running session is routed to. Use
-  when the operator says "get agents quota", "get-agents-quota", "get current
-  balance", "which account am I on", "how much Codex quota is left", "what
-  balance is this session using", or asks which agent has quota left.
+description: "Shows quota left for every agent harness and the account the session is routed to. Use when the operator says \"get agents quota\", \"get-agents-quota\", \"which account am I on\", or asks about remaining quota."
 ---
 
 # Get Agents Quota

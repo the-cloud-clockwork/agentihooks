@@ -1,10 +1,6 @@
 ---
 name: terminate-agent
-description: >
-  List or terminate a live Claude Code or Codex agent by exact session name,
-  UUID, or PID. Use when the operator says "terminate agent", "kill agent", "stop agent",
-  "kill Claude session", "kill Codex session", or asks which agent sessions
-  are running before terminating one.
+description: "Lists or terminates a live Claude Code or Codex agent by exact session name, UUID or PID. Use when the operator says \"terminate agent\", \"kill agent\", \"stop agent\", \"kill Claude session\", or \"kill Codex session\"."
 argument-hint: "[NAME|UUID|PID] [--type claude|codex|any] [--list] [--dry-run] [--stand-down] [--swarm SLUG]"
 ---
 

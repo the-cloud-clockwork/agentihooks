@@ -1,6 +1,6 @@
 ---
 name: triage-priorities
-description: Triages a swarm ledger's Priorities with the operator in the master pane. It lists every priority with its item state and clears the resolved ones, then puts the rest to the operator in rounds of at most four prompts. Each decision goes to the ledger as a relayed decision, a comment, a closed follow up or a task change, and its priority is cleared. Use when the operator says "triage priorities", "go through the priorities", "clear the priorities", "what is waiting on me", or when Priorities pile up on the master's ledger.
+description: "Triages a swarm ledger's Priorities with the operator: lists each state, clears resolved ones, then puts the rest in rounds of four. Use when the operator says \"triage priorities\" or \"what is waiting on me\"."
 ---
 
 # Triage Priorities

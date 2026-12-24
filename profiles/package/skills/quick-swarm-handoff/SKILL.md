@@ -1,11 +1,6 @@
 ---
 name: quick-swarm-handoff
-description: >
-  Hand a quick swarm seat to a successor that starts in the same herdr pane:
-  write the seat's Handoff v2 into its seat folder, record lessons, then run the
-  quick handoff command. Use when the operator says "hand off this quick seat",
-  when a quick swarm member reaches HANDOFF PREPARATION or CONTEXT RECYCLE, or
-  when a quick seat must be recycled.
+description: "Hands a quick swarm seat to its successor in the same pane: writes its Handoff v2, runs the quick handoff command. Use when the operator says \"hand off this quick seat\", or on HANDOFF PREPARATION or CONTEXT RECYCLE."
 ---
 
 # Quick Swarm Handoff

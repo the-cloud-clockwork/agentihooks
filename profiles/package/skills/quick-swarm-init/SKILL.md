@@ -1,11 +1,6 @@
 ---
 name: quick-swarm-init
-description: >
-  Start a quick swarm in the current herdr tab: this session becomes the master
-  in pane 1 and up to four engineers open in the panes beside it, with all
-  state in one scratchpad folder and no Redis or ledger server. Use when the
-  operator says "start a quick swarm", "quick swarm", "open a quick swarm with
-  N agents" or "quick swarm with codex engineers".
+description: "Starts a quick swarm in the current herdr tab: this session becomes master, up to four engineers open beside it, state in one scratchpad folder. Use when the operator says \"start a quick swarm\" or \"quick swarm\"."
 argument-hint: "[--agents N] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON]"
 ---
 
