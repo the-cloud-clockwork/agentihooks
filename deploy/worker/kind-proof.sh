@@ -272,3 +272,6 @@ replacement_member="$(member_id "$replacement")"
 prove_worker "$replacement_member" | tee "$out/replacement.txt"
 echo 'replacement pod reused the mounted member credential without minting again' | tee -a "$out/replacement.txt"
 echo 'worker hive kind registration and scratch order acknowledgement: passed'
+if [[ ${HIVE_TWO_PODS:-false} == true ]]; then
+  bash deploy/worker/kind-two-pods.sh "$image" "$out"
+fi

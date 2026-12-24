@@ -533,7 +533,7 @@ def refused(reason: str, *settings: str) -> None:
         raise AssertionError(f"{settings} must not render")
 
 
-def one(objects: list[dict], kind: str, name: str = "") -> dict:
+def one(objects: list[dict], kind: str, name: str = "-worker-hive") -> dict:
     [found] = [item for item in objects if item["kind"] == kind and item["metadata"]["name"].endswith(name)]
     return found
 
@@ -548,7 +548,7 @@ def commands(objects: list[dict]) -> dict[str, list[str]]:
 def test_a_hive_that_names_one_member_renders_todays_deployment_and_hooks() -> None:
     objects = render(*NODE, *WINDOW)
     assert render(*NODE, *WINDOW, "workers.members=1") == objects
-    assert not [item for item in objects if item["kind"] in ("StatefulSet", "PodDisruptionBudget", "Service")]
+    assert [item["kind"] for item in objects if item["metadata"]["name"].endswith("-worker-hive")] == ["Deployment"]
     worker = one(objects, "Deployment")["spec"]["template"]["spec"]["containers"][0]
     assert "HIVE_MEMBERS" not in [item["name"] for item in worker["env"]]
     assert all("subPathExpr" not in mount for mount in worker["volumeMounts"])

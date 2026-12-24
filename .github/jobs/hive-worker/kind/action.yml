@@ -43,6 +43,7 @@ runs:
         HIVE_LAYER_CACHE: ${{ runner.temp }}/worker-hive-layers
         HIVE_LAYER_CACHE_HIT: ${{ steps.layers.outputs.cache-hit }}
         HIVE_REGISTRY_KEEP: 'true'
+        HIVE_TWO_PODS: ${{ github.event.inputs.two_pods }}
       run: |
         newest="$(git ls-remote --tags --refs origin 'refs/tags/v[0-9]*.[0-9]*.[0-9]*' \
           | sed -n 's#.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' | sort -V | tail -n 1)"
