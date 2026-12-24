@@ -6,7 +6,7 @@ from typing import Any
 from scripts.doctor import priming
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
-from scripts.swarm import expert_launch, naming, plan_review
+from scripts.swarm import expert_launch, naming
 from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
@@ -194,7 +194,6 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
             if autonomy == FULL
             else []
         ),
-        plan_review.review_line(me, autonomy),
         f'- Authorize scope a task\'s description omits with {led} comment tasks/<id> "In scope: <the piece>": '
         "the plan trace keeps a piece that comment covers.",
         *(

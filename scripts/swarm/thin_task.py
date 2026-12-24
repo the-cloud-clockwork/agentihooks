@@ -3,11 +3,11 @@
 import re
 from typing import Any
 
-from scripts.swarm.slice_check import CODE_KINDS, short
 from scripts.swarm_ledger import ledger_kinds
 
 __all__ = ["THIN_WORDS", "build_ready", "stated"]
 
+CODE_KINDS = ("code", "ci")
 THIN_WORDS = 40
 PROOF = re.compile(
     r"(?:(?:^[ \t]*)|[.!?;]\s+)(?:the[ \t]+)?(proof\s*:|done[ \t]+when\b)[ \t]*([^.!?;\n]*)", re.I | re.M
@@ -61,7 +61,7 @@ def build_ready(task: dict[str, Any]) -> bool:
     kind: str = ledger_kinds.kind(task)  # pyright: ignore[reportUnknownMemberType]
     description: str = task.get("description") or ""
     return (
-        not short(description, THIN_WORDS)
+        len(description.split()) >= THIN_WORDS
         and stated({**task, "description": description})
         and bool(task.get("territory"))
         and (kind not in CODE_KINDS or _named_seam(description))

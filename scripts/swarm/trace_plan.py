@@ -21,12 +21,12 @@ from typing import Any
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
-from scripts.swarm.slice_screen import ONE_PR, levels
 from scripts.swarm_ledger import ledger_comments
 
 PLAN = "plan.md"
 VERDICT = "plan-verdict.json"
 PURPOSE = "trace-plan"
+ONE_PR = 1
 FORMAT = "one piece per line: - what | area, area | why"
 SCOPE_MARK = "in scope:"
 MAX_AUTHORIZATIONS = 5
@@ -63,6 +63,10 @@ class Piece:
     @property
     def key(self):
         return " | ".join((self.what, ", ".join(self.areas), self.why))
+
+
+def levels(definition: definitions.Definition) -> list[str]:
+    return next(spec.question.levels for spec in definition.questions if spec.name == "size")
 
 
 def followup_text(task_id, what):
