@@ -12034,7 +12034,10 @@
         "tests/tick/steps/test_step_starvation.py::test_reading_again_with_no_new_records_counts_nothing_twice",
         "tests/tick/steps/test_step_starvation.py::test_one_read_takes_only_the_newest_records_up_to_its_limit",
         "tests/tick/steps/test_step_starvation.py::test_a_stream_entry_id_reads_as_its_millisecond_and_sequence",
-        "tests/tick/steps/test_step_starvation.py::test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one"
+        "tests/tick/steps/test_step_starvation.py::test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one",
+        "tests/tick/steps/test_step_starvation.py::test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests",
+        "tests/tick/steps/test_step_starvation.py::test_a_step_that_completes_and_starves_again_is_alarmed_again",
+        "tests/tick/steps/test_step_starvation.py::test_a_failed_send_is_tried_again_and_the_steps_sent_before_it_stay_alarmed"
       ]
     },
     {

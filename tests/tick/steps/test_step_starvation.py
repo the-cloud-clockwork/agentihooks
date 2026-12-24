@@ -203,6 +203,83 @@ def test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one(
     assert saved["windows"]["doc report"] == 600.0
 
 
+@pytest.mark.feature("tick-step-starvation")
+def test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once 35 starved steps are alarmed, the next pass reads, reads the records and saves, and sends nothing."""
+    names = [f"step {number}" for number in range(35)]
+    windows = dict.fromkeys(names, 60.0)
+    step_starvation.step(store, SLUG, START, windows)
+    for index in range(1, 5):
+        for number, name in enumerate(names):
+            journal(store, START + index * MINUTE + number, name, engine.LATE, abandoned=True)
+    assert len(step_starvation.step(store, SLUG, START + 4 * MINUTE + 1_000, windows)) == 35
+    commands: list[str] = []
+    real = store.redis.execute_command
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        commands.append(str(args[0]))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store.redis, "execute_command", counted)
+    assert step_starvation.step(store, SLUG, START + 4 * MINUTE + 2_000, windows) == []
+    assert commands == ["GET", "XREVRANGE", "SET"]
+    assert len(items(store)) == 35
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_step_that_completes_and_starves_again_is_alarmed_again(store: RedisStore) -> None:
+    """A completion clears the step's alarm mark, so its next starvation alarms the master once more."""
+    replay(store, 4)
+    assert step_starvation.read(store, SLUG)["alarmed"] == {WAITS: START + MINUTE}
+    at = START + 5 * MINUTE
+    journal(store, at, WAITS, engine.OK)
+    assert step_starvation.step(store, SLUG, at + 1, WINDOWS) == []
+    assert "alarmed" not in step_starvation.read(store, SLUG)
+    lines: list[list[str]] = []
+    for index in range(1, 5):
+        journal(store, at + index * MINUTE, WAITS, engine.LATE, abandoned=True)
+        lines.append(step_starvation.step(store, SLUG, at + index * MINUTE + 1_000, WINDOWS))
+    assert lines[:3] == [[], [], []]
+    assert lines[3] == [f"step starvation: alarmed {MASTER}: Tick step waits end has not completed for 4 minutes"]
+    assert step_starvation.step(store, SLUG, at + 4 * MINUTE + 2_000, WINDOWS) == []
+    assert len(items(store)) == 2
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_failed_send_is_tried_again_and_the_steps_sent_before_it_stay_alarmed(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A send that fails leaves its step unmarked for the next pass; a step alarmed before it in the pass is kept."""
+    real_send = InboxStore.send
+    failures = [ConnectionError("store down")]
+
+    def flaky(self: InboxStore, sender: str, address: str, text: str, **kwargs: Any) -> Any:
+        if WAITS in str(kwargs.get("ref")) and failures:
+            raise failures.pop()
+        return real_send(self, sender, address, text, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", flaky)
+    step_starvation.step(store, SLUG, START, WINDOWS)
+    for index in range(1, 5):
+        at = START + index * MINUTE
+        journal(store, at, WAITS, engine.LATE, abandoned=True)
+        journal(store, at + 1, "spawn", engine.LATE, abandoned=True)
+        if index < 4:
+            step_starvation.step(store, SLUG, at + 1_000, WINDOWS)
+    with pytest.raises(ConnectionError):
+        step_starvation.step(store, SLUG, START + 4 * MINUTE + 1_000, WINDOWS)
+    assert step_starvation.read(store, SLUG)["alarmed"] == {"spawn": START + MINUTE + 1}
+    assert step_starvation.step(store, SLUG, START + 4 * MINUTE + 2_000, WINDOWS) == [
+        f"step starvation: alarmed {MASTER}: Tick step waits end has not completed for 3 minutes"
+    ]
+    assert sorted(item.ref for item in items(store)) == [
+        f"step-starvation:{SLUG}:spawn:{START + MINUTE + 1}",
+        f"step-starvation:{SLUG}:{WAITS}:{START + MINUTE}",
+    ]
+
+
 def counted_reads(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     reads: list[str] = []
     real = store.redis.get
