@@ -64,7 +64,7 @@ def _crowded(lab: Callable[..., Run]) -> Run:
     run.push(HEAD_A)
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     for head in OTHERS:
-        run.push(head, lane=head)
+        run.push(head, lane=f"branch-{head}")
     for at in PASSES:
         run.tick(at)
     assert run.lab.client.scard(scheduler.LIVE) == len(OTHERS) + 2
@@ -101,7 +101,7 @@ def test_the_head_index_holds_exactly_the_live_runs_of_its_head_after_close_forg
     )
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     for head in (HEAD_B, HEAD_C, HEAD_D):
-        run.push(head, lane=head)
+        run.push(head, lane=f"branch-{head}")
     run.tick(1000)
     run.tick(1100)
     live = {head: _live(run, head) for head in (HEAD_A, HEAD_B, HEAD_C, HEAD_D)}
