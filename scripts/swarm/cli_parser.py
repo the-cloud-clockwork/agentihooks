@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd_demote,
         cmd_panic,
         cmd_reindex,
+        cmd_renew,
         cmd_swarm_tick,
         expert_commands,
         handoff_envelope,
@@ -221,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     retire.add_argument("--reason", required=True)
     retire.add_argument("--successor", type=int, help="the live note of the same seat that replaces this one")
     renew = sub.add_parser("renew")
+    renew.set_defaults(handler=cmd_renew)
     renew.add_argument("seat")
     renew.add_argument("number", type=int)
     renew.add_argument("--reason", required=True)
