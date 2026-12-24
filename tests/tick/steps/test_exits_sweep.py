@@ -73,6 +73,7 @@ def swept_trips(monkeypatch: pytest.MonkeyPatch, live: int, open_mail: bool) -> 
     monkeypatch.setattr(redis, "pipeline", counted_pipeline)
     with scope.one_pass():
         assert observe.step_exits_sweep("sw", store, None) == []
+    assert trips
     return trips
 
 

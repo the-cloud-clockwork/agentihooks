@@ -365,8 +365,8 @@ def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> No
 def _settle_peer_mail(
     inbox: "InboxStore", slug: str, store: "RedisStore", active: set, agents: list | None = None
 ) -> None:
-    """agents is the sweep's own read of the swarm's agents, so an item is withdrawn only once the agent's current row
-    still seats it there on another task."""
+    """agents is the sweep's own read of the swarm's agents; the task of one whose seat holds mail is read again, since
+    the agent may have moved on by now."""
     from scripts.inbox.store import CLOSED
 
     rows = store.agents(slug) if agents is None else agents
@@ -375,14 +375,14 @@ def _settle_peer_mail(
     for agent in candidates:
         if agent.seat in quiet:
             continue
+        task = store.execution_registry.current_task(slug, agent.name, agent.seat)
+        if task is None:
+            continue
         for item in inbox.open_items(agent.seat):
-            if item.state in CLOSED or item.fyi or not item.task or item.task == agent.task:
+            if item.state in CLOSED or item.fyi or not item.task or item.task == task:
                 continue
             owner = _taker(inbox, item)
-            if owner in active or store.execution_registry.current_task(slug, agent.name, agent.seat) in (
-                None,
-                item.task,
-            ):
+            if owner in active:
                 continue
             exit_text = f"left its seat and task {item.task}"
             if inbox.withdraw(
