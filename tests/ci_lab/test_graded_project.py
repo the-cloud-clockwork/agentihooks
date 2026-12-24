@@ -56,6 +56,45 @@ def test_a_unit_and_its_children_import_the_project_from_the_graded_tree(tmp_pat
     assert sorted(path.name for path in purelib.iterdir() if "graded" in path.name) == []
 
 
+NAMED = """import subprocess
+
+
+def test_a_command_found_by_name_runs_the_graded_code(tmp_path):
+    ran = subprocess.run(["graded-tool"], cwd=tmp_path, capture_output=True, text=True)
+    assert ran.stdout.strip() == "graded", ran.stderr
+"""
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+def test_a_console_script_of_the_venv_runs_the_graded_code_in_a_unit(tmp_path: Path) -> None:
+    venv, purelib = _venv(tmp_path)
+    (purelib / "scripts").mkdir()
+    (purelib / "scripts" / "__init__.py").write_text("")
+    (purelib / "scripts" / "graded.py").write_text("VALUE = 'image'\n")
+    script = f"#!{venv}/bin/python\nfrom scripts.graded import VALUE\nprint(VALUE)\n"
+    (venv / "bin" / "graded-tool").write_text(script)
+    (venv / "bin" / "graded-tool").chmod(0o755)
+    test = "tests/test_named.py"
+    files = {test: NAMED, "scripts/__init__.py": "", "scripts/graded.py": "VALUE = 'graded'\n"}
+
+    verdict = run_tests.run((test,), _tree(tmp_path / "tree", files), venv, 1, _lab(tmp_path, _manifest({}), {}))
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert (venv / "bin" / "graded-tool").read_text() == script
+
+
+@pytest.mark.feature("lab-unit-coverage-stays-its-own")
+def test_a_head_without_its_coverage_configuration_fails_and_names_the_file(tmp_path: Path) -> None:
+    test = "tests/test_green.py"
+    tree = _tree(tmp_path / "tree", {test: "def test_green():\n    pass\n"})
+    (tree / run_tests.COVERAGE_CONFIG).unlink()
+
+    verdict = run_tests.run((test,), tree, VENV, 1, _lab(tmp_path, _manifest({}), {}))
+
+    assert verdict.outcome == "failed"
+    assert run_tests.COVERAGE_CONFIG in verdict.log.read_text()
+
+
 NESTED = """import os
 import subprocess
 import sys
