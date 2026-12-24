@@ -1,8 +1,7 @@
 """A flake the CI lab stored reaches the flake budget the swarm tick keeps, over the lab's control port."""
 
-import subprocess
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,20 +33,24 @@ def lab_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setattr(lab_control, "CONTROL_PORT", server.server_address[1])
+    monkeypatch.setenv(lab_control.TOKEN, TOKEN)
     yield "http://127.0.0.1:8800"
     server.shutdown()
     server.server_close()
     thread.join(10)
 
 
-def refreshed(artifact: dict[str, Any], lab: Callable[[], list[dict[str, str]]]) -> tuple[list[str], list[str]]:
+def swarm(lab_url: str) -> Any:
+    return SimpleNamespace(repo="/repo", lab_url=lab_url)
+
+
+def refreshed(artifact: dict[str, Any], lab_url: str) -> tuple[list[str], list[str]]:
     from tests.store_double import StoreDouble
 
     filed: list[str] = []
     ledger: Any = SimpleNamespace(followup=lambda slug, text: filed.append(text))
     store: Any = SimpleNamespace(redis=StoreDouble())
-    config: Any = SimpleNamespace(repo="/repo")
-    actions = budget.refresh("sw", config, store, ledger, defects.REFRESH_MS, lab, run=_gh([], artifact))
+    actions = budget.refresh("sw", swarm(lab_url), store, ledger, defects.REFRESH_MS, run=_gh([], artifact))
     return filed, actions
 
 
@@ -59,17 +62,19 @@ def test_a_flake_the_lab_stored_is_in_the_budget_the_tick_reads_with_source_lab_
     stored(tmp_path, OLD, rows(OLD, OTHER), NOW_S - WEEK_S - 1)
     actions_once = {"test": TEST, "count": 1, "runs": [RUN]}
     artifact = {"flaky_tests": 1, "over_budget": [], "retried": [actions_once]}
-    lab = partial(lab_control.flakes, lab_url, ENVIRON)
 
-    assert lab() == [{"test": f"{TEST}[dark]", "run": FIRST}, {"test": OTHER, "run": FIRST}]
+    assert lab_control.flakes(lab_url, ENVIRON) == [
+        {"test": f"{TEST}[dark]", "run": FIRST},
+        {"test": OTHER, "run": FIRST},
+    ]
     both = {"test": TEST, "count": 2, "runs": [RUN, FIRST], "sources": {RUN: "actions", FIRST: "lab"}}
     once = {"test": OTHER, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}}
-    assert budget.dev_budget("/repo", "dev", _gh([], artifact), lab) == {
+    assert budget.dev_budget(swarm(lab_url), "dev", _gh([], artifact)) == {
         "flaky_tests": 2,
         "over_budget": [both],
         "retried": [both, once],
     }
-    assert refreshed(artifact, lab) == (
+    assert refreshed(artifact, lab_url) == (
         [TEXT],
         ["filed a ledger follow up for a test flaky in 2 dev runs within seven days"],
     )
@@ -95,22 +100,23 @@ def test_a_lab_run_the_artifact_already_names_keeps_its_source_and_count() -> No
 @pytest.mark.feature("lab-flakes-reach-tick-budget")
 @pytest.mark.parametrize("error", [lab_control.LabError("the lab is unreachable"), KeyError("flakes")])
 def test_a_lab_that_cannot_be_read_leaves_the_actions_budget_as_it_is(
-    capsys: pytest.CaptureFixture[str], error: Exception
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:
-    def failing() -> list[dict[str, str]]:
+    def failing(url: str, environ: object) -> list[dict[str, str]]:
         raise error
 
-    assert budget.dev_budget("/repo", "dev", _gh([], _budget(TEST)), failing) == _budget(TEST)
+    monkeypatch.setattr(lab_control, "flakes", failing)
+    assert budget.dev_budget(swarm("http://lab"), "dev", _gh([], _budget(TEST))) == _budget(TEST)
     assert "ci budget skipped reading the lab flake rows" in capsys.readouterr().err
-    filed, _ = refreshed(_budget(TEST), failing)
+    filed, _ = refreshed(_budget(TEST), "http://lab")
     assert filed == [TEXT]
 
 
 @pytest.mark.feature("lab-flakes-reach-tick-budget")
-def test_a_branch_with_no_artifact_still_counts_the_lab_rows() -> None:
-    lab = partial(list, [{"test": TEST, "run": FIRST}])
-    empty: Callable[..., subprocess.CompletedProcess] = _gh([], artifact="")
-    assert budget.dev_budget("/repo", "dev", empty, lab)["retried"] == [
+def test_a_branch_with_no_artifact_still_counts_the_lab_rows(tmp_path: Path, lab_url: str) -> None:
+    stored(tmp_path, FIRST, rows(FIRST, TEST), NOW_S)
+    empty = _gh([], artifact="")
+    assert budget.dev_budget(swarm(lab_url), "dev", empty)["retried"] == [
         {"test": TEST, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}}
     ]
 

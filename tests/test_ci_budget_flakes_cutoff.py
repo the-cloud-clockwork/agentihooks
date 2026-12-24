@@ -24,7 +24,7 @@ def test_followups_only_count_retry_passes_after_the_latest_test_fix(last_retry,
     added = []
     ledger = SimpleNamespace(followup=lambda slug, text: added.append(text))
     store = SimpleNamespace(redis=StoreDouble())
-    config = SimpleNamespace(repo="/repo")
+    config = SimpleNamespace(repo="/repo", lab_url="")
     budget = _budget(TEST)
     if preceding_old:
         budget["over_budget"].insert(0, {"test": TEST + "_earlier", "runs": ["11", "12"]})

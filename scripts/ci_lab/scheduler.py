@@ -48,6 +48,7 @@ from scripts.ci_lab import (
     evidence,
     expand_tests,
     failure_logs,
+    flakes,
     git_auth,
     grade_expiry,
     head_bases,
@@ -2878,10 +2879,9 @@ def listen(
 ) -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, ThreadingHTTPServer]:
     """Index the live grades by head, bind the lease, capacity, grades, control and metrics routes, then start the
     first load build.
-    Both capacity ports serve the same cached load, refreshed by the metrics
-    serve loop after REFRESH_MS; no read waits for a build, so before the first one
-    finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
-    per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
+    Both capacity ports serve the same cached load, refreshed by the metrics serve loop after REFRESH_MS; no read waits
+    for a build, so before the first one finishes capacity answers 503 and a scrape the registry alone. Grade and flake
+    row reads remain per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
     scheduler.index_heads()
     latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
@@ -2911,7 +2911,7 @@ def listen(
     stored = partial(unit_reports.read, scheduler.objects)
     servers = (
         service.serve("", api, port),
-        lease_api.serve_control("", steering, routes),
+        lease_api.serve_control("", steering, replace(routes, flakes=partial(flakes.week, scheduler.objects, clock))),
         metrics.serve("", exposition, scrape, scheduler.registry, latest.refresh, stored),
     )
     latest.start()

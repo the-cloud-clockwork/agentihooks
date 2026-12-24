@@ -1,4 +1,5 @@
-"""Tests the newest dev flake budget names as flaky in two dev runs within seven days, each added once as a ledger follow up.
+"""Tests flaky in two runs within seven days, by the newest dev flake budget and the flake rows of the CI lab, each added
+once as a ledger follow up.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the follow up is filed from the machine that can.
 """
@@ -7,6 +8,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import re
 import subprocess
 import zipfile
 from collections.abc import Callable
@@ -15,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 from scripts.ci_budget import defects, seconds
-from scripts.swarm import github_reads
+from scripts.swarm import github_reads, lab_control
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
@@ -24,6 +27,8 @@ if TYPE_CHECKING:
 
 ARTIFACT = "flake-budget"
 RAISED_TTL_S = 7 * 24 * 3600
+BUDGET_RUNS = 2
+PARAMETERS = re.compile(r"\[.*\]$")
 READ_ERRORS = (*defects.READ_ERRORS, zipfile.BadZipFile)
 
 
@@ -51,6 +56,33 @@ def read_budget(repo: str, branch: str, run: Callable) -> dict | None:
         timeout=60,
     ).stdout
     return json.loads(zipfile.ZipFile(io.BytesIO(archive)).read(f"{ARTIFACT}.json"))
+
+
+def with_lab(found: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, Any]:
+    """The Actions budget ``found`` with the runs of the lab's flake rows counted in it, each named lab in the sources
+    of its test."""
+    if not rows:
+        return found
+    tests = {test["test"]: test for name in ("over_budget", "retried") for test in found.get(name, [])}
+    for row in rows:
+        name = PARAMETERS.sub("", row["test"])
+        test = tests.get(name, {"test": name, "runs": []})
+        sources = {**dict.fromkeys(test["runs"], "actions"), **test.get("sources", {}), row["run"]: "lab"}
+        tests[name] = {**test, "count": len(sources), "runs": sorted(sources), "sources": sources}
+    retried = list(tests.values())
+    over = [test for test in retried if len(test["runs"]) >= BUDGET_RUNS]
+    return {**found, "flaky_tests": len(retried), "over_budget": over, "retried": retried}
+
+
+def dev_budget(config: SwarmConfig, branch: str, run: Callable) -> dict[str, Any]:
+    """The flake budget the tick acts on: the newest artifact of the branch with the flake rows of the swarm's lab
+    counted in it, or the artifact alone when the lab cannot be read."""
+    found = read_budget(config.repo, branch, run) or {}
+    try:
+        return with_lab(found, lab_control.flakes(config.lab_url, os.environ))
+    except (lab_control.LabError, *READ_ERRORS) as exc:
+        defects._skipped("reading the lab flake rows", exc)
+        return found
 
 
 def text(test: dict) -> str:
@@ -113,12 +145,12 @@ def refresh(
         return []
     redis.set(defects.key(slug, "flakes"), now_ms)
     try:
-        found = read_budget(config.repo, branch, run)
+        found = dev_budget(config, branch, run)
     except READ_ERRORS as exc:
         defects._skipped("reading the flake budget", exc)
         return []
     actions = []
-    for test in (found or {}).get("over_budget", []):
+    for test in found.get("over_budget", []):
         raised = defects.key(slug, "flaky", test["test"])
         if redis.exists(raised):
             continue

@@ -53,7 +53,7 @@ def swarm():
     store = SimpleNamespace(redis=StoreDouble())
     ledger = SimpleNamespace(added=[])
     ledger.followup = lambda slug, text: ledger.added.append((slug, text))
-    return store, SimpleNamespace(repo="/repo"), ledger
+    return store, SimpleNamespace(repo="/repo", lab_url=""), ledger
 
 
 def test_the_newest_dev_budget_is_read_from_the_repository():

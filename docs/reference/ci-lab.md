@@ -21,7 +21,7 @@ worker's PriorityClass is a cluster object outside that module;
 |---|---|---|
 | `agentihooks ci lab flakes --out FOLDER [--hours N] [--objects ROOT]` | none | Copies the flake rows the lab stored in the window into `FOLDER/lab-flakes.jsonl` for the flake budget (see [Export the lab flake rows](#export-the-lab-flake-rows)) |
 | `agentihooks ci-lab-scheduler --self-test` | `python -m scripts.ci_lab scheduler --self-test` | Checks the scheduler contract offline and prints it as JSON |
-| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause` and `POST /resume` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
+| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
 | `agentihooks ci-lab-worker --self-test` | `python -m scripts.ci_lab worker --self-test` | Refuses any GitHub App variable, checks the worker contract offline and prints it as JSON |
 | `agentihooks ci-lab-worker` | `python -m scripts.ci_lab worker` | Runs the worker service: builds the pod from the worker environment, leases units from the scheduler and runs each through the adapter of its kind (see [Worker executors](#worker-executors)) until SIGTERM, then lets running units drain; serves `/metrics` on 9108 from its own registry until the drain ends, and exits at start when it cannot bind 9108 |
 | none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the Redis that `CI_LAB_REDIS_URL` names and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
@@ -320,12 +320,12 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 | Port | Service | Serves |
 |---|---|---|
 | `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
-| `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause` and `POST /resume`, and nothing else |
+| `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes`, and nothing else |
 | `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
 ## Control routes
 
-The control port, `8801`, serves three routes a swarm calls with `Authorization: Bearer <token>`, the token being the
+The control port, `8801`, serves four routes a swarm calls with `Authorization: Bearer <token>`, the token being the
 scheduler's `CI_LAB_CONTROL_TOKEN`. The lease port does not serve them, so a network policy can open the control
 port to hive pods while the lease port stays closed. A head is a pull request head commit or its head branch. The
 state lives in the lab Redis.
@@ -335,6 +335,7 @@ state lives in the lab Redis.
 | `POST /priority` | `{"heads": [...], "class": "hotfix"}` | Marks the heads hotfix for six hours; a marked head is received in the hotfix class, with no quiet window | `{"priority": [...], "class": "hotfix", "expires_ms": <ms>}` |
 | `POST /pause` | `{"class": "<class>", "except": [...]}` | Holds every waiting head of the class but the excepted ones until resume | `{"paused": "<class>", "except": [...]}` |
 | `POST /resume` | none | Lifts every pause and answers the classes it held | `{"resumed": [...]}` |
+| `POST /flakes` | none | Changes nothing; reads the flaky rows of the last 168 hours from the lab object store, as [the export](#export-the-lab-flake-rows) does, and answers each row's test and unit key alone | `{"flakes": [{"test": "<test id>", "run": "<unit key>"}, ...]}` |
 
 A control route answers only `POST` on its exact path. Every refusal changes nothing:
 
@@ -351,7 +352,9 @@ release of an automatic panic, resume the lab only when that swarm's panic pause
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
 orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
 `CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
-any port and path it names, so one `lab-url` that names port 8800 serves both. Each order times out after 3 seconds.
+any port and path it names, so one `lab-url` that names port 8800 serves both. Each order times out after 3 seconds, the flake read after 60.
+An object store that cannot be read ends a `/flakes` request with no answer, which the swarm reads as a lab it cannot
+reach.
 
 ## Metrics
 
@@ -5358,7 +5361,9 @@ agentihooks ci lab flakes \
 | `--objects ROOT` | the lab object store | A local objects folder to read instead of the object store |
 | `CI_LAB_MINIO_ENDPOINT`, `CI_LAB_MINIO_BUCKET`, `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY` | none | The object store it lists and reads without `--objects`; a read only key is enough |
 
-No CI job runs this export; the gate run's `flake-budget` job counts GitHub Actions flakes only.
+No CI job runs this export; the gate run's `flake-budget` job counts GitHub Actions flakes only. The swarm tick reads the
+same week of rows from `POST /flakes` on the [control port](#control-routes) and counts them in the
+[flake budget it acts on](ci-result-cache.md#slice-3-as-delivered), so no object store key leaves the lab.
 
 The rows land in path order, unchanged. On success the command prints the file path and exits 0;
 an empty store writes an empty file, which the budget still reads. A missing setting, an object

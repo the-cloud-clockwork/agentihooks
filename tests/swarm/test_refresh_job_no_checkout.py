@@ -138,10 +138,7 @@ def test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_hos
         asked.append((url, environ is os.environ))
         return []
 
-    def refresh(slug: str, config: SwarmConfig, *rest: Any) -> list[str]:
-        return rest[3]()
-
     monkeypatch.setattr(lab_control, "flakes", rows)
-    monkeypatch.setattr(flakes, "refresh", refresh)
+    monkeypatch.setattr(flakes, "read_budget", lambda *args: None)
     refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS)[3]()
     assert asked == [("http://lab:8800", True)]

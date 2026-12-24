@@ -61,11 +61,13 @@ class BadRequest(Exception):
 
 @dataclass(frozen=True)
 class ControlRoutes:
-    """The control routes' lab Redis client, the bearer token they require and the millisecond clock."""
+    """The control routes' lab Redis client, the bearer token they require, the millisecond clock and the reader of
+    the week's flake rows, which the scheduler sets when it binds the control port."""
 
     client: Any
     token: str
     clock: Callable[[], int]
+    flakes: Callable[[], list[dict[str, str]]] = list
 
 
 def _refused() -> Reply:
@@ -258,10 +260,15 @@ def _resume(routes: ControlRoutes, raw: bytes) -> Reply:
     return 200, {"resumed": control.resume(routes.client)}
 
 
+def _flakes(routes: ControlRoutes, raw: bytes) -> Reply:
+    return 200, {"flakes": routes.flakes()}
+
+
 CONTROL: dict[str, Callable[[ControlRoutes, bytes], Reply]] = {
     "/priority": _priority,
     "/pause": _pause,
     "/resume": _resume,
+    "/flakes": _flakes,
 }
 
 
