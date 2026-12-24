@@ -207,7 +207,7 @@ task on the ledger.
 
 | Session | Change evidence |
 | --- | --- |
-| Bound to a code or ci source task that closed with `agentihooks swarm <slug> done --commit <link>` | The diff of each recorded commit, read with `gh api repos/<owner>/<repo>/commits/<sha>`, even when the record still holds an earlier pull request |
+| Bound to a code, ci or ops source task that closed with `agentihooks swarm <slug> done --commit <link>` | The diff of each recorded commit, read with `gh api repos/<owner>/<repo>/commits/<sha>`, even when the record still holds an earlier pull request |
 | Bound to a source task that records a pull request and no such commit | The diff of that pull request, read with `gh pr diff <pr_url> --color never` |
 | Bound to a source task that records neither | None: no changed files and no diff |
 | No source task, such as a standalone session or an empty `AGENTIHOOKS_SWARM_TASK` | The local git range described under [Local git evidence](#local-git-evidence) |

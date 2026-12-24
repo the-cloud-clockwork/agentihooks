@@ -25,7 +25,6 @@ DIFF_CONTENT = ("diff", "--no-ext-diff", "--unified=3")
 TRACKED_FILES = ("ls-files", "-z")
 COMMIT_SUBJECT = ("log", "-1", "--format=%s")
 GH_OPTIONS = {"text": True, "stderr": subprocess.DEVNULL, "timeout": 60}
-COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 DIFF_SECTION = re.compile(r"^(?=diff --git )", re.MULTILINE)
 DIFF_PATH = re.compile(r"diff --git a/.+? b/(.+)")
 EXCLUDED_DOCS = {"AGENTS.md", "CLAUDE.md"}
@@ -97,24 +96,29 @@ def pull_request_diff(url: str) -> str:
     return _gh("pr", "diff", url, "--color", "never")
 
 
-def commit_diff(repository: str, commit: str) -> str:
+def commit_diff(link: str) -> str:
+    repository, _, commit = link.removeprefix("https://github.com/").partition("/commit/")
     return _gh("api", f"repos/{repository}/commits/{commit}", "-H", "Accept: application/vnd.github.diff")
 
 
 def delivered_commits(source: dict[str, Any]) -> list[str]:
-    """The commit links a code or ci source task closed with, empty when its record names none."""
-    if ledger_kinds.kind(source) not in ledger_kinds.BRANCHED:
+    """The commit links a source task of a kind that closes on commits recorded, empty when it names none.
+
+    The done gate is imported here because the session start hook loads this module and needs none of it.
+    """
+    from scripts.swarm import done_gate
+
+    if ledger_kinds.kind(source) not in done_gate.COMMITTED:
         return []
     for recorded in ((source.get("proof") or {}).get("evidence"), source.get("pr_url")):
         links = (recorded or "").split()
-        if links and all(map(COMMIT_LINK.fullmatch, links)):
+        if links and all(map(done_gate.COMMIT_LINK.fullmatch, links)):
             return links
     return []
 
 
 def _delivered_changes(source: dict[str, Any]) -> tuple[list[str], str]:
-    commits = [COMMIT_LINK.fullmatch(link) for link in delivered_commits(source)]
-    diffs = [commit_diff(*match.groups()) for match in commits if match]
+    diffs = [commit_diff(link) for link in delivered_commits(source)]
     if not diffs and source.get("pr_url"):
         diffs = [pull_request_diff(source["pr_url"])]
     sections = [section for diff in diffs for section in DIFF_SECTION.split(diff) if section]

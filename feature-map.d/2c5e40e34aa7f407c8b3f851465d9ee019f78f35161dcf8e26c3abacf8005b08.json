@@ -2,7 +2,7 @@
   "id": "documentation-evidence-from-own-source",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-doc-task-own-evidence",
-  "behaviour": "A generated documentation task carries only the change its own source task recorded: the commits a code or ci task closed with, else its pull request, else no diff.",
+  "behaviour": "A generated documentation task carries only the change its own source task recorded: the commits a code, ci or ops task closed with, else its pull request, else no diff.",
   "seam": "Session end worker completion with two finished source tasks, and the queued documentation task",
   "tests": [
     "tests/test_documentation_session.py::test_a_commit_a_source_only_mentions_is_no_delivered_change",

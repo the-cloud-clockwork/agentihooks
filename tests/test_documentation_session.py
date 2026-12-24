@@ -162,13 +162,22 @@ def document(
 
 
 @pytest.mark.feature("documentation-evidence-from-own-source")
-@pytest.mark.parametrize("recorded", ["", OLDER_PULL, LANDED])
+@pytest.mark.parametrize(
+    ("kind", "recorded", "proof"),
+    [
+        ("code", "", {"evidence": LANDED}),
+        ("code", OLDER_PULL, {"evidence": LANDED}),
+        ("ci", LANDED, {"evidence": LANDED}),
+        ("ops", "", {"evidence": LANDED}),
+        ("ops", LANDED, {"command": "apply", "output": "applied"}),
+    ],
+)
 def test_two_finished_sources_each_document_only_their_own_recorded_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, recorded: str, proof: dict[str, str]
 ) -> None:
     sources = {
         "t1": {"id": "t1", "title": "Pulled", "state": "done", "pr_url": PULL},
-        "t2": {"id": "t2", "title": "Landed", "state": "done", "pr_url": recorded, "proof": {"evidence": LANDED}},
+        "t2": {"id": "t2", "title": "Landed", "state": "done", "kind": kind, "pr_url": recorded, "proof": proof},
     }
     tasks = document(sources, tmp_path, monkeypatch)
     assert sorted(tasks) == ["t1", "t2"]
