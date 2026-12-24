@@ -1,12 +1,13 @@
 """A list the store read whole is used again until its head changes, so a claim reads no note or ended agent twice."""
 
+import json
 from typing import Any
 
 import pytest
 
 from scripts.events.bus import StateConflict
 from scripts.inbox import record_store
-from scripts.inbox.record_layout import parts_root
+from scripts.inbox.record_layout import head_of, parts_root
 from scripts.inbox.record_store import RecordStore
 from scripts.inbox.records import Record, Step
 
@@ -85,6 +86,7 @@ def test_a_list_read_whole_is_read_again_by_its_head_alone(held: Held, store: Re
         (("lset", (KEY, 7, "changed"), {}), [*ROWS[:7], "changed", *ROWS[8:]]),
         (("ltrim", (KEY, 5, -1), {}), ROWS[5:]),
         (("delete", (KEY,), {}), []),
+        (("lpush", (KEY, "new"), {}), ["new", *ROWS]),
     ],
 )
 def test_a_changed_list_is_never_answered_from_its_copy(store: RecordStore, change: Any, after: list[str]) -> None:
@@ -92,6 +94,56 @@ def test_a_changed_list_is_never_answered_from_its_copy(store: RecordStore, chan
     store.transact([change])
     assert _rows(store) == after
     assert _rows(store) == after
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize("extra", [0, 1000])
+def test_a_list_that_changed_is_read_again_by_its_changed_elements_alone(
+    held: Held, store: RecordStore, extra: int
+) -> None:
+    key, rows = f"{KEY}-long", [f"row {number}" for number in range(500 + extra)]
+    store.transact([("rpush", (key, *rows), {})])
+    assert _rows(store, key=key) == rows
+    for number in range(3):
+        store.transact([("rpush", (key, f"new {number}"), {}), ("ltrim", (key, 1, -1), {})])
+        store.transact([("lset", (key, 7 + number, f"changed {number}"), {})])
+        rows = [*rows[1:], f"new {number}"]
+        rows[7 + number] = f"changed {number}"
+        held.asked.clear()
+        assert _rows(store, key=key) == rows
+        assert len(held.asked) <= 5
+    held.asked.clear()
+    assert _rows(store, key=key) == rows
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize(
+    ("changes", "after"),
+    [
+        ([("ltrim", (KEY, 0, -2), {}), ("rpush", (KEY, "again"), {})], [*ROWS[:-1], "again"]),
+        ([("ltrim", (KEY, 1, -1), {}), ("lpush", (KEY, "again"), {})], ["again", *ROWS[1:]]),
+        ([("lset", (KEY, number, "x"), {}) for number in range(100)], ["x"] * 100 + ROWS[100:]),
+        ([("lset", (KEY, 7, "once"), {}), ("lset", (KEY, 7, "twice"), {})], [*ROWS[:7], "twice", *ROWS[8:]]),
+    ],
+)
+def test_an_element_name_used_again_is_read_again(store: RecordStore, changes: list[Any], after: list[str]) -> None:
+    store.transact([("lset", (KEY, 0, ROWS[0]), {})])
+    assert _rows(store) == ROWS
+    for change in changes:
+        store.transact([change])
+    assert _rows(store) == after
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_list_an_older_release_changed_is_read_whole(held: Held, store: RecordStore) -> None:
+    assert _rows(store) == ROWS
+    store.transact([("lset", (KEY, 7, "older"), {})])
+    older = json.loads(held.records[head_of(KEY)].value or b"")
+    older.pop("e", None)
+    held.records[head_of(KEY)] = Record(json.dumps(older).encode(), held.revision)
+    store.transact([("rpush", (KEY, "new"), {})])
+    assert _rows(store) == [*ROWS[:7], "older", *ROWS[8:], "new"]
 
 
 @pytest.mark.feature("record-list-copies")
