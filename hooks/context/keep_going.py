@@ -52,6 +52,8 @@ THIS = re.compile(r"\b(?:this|that)\s+$", re.IGNORECASE)
 SPOKEN_OF = re.compile(
     r"[ \t]+(?:is|was|isn['’]?t|wasn['’]?t|thing|feature|window|mode|words?|phrase|works|ends|closes)\b", re.IGNORECASE
 )
+MINE = re.compile(r"\b(?:is|was)\s+me\s+$", re.IGNORECASE)
+STATE_ASKED = re.compile(r"[ \t]+(?:still\s+)?(?:reset\w*|ended|closed|lifted|active|gone)\b[^.;!\n]*\?", re.IGNORECASE)
 ASKED = re.compile(
     r"\b(?:did|do|does|should|shall)\s+(?:i|you|u|we|they|he|she)\s+(?:still\s+|just\s+)?$", re.IGNORECASE
 )
@@ -173,6 +175,8 @@ def _ordered(text: str, found: re.Match[str]) -> bool:
     if (OTHERS_HANDOFF if found.re is HANDOFF else NAMED).search(clause) or ASKED.search(clause):
         return False
     if found.re is KEEP and THIS.search(clause) and SPOKEN_OF.match(text, found.end()):
+        return False
+    if found.re is KEEP and MINE.search(clause) and STATE_ASKED.match(text, found.end()):
         return False
     return not REPORTED.search(sentence) and not _denied(clause, found.group())
 
