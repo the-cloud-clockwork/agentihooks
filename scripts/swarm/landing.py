@@ -9,6 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, redirect_stderr
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from hooks.context import blocker_window, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
 from scripts import ci_prepush
 from scripts.gates import entry as gate_entry
-from scripts.swarm import git_https, publish, publish_queue, stack
+from scripts.swarm import expert_commands, expert_launch, git_https, publish, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 
@@ -26,17 +27,41 @@ REASON_LINES = 40
 Guard = Callable[[Path, str], None]
 
 
-def land(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict[str, Any]:
-    """Land the task worktree this command runs in, or the one the task owns, on dev while the agent holds the task."""
-    root, primary, _ = publish.publishing_root(repo, publish.task_row(slug, agent, ledger), agent)
+def land(
+    slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient, seated: Callable[[], None] | None = None
+) -> dict[str, Any]:
+    """Land the task worktree this command runs in, or the one the task owns, on dev while the agent holds the task.
+
+    An expert claims no task: it lands its own worktree while seated, which raises once it lost its seat, passes.
+    """
+
+    def held() -> dict[str, Any]:
+        if seated is None:
+            return publish.task_row(slug, agent, ledger)
+        seated()
+        return {}
+
+    root, primary, _ = publish.publishing_root(repo, held(), agent)
     if root is None:
-        raise SwarmError(f"task worktree missing; Next: agentihooks swarm {shlex.quote(slug)} prepare")
+        following = (
+            f"agentihooks swarm {shlex.quote(slug)} prepare" if seated is None else "run land in your own worktree"
+        )
+        raise SwarmError(f"task worktree missing; Next: {following}")
 
     def guard(root: Path, slug: str) -> None:
-        publish.task_row(slug, agent, ledger)
+        held()
         judge(root, slug)
 
     return onto_dev(root, publish.gate_python(primary), slug, guard=guard)
+
+
+def command(store: Any, slug: str, agent: AgentRecord, worker: Callable[[], AgentRecord], repo: str) -> None:
+    """Land for an expert by its seat and for anyone else by the claim of the worker, and print what landed."""
+    if agent.lane == expert_launch.LANE:
+        landed = land(slug, agent, repo, LedgerClient(), partial(expert_commands.lands, store, slug, agent))
+    else:
+        landed = land(slug, worker(), repo, LedgerClient())
+    print(json.dumps(landed))
 
 
 def onto_dev(

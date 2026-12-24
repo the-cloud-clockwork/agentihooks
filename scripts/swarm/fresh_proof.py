@@ -386,6 +386,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
     "documentation-own-evidence": fresh_checks.documentation_own_evidence,
     "exits-batched-reads": fresh_checks.exits_batched_reads,
+    "expert-landing-and-note": fresh_checks.expert_landing_and_note,
     "expert-room-hold": fresh_checks.expert_room_hold,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
