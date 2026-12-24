@@ -34,9 +34,9 @@ from scripts.ci_lab.remote.post_receive import BRANCH, GRADE_REFS, LAB_URL
 from scripts.ci_lab.scheduler import BATCH, FETCH_MS, MIRROR_STORE, POST_HOLD_MS, REQUIRED, Scheduler, State
 from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Unit
-from scripts.ci_lab.webhooks import HEAD_SUBJECT, NOTICE
 from scripts.ci_lab.worktrees import Mirror
 from scripts.events.bus import Consumer
+from scripts.events.lab_names import RELAY_CONSUMER, RELAY_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 
 __all__ = [
@@ -62,8 +62,8 @@ __all__ = [
 ]
 
 PENDING = f"{PREFIX}relay"
-DURABLE = "ci-lab-relay"
-SUBJECT = f"{HEAD_SUBJECT}.{NOTICE}"
+DURABLE = RELAY_CONSUMER
+SUBJECT = RELAY_SUBJECT
 PULLS = {"pull_requests": "write"}
 PUSH = {"contents": "write", "workflows": "write"}
 GITHUB = "https://github.com/"

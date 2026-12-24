@@ -101,6 +101,7 @@ from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
+from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox, redis_grace
@@ -194,8 +195,8 @@ WHOLE_TREE = "."
 DURATIONS = ".test_durations"
 NOTES = "outside/"
 DEV = "dev"
-DURABLE = "ci-lab-scheduler"
-SUBJECT = f"{HEAD_SUBJECT}.>"
+DURABLE = LAB_CONSUMER
+SUBJECT = LAB_SUBJECT
 CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
