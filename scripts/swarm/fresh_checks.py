@@ -1367,3 +1367,32 @@ def landing_tries_again() -> bool:
             "push origin head-2:dev",
         ]
         return again and landed(99) == "" and len(seen) == 2 * landing.ATTEMPTS
+
+
+def blocked_task_reopens() -> bool:
+    """Whether a task blocked behind a named open task reopens once that task is done, and any other block stays."""
+    from scripts.swarm import hash_pages, prerequisite_wait
+    from scripts.swarm.store import AgentRecord
+
+    agent = AgentRecord("one", "eng", "probe")
+
+    def reopens(note: str, state: str) -> bool:
+        kept: dict[str, str] = {}
+
+        def keep(_: str, task_id: str, record: str) -> None:
+            kept[task_id] = record
+
+        store, ledger = MagicMock(), MagicMock()
+        store.redis.hget.return_value = None
+        store.redis.hset.side_effect = keep
+        ledger.task.return_value = {"id": "first", "title": "The parser", "state": "open"}
+        ledger.update_task.return_value = {"state": "open"}
+        task: dict[str, Any] = {"state": "blocked", "claimed_by": agent.name, "depends_on": ["first"]}
+        with prerequisite_wait.behind(store, "probe", agent, note, ledger, task):
+            pass
+        rows: dict[str, dict[str, Any]] = {"probe": task, "first": {"state": state}}
+        with patch.object(hash_pages, "fields", return_value=kept):
+            return bool(prerequisite_wait.reopen_pass("probe", store, ledger, rows))
+
+    named = reopens("Needs first", "done") and reopens("Needs the parser", "done")
+    return named and not reopens("Needs first", "open") and not reopens("Needs a login", "done")

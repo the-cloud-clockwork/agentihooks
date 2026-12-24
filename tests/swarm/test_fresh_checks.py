@@ -704,6 +704,17 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
             assert not check()
 
 
+@pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
+def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_reopens() -> None:
+    from scripts.swarm import prerequisite_wait
+
+    check = fresh_proof.CHECKS["blocked-task-reopens"]
+    assert check()
+    for name, answer in (("_names", False), ("_names", True), ("_finished", True)):
+        with patch.object(prerequisite_wait, name, return_value=answer):
+            assert not check()
+
+
 @pytest.mark.feature("hub-admission-expert-room-reserve")
 def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
     from scripts.hub.admission import Admission

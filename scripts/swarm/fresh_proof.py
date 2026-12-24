@@ -371,6 +371,7 @@ def _fable_swarm_launch() -> bool:
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
+    "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "delivery-week-median": _delivery_week,
