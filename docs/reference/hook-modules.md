@@ -75,7 +75,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
 | `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Holds a master's stop until its checkpoint is kept | None seen, on the workstation neither. Proof: one held stop in a master transcript | unknown |
-| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes by the master, sent to the REST paths or as GraphQL, and holds the hotfix window | None seen. Proof: one refused ruleset change in a master transcript | unknown |
+| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, and holds the hotfix window | None seen. Proof: one refused ruleset change in a master transcript | unknown |
 | `hooks/context/master_question.py` | Refuses the master's question tool while the operator is away | None seen, on the workstation neither. Proof: one refused question in a master transcript | unknown |
 | `hooks/context/operator_expiry.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
