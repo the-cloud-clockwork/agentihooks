@@ -605,7 +605,7 @@ def test_a_doctor_held_by_the_watched_focus_is_not_a_spawn_stall(stalled, monkey
     own, watched = ledger.state, {"tasks": [], "freezes": []}
     monkeypatch.setattr(ledger, "state", lambda slug: own(slug) if slug == "sw" else watched)
     assert spawn_stall.eligible(store, "sw", ledger, clock[0], runtime)
-    watched["freezes"] = [{"verb": "focus", "target": "lane:ci"}]
+    watched["freezes"] = [{"verb": "focus", "target": "lane:ci", "by": "operator"}]
     assert not spawn_stall.eligible(store, "sw", ledger, clock[0], runtime)
 
 
