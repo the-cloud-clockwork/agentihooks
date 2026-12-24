@@ -83,7 +83,8 @@ def lost(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[
 
 def graded_base(run: Mapping[str, Any]) -> str:
     """Return the base revision a lab check's summary says it was graded against, empty when it names none."""
-    found = AGAINST.search(str((run.get("output") or {}).get("summary") or ""))
+    output: Mapping[str, Any] = run.get("output") or {}
+    found = AGAINST.search(str(output.get("summary")))
     return found[1] if found else ""
 
 

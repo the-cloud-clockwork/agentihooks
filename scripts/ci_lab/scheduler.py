@@ -85,7 +85,7 @@ from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent, gate_heads
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -2105,7 +2105,9 @@ class BusInbox:
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
-                    self._observe(delivery, data)
+                    if gates := self._observe(delivery, data):
+                        heads += gates
+                        read.append(delivery)
                     continue
                 missing = [name for name in HEAD_FIELDS if name not in data]
                 if missing:
@@ -2126,18 +2128,21 @@ class BusInbox:
             delivery.ack()
         return heads
 
-    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> None:
-        """Hand one completed check to the observer and acknowledge it; terminate one it cannot read with a logged
-        reason."""
+    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
+        """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
+        none; terminate one it cannot read with a logged reason."""
         try:
             self.observe(check)
+            gates = [Head(event, event.head) for event in gate_heads(check, delivery.event.author)]
         except (KeyError, TypeError) as error:
             logging.getLogger(__name__).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
             )
             delivery.term()
-            return
-        delivery.ack()
+            return []
+        if not gates:
+            delivery.ack()
+        return gates
 
 
 def _within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
@@ -2374,8 +2379,7 @@ class MirrorExpander:
         return self._git(mirror, "merge-base", head, dev).strip()
 
     def gate_base(self, repo: str, head: str) -> str:
-        """Return the dev revision main names as promoted, refusing a head dev does not reach or that does not descend
-        from it, and the promoted revision itself."""
+        """Return the dev revision main names as promoted, refusing a head that is no later dev commit."""
         mirror = self._mirror(repo)
         base = head_bases.promoted(self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main")))
         mirror.fetch(base)
@@ -2472,9 +2476,8 @@ class MirrorExpander:
         request head, with the dev commit of the manifest its test units are keyed on. The plan names
         the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
         tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
-        first parent instead of the merge base of head and base. A promotion to main builds no mutation unit, since the
-        gate run on dev grades mutation for that tree, and its plan says whether it posts the gate of main. The head of
-        a gate run builds none either, since expanding every change since the last promotion would hold the pass.
+        first parent instead of the merge base of head and base. A promotion to main or a gate run's head builds no
+        mutation unit, and a promotion's plan says whether it posts the gate of main.
         """
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base

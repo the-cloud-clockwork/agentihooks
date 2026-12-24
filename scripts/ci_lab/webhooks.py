@@ -119,20 +119,19 @@ def _completed(payload: Mapping[str, Any]) -> CheckEvent:
     return CheckEvent(repo, run["head_sha"], payload["sender"]["login"], delivery)
 
 
-def _gate_run(payload: Mapping[str, Any]) -> list[HeadEvent]:
-    run = payload["check_run"]
+def gate_heads(delivery: Mapping[str, Any], actor: str) -> list[HeadEvent]:
+    """Return the gate head a recorded completed check names: that of the passed `GATE_JOB` check of GitHub Actions,
+    sent by the actor. It has no base, and the scheduler bases a head dev reaches on the revision main last promoted."""
+    run = delivery["check_run"]
     if (run["name"], run["app"]["slug"], run["conclusion"]) != (GATE_JOB, ACTIONS, "success"):
         return []
-    if run["check_suite"]["head_branch"] != DEV:
-        return []
-    repo, actor = payload["repository"]["html_url"], payload["sender"]["login"]
-    return [HeadEvent(GATE, repo, run["head_sha"], "", actor, COMPLETED)]
+    return [HeadEvent(GATE, delivery["repository"]["html_url"], run["head_sha"], "", actor, COMPLETED)]
 
 
 def _check_run(payload: Mapping[str, Any]) -> list[HeadEvent | CheckEvent]:
     run = payload["check_run"]
     if payload["action"] == COMPLETED:
-        return [_completed(payload), *_gate_run(payload)]
+        return [_completed(payload)]
     if payload["action"] != "rerequested" or not str(run["name"]).startswith(CHECK_PREFIX):
         return []
     pulls = run["pull_requests"]
@@ -159,9 +158,7 @@ def head_events(name: str | None, payload: Mapping[str, Any]) -> Sequence[HeadEv
     branch under `PLANT_PREFIX` names a plant head with no base, whatever its before, which the
     scheduler bases on the head's merge base with dev. Any other push names a head only on the dev
     branch, with dev as its lane, so a newer push to dev replaces it; a push to another branch names
-    none. A completed check run of any name is a `CheckEvent`. The passed `GATE_JOB` check of GitHub Actions
-    on dev, which only a gate run posts there, is also a gate head with no base, which the scheduler bases on
-    the revision main last promoted.
+    none. A completed check run of any name is a `CheckEvent`, never a head.
     """
     if name is None or name not in HEADS:
         return []
