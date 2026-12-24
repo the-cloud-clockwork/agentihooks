@@ -65,6 +65,7 @@ from scripts.ci_lab import (
     shadow_report,
     stale_heads,
     static_exclusions,
+    unit_reports,
     verdict_bus,
 )
 from scripts.ci_lab.capacity import Load
@@ -86,6 +87,7 @@ from scripts.ci_lab.outcomes import (
     UNSTORED,
     lost_units,
     missing_manifests,
+    unmerged,
 )
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
@@ -490,15 +492,16 @@ class Ports:
 
 @dataclass(frozen=True)
 class Settings:
-    """The trusted actors, the quiet window of a lane, the retries of a lost unit, the served repositories by slug and
-    how long a settled job's record outlives its settling; with no set of served repositories every repository is
-    served."""
+    """The trusted actors, the quiet window of a lane, the retries of a lost unit, the served repositories by slug,
+    how long a settled job's record outlives its settling and the address check runs link stored reports at; with no
+    set of served repositories every repository is served."""
 
     trusted: frozenset[str]
     quiet_ms: int = QUIET_MS
     retries: Policy = Policy()
     served: frozenset[str] | None = None
     retention_ms: int = RETENTION_MS
+    reports: str = ""
 
 
 @dataclass
@@ -774,15 +777,6 @@ def _needs(state: State) -> dict[str, dict[str, Any]]:
 
 def _scope(state: State) -> str:
     return state.outputs.get("select", {}).get("scope", "none")
-
-
-def _fallback(state: State) -> str:
-    """Return the line the summary of a fallback grade's required check adds: that the lab got no test merge of
-    the head from GitHub within the bound of tries and graded the head itself against its event base."""
-    return (
-        f"\nThe lab got no test merge of {state.head} from GitHub within {UNMERGED_TRIES} tries, so it graded "
-        "the head itself against its event base."
-    )
 
 
 def _concluded(state: State) -> str:
@@ -1944,6 +1938,7 @@ class Scheduler:
         """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped."""
         if job is None:
             slot.outcome = DROPPED
+            unit_reports.keep(self.objects, state, slot, None, None)
         elif job.state in FINISHED:
             self._finished(slot, job, tiers[job.id], state)
         else:
@@ -1959,6 +1954,7 @@ class Scheduler:
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
+            unit_reports.keep(self.objects, state, slot, job, uploaded)
             rerun_rows.ended(self.objects, job)
 
     def _rerun(self, job: Job) -> bool:
@@ -2052,8 +2048,8 @@ class Scheduler:
     def _output(self, state: State, check: str, status: str) -> Output:
         """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
         concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
-        revision, the head's commit page, the line a fallback grade's required check adds and, on a gate's check run, the stored log of each failed
-        static unit."""
+        revision, the head's commit page, the line a fallback grade's required check adds, on a gate's
+        check run the stored log of each failed static unit and, once completed, the report of its units."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
@@ -2063,9 +2059,11 @@ class Scheduler:
             summary += lost_units([slot.key for slot in slots if slot.outcome in UNGRADED])
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
-            summary += _fallback(state)
+            summary += unmerged(state.head, UNMERGED_TRIES)
         logs = () if check == REQUIRED else self._logs(slots)
-        return Output(title, summary, units, state.run, state.grader, f"{state.repo}/commit/{state.head}", logs)
+        page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
+        report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
+        return Output(title, summary, units, state.run, state.grader, page, logs, report)
 
     def _logs(self, slots: Sequence[Slot]) -> tuple[tuple[Unit, str], ...]:
         """Return each failed static slot's unit with its stored log, secret patterns redacted; a unit whose log is
@@ -2825,7 +2823,8 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
-    settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
+    retries, reports = expander.retries(repository), unit_reports.address(environ.get(contract.LAB_URL, ""))
+    settings = Settings(expander.trusted(repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
     app = environ.get(shadow_report.LAB_APP)
@@ -2901,10 +2900,11 @@ def listen(
     bundler = scheduler.ports.bundle if scheduler.ports.bundle is not None else lease_api.unbundled
     lease = partial(lease_api.answer, leases, Uploads(scheduler.objects), bundler=bundler)
     port = service.Routes(lease, capacity, scheduler.grades_of)
+    stored = partial(unit_reports.read, scheduler.objects)
     servers = (
         service.serve("", api, port),
         lease_api.serve_control("", steering, routes),
-        metrics.serve("", exposition, scrape, scheduler.registry, latest.refresh),
+        metrics.serve("", exposition, scrape, scheduler.registry, latest.refresh, stored),
     )
     latest.start()
     return servers

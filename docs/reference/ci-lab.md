@@ -252,7 +252,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
-| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>` |
+| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>`; check runs link stored unit reports on port `9108` of its host |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
 | `CI_LAB_SLOTS` | no | yes | Number of units the worker runs at once |
 | `CI_LAB_GIT_MIRROR` | yes | yes | Path of the shared git mirror the worker cuts worktrees from and the scheduler borrows objects from |
@@ -282,7 +282,7 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 |---|---|---|
 | `8800` | scheduler | The lease API workers call, [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit); the control paths answer 404 here |
 | `8801` | scheduler | The [control routes](#control-routes) a swarm calls, and nothing else |
-| `9108` | scheduler and worker | Prometheus metrics at `/metrics` |
+| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
 ## Control routes
 
@@ -3334,10 +3334,26 @@ or an empty log, and the required check show only unit keys.
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
 units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
 url grades them again.
-A failed or cancelled check adds no such line, whatever its units lost. A summary names at most 50
+A failed or cancelled check adds no such line, whatever its units lost. That line names at most 50
 unit keys and counts the rest, so a grade of thousands of units stays under GitHub's 65535 character
 summary limit. The poster cuts any longer summary, adds a note that it did, and keeps the run, grader,
 details and unit key lines after it.
+
+#### How a completed check run names its failed and lost units
+
+The summary of every completed check run with units, the required check included, carries a line
+`Units: F failed, L lost, P passed` and one line per failed or lost unit with its state, kind, whole
+key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
+log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
+dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
+lease history, or that its job record was gone. When the lines pass GitHub's summary limit, the ones
+that fit end with a link to `lab/grades/<run>/checks/<check>.txt`, which holds all of them.
+
+The links name port `9108` on the host of `CI_LAB_URL`, and the path is the object's own path in the
+bucket. That port answers `GET` for these four kinds of object with secret patterns redacted, and 404
+for every other object. With no `CI_LAB_URL` a line shows the object path without a link. A link works
+as long as its object is stored: the deployed bucket expires `lab/test/` after 7 days and keeps the
+records and pages under `lab/grades/`.
 
 #### Limitations
 

@@ -30,6 +30,7 @@ __all__ = [
     "key_list",
     "lost_units",
     "missing_manifests",
+    "unmerged",
 ]
 
 PASSED = "passed"
@@ -73,4 +74,13 @@ def missing_manifests(keys: Sequence[str]) -> str:
     return (
         f"\n{len(keys)} units failed because their stored dependency manifest expired before their lease: "
         f"{key_list(keys)}. A rerun of this check does not grade them again; a requeue or a new push regrades them."
+    )
+
+
+def unmerged(head: str, tries: int) -> str:
+    """Return the line the summary of a fallback grade's required check adds: that the lab got no test merge of the
+    head from GitHub within the bound of tries and graded the head itself against its event base."""
+    return (
+        f"\nThe lab got no test merge of {head} from GitHub within {tries} tries, so it graded "
+        "the head itself against its event base."
     )

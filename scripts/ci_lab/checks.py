@@ -55,6 +55,7 @@ __all__ = [
     "PostRefused",
     "Token",
     "Transition",
+    "UnitReport",
     "dispatched",
     "external",
     "main",
@@ -109,9 +110,18 @@ class Token(Protocol):
 
 
 @dataclass(frozen=True)
+class UnitReport:
+    """The units of a completed check: their counts, a line per failed or lost one and the page holding every line."""
+
+    counts: str
+    lines: tuple[str, ...]
+    page: str
+
+
+@dataclass(frozen=True)
 class Output:
-    """What a check run shows: title, summary, the grade's units, run id, grader revision, details link and the log
-    of each failed unit whose tail it shows."""
+    """What a check run shows: title, summary, the grade's units, run id, grader revision, details link, the log
+    of each failed unit whose tail it shows and, once completed, the report of its units."""
 
     title: str
     summary: str
@@ -120,6 +130,7 @@ class Output:
     grader: str
     details: str
     logs: tuple[tuple[Unit, str], ...] = ()
+    report: UnitReport | None = None
 
 
 @dataclass(frozen=True)
@@ -199,8 +210,21 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
         f"Unit keys: {listed} of {len(output.units)} listed",
     ]
     tail = "\n".join(["", "", *facts])
-    summary = _fitting(list(output.summary), budget.summary - budget.size(tail), SUMMARY_CUT, budget.size)[0]
+    room = budget.summary - budget.size(tail)
+    if output.report is None:
+        summary = _fitting(list(output.summary), room, SUMMARY_CUT, budget.size)[0]
+    else:
+        summary = _reported(output.summary, output.report, room, budget.size)
     return {"title": output.title, "summary": summary + tail, "text": logs + text}
+
+
+def _reported(summary: str, report: UnitReport, room: int, size: Callable[[str], int]) -> str:
+    """Return the summary, the unit counts and the unit lines within the room: the summary is cut first, and past the
+    room the lines that fit end with a link to the page holding every one."""
+    counts = f"\n\n{report.counts}\n"
+    note = f"All {len(report.lines)} failed and lost units: {report.page}\n" if report.lines else ""
+    head = _fitting(list(summary), room - size(counts) - size(note), SUMMARY_CUT, size)[0] + counts
+    return head + _fitting(list(report.lines), room - size(head), note, size)[0]
 
 
 def _logs(output: Output, budget: Budget) -> str:
