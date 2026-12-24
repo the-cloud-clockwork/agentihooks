@@ -65,6 +65,23 @@ The writer saves this host's copy of a ledger behind its reply. `warm_writer.sav
 the copy at once, and again behind the queued saves. The writer finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
 would end before a worker did.
 
+A starting writer loads before it answers. `warm_writer.load_saved` reads every stored ledger this host keeps a saved
+copy of and makes the private copy its first write takes, and only then does `warm_writer.bound` put the socket at
+`ledger-writer.sock`, in one step. Until then a client finds no socket and runs its request in process. A ledger that
+cannot be loaded is logged and loads at its first request.
+
+On a git checkout `agentihooks ledger writer serve` is a supervisor, `warm_writer.supervise`, that runs the writer as a
+child process. A host with no checkout, such as a hive image, never moves, so the command is the writer itself.
+
+| When the checkout moves | What happens |
+|---|---|
+| The next writer starts from the new code | It loads beside the running writer, which goes on answering |
+| The next writer is loaded | Its socket takes the place of the running writer's, so new requests go to it. The supervisor ends the old writer, which finishes the requests it took and leaves the new socket in place |
+| The next writer fails before it answers | The supervisor ends the running writer too and exits with the failed one's code, so the service starts the writer again |
+
+Both writers hold their ledgers in memory while the next one loads. The supervisor keeps the code and the environment
+it started with; restart the service to change either.
+
 `host_entries.write` stores a copy piece by piece: the generation line, then the compact JSON of the ledger, one stored
 part at a time, so a save never holds the text of the whole ledger. The pieces go to a staged file that replaces the
 earlier copy only once it is whole. A save cut by any error removes the staged file and keeps the earlier copy.
