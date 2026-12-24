@@ -30,9 +30,9 @@ from threading import Barrier
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0, codex_inbox_transport=APP_SERVER_TRANSPORT))
     return store
 
@@ -1180,7 +1180,7 @@ def test_a_hive_member_serves_the_execution_its_controller_admitted(store, serve
 
     spec = launch_spec(store, server, tmp_path)
     admitted = hive_admitted(store, replace(spec, agent=replace(spec.agent, model="", effort="")))
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     started = supervisor.launch(store, replace(spec, execution_id=admitted.execution_id), deps(server, clock, root))
     assert started.agent.execution_id == started.record.execution_id == admitted.execution_id
     assert [agent.execution_id for agent in store.executions(SLUG, SEAT)] == [admitted.execution_id]
@@ -1283,7 +1283,7 @@ def test_a_hive_member_serves_the_execution_the_hub_admitted(
 
     spec = launch_spec(store, server, tmp_path)
     admitted = hub_admitted(store, spec)
-    hive_member(monkeypatch)
+    hive_member(monkeypatch, store)
     started = supervisor.launch(store, replace(spec, execution_id=admitted.execution_id), deps(server, clock, root))
     assert started.agent.execution_id == started.record.execution_id == admitted.execution_id
     assert (started.agent.harness, started.agent.transport) == ("codex", APP_SERVER_TRANSPORT)

@@ -19,7 +19,6 @@ tests/ci_lab/test_worker_memory.py: moves in landing 5
 tests/codex_session/test_binding.py: moves in landing 8
 tests/codex_session/test_ended_rows.py: moves in landing 8
 tests/codex_session/test_push_process.py: moves in landing 8
-tests/codex_session/test_supervisor.py: moves in landing 8
 tests/conftest.py: loads it once for each worker; leaves with landing 12
 tests/context/test_account_session_families.py: moves in landing 11
 tests/context/test_account_sessions.py: moves in landing 11
@@ -467,8 +466,8 @@ tests/swarm/test_rename.py: moves in landing 4
 tests/swarm/test_rename_lock.py: moves in landing 4
 tests/swarm/test_rename_recovery.py: moves in landing 4
 tests/swarm/test_reopen_merged_history.py: moves in landing 4
-tests/swarm/test_restore_neighbours_nats.py: moves in landing 4
-tests/swarm/test_restore_parts_nats.py: moves in landing 4
+tests/swarm/test_restore_neighbours_nats.py: proves that a restore on the Redis backend ends a removal
+tests/swarm/test_restore_parts_nats.py: proves the restore on the Redis backend beside the records one
 tests/swarm/test_resume.py: moves in landing 4
 tests/swarm/test_retire_watch.py: moves in landing 4
 tests/swarm/test_review_affinity_quota.py: moves in landing 4
