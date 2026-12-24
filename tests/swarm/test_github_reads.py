@@ -588,7 +588,8 @@ def app_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Mock, Mock
     answered offline."""
     client = tmp_path / "system" / "gh"
     client.parent.mkdir()
-    client.touch(0o755)
+    client.touch()
+    client.chmod(0o755)
     monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     for name, value in APP_KEY.items():
@@ -642,7 +643,8 @@ def test_a_host_without_the_system_client_leaves_gh_to_its_wrapper(
     if state == "directory":
         client.mkdir()
     elif state == "not-executable":
-        client.touch(0o644)
+        client.touch()
+        client.chmod(0o644)
     monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
     calls: list[tuple[list[str], dict[str, Any]]] = []
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)

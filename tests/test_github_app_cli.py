@@ -396,7 +396,8 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     """An executable system client, whatever the test host has installed."""
     assert github_app_cli.CLIENT == "/usr/bin/gh"
     path = tmp_path / "gh"
-    path.touch(0o755)
+    path.touch()
+    path.chmod(0o755)
     monkeypatch.setattr(github_app_cli, "CLIENT", str(path))
     return str(path)
 
