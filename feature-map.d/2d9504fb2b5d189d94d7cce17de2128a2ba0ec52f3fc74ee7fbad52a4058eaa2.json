@@ -1,0 +1,11 @@
+{
+  "id": "frozen-gate-accepts-only-later-announcements",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grader-revision-floor",
+  "behaviour": "The protected grader's frozen file check accepts a changed frozen gate file only when its head bytes were announced after the base bytes of that file, so a head that brings back an earlier, weaker announced grader is refused while a later announcement still lands. When a revision was announced more than once its last announcement counts, so a revision rolled back by a new announcement stays out too.",
+  "seam": "The protected grader's frozen file check",
+  "tests": [
+    "tests/test_gate_protected_frozen.py::test_restoring_a_revision_announced_before_the_base_one_is_red",
+    "tests/test_gate_protected_frozen.py::test_a_revision_rolled_back_by_a_new_announcement_stays_out"
+  ]
+}
