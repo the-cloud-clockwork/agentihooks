@@ -74,8 +74,9 @@ DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
-SCALING = ("auto", "manual")
-AUTO_SCALING, MANUAL_SCALING = SCALING
+SCALING = ("auto", "manual", "quota")
+AUTO_SCALING, MANUAL_SCALING, QUOTA_SCALING = SCALING
+AUTOMATIC = (AUTO_SCALING, QUOTA_SCALING)
 CAP_HOLDS = {
     "max_eng": "caps_pinned",
     "max_ci": "caps_pinned",

@@ -405,6 +405,7 @@ class HerdrRuntime:
         if accounts is not None:
             self._quota_accounts = accounts
         self._host_spent = capacity.no_spawns
+        self._quota_pace: Callable[[list[capacity.Account]], capacity.Pace] = capacity.no_pace
         self._reserving = threading.Lock()
 
     def launch_room(self, config):
@@ -476,7 +477,16 @@ class HerdrRuntime:
         now_ms = int(now * 1000)
         reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
-            self._quota_accounts, agents, demand, self.host, previous, warned, self._host_spent, now_ms, reserved
+            self._quota_accounts,
+            agents,
+            demand,
+            self.host,
+            previous,
+            warned,
+            self._host_spent,
+            now_ms,
+            reserved,
+            functools.partial(self._quota_pace, self._quota_accounts),
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)
@@ -540,6 +550,9 @@ class HerdrRuntime:
 
     def quota_spent(self, counter: Callable[[int], int]) -> None:
         self._host_spent = counter
+
+    def quota_paced(self, reader: Callable[[list[capacity.Account]], capacity.Pace]) -> None:
+        self._quota_pace = reader
 
     def quota_requirements(self, config: SwarmConfig, ready: dict) -> dict:
         from scripts.swarm.capacity import _harnesses

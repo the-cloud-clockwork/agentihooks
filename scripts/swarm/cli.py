@@ -163,6 +163,7 @@ from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
     ASSIST,
     AUTO_SCALING,
+    AUTOMATIC,
     AUTONOMY,
     DEFAULT_MASTERS_STEP,
     DELEGATE,
@@ -1467,7 +1468,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             raise SwarmError(
                 f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
-                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
+                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
         changes[SETTABLE[key]] = _whole_setting(key, int(value))
@@ -1737,7 +1738,7 @@ def autoscale_lines(config: SwarmConfig, found: dict[str, Any] | None) -> list[s
     caps, pending = decision["ceilings"], decision["pending_raise"]
     ceilings = f"ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"
     lines = [f"scaling {config.scaling}, {ceilings}"]
-    if config.scaling != AUTO_SCALING:
+    if config.scaling not in AUTOMATIC:
         held = f"eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
         lines = [
             f"scaling {config.scaling}, the configured caps are in force: {held}",
@@ -1759,11 +1760,12 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         inputs = capacity.fixture_inputs(json.loads(Path(args.fixture).read_text()))
     else:
         inputs = capacity.live_inputs(args.slug, store, LedgerClient(), dict(os.environ), now_ms())
-    _, decision = capacity.autoscaled(replace(config, scaling=AUTO_SCALING), inputs, capacity.tick_host(inputs))
+    applied = config.scaling in AUTOMATIC
+    scaling = config.scaling if applied else AUTO_SCALING
+    _, decision = capacity.autoscaled(replace(config, scaling=scaling), inputs, capacity.tick_host(inputs))
     known = args.slug in store.slugs()
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
-    applied = config.scaling == AUTO_SCALING
     held = config if applied else plan_cap_floor.manual(config, inputs.demand or {})
     hives, refused = readable_hives(store) if not args.fixture else ([], {})
     admitted: list[str] = []

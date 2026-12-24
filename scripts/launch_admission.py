@@ -96,7 +96,7 @@ def _lane_cap(store: RedisStore, scope: Scope, config: SwarmConfig) -> int:
     from scripts.swarm import capacity, plan_cap_floor
 
     stored = int(getattr(config, f"max_{scope.lane}"))
-    if getattr(config, "scaling", "manual") != "auto":
+    if getattr(config, "scaling", "manual") not in swarm_store.AUTOMATIC:
         return stored
     configured = capacity.read(store, scope.slug).get("configured", {})
     effective = {scope.lane: int(configured.get(scope.lane, stored))}

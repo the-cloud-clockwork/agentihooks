@@ -10,7 +10,7 @@ from typing import Any
 
 from scripts.hive import registry
 from scripts.swarm import bottleneck_status, execution_card, lease
-from scripts.swarm.store import AUTO_SCALING, RedisStore, SwarmConfig
+from scripts.swarm.store import AUTOMATIC, RedisStore, SwarmConfig
 from scripts.swarm_v2.herdr import visibility
 
 TRANSFERS_PUBLISHED = 100
@@ -195,7 +195,7 @@ def _live_ceilings(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any
     from scripts.swarm import plan_cap_floor
 
     ceilings: dict[str, int] = ((status.get("quota_capacity") or {}).get("autoscale") or {}).get("ceilings") or {}
-    if not ceilings or config.scaling != AUTO_SCALING:
+    if not ceilings or config.scaling not in AUTOMATIC:
         return {}
     return {
         "lane_ceilings": plan_cap_floor.held(config, ceilings, ceilings),

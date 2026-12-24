@@ -46,7 +46,9 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
         details["autoscale"] = {
-            key: value for key, value in details["autoscale"].items() if key not in {"host", "reason", "pending_raise"}
+            key: value
+            for key, value in details["autoscale"].items()
+            if key not in {"host", "reason", "pending_raise", "pace"}
         }
     numeric = dict(found["numeric"])
     if "observations" in numeric:
