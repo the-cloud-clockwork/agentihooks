@@ -4,6 +4,7 @@ in CI_LAB_CONTROL_TOKEN."""
 
 import json
 from collections.abc import Iterable, Mapping
+from http.client import HTTPException
 from typing import Any, NamedTuple, TypeGuard
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
@@ -64,7 +65,7 @@ def post(target: Lab, path: str, body: Mapping[str, object], timeout_s: float = 
     except HTTPError as error:
         answered = "refused the control token" if error.code == UNAUTHORIZED else f"answered {error.code} on {path}"
         raise LabError(f"the lab at {target.url} {answered}") from error
-    except OSError as error:
+    except (OSError, HTTPException) as error:
         raise LabError(f"the lab at {target.url} is unreachable: {error}") from error
     refused = LabError(f"the lab at {target.url} answered {path} with no JSON map")
     try:
