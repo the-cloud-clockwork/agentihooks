@@ -156,7 +156,7 @@ def findings(store, slug: str) -> list[Finding]:
     return [Finding("spawn stall", slug, "No agent has launched for ten minutes", evidence, "ten minutes", 1)]
 
 
-def deliver(store, slug: str, ledger, at: int) -> None:
+def deliver(store: RedisStore, slug: str, ledger: Any, at: int) -> None:
     found = findings(store, slug)
     if not found:
         return

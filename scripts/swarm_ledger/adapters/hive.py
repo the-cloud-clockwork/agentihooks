@@ -1,7 +1,9 @@
 from typing import Any
 
+from scripts.swarm_ledger import ports
 
-class Hive:
+
+class Hive(ports.Hive):
     @property
     def auth(self):
         from scripts.hive import auth
