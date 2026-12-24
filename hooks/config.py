@@ -450,7 +450,7 @@ LOG_BACKUPS = int(os.getenv("AGENTIHOOKS_LOG_BACKUPS", "3"))
 
 def _env_bool(key: str, default: str = "false") -> bool:
     """Parse env var as boolean. Accepts: true/false, 1/0, yes/no."""
-    val = os.getenv(key, default).lower()
+    val = os.getenv(key, default).lower().strip()
     return val in ("true", "1", "yes")
 
 
