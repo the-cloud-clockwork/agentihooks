@@ -1,4 +1,9 @@
+import hashlib
 import json
+from pathlib import Path
+from typing import Any
+
+import pytest
 
 from hooks.classifier import ClassifierUnavailable, definitions
 from hooks.classifier.result import Answer, DecisionResult
@@ -129,6 +134,53 @@ def test_task_text_rewrites_invalidate_the_intent_plan_verdict(tmp_path, monkeyp
         assert intent.plan_check(SLUG, doc, TASK, TRACED, "observe", at + 20, home=tmp_path) == after
         assert len(seen) == count
     assert len(seen) == 3
+
+
+def phaseless(phase: str) -> dict[str, Any]:
+    return {**DOC, "tasks": [{**DOC["tasks"][0], "phase": phase}]}
+
+
+def fits_only_its_own_text(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
+    task = DOC["tasks"][0]
+    judged_on_task = (state["phase"], state["phase_intent"]) == (task["title"], task["description"])
+    serves = judged_on_task and "Refuse revisionless events" in state["planned_pieces"][0]
+    values = {"aligned": 0.9 if serves else 0.2, "weakens": 0.1}
+    return DecisionResult({name: Answer("noul", noul=values.get(name, 0.9)) for name in questions}, "liquid-d1")
+
+
+@pytest.mark.feature("intent-check-task-without-phase")
+@pytest.mark.parametrize("phase", ["", "gone"])
+def test_a_plan_of_a_task_without_a_phase_is_judged_on_the_task_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    real = intent.judged
+    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=fits_only_its_own_text))
+    checked = intent.plan_check(SLUG, phaseless(phase), TASK, TRACED, "enforce", NOW, home=tmp_path)
+    assert checked["verdict"] == "pass"
+
+
+@pytest.mark.feature("intent-check-task-without-phase")
+def test_a_plan_that_does_not_serve_its_task_without_a_phase_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = intent.judged
+    monkeypatch.setattr(intent, "judged", lambda state: real(state, decide=fits_only_its_own_text))
+    other = {"plan_hash": "h2", "pieces": [{**TRACED["pieces"][2], "kept": True}]}
+    checked = intent.plan_check(SLUG, phaseless(""), TASK, other, "enforce", NOW, home=tmp_path)
+    assert checked["verdict"] == "fail"
+    assert "Plan work that serves Refuse revisionless events: The ledger refuses an event" in checked["reason"]
+    assert Verdicts(SLUG, "intent", tmp_path).read(TASK)["criterion"] == "phase"
+
+
+@pytest.mark.feature("intent-check-task-without-phase")
+def test_a_fail_stored_on_an_empty_phase_text_is_judged_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    doc, task = phaseless(""), DOC["tasks"][0]
+    old = hashlib.sha256(json.dumps([task["title"], task["description"], None, None, {}]).encode()).hexdigest()
+    fields = {"phase": "", "planned": TRACED["plan_hash"], "inputs": old}
+    Verdicts(SLUG, "intent", tmp_path).write(TASK, "fail", "judged on an empty phase", NOW, **fields)
+    monkeypatch.setattr(intent, "judged", lambda state: {"verdict": "pass", "reason": state["phase_intent"]})
+    checked = intent.plan_check(SLUG, doc, TASK, TRACED, "enforce", NOW + 1, home=tmp_path)
+    assert checked == {"verdict": "pass", "reason": task["description"]}
 
 
 def test_a_plan_serving_another_phase_fails_on_phase_fit(tmp_path, monkeypatch):
