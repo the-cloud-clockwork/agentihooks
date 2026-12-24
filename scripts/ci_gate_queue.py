@@ -21,6 +21,7 @@ __all__ = [
     "GATE_NAME",
     "JOB_PAGE",
     "LAB_VERDICT",
+    "MUTATION",
     "Mapping",
     "POLL_SECONDS",
     "QUEUE_LAB",
@@ -86,6 +87,7 @@ SKIPPED = {
 # A promotion gate the protected grader accepts before the pull request that adds it lands.
 ANNOUNCED = {"install-smoke", "dep-manifest", "type-gate"}
 SPLIT = {"collect", "lint-actions"}
+MUTATION = {"mutation-plan", "mutation-stats", "mutation"}
 LAB_VERDICT = {"lab-verdict"}
 
 
@@ -334,7 +336,7 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             raise ValueError("The early queue gate requires the existing whole queue reuse exclusion")
         expected = REQUIRED | SKIPPED | {"unit", "unit-lost", "unit-rerun", "queue-fail-fast"}
         announced = expected | ANNOUNCED
-        inventories = (expected, announced, announced | SPLIT)
+        inventories = (expected, announced, announced | SPLIT, (announced | SPLIT) - MUTATION)
         needs = set(summary.get("needs", [])) - LAB_VERDICT
         if needs not in inventories and needs - {"sonar-prepare"} not in inventories:
             raise ValueError("The early queue gate must preserve the reviewed graded inventory")
