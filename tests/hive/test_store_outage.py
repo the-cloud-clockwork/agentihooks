@@ -15,7 +15,7 @@ from scripts.events import state
 from scripts.hive import daemon, daemon_failures, hive_state, registry
 from scripts.swarm import name_state
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-survives-store-outage")]
+pytestmark = pytest.mark.unit
 
 PUBLISH_HEADROOM = daemon.publish_headroom
 
@@ -71,6 +71,7 @@ def _connect() -> tuple[Any, Any]:
     return Mock(), Mock()
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize("error", OUTAGES)
 def test_an_unanswered_step_is_recorded_and_waits_its_recovery_time(
     monkeypatch: pytest.MonkeyPatch, error: Exception
@@ -88,6 +89,7 @@ def test_an_unanswered_step_is_recorded_and_waits_its_recovery_time(
     assert not writes.active and writes.transport is None
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize("step", ["beat", "scheduled_wait"])
 @pytest.mark.parametrize("error", OUTAGES)
 def test_the_daemon_goes_on_after_an_unanswered_step(
@@ -101,6 +103,7 @@ def test_the_daemon_goes_on_after_an_unanswered_step(
     assert lost == [error]
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize("error", OUTAGES)
 def test_the_daemon_goes_on_after_an_unanswered_failure_report(
     monkeypatch: pytest.MonkeyPatch, lost: list[Exception], error: Exception
@@ -115,6 +118,7 @@ def test_the_daemon_goes_on_after_an_unanswered_failure_report(
     assert [call.args[2]["daemon_write_failures"][0]["count"] for call in report.call_args_list] == [1, 2]
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize("step", ["beat", "scheduled_wait"])
 @pytest.mark.parametrize("error", OTHERS)
 def test_another_error_still_ends_the_daemon(
@@ -152,6 +156,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], list[object
     state._root.cache_clear()  # pyright: ignore[reportPrivateUsage]
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize(
     ("error", "anew"),
     [
@@ -176,6 +181,7 @@ def test_only_a_client_closed_for_good_is_opened_anew(
     assert [new is not held for new, held in zip(opened(), before, strict=True)] == [anew] * 3
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 @pytest.mark.parametrize("error", OUTAGES)
 def test_the_readiness_marker_is_refreshed_again_after_an_unanswered_headroom_write(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
@@ -202,6 +208,7 @@ def test_the_readiness_marker_is_refreshed_again_after_an_unanswered_headroom_wr
     assert f"hive headroom publish failed ({type(error).__name__}: " in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-survives-store-outage")
 def test_a_hive_without_the_message_server_client_still_reconnects_to_redis(
     monkeypatch: pytest.MonkeyPatch, lost: list[Exception]
 ) -> None:
