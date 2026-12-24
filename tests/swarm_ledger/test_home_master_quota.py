@@ -111,28 +111,17 @@ def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
 
 
 AGENTS_JS = """els => els.map(el => {
-  const dd = el.querySelector('dd'), figure = dd.querySelector('.starting');
-  const inside = [...el.querySelectorAll('dt, dd, .starting')].every(part => {
-    const box = part.getBoundingClientRect(), row = el.getBoundingClientRect();
-    return box.left >= row.left - 0.5 && box.right <= row.right + 0.5 && (part === figure || part.scrollWidth <= part.clientWidth + 1);
-  });
-  return [dd.firstChild.textContent, figure ? figure.textContent : null, inside];
+  const dd = el.querySelector('dd');
+  return [dd.textContent.trim(), dd.children.length, el.querySelector('[data-tip]') !== null];
 })"""
 
 
 @pytest.mark.feature("monitor-running-beside-starting")
 @pytest.mark.parametrize("width", [1920, 1000, 375])
-@pytest.mark.parametrize(
-    ("starting", "shown"),
-    [
-        (3, [["2", "+3 starting", True], ["2", "+3", True]]),
-        (0, [["2", None, True], ["2", None, True]]),
-        (None, [["2", None, True], ["2", None, True]]),
-    ],
-)
+@pytest.mark.parametrize("starting", [3, 0, None])
 @pytest.mark.browser
-def test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_there_are_any(
-    browser: Any, starting: int | None, shown: list[list[Any]], width: int
+def test_home_shows_only_the_running_figure_with_no_plus_sign_beside_a_hive_or_the_agents_total(
+    browser: Any, starting: int | None, width: int
 ) -> None:
     agents: dict[str, Any] = {"total": 2, "of": 1, "claude": 1, "codex": 1}
     row: dict[str, Any] = {"name": "swarm-hive-003", "agents": 2}
@@ -146,7 +135,7 @@ def test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_ther
         page.wait_for_function("() => document.querySelector('.monitor[data-stale=no]')")
         rows = page.eval_on_selector_all(".monitor .fm[data-key=agents], .monitor .fm[data-hive]", AGENTS_JS)
         page.close()
-    assert rows == shown
+    assert rows == [["2", 0, False], ["2", 0, False]]
 
 
 @pytest.mark.feature("hive-names-on-page")

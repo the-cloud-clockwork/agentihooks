@@ -115,7 +115,6 @@ main{padding-bottom:196px}
 .fm dt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .fm dd{margin:0;text-align:right;white-space:nowrap;font-size:13px;font-weight:700;color:var(--text)}
 .fm .detail{grid-column:1/-1;margin-top:-4px;font-size:11px;color:var(--dim)}
-.fm .starting{display:inline-block;margin-left:2px;font-size:11px;font-weight:400;white-space:nowrap;color:var(--dim)}
 .fm[data-key=agents]{grid-template-columns:auto minmax(0,1fr)}
 .fm[data-key=agents] dd{font-size:22px;line-height:1.1;white-space:normal}
 .fm.sub{padding-top:3px;padding-bottom:3px;border-bottom:0}

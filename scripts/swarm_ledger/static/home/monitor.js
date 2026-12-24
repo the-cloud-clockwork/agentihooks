@@ -33,19 +33,14 @@ function gauge(row, detail, part) {
   row.querySelector(".bar").setAttribute("aria-valuenow", String(Math.round(part * 100)));
 }
 
-function besideStarting(dd, count, word) {
-  if (count) dd.append(" ", h("span", { class: "starting", "data-tip": `${count} starting` }, `+${count}${word}`));
-}
-
 function paint(box, d) {
   const cell = (key) => box.querySelector(`[data-key="${key}"]`);
   const set = (key, text) => { cell(key).querySelector("dd").textContent = text; };
   set("agents", String(d.agents.total));
-  besideStarting(cell("agents").querySelector("dd"), d.agents.starting, " starting");
   set("claude", String(d.agents.claude));
   set("codex", String(d.agents.codex));
   set("hives", String(d.hives.live));
-  subRows(cell("hives"), "hive", d.hives.rows.map((row) => [row.name, String(row.agents), row.starting]));
+  subRows(cell("hives"), "hive", d.hives.rows.map((row) => [row.name, String(row.agents)]));
   const masters = d.masters || [];
   const only = masters.length === 1 ? masters[0].quota : "";
   set("master", only || (masters.length ? `${masters.length} swarms` : "none"));
@@ -65,12 +60,9 @@ function paint(box, d) {
 
 function subRows(head, key, rows, kind) {
   for (const old of head.parentElement.querySelectorAll(`.fm[data-${key}]`)) old.remove();
-  const made = rows.map(([name, value, starting], i) => {
-    const el = h("div", { class: `fm sub${kind ? ` ${kind}` : ""}${i === rows.length - 1 ? " end" : ""}`, [`data-${key}`]: name },
-      h("dt", {}, name), h("dd", kind ? { title: value } : {}, value));
-    besideStarting(el.querySelector("dd"), starting, "");
-    return el;
-  });
+  const made = rows.map(([name, value], i) =>
+    h("div", { class: `fm sub${kind ? ` ${kind}` : ""}${i === rows.length - 1 ? " end" : ""}`, [`data-${key}`]: name },
+      h("dt", {}, name), h("dd", kind ? { title: value } : {}, value)));
   head.after(...made);
 }
 

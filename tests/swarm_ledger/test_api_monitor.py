@@ -379,19 +379,19 @@ def test_every_row_counts_registered_seats_masters_included_never_an_unregistere
     store = Store({"one": "running", "two": "running"}, registered)
     data = viewed(store, *ports_for([ROOT, AUTOMATION, POD_HIVE], readings, published=published))
     assert data["hives"]["rows"] == [
-        {"name": "automation-vm", "agents": 1, "starting": 0},
-        {"name": "swarm-master", "agents": 4, "starting": 0},
-        {"name": "swarm-hive-001", "agents": 1, "starting": 0},
+        {"name": "automation-vm", "agents": 1},
+        {"name": "swarm-master", "agents": 4},
+        {"name": "swarm-hive-001", "agents": 1},
     ]
-    assert data["agents"] == {"total": 6, "of": 3, "starting": 0, "claude": 4, "codex": 2}
+    assert data["agents"] == {"total": 6, "of": 3, "claude": 4, "codex": 2}
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
 def test_a_live_hive_with_no_seat_shows_zero_never_a_missing_count() -> None:
     data = viewed(Store({"one": "running"}, {"one": [seat("master@one")]}), *ports_for([ROOT, POD_HIVE], {}))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 1, "starting": 0},
-        {"name": "swarm-hive-001", "agents": 0, "starting": 0},
+        {"name": "swarm-master", "agents": 1},
+        {"name": "swarm-hive-001", "agents": 0},
     ]
     assert data["hives"]["live"] == 2
 
@@ -402,9 +402,9 @@ def test_a_seat_on_a_hive_no_longer_live_keeps_its_registered_name_and_an_unknow
     registered = {"one": [seat("engineer@1", hive="gone-id"), seat("engineer@2", hive="stray")]}
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, gone], {}))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 0, "starting": 0},
-        {"name": "old-hive", "agents": 1, "starting": 0},
-        {"name": "unnamed hive", "agents": 1, "starting": 0},
+        {"name": "swarm-master", "agents": 0},
+        {"name": "old-hive", "agents": 1},
+        {"name": "unnamed hive", "agents": 1},
     ]
     assert data["agents"]["total"] == 2
 
@@ -419,9 +419,9 @@ def test_live_hives_named_by_their_ids_read_unnamed_each_on_its_own_row_without_
     registered = {"one": [seat("engineer@1", hive="0e6c139894bc3d24")]}
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, *bare], {}))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 0, "starting": 0},
-        {"name": "unnamed hive", "agents": 0, "starting": 0},
-        {"name": "unnamed hive", "agents": 1, "starting": 0},
+        {"name": "swarm-master", "agents": 0},
+        {"name": "unnamed hive", "agents": 0},
+        {"name": "unnamed hive", "agents": 1},
     ]
 
 
@@ -449,39 +449,41 @@ def test_a_seat_counts_in_its_row_and_the_total_and_in_the_split_only_for_claude
     harness: str, claude: int, codex: int
 ) -> None:
     data = viewed(Store({"one": "running"}, {"one": [seat("engineer@1", harness)]}), *ports_for([ROOT], {}))
-    assert data["agents"] == {"total": 1, "of": 1, "starting": 0, "claude": claude, "codex": codex}
-    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": 1, "starting": 0}]
+    assert data["agents"] == {"total": 1, "of": 1, "claude": claude, "codex": codex}
+    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": 1}]
 
 
 @pytest.mark.feature("monitor-running-beside-starting")
 @pytest.mark.parametrize(
-    ("state", "harness", "running", "starting"),
+    ("state", "harness", "running"),
     [
-        ("working", "claude", 1, 0),
-        ("suspect", "claude", 1, 0),
-        ("retiring", "claude", 1, 0),
-        ("starting", "", 0, 1),
-        ("starting", "claude", 0, 1),
-        ("launching", "claude", 0, 1),
-        ("working", "", 0, 1),
-        ("awaiting-decision", "claude", 0, 0),
-        ("fenced", "claude", 0, 0),
-        ("ended", "claude", 0, 0),
-        ("finished", "claude", 0, 0),
-        ("finished", "", 0, 0),
+        ("working", "claude", 1),
+        ("suspect", "claude", 1),
+        ("retiring", "claude", 1),
+        ("starting", "", 1),
+        ("starting", "claude", 1),
+        ("launching", "claude", 1),
+        ("working", "", 1),
+        ("awaiting-decision", "claude", 0),
+        ("fenced", "claude", 0),
+        ("ended", "claude", 0),
+        ("finished", "claude", 0),
+        ("finished", "", 0),
     ],
 )
-def test_a_seat_counts_as_running_or_starting_and_as_neither_once_its_session_is_gone(
-    state: str, harness: str, running: int, starting: int
+def test_a_seat_counts_as_running_from_the_moment_it_is_triggered_until_it_ends(
+    state: str, harness: str, running: int
 ) -> None:
     registered = {"one": [seat("engineer@1", harness, state=state), seat("engineer@2")]}
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT], {}))
-    assert (data["agents"]["total"], data["agents"]["starting"]) == (running + 1, starting)
-    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": running + 1, "starting": starting}]
+    assert data["agents"]["total"] == running + 1
+    assert data["agents"].keys() == {"total", "of", "claude", "codex"}
+    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": running + 1}]
+    assert data["hives"]["rows"][0].keys() == {"name", "agents"}
 
 
 @pytest.mark.feature("monitor-running-beside-starting")
-def test_two_running_and_three_starting_seats_read_two_and_three_starting_and_the_split_adds_up() -> None:
+def test_a_seat_still_starting_with_no_harness_counts_toward_the_total_but_not_the_split() -> None:
     registered = {
         "one": [
             seat("engineer@1", hive="root"),
@@ -492,15 +494,15 @@ def test_two_running_and_three_starting_seats_read_two_and_three_starting_and_th
         ]
     }
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, POD_HIVE], {}))
-    assert data["agents"] == {"total": 2, "of": 2, "starting": 3, "claude": 1, "codex": 1}
+    assert data["agents"] == {"total": 5, "of": 2, "claude": 1, "codex": 2}
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 1, "starting": 1},
-        {"name": "swarm-hive-001", "agents": 1, "starting": 2},
+        {"name": "swarm-master", "agents": 2},
+        {"name": "swarm-hive-001", "agents": 3},
     ]
 
 
 @pytest.mark.feature("monitor-running-beside-starting")
-def test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_harness() -> None:
+def test_claude_and_codex_add_up_to_the_total_only_when_every_seats_harness_is_known() -> None:
     states = ("working", "suspect", "retiring", "starting", "launching", "awaiting-decision", "fenced", "ended")
     mixed = [
         seat(f"{state}@{harness}@{hive}", harness, hive, state)
@@ -510,8 +512,8 @@ def test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_
     ]
     data = viewed(Store({"one": "running"}, {"one": mixed}), *ports_for([ROOT, POD_HIVE], {}))
     agents, rows = data["agents"], data["hives"]["rows"]
-    assert agents == {"total": 12, "of": 2, "starting": 18, "claude": 6, "codex": 6}
-    assert [(row["agents"], row["starting"]) for row in rows] == [(6, 9), (6, 9)]
+    assert agents == {"total": 30, "of": 2, "claude": 10, "codex": 10}
+    assert [row["agents"] for row in rows] == [15, 15]
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
@@ -519,7 +521,7 @@ def test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_
 def test_a_seat_counts_whatever_its_lane_masters_included(lane: str) -> None:
     agent = SimpleNamespace(**vars(seat(f"{lane}@one")), lane=lane)
     data = viewed(Store({"one": "running"}, {"one": [agent]}), *ports_for([ROOT], {}))
-    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": 1, "starting": 0}]
+    assert data["hives"]["rows"] == [{"name": "swarm-master", "agents": 1}]
 
 
 @pytest.mark.feature("monitor-row-per-live-hive")
@@ -528,11 +530,11 @@ def test_two_live_interface_hives_without_members_keep_a_row_each() -> None:
     registered = {"one": [seat(f"engineer@{n}", hive="root") for n in range(6)]}
     data = viewed(Store({"one": "running"}, registered), *ports_for([ROOT, second], {}))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 0, "starting": 0},
-        {"name": "swarm-master", "agents": 6, "starting": 0},
+        {"name": "swarm-master", "agents": 0},
+        {"name": "swarm-master", "agents": 6},
     ]
     assert data["hives"]["live"] == 2
-    assert data["agents"] == {"total": 6, "of": 2, "starting": 0, "claude": 6, "codex": 0}
+    assert data["agents"] == {"total": 6, "of": 2, "claude": 6, "codex": 0}
 
 
 @pytest.mark.feature("monitor-row-per-live-hive")
@@ -549,11 +551,11 @@ def test_two_interface_hives_sharing_a_name_show_a_row_each_from_their_seats(ord
     }
     data = viewed(Store({"one": "running"}, registered), *ports_for(hives, {}))
     assert data["hives"]["rows"] == [
-        {"name": "automation-vm", "agents": 9, "starting": 0},
-        {"name": "swarm-master", "agents": 2, "starting": 0},
-        {"name": "swarm-hive-001", "agents": 1, "starting": 0},
+        {"name": "automation-vm", "agents": 9},
+        {"name": "swarm-master", "agents": 2},
+        {"name": "swarm-hive-001", "agents": 1},
     ]
-    assert data["agents"] == {"total": 12, "of": 3, "starting": 0, "claude": 11, "codex": 1}
+    assert data["agents"] == {"total": 12, "of": 3, "claude": 11, "codex": 1}
 
 
 @pytest.mark.feature("monitor-row-per-live-hive")

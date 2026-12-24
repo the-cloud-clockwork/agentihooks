@@ -18,8 +18,7 @@ from .services import Services
 
 SwarmError = ports.swarm().store.SwarmError
 HARNESSES = ("claude", "codex")
-STARTING = ("starting", "launching")
-NOT_UP = "not up"
+HARNESS_UNKNOWN = "harness unknown"
 GONE = ("finished", "ended", "awaiting-decision", "fenced")
 EVERY_S = 5.0
 FIRST_S = 1.5
@@ -52,9 +51,9 @@ def seats(
     store: object, hives: list[dict[str, Any]], live: list[dict[str, Any]]
 ) -> list[tuple[str, str, dict[str, int]]]:
     """Registered seats of every swarm, masters included and those with no session left out, by the hive each runs on
-    and the harness it runs, or NOT_UP while it still starts or has no harness recorded: one entry per live hive, empty
-    where no seat runs, then one per other hive a seat names, under its registered name or, when the registry does not
-    know it, as an unnamed hive."""
+    and the harness it runs, or HARNESS_UNKNOWN while none is recorded yet: one entry per live hive, empty where no
+    seat runs, then one per other hive a seat names, under its registered name or, when the registry does not know
+    it, as an unnamed hive."""
     here, host = ports.swarm().commands.hive_id(), ports.hive().reports.host
     names = {hive["id"]: hive["name"] for hive in hives} | labels(live)
     counted: dict[str, dict[str, int]] = {hive["id"]: {} for hive in live}
@@ -63,15 +62,15 @@ def seats(
             if agent.state in GONE:
                 continue
             counts = counted.setdefault(agent.hive or host(agent) or here, {})
-            kind = agent.harness if agent.harness and agent.state not in STARTING else NOT_UP
+            kind = agent.harness or HARNESS_UNKNOWN
             counts[kind] = counts.get(kind, 0) + 1
     unnamed = ports.hive().hive_names.UNNAMED
     return [(hive, names.get(hive, unnamed), counts) for hive, counts in counted.items()]
 
 
 def sessions(counts: dict[str, int]) -> int:
-    """The seats that run, out of counts by harness: every one but those not up yet."""
-    return sum(count for kind, count in counts.items() if kind != NOT_UP)
+    """Every seat counted, out of counts by harness: those triggered and running, whatever their harness."""
+    return sum(counts.values())
 
 
 def headed(hives: list[dict[str, Any]]) -> frozenset[str]:
@@ -82,17 +81,16 @@ def headed(hives: list[dict[str, Any]]) -> frozenset[str]:
 def tally(
     machines: list[tuple[str, str, dict[str, int]]], first: frozenset[str] = frozenset()
 ) -> tuple[dict[str, int], list[dict[str, Any]]]:
-    """Agent totals and one row per machine under its name, the ids in first on top. Totals and rows count the seats that
-    run, whatever their harness, with those still starting beside them; the split names claude and codex only."""
+    """Agent totals and one row per machine under its name, the ids in first on top. Totals and rows count every
+    seat triggered and running, starting and launching ones included; the split names claude and codex only, so it
+    adds up to the total only once every running seat's harness is known."""
     summed: Counter[str] = Counter()
     for _, _, counts in machines:
         summed.update(counts)
     split = {harness: summed[harness] for harness in HARNESSES}
-    agents = {"total": sessions(summed), "of": len(machines), "starting": summed[NOT_UP], **split}
+    agents = {"total": sessions(summed), "of": len(machines), **split}
     ordered = sorted(machines, key=lambda machine: (machine[0] not in first, machine[1], machine[0]))
-    return agents, [
-        {"name": name, "agents": sessions(counts), "starting": counts.get(NOT_UP, 0)} for _, name, counts in ordered
-    ]
+    return agents, [{"name": name, "agents": sessions(counts)} for _, name, counts in ordered]
 
 
 def view(store: object, now_ms: int) -> dict:
