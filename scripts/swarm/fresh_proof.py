@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import home_by_address
+from scripts.feature_checks import home_by_address, ledger_light_imports
 from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -848,6 +848,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "home-served-by-address": home_by_address.served,
+    "ledger-light-imports": ledger_light_imports.light,
     "hold-expiry-verdict": _hold_expiry,
     "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,

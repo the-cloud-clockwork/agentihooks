@@ -1,9 +1,6 @@
 """The agentihooks console script: a ledger command loads only its own code before its first request, after the settings
 files; every other command goes to the installer."""
 
-import json
-import os
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -12,46 +9,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from scripts import entry, install
+from scripts.feature_checks import ledger_light_imports
+from scripts.feature_checks.ledger_light_imports import fresh
+from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit]
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAVY = (
-    "cryptography",
-    "importlib.metadata",
-    "jsonschema",
-    "jwt",
-    "nats",
-    "psycopg",
-    "redis",
-    "scripts.inbox.outbox",
-    "scripts.inbox.store",
-    "scripts.install",
-    "scripts.profiles.bundles",
-    "scripts.swarm.store",
-    "scripts.swarm_ledger.api.routes",
-    "scripts.swarm_ledger.api_service",
-    "scripts.swarm_ledger.ledger_server",
-    "scripts.swarm_v2.runtime.base",
-    "scripts.tick.adapters.database_ledger",
-    "scripts.tick.ports",
-    "scripts.workflows",
-    "yaml",
-)
-FIRST_REQUEST = f"""
-import json, os, sys
-
-def seen(event, args):
-    if event == "socket.connect":
-        print(json.dumps([str(args[1]), [name for name in {HEAVY!r} if name in sys.modules]]), flush=True)
-        os._exit(0)
-
-sys.addaudithook(seen)
-from scripts import entry
-
-sys.argv = ["agentihooks", *sys.argv[1:]]
-entry.main()
-"""
 SETTINGS_FIRST = """
 import os, sys
 import scripts.swarm_ledger
@@ -64,38 +28,21 @@ entry.main()
 """
 
 
-def fresh(home: Path, code: str, *argv: str) -> str:
-    """What ``code`` prints in a new interpreter whose home is ``home`` and whose settings are none of this run's."""
-    kept = {
-        key: value for key, value in os.environ.items() if not key.startswith(("AGENTIHOOKS_", "LEDGER_", "SWARM_"))
-    }
-    done = subprocess.run(
-        [sys.executable, "-c", code, *argv],
-        cwd=ROOT,
-        env={**kept, "HOME": str(home)},
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout
+@pytest.mark.feature("ledger-command-light-imports")
+@pytest.mark.parametrize("command", ledger_light_imports.COMMANDS)
+def test_a_ledger_command_loads_no_heavy_module_before_its_first_request(tmp_path: Path, command: str) -> None:
+    assert ledger_light_imports.first_request(tmp_path, command) == ("ledger-writer.sock", [])
 
 
 @pytest.mark.feature("ledger-command-light-imports")
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ("api", "--slug", "sw", "--as", "eng@ab-1", "comment", "tasks/t1", "A light comment"),
-        ("ledger", "--slug", "sw", "get", "tasks/t1"),
-        ("ledger", "--slug", "sw", "tasks", "--state", "claimed"),
-    ],
-    ids=["comment", "get", "tasks"],
-)
-def test_a_ledger_command_loads_no_heavy_module_before_its_first_request(tmp_path: Path, argv: tuple[str, ...]) -> None:
-    address, loaded = json.loads(fresh(tmp_path, FIRST_REQUEST, *argv))
-    assert Path(address).name == "ledger-writer.sock"
-    assert loaded == []
+def test_the_registered_check_fails_once_a_command_loads_a_heavy_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["ledger-light-imports"]
+    assert check()
+    heavier = ledger_light_imports.FIRST_REQUEST.replace(
+        "from scripts import entry", "from scripts import entry, install"
+    )
+    monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", heavier)
+    assert not check()
 
 
 @pytest.mark.feature("ledger-command-light-imports")
