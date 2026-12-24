@@ -26,6 +26,7 @@ class Held:
 
     async def get_msg(self, stream: str, begin: int, *, subject: str, next: bool) -> SimpleNamespace:
         assert (stream, subject, next) == ("stream-one", "events.>", True)
+        assert len(self.begins) < 20, "the read does not move on"
         self.begins.append(begin)
         for sequence in self.sequences:
             if sequence >= begin:
