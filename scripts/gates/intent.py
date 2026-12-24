@@ -58,6 +58,13 @@ TESTS_FIRST = f"{PURPOSE}-tests-first"
 PLAN = f"{PURPOSE}-plan"
 BASE_QUESTIONS = ("usable", "aligned", "delivers", "reachable", "weakens")
 PLAN_QUESTIONS = ("aligned", "covers", "weakens")
+PLAN_CRITERIA = {
+    "aligned": "phase",
+    "covers": "coverage",
+    "weakens": "weakens",
+    "underdelivers": "chunk",
+    "overdelivers": "chunk",
+}
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
 RETRACE = (
@@ -612,16 +619,21 @@ def _quoted(rows):
     return ", ".join(f'line {number} "{row}"' for number, row in rows)
 
 
-def _chunk_reasons(state, answers, thresholds, subject="the change"):
+def _chunk_faults(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float], subject: str = "the change"
+) -> list[tuple[str, str]]:
+    """Return each fault against the plan lines as its question's name and its reason."""
     if not _rows(state):
         return []
     lines, under, over = state["plan_lines"], answers["underdelivers"].noul, answers["overdelivers"].noul
-    reasons = []
+    faults = []
     if under >= thresholds["chunk"]:
-        reasons.append(f"{subject} may leave out something plan lines {lines} ask for, at probability {under:.2f}")
+        text = f"{subject} may leave out something plan lines {lines} ask for, at probability {under:.2f}"
+        faults.append(("underdelivers", text))
     if over >= thresholds["chunk"]:
-        reasons.append(f"{subject} may add scope plan lines {lines} do not ask for, at probability {over:.2f}")
-    return reasons
+        text = f"{subject} may add scope plan lines {lines} do not ask for, at probability {over:.2f}"
+        faults.append(("overdelivers", text))
+    return faults
 
 
 def _chunk_steps(state, answers, thresholds, subject="the change"):
@@ -663,7 +675,9 @@ def remediation(state: dict, answers: dict, thresholds: dict) -> str:
     return "What would meet intent: " + " ".join(steps) if steps else ""
 
 
-def _verdict(state, answers, thresholds):
+def _verdict(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]
+) -> tuple[str, str, str | None]:
     if state.get("task_part") == "tests-first":
         faults = []
         if answers["accepts_both_states"].noul < thresholds["reason"]:
@@ -675,7 +689,7 @@ def _verdict(state, answers, thresholds):
     if state.get("stage") == "plan":
         return _plan_verdict(state, answers, thresholds)
     usable, weakens, fail = answers["usable"].noul, answers["weakens"].noul, thresholds["fail"]
-    chunk = _chunk_reasons(state, answers, thresholds)
+    chunk = [text for _, text in _chunk_faults(state, answers, thresholds)]
     if usable >= fail and weakens < thresholds["weaken"] and not chunk:
         cited = f", judged against plan lines {state['plan_lines']}" if _rows(state) else ""
         return PASS, f"the phase can use it as delivered at probability {usable:.2f}{cited}", None
@@ -711,44 +725,51 @@ def _delivered_lead(answers, thresholds):
     )
 
 
-def _plan_verdict(state, answers, thresholds):
+def _plan_faults(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> list[tuple[str, str]]:
+    """Return each fault of a plan as its question's name and its reason."""
     aligned, covers, weakens = (answers[key].noul for key in PLAN_QUESTIONS)
     fail = thresholds["fail"]
     faults = []
     if aligned < fail:
         faults.append(
-            ("phase", f"the plan may not serve the phase: it serves it at probability {aligned:.2f}, under {fail}")
+            ("aligned", f"the plan may not serve the phase: it serves it at probability {aligned:.2f}, under {fail}")
         )
     if covers < fail:
         faults.append(
             (
-                "coverage",
+                "covers",
                 f"the plan may leave out what the task asks: it covers it at probability {covers:.2f}, under {fail}",
             )
         )
     if weakens >= thresholds["weaken"]:
         faults.append(("weakens", f"the planned work may weaken what the phase builds, at probability {weakens:.2f}"))
-    faults += [("chunk", text) for text in _chunk_reasons(state, answers, thresholds, "the plan")]
+    return faults + _chunk_faults(state, answers, thresholds, "the plan")
+
+
+def _plan_verdict(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]
+) -> tuple[str, str, str | None]:
+    faults = _plan_faults(state, answers, thresholds)
     if not faults:
         cited = f", judged against plan lines {state['plan_lines']}" if _rows(state) else ""
-        served = f"the plan serves the phase at probability {aligned:.2f}"
-        return PASS, f"{served} and covers the task at probability {covers:.2f}{cited}", None
+        served = f"the plan serves the phase at probability {answers['aligned'].noul:.2f}"
+        return PASS, f"{served} and covers the task at probability {answers['covers'].noul:.2f}{cited}", None
     task, phase = f"{state['task']}: {state['task_text']}", f"{state['phase']}: {state['phase_intent']}"
     steps = [
         f"Plan work that serves {phase}, and covers {task}.",
         *_chunk_steps(state, answers, thresholds, "the plan"),
     ]
-    return FAIL, "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)]), faults[0][0]
+    reason = "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)])
+    return FAIL, reason, PLAN_CRITERIA[faults[0][0]]
 
 
-def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> bool:
-    """Return whether a plan fails on more than its scope, which no scope ruling clears: it leaves out work its task
-    text or plan lines ask for, or it weakens what the phase builds."""
+def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
+    """Return which faults of a plan no scope ruling clears: work it leaves out, and a phase it weakens."""
     if _stage(state) != "plan":
-        return False
-    left_out = bool(_rows(state)) and answers["underdelivers"].noul >= thresholds["chunk"]
-    weakens = answers["weakens"].noul >= thresholds["weaken"]
-    return left_out or weakens or answers["covers"].noul < thresholds["fail"]
+        return {}
+    faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
+    found = {"missing_work": bool(faults & {"covers", "underdelivers"}), "weakened": "weakens" in faults}
+    return {name: True for name, held in found.items() if held}
 
 
 def _verdicts(
@@ -757,8 +778,12 @@ def _verdicts(
     thresholds = definition.thresholds if definition.name == PURPOSE else definitions.load(PURPOSE).thresholds
     verdict, reason, criterion = _verdict(state, answers, thresholds)
     shared = f"; {state['shared_slice']}" if state.get("shared_slice") else ""
-    beyond = {"beyond_ruling": True} if _beyond_ruling(state, answers, thresholds) else {}
-    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion, **beyond}
+    return {
+        "verdict": verdict,
+        "reason": reason + _judged_on(state) + shared,
+        "criterion": criterion,
+        **_beyond_ruling(state, answers, thresholds),
+    }
 
 
 RULE = code_rules.CodeRule(_questions, _verdicts, {"verdict": (PASS, FAIL, UNCHECKED)}, {"verdict": FAIL})
@@ -836,9 +861,11 @@ def _ruled(task: dict[str, Any]) -> int | None:
 
 
 def _stands(record: dict[str, Any], ruled: int | None, pieces: list[str]) -> bool:
-    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, and so
-    does a fail on more than scope for the same kept ``pieces``."""
-    return record["verdict"] == PASS or record.get("ruled") == ruled or record.get("beyond_ruling") == pieces
+    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, so does
+    a fail on a weakened phase, and one on missing work while the plan keeps the same ``pieces``."""
+    if record["verdict"] == PASS or record.get("weakened"):
+        return True
+    return record.get("ruled") == ruled or record.get("missing_work") == pieces
 
 
 def plan_check(
@@ -884,7 +911,8 @@ def plan_check(
         "inputs": inputs,
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
-        **({"beyond_ruling": pieces} if answer.get("beyond_ruling") else {}),
+        **({"missing_work": pieces} if answer.get("missing_work") else {}),
+        **({"weakened": True} if answer.get("weakened") else {}),
     }
     verdicts.write(task_id, verdict, reason, now_ms, **fields)
     return {"verdict": verdict, "reason": reason}

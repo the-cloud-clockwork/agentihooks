@@ -453,8 +453,9 @@ def test_a_scope_ruling_does_not_clear_missing_work(scope: Scope, missing: dict[
 
 @pytest.mark.feature("intent-check-scope-ruling")
 def test_a_scope_ruling_does_not_clear_a_weakened_gate(scope: Scope) -> None:
+    first, second, _ = TRACED["pieces"]
     scope.answers["weakens"] = 0.5
-    assert scope.check() == "fail"
+    assert scope.check(traced={**TRACED, "pieces": [first, {**second, "kept": False}]}) == "fail"
     scope.answers["weakens"] = 0.1
     assert scope.check(ruling()) == "fail"
     assert not scope.done().allowed
@@ -463,12 +464,13 @@ def test_a_scope_ruling_does_not_clear_a_weakened_gate(scope: Scope) -> None:
 
 @pytest.mark.feature("intent-check-scope-ruling")
 def test_a_scope_ruling_does_not_clear_plan_lines_left_out() -> None:
-    state = {**PLAN, **CHUNK}
-    answers = {"weakens": 0.1, "overdelivers": 0.1}
-    left_out = intent.judged(state, decide=answered(underdelivers=0.5, **answers))
-    assert (left_out["verdict"], left_out["beyond_ruling"]) == ("fail", True)
-    added = intent.judged(state, decide=answered(underdelivers=0.1, **{**answers, "overdelivers": 0.5}))
-    assert (added["verdict"], "beyond_ruling" in added) == ("fail", False)
+    def judged(under: float, over: float) -> dict[str, Any]:
+        decide = answered(weakens=0.1, underdelivers=under, overdelivers=over)
+        return intent.judged({**PLAN, **CHUNK}, decide=decide)
+
+    left_out, added = judged(under=0.5, over=0.1), judged(under=0.1, over=0.5)
+    assert (left_out["verdict"], left_out["missing_work"]) == ("fail", True)
+    assert (added["verdict"], "missing_work" in added) == ("fail", False)
 
 
 @pytest.mark.feature("intent-check-scope-ruling")
