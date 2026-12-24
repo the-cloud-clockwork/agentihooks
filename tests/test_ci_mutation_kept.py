@@ -17,7 +17,7 @@ from scripts.ci_mutation import kept, merge, plan, runner
 from scripts.ci_mutation.regrade import regrade
 from scripts.ci_mutation.stats import SharedStats
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-gate-keeps-results")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "owner/repo"
@@ -187,6 +187,7 @@ def one_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan, "MUTANT_SECONDS", 1e6)
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.usefixtures("one_file")
 def test_a_second_gate_grades_only_the_files_the_first_one_left(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
     for kept_files, graded, left in ((0, "a", 2), (1, "b", 1), (2, "c", 0), (3, "", 0)):
@@ -206,6 +207,7 @@ def test_a_second_gate_grades_only_the_files_the_first_one_left(gate: Gate, caps
             assert regrade(shard, {}, CHANGES)["failed"] is (left > 0)
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_the_files_with_the_fewest_selected_tests_go_first_until_the_room_is_used() -> None:
     selection = {"wide": ["1", "2", "3"], "narrow": ["1"], "costly": ["1", "4"], "last": ["1", "5"]}
     seconds = {"1": 5.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 9.0}
@@ -237,6 +239,7 @@ SELECTED = {"scripts/a.py": ["tests/test_a.py"]}
 LINES = {"scripts/a.py": {2}}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "change",
     [
@@ -276,6 +279,7 @@ def test_a_change_in_any_part_of_the_key_grades_the_file_again(
     assert kept.keys(tmp_path, LINES, SELECTED) != before
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_other_changed_lines_or_other_selected_tests_grade_the_file_again(tmp_path: Path) -> None:
     write(tmp_path, FILES)
     before = kept.keys(tmp_path, LINES, SELECTED)
@@ -287,6 +291,7 @@ def test_other_changed_lines_or_other_selected_tests_grade_the_file_again(tmp_pa
     )
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_new_conftest_or_a_removed_helper_grades_the_file_again(tmp_path: Path) -> None:
     write(tmp_path, FILES)
     before = kept.keys(tmp_path, LINES, SELECTED)
@@ -298,6 +303,7 @@ def test_a_new_conftest_or_a_removed_helper_grades_the_file_again(tmp_path: Path
     )
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize("name", ["scripts/b.py", "scripts/late.py", "tests/unrelated.py", "tests/test_b.py"])
 def test_code_outside_the_key_keeps_the_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     write(tmp_path, FILES)
@@ -306,6 +312,7 @@ def test_code_outside_the_key_keeps_the_result(tmp_path: Path, monkeypatch: pyte
     assert kept.keys(tmp_path, LINES, SELECTED) == before
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_two_files_with_one_text_and_one_selection_have_two_keys(tmp_path: Path) -> None:
     write(tmp_path, FILES)
     found = kept.keys(tmp_path, CHANGES, dict.fromkeys(CHANGES, ["tests/test_a.py"]))
@@ -315,6 +322,7 @@ def test_two_files_with_one_text_and_one_selection_have_two_keys(tmp_path: Path)
 ENTRY = {"key": {"path": "scripts/a.py", "rows": [row("a1"), row("a2", "survived", [2]), row("a3", "no tests")]}}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
 def test_a_red_gate_on_dev_hands_its_rows_on(store: Store, event: str) -> None:
     store.add(packed(ENTRY), event=event)
@@ -323,6 +331,7 @@ def test_a_red_gate_on_dev_hands_its_rows_on(store: Store, event: str) -> None:
     }
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "changed",
     [
@@ -340,6 +349,7 @@ def test_a_pull_request_a_fork_or_an_unfinished_run_is_never_read(store: Store, 
     assert not [asked for asked in store.asked if asked.endswith(f"artifacts/{number}/zip")]
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_store_that_cannot_be_reached_keeps_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -353,6 +363,7 @@ def test_a_store_that_cannot_be_reached_keeps_nothing(
     )
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "data",
     [
@@ -377,6 +388,7 @@ def test_a_record_that_cannot_be_read_keeps_nothing_and_an_older_one_still_count
     assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {"scripts/a.py": ENTRY["key"]["rows"]}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_the_newest_five_records_are_read_and_the_newest_wins(store: Store) -> None:
     for number in range(1, 8):
         store.add(
@@ -390,6 +402,7 @@ def test_the_newest_five_records_are_read_and_the_newest_wins(store: Store) -> N
     assert found["same"] == [row("7")]
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it(
     gate: Gate, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -407,6 +420,7 @@ def test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it(
     assert (gate.graded, gate.code, third["failed"]) == ([], 0, False)
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious"])
 def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str) -> None:
     gate.status[gate.names("scripts/b.py")[1]] = status
@@ -417,6 +431,7 @@ def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str
     assert (gate.graded, gate.code) == (["scripts/b.py"], 0)
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_gate_that_lost_a_shard_is_red_and_keeps_nothing_it_cannot_count(gate: Gate) -> None:
     gate.run(lost=1)
     assert gate.code == 1
@@ -428,6 +443,7 @@ def owed(names: dict[str, int | list[int]]) -> dict[str, Any]:
     return {"shards": 2, "assignments": names, "costs": dict.fromkeys(names, 1.0)}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_measured_plan_tells_which_files_a_lost_shard_left_short() -> None:
     report: dict[str, Any] = {"keys": {"scripts/a.py": "1", "scripts/b/__init__.py": "2", "scripts/c.py": "3"}}
     report["planned"] = {"scripts/c.py": 7}
@@ -443,6 +459,7 @@ def shard_report(rows: dict[str, list[dict[str, Any]]], **extra: Any) -> dict[st
     return {"files": [], "not_mutated": [], "failed": False, "graded": graded, **extra}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_whole_files_need_every_planned_row_and_combine_the_slices_of_one_mutant() -> None:
     planned = {"scripts/a.py": 3, "scripts/b.py": 2}
     first = shard_report({"scripts/a.py": [row("a1")], "scripts/b.py": [row("b1")]}, planned=planned)
@@ -453,6 +470,7 @@ def test_whole_files_need_every_planned_row_and_combine_the_slices_of_one_mutant
     assert merge.whole_files([first], missing=True) == {}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_without_a_measured_plan_a_file_needs_every_shard_and_no_refusal() -> None:
     first = shard_report({"scripts/a.py": [row("a1")], "scripts/b.py": []})
     refusal = {"path": "scripts/a.py", "reason": "over budget"}
@@ -463,6 +481,7 @@ def test_without_a_measured_plan_a_file_needs_every_shard_and_no_refusal() -> No
     }
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_kept_rows_stay_out_of_the_shard_measurement(gate: Gate) -> None:
     gate.run()
     write(gate.root, {"tests/test_b.py": FILES["tests/test_b.py"] + "# changed\n"})
@@ -477,6 +496,7 @@ def test_kept_rows_stay_out_of_the_shard_measurement(gate: Gate) -> None:
     assert held == [{"scripts/a.py": 2, "scripts/c.py": 2}, {"scripts/a.py": 0, "scripts/c.py": 0}]
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.usefixtures("one_file")
 def test_a_statistics_part_sees_neither_a_kept_nor_a_left_file(gate: Gate) -> None:
     gate.status[gate.names("scripts/a.py")[0]] = "survived"
@@ -489,6 +509,7 @@ def test_a_statistics_part_sees_neither_a_kept_nor_a_left_file(gate: Gate) -> No
     assert report["not_mutated"] == []
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_kept_or_left_file_has_an_empty_saved_selection(gate: Gate, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan, "MUTANT_SECONDS", 1e6)
     gate.run()
@@ -500,6 +521,7 @@ def test_a_kept_or_left_file_has_an_empty_saved_selection(gate: Gate, monkeypatc
     }
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_run_without_the_switch_keeps_nothing_and_plans_every_file(
     gate: Gate, store: Store, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -525,12 +547,14 @@ def jobs() -> dict[str, Any]:
 DEV_GATE = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_only_the_gate_on_dev_plans_with_kept_results() -> None:
     steps = {step.get("name"): step for step in jobs()["mutation-plan"]["steps"]}
     assert steps["Size mutation shards from stored timings"]["env"]["MUTATION_KEPT"] == f"${{{{ {DEV_GATE} }}}}"
     assert ".mutation-kept.json" in steps["Upload planned mutation test selection"]["with"]["path"].split()
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "job, before, path",
     [
