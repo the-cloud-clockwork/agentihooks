@@ -132,22 +132,24 @@ def _ask(slug, store, occupied, retiring, indexes, want, now_ms):
     return actions
 
 
-def _retire(slug, store, address, asked, now_ms):
+def _retire(slug: str, store: RedisStore, address: str, asked: list[Any] | None, now_ms: int) -> str:
     """asked is [ask time, ask item id] when the seat's master was asked to hand off, else None."""
-    inbox, lead, seat_name = InboxStore(store.redis), _address(slug, 1), address.removesuffix(f"@{slug}")
+    controller, lead, seat_name = InboxStore(store.redis), _address(slug, 1), address.removesuffix(f"@{slug}")
     ask_id = asked[1] if asked else ""
     masters.MasterSeats(store.redis).retire(slug, address, now_ms)
     text = store.handoff(slug, seat_name)
     if text:
-        inbox.send(SENDER, lead, HANDED.format(address=address, slug=slug) + text)
+        controller.send(SENDER, lead, HANDED.format(address=address, slug=slug) + text)
         store.clear_handoff(slug, seat_name)
-    for item in inbox.inbox(address):
-        if item.state in CLOSED:
-            continue
-        if item.id == ask_id:
-            inbox.withdraw(item.id, SENDER, f"master seat {address} retired")
-        else:
-            inbox.redirect(item.id, SENDER, lead, f"master seat {address} retired")
+    reason = f"master seat {address} retired"
+    for inbox in controller.worlds():
+        for item in inbox.inbox(address):
+            if item.state in CLOSED:
+                continue
+            if item.id == ask_id:
+                inbox.withdraw(item.id, SENDER, reason, expected_address=address)
+            else:
+                inbox.redirect(item.id, SENDER, lead, reason, expected_address=address)
     if not asked:
         return f"closed empty master seat {address}"
     seconds = (now_ms - asked[0]) // 1000
