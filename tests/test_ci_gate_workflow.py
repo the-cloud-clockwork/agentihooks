@@ -175,7 +175,8 @@ def test_cheap_gates_share_the_lint_job_and_each_grades_after_an_earlier_red() -
     assert jobs["lint-actions"]["timeout-minutes"] == 10
     lint_steps = {step.get("name"): step for step in jobs["lint"]["steps"]}
     actions_steps = {step.get("name"): step for step in jobs["lint-actions"]["steps"]}
-    assert all("continue-on-error" not in step for step in lint_steps.values())
+    retried = "Check out the graded commit without old file contents"
+    assert [name for name, step in lint_steps.items() if "continue-on-error" in step] == [retried]
     assert all("continue-on-error" not in step for step in actions_steps.values())
     assert all("if" not in lint_steps[name] for name in LINT_SETUP)
     assert all("if" not in actions_steps[name] for name in ACTIONS_SETUP)
