@@ -959,7 +959,7 @@ def test_the_slice_record_check_fails_once_every_link_or_only_no_link_gets_the_p
     check = fresh_proof.CHECKS["plan-own-slice-record"]
     assert check()
     for own in (lambda doc, plan, link: False, lambda doc, plan, link: bool(link)):
-        with patch.object(ledger_plans, "_names_other_plan", own):
+        with patch.object(ledger_plans, "names_other_plan", own):
             assert not check()
 
 

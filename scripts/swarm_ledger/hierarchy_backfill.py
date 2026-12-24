@@ -128,6 +128,10 @@ def assign_tasks(doc: dict, conflicts: list) -> None:
         if task.get("plan_url") and task["plan_url"] not in links:
             target = phase.get("plan_url") or plan.get("artifact") or plan.get("url") or ""
             conflict(conflicts, "task_plan_link", f"tasks/{task['id']}", task["plan_url"], target)
+        if ledger_plans.names_other_plan(doc, phase["plan"], task.get("plan_url", "")):
+            if held := task.pop("slice", ""):
+                conflict(conflicts, "task_slice", f"tasks/{task['id']}", held, "")
+            continue
         task_slice(doc, phase, task, conflicts)
 
 

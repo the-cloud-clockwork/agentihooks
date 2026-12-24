@@ -197,13 +197,13 @@ def test_recorded_ledger_copy_reports_the_known_conflicts_then_has_zero_drift(tm
     assert report["after"] == {
         "plans": 19,
         "phases": 76,
-        "slices": 251,
+        "slices": 250,
         "tasks": 1233,
-        "nodes": 1579,
+        "nodes": 1578,
         "dependencies": 1195,
         "phases_in_plans": 76,
         "tasks_in_phases": 1233,
-        "tasks_in_slices": 262,
+        "tasks_in_slices": 261,
     }
     assert repo.export_document(SLUG) == before
     result = hierarchy_backfill.backfill(repo, SLUG, "planner", apply=True)

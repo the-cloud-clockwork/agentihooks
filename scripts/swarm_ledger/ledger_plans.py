@@ -182,7 +182,7 @@ def with_slice(doc: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     phase = next((p for p in phases if p.get("id") == fields.get("phase")), {})
     if "slice" in fields or not fields.get("plan_slice") or not phase.get("plan"):
         return fields
-    if _names_other_plan(doc, phase["plan"], fields.get("plan_url", "")):
+    if names_other_plan(doc, phase["plan"], fields.get("plan_url", "")):
         return fields
     named = slice_id(phase["plan"].split("/")[1], fields["plan_slice"])
     if not any(row.get("id") == named for row in slices):
@@ -190,7 +190,7 @@ def with_slice(doc: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "slice": f"slices/{named}"}
 
 
-def _names_other_plan(doc: dict[str, Any], phase_plan: str, link: str) -> bool:
+def names_other_plan(doc: dict[str, Any], phase_plan: str, link: str) -> bool:
     """True when the link names published plans and the phase's plan is not one of them: two publishes can share an
     issue."""
     plans: list[dict[str, Any]] = doc.get("plans", [])
