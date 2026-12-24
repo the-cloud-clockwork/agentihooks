@@ -3,7 +3,6 @@ and closes it done with an outcome."""
 
 from typing import Any
 
-from scripts.inbox import outbox
 from scripts.swarm_ledger.op_context import OpContext
 
 SETTLING = ("alert_claim", "alert_close")
@@ -250,6 +249,8 @@ def message(slug, alert, tier="", doc=None):
 
 def deliver(inbox, slug, alerts, rev, master, since=None, render=message):
     """Send each alert raised from since through rev to its target's inbox, once."""
+    from scripts.inbox import outbox
+
     since = rev if since is None else since
     sent = []
     for alert in alerts:

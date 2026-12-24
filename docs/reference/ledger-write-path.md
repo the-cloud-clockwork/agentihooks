@@ -57,8 +57,13 @@ answer in process.
 
 `scripts.tick.adapters.writer_client` imports neither the ledger API service, the ledger server nor
 `database_ledger` at load; `routed` imports `database_ledger` only to run a request in process. A command line write
-that the writer answers therefore loads none of them. jsonschema and jwt still load on that path, through
-`ResourceClient`'s request schemas and the ledger command's authority module.
+that the writer answers therefore loads none of them.
+
+The console script is `scripts.entry`. For `ledger` and `api` it loads the settings files through `hooks.config`, which
+the server and the store read at import, and then runs `scripts.swarm_ledger.run`; every other command goes to
+`scripts.install`. The installer, jsonschema, jwt, the inbox outbox, the workflow reader, the swarm store and the route
+code load only in the command or the request that uses them. `tests/test_entry_light_imports.py` holds the list of
+modules no ledger command may load before its first request.
 
 The writer saves this host's copy of a ledger behind its reply. `warm_writer.saving_behind` gives the store's
 `host_entries.Copies` one worker thread, which runs the saves in the order their commits queued them. A purge deletes
@@ -94,7 +99,7 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 
 | Cost | Time | State |
 |---|---|---|
-| Client imports in each command | about 0.9 s of CPU | Open |
+| Client imports in each command | about 0.9 s of CPU | Since 24 December the command loads only its own code, about half the processor time ([issue 16523](https://github.com/the-cloud-clockwork/agentihooks/issues/16523)) |
 | Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once; since 24 December the client asks the writer, 0.01 s |
 | The write itself in the writer | 0.26 to 0.54 s | Every write |
 | Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records, 0.03 s |

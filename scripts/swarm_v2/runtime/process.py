@@ -1,13 +1,18 @@
 """Process identity a local runtime may act on: a PID names a process only inside the PID namespace that recorded it
 and only while that process keeps the start time recorded with it."""
 
+from __future__ import annotations
+
 import os
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hooks.proc import Process
-from scripts.swarm.store import AgentRecord, SwarmError
-from scripts.swarm_v2.runtime.base import Unqualified
+
+if TYPE_CHECKING:
+    from scripts.swarm.store import AgentRecord
+    from scripts.swarm_v2.runtime.base import Unqualified
 
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 PID_NAMESPACE = Path("/proc/self/ns/pid")
@@ -63,6 +68,8 @@ def launch_target(pid: object, namespace: str, table: Mapping[int, Process]) -> 
     target = {"process_namespace": namespace, "pid": number, "pid_start": found.start_time if found else 0}
     missing = [LAUNCH_LABELS[field] for field in IDENTITY if not target[field]]
     if missing:
+        from scripts.swarm.store import SwarmError
+
         named = f"{', '.join(missing[:-1])} and {missing[-1]}" if len(missing) > 1 else missing[0]
         raise SwarmError(f"local launch refused: its {named} could not be read")
     return target
@@ -71,6 +78,8 @@ def launch_target(pid: object, namespace: str, table: Mapping[int, Process]) -> 
 def resolve(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> Unqualified | int | None:
     """The recorded PID when its process still runs here with its recorded start time, None when it is gone or the
     PID was reused, or why the record cannot name a local process."""
+    from scripts.swarm_v2.runtime.base import Unqualified
+
     if not agent.execution_id:
         return Unqualified.NO_EXECUTION
     target = agent.runtime_target

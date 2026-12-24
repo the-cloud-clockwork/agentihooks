@@ -123,20 +123,24 @@ import ledger_link  # noqa: E402
 import ledger_publish  # noqa: E402
 import ledger_tasks  # noqa: E402
 import ledger_workspace  # noqa: E402
-import watch_ledger  # noqa: E402
 
 from scripts.gates.base import Who
-from scripts.inbox import outbox
 from scripts.swarm_ledger import (
     ledger_plans,
     ledger_task_duplicates,
     ports,
     storage,
     task_branches,
-    workflow_task,
 )
 from scripts.swarm_ledger.repository import postgres
 
+
+def load_settings() -> None:
+    """Read the settings files into the environment, which the store and the ledger address below are taken from."""
+    ports.hooks().config
+
+
+load_settings()
 repository = storage.default()
 
 BASE = "" if ledger_link.remote() else ledger_link.base()
@@ -325,6 +329,8 @@ def call(slug: str, ops: list[dict[str, Any]] | None = None) -> dict:
 
 def queue(slug: str, ops: list[dict[str, Any]], service: bool) -> dict[str, Any]:
     """Hold ``ops`` in the local outbox while the ledger database does not answer, replayed once it does."""
+    from scripts.inbox import outbox
+
     if outbox.holds(ops[0]["id"]):
         return {"queued": ops[0]["id"]}
     who = Who.from_env()
@@ -440,6 +446,8 @@ def cmd_leave(args):
 
 
 def cmd_events(args):
+    import watch_ledger
+
     for event in mine(call(args.slug), args.name):
         print(watch_ledger.line(event))
 
@@ -995,6 +1003,8 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     )
     lists.update((key, value) for key, value in options if value)
     if args.kind == "workflow":
+        from scripts.swarm_ledger import workflow_task
+
         try:
             lists.update(workflow_task.add_fields(args.workflow, args.case, args.lane, args.profile, Path.cwd()))
         except ValueError as exc:

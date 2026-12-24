@@ -12,13 +12,14 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from functools import lru_cache
 from os import environ
-from typing import Any
-
-import jwt
+from typing import TYPE_CHECKING, Any
 
 from scripts.auth import switch, tokens
 from scripts.swarm_ledger import hive_work, ports
 from scripts.swarm_ledger.ledger_link import remote
+
+if TYPE_CHECKING:
+    import jwt
 
 
 def resolve_name(name):
@@ -160,6 +161,8 @@ def access_operator(assertion: str | None) -> bool:
     audience = environ.get("SWARM_ACCESS_AUD")
     if not assertion or not team or not audience:
         return False
+    import jwt
+
     issuer = f"https://{team if '.' in team else team + '.cloudflareaccess.com'}"
     try:
         key = access_keys(f"{issuer}/cdn-cgi/access/certs").get_signing_key_from_jwt(assertion)
@@ -177,7 +180,9 @@ def access_operator(assertion: str | None) -> bool:
 
 
 @lru_cache(maxsize=4)
-def access_keys(url: str) -> jwt.PyJWKClient:
+def access_keys(url: str) -> "jwt.PyJWKClient":
+    import jwt
+
     return jwt.PyJWKClient(url, cache_keys=True, timeout=10)
 
 

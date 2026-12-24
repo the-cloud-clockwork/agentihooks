@@ -1,10 +1,20 @@
 """The agentihooks console script."""
 
-from scripts import install
+import sys
+from importlib import import_module
 
 
 def main() -> None:
-    """Hand every command to the installer's command line."""
+    """Run a ledger command on its own code, after the settings files its modules read at import; hand every other
+    command to the installer's command line."""
+    argv = sys.argv[1:]
+    if argv[:1] in (["ledger"], ["api"]):
+        import_module("hooks.config")
+        from scripts.swarm_ledger import run
+
+        raise SystemExit(run(argv[1:], prog=argv[0]))
+    from scripts import install
+
     install.main()
 
 

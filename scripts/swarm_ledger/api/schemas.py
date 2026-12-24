@@ -1,8 +1,5 @@
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
-
 from scripts.swarm_ledger import models
 
 from .errors import APIError
@@ -49,6 +46,8 @@ from types import ModuleType
 
 
 def validate(schema: dict, body: object) -> None:
+    from jsonschema import Draft202012Validator
+
     if not Draft202012Validator(schema).is_valid(body):
         raise APIError(400, "schema_invalid", "Request does not match the resource schema")
 
@@ -238,6 +237,9 @@ def operation_schema(kind: str) -> dict:
 
 
 def mismatched_field(schema: dict, operation: dict) -> str | None:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import best_match
+
     error = best_match(Draft202012Validator(schema).iter_errors(operation))
     if error is None:
         return None

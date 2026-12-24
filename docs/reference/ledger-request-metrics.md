@@ -24,7 +24,7 @@ Timing does not change what a write does.
 
 `agentihooks ledger time-writes` measures the comment writes an agent makes from
 the command line. Each write runs in a fresh process, one after another, using
-the timer's Python interpreter and `python -m scripts.install api`. It includes
+the timer's Python interpreter and `python -m scripts.entry api`. It includes
 process startup and the ledger copy work a fresh agent command pays for.
 Pull request [13144](https://github.com/the-cloud-clockwork/agentihooks/pull/13144)
 added this command and command-line request timing.

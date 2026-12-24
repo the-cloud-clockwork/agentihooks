@@ -35,6 +35,8 @@ HEAVY = (
     "scripts.swarm_v2.runtime.base",
     "scripts.tick.adapters.database_ledger",
     "scripts.tick.ports",
+    "scripts.workflows",
+    "yaml",
 )
 FIRST_REQUEST = f"""
 import json, os, sys
