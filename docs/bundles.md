@@ -168,7 +168,8 @@ Manifestos load in layers. The package layer comes first: agentihooks ships
 `profiles/package/manifestos/` with the Development manifesto
 (`DEVELOPMENT-MANIFESTO.md`), the CI manifesto (`CI-MANIFESTO.md`) and the
 Delivery Requirements manifesto (`DELIVERY-REQUIREMENTS-MANIFESTO.md`), written
-for any repository with an integration branch and a release branch, so a
+for any repository with an integration branch and a release branch, and the
+FastMCP manifesto (`FASTMCP-MANIFESTO.md`) for the engineer role, so a
 session with no bundle linked still receives them. Every `*.md` file under the
 linked bundle's `manifestos/` directory, then the shared and user bundles'
 `manifestos/` directories, follows; `README.md` is excluded. A later layer's
