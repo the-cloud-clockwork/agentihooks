@@ -10,6 +10,7 @@
     "tests/test_openbao_header_refusal.py::test_the_accounts_command_names_a_refused_token_and_reads_the_fallback_file",
     "tests/test_openbao_header_refusal.py::test_the_hive_probe_reads_unreachable_and_names_a_refused_token",
     "tests/test_openbao_header_refusal.py::test_the_hosted_migration_names_a_refused_token_and_never_its_content",
-    "tests/test_openbao_header_refusal.py::test_the_gws_install_keeps_its_message_for_an_unreachable_openbao"
+    "tests/test_openbao_header_refusal.py::test_the_gws_install_keeps_its_message_for_an_unreachable_openbao",
+    "tests/test_openbao_header_refusal.py::test_every_openbao_header_takes_its_token_through_the_check"
   ]
 }

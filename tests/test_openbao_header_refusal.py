@@ -1,3 +1,4 @@
+import ast
 import traceback
 import urllib.error
 import urllib.request
@@ -81,7 +82,7 @@ def test_the_hosted_migration_names_a_refused_token_and_never_its_content(
     monkeypatch.delenv("SWARM_SECRET", raising=False)
     monkeypatch.setenv("OPENBAO_URL", URL)
     monkeypatch.setenv("OPENBAO_TOKEN", token)
-    with pytest.raises(Exception) as raised:
+    with pytest.raises(openbao_kv.OpenBaoError) as raised:
         hosted.server_secret()
     _assert_no_value("".join(traceback.format_exception(raised.value)))
     assert str(raised.value) == f"OpenBao request failed: {PROBLEM}"
@@ -101,3 +102,27 @@ def test_the_gws_install_keeps_its_message_for_an_unreachable_openbao(
     problem = gws_credentials.install({"OPENBAO_URL": URL, "OPENBAO_TOKEN": "fixture-token"}, tmp_path)
     assert problem == "gws: reading the OpenBao record gws failed: OpenBao request failed: connection refused"
     assert sent == ["fixture-token"]
+
+
+def _header_values(source: str) -> list[str]:
+    return [
+        ast.unparse(value)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Dict)
+        for key, value in zip(node.keys, node.values, strict=True)
+        if key is not None and ast.unparse(key) in ("'X-Vault-Token'", "TOKEN_HEADER")
+    ]
+
+
+def _unchecked(values: list[str]) -> list[str]:
+    return [value for value in values if not value.startswith(("header_token(", "openbao_kv.header_token("))]
+
+
+@pytest.mark.feature("openbao-header-refusal")
+def test_every_openbao_header_takes_its_token_through_the_check() -> None:
+    assert _unchecked(_header_values('{"X-Vault-Token": token}')) == ["token"]
+    root = Path(__file__).parents[1]
+    sources = [path.read_text() for folder in ("scripts", "hooks") for path in (root / folder).rglob("*.py")]
+    values = [value for source in sources if "X-Vault-Token" in source for value in _header_values(source)]
+    assert len(values) >= 4
+    assert _unchecked(values) == []
