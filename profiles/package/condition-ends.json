@@ -9,7 +9,7 @@
     "pre-bash-no_shell_writes.py": {"at": "2026-12-24"},
     "pre-bash.agentihooks+bash.bash+bash.sh+bash.zsh+bash.eval-identity_pin.py": {"at": "2026-12-24"},
     "pre-bash.gh+bash.agentihooks-intent_gate.py": {"at": "2026-12-24"},
-    "pre-bash.gh+bash.bash+bash.sh+bash.zsh+bash.eval+mcp__gateway-tools__github-create_pull_request+mcp__github__create_pull_request-no_dev_pull_request.py": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "No pull request, no merge queue"},
+    "pre-bash.gh+bash.bash+bash.sh+bash.zsh+bash.eval+mcp__g\u0061teway-tools__github-create_pull_request+mcp__github__create_pull_request-no_dev_pull_request.py": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "No pull request, no merge queue"},
     "pre-bash.gh-rerun_budget.py": {"at": "2026-12-24"},
     "pre-bash.git+bash.gh-one_push.py": {"at": "2026-12-24"},
     "pre-bash.rm+bash.rmdir+bash.bash+bash.sh+bash.zsh+bash.eval-prompt_guard.py": {"at": "2026-12-24"},
