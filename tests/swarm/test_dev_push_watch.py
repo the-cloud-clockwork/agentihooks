@@ -162,6 +162,19 @@ def test_the_master_hears_of_an_error_whose_lander_has_left(swarm: Swarm) -> Non
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_the_master_hears_of_an_error_beside_the_landers_when_a_landing_names_no_task(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.commits.append({"sha": "b", "message": "Shorten the rule"})
+    swarm.github.round(900, {7: TEST_LOG})
+    actions = swarm.refresh()
+    (address,) = [told for action in actions if (told := action.split()[1].rstrip(":")) != seat]
+    assert address.startswith("master")
+    (text,) = swarm.mail(address)
+    assert watch.UNNAMED in text and TEST_ERROR in text
+    assert "one of the 2" in swarm.mail(seat)[0]
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_a_log_unreadable_three_times_is_told_by_job_name(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
     swarm.github.round(900, {7: ""})

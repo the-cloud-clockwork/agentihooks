@@ -3,7 +3,7 @@
 The promotion refresh of the tick calls it. It reads the failed jobs of a round while the round still runs, so a repair
 can join the next one. An error the last finished round already held is not told again. An error in a file that landings
 of the round changed goes to those landings, any other to every landing of the round; the master hears of an error when
-one of its landings has no live agent.
+one of its landings has no live agent or names no task.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ TEXT = (
     "gate comes out until a round is green."
 )
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
+UNNAMED = "a landing that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
 
 
@@ -86,10 +87,9 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
 
 
 def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> dict[str, set[str]]:
-    """The tasks each commit of the round names, by commit; a commit that names none is left out."""
+    """The tasks each commit of the round names, by commit; one that names none counts as a landing no agent holds."""
     found = _read(repo, f"repos/{{owner}}/{{repo}}/compare/{before}...{head}", LANDED_JQ, run)
-    named = {commit["sha"]: set(TASK.findall(commit["message"])) for commit in found}
-    return {sha: tasks for sha, tasks in named.items() if tasks}
+    return {commit["sha"]: set(TASK.findall(commit["message"])) or {UNNAMED} for commit in found}
 
 
 def _suspects(
