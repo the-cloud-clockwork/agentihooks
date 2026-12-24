@@ -944,3 +944,20 @@ def test_the_fix_check_names_check_fails_once_the_command_loses_a_name_or_a_skil
             skill.write_text(wrong)
             assert not check()
         skill.write_text(named)
+
+
+@pytest.mark.feature("login-folder-current")
+def test_the_login_folder_check_fails_once_the_session_reads_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config
+
+    check = fresh_proof.CHECKS["login-folder-current"]
+    assert check()
+    home = tmp_path / "claude-ai" / "s_1" / "claude"
+    home.mkdir(parents=True)
+    (home / "CLAUDE.md").write_text("old text")
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "s-1")
+    assert not check()
