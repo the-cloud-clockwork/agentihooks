@@ -108,14 +108,14 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
-    """Run the batch's pytest once in a fresh output folder under the lab root."""
+    """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
     durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
     argv = [str(venv / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
-    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist))
+    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
