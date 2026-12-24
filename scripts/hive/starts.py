@@ -100,6 +100,8 @@ class Claimer:
         self._begun = {
             key: (process, at) for key, (process, at) in self._begun.items() if key in wanted or process.poll() is None
         }
+        if not wanted or held(self.store.redis, self.hive):
+            return
         for key, start in wanted.items():
             process, at = self._begun.get(key, (None, 0))
             if process is not None and (process.poll() is None or now - at < AGAIN_MS):
@@ -115,10 +117,10 @@ class Claimer:
             "task": start.task,
             "execution": start.execution_id,
         }
+        slots: Any = account_slots
         try:
-            ask = account_slots.asker(self.bus.for_swarm(start.slug), start.slug, self.hive)
-            return ask(request) is not None
-        except Exception as exc:
+            return slots.asker(self.bus.for_swarm(start.slug), start.slug, self.hive)(request) is not None
+        except (account_slots.Unavailable, TimeoutError) as exc:
             print(
                 f"hive start of {start.task} in swarm {start.slug} not claimed ({type(exc).__name__}: {exc})",
                 file=sys.stderr,
@@ -155,8 +157,7 @@ def _loop(environ: Mapping[str, str], wait: Callable[[float], object]) -> None:
         store, hive = scoped(connect(), config.credentials), commands.hive_id()
         claimer = Claimer(store, bus, hive)
         while True:
-            if not held(store.redis, hive):
-                claimer.poll()
+            claimer.poll()
             looked(registry.wall_ms())
             wait(POLL_S)
     finally:

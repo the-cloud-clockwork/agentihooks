@@ -10,6 +10,7 @@
     "tests/hub/test_starts.py::test_a_start_claimed_by_a_pod_that_is_gone_goes_to_the_next_pod",
     "tests/hub/test_starts.py::test_a_start_is_given_to_no_other_hive_and_for_no_other_execution",
     "tests/hub/test_starts.py::test_a_start_past_its_deadline_is_given_to_nobody",
-    "tests/hub/test_starts.py::test_the_claim_of_a_start_ends_with_its_deadline"
+    "tests/hub/test_starts.py::test_the_claim_of_a_start_ends_with_its_deadline",
+    "tests/hub/test_starts.py::test_a_hub_without_a_store_names_the_operation_it_cannot_serve"
   ]
 }

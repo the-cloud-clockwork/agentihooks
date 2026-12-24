@@ -28,7 +28,7 @@ def hub(setup: SimpleNamespace) -> Any:
     from scripts.events.memory import open_bus
     from scripts.hub import slots
 
-    bus = open_bus(BusConfig(scoped=True))
+    bus: Any = open_bus(BusConfig(scoped=True))
     admitter: Any = SimpleNamespace(store=setup.store)
     slots.serve(bus, admitter=admitter)
     yield bus
@@ -111,7 +111,7 @@ def test_a_hub_that_does_not_answer_holds_no_other_start(
     setup: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     place(setup)
-    place(setup, task="second")
+    place(setup, task="second", execution_id="second-execution")
     bus = Mock()
     bus.for_swarm.return_value.request.side_effect = TimeoutError("no answer")
     launch = Mock()
@@ -165,17 +165,22 @@ def test_a_retired_start_launches_nothing(setup: SimpleNamespace) -> None:
 
 @pytest.mark.parametrize("why", ["draining", "fenced"])
 @pytest.mark.feature("hive-claims-its-placed-starts")
-def test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing(setup: SimpleNamespace, why: str) -> None:
-    from scripts.hive import registry, starts
+def test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing(
+    setup: SimpleNamespace, hub: Any, why: str
+) -> None:
+    from scripts.hive import registry
     from scripts.swarm import master_move
 
-    assert not starts.held(setup.redis, "host")
+    place(setup)
+    launch = Mock(side_effect=running)
+    hive = claimer(setup, hub, launch)
     if why == "fenced":
         setup.redis.hset(master_move.fenced("host"), "execution", "{}")
     else:
         registry.join(setup.redis, "host", registry.member_name(), 1)
         registry.leave(setup.redis, "host", registry.member_name(), registry.Drain("test", "roll"))
-    assert starts.held(setup.redis, "host")
+    hive.poll()
+    launch.assert_not_called()
 
 
 @pytest.mark.feature("hive-claims-its-placed-starts")

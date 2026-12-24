@@ -3681,7 +3681,7 @@ deadline.
 
 Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the same checks as a launch order,
 and writes its answer to the launch record under the hive's own keys. That process holds the restart of the hive while
-it runs. A launch that ended without an answer is tried again after one beat. A pod told to drain, or one whose hive
+it runs. A launch that ended without an answer is tried again, at the earliest one beat after it began. A pod told to drain, or one whose hive
 still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
 
 Nothing places a start yet: the controller still sends launch orders.

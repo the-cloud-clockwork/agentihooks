@@ -98,3 +98,11 @@ def test_the_claim_of_a_start_ends_with_its_deadline(rig: SimpleNamespace) -> No
 
     ask(rig, "pod-a")
     assert 0 < rig.store.redis.pttl(starts.claim_key(rig.store, rig.start)) <= 60_000
+
+
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
+def test_a_hub_without_a_store_names_the_operation_it_cannot_serve() -> None:
+    bus: Any = None
+    request = {"op": "claim_start", "hive": "one", "pod": "pod-a", "task": "master", "execution": "execution-one"}
+    answer = json.loads(slots.handle(bus, f"slots.{SLUG}.one", json.dumps(request).encode()))
+    assert answer == {"ok": False, "error": "unknown slot operation 'claim_start'"}
