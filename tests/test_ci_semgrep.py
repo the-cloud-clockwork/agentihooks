@@ -57,7 +57,7 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "name": "Install PyYAML",
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
-    assert _jobs()["scan"]["timeout-minutes"] == 9
+    assert _jobs()["scan"]["timeout-minutes"] == 11
 
 
 SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS = 261
