@@ -139,7 +139,7 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     redis: Any = getattr(store, "redis")
     hive = registry.show(redis, scope.machine)
     now = lease.now_ms(store)
-    measured = headroom.measure(0, now, previous=headroom.earlier(redis, scope.machine, now))
+    measured = headroom.measure(now, previous=headroom.earlier(redis, scope.machine, now))
     whole = measured and headroom.shared(redis, scope.machine, measured, now)
     top = ceiling.ceiling(hive["max_agents"], whole) if hive else None
     found = admission.room(measured, running, max(0, held - running), top)
