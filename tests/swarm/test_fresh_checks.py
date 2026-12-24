@@ -882,9 +882,9 @@ def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content()
 def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0) -> RedisStore:
     """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
     given calls, or none, ``lead_ms`` before the pass ended and ``newer`` rows of another step after it."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.sadd(f"{PREFIX}:index", "probe")
     now = int(time.time() * 1000) - ago_s * 1000
     for left, count in zip(reversed(range(len(calls))), calls):
