@@ -155,10 +155,10 @@ orphan and left out of every row.
 
 - **Step budgets.** Each pass raises a step's floor in `scripts.tick.steps.budgets.FLOORS` to the p95 of its last 60
   walls with fifty percent headroom; see [Tick engine steps](tick-engine-steps.md#live-budgets-floors-and-declared-intervals).
-- **Pass budget hold.** Every pass computes the p95 of its last 10 pass records. Above the target of the stage
-  `AGENTIHOOKS_TICK_STAGE` names (`S1` 384, `S2` 240, `S3` 120, `S4` 60 seconds, default `S1`), the tick holds new
-  spawns and sends the master one notice; the hold clears when the p95 is back under the target. With fewer than
-  10 records the previous decision stands.
+- **Pass budget hold.** Every pass counts how many of its last 10 pass records are above the target of the stage
+  `AGENTIHOOKS_TICK_STAGE` names (`S1` 384, `S2` 240, `S3` 120, `S4` 60 seconds, default `S1`). At two or more
+  rounds above target, the tick holds new spawns and sends the master one notice; the hold clears once fewer than
+  two of the last 10 rounds are above target. With fewer than 10 records the previous decision stands.
 - **Load budget.** CI runs a simulated pass and grades its `pass_p95_s` against a budget that only shrinks; see
   [Tick load budget](tick-load-budget.md).
 
@@ -168,12 +168,12 @@ The scale proof runs the swarm at six, then ten, then fifteen agents on the work
 60 passes per stage on the task. The master judges each report against the stage table. The goal is fifteen agents
 with every pass under the golden pass duration (`scripts.tick.engine.GOLDEN_PASS_S`, 100 seconds).
 
-| Rollout stage | `STAGE_TARGETS` pass p95 target | Held when |
+| Rollout stage | `STAGE_TARGETS` round target | Held when |
 |---|---|---|
-| `S1` (default) | 384 s | the p95 of the last 10 passes is above 384 s |
-| `S2` | 240 s | above 240 s |
-| `S3` | 120 s | above 120 s |
-| `S4` | 100 s | above 100 s; the golden pass duration, the stage the fifteen agent goal needs |
+| `S1` (default) | 384 s | 2 or more of the last 10 passes are above 384 s |
+| `S2` | 240 s | 2 or more above 240 s |
+| `S3` | 120 s | 2 or more above 120 s |
+| `S4` | 100 s | 2 or more above 100 s; the golden pass duration, the stage the fifteen agent goal needs |
 
 Run one stage:
 
@@ -218,7 +218,7 @@ pass reads yet, the scheduler cron stays every minute, and every pass still runs
 | Held above zero | An earlier run of the same step is still alive in its daemon thread. A held record never counts as abandoned; the run that holds it was abandoned on an earlier pass, so read that step's Abandoned count over a window that includes the passes before the held ones. |
 | Skipped above zero | For a step declared above 60 seconds, or in the slow lane at a cadence above one minute, most skipped rows are rests inside its interval: a 120 second step skips about every other pass. Otherwise the lane deadline passed before the step started, or a step it needs was dropped; read the rows of the steps it needs and the lane's heaviest rows. |
 | One step dominates p95 | Compare it with its budget in the timing table; a step past its budget is recorded late and the pass continues. See [Tick engine steps](tick-engine-steps.md#when-a-step-exceeds-its-budget). |
-| Spawns stop and the master got a pass budget notice | The pass p95 is above the stage target. Read the report over 10 passes to find the slow steps; the hold clears by itself once the passes recover. |
+| Spawns stop and the master got a pass budget notice | 2 or more of the last 10 passes are above the stage target. Read the report over 10 passes to find the slow steps; the hold clears by itself once fewer than 2 of the last 10 recover. |
 
 Related: [The tick](../pillars/swarm.md#the-tick), [Tick engine steps](tick-engine-steps.md),
 [Tick adapters](tick-adapters.md), [Swarm elapsed thresholds](swarm-thresholds.md).

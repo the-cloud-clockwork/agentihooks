@@ -760,6 +760,7 @@ def _eager(
 
 PASS_BUDGET_HOLD = "tick:budget-hold"
 PASS_WINDOW = 10
+PASS_OUTLIER_ROUNDS = 2
 GOLDEN_PASS_S = 100.0
 STAGE_TARGETS = {"S1": 384.0, "S2": 240.0, "S3": 120.0, "S4": GOLDEN_PASS_S}
 
@@ -780,10 +781,10 @@ def update_pass_budget(store: Any, slug: str) -> str:
         rows = []
     if len(rows) < PASS_WINDOW:
         return pass_budget_hold(store, slug)
-    measured = tick_report.p95([row["wall_s"] for row in rows])
+    over = sum(1 for row in rows if row["wall_s"] > target)
     key = store.key(slug, PASS_BUDGET_HOLD)
-    if measured is not None and measured > target:
-        text = f"holding spawns: pass p95 {measured:g}s exceeds {stage} target {target:g}s"
+    if over >= PASS_OUTLIER_ROUNDS:
+        text = f"holding spawns: {over} of {PASS_WINDOW} rounds above {stage} target {target:g}s"
         store.redis.set(key, json.dumps({"text": text, "notice": uuid4().hex, "notified": False}), nx=True)
         held = json.loads(store.redis.get(key))
         if not held["notified"]:

@@ -5891,9 +5891,10 @@ start offset and abandoned, held, skipped and dropped write counts, and a pass r
 latest end of a step outside the slow lane. `agentihooks swarm <id> tick-report` reads all three streams; see
 [Tick report](../reference/tick-report.md) and its [Outcome columns](../reference/tick-report.md#outcome-columns).
 
-Each pass also checks its own speed: when the p95 of the last 10 passes exceeds the target of the rollout stage
+Each pass also checks its own speed: when 2 or more of the last 10 passes exceed the target of the rollout stage
 named by `AGENTIHOOKS_TICK_STAGE` (`S1` 384, `S2` 240, `S3` 120, `S4` 60 seconds, default `S1`), the tick holds new
-spawns and sends the master one notice. The hold clears on the first pass whose p95 is back under the target.
+spawns and sends the master one notice. The hold clears once fewer than 2 of the last 10 passes are above the
+target.
 
 ### Ports
 

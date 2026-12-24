@@ -239,7 +239,7 @@ def test_pass_budget_holds_once_and_recovers(monkeypatch: pytest.MonkeyPatch) ->
         inbox.assert_not_called()
         store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps({"wall_s": 400.0})})
         held = engine.update_pass_budget(store, "sw")
-        assert held == "holding spawns: pass p95 400s exceeds S1 target 384s"
+        assert held == "holding spawns: 10 of 10 rounds above S1 target 384s"
         assert engine.pass_budget_hold(store, "sw") == held
         assert engine.update_pass_budget(store, "sw") == held
         inbox.assert_called_once_with(store.redis)
@@ -266,11 +266,32 @@ def test_pass_budget_uses_selected_stage(stage: str, target: float, monkeypatch:
     with mock.patch("scripts.inbox.store.InboxStore") as inbox:
         assert engine.update_pass_budget(store, "sw") == ""
         inbox.assert_not_called()
-        store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps({"wall_s": target + 1})})
+        for _ in range(2):
+            store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps({"wall_s": target + 1})})
         assert (
-            engine.update_pass_budget(store, "sw")
-            == f"holding spawns: pass p95 {target + 1:g}s exceeds {stage} target {target:g}s"
+            engine.update_pass_budget(store, "sw") == f"holding spawns: 2 of 10 rounds above {stage} target {target:g}s"
         )
+        inbox.return_value.send.assert_called_once()
+
+
+def test_pass_budget_needs_two_outlier_rounds_not_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    import fakeredis
+
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    monkeypatch.delenv("AGENTIHOOKS_TICK_STAGE", raising=False)
+    rounds = [167.0, 183.0, 191.0, 281.0, 300.0, 235.0, 276.0, 753.0, 269.0, 200.0]
+    with mock.patch("scripts.inbox.store.InboxStore") as inbox:
+        for wall_s in rounds:
+            store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps({"wall_s": wall_s})})
+        assert engine.update_pass_budget(store, "sw") == ""
+        inbox.assert_not_called()
+        store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps({"wall_s": 400.0})})
+        held = engine.update_pass_budget(store, "sw")
+        assert held == "holding spawns: 2 of 10 rounds above S1 target 384s"
         inbox.return_value.send.assert_called_once()
 
 
