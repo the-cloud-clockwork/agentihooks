@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from scripts.inbox.outbox import stable_id
+from scripts.inbox.seats import is_seat
 from scripts.inbox.store import InboxError
 from scripts.swarm import ready, stall_watch
 from scripts.swarm.health import focus_check
@@ -243,17 +244,15 @@ def ref(slug: str, last: str | None) -> str:
 
 def deliver(inbox: Inbox, deadline: Deadline, slug: str, last: str | None, body: str) -> tuple[bool, str]:
     """Send ``body`` to the master seat of ``slug`` under this window's identity and return whether the store holds
-    this window's item, a repeat answering the item it already held, with the action line. A live slave of the
-    master seat takes the item instead by the ordinary inbox reroute, so either address closes the window."""
-    from scripts.swarm_v2 import slave_seats
-
+    this window's item, a repeat answering the item it already held, with the action line. The inbox reroute, the
+    master pool or a handoff may have moved the item since, so any seat of ``slug`` closes the window."""
     wanted, named, seat = item_id(slug, last), ref(slug, last), f"master@{slug}"
     try:
         answer = inbox.send(seat, body, deadline=deadline, ref=named, item_id=wanted)
     except (InboxError, TimeoutError) as exc:
         return False, f"could not send the master loop duties to {seat}: {exc}"
-    held = (getattr(answer, "id", None), getattr(answer, "ref", None), getattr(answer, "address", None))
-    accepted = {seat, slave_seats.slave_seat_address(slug, seat)}
-    if held[:2] == (wanted, named) and held[2] in accepted:
-        return True, f"sent the master loop duties to {held[2]}"
+    held = (getattr(answer, "id", None), getattr(answer, "ref", None))
+    address = str(getattr(answer, "address", ""))
+    if held == (wanted, named) and is_seat(address) and address.endswith(f"@{slug}"):
+        return True, f"sent the master loop duties to {address}"
     return False, f"message {wanted} holds another item; the master loop window stays open"

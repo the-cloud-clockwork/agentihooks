@@ -1645,7 +1645,10 @@ stored. The step logs `left <step> unfinished`, the pass stays successful and
 the next pass sends the rest. Any other exception, a `TimeoutError` with time
 left included, is stored and fails the pass. A timeout inside the send of the
 master loop logs `could not send the master loop duties` instead; the pass
-stays successful there too and the window stays open for the next one.
+stays successful there too and the window stays open for the next one. That
+pass sends the same item id again and closes the window when the stored item
+sits at any seat of the swarm, since the master pool may have given it to
+another master or its slave.
 
 ## Adding a step
 
