@@ -536,7 +536,8 @@ def _resolve(current: AgentRecord, agent: AgentRecord, *, revive: bool = False) 
         written = replace(written, state="finished")
     if _read_before_ack(written.runtime_target, current.runtime_target):
         written = replace(written, **{field: getattr(current, field) for field in LAUNCH_BINDING})
-    if (current.profile_decision or current.profile) and not (written.profile_decision or written.profile):
+    decided = current.profile_decision or (current.profile and not written.harness)
+    if decided and not (written.profile_decision or written.profile):
         written = replace(
             written, **{field: getattr(current, field) for field in LAUNCH_DECISION if not getattr(written, field)}
         )
