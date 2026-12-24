@@ -3,7 +3,7 @@ request merged, or on an ops task its recorded commit on dev, unless the proof f
 
 `swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
 the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
-master or operator stands.
+master or operator stands, and so does one whose close recorded its landed commit.
 """
 
 import re
@@ -146,11 +146,12 @@ def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, comm
 
 
 def evidenced(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
-    """The proof a close writes: a commit is its evidence, beside what an ops task's proof already holds."""
+    """The proof a close writes: a commit ends its evidence, beside what an ops task's proof already holds."""
     if not commit:
         return proof
     kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) == "ops" else proof
-    return {**kept, "evidence": proof.get("evidence", commit)}
+    given = proof.get("evidence", "").removesuffix(commit).rstrip()
+    return {**kept, "evidence": f"{given} {commit}".lstrip()}
 
 
 def refuse(
@@ -230,6 +231,8 @@ def recheck_pass(store: Any, slug: str, doc: dict, ledger: Any, now_ms: int, git
     for task_id in _done_by_workers(doc.get("_meta", {}).get("events", []), now_ms):
         task = tasks.get(task_id, {})
         if task.get("state") != "done" or ledger_kinds.kind(task) not in GATED or not task.get("pr_url"):
+            continue
+        if ledger_kinds.landed_commit(task):
             continue
         for url in _pulls(task):
             state = _unmerged_state(store, slug, url, github)

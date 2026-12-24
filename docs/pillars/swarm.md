@@ -4599,6 +4599,8 @@ way. When an `ops` task records a pull request, that pull request must be merged
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`
 agent marked done in the last day whose pull request is not merged is reopened, with a task comment naming the pull
 request's state. A done from the master or the operator stands, and a pull request seen merged is not read again.
+A `code` or `ci` task whose close recorded its landed commit stands too, and counts as an outcome in the ceremony
+finding and the Doctor rates. `--evidence` given beside `--commit` is kept in front of the commit link.
 
 `--must`, `--check` and `--judge` on `task add` store a proof contract (what must be true, how it is
 checked, who judges it) that the agent's prompt carries.

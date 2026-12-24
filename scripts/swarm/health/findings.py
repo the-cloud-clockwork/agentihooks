@@ -152,10 +152,12 @@ def _title(tasks, tid):
 
 
 def has_outcome(task: dict[str, Any]) -> bool:
-    """Whether a done task closed with the merged pull request or proof its kind needs."""
+    """Whether a done task closed with the merged pull request, landed commit or proof its kind needs."""
     if task.get("state") != "done":
         return False
-    return bool(task.get("pr_url")) or (ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task))
+    if task.get("pr_url") or ledger_kinds.landed_commit(task):
+        return True
+    return ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task)
 
 
 def _is_dispatcher(by):

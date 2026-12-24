@@ -25,6 +25,7 @@ PROOF_KEYS = (
     *WORKFLOW_PROOF,
 )
 LINK_RE = re.compile(r"^https?://[^\s]+$")
+COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 NEEDS = {
     "plan": ("slice",),
     "ops": ("command", "output"),
@@ -41,6 +42,18 @@ def kind(task):
 
 def after(task):
     return kind(task) in BRANCHED and (task.get("contract") or {}).get("after") == "yes"
+
+
+def landed_commit(task: dict[str, Any]) -> str:
+    """The commit link the close of a code or ci task recorded, alone or behind the worker's evidence text, or ''.
+    A split task has none: its pull requests close it."""
+    if kind(task) not in BRANCHED or task.get("split"):
+        return ""
+    for recorded in (task.get("pr_url"), (task.get("proof") or {}).get("evidence")):
+        link = str(recorded or "").rpartition(" ")[2]
+        if COMMIT_LINK.fullmatch(link):
+            return link
+    return ""
 
 
 def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, dict[str, str]]:
