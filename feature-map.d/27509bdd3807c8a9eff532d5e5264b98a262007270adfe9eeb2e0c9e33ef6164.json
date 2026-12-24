@@ -1,0 +1,10 @@
+{
+  "id": "lab-object-store-write-once-skips-fsync",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-failure-diagnostics",
+  "behaviour": "A local object store's write once publishes an object by hard link alone; the staging write that precedes the link spends no fsync, since only the link must be atomic. A lab check run that records one of these objects per unit of a grade, as a check of a thousand units with no stored verdict does, pays that cost once per object instead of a durable replace's fsync pair on every one.",
+  "seam": "scripts.ci_lab.objects.LocalObjects.write_once over a tracked os.fsync",
+  "tests": [
+    "tests/ci_lab/test_store.py::test_local_objects_write_once_spends_no_fsync_on_the_staging_write"
+  ]
+}
