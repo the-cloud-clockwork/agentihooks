@@ -1,0 +1,12 @@
+{
+  "id": "mutation-stats-single-parse",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-save-trim",
+  "behaviour": "Saving and reusing mutation statistics parses each reached Python source once while preserving its dependencies and discovery inputs.",
+  "seam": "stats_cache.collect_cached_stats through StatsInputs dependency and discovery walks",
+  "tests": [
+    "tests/test_ci_mutation_stats_cache.py::test_a_measured_record_parses_each_closure_source_once",
+    "tests/test_ci_mutation_stats_cache.py::test_runtime_loaded_package_scanners_keep_relative_package_discovery",
+    "tests/test_ci_mutation_stats_cache.py::test_plugin_discovery_digest_is_independent_of_the_first_walk"
+  ]
+}
