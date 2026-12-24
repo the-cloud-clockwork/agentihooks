@@ -1,6 +1,7 @@
 """Runs Redis commands on the records of one bucket: each step sees its own changes and stores all of them or none."""
 
 import fnmatch
+import json
 import random
 import re
 import time
@@ -28,6 +29,7 @@ LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
 COPIES_BYTES = 32 * 1024 * 1024
+KEPT_READS = ("lrange", "hgetall")
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
@@ -134,51 +136,60 @@ class Copy:
 
     revision: int
     size: int
-    elements: dict[str, str]
-    edition: str
-    rewritten: int
+    elements: dict[str, Any]
+    edition: str = ""
+    rewritten: int = 0
 
 
 class Copies:
-    """The split lists this process read whole, each good while its head keeps the revision it was read at. The one used
-    longest ago goes first once they hold more than COPIES_BYTES."""
+    """The split lists and hashes this process read whole, each good while its head keeps the revision it was read at.
+    The one used longest ago goes first once they hold more than COPIES_BYTES."""
 
     def __init__(self) -> None:
         self._held: OrderedDict[str, Copy] = OrderedDict()
         self._size = 0
         self._lock = Lock()
 
-    def lend(self, body: Items, revision: int) -> bool:
-        """Give body its elements when they were read at revision; whether they were. Of an older copy of the same
-        edition it gives the elements that were not rewritten since, and the others are left to be read."""
+    def lend(self, body: Items | Table, revision: int) -> bool:
+        """Give body its elements when they were read at revision; whether they were. Of an older copy of a list of the
+        same edition it gives the elements that were not rewritten since, and the others are left to be read."""
         parts = cast(Parts, body.parts)
         with self._lock:
             copy = self._held.get(parts.root)
             if copy is None or copy.revision > revision:
                 return False
-            if copy.revision < revision and (not body.edition or copy.edition != body.edition):
+            if copy.revision < revision and (
+                isinstance(body, Table) or not body.edition or copy.edition != body.edition
+            ):
                 return False
             self._held.move_to_end(parts.root)
         parts.held = {**copy.elements}
         parts.whole = copy.revision == revision
-        if not parts.whole:
+        if isinstance(body, Items) and not parts.whole:
             for name in body.rewritten[copy.rewritten :]:
                 parts.held.pop(name, None)
         return parts.whole
 
-    def keep(self, body: Items, revision: int) -> None:
+    def keep(self, body: Items | Table, revision: int) -> None:
         """Keep the elements of body when it read them all."""
         parts = cast(Parts, body.parts)
+        if isinstance(body, Table):
+            if parts.whole:
+                size = sum(len(name) + len(json.dumps(row)) for name, row in parts.held.items())
+                self._put(parts.root, Copy(revision, size, {**parts.held}))
+            return
         names = map(str, range(body.first, body.after))
         elements = {name: value for name in names if isinstance(value := parts.held.get(name), str)}
-        if len(elements) < len(body):
-            return
-        size = sum(len(value.encode()) for value in elements.values())
+        if len(elements) == len(body):
+            size = sum(len(value.encode()) for value in elements.values())
+            self._put(parts.root, Copy(revision, size, elements, body.edition, len(body.rewritten)))
+
+    def _put(self, root: str, copy: Copy) -> None:
         with self._lock:
-            if replaced := self._held.pop(parts.root, None):
+            if replaced := self._held.pop(root, None):
                 self._size -= replaced.size
-            self._size += size
-            self._held[parts.root] = Copy(revision, size, elements, body.edition, len(body.rewritten))
+            self._size += copy.size
+            self._held[root] = copy
             while self._size > COPIES_BYTES:
                 self._size -= self._held.popitem(last=False)[1].size
 
@@ -220,26 +231,26 @@ class RecordStore:
             for name, args, kwargs in calls
         ]
 
-    def _unlent(self, step: Step, view: View, calls: list[Call]) -> list[tuple[Items, int]]:
-        """The split lists calls read that no copy answers, each with the revision of its head."""
-        unlent: list[tuple[Items, int]] = []
+    def _unlent(self, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
+        """The split lists and hashes calls read that no copy answers, each with the revision of its head."""
+        unlent: list[tuple[Items | Table, int]] = []
         for name, args, kwargs in calls:
-            if name != "lrange":
+            if name not in KEPT_READS:
                 continue
             body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
-            if isinstance(body, Items) and body.parts is not None:
+            if isinstance(body, Items | Table) and body.parts is not None:
                 revision = step.read[body.parts.head].revision
                 if not self._copies.lend(body, revision):
                     unlent.append((body, revision))
         return unlent
 
-    def _unmoved(self, lists: list[tuple[Items, int]]) -> list[tuple[Items, int]]:
-        """The lists whose heads are still at the revision they were read at, so a read that runs again asks for the
+    def _unmoved(self, lists: list[tuple[Items | Table, int]]) -> list[tuple[Items | Table, int]]:
+        """The lists and hashes whose heads are still at the revision they were read at, so a read that runs again asks for the
         elements of the changed ones alone."""
         found = self.records.many([cast(Parts, body.parts).head for body, _ in lists]) if lists else {}
         return [(body, at) for body, at in lists if found[cast(Parts, body.parts).head].revision == at]
 
-    def _keep(self, lists: list[tuple[Items, int]]) -> None:
+    def _keep(self, lists: list[tuple[Items | Table, int]]) -> None:
         for body, revision in lists:
             self._copies.keep(body, revision)
 
