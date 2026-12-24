@@ -29,10 +29,7 @@ def test_capacity_accounts_reserve_the_declared_account_per_harness(monkeypatch:
     claude, codex = _row(), _row(harness="codex")
     monkeypatch.setattr(capacity, "_claude", lambda environ, now, refresh=True: [claude])
     monkeypatch.setattr(capacity, "_codex", lambda environ, now, refresh: [codex])
-    gate = _gate_for("claude", "main")
-    monkeypatch.setattr(
-        reservation, "slot_gates", lambda harnesses, environ: [gate(name, environ) for name in harnesses]
-    )
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
     rows = capacity.accounts({}, 0.0, refresh=False)
     assert [(row.harness, row.cap, row.reserved) for row in rows] == [("claude", 0, REASON), ("codex", 6, "")]
 

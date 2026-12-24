@@ -82,7 +82,7 @@ def empty_pod(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[capacity.Accoun
 
     own: dict[str, list[capacity.Account]] = {"local": []}
     monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda **kwargs: [])
-    monkeypatch.setattr(reservation, "slot_gates", lambda harnesses, environ: [])
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: None)
     monkeypatch.setattr(capacity, "_claude", lambda environ, now, refresh: own["local"])
     monkeypatch.setattr(capacity, "_codex", lambda environ, now, refresh: [])
     return own

@@ -252,8 +252,8 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
 def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
     from scripts.routing import reservation
 
-    for gate in reservation.slot_gates(LABELS, environ):
-        rows = reserve(rows, gate)
+    for harness in LABELS:
+        rows = reserve(rows, reservation.slot_gate(harness, environ))
     return rows
 
 

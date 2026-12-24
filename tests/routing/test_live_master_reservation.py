@@ -92,23 +92,6 @@ def test_an_empty_live_census_keeps_every_declared_login_held(
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
 
 
-@pytest.mark.feature("quota-snapshot-batched-reads")
-def test_an_accounts_read_looks_up_the_live_masters_once_for_every_harness(
-    fleet: tuple[Mock, dict[str, list[AgentRecord]]],
-) -> None:
-    from scripts.swarm import capacity
-
-    store, records = fleet
-    records["crew"] = [AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="a")]
-    records["other"] = [AgentRecord("master@654321-1", "master", "", seat="master@other", harness="codex", account="b")]
-    rows = [
-        capacity.Account(harness, name, "OPEN", 0, 80.0, 60.0, 6) for harness in ("claude", "codex") for name in "ab"
-    ]
-    read = capacity.reserved_accounts(rows, {})
-    assert [(row.harness, row.name) for row in read if row.reserved] == [("claude", "a"), ("codex", "b")]
-    assert [call.args for call in store.agents.call_args_list] == [("crew",), ("other",)]
-
-
 @pytest.mark.parametrize("error", ["os", "connection", "unreachable"])
 @pytest.mark.feature("worker-live-master-reservation")
 def test_an_unreadable_live_census_keeps_every_declared_login_held(

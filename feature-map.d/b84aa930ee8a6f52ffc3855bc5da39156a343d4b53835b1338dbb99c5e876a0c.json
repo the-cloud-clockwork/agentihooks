@@ -2,10 +2,9 @@
   "id": "quota-snapshot-batched-reads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
-  "behaviour": "One quota snapshot reads the handoff envelopes and launch assignments of all ready tasks in two store requests and looks up the live masters once for both harnesses, so its requests no longer grow with the ready tasks.",
-  "seam": "capacity.with_launches and capacity.reserved_accounts",
+  "behaviour": "One quota snapshot reads the handoff envelopes and launch assignments of all ready tasks in two store requests, so its requests no longer grow with the ready tasks.",
+  "seam": "capacity.with_launches",
   "tests": [
-    "tests/swarm/test_quota_snapshot_reads.py::test_the_launches_of_ready_tasks_take_two_requests_however_many_tasks",
-    "tests/routing/test_live_master_reservation.py::test_an_accounts_read_looks_up_the_live_masters_once_for_every_harness"
+    "tests/swarm/test_quota_snapshot_reads.py::test_the_launches_of_ready_tasks_take_two_requests_however_many_tasks"
   ]
 }
