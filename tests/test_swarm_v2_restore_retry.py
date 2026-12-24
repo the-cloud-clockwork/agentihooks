@@ -12,7 +12,7 @@ from scripts.swarm_v2.kubernetes.replacement import Replacements
 from scripts.swarm_v2.runtime.base import Outcome, Status
 from tests import sv2_kub05_cases, test_swarm_v2_kubernetes_failures
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("restore-retry-older-checkpoint")]
+pytestmark = pytest.mark.unit
 
 cases: Any = cast(Any, sv2_kub05_cases)
 ledgers: Any = cast(Any, test_swarm_v2_kubernetes_failures)
@@ -71,6 +71,7 @@ def recorded(world: Any) -> dict[str, tuple[str, str, str]]:
     return {name: (row["source"], row["checkpoint_id"], row["result"]) for name, row in rows.items()}
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_refused_restore_is_retried_from_the_next_older_checkpoint_until_it_verifies(world: Any) -> None:
     recovery, ledger, pods = world.recovery(world.live), ledgers._Ledger(), Pods(world)
     replacements = Replacements(recovery, pods, ledger, placed=True)
@@ -104,6 +105,7 @@ def test_a_refused_restore_is_retried_from_the_next_older_checkpoint_until_it_ve
     assert world.occupant().execution_id == retry.replacement
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_the_retry_stops_after_three_refused_checkpoints_and_resume_takes_the_next(world: Any) -> None:
     recovery = world.recovery(world.live)
     decision = lose(world, recovery, [entry(world, f"ckpt-{number}", number) for number in range(1, 5)])
@@ -123,6 +125,7 @@ def test_the_retry_stops_after_three_refused_checkpoints_and_resume_takes_the_ne
     assert recovery.decide(waiting.execution_id, "resume").checkpoint == "ckpt-1"
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_the_seat_waits_when_no_older_checkpoint_is_left(world: Any) -> None:
     recovery = world.recovery(world.live)
     first = lose(world, recovery, [entry(world, "only", 1)]).replacement
@@ -134,6 +137,7 @@ def test_the_seat_waits_when_no_older_checkpoint_is_left(world: Any) -> None:
     assert recovery.unavailable(world.occupant(), "fresh") == ""
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_refused_context_restore_is_retried_as_context(world: Any) -> None:
     recovery = world.recovery(world.live)
     recovery.pause(True)
@@ -151,6 +155,7 @@ def test_a_refused_context_restore_is_retried_as_context(world: Any) -> None:
     )
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_paused_recovery_waits_and_resume_restores_natively_from_the_older_checkpoint(world: Any) -> None:
     recovery = world.recovery(world.live)
     first = lose(world, recovery, [entry(world, "older", 1), entry(world, "newest", 2)]).replacement
@@ -167,6 +172,7 @@ def test_a_paused_recovery_waits_and_resume_restores_natively_from_the_older_che
     assert (directive["checkpoint_id"], directive["recovery"]) == ("older", "native")
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_replacement_lost_for_another_reason_waits_and_resume_reuses_its_checkpoint(world: Any) -> None:
     recovery = world.recovery(world.live)
     first = lose(world, recovery, [entry(world, "older", 1), entry(world, "newest", 2)]).replacement
@@ -179,6 +185,7 @@ def test_a_replacement_lost_for_another_reason_waits_and_resume_reuses_its_check
     assert recovery.decide(first, "resume").checkpoint == "newest"
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_checkpoint_refused_under_another_worker_image_is_offered_again(world: Any) -> None:
     recovery = world.recovery(world.live)
     first = lose(world, recovery, [entry(world, "only", 1)]).replacement
@@ -192,6 +199,7 @@ def test_a_checkpoint_refused_under_another_worker_image_is_offered_again(world:
     assert recovery.decide(first, "resume").checkpoint == "only"
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_replacement_with_checkpoints_of_its_own_recovers_from_them(world: Any) -> None:
     recovery = world.recovery(world.live)
     first = lose(world, recovery, [entry(world, "source", 9)]).replacement
@@ -203,6 +211,7 @@ def test_a_replacement_with_checkpoints_of_its_own_recovers_from_them(world: Any
     assert recovery.decide(first, "resume").checkpoint == "own"
 
 
+@pytest.mark.feature("restore-retry-older-checkpoint")
 def test_a_checkpoint_that_does_not_verify_is_refused_as_that_checkpoint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
