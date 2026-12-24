@@ -297,7 +297,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
     assert config["tool"]["pytest"]["ini_options"] == {"asyncio_mode": "auto"}
     assert config["tool"]["mutmut"]["source_paths"] == ["hooks/", "scripts/"]
     assert config["tool"]["mutmut"]["only_mutate"] == ["hooks/sample.py", "scripts/other.py"]
-    assert "test_sample" not in (work / "pyproject.toml").read_text()
+    assert "pytest_add_cli_args_test_selection" not in config["tool"]["mutmut"]
     existing_copies = [
         "profiles/",
         "docs/",
