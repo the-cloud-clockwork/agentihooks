@@ -61,6 +61,29 @@ def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, mo
     assert not fresh_proof.CHECKS["how-we-work-open"]()
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the_old_agent_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = {"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents.", "at": "2099-12-24"}
+    late = {"at": "2098-12-18", "ends_at": "2099-12-18T00:00:00Z"}
+    ordered = {"id": "anton-no-patches", "message": "m", **late, "forced": "enforcements 365 days"}
+    other = {"id": "brain-usage", "message": "m", "ends_at": "2099-12-18T00:00:00Z"}
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
+
+    def answer(*rows: dict[str, str]) -> bool:
+        (tmp_path / "enforcements.json").write_text(json.dumps({"enforcements": rows}))
+        return fresh_proof.CHECKS["bundle-enforcement-ends"]()
+
+    within = {**work, "ends_at": "2099-12-31T00:00:00Z"}
+    assert answer(within, ordered, other)
+    assert not answer({**work, "ends_at": "2099-12-31T00:00:01Z"}, ordered)
+    assert not answer(within, {"id": "bundle-anti-slop", "message": "m", **late})
+    assert not answer({**within, "message": "The swarm is open, at most 20 agents."}, ordered)
+    assert not answer(ordered)
+    assert not answer()
+
+
 COLLECTOR = """import sys
 from datetime import datetime
 from pathlib import Path
