@@ -2129,7 +2129,7 @@ def cmd_publish(store, args):
 def cmd_land(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import landing
 
-    print(json.dumps(landing.land(args.slug, _worker(store, args), _local_repo(store, args.slug), LedgerClient())))
+    landing.command(store, args.slug, _me(store, args), partial(_worker, store, args), _local_repo(store, args.slug))
 
 
 def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:

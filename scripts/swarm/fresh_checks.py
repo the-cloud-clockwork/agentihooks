@@ -1981,6 +1981,57 @@ def landing_tries_again() -> bool:
         return again and landed(99) == "" and len(seen) == 2 * landing.ATTEMPTS
 
 
+def expert_landing_and_note() -> bool:
+    """Whether an expert with no task lands while it holds its seat and not once it lost it before the push, and a
+    publish asks for a changelog note only while dev holds none named after the branch."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts import ci_prepush
+    from scripts.swarm import landing, publish
+    from scripts.swarm.store import AgentRecord, SwarmError
+
+    def onto_dev(root: Path, python: str, slug: str, guard: Any) -> dict[str, Any]:
+        guard(root, slug)
+        return {"head": "probe"}
+
+    def landed(*seat: Any) -> bool:
+        ledger: Any = None
+        try:
+            landing.land("probe", AgentRecord("expert@probe", "expert", "probe"), "", ledger, Mock(side_effect=seat))
+        except SwarmError:
+            return False
+        return True
+
+    def required(root: Path, branch: str) -> bool:
+        return "--require-fragment" in publish.native_gate("python", root, branch)
+
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        for name, text in (
+            ("scripts/__init__.py", ""),
+            ("scripts/ci_prepush/__init__.py", "--require-fragment"),
+            ("changelog.d/noted.md", "### Fixed\n"),
+        ):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        for command in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=probe", "-c", "user.email=probe@example.com", "commit", "-qm", "probe", "--no-verify"],
+            ["update-ref", f"refs/remotes/{ci_prepush.BASE}", "HEAD"],
+        ):
+            subprocess.run(["git", "-C", folder, *command], check=True, capture_output=True)
+        asked = not required(root, "noted") and required(root, "unnoted")
+    with (
+        patch.object(landing.publish, "publishing_root", return_value=(Path("/probe"), Path("/probe"), {})),
+        patch.object(landing.publish, "gate_python", return_value="python"),
+        patch.object(landing, "onto_dev", onto_dev),
+        patch.object(landing, "judge"),
+    ):
+        return asked and landed(None, None) and not landed(None, SwarmError("lost"))
+
+
 def blocked_task_reopens() -> bool:
     """Whether a task blocked behind a named open task reopens once that task is done, and any other block stays."""
     from scripts.swarm import hash_pages, prerequisite_wait

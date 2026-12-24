@@ -13,7 +13,8 @@ check, the gate lint stage and, for a push that adds a Python file, the
 [untested modules stage](#untested-modules-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
-commit with `--branch` set to the branch it pushes and `--require-fragment`,
+commit with `--branch` set to the branch it pushes and, until `dev` holds the
+branch's own fragment, `--require-fragment`,
 and pushes only when it passes. The size stage
 grades the files the branch changes against the allowlist
 and grader at the merge base of the branch and its base, so a unit the branch
@@ -278,8 +279,9 @@ prints
 `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>`.
 
 The branch is the one `--branch` names; `agentihooks swarm <id> publish`
-passes the branch it pushes, with `--require-fragment`, when the worktree's
-gate declares the options, and runs the gate of a branch cut before them
+passes the branch it pushes when the worktree's gate declares the options,
+with `--require-fragment` until `origin/dev` holds the fragment named after
+that branch, so a second publish needs no second fragment, and runs the gate of a branch cut before them
 without either. Without the option, as in a run by hand or from
 the stop hook, it is the remote branch the checked out branch tracks, which
 `agentihooks swarm <id> prepare` sets for a successor whose worktree branch
@@ -364,7 +366,7 @@ answers, the stage runs.
 | The pre push gate passes but the pull request's size step fails | The merged tree with current `dev` grows a unit or changes the measurement. | Merge `dev` into the branch, fix the named unit or rewrite the allowlist, and push. |
 | `::error::changelog.d/<name>.md: a pull request from the branch <branch> adds its fragment as changelog.d/<branch>.md` | The branch adds its fragment under another name, or carries a fragment another branch added. | Rename the fragment to the path the message names, or merge `dev` when the other fragment already merged there. |
 | `::error::changelog.d/<name>.md: its first line is no section heading, ...` | The fragment opens without a level three heading. | Open it with `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or `### Security`. |
-| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, or a pull request is open from the branch, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
+| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it until `dev` holds the branch's fragment, or a pull request is open from the branch, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
 | `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>` | The open pull request read failed or timed out, so the stage did not require the branch's own fragment. | Check `gh auth status` and the network; the pull request run still requires the fragment. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |

@@ -58,7 +58,8 @@ Starting and stopping belong to the master of the swarm and the operator.
 An expert does the work inside its mission. The swarm command refuses it every
 worker verb (`issue`, `pr`, `done`, `block`, `park`, `ready` and the others),
 and the ledger refuses it a task add, any task change, a follow up, a task
-group and a split. It still queues and dequeues its own pull requests with
+group and a split. It lands its own worktree with `agentihooks swarm <id> land`
+from its own session, while it holds the seat of its running lineage. It still queues and dequeues its own pull requests with
 `agentihooks swarm <id> merge queue|dequeue <url>`, asks the master through the
 inbox and declares its waits with `agentihooks swarm <id> wait`.
 
@@ -199,3 +200,4 @@ Each part has a live check the Doctor runs on its timer:
 | `expert status` shows `last launch as <name> failed: <reason>` | The last launch of the lineage failed for that reason; the swarm tries again on its next pass | Fix what the reason names when it keeps failing. `expert status --json` holds the time under `launch_failure`. |
 | `handoff refused` on start | The document given with `--handoff` breaks Handoff v2 | Fix each fault the command lists and start again. |
 | `<name> is an expert; an expert works its mission and claims no task` | An expert ran a worker verb | Do the work inside the mission, or ask the master. |
+| `<name> lands only from its own session, while it holds the seat of its running lineage` | `land` ran from another session, or the expert lost its seat or its lineage ended | Run `land` as the expert that holds the seat, in its own worktree. |
