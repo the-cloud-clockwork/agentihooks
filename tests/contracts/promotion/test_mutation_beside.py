@@ -28,6 +28,8 @@ JOBS = {
     "mutation",
 }
 READY = "promotion-ready"
+LIMIT = "Let two releases at most go out beside a red Gate Required"
+LAST = "47dfe22480b6e2c115781b3ca395c5ecf26a2f7c"
 SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind", "launch-hotfix"}
 
 
@@ -47,7 +49,7 @@ def ready(folder: Path, red: str = "", state: str = "failure") -> subprocess.Com
     needs["select"]["outputs"] = {"scope": "full"}
     if red:
         needs[red] = {**needs[red], "result": state}
-    split, check = job["steps"]
+    split, *_, check = job["steps"]
     kept = folder / "env"
     kept.write_text("")
     first = {**os.environ, "ALL": json.dumps(needs), "GITHUB_ENV": str(kept)}
@@ -87,6 +89,46 @@ def test_promotion_ready_holds_on_every_graded_job_that_did_not_pass(tmp_path: P
         for state in ("failure", "cancelled", "") if name in SKIPPABLE else ("failure", "cancelled", "", "skipped"):
             if (name, state) != ("lab-verdict", "skipped"):
                 assert ready(tmp_path, name, state).returncode != 0, (name, state)
+
+
+def counted(folder: Path, answer: str | None) -> subprocess.CompletedProcess[str]:
+    """Run the step that counts the releases with a gh that gives the answer, or fails when there is none."""
+    [step] = [step for step in workflow()[READY]["steps"] if step.get("name") == LIMIT]
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "LAST": LAST}
+    tool = folder / "gh"
+    said = "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'"
+    tool.write_text(f'#!/usr/bin/env bash\necho "$*" > "{folder}/asked"\n{said}\n')
+    tool.chmod(0o755)
+    path = f"{folder}{os.pathsep}{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "LAST": LAST, "GITHUB_REPOSITORY": "owner/repo"}
+    return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize("answer", ["0", "1"])
+def test_promotion_ready_lets_the_first_two_releases_go_out(tmp_path: Path, answer: str) -> None:
+    done = counted(tmp_path, answer)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / "asked").read_text() == f"api repos/owner/repo/compare/{LAST}...main --jq .ahead_by\n"
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ("2", "The operator allowed two"),
+        ("11", "The operator allowed two"),
+        ("null", "cannot be counted"),
+        ("", "cannot be counted"),
+        (None, "cannot be counted"),
+    ],
+)
+def test_promotion_ready_is_red_after_two_releases_or_without_a_count(
+    tmp_path: Path, answer: str | None, said: str
+) -> None:
+    done = counted(tmp_path, answer)
+    assert done.returncode == 1
+    assert "::error::" in done.stdout and said in done.stdout
 
 
 @pytest.mark.feature("mutation-beside-release")
@@ -180,5 +222,6 @@ def test_the_operators_decision_is_recorded_as_a_demotion_of_one_control() -> No
         "operator",
         "2026-12-24",
     )
-    assert entry["words"] == "Twst worked on besides"
+    assert entry["words"] == "Twst worked on besides. Yes it can go to release"
     assert "promotion-ready" in entry["reason"]
+    assert "Two releases at most" in entry["reason"]
