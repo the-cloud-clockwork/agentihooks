@@ -7,7 +7,6 @@ exit
 
 import argparse
 import contextlib
-import functools
 import json
 import os
 import re
@@ -32,7 +31,7 @@ from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
-from scripts.profiles import bundles
+from scripts.profiles import binding, bundles
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
@@ -5263,28 +5262,7 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
-def _slot_refusals(launch: Callable[[list[str]], None]) -> Callable[[list[str]], None]:
-    """Ends a launch whose account slot is refused, on any route, as a routing refusal that names its reason. It never
-    enters the router's fallback to the bare login, which would open a session no slot counts."""
-
-    @functools.wraps(launch)
-    def refusing(extra_args: list[str]) -> None:
-        from scripts.hive.account_slots import Unavailable
-        from scripts.profiles import binding
-
-        try:
-            launch(extra_args)
-        except Unavailable as exc:
-            reports, _ = _extract_internal_values(extra_args, "--agentihooks-report")
-            _write_route_report(reports[-1] if reports else "", status="failed", error=str(exc))
-            binding.refuse_launch(os.environ, str(exc))
-            print(f"agentihooks: {exc}", file=sys.stderr)
-            raise SystemExit(3) from exc
-
-    return refusing
-
-
-@_slot_refusals
+@binding.names_refused_slot
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
@@ -5296,9 +5274,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         select_launch_credential,
     )
     from scripts.master_claude_login import _token_lock
-    from scripts.routing import launch_preference
-    from scripts.routing.bare import launch_claude as _bare
-    from scripts.routing.bare import launch_routed
+    from scripts.routing import bare, launch_preference
 
     extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
@@ -5336,7 +5312,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
-            _bare(claude_bin, extra_args, os.environ)
+            bare.launch_claude(claude_bin, extra_args, os.environ)
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
@@ -5348,7 +5324,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),
         flush=True,
     )
-    launch_routed(claude_bin, extra_args, decision, os.environ)
+    bare.launch_routed(claude_bin, extra_args, decision, os.environ)
 
 
 def cmd_balance(
