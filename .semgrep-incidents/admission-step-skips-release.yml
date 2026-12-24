@@ -14,9 +14,11 @@ rules:
       - pattern-inside: |
           $LIVE = self._mark(...)
           ...
+      - pattern-inside: |
+          if $LIVE is None:
+              return None
+          ...
       - pattern: $STEP(...)
-      - pattern-not: self._mark(...)
-      - pattern-not: timer.mark(...)
       - pattern-not-inside: |
           try:
               ...

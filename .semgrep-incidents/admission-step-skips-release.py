@@ -30,8 +30,10 @@ class OnlyTransferReleases:
 
 
 class HandlerKeepsTheClaim:
-    def _claim(self, slug: str, name: str, row: dict) -> dict:
+    def _claim(self, slug: str, name: str, row: dict) -> dict | None:
         live = self._mark(slug, {}, row, name)
+        if live is None:
+            return None
         try:
             # ruleid: admission-step-skips-release
             live["seeds"] = self._seeds(slug, row, {}, name)
