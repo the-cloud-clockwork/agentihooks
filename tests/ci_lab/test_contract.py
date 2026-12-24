@@ -13,7 +13,7 @@ import pytest
 
 from scripts import cli_delegates
 from scripts.ci_lab import __main__ as lab_cli
-from scripts.ci_lab import contract
+from scripts.ci_lab import contract, lease_api
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
 LAB = Path(contract.__file__).resolve().parent
@@ -368,6 +368,33 @@ def test_doc_lists_the_contract() -> None:
         assert f"`{port}`" in text, port
     for command in ("agentihooks ci-lab-scheduler --self-test", "agentihooks ci-lab-worker --self-test"):
         assert command in text, command
+
+
+def _doc_section(heading: str) -> str:
+    return DOC.read_text().split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _doc_row(text: str, first_cell: str) -> str:
+    rows = [line for line in text.splitlines() if line.startswith(f"| `{first_cell}")]
+    assert len(rows) == 1, (first_cell, rows)
+    return rows[0]
+
+
+@pytest.mark.feature("lab-control-routes")
+def test_doc_names_every_lab_route_on_its_port() -> None:
+    entry = _doc_row(_doc_section("## Entry points"), "agentihooks ci-lab-scheduler [--interval")
+    ports = _doc_section("## Ports")
+    lease = _doc_row(ports, f"{contract.SCHEDULER_PORT}`")
+    steering = _doc_row(ports, f"{contract.CONTROL_PORT}`")
+    control = _doc_section("## Control routes")
+    assert f"on {contract.CONTROL_PORT}" in entry
+    for path in lease_api.CONTROL:
+        assert f"`POST {path}`" in entry, path
+        assert f"`POST {path}`" in steering, path
+        assert _doc_row(control, f"POST {path}`"), path
+    for method, path in [*lease_api.ROUTES, lease_api.BUNDLE_ROUTE]:
+        assert f"`{method} {path}`" in lease, path
+    assert '`404 {"error": "not found"}`' in lease
 
 
 def _series_rows() -> list[tuple[str, str]]:

@@ -14900,8 +14900,8 @@
       "id": "lab-control-routes",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/swarm-panic-and-priority",
-      "behaviour": "The CI lab scheduler serves POST /priority, /pause and /resume on its control port alone, never on the lease port, and only to a request carrying the bearer token in CI_LAB_CONTROL_TOKEN, refusing any other token and every request when the lab has none with 401 and no change; a priority marks heads hotfix for six hours so a head marked by its commit or its lane grades in the hotfix class; a pause holds every waiting head of its class but the excepted heads and lanes, leaving other classes alone, until resume lifts every pause.",
-      "seam": "scripts.ci_lab.lease_api.command, answer_control and serve_control over fakeredis, scripts.ci_lab.scheduler.listen, scripts.ci_lab.control and Scheduler.tick with paused classes and priority marks",
+      "behaviour": "The CI lab scheduler serves POST /priority, /pause and /resume on its control port alone, never on the lease port, and only to a request carrying the bearer token in CI_LAB_CONTROL_TOKEN, refusing any other token and every request when the lab has none with 401 and no change; a priority marks heads hotfix for six hours so a head marked by its commit or its lane grades in the hotfix class; a pause holds every waiting head of its class but the excepted heads and lanes, leaving other classes alone, until resume lifts every pause. The lab reference page names every route of the lease and control route tables on its port, and the not found answer a control path gets on the lease port.",
+      "seam": "scripts.ci_lab.lease_api.command, answer_control and serve_control over fakeredis, scripts.ci_lab.scheduler.listen, scripts.ci_lab.control and Scheduler.tick with paused classes and priority marks, and scripts.ci_lab.lease_api CONTROL, ROUTES and BUNDLE_ROUTE against docs/reference/ci-lab.md",
       "tests": [
         "tests/ci_lab/test_lease_api.py::test_the_control_port_answers_only_the_control_routes",
         "tests/ci_lab/test_lease_api.py::test_a_control_route_refuses_any_other_authorization",
@@ -14915,7 +14915,8 @@
         "tests/ci_lab/test_scheduler.py::test_a_head_marked_hotfix_by_its_commit_grades_in_the_hotfix_class",
         "tests/ci_lab/test_scheduler.py::test_a_paused_class_holds_its_heads_but_the_excepted_ones_until_resume",
         "tests/ci_lab/test_scheduler.py::test_a_pause_of_another_class_leaves_pull_request_grading_alone",
-        "tests/ci_lab/test_scheduler.py::test_the_hotfix_port_reads_the_heads_the_control_routes_marked"
+        "tests/ci_lab/test_scheduler.py::test_the_hotfix_port_reads_the_heads_the_control_routes_marked",
+        "tests/ci_lab/test_contract.py::test_doc_names_every_lab_route_on_its_port"
       ]
     },
     {
