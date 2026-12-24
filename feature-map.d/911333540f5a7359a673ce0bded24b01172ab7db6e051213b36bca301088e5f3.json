@@ -60,7 +60,7 @@
     "tests/drills/test_work_sources_contract.py::test_state_summary_keeps_bucket_revisions_presence_boundaries_and_work",
     "tests/drills/test_work_sources_contract.py::test_redis_claims_override_open_tasks_but_preserve_finished_claims_and_reclaim_fields",
     "tests/drills/test_work_sources_contract.py::test_inbox_scope_receipts_and_explicit_closure_are_preserved",
-    "tests/drills/test_work_sources_contract.py::test_expiring_inbox_source_fails_closed",
+    "tests/drills/test_work_sources_contract.py::test_message_that_ended_after_the_listing_is_left_out",
     "tests/drills/test_work_sources_contract.py::test_bus_inventory_scope_counters_dead_letters_and_events_are_complete",
     "tests/drills/test_work_sources_contract.py::test_bus_capture_refuses_an_empty_scope",
     "tests/drills/test_work_registry_contract.py::test_archive_replay_keeps_newest_values_live_overrides_and_removals",
@@ -81,6 +81,7 @@
     "tests/drills/test_work_sources_contract.py::test_bucket_reads_a_page_written_after_the_listing_and_names_a_missing_one",
     "tests/drills/test_work_sources_contract.py::test_subject_listing_joins_overlapping_pages_and_raises_a_server_error",
     "tests/drills/test_work_sources_contract.py::test_latest_allows_purged_pages_and_refuses_lost_keys",
-    "tests/drills/test_work_sources_contract.py::test_filtered_reads_refuse_a_changed_count"
+    "tests/drills/test_work_sources_contract.py::test_filtered_reads_refuse_a_changed_count",
+    "tests/drills/test_work_ledger.py::test_snapshot_lists_messages_of_the_swarm_and_its_hives_by_full_name"
   ]
 }

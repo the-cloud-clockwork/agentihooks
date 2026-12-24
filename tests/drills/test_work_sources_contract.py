@@ -29,6 +29,7 @@ from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
 from scripts.events.subjects import stream_name, subject
 from scripts.hive import presence
+from scripts.inbox.store import PREFIX as INBOX
 from scripts.swarm.store import PREFIX
 
 
@@ -408,7 +409,10 @@ def test_redis_claims_override_open_tasks_but_preserve_finished_claims_and_recla
 @pytest.mark.feature("drill-work-ledger")
 @pytest.mark.parametrize("state", ["pending", "delivered", "confirmed", "done", "blocked", "handed_off", "cancelled"])
 @pytest.mark.parametrize("all_swarms", [True, False])
-def test_inbox_scope_receipts_and_explicit_closure_are_preserved(redis: Any, state: str, all_swarms: bool) -> None:
+def test_inbox_scope_receipts_and_explicit_closure_are_preserved(
+    redis: Any, state: str, all_swarms: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(work_sources, "ROW_BATCH", 3, raising=False)
     redis.hset(f"{PREFIX}:drill:agents", "member-one", "registered")
     for key, address in [
         ("matched", "member-one"),
@@ -416,7 +420,7 @@ def test_inbox_scope_receipts_and_explicit_closure_are_preserved(redis: Any, sta
         ("unknown", "external"),
         ("fallback", "unregistered"),
     ]:
-        redis.hset(f"test:inbox:item:{key}", mapping={"id": key, "address": address, "state": state, "text": "private"})
+        redis.hset(f"{INBOX}:item:{key}", mapping={"id": key, "address": address, "state": state, "text": "private"})
     sent = {
         key: {"value": json.dumps({"id": key, "type": "inbox.sent", "key": "unregistered"}).encode()}
         for key in ("matched", "fallback", "bus-only")
@@ -425,7 +429,7 @@ def test_inbox_scope_receipts_and_explicit_closure_are_preserved(redis: Any, sta
     sources = {
         "swarms": ["drill", "other"],
         "all_swarms": all_swarms,
-        "buckets": {"drill": {"inbox": sent}, "other": {"inbox": {}}},
+        "buckets": {"drill": {"inbox": sent, "hive-presence": {}}, "other": {"inbox": {}, "hive-presence": {}}},
     }
     settled = "settled" if state in {"done", "blocked", "handed_off", "cancelled"} else state
     expected = [
@@ -442,11 +446,12 @@ def test_inbox_scope_receipts_and_explicit_closure_are_preserved(redis: Any, sta
 
 
 @pytest.mark.feature("drill-work-ledger")
-def test_expiring_inbox_source_fails_closed(redis: Any) -> None:
-    sources = {"swarms": ["drill"], "all_swarms": False, "buckets": {"drill": {"inbox": {}}}}
-    with patch.object(redis, "scan_iter", return_value=iter(["missing"])):
-        with pytest.raises(RuntimeError, match="^inbox item expired during snapshot$"):
-            inbox_work(redis, sources)
+def test_message_that_ended_after_the_listing_is_left_out(redis: Any) -> None:
+    held = f"{INBOX}:item:held"
+    redis.hset(held, mapping={"id": "held", "address": "eng-1@drill", "state": "pending"})
+    sources = {"swarms": ["drill"], "all_swarms": False, "buckets": {"drill": {"inbox": {}, "hive-presence": {}}}}
+    with patch.object(redis, "scan_iter", return_value=iter([f"{INBOX}:item:ended", held])):
+        assert [row["key"] for row in inbox_work(redis, sources)] == ["held"]
 
 
 @pytest.mark.feature("drill-work-ledger")

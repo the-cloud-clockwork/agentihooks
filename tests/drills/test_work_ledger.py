@@ -21,6 +21,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.nats import NatsBus, open_bus
 from scripts.events.subjects import stream_name, subject
 from scripts.inbox.store import PREFIX as INBOX
+from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 from tests.events.nats_server import running
 
@@ -488,6 +489,24 @@ def test_scoped_snapshot_excludes_unrelated_inbox_items(live: tuple[NatsBus, Any
     assert any(row["key"] == "foreign-mail" for row in whole["work"])
     redis.delete(f"{INBOX}:item:foreign-mail")
     assert compare(before, capture(url, redis))["lost"] == []
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_snapshot_lists_messages_of_the_swarm_and_its_hives_by_full_name(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    seed(bus, redis)
+    bus.for_swarm("drill").state("hive-presence").create("hive-one", b'{"expires_ms":1}')
+    redis.hset(
+        f"{ROOT}:hive:hive-one:inbox:item:hive-mail",
+        mapping={"id": "hive-mail", "address": "eng-1@drill", "state": "pending"},
+    )
+    with patch.object(redis, "scan_iter", wraps=redis.scan_iter) as scan:
+        rows = capture(url, redis)["work"]
+    assert {row["key"]: row["state"] for row in rows if row["kind"] == "inbox"} == {
+        "mail-one": "read",
+        "hive-mail": "pending",
+    }
+    assert [asked.kwargs["match"] for asked in scan.call_args_list if asked.kwargs["match"].startswith("*")] == []
 
 
 @pytest.mark.parametrize(
