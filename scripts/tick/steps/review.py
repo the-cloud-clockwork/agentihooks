@@ -484,6 +484,14 @@ def review_pass(
     return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 
 
+def review_close(
+    bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, store: RedisStore, state: ReviewState
+) -> list[str]:
+    """Close the stale reviews of a swarm whose review lane cap is zero, consuming no event and queueing nothing."""
+    reads = ReviewReads(state, cache(lambda head: record.group_of(store, slug, head)))
+    return _backfill(bus, slug, doc, ledger, store, set(), reads)
+
+
 def _oldest(created: int | None, now_ms: int) -> int:
     """The oldest event time the review pass queues: the replay window start, or the consumer's creation when that
     is earlier, so a backlog published after the consumer exists is never cut by the window, and never older than
@@ -495,16 +503,18 @@ def _oldest(created: int | None, now_ms: int) -> int:
 
 def _review_pass(tick: Any, get: Callable[[str], Any]) -> list[str]:
     """Return the actions of the review pass step, given the tick module and a reader of the pass state; the step
-    is inert unless the swarm runs with a review lane cap above zero on a shared bus."""
+    is inert unless the swarm runs on a shared bus, and with a review lane cap of zero it only closes stale reviews."""
     bus = _bus()
     if bus is None:
         return []
     config = get("store").config(get("slug"))
-    if config.state not in ACTIVE or config.max_review <= 0:
+    if config.state not in ACTIVE:
         return []
     state = ReviewState(
         _hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"), get("tools").source_control
     )
+    if config.max_review <= 0:
+        return review_close(bus, get("slug"), get("doc"), get("ledger"), get("store"), state)
     return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"), state)
 
 

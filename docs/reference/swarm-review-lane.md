@@ -397,8 +397,9 @@ take several passes because the batch and the tick deadline bound the work.
 ### Configuration and inspection
 
 Automatic cleanup uses the existing review pass. It runs while the swarm is
-`running` or `drained`, the stored review cap is above zero, and the tick has a
-shared event bus. There is no separate cleanup switch. The default
+`running` or `drained` and the tick has a shared event bus, whatever the stored
+review cap; with a cap of zero the pass closes stale reviews and queues no new
+ones. There is no separate cleanup switch. The default
 `AGENTIHOOKS_BUS=memory` disables this pass.
 
 For an existing NATS deployment, the tick process needs its bus connection and

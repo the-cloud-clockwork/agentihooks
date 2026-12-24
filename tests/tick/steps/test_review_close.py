@@ -275,6 +275,28 @@ def test_bound_bus_uses_the_authorized_global_hub_snapshot_reader(
 
 
 @pytest.mark.feature("swarm-review-close")
+def test_a_zero_review_cap_closes_a_stale_review_and_queues_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    bus.state(pulls.BUCKET).create(pulls.key(PULL), json.dumps({"state": "merged"}).encode())
+    publish(bus, "pull.opened", {"url": f"{REPO}/pull/9"}, f"{REPO}/pull/9")
+    monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
+    monkeypatch.setattr(found, "config", lambda slug: SimpleNamespace(state="running", max_review=0))
+    own = task("pr", {"url": PULL})
+    values = {
+        "store": found,
+        "slug": SLUG,
+        "doc": doc(own),
+        "ledger": ledger,
+        "tools": fake_tools(frozenset({"coordination"})),
+        "deadline": Deadline.after(10),
+    }
+    module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)
+    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
+    assert ledger.added == []
+
+
+@pytest.mark.feature("swarm-review-close")
 def test_hub_reader_selects_authorized_unscoped_state_without_provisioning(monkeypatch: pytest.MonkeyPatch) -> None:
     module, bus = review(), open_bus(BusConfig())
     seen: list[BusConfig] = []

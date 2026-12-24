@@ -231,15 +231,12 @@ def test_a_ledger_refusal_is_skipped_and_never_fails_the_pass(capsys: pytest.Cap
 
 
 @pytest.mark.feature("swarm-review-trigger")
-@pytest.mark.parametrize(("state", "cap"), [("running", 0), ("stopped", 2)])
-def test_the_step_is_inert_without_a_review_lane_or_a_running_swarm(
-    monkeypatch: pytest.MonkeyPatch, state: str, cap: int
-) -> None:
+def test_the_step_is_inert_on_a_stopped_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
     module, bus, ledger = review(), open_bus(BusConfig()), Ledger()
     publish(bus, "pull.opened", {"url": PULL}, PULL)
     monkeypatch.setattr(module, "_bus", lambda: bus)
     monkeypatch.setattr(module, "_hub_bus", lambda: bus)
-    values = {"store": Store(SimpleNamespace(state=state, max_review=cap)), "slug": SLUG, "ledger": ledger}
+    values = {"store": Store(SimpleNamespace(state="stopped", max_review=2)), "slug": SLUG, "ledger": ledger}
     assert module._review_pass(SimpleNamespace(), values.__getitem__) == []
     assert ledger.added == []
 
