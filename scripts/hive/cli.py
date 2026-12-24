@@ -51,7 +51,8 @@ def refresh_env(environ: MutableMapping[str, str]) -> str:
             "this host has not joined a hive: "
             "AGENTIHOOKS_HIVE_URL and AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL must both be set"
         )
-    grant = _post(url, server.REFRESH_PATH, {"ledger_credential": credential}, "refresh", environ)
+    body = {"ledger_credential": credential, server.POD_FIELD: registry.member_name()}
+    grant = _post(url, server.REFRESH_PATH, body, "refresh", environ)
     from scripts.hive import join
 
     join.save(registry.home(environ), url, {**grant, "ledger_credential": credential}, saved)

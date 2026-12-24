@@ -383,6 +383,23 @@ def test_cli_refresh_rewrites_hive_env_through_the_join_service(admin, hive, tmp
     assert _password(env["AGENTIHOOKS_HIVE_REDIS_URL"]) not in out
 
 
+@pytest.mark.feature("hive-password-per-pod")
+def test_two_pods_with_a_home_each_run_hive_refresh_and_both_stay_logged_in(
+    admin: Any, hive: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _joined(admin, hive, tmp_path, monkeypatch)
+    urls: list[str] = []
+    for pod in ("pod-0", "pod-1"):
+        home = tmp_path / pod
+        monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
+        monkeypatch.setattr(registry, "member_name", lambda pod=pod: pod)
+        assert cli.main(["refresh"]) == 0
+        urls.append(_env_file(home)["AGENTIHOOKS_HIVE_REDIS_URL"])
+
+    assert _password(urls[0]) != _password(urls[1])
+    assert all(_accepts(admin, url) for url in urls)
+
+
 def test_cli_refresh_reads_its_hive_from_hive_env_alone(admin, hive, tmp_path, monkeypatch, capsys):
     grant = _joined(admin, hive, tmp_path, monkeypatch)
     for name in ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"):

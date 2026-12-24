@@ -64,7 +64,8 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
         raise auth.HiveError("invite settings must each fit on one line")
     url = selected["AGENTIHOOKS_HIVE_URL"]
     credential = selected["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]
-    grant = cli._post(url, server.REFRESH_PATH, {"ledger_credential": credential}, "join", environ)
+    body = {"ledger_credential": credential, server.POD_FIELD: registry.member_name()}
+    grant = cli._post(url, server.REFRESH_PATH, body, "join", environ)
     if grant["id"] != selected["AGENTIHOOKS_HIVE_ID"]:
         raise auth.HiveError("the hive answered for a different invited member")
     home = registry.home(environ)

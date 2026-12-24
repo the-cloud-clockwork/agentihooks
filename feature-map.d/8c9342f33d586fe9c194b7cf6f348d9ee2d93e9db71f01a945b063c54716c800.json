@@ -11,6 +11,7 @@
     "tests/hive/test_refresh.py::test_a_hive_keeps_four_passwords_at_most_and_drops_the_longest_unseen",
     "tests/hive/test_refresh.py::test_a_redis_user_lost_on_restart_comes_back_with_every_pods_password",
     "tests/hive/test_refresh.py::test_a_pod_that_refreshes_while_another_does_keeps_its_password",
-    "tests/hive/test_refresh.py::test_the_refresh_endpoint_takes_the_name_of_the_pod"
+    "tests/hive/test_refresh.py::test_the_refresh_endpoint_takes_the_name_of_the_pod",
+    "tests/hive/test_refresh.py::test_two_pods_with_a_home_each_run_hive_refresh_and_both_stay_logged_in"
   ]
 }

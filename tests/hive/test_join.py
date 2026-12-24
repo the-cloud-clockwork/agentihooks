@@ -5,7 +5,7 @@ import pytest
 from dotenv import dotenv_values
 
 from scripts import openbao_kv
-from scripts.hive import auth, cli
+from scripts.hive import auth, cli, registry
 
 
 @pytest.fixture
@@ -47,7 +47,8 @@ def test_one_invite_joins_a_machine_and_saves_the_refreshed_nats_grant(invitatio
 
     monkeypatch.setattr(cli, "_post", refresh)
     assert cli.main(["join", str(invite)]) == 0
-    assert calls == [("https://hub.example.test", "/hive/refresh", {"ledger_credential": "fixture-invite"}, "join")]
+    body = {"ledger_credential": "fixture-invite", "member": registry.member_name()}
+    assert calls == [("https://hub.example.test", "/hive/refresh", body, "join")]
     saved = dotenv_values(home / auth.ENV_FILE)
     assert saved["AGENTIHOOKS_BUS"] == "nats"
     assert saved["AGENTIHOOKS_BUS_URL"] == "nats://bus.example.test:4222"
@@ -312,7 +313,7 @@ def test_join_keeps_invite_values_literal(invitation, monkeypatch):
 
     monkeypatch.setattr(cli, "_post", refresh)
     assert cli.main(["join", str(invite)]) == 0
-    assert seen == [{"ledger_credential": "${INVITE_REFERENCE}"}]
+    assert seen == [{"ledger_credential": "${INVITE_REFERENCE}", "member": registry.member_name()}]
     assert (
         dotenv_values(home / auth.ENV_FILE, interpolate=False)["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]
         == "${INVITE_REFERENCE}"
