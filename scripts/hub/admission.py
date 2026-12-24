@@ -32,6 +32,10 @@ ADMITTED_MS = 24 * 60 * 60 * 1000
 ANSWER_MS = account_slots.REQUEST_TIMEOUT_MS - 2_000
 TURN_MS, TURN_TRIES, TURN_WAIT_S = 30_000, 40, 0.05  # pragma: no mutate
 BUSY = "another admission for the hive is in progress"
+SWARM_TURN = "admitting"
+SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
+SWARM_BUSY = "another admission for the swarm is in progress"
+SWARM_LAPSED = "the swarm's admission lock lapsed before the agent was recorded, claim undone"
 ACCOUNT_HOLD = "no permitted harness has a free account seat"
 NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
@@ -104,6 +108,50 @@ def turn_key(hive: str) -> str:
 def claiming_key(offer: str) -> str:
     """The Redis key naming the hive whose admission of the offer is still claiming."""
     return f"{offer}:claiming"
+
+
+class SwarmTurn:
+    """The swarm's admission lock, shared by every hub pod: taken to count the swarm's live workers and held until the
+    admitted agent is recorded as starting, which the next count then sees."""
+
+    def __init__(self, store: RedisStore, slug: str) -> None:
+        self._store, self._slug = store, slug
+        self._lock: Any = None
+
+    def __enter__(self) -> "SwarmTurn":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.leave()
+
+    def full(self) -> str:
+        """Why the swarm takes no agent now: its live workers across every hive reach its max agents, or another
+        admission keeps the lock past the wait. Empty, with the lock held, below the cap; a cap of zero takes no
+        lock."""
+        from scripts.hive import lanes
+
+        if not self._store.config(self._slug).max_agents:
+            return ""
+        key = self._store.key(self._slug, SWARM_TURN)
+        lock = cast(Any, self._store).redis.lock(key, timeout=SWARM_TURN_S, blocking_timeout=SWARM_WAIT_S)
+        if not lock.acquire():
+            return SWARM_BUSY
+        self._lock = lock
+        live, cap = lanes.swarm_room(self._store, self._slug, "")
+        return f"{live} of {cap} agents in the swarm" if cap and live >= cap else ""
+
+    def leave(self) -> bool:
+        """Lets the lock go once. False when it had lapsed, since another admission may have counted the swarm without
+        this one's agent; the lock then stays with whoever took it."""
+        from redis.exceptions import LockNotOwnedError
+
+        lock, self._lock = self._lock, None
+        try:
+            if lock is not None:
+                lock.release()
+        except LockNotOwnedError:
+            return False
+        return True
 
 
 class Admission:
@@ -186,7 +234,7 @@ class Admission:
             return None
         timer.mark("cap")
         reserved = self._reserved(slug, view.rows[task_id], request["hive"])
-        with self._turn(request["hive"], offer) as busy:
+        with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
                 return kept
@@ -194,13 +242,14 @@ class Admission:
                 full := busy
                 or self._full(request["hive"], reserved)
                 or self._account_hold(slug, lane, view.rows[task_id])
+                or swarm.full()
             ):
                 refused(slug, request, full)
                 held: dict[str, str] = {hive_admission.HELD: full}
                 return held
             timer.mark("full")
             with self._claiming(offer, request["hive"]):
-                admitted = self._claim(slug, request, view.rows, view.doc, timer)
+                admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm)
         if admitted is None:
             refused(slug, request, "another holder took the claim")
             return None
@@ -461,7 +510,13 @@ class Admission:
         return f"{live} of {cap} agents on the hive{kept}" if live + reserved + waiting >= cap else ""
 
     def _claim(
-        self, slug: str, request: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], timer: _StepTimer
+        self,
+        slug: str,
+        request: dict[str, Any],
+        rows: dict[str, Any],
+        doc: dict[str, Any],
+        timer: _StepTimer,
+        swarm: SwarmTurn,
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
@@ -487,6 +542,8 @@ class Admission:
         timer.mark("seat")
         try:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
+            if not swarm.leave():
+                raise SwarmError(SWARM_LAPSED)
         except Exception:
             self._unclaim(slug, task_id, name)
             raise
