@@ -318,7 +318,8 @@ def _record_reads(store: InboxStore, monkeypatch: pytest.MonkeyPatch) -> list[in
         execute = pipe.execute
 
         def counted() -> list[object]:
-            reads.append(sum(1 for command, _ in pipe.command_stack if command[0].upper() == "HGETALL"))
+            rows = [command for command, _ in pipe.command_stack if command[0].upper() == "HGETALL"]
+            reads.append(sum(1 for command in rows if str(command[1]).startswith(store.key("item", ""))))
             return execute()
 
         pipe.execute = counted
