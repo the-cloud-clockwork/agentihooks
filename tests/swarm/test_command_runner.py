@@ -118,8 +118,8 @@ def test_termination_still_requires_membership_and_successful_dry_run(store, mon
     store.put_agent("sw", AgentRecord("a", "eng", "t"))
     assert command_runner.execute(store, "sw", row) == ""
     assert [call.args[0] for call in run.call_args_list] == [
-        ["terminate-agent", "a", "--type", "any", "--dry-run"],
-        ["terminate-agent", "a", "--type", "any"],
+        ["terminate-agent", "a", "--type", "any", "--now", "--dry-run"],
+        ["terminate-agent", "a", "--type", "any", "--now"],
     ]
     run.reset_mock()
     run.return_value = "dry run refused"
@@ -268,8 +268,8 @@ def test_quota_and_termination_run_with_operator_identity(store, monkeypatch):
     assert command_runner.consume(store, "sw") == ["control swarm acknowledged"]
     assert seen == [
         ["quota", "--refresh", "--json"],
-        ["terminate-agent", "a", "--type", "any", "--dry-run"],
-        ["terminate-agent", "a", "--type", "any"],
+        ["terminate-agent", "a", "--type", "any", "--now", "--dry-run"],
+        ["terminate-agent", "a", "--type", "any", "--now"],
     ]
 
 

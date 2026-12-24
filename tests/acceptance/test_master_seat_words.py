@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from hooks import hook_manager
-from hooks.context import context_recycle, keep_going, scheduled_prompts
+from hooks.context import context_recycle, context_usage, keep_going, scheduled_prompts
 from hooks.lifecycle import handoff_close
 from scripts import terminate_agent
 from scripts.quick import handoff, member, registry
@@ -85,7 +85,8 @@ class Pane:
         monkeypatch.setattr(handoff_close, "_home", lambda: tmp_path)
         monkeypatch.setattr(handoff_close, "_closing_marker", lambda pid, environ: tmp_path / "closing")
         monkeypatch.setattr("hooks.context.account_sessions.agent_pid", os.getpid)
-        monkeypatch.setattr(context_recycle, "AGENTIHOOKS_HOME", tmp_path / "recycle")
+        for module in (context_recycle, context_usage):
+            monkeypatch.setattr(module, "AGENTIHOOKS_HOME", tmp_path / "recycle")
         monkeypatch.setattr(context_recycle, "COMPACT_LIMIT", 600)
         monkeypatch.setattr(context_recycle, "HANDOFF_MARGIN", 50)
         monkeypatch.setattr(context_recycle, "used_tokens", lambda session_id: 700_000)
@@ -396,13 +397,16 @@ def test_an_end_ordered_with_now_acts_at_once(pane: Pane) -> None:
 def test_keep_going_after_a_finished_handoff_takes_the_master_back_unless_its_successor_sits(
     pane: Normal, judge: Any
 ) -> None:
-    pane.enter("finished")
+    launched = AgentRecord(NAME, MASTER, MASTER, pane_id="w1:p1", seat="master@sw", harness="claude", started_at=1)
+    pane.store.start_execution(SLUG, launched)
+    pane.store.seats.occupy(launched.seat, NAME, 1)
     pane.hand_off()
     assert pane.master.state == "finished"
     pane.types("keep going")
     pane.answers()
     assert pane.reap(judge) == STAYS
     assert pane.master.state == "working"
+    assert pane.store.seats.left(NAME, launched.seat) is False
     assert not operator_grace.findings(pane.store, SLUG, pane.now_ms + 900_000)
     pane.clock.seconds += 900
     pane.hand_off()
