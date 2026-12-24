@@ -17,6 +17,7 @@
   "tests": [
     "tests/hive/test_hive_names.py::test_every_registered_hive_reads_by_its_name_and_one_named_by_its_id_as_unnamed",
     "tests/hive/test_hive_names.py::test_a_hive_with_no_name_of_its_own_reads_by_its_member_label_unless_that_is_the_id_too",
+    "tests/hive/test_hive_names.py::test_a_login_that_may_not_read_member_labels_still_reads_every_other_name",
     "tests/hive/test_hive_names.py::test_a_hive_whose_record_cannot_be_read_is_unnamed_and_hides_no_other",
     "tests/hive/test_hive_names.py::test_a_message_names_each_hive_and_keeps_every_other_word",
     "tests/hive/test_hive_names.py::test_a_message_with_no_hive_registered_is_unchanged",

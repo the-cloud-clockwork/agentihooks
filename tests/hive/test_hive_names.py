@@ -4,7 +4,10 @@ from typing import Any
 
 import pytest
 
+from scripts.events import state
+from scripts.events.bus import StateRefused
 from scripts.hive import auth, hive_names, hive_state, registry
+from scripts.storage.errors import NotPermitted
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
@@ -33,6 +36,19 @@ def test_a_hive_with_no_name_of_its_own_reads_by_its_member_label_unless_that_is
     assert hive_names.by_id(client)[PLAIN] == "anton pod"
     client.hset(f"{auth.PREFIX}:member:{PLAIN}", mapping={"name": PLAIN})
     assert hive_names.by_id(client)[PLAIN] == "unnamed hive"
+
+
+@pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("refusal", [NotPermitted, StateRefused])
+def test_a_login_that_may_not_read_member_labels_still_reads_every_other_name(
+    client: Any, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception]
+) -> None:
+    def refused(client: Any, member_id: str) -> None:
+        raise refusal(member_id)
+
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "hive-credentials")
+    monkeypatch.setattr(auth, "member", refused)
+    assert hive_names.by_id(client) == {CODED: "hive-jr63", PLAIN: "unnamed hive"}
 
 
 @pytest.mark.feature("hive-names-on-page")

@@ -4,9 +4,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from scripts.events import state
 from scripts.hive import auth, hive_state, registry
 from scripts.hive.auth import HiveError
-from scripts.storage.errors import NotPermitted
 
 UNNAMED = "unnamed hive"
 CODED = re.compile(r"[0-9a-f]{16}")
@@ -14,13 +14,14 @@ LEADS = (" on ", ": ", "; ", ", ")
 
 
 def called(client: Any, record: Mapping[str, Any]) -> str:
-    """The record's name, else its member label, else UNNAMED; a name equal to the id is none."""
+    """The record's name, else its member label, else UNNAMED; a name equal to the id is none, and so is a label the
+    caller's login may not read."""
     own = str(record.get("name") or "")
     if own and own != record["id"]:
         return own
     try:
         label = str((auth.member(client, record["id"]) or {}).get("name") or "")
-    except NotPermitted:
+    except state.refused():
         return UNNAMED
     return label if label and label != record["id"] else UNNAMED
 

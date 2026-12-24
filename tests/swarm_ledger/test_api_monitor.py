@@ -9,6 +9,7 @@ import pytest
 from scripts.hive import hive_names
 from scripts.swarm_ledger.api import monitor
 from scripts.swarm_ledger.api.errors import APIError
+from tests.store_double import StoreDouble
 
 NOW = 1_000_000
 HOST = {"cpus": 16, "load5": 6.0, "available_mb": 20000, "total_mb": 36000, "pending": 0, "measured_at": NOW}
@@ -95,7 +96,7 @@ def ports_for(
     reports = SimpleNamespace(host=lambda agent: agent.runtime_target.get("host_id", ""))
     named = SimpleNamespace(
         UNNAMED=hive_names.UNNAMED,
-        called=lambda redis, hive: hive_names.UNNAMED if hive["name"] == hive["id"] else hive["name"],
+        called=lambda redis, hive: hive_names.called(StoreDouble(), hive) if isinstance(redis, Redis) else "",
     )
     swarm = SimpleNamespace(
         commands=SimpleNamespace(hive_id=lambda: here),

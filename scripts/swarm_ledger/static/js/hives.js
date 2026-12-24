@@ -2,10 +2,9 @@ import { $, h } from "./dom.js";
 import { readHives, writeHive } from "./api.js";
 import { showNote } from "./controls.js";
 import { unchanged } from "./render_cycle.js";
-import { label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
+import { UNNAMED, label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
 
 const HIVES_READ_MS = 15000;
-const UNNAMED = "unnamed hive";
 let hives = null, hivesFailed = false, hivesRead = null, hivesAt = -Infinity;
 
 function loadHives() {
