@@ -5,7 +5,7 @@ import os
 import re
 import socket
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,7 @@ JSON_FIELDS = {
     "members": dict,
 }
 DRAINS_KEPT = 20
+STOPPING = "the hive is stopping"
 INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at")
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
@@ -303,11 +304,33 @@ def _ready(record: dict[str, Any], at: int) -> bool:
     return "heartbeat_at" in record and live(record, at) and record.get("draining") != "yes"
 
 
-def _drained(record: dict[str, Any], stored: dict[str, Any], drain: Drain | None) -> dict[str, Any]:
-    """Appends a drain flag change to the record's retained history, keeping the newest DRAINS_KEPT entries."""
-    if record.get("draining", "no") == stored.get("draining", "no"):
-        return record
+def _drain_reason(stored: dict[str, Any]) -> str:
+    """Why the newest drain flag change a record keeps was made; empty when it keeps none."""
+    drains: list[dict[str, Any]] = stored.get("drains") or [{}]
+    return str(drains[-1].get("reason", ""))
+
+
+def _takes_over(stored: dict[str, Any], drain: Drain) -> bool:
+    """True when a drain asked for on a draining hive gives a new reason. A stopping pod never takes over a drain, so
+    the pod's next start does not lift what a person or hive remove set."""
+    from scripts.hive import pod_identity
+
+    return (
+        pod_identity.enabled()
+        and stored.get("draining") == "yes"
+        and drain.reason not in (STOPPING, _drain_reason(stored))
+    )
+
+
+def _drained(
+    record: dict[str, Any], stored: dict[str, Any], drain: Drain | None, asked: bool = False
+) -> dict[str, Any]:
+    """Appends a drain flag change, or the new reason of a drain ``asked`` for on a draining hive, to the record's
+    retained history, keeping the newest DRAINS_KEPT entries."""
     drain = drain or Drain(drain_owner(), "hive set")
+    unchanged = record.get("draining", "no") == stored.get("draining", "no")
+    if unchanged and not (asked and _takes_over(stored, drain)):
+        return record
     at = wall_ms()
     entry = {
         "at": at,
@@ -327,8 +350,14 @@ def show(client: Any, hive_id: str) -> dict[str, Any] | None:
 
 
 def update(
-    client: object, hive_id: str, pairs: list[str], keep: bool = False, drain: Drain | None = None
+    client: object,
+    hive_id: str,
+    pairs: list[str],
+    keep: bool = False,
+    drain: Drain | None = None,
+    lifts: Collection[str] = (),
 ) -> dict[str, Any]:
+    """Writes the settings in pairs to a hive's record, and ends a drain whose recorded reason is one of ``lifts``."""
     if not HIVE_ID.fullmatch(hive_id):
         raise HiveError(f"hive id {hive_id!r} must be letters, digits, dots, dashes or underscores")
     if not pairs:
@@ -342,12 +371,14 @@ def update(
             for f, v in parsed.items()
             if not (keep and f in stored and (f in KEPT or (f == "name" and stored[f] != hive_id)))
         }
+        if stored.get("draining") == "yes" and _drain_reason(stored) in lifts:
+            fields["draining"] = "no"
         _check(_settle(hive_id, {**stored, **fields}))
         merged: dict[str, Any] = {**_seeded(hive_id), **stored, **fields}
         merged["name"] = _own_name(client, hive_id, stored, merged)
         if merged.get("max_agents") is None:
             merged.pop("max_agents", None)
-        return _drained(merged, stored, drain)
+        return _drained(merged, stored, drain, asked="draining" in fields)
 
     record = _settle(hive_id, _amend(client, hive_id, write))
     if hive_id != scope.member():

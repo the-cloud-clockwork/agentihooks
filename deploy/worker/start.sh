@@ -216,12 +216,15 @@ if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
   services_retry=("$!")
 fi
 member="$(python3 -c 'import hooks.config; from scripts.swarm.commands import hive_id; print(hive_id())')"
-set_args=(ui=no ephemeral=yes draining=no "excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARMS-}" \
-  "prefer=${HIVE_PREFER-}")
+names_pods="$(python3 -c 'import hooks.config; from scripts.hive import pod_identity; print(pod_identity.enabled())')"
+start_flags=(--keep)
+set_args=(ui=no ephemeral=yes)
+if [[ "$names_pods" == True ]]; then start_flags+=(--started); else set_args+=(draining=no); fi
+set_args+=("excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARMS-}" "prefer=${HIVE_PREFER-}")
 [[ -n "${HIVE_CAPABILITIES+set}" ]] && set_args+=("capabilities=${HIVE_CAPABILITIES}")
 [[ -n "${HIVE_PINNED:-}" ]] && set_args+=("pinned=${HIVE_PINNED}")
 [[ -n "${HIVE_NAME:-}" ]] && set_args+=("made-as=${HIVE_NAME}")
-agentihooks hive set --keep --reason "the worker started" "$member" "${set_args[@]}"
+agentihooks hive set "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
 agentihooks hive set --reason "the chart sets the agent cap" "$member" "max-agents=${HIVE_MAX_AGENTS:-auto}"
 supervise_writer() {
   trap 'kill "$(jobs -pr)" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
