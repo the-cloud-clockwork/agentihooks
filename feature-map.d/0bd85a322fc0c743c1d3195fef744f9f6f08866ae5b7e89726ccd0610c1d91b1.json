@@ -20,6 +20,7 @@
     "tests/swarm/test_fresh_checks.py::test_the_quota_answer_check_fails_without_the_hive_reading_or_the_newer_table",
     "tests/swarm/test_fresh_checks.py::test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account",
     "tests/swarm/test_fresh_checks.py::test_the_progress_email_check_fails_once_letter_case_counts_or_another_repository_matches",
+    "tests/swarm/test_fresh_checks.py::test_the_status_mail_check_fails_once_a_merged_pull_or_a_cut_task_is_listed",
     "tests/swarm/test_fresh_checks.py::test_the_progress_email_list_check_needs_one_more_read_after_a_timeout_and_none_after_another_failure",
     "tests/swarm/test_fresh_proof.py::test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted",
     "tests/swarm/test_fresh_proof.py::test_every_registered_check_passes_on_the_code_that_registers_it",

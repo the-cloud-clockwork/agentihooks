@@ -120,6 +120,58 @@ def _receipt_rule() -> bool:
     return not admits(published, 1000) and admits(published, 1001)
 
 
+def _status_mail_open_pulls() -> bool:
+    """Whether the loaded bundle's progress email keeps an open pull request in flight, keeps one whose state cannot be
+    read and marks it, drops a merged one, and names no task the operator cut as a blocker."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from os import environ
+    from unittest.mock import Mock, patch
+
+    collect = fresh_checks._progress_email_collect()
+    if collect is None:
+        return False
+    link = "https://github.com/probe/probe/pull/"
+    states = {f"{link}1": "MERGED", f"{link}2": "OPEN", f"{link}3": ""}
+    rows = [("Merged", "open", f"{link}1", False), ("Open", "open", f"{link}2", False)]
+    rows += [("Unreadable", "open", f"{link}3", False), ("Cut", "blocked", "", True), ("Held", "blocked", "", False)]
+    names = ("title", "state", "pr_url", "out_of_scope")
+    tasks = [
+        {"id": f"t-probe-{row[0]}", "phase": collect.DOC_PHASE, **dict(zip(names, row, strict=True))} for row in rows
+    ]
+    settings = {"enabled": False, "cadence_hours": None, "recipient": "", "branch": "dev"}
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        state = next(states[word] for word in argv if word in states)
+        return subprocess.CompletedProcess(argv, 0 if state else 1, state, "")
+
+    printed = StringIO()
+    with (
+        patch.multiple(
+            collect,
+            subprocess=Mock(run=run),
+            owner_repo=Mock(return_value="probe/probe"),
+            read_doc=Mock(return_value={"body": {}}),
+            swarm_data=Mock(return_value={"tasks": tasks}),
+            swarm_paused=Mock(return_value=False),
+            doc_changes=Mock(return_value=([], 0)),
+        ),
+        patch.multiple(
+            collect._state,
+            repo_name_from_cwd=Mock(return_value="probe"),
+            read_state=Mock(return_value=settings),
+            read_history=Mock(return_value={}),
+        ),
+        patch.dict(environ, AGENTIHOOKS_SWARM="probe"),
+        redirect_stdout(printed),
+    ):
+        collect.main([])
+    report = json.loads(printed.getvalue())
+    in_flight = [(row["title"], bool(row.get("unread"))) for row in report["in_flight"]]
+    blockers = [row["title"] for row in report["blockers"]]
+    return in_flight == [("Open", False), ("Unreadable", True)] and blockers == ["Held"]
+
+
 def _unloaded_repo_fix() -> bool:
     """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
     and one judged while a hive has not reported, are registered as pending."""
@@ -647,6 +699,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
     "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
+    "status-mail-open-pulls": _status_mail_open_pulls,
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
