@@ -1,0 +1,16 @@
+{
+  "id": "inbox-name-lookups",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-server-requests-by-client",
+  "behaviour": "On the bus state backend the name registry asks for no alias of a name with an at sign, which every agent and seat name has and which can never become an alias. An inbox read asks for the alias list of its receiver once and once more to see that it stood, watches no key from before the names store, and reads the pending index and an agent's exit each together with the record beside it. Any other name is still asked for.",
+  "seam": "scripts.swarm.naming.unaliased, NameRegistry.aliases_at, InboxStore._with_seat, Seats.left",
+  "tests": [
+    "tests/inbox/test_name_lookups.py::test_no_alias_is_asked_for_a_name_that_can_have_none",
+    "tests/inbox/test_name_lookups.py::test_the_other_names_of_a_list_are_still_asked_for",
+    "tests/inbox/test_name_lookups.py::test_a_name_that_is_never_asked_for_cannot_become_an_alias",
+    "tests/inbox/test_name_lookups.py::test_an_inbox_read_asks_for_the_alias_list_and_once_more_to_see_that_it_stood",
+    "tests/inbox/test_name_lookups.py::test_a_seen_mark_of_an_agent_asks_the_names_store_nothing",
+    "tests/inbox/test_name_lookups.py::test_an_inbox_read_on_the_bus_watches_no_key_from_before_the_names_store",
+    "tests/inbox/test_name_lookups.py::test_an_exit_and_the_occupancy_it_ended_are_read_together"
+  ]
+}

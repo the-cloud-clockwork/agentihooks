@@ -158,8 +158,8 @@ def test_watched_names_the_legacy_key_and_the_store_on_redis(client, on_redis):
     assert names.watched("aliases-of", "y") == [_legacy("aliases-of", "y"), shared]
 
 
-def test_watched_is_the_legacy_key_alone_on_the_bus(bus):
-    assert naming.NameRegistry(None).watched("alias", "x") == [_legacy("alias", "x")]
+def test_nothing_is_watched_on_the_bus_where_no_reader_takes_the_legacy_key(bus):
+    assert naming.NameRegistry(None).watched("alias", "x") == []
 
 
 @pytest.mark.parametrize("error", ["redis", OSError, StateConflict])
