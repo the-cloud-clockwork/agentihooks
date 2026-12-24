@@ -13439,7 +13439,7 @@
       "id": "monitor-counts-registered-seats",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2506",
-      "behaviour": "The HOME resource monitor counts every row and the total from the registered swarm seats of every swarm, masters included, split by each seat's recorded harness, so an operator's own Claude or Codex pane outside the registry never adds to the count.",
+      "behaviour": "The HOME resource monitor counts every row and the total from the registered swarm seats of every swarm whose session runs, masters included, split by each seat's recorded harness, so an operator's own Claude or Codex pane outside the registry never adds to the count.",
       "seam": "scripts.swarm_ledger.api.monitor.view",
       "tests": [
         "tests/swarm_ledger/test_api_monitor.py::test_every_row_counts_registered_seats_masters_included_never_an_unregistered_pane",
@@ -13447,7 +13447,6 @@
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_on_a_hive_no_longer_live_keeps_its_registered_name_and_an_unknown_hive_its_id",
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_is_placed_by_its_hive_then_its_runtime_target_then_this_hive",
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_counts_in_its_row_and_the_total_and_in_the_split_only_for_claude_or_codex",
-        "tests/swarm_ledger/test_api_monitor.py::test_every_seat_state_counts_except_finished",
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_counts_whatever_its_lane_masters_included"
       ]
     },
