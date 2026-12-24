@@ -1878,6 +1878,7 @@ def monitor_stored_reading() -> bool:
         patch.object(monitor, "Thread", started),
         patch.object(monitor, "view", view),
         patch.object(monitor, "READINGS", monitor.Readings(clock)),
+        patch.object(monitor, "FIRST_S", 10),
         redirect_stderr(StringIO()),
     ):
         try:

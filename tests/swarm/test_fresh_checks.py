@@ -1047,8 +1047,14 @@ def test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_
     def ageless(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
         return answer(readings, read)[0], 0
 
+    def rereads(readings: monitor.Readings, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
+        data, age_ms = answer(readings, read)
+        if age_ms > monitor.EVERY_S * 1000:
+            monitor.Thread(target=read, daemon=True).start()
+        return data, age_ms
+
     check = fresh_proof.CHECKS["monitor-stored-reading"]
     assert check()
-    for wrong in (waits, ageless):
+    for wrong in (waits, ageless, rereads):
         with patch.object(monitor.Readings, "answer", wrong):
             assert not check()
