@@ -8,10 +8,9 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURE = pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 
 
-@FEATURE
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_tests_that_run_the_docker_cli_directly_or_through_a_helper_need_docker(tmp_path: Path) -> None:
     from scripts.ci_mutation.browser import needs_docker
 
@@ -25,7 +24,7 @@ def test_tests_that_run_the_docker_cli_directly_or_through_a_helper_need_docker(
     assert needs_docker(tmp_path, ["tests/test_plain.py", "tests/test_compose.py"]) is True
 
 
-@FEATURE
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert jobs["mutation-plan"]["outputs"]["docker"] == "${{ steps.plan.outputs.docker }}"
@@ -35,7 +34,7 @@ def test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests
     )
 
 
-@FEATURE
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_hold_discovery_reads_the_tracked_module_beside_a_mutants_copy(tmp_path: Path) -> None:
     from tests.swarm import hold_discovery
 
@@ -45,7 +44,7 @@ def test_hold_discovery_reads_the_tracked_module_beside_a_mutants_copy(tmp_path:
     assert hold_discovery.tracked(tracked, tmp_path) == tracked
 
 
-@FEATURE
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_the_import_write_walk_reads_the_tracked_tests_beside_a_mutants_copy(tmp_path: Path) -> None:
     from tests import test_import_time_writes
 
@@ -53,7 +52,7 @@ def test_the_import_write_walk_reads_the_tracked_tests_beside_a_mutants_copy(tmp
     assert test_import_time_writes.tracked_tests(tmp_path / "tests") == tmp_path / "tests"
 
 
-@FEATURE
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_the_timeout_rescan_ignores_a_changed_ci_helper_in_the_work_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
