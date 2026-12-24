@@ -21,7 +21,6 @@
     "tests/swarm/test_quota_scaling_mode.py::test_the_stored_decision_rules_the_caps_of_an_automatic_swarm",
     "tests/swarm/test_quota_scaling_mode.py::test_the_page_config_carries_the_ceilings_of_a_quota_swarm",
     "tests/swarm/test_quota_scaling_mode.py::test_the_autoscale_preview_shows_quota_ceilings_as_in_force",
-    "tests/tick/test_quota_integration.py::test_the_tick_paces_a_quota_swarm_by_its_stored_samples",
-    "tests/tick/test_quota_integration.py::test_a_moved_pace_reading_is_not_a_changed_quota_input"
+    "tests/tick/test_quota_integration.py::test_the_tick_paces_a_quota_swarm_by_its_stored_samples"
   ]
 }

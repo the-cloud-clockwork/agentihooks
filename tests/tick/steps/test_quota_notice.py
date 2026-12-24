@@ -49,7 +49,12 @@ def test_quota_notice_uses_its_named_budget(monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.feature("quota-step-failure-keeps-the-pass")
 @pytest.mark.parametrize(
-    "failure", [cpu_worker.Expired("quota snapshot deadline ended"), RevisionConflict("quota inputs changed: codex a")]
+    "failure",
+    [
+        cpu_worker.Expired("quota snapshot deadline ended"),
+        cpu_worker.WorkerTimeout("job quota gave no reply before its deadline"),
+        RevisionConflict("quota placement authority changed"),
+    ],
 )
 def test_a_quota_step_out_of_time_or_overtaken_leaves_the_pass_on_the_stored_decision(
     failure: Exception, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

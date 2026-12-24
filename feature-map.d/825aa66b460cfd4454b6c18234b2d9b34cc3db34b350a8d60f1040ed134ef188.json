@@ -1,0 +1,17 @@
+{
+  "id": "quota-single-bounded-reading",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "The quota notice step reads its inputs once, under the host placement lock, computes them in the CPU worker and stores the decision, so agents, tasks or reset times that move meanwhile never make it give up. The reading runs on a copy of the object that owns quota_snapshot, found through any delegating wrappers; its changes reach the shared runtime only when it ends inside the step's deadline. When the deadline passes first, the step expires and lets go of the lock at once while the late reading ends alone, writing nothing. A deadline that ends while the step waits for the lock starts no reading. Swarm settings or a panic state that changed during the reading store nothing, and an error of the reading itself is raised as it is.",
+  "seam": "scripts.tick.quota_path.gather_by inside scripts.tick.quota_path.refresh",
+  "tests": [
+    "tests/tick/test_quota_single_reading.py::test_inputs_that_move_while_quota_computes_still_store_the_decision_of_the_one_reading",
+    "tests/tick/test_quota_single_reading.py::test_the_quota_reading_reaches_the_shared_runtime_before_its_decision_is_accepted",
+    "tests/tick/test_quota_single_reading.py::test_a_quota_reading_that_outlasts_the_deadline_lets_go_of_the_placement_lock_at_once",
+    "tests/tick/test_quota_single_reading.py::test_a_deadline_that_ends_while_the_quota_step_waits_for_the_lock_starts_no_reading",
+    "tests/tick/test_quota_single_reading.py::test_settings_or_panic_that_change_during_the_quota_reading_store_nothing",
+    "tests/tick/test_quota_single_reading.py::test_an_error_of_the_quota_reading_itself_is_raised_as_it_is",
+    "tests/tick/test_quota_integration.py::test_one_quota_reading_reaches_the_runtime_behind_its_wrappers_and_stores_a_decision",
+    "tests/swarm/test_fresh_proof.py::test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice"
+  ]
+}

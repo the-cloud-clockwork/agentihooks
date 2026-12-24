@@ -180,37 +180,19 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     assert fresh_proof._fast_to_dev(tmp_path) is False
 
 
-@pytest.mark.feature("quota-recheck-decision-inputs-only")
-@pytest.mark.parametrize("broken", ["rounding", "retry", "state", "jitter", "new week", "reservation"])
-def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
-    monkeypatch: pytest.MonkeyPatch, broken: str
-) -> None:
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.tick import quota_path
 
     check = fresh_proof.CHECKS["quota-pass-recovery"]
     assert check()
-    if broken == "rounding":
-        monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
-    elif broken == "retry":
-        monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
-    elif broken == "jitter":
-        monkeypatch.setattr(quota_path, "RESET_JITTER_S", 0)
-    elif broken == "reservation":
-        kept_change = quota_path.placement_authority
-        monkeypatch.setattr(
-            quota_path,
-            "placement_change",
-            lambda found, fresh: quota_path.differing(kept_change(found), kept_change(fresh)),
-        )
-    elif broken == "new week":
-        kept = quota_path.placement_authority
-        monkeypatch.setattr(
-            quota_path,
-            "placement_authority",
-            lambda found: {**kept(found), "reset": found["numeric"]["observations"][0]["week_resets_at"]},
-        )
-    else:
-        monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
+    once = quota_path.gather_by
+
+    def twice(*args: Any) -> dict[str, Any]:
+        once(*args)
+        return once(*args)
+
+    monkeypatch.setattr(quota_path, "gather_by", twice)
     assert not check()
 
 
