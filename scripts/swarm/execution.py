@@ -24,7 +24,7 @@ LAUNCH_BINDING = (
     "launch_timings",
     "overlays",
 )
-LAUNCH_DECISION = ("harness", "transport", "profile", "account", "model", "effort", "overlays", "profile_decision")
+LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort", "overlays", "profile_decision")
 WRITES: dict[str, threading.RLock] = {}
 
 

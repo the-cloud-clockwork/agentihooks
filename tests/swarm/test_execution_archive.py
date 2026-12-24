@@ -504,14 +504,18 @@ def test_a_registry_update_that_clears_the_profile_decision_still_clears_it(stor
     assert (record.harness, record.profile, record.account) == ("codex", "engineer", "work")
 
 
-ADOPTED = {"harness": "codex", "transport": "app-server", "profile": "engineer", "account": "work"}
+ADOPTED = {"harness": "codex", "transport": "app_server", "profile": "engineer", "account": "work"}
 
 
 @pytest.mark.feature("codex-adopt-keeps-launch-record")
-def test_a_put_from_a_copy_read_before_the_codex_adopt_step_keeps_the_launch_record(store: RedisStore) -> None:
+def test_a_put_from_a_copy_read_while_the_codex_adopt_step_lands_keeps_the_launch_record(store: RedisStore) -> None:
     current = started(store, "eng-1@fixture")
-    [stale] = store.agents("fixture")
+    listed = store.key("fixture", "agents")
+    before = store.redis.hget(listed, current.name)
     store.execution_registry.set_launch("fixture", current.execution_id, ADOPTED)
+    store.redis.hset(listed, current.name, before)
+    [stale] = store.agents("fixture")
+    assert (stale.transport, stale.harness, stale.profile, stale.account) == ("app_server", "", "", "")
 
     store.put_agent("fixture", replace(stale, model="gpt-5.1"))
 
