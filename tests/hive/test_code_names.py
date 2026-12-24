@@ -91,6 +91,8 @@ def test_every_hive_gets_one_code_everywhere_and_keeps_the_rest(redis: Any, flee
         now = shown(redis, fleet[key])
         assert {**now, "name": None, "made_as": None} == {**old, "name": None, "made_as": None}
     assert {key: member(redis, fleet[key])["ledger"] for key in logins} == logins
+    made = {key: shown(redis, fleet[key]).get("made_as") for key in ("root", "vm", "pod")}
+    assert made == {"root": None, "vm": "swarm-hive-004", "pod": "swarm-hive-003"}
     assert member(redis, fleet["vm"])["name"] == codes["vm"]
     assert member(redis, fleet["pod"])["name"] == codes["pod"]
     assert registry.show(redis, fleet["down"]) is None
@@ -154,10 +156,24 @@ def test_a_dry_run_writes_nothing(redis: Any, fleet: dict[str, str]) -> None:
 
 
 @pytest.mark.feature("hive-code-names")
-def test_a_member_host_is_refused(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(code_names.scope, "member", lambda: "member")
-    with pytest.raises(auth.HiveError, match="hive code-names runs where the member records are written"):
-        code_names.assign(redis, Herdr())
+def test_a_joined_host_only_brings_its_own_herdr_entries_to_the_stored_codes(
+    redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_names.assign(redis, Herdr())
+    stored = [registry.hives(redis), auth.members(redis)]
+    monkeypatch.setattr(code_names.scope, "member", lambda: fleet["vm"])
+    monkeypatch.setattr(auth, "members", lambda client: pytest.fail("a joined hive reads no member records"))
+    herdr = Herdr("swarm-hive-003", "swarm-hive-009", "devbox")
+
+    code_names.assign(redis, herdr)
+
+    assert herdr.labels() == {
+        "id-swarm-hive-003": shown(redis, fleet["pod"])["name"],
+        "id-swarm-hive-009": "swarm-hive-009",
+        "id-devbox": "devbox",
+    }
+    monkeypatch.undo()
+    assert [registry.hives(redis), auth.members(redis)] == stored
 
 
 @pytest.mark.feature("hive-code-names")

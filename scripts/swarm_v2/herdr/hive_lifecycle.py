@@ -2,7 +2,6 @@
 again, remove only the machines an explicit hive remove retired, and add a live hive's machine back from the target
 and host keys saved while herdr held it."""
 
-import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -10,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from scripts.hive import machine, registry
+from scripts.hive import machine, names, registry
 from scripts.hive.auth import HiveError
 from scripts.swarm_v2.herdr.capabilities import STATUS_SERVER
 
@@ -19,7 +18,6 @@ if TYPE_CHECKING:
 
 UNREACHABLE_MS = 15 * 60 * 1000
 RESTORE_RETRY_MS = 5 * 60 * 1000
-MANAGED = re.compile(r"swarm-hive-[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -51,7 +49,7 @@ def reason(
     run: Callable[..., subprocess.CompletedProcess[str]],
     outages: dict[str, Outage],
 ) -> str:
-    if not (registered or MANAGED.fullmatch(label)) or reachable(label, run):
+    if not (registered or names.valid(label) or names.COUNTED.fullmatch(label)) or reachable(label, run):
         outages.pop(label, None)
         return ""
     observed = outages.get(label)

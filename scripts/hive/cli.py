@@ -1,4 +1,4 @@
-"""agentihooks hive add|invite|scope|move|create|refresh|revoke|end-logins|push-accounts|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
+"""agentihooks hive add|invite|scope|move|create|refresh|revoke|end-logins|push-accounts|remove|code-names|controller|serve|set|show|list|run|install|bundle-origin|setup."""
 
 import argparse
 import contextlib
@@ -20,7 +20,17 @@ from scripts.hive import auth, bundle_origin, registry, server
 from scripts.swarm_ledger import ledger_ca, ledger_link
 
 LOCK_FILE = "hive.lock"
-RETIRES = ("revoke", "end-logins", "push-accounts", "remove", "drain", "holders", "prune-credentials", "settle-stores")
+RETIRES = (
+    "revoke",
+    "end-logins",
+    "push-accounts",
+    "remove",
+    "drain",
+    "holders",
+    "code-names",
+    "prune-credentials",
+    "settle-stores",
+)
 START_PAUSE_CAP_S = 10.0
 LEFT_USERS_S = 60.0
 
@@ -132,15 +142,17 @@ def _invite(args: argparse.Namespace) -> str:
     from dataclasses import replace
 
     from scripts import openbao_kv
-    from scripts.hive import invite, member_swarms
+    from scripts.hive import invite, machine, member_swarms, names
     from scripts.swarm.store import redis_url
 
     bao = openbao_kv.from_env(os.environ)
     if bao is None:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
+    redis = redis_client()
+    label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))
     request = invite.Request(
-        args.label,
-        args.path or invite.default_path(args.label),
+        label,
+        args.path or invite.default_path(made_as),
         args.like,
         args.url,
         args.redis_url,
@@ -148,7 +160,6 @@ def _invite(args: argparse.Namespace) -> str:
         ledger_ca.served(),
         bus_url=args.bus_url,
     )
-    redis = redis_client()
     if signer_path := member_swarms.signer_path(os.environ):
         request = replace(
             request,
@@ -234,16 +245,18 @@ def _remove(args: argparse.Namespace) -> list[str]:
     else:
         hive, label = remove.resolve(store.redis, args.id)
     given = {"repo": args.repo, "base": args.base}
+    made_as = machine.made_as(store.redis, hive, label)
     plan = remove.Plan(
         hive,
         label,
-        args.path or invite.default_path(label),
+        args.path or invite.default_path(made_as),
         **{key: value for key, value in given.items() if value is not None},
         wait_s=args.wait,
         signer=_signer(),
         dry_run=args.dry_run,
         signer_path=member_swarms.signer_path(os.environ),
         sync=member_swarms.sync_target(os.environ),
+        made_as=made_as if made_as != label else "",
     )
     return remove.remove(store, bao, plan, remove.Host())
 
@@ -305,6 +318,10 @@ def _retire(args: argparse.Namespace) -> str:
         return _drain(args.wait)
     if args.command == "holders":
         return auth.backfill_holders(redis_client())
+    if args.command == "code-names":
+        from scripts.hive import code_names
+
+        return "\n".join(code_names.assign(redis_client(), subprocess.run, args.dry_run))
     if args.command == "prune-credentials":
         return auth.prune_credentials(redis_client(), args.apply)
     if args.command == "settle-stores":
@@ -517,7 +534,9 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("--url", required=True, help="this hive's endpoint as the machine reaches it, for hive refresh")
     add.add_argument("--redis-url", help="Redis URL the machine connects to; defaults to this host's")
     invited = sub.add_parser("invite", help="Mint a hive member and write its credential into an OpenBao record")
-    invited.add_argument("label", help="hive member name")
+    invited.add_argument(
+        "label", nargs="?", help="hive name, hive- and four random characters; one is made when omitted"
+    )
     invited.add_argument("--path", help="OpenBao record under the secret mount; defaults to k8s/agentihooks-hive-LABEL")
     invited.add_argument("--like", help="OpenBao record of another hive to copy addresses and the ledger CA from")
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
@@ -540,7 +559,9 @@ def _parser() -> argparse.ArgumentParser:
     created.add_argument("--base", help="branch the hive pull request merges into; defaults to dev")
     created.add_argument("--like", help="OpenBao record to copy; defaults to the workstation hive's")
     created.add_argument("--node", help="node the hive pod runs on; defaults to worker-001")
-    created.add_argument("--name", help="hive name to create; defaults to the next unused swarm-hive name")
+    created.add_argument(
+        "--name", help="hive name to create; hive- and four random characters; one is made when omitted"
+    )
     created.add_argument(
         "--repos", help="comma separated repos the hive works; host/owner/name; defaults to the repos of every swarm"
     )
@@ -557,6 +578,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("push-accounts", help="Hand every NATS server the accounts the hub signer record lists")
     sub.add_parser("holders", help="Write the holder record of every member minted before holder records")
+    coded = sub.add_parser(
+        "code-names", help="Give every hive made before the name rule its random code once, herdr entry included"
+    )
+    coded.add_argument("--dry-run", action="store_true", help="Print every change, and write nothing")
     pruned = sub.add_parser(
         "prune-credentials", help="Count, and with --apply remove, the dead records of the Redis hive credential store"
     ).add_mutually_exclusive_group()
@@ -879,7 +904,7 @@ def _run(args: argparse.Namespace) -> int:
             from scripts.hive import machine
 
             redis = redis_client()
-            label = machine.name(redis, machine.host(args.target))
+            label = machine.name(redis, machine.host(args.target), subprocess.run)
             grant = _add(args, redis, label)
             print(f"added {args.target} to herdr as {label}; its hive member is {grant['id']}")
         elif args.command in ("invite", "create", "scope", "move"):

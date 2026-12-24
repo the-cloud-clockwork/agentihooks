@@ -2618,3 +2618,18 @@ def work_sources_read() -> bool:
     rows = work_sources.inbox_work(redis, {"swarms": ["probe"], "all_swarms": False, "buckets": buckets})
     read = [(row["key"], row["swarm"], row["owner"], row["state"]) for row in rows]
     return joined and refused and read == [("item", "probe", "eng-1@probe", "pending")]
+
+
+def hive_code_names() -> bool:
+    """Whether every live hive, its page row and every hive saved in this host's herdr carries its random code."""
+    import shutil
+
+    from scripts.hive import code_names
+    from scripts.swarm import store as stores
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if shutil.which(argv[0]) is None:
+            return subprocess.CompletedProcess(argv, 0, "[]", "")
+        return subprocess.run(argv, **kwargs)
+
+    return not code_names.outside(stores.redis_client(), run)

@@ -26,6 +26,7 @@ from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
 PREFIX = f"{ROOT}-hive"
+NAME_ENV = "AGENTIHOOKS_HIVE_NAME"
 # ACL cannot confine a user to one database, so a hive's Redis serves that hive alone.
 ACL_PATTERNS = (f"{ROOT}:*",)
 ACL_CATEGORIES = ("+@all", "-@admin", "-@dangerous")
@@ -259,7 +260,20 @@ def refresh(redis: Any, credential: str, redis_url: str, pod: str = UNNAMED_POD)
         redis_acl.save(redis)
     except _refusals() as exc:
         raise _refused(exc, "the refreshed member") from exc
-    return {"id": member_id, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
+    name = recorded_name(redis, member_id) or ""
+    return {"id": member_id, "name": name, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
+
+
+def rename(redis: Any, member_id: str, name: str, made_as: str) -> None:
+    """Changes the name of a member, keeping its login and the name its hive was made under; no member is made."""
+
+    def write(record: dict[str, Any] | None) -> object:
+        if record is None:
+            return hive_state.KEEP
+        return {**record, "name": name, "made_as": record.get("made_as") or made_as}
+
+    legacy = _legacy(redis, _legacy_member(member_id))
+    hive_state.amend(_store(redis), f"member.{member_id}", write, legacy)
 
 
 def _live_pods(client: Any, member_id: str, now: float) -> set[str]:
@@ -808,8 +822,10 @@ def env_text(url: str, grant: dict) -> str:
         bus += f"{both_stores.BOTH_ENV}={grant['hive_write_both']}\n"
     if "hive_write_lead" in grant:
         bus += f"{both_stores.LEAD_ENV}={grant['hive_write_lead']}\n"
+    name = f"{NAME_ENV}={grant['name']}\n" if grant.get("name") else ""
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
+        f"{name}"
         f"AGENTIHOOKS_HIVE_URL={url}\n"
         f"AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL={grant['ledger_credential']}\n"
         f"AGENTIHOOKS_HIVE_REDIS_URL={grant['redis_url']}\n"

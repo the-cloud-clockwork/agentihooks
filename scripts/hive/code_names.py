@@ -15,11 +15,14 @@ Run = Callable[..., subprocess.CompletedProcess[str]]
 DONE = "every hive already has its code"
 
 
-def assign(redis: "Redis", run: Run = subprocess.run, dry_run: bool = False) -> list[str]:
+def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
     """Names every hive still outside the rule, on its records first and in herdr last, so a rerun after a failure
-    finishes with the codes already stored; the id, login, folder and namespace stay."""
+    finishes with the codes already stored; the id, login, folder and namespace stay. A joined hive may write no other
+    hive's record, so there it only brings its own herdr entries to the codes the registry holds."""
     if scope.member():
-        raise auth.HiveError("hive code-names runs where the member records are written, not on a joined hive")
+        coded = {str(hive.get("made_as")): str(hive["name"]) for hive in registry.hives(redis)}
+        known = {old: name for old, name in coded.items() if old != name and names.valid(name)}
+        return _herdr(known, None, run, dry_run) or [DONE]
     records = {str(record["id"]): record for record in registry.hives(redis)}
     members = auth.members(redis)
     held = machine.held_names(redis, run)
@@ -31,8 +34,9 @@ def assign(redis: "Redis", run: Run = subprocess.run, dry_run: bool = False) -> 
         code = next(filter(names.valid, shown), None) or names.fresh(held)
         held.add(code)
         old = [name for name in shown if name != code]
-        made_as = str((record or {}).get("made_as") or (member or {}).get("made_as") or next(iter(old), hive_id))
-        if made_as != code and (member or not record or record["ui"] != "yes"):
+        given = "" if member is None and record and record["ui"] == "yes" else next(iter(old), "")
+        made_as = str((record or {}).get("made_as") or (member or {}).get("made_as") or given)
+        if made_as not in ("", code):
             labels[made_as] = code
         if not old and (record is None or record["name"] == code):
             continue
@@ -61,14 +65,17 @@ def _machines(redis: "Redis", labels: dict[str, str], dry_run: bool) -> list[str
     return [f"{verb} machine {node} after its hive in place of {name}" for node, name in sorted(old.items())]
 
 
-def _herdr(labels: dict[str, str], held: set[str], run: Run, dry_run: bool) -> list[str]:
-    """Renames each saved herdr entry of a hive in place; a counted entry no hive owns gets a code of its own."""
+def _herdr(labels: dict[str, str], held: set[str] | None, run: Run, dry_run: bool) -> list[str]:
+    """Renames each saved herdr entry of a hive in place; a counted entry no hive owns gets a code of its own, unless
+    this host cannot read which names are held."""
     lines: list[str] = []
     for label, saved in sorted(machine.saved_machines(run).items()):
-        if label not in labels and not names.COUNTED.fullmatch(label):
+        code = labels.get(label, "")
+        if not code and held is not None and names.COUNTED.fullmatch(label):
+            code = names.fresh(held)
+            held.add(code)
+        if not code:
             continue
-        code = labels.get(label) or names.fresh(held)
-        held.add(code)
         if dry_run:
             lines.append(f"would rename herdr machine {label} in place")
             continue
@@ -77,7 +84,7 @@ def _herdr(labels: dict[str, str], held: set[str], run: Run, dry_run: bool) -> l
     return lines
 
 
-def outside(redis: "Redis", run: Run = subprocess.run) -> list[str]:
+def outside(redis: "Redis", run: Run) -> list[str]:
     """Every live hive, page row and saved herdr hive whose name is outside the rule."""
     from scripts.swarm.store import RedisStore
     from scripts.swarm_ledger.api import monitor
@@ -97,7 +104,7 @@ def _ids(hives: list[dict[str, Any]]) -> set[str]:
 def main() -> int:
     from scripts.swarm.store import redis_client
 
-    found = outside(redis_client())
+    found = outside(redis_client(), subprocess.run)
     print("\n".join(found) or "every live hive, page row and herdr entry carries its code")
     return 1 if found else 0
 

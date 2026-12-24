@@ -21,12 +21,12 @@ A hive is a machine or a Kubernetes pod that runs swarm agents. It joins a runni
 On the hub:
 
 ```bash
-agentihooks hive invite lab-vm \
+agentihooks hive invite hive-jr63 \
   --url https://swarm.example.internal:8770/hive/refresh \
   --bus-url nats://swarm-bus.example.internal:4222
 ```
 
-`hive invite` mints a hive member named `lab-vm` and writes its invite into the OpenBao record `secret/k8s/agentihooks-hive-lab-vm` under the key `credential`, and prints `invited hive member <member id> as lab-vm`; the member id is the hive id. `--like <record>` copies the endpoint, the bus address and the ledger CA from another hive's record instead. Inviting the same label again replaces the member and revokes the previous one.
+`hive invite` mints a hive member named `hive-jr63` and writes its invite into the OpenBao record `secret/k8s/agentihooks-hive-hive-jr63` under the key `credential`, and prints `invited hive member <member id> as hive-jr63`; the member id is the hive id. `--like <record>` copies the endpoint, the bus address and the ledger CA from another hive's record instead. Inviting the same label again replaces the member and revokes the previous one.
 
 The invite carries the member's ledger credential. Move it only through your secret manager, keep the file mode 600, never source it and never paste it.
 
