@@ -39,7 +39,7 @@ TODAY = {
         "autoscaler alert",
     ],
     "placement notices": ["quota notice", "lost runner", "time left"],
-    "task passes": ["run window", "verification notices", "size pass", "grouping release", "dispatcher group"],
+    "task passes": ["run window", "size pass", "grouping release", "dispatcher group"],
     "placement acks": ["codex hook order"],
     "placement": ["rank pass", "bottleneck remedy"],
     "close": ["conversations", "session models", "handoff transfers", "settle", "close space"],
