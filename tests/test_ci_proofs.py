@@ -313,6 +313,7 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "TEST_PATHS": selected,
             "FULL_HISTORY": "false",
+            "GITHUB_SHA": "a" * 40,
             "HISTORY_READS": step["env"]["HISTORY_READS"],
         },
         cwd=tmp_path,
@@ -321,7 +322,8 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"Checkout history: shallow={shallow}, full_history=false" in result.stdout
-    fetch = "fetch --no-tags --unshallow origin +refs/heads/*:refs/remotes/origin/*"
+    branches = "+refs/heads/dev:refs/remotes/origin/dev +refs/heads/main:refs/remotes/origin/main"
+    fetch = f"fetch --no-tags --unshallow origin {'a' * 40} {branches}"
     assert (fetch in calls.read_text().splitlines()) is fetched
     assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 

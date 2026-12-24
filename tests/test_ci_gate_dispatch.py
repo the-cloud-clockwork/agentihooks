@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import pytest
@@ -66,11 +67,25 @@ def test_the_selection_covers_a_push_whose_short_set_was_not_green(
 ) -> None:
     asked = _answers(monkeypatch, runs=commits[::-1], green={commits[1], commits[0]})
     assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[1]
-    assert asked == [
-        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=100",
-        f"repos/o/r/commits/{commits[2]}/check-runs?check_name=Short%20set",
-        f"repos/o/r/commits/{commits[1]}/check-runs?check_name=Short%20set",
-    ]
+    assert asked[0] == "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=100"
+    assert sorted(asked[1:]) == sorted(
+        f"repos/o/r/commits/{commit}/check-runs?check_name=Short%20set" for commit in commits[:3]
+    )
+
+
+@pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
+def test_the_selection_reads_the_grades_of_red_pushes_together(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answers(monkeypatch, runs=commits[::-1])
+    together = Barrier(3, timeout=10)
+
+    def red(repository: str, commit: str) -> bool:
+        together.wait()
+        return False
+
+    monkeypatch.setattr(gate, "graded", red)
+    assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[2]
 
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
