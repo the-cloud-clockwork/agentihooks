@@ -1,6 +1,7 @@
 from typing import Any
 
 from scripts.ci_branch_lanes import GROUP
+from scripts.ci_runner_trust import home
 
 from . import recipe
 from .steps import render_steps
@@ -48,7 +49,8 @@ def _proof_job(name: str) -> dict[str, Any]:
         "BASE": "${{ needs.admission.outputs.base }}",
         "PROTECTED": "${{ job.workflow_sha }}",
     }
-    return {"needs": "admission", "runs-on": "ubuntu-latest", "timeout-minutes": 15, "steps": steps}
+    runner = home("standard" if name == "toolchain" else "light")
+    return {"needs": "admission", "runs-on": runner, "timeout-minutes": 15, "steps": steps}
 
 
 def proof_contract() -> dict[str, Any]:
@@ -65,7 +67,7 @@ def proof_contract() -> dict[str, Any]:
         },
         "jobs": {
             "admission": {
-                "runs-on": "ubuntu-latest",
+                "runs-on": home("light"),
                 "timeout-minutes": 5,
                 "outputs": {
                     "repository": "${{ github.repository }}",

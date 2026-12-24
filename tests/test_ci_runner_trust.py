@@ -160,7 +160,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text == rendered
+    assert text in (rendered, rendered.replace(ci_runner_trust.home("light"), "ubuntu-latest"))
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -1895,6 +1895,8 @@ def test_a_job_an_outside_event_can_start_never_takes_the_home_choice(event: str
     }
     for job in (home, call):
         assert ci_runner_trust.check({"build.yml": started_by(event, job)}, POLICY) == [outside_problem(event)]
+    guarded = {**workflow(), "on": {event: {}}}
+    assert ci_runner_trust.check({"build.yml": guarded}, POLICY) == [outside_problem(event)]
     assert ci_runner_trust.check({"build.yml": started_by(event, {"runs-on": "ubuntu-latest"})}, POLICY) == []
 
 

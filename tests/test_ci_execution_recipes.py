@@ -18,6 +18,7 @@ from scripts.ci_executor.__main__ import main as select_main
 from scripts.ci_executor.__main__ import select
 from scripts.ci_executor.digests import CANDIDATE_DIGEST
 from scripts.ci_executor.steps import render_steps
+from tests.test_ci_runner_trust import POLICY
 
 pytestmark = pytest.mark.unit
 
@@ -50,7 +51,7 @@ def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
     }
     for name in ("toolchain", "comparison", "composites"):
         job = workflow["jobs"][name]
-        assert job["runs-on"] == "ubuntu-latest"
+        assert job["runs-on"] == ci_runner_trust.home("standard" if name == "toolchain" else "light")
         assert job["steps"][:-1] == render_steps(recipe(name))[:-1]
 
 
@@ -69,10 +70,10 @@ def test_the_command_only_contract_is_refused_by_all_runner_validators() -> None
     contract = ci_runner_trust.executor_contract()
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
     table = {
-        f"{ci_runner_trust.EXECUTOR_FILE}/admission": "hosted",
+        f"{ci_runner_trust.EXECUTOR_FILE}/admission": "light",
         f"{ci_runner_trust.EXECUTOR_FILE}/execute": "admitted",
     }
-    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {})
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, POLICY)
     assert not ci_branch_lanes.protected_executor(contract)
 
 
@@ -181,11 +182,11 @@ def test_local_actions_reach_each_revision_refusal(revision: str, checkout: str,
 def test_exact_candidate_contract_is_accepted_by_all_runner_validators() -> None:
     contract = candidate_contract()
     table = {
-        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "hosted" if name == "admission" else "admitted"
+        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "light" if name == "admission" else "admitted"
         for name in contract["jobs"]
     }
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract}) == []
-    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {}) == []
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, POLICY) == []
     assert ci_branch_lanes.protected_executor(contract)
     assert candidate_digest() == CANDIDATE_DIGEST
     assert candidate_contract() == contract

@@ -42,7 +42,7 @@ teams, deploy keys and installed apps. API failures and missing settings fail th
 Successful reads print each checked setting and end with
 `GitHub access controls verified`. Drift prints `DRIFT` and exits nonzero.
 
-The hosted audit mints an installation token from TCC Main CI using the existing
+The audit runs on the light home runner set and mints an installation token from TCC Main CI using the existing
 `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets, as the reuse jobs do.
 The app's client ID identifies the same app as `TCC_CI_APP_ID`; the token action
 prefers client ID over its deprecated app ID input. The app must be installed on

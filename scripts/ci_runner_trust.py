@@ -51,6 +51,7 @@ CLASS_POOLS = {
     "queue": "anton-oss-queue",
 }
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
+PROVEN_EVENTS = ACTOR_EVENTS | {"merge_group", "pull_request", "pull_request_target", "workflow_call"}
 HOSTED = "ubuntu-latest"
 CALL_BUDGET = 32
 API_SECONDS = 120
@@ -137,7 +138,7 @@ def executor_contract() -> dict[str, Any]:
         "permissions": {"contents": "read"},
         "jobs": {
             "admission": {
-                "runs-on": HOSTED,
+                "runs-on": home("light"),
                 "timeout-minutes": 5,
                 "outputs": {
                     name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")
@@ -300,6 +301,11 @@ def selector(
     return "${{ " + condition + " && " + label + " || 'ubuntu-latest' }}"
 
 
+def home(cls: str) -> str:
+    policy = json.loads((Path(__file__).resolve().parents[1] / ACTORS).read_text())
+    return selector(policy, CLASS_POOLS[cls], trusted_reruns=True)
+
+
 def selectors(policy: object, pool: str) -> set[str]:
     if not isinstance(policy, dict):
         return set()
@@ -431,17 +437,18 @@ def _events(workflow: dict[Any, Any]) -> Any:
     return [events] if isinstance(events, str) else events or {}
 
 
-def _targeted(workflows: dict[str, dict[Any, Any]]) -> set[str]:
-    pending = [file for file, workflow in workflows.items() if "pull_request_target" in _events(workflow)]
-    targeted = set(pending)
+def _reached(workflows: dict[str, dict[Any, Any]]) -> dict[str, set[str]]:
+    reached = {file: {str(event) for event in _events(workflow)} for file, workflow in workflows.items()}
+    pending = list(workflows)
     while pending:
-        for job in workflows[pending.pop()].get("jobs", {}).values():
+        file = pending.pop()
+        for job in workflows[file].get("jobs", {}).values():
             uses = job.get("uses", "")
             called = Path(uses).name
-            if uses.startswith("./.github/workflows/") and called in workflows and called not in targeted:
-                targeted.add(called)
+            if uses.startswith("./.github/workflows/") and called in workflows and not reached[file] <= reached[called]:
+                reached[called] |= reached[file]
                 pending.append(called)
-    return targeted
+    return reached
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
@@ -456,14 +463,23 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
         if loader != loader_contract():
             problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
     problems.extend(_executor_problems(workflows))
-    targeted = _targeted(workflows)
+    reached = _reached(workflows)
+    targeted = {file for file, events in reached.items() if "pull_request_target" in events}
     for file, workflow in workflows.items():
         jobs = workflow.get("jobs", {})
+        unproven = ", ".join(sorted(reached[file] - PROVEN_EVENTS))
         for name, job in jobs.items():
             uses = job.get("uses", "")
+            local = uses.startswith("./.github/workflows/")
+            if unproven and uses != LOADER and not local and not _trusted_runner(job, None):
+                problems.append(
+                    f"{file}/{name}: an outside pull request or account can start it through {unproven}, "
+                    "which the choice of runner cannot tell apart, so it stays on a hosted runner"
+                )
+                continue
             if uses == LOADER or (_executor_job(file, job) and file not in targeted):
                 continue
-            if uses.startswith("./.github/workflows/"):
+            if local:
                 if Path(uses).name not in workflows:
                     problems.append(f"{file}/{name}: runner trust cannot resolve local workflow {uses}")
                 continue
