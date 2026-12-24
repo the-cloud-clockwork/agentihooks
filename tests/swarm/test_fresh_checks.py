@@ -393,6 +393,20 @@ def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_re
         assert not check()
 
 
+@pytest.mark.feature("inbox-outbox-nats-stall")
+def test_the_kept_message_check_fails_once_a_timeout_is_not_kept_or_a_landed_send_is_refused() -> None:
+    from nats.errors import TimeoutError as Unanswered
+
+    from scripts.inbox import outbox
+
+    check = fresh_proof.CHECKS["message-kept-nats-timeout"]
+    assert check()
+    with patch.object(outbox, "away", return_value=(ConnectionError,)), pytest.raises(Unanswered):
+        check()
+    with patch.object(outbox, "DuplicateItem", FileExistsError):
+        assert not check()
+
+
 @pytest.mark.feature("swarm-status-batched-agent-reads")
 def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone() -> None:
     from scripts.hive import join_report
