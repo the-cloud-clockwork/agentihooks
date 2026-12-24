@@ -98,11 +98,14 @@ def targeting(rows: list[Any], url: str) -> dict[str, Any]:
 
 def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[str, Any]:
     """The task rows matching every filter the query names: ids, states, a hive or workstation pin and branch names,
-    each without its threads or cut to the named fields beside its id, in one reply. A merge queue
-    of an earlier release still asks for the siblings of a task, and the answer is that task alone."""
+    each without its threads or cut to the named fields beside its id, in one reply."""
     ids, states, fields = _listed(query.get("ids")), _listed(query.get("states")), _listed(query.get("fields"))
     if "siblings" in query:
-        ids = frozenset({query["siblings"]})
+        from scripts.swarm_ledger import ports
+
+        delivery_relations = ports.swarm().delivery_relations
+
+        rows = delivery_relations.select(rows, query["siblings"])
     branches = _listed(query.get("branches"))
     found = [
         row

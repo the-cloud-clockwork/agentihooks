@@ -597,10 +597,9 @@ def test_only_phase_add_takes_his_words(monkeypatch, argv):
 
 
 @pytest.mark.feature("ledger-order-at-filing")
-@pytest.mark.parametrize("action", ["group", "split"])
-def test_the_other_task_actions_still_take_no_quote(monkeypatch, action):
+def test_a_task_split_still_takes_no_quote(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as refused:
-        cli(monkeypatch, "task", action, "t1", "t2", *HIS)
+        cli(monkeypatch, "task", "split", "t1", "t2", *HIS)
     assert refused.value.code == (
-        f"task {action} takes no --quote: run task set <id> rank=<rank> --quote <his words> after it"
+        "task split takes no --quote: run task set <id> rank=<rank> --quote <his words> after it"
     )

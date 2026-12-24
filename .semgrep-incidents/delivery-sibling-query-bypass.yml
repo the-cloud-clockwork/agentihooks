@@ -1,0 +1,13 @@
+rules:
+- id: delivery-sibling-query-bypass
+  languages:
+  - python
+  severity: ERROR
+  message: Delivery sibling reads must return the bounded relation selection rather than a full or discarded read.
+  paths:
+    include:
+    - /scripts/swarm_ledger/api/task_list.py
+    - delivery-sibling-query-bypass.py
+  patterns:
+  - pattern: "def selecting(...):\n    ...\n"
+  - pattern-not: "def selecting(...):\n    ...\n    $ROWS = delivery_relations.select($ROWS, $QUERY[\"siblings\"])\n    ...\n"

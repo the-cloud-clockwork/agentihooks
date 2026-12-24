@@ -290,7 +290,7 @@ def operate(
         "head": raw["headRefOid"],
         "queued": raw["mergeQueueEntry"] is not None,
         "entry": raw["mergeQueueEntry"],
-        **({"batching": evidence} if "members" in evidence else {}),
+        **({"batching": evidence} if "oversize" in evidence else {}),
         **merged,
     }
 

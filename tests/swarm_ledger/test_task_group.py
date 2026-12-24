@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm_ledger import ledger, ledger_groups, ledger_tasks, new_ledger
@@ -6,7 +8,7 @@ from scripts.swarm_ledger.api import schemas
 from scripts.swarm_ledger.storage import default as default_repository
 from tests.swarm_ledger import legacy_page
 
-repository = default_repository()
+repository: Any = default_repository()
 
 SLUG = "taskgroup-2026-01-01"
 MASTER = "master@abcdef-0001"

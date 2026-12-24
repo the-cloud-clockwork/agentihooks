@@ -274,9 +274,7 @@ def _batched(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]]) -> Non
 def test_a_related_open_delivery_never_holds_the_queue(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
     _batched(monkeypatch, [related("first", pr_url=URL), related("second", state=state)])
     github = SizedGitHub(9)
-    result = merge_queue.operate("queue", URL, github)
-    assert result["queued"]
-    assert result["batching"] == {"head": "abc", "files": 9}
+    assert merge_queue.operate("queue", URL, github)["queued"]
     assert len(github.enqueued) == 1
 
 
@@ -422,7 +420,7 @@ def test_squash_admission_uses_explicit_journal_swarm(monkeypatch: pytest.Monkey
     github.queue = None
     result = merge_queue.operate("queue", URL, github, journal=journal)
     assert result["merge_commit"] == "m1"
-    assert result["batching"] == {"head": "abc", "files": 9}
+    assert journal.context["batching"] == {"head": "abc", "files": 9}
     assert len(github.merged) == 1
 
 

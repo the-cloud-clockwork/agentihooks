@@ -178,12 +178,12 @@ def test_done_refuses_distributed_task_before_proof_or_ledger_mutations(env, sea
 
 def test_done_on_a_group_lead_closes_its_members_with_the_lead_pull_request(env, seat, monkeypatch):
     store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    started(env, seat)
     ledger.rows["t1"]["group_members"] = ["t3", "t4"]
     member = {"lane": "eng", "title": "member", "description": "spec", "claimed_by": "", "merged_into": "t1"}
     ledger.rows["t3"] = {"id": "t3", "state": "open", **member}
     ledger.rows["t4"] = {"id": "t4", "state": "done", **member}
-    run("sw", "create", "--repo", "/repo")
-    started(env, seat)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     url = "https://github.com/o/r/pull/9"
     ledger.rows["t1"]["pr_url"] = url

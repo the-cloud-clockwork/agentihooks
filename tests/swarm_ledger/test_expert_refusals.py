@@ -124,12 +124,12 @@ def test_a_task_change_that_names_no_author_is_judged_as_before() -> None:
 
 @pytest.mark.feature("expert-claims-nothing")
 def test_an_expert_neither_releases_nor_splits_tasks() -> None:
-    repository = default_repository().bound(core)
-    doc = repository.export_document(SLUG)
+    repository: Any = default_repository()
+    doc = repository.bound(core).export_document(SLUG)
     stored = {task["id"]: task for task in doc["tasks"]}
     stored["t1"]["group_members"] = ["t2"]
     stored["t2"]["merged_into"] = "t1"
-    repository.import_document(SLUG, doc, replace=True)
+    repository.bound(core).import_document(SLUG, doc, replace=True)
     state, rejected, warning = sent({"op": "task_ungroup", "id": "ungroup-1", "by": EXPERT, "item": "tasks/t1"})
     assert rejected == ["ungroup-1"] and rows(state)["t2"]["merged_into"] == "t1"
     assert warning == f"{EXPERT} works in the expert lane and cannot release a task group"
