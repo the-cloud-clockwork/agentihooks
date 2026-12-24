@@ -59,6 +59,7 @@ def decide(root, changed, durations=None, limit=3):
     return ci_select.decide(root, changed, durations or {}, limit)
 
 
+@pytest.mark.feature("ci-select-dependency-files-run-the-whole-suite")
 @pytest.mark.parametrize(
     "changed",
     [
