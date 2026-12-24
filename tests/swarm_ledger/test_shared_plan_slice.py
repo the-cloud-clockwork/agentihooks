@@ -40,6 +40,7 @@ PADDED = (
     "## Ship\n"
     "Other\n"
 )
+OWN = "# Own\nIntro\n<!-- slice: alpha -->\n## Alpha\nOwn\n<!-- slice: first -->\n## First\nMine\n"
 PLANS = "https://github.com/acme/app/issues"
 SHARED = (
     "plan slice first already belongs to open task a: give each task its own slice anchor, "
@@ -330,6 +331,66 @@ class TestRelink:
         relinked, rejected = relink(published, plan_url=link)
         assert (rejected, relinked["plan_url"], relinked["slice"]) == ([], link, held)
         assert held
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("link", [0, 1])
+    def test_a_link_to_another_plan_takes_the_lines_of_the_held_slice_in_that_plan(
+        self,
+        published: str,  # noqa: F811
+        link: int,
+    ) -> None:
+        own = own_plan(published, "alpha", OWN)[link]
+        state, _ = add(published, "a", plan_slice="first")
+        assert task(state, "a")["plan_lines"] == "4-6"
+        relinked, rejected = relink(published, plan_url=own)
+        assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "first", "6-8")
+        assert relinked["slice"] == ""
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("back", ["artifact", "cleared", "unpublished"])
+    def test_a_link_back_to_the_phase_plan_gives_its_lines_and_its_slice_record(
+        self,
+        published: str,  # noqa: F811
+        back: str,
+    ) -> None:
+        own, _ = own_plan(published, "alpha", OWN)
+        state, _ = add(published, "a", plan_url=own, plan_slice="first")
+        assert (task(state, "a")["plan_lines"], task(state, "a").get("slice")) == ("6-8", None)
+        phase_plan = state["phases"][0]["plan"].removeprefix("plans/")
+        links = {"artifact": state["phases"][0]["plan_ref"]["artifact"], "unpublished": f"{PLANS}/unpublished"}
+        relinked, rejected = relink(published, plan_url=links.get(back, ""))
+        assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "first", "4-6")
+        assert relinked["slice"] == f"slices/{phase_plan}.first"
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_link_to_a_plan_without_the_held_slice_is_refused_and_keeps_the_task(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        own, _ = own_plan(published, "alpha")
+        state, _ = add(published, "a", plan_slice="first")
+        assert relink(published, plan_url=own) == (task(state, "a"), ["relink"])
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_link_to_a_plan_whose_slice_another_open_task_holds_is_refused_and_keeps_the_task(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        own, _ = own_plan(published, "alpha", OWN)
+        assert add(published, "b", plan_slice="first")[1] == []
+        state, _ = add(published, "a", plan_url=own, plan_slice="first")
+        assert relink(published, plan_url="") == (task(state, "a"), ["relink"])
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_a_link_that_names_its_slice_takes_the_lines_of_that_slice(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        own, _ = own_plan(published, "alpha", OWN)
+        add(published, "a", plan_slice="first")
+        relinked, rejected = relink(published, plan_url=own, plan_slice="alpha")
+        assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "alpha", "3-5")
+        assert relinked["slice"] == ""
 
 
 class TestIntent:

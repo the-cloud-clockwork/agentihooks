@@ -1003,6 +1003,17 @@ def test_the_slice_record_check_fails_once_every_link_or_only_no_link_gets_the_p
         with patch.object(ledger_plans, "names_other_plan", own):
             assert not check()
 
+@pytest.mark.feature("plan-shared-slice-own-document")
+def test_the_relink_check_fails_once_a_relink_keeps_its_old_lines_or_gets_no_slice_record_back() -> None:
+    from scripts.swarm_ledger import ledger_plans, plan_read
+
+    check = fresh_proof.CHECKS["plan-relinked-slice"]
+    assert check()
+    with patch.object(plan_read, "moves_plan", return_value=False):
+        assert not check()
+    with patch.object(ledger_plans, "with_slice", lambda doc, fields: fields):
+        assert not check()
+
 
 @pytest.mark.feature("documentation-evidence-from-own-source")
 def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source() -> None:
