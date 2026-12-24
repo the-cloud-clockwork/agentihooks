@@ -141,7 +141,9 @@ def test_the_private_pools_check_fails_once_a_pool_or_the_canary_cache_names_ora
     assert not check()
 
 
-COLLECTOR = """import sys
+COLLECTOR = """import subprocess
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -169,15 +171,34 @@ def doc_changes(repos, branch, work, history, now):
     landed = [(repo, row["sha"]) for repo in repos for row in merged_prs(repo, branch) + branch_commits(repo, branch, now)]
     found = [sha[:9] for repo, sha in landed if _state.spelled(f"https://github.com/{repo}/commit/{sha}") in work]
     return [{"shas": found}] if found else [], len(landed)
+
+
+def swarm_paused(slug):
+    for attempt in range(_state.READS):
+        if attempt:
+            time.sleep(5)
+        try:
+            done = subprocess.run(["agentihooks", "swarm", "list"], capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            continue
+        if done.returncode == 0:
+            return slug in done.stdout
+        if not _state.timed_out(done.stderr):
+            break
+    raise SystemExit("list")
 """
 
 
-def progress_email_bundle(root: Path, spelled: str = "link.lower()") -> dict[str, Any]:
-    """Write a bundle whose progress email collector compares links as spelled, and give the state that loads it."""
+def progress_email_bundle(
+    root: Path, spelled: str = "link.lower()", reads: int = 2, timed_out: str = "'TimeoutError' in text"
+) -> dict[str, Any]:
+    """Write a bundle whose progress email collector compares links as spelled and reads a swarm list that timed_out at
+    most reads times, and give the state that loads it."""
     folder = root / "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
     folder.mkdir(parents=True)
     (folder / "collect.py").write_text(COLLECTOR)
-    (folder / "_state.py").write_text(f"def spelled(link):\n    return {spelled}\n")
+    rules = f"def spelled(link):\n    return {spelled}\n\n\ndef timed_out(text):\n    return {timed_out}\n"
+    (folder / "_state.py").write_text(f"READS = {reads}\n\n\n{rules}")
     return {"bundle": {"path": str(root)}}
 
 
@@ -193,6 +214,27 @@ def test_the_progress_email_check_fails_once_letter_case_counts_or_another_repos
     path = [*sys.path]
     assert check() is expected
     assert sys.path == path and "_state" not in sys.modules
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(
+    ("reads", "timed_out", "expected"),
+    [
+        (2, "'TimeoutError' in text", True),
+        (1, "'TimeoutError' in text", False),
+        (3, "'TimeoutError' in text", False),
+        (2, "True", False),
+        (2, "False", False),
+    ],
+)
+def test_the_progress_email_list_check_needs_one_more_read_after_a_timeout_and_none_after_another_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: int, timed_out: str, expected: bool
+) -> None:
+    check = fresh_proof.CHECKS["progress-email-list-read-again"]
+    assert not check()
+    state = progress_email_bundle(tmp_path / "bundle", reads=reads, timed_out=timed_out)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    assert check() is expected
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

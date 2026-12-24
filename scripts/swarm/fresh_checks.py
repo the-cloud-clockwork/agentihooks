@@ -1474,9 +1474,8 @@ def master_seat_words() -> bool:
     return seat_words_smoke.proven()
 
 
-def progress_email_letter_case() -> bool:
-    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
-    while the git remote spells it in capitals, and none for a link to another repository."""
+def _progress_email_collect() -> Any:
+    """The collector of the loaded bundle's progress email, None when no loaded bundle has one."""
     import sys
     from importlib import util
 
@@ -1487,11 +1486,44 @@ def progress_email_letter_case() -> bool:
     script = next((path for _, root in roots if (path := root / folder / "collect.py").is_file()), None)
     spec = util.spec_from_file_location("progress_email_collect", script) if script else None
     if spec is None or spec.loader is None:
-        return False
-    collect = cast(Any, util.module_from_spec(spec))
+        return None
+    collect = util.module_from_spec(spec)
     with patch.object(sys, "path", [*sys.path]), patch.dict(sys.modules):
         sys.modules.pop("_state", None)
         spec.loader.exec_module(collect)
+    return collect
+
+
+def progress_email_list_read_again() -> bool:
+    """Whether the loaded bundle's progress email reads a swarm list that timed out once more, ends the round when the
+    second read times out too, and reads a list that failed for another reason only once."""
+    collect = _progress_email_collect()
+    if collect is None:
+        return False
+    slow = "redis.exceptions.TimeoutError: nats did not answer: nats: timeout"
+    late = subprocess.TimeoutExpired("agentihooks", 60)
+    listed = subprocess.CompletedProcess([], 0, "swarm@1\tprobe\tpaused\n", "")
+
+    def read(*answers: str | subprocess.TimeoutExpired) -> tuple[bool | None, int]:
+        failed = [subprocess.CompletedProcess([], 1, "", one) if isinstance(one, str) else one for one in answers]
+        run = Mock(side_effect=[*failed, listed])
+        with patch.object(subprocess, "run", run), patch.object(time, "sleep"):
+            try:
+                paused = collect.swarm_paused("probe")
+            except SystemExit:
+                paused = None
+        return paused, run.call_count
+
+    again = read(slow) == read(late) == (True, 2)
+    return again and read(slow, slow) == read(late, late) == (None, 2) and read("swarm: refused") == (None, 1)
+
+
+def progress_email_letter_case() -> bool:
+    """Whether the loaded bundle's progress email reports a landing whose commit link spells the owner in lower case
+    while the git remote spells it in capitals, and none for a link to another repository."""
+    collect = _progress_email_collect()
+    if collect is None:
+        return False
     sha, now = "c" * 40, "2026-12-07T09:00:00Z"
     landing = {"sha": sha, "at": now, "message": "Land it", "parents": 1}
 
