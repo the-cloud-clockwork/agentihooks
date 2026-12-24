@@ -109,7 +109,12 @@ class DepInputs:
         from functools import partial
 
         for name in ("stat", "lstat", "access"):
-            self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
+            original = getattr(os, name)
+            recorded = partial(self.metadata, original)
+            self.metadata_patches.setattr(os, name, recorded)
+            if original in os.supports_follow_symlinks:
+                supported = os.supports_follow_symlinks | {recorded}
+                self.metadata_patches.setattr(os, "supports_follow_symlinks", supported)
 
     def exists(self, path: str) -> bool:
         try:

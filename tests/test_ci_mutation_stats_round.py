@@ -180,6 +180,28 @@ def test_a_repository_link_stays_a_link_in_the_workspace_and_in_the_mutants_copy
 
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_a_tree_with_a_link_copies_while_the_round_records_what_a_test_reads(tmp_path: Path) -> None:
+    import os
+
+    from tests.dep_inputs import DepInputs
+
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "policy.json").write_text("{}\n")
+    (tree / "linked.json").symlink_to("policy.json")
+    before = os.stat, os.supports_follow_symlinks
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    recorder.observe_metadata()
+    try:
+        assert os.stat is not before[0]
+        shutil.copytree(tree, tmp_path / "copy", symlinks=True)
+    finally:
+        recorder.metadata_patches.undo()
+    assert (tmp_path / "copy/linked.json").readlink() == Path("policy.json")
+    assert (os.stat, os.supports_follow_symlinks) == before
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_the_planted_fault_test_counts_its_text_in_the_tracked_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
