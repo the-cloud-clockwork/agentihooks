@@ -751,7 +751,7 @@ def intent_own_text() -> bool:
     doc = {"overview": "", "phases": [{"id": "p", "title": "Phase title", "description": "Phase text"}]}
 
     def judged_on(phase: str) -> tuple[str, str]:
-        state = intent.plan_state(doc, {**task, "phase": phase}, [])
+        state = cast(Any, intent).plan_state(doc, {**task, "phase": phase}, [])
         return state["phase"], state["phase_intent"]
 
     return judged_on("") == ("Own title", "Own text") and judged_on("p") == ("Phase title", "Phase text")
