@@ -1398,7 +1398,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> merge-path [--hours N] [--json] [--post ITEM]` | The merge path into dev of the swarm's repository over the last N hours (default 24): merges an hour, Tests runs per merge by event, cancelled head runs, reruns, enqueues, queue removals by cause, head failure rate, failed queue runs, queue cycle, standard jobs per queue run, open ready pull requests and lead time. A window GitHub cannot list in full is refused, never undercounted. `--post` writes the plain line as a ledger comment on ITEM. |
 | `agentihooks swarm <id> set max-eng-agents=N max-ci-agents=N max-plan-agents=N max-review-agents=N` | Change the caps; `swarm <id> max-eng-agents=N` also works. Under automatic scaling a cap you set is a ceiling autoscale never passes: an eng or ci cap holds all four lanes, a plan or review cap alone holds its own lane. A held plan cap of zero still gives one planner while plan work is ready. |
 | `agentihooks swarm <id> set max-agents=N` | The only swarm wide cap: agents per swarm, masters and slaves not counted. Default 50. Four places read it live, so a change holds from the next read and stops no running agent. Automatic scaling, `auto` and `quota` alike, keeps the sum of the lane ceilings at or under it, except for the one planner seat it grants while plan work is ready and no planner has a seat, which can come on top. A launch past it is refused as `swarm max agents`. A hive whose swarm is at it starts nothing and leaves the offer queued. Hub admission holds an offer past it before the task is claimed, as `40 of 40 agents in the swarm`, and counts agents still starting on every hive. Under manual scaling the lane caps stay as set, and the launch, hive and hub checks hold the total. `0` lifts the launch, hive and hub checks but gives automatic scaling a target of zero agents, that planner seat aside, so for no practical cap set a high number, not `0`. `swarm status` shows it as `max agents N` beside the lane caps. |
-| `agentihooks swarm <id> set scaling=auto\|manual\|quota` | Who sets the lane ceilings. `auto` (the default) computes them each tick from free quota seats, host room and ready work. `manual` holds the lane caps you set. `quota` works as `auto`, with each subscription account's sessions paced so its week lasts until its reset; see [Quota paced scaling](#quota-paced-scaling). Any other value is refused. |
+| `agentihooks swarm <id> set scaling=auto\|manual\|quota` | Who sets the lane ceilings. `auto` (the default) computes them each tick from free quota seats, host room and ready work. `manual` holds the lane caps you set, except that a plan cap of `0` counts as `1` while plan work is ready and no lane holds a reservation. `quota` works as `auto`, with each subscription account's sessions paced so its week lasts until its reset; see [Quota paced scaling](#quota-paced-scaling). Any other value is refused. |
 | `agentihooks swarm <id> set masters=N` | The master seat count: `master@<id>` is the lead and answers the operator, `master-2@<id>` and up each own phases assigned by code. The tick launches a master in every empty seat after the lead. |
 | `agentihooks swarm <id> set focus-weight=N` | Share of a lane, as a whole percent from 0 to 100 (default 50), past which the dispatcher stops sorting focused tasks first. Claims ignore it: focused tasks take every free seat while any is open. |
 | `agentihooks swarm <id> set review-share=N` | Share of the autoscale ceiling held for the review lane while review tasks wait, as a whole percent from 0 to 100 (default 20). The review ceiling holds one seat above its live reviewers when a review harness has a free seat, never more than the waiting review tasks or the free seats of the review lane's harnesses; with no review task waiting the share goes back to the other lanes. |
@@ -4042,15 +4042,16 @@ hour has a paced budget of (65 - 5) / (60 x 0.1) = 10 sessions. The sessions alr
 swarm, count against that budget, and what remains is its free seats.
 
 An account keeps its normal session cap, with no pacing, while it has no burn figure: its samples span less than two
-hours, no quota was spent between them, a later sample shows more week left than an earlier one, or the week left or
-its reset is unknown.
+hours, no quota was spent or no session was live between them, a later sample shows more week left than an earlier one,
+or the week left or its reset is unknown.
 
 ### What pacing changes and what it never touches
 
 Autoscale reads the paced free seats in place of the normal ones; everything after that is as under `auto`. Host room,
 ready work, the lane caps you set and `max-agents` still apply on top. A higher target waits two passes and then rises
-by at most two seats a pass. A lower one applies at once. Pacing alone never takes the ceilings below the agents already
-running: they finish, and no new one takes their place until the budget has room.
+by at most two seats a pass, but the total always covers the running agents plus one seat for each lane with ready
+work, up to the target, with no wait. A lower one applies at once. Pacing alone never takes the ceilings below the
+agents already running: they finish, and no new one takes their place until the budget has room.
 
 Pacing never touches:
 
@@ -4071,7 +4072,7 @@ paced budget claude 14 and codex 6, burn per session hour claude 0.1 and codex 0
 
 | Part | Meaning |
 |---|---|
-| `paced budget` | The sessions the harness's open accounts may hold together. An account with no burn figure adds its normal session cap, which for an open account is one million, so a very large number means pacing has no estimate yet. |
+| `paced budget` | The sessions the harness's open accounts may hold together. An account with no burn figure adds its normal session cap. For an open Codex account that is one million, so a very large number means pacing has no estimate yet. For an open Claude account it is `AGENTIHOOKS_HIVE_SESSION_CEILING`, 12 by default, in a swarm that runs on hives, and one million otherwise. |
 | `burn per session hour` | The mean over the accounts that have a figure, `unknown` when none has. |
 | `hours to reset` | The hours to the nearest weekly reset among the harness's accounts, `unknown` with no reset ahead. |
 

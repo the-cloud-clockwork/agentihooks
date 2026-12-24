@@ -66,5 +66,11 @@ def test_the_agent_cap_and_quota_scaling_are_documented() -> None:
         assert f"`{mode}`" in rows["scaling"], mode
     assert "(#quota-paced-scaling)" in rows["scaling"]
     section = text.partition("\n## Quota paced scaling\n")[2].partition("\n## ")[0]
-    for fact in ("load-balancing.md#master-accounts-and-reserved-headroom", "two hours", "paced budget"):
+    for fact in (
+        "load-balancing.md#master-accounts-and-reserved-headroom",
+        "two hours",
+        "paced budget",
+        "plus one seat for each lane",
+        "`AGENTIHOOKS_HIVE_SESSION_CEILING`",
+    ):
         assert fact in section, fact
