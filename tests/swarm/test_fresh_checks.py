@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 import sys
@@ -1064,11 +1065,13 @@ def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content()
 
 
 def starvation_store(
-    calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0, refused: int = 0
+    calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0, refused: int = 0, late: int = 0
 ) -> RedisStore:
     """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
     given calls, or none, ``lead_ms`` before the pass ended, ``newer`` rows of another step after it and ``refused``
-    passes that ran no step behind it."""
+    passes that ran no step behind it. Each stream read gets no answer in time ``late`` times before its answer."""
+    from redis.exceptions import TimeoutError as Late
+
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
@@ -1086,6 +1089,14 @@ def starvation_store(
         passes += [ended | {"pass_id": f"{left} refused {number}", "start_ms": end} for number in range(refused)]
         for number, row in enumerate(passes):
             store.redis.xadd(store.key("probe", "tick:passes"), {"record": json.dumps(row)}, id=f"{end}-{number}")
+    read, turns = store.redis.xrevrange, itertools.count(1)
+
+    def answered(*args: Any, **bounds: Any) -> Any:
+        if next(turns) % (late + 1):
+            raise Late
+        return read(*args, **bounds)
+
+    store.redis.xrevrange = answered
     return store
 
 
@@ -1103,6 +1114,9 @@ def starvation_store(
         ([23, 23, 23, 23, 23], {"refused": 3}, True),
         ([201, 201, 201, 23, 23, 23, 23, 23, 23], {}, True),
         ([23, 23, 23, None, 23], {"refused": 3}, False),
+        ([23, 23, 23, 23, 23], {"late": 3}, True),
+        ([23, 23, 23, 23, 201], {"late": 3}, False),
+        ([23, 23, 23, 23, 23], {"late": 4}, False),
         ([23, 23, 23, 23, 23], {"ago_s": 3700}, False),
         ([], {}, False),
     ],
@@ -1111,7 +1125,7 @@ def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_an
     calls: list[int | None], layout: dict[str, int], expected: bool
 ) -> None:
     with patch.object(stores, "connect", return_value=starvation_store(calls, **layout)):
-        assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected
+        assert fresh_proof._observe("step-starvation-rounds") is expected
 
 
 def join_report_store(ages_ms: list[int | None]) -> RedisStore:
