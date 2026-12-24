@@ -427,6 +427,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p")),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),
         ("trace_flush", hm._request_trace_flush, (payload, "prompt")),
+        ("quota_refresh", hm._inject_quota_refresh, ("s",)),
         ("quota_usage", hm._prompt_quota_usage, ("s",)),
         ("quota_policy", hm._prompt_quota_policy, (payload, "s", typed)),
         ("claude_md_cap", hm._prompt_claude_md_cap, (payload, "s")),

@@ -3,6 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3063",
   "behaviour": "A session, in a swarm or outside of one, hears once that its quota was refreshed as soon as a live reading shows the use fell by ten points or more, also when the reset date stayed the same, and is told to ignore every earlier quota warning. A status line that only repaints never makes an old reading new, the usage box shows with the week alone, and a Fable block lifts when a later probe finds room or after a quarter of an hour for one prompt.",
+  "semgrep_rule": "feature-quota-refreshed-notice",
   "seam": "hooks.context.quota_refresh.notice through hook_manager's prompt and tool call hooks, hooks.context.quota_usage.record_rate_limits, live_reading and guard_model_limit",
   "tests": [
     "tests/context/test_quota_refresh.py::test_a_refresh_by_hand_with_the_same_reset_date_is_told_once",
