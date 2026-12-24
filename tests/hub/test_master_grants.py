@@ -83,7 +83,8 @@ class Rig:
         return master_grants.MasterGrants(self.bus, bao, lambda: self.store, self.clock)
 
     def launch(self, lane: str = "master", seat: str = "master", previous: str = "") -> AgentRecord:
-        name = self.store.next_name(RIG, lane, T0)
+        untyped: Any = self.store
+        name = untyped.next_name(RIG, lane, T0)
         agent = AgentRecord(name, lane, lane, seat=f"{seat}@{RIG}", state="launching", started_at=T0, hive=HIVE)
         return self.store.start_execution(RIG, agent, previous)
 
