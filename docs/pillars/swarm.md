@@ -3730,6 +3730,12 @@ samples included, run at most once per `AGENTIHOOKS_METRICS_EVERY_MINUTES`
 (default 10) per swarm, and a held sample counts for up to twenty minutes or
 until the next sample.
 
+The same pass samples the live agent registry into `agent_samples`: one row per
+`lane`, `harness` and `account` with the count in `live`, or one row with empty
+names and `live` 0 when no agent is registered. Count live agents from the rows
+of the newest `ts_ms`, not from `agent_events`: an agent that left the registry
+without a retire event stays open there.
+
 The same pass writes the ledger probe's latest pass to `ledger_probes` and one
 `hive_samples` row per registered hive. See
 [Ledger response time and hive recovery](#ledger-response-time-and-hive-recovery).
