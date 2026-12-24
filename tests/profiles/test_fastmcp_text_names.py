@@ -18,6 +18,7 @@ MIGRATION = SKILL / "references" / "migration.md"
 SERVER = SKILL / "templates" / "server.py"
 TEXTS = [PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md", *sorted(SKILL.rglob("*.md"))]
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.M | re.S)
+SHELL = re.compile(r"^ *```bash\n(.*?)^ *```", re.M | re.S)
 CODE = re.compile(r"`([^`\n]+)`")
 DOTTED = re.compile(r"(?:fastmcp|mcp|FastMCP|Client|Context|client|ctx)(?:\.\w+)+")
 BARE = re.compile(r"(?<![\w./\"'{])(?:[a-z]+(?:_[a-z]+)+(?![\w./])|[a-z]+(?==))")
@@ -66,8 +67,8 @@ def _resolve(name: str) -> object:
 
 
 def _prose_names(text: str) -> Iterator[str]:
-    """The dotted names in inline code, an instance spelled as its class and the first table's gone names left out."""
-    for code in CODE.findall(BLOCK.sub("", text)):
+    """The dotted names in inline code and shell blocks, an instance spelled as its class."""
+    for code in [*CODE.findall(BLOCK.sub("", text)), *SHELL.findall(text)]:
         for name in DOTTED.findall(code):
             head, _, rest = name.partition(".")
             module = head == "mcp" and rest.split(".")[0] in ("types", "server", "client", "shared")

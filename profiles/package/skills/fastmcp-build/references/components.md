@@ -109,6 +109,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.lifespan import lifespan
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -125,7 +126,11 @@ mcp = FastMCP("orders", lifespan=store)
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def state(number: Annotated[int, Field(description="Order number")], ctx: Context) -> str:
     """Return the state of one order."""
-    return ctx.lifespan_context["orders"][number]
+    found = ctx.lifespan_context["orders"].get(number)
+    if found is None:
+        raise ToolError(f"no order {number}")
+    return found
 ```
 
-It opens once when the server starts, not once per caller. Two of them join with `|`.
+It opens once when the server starts, not once per caller, so keep only what every caller shares in it. Two of them
+join with `|`.
