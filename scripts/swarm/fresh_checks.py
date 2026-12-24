@@ -593,8 +593,8 @@ def lab_stale_test_names() -> bool:
     from scripts.ci_lab.digests import Toolchain
 
     kept, changed, gone = "tests/test_kept.py", "tests/test_changed.py", "tests/test_gone.py"
-    record = {"units": [], "files": [], "escapes": False}
-    manifest = {"units": [], "tests": {f"{path}::test_a": record for path in (kept, changed, gone)}}
+    record: dict[str, Any] = {"units": [], "files": [], "escapes": False}
+    manifest: dict[str, Any] = {"units": [], "tests": {f"{path}::test_a": record for path in (kept, changed, gone)}}
     tree = {kept: b"def test_a():\n    pass\n", changed: b"def test_b():\n    pass\n"}
     former = {kept: "1", changed: "2", gone: "3"}
     toolchain = Toolchain("3.12", {}, "lock", "project", "image", {})
