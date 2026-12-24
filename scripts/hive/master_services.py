@@ -81,10 +81,20 @@ def _login_problem(environ: Mapping[str, str], openbao: str) -> str:
     return f"no stored login in the OpenBao record {master_claude_login.CREDS} or its numbered slots"
 
 
-def _write_access(services: Sequence[str], environ: Mapping[str, str], openbao: str) -> None:
-    names = (*(INPUTS if OPENBAO in services and not openbao else ()), KEYRING_ENV)
+def _write_access(services: Sequence[str], environ: Mapping[str, str], openbao: str) -> str:
+    names = (*(INPUTS if OPENBAO in services and not openbao else ()), *((KEYRING_ENV,) if GWS in services else ()))
     lines = [f"{name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name)]
+    _folder(environ).chmod(0o700)
     aicode_tokens.atomic_write(access_file(environ), "".join(lines).encode(), 0o600)
+    return ""
+
+
+def _attempt(step: Callable[[], str]) -> str:
+    """The step's problem; a file or process error is one too, so the next try still runs."""
+    try:
+        return step()
+    except OSError as exc:
+        return f"{type(exc).__name__}: {exc.strerror}"
 
 
 def restore(services: Sequence[str], environ: Mapping[str, str], home: Path) -> list[str]:
@@ -93,19 +103,19 @@ def restore(services: Sequence[str], environ: Mapping[str, str], home: Path) -> 
         access_file(environ).unlink(missing_ok=True)
         _marker(environ).unlink(missing_ok=True)
         return []
-    folder = _folder(environ)
-    folder.mkdir(parents=True, exist_ok=True)
-    folder.chmod(0o700)
+    _folder(environ).mkdir(parents=True, exist_ok=True)
     _marker(environ).touch()
     openbao = _openbao_problem(environ)
-    _write_access(services, environ, openbao)
-    checks: dict[str, Callable[[], str]] = {
+    steps: dict[str, Callable[[], str]] = {
         OPENBAO: lambda: openbao,
         GWS: lambda: _gws_problem(environ, home, openbao),
         LOGIN: lambda: _login_problem(environ, openbao),
     }
-    found = {service: checks.get(service, lambda: "not a master service")() for service in services}
-    problems = [f"{service}: {problem}" for service, problem in found.items() if problem]
+    found = {
+        "access file": _attempt(lambda: _write_access(services, environ, openbao)),
+        **{service: _attempt(steps.get(service, lambda: "not a master service")) for service in services},
+    }
+    problems = [f"{name}: {problem}" for name, problem in found.items() if problem]
     if not problems:
         _marker(environ).unlink()
     return problems

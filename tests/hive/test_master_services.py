@@ -3,6 +3,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -199,6 +201,56 @@ def test_the_retry_waits_between_tries_and_reports_a_problem_once(
     assert printed.out == "master services restored: openbao\n"
 
 
+@pytest.mark.feature("hive-master-services-restored")
+@pytest.mark.parametrize(
+    ("module", "step", "name"),
+    [(gws_credentials, "install", "gws"), (master_services.aicode_tokens, "atomic_write", "access file")],
+)
+def test_a_file_error_is_a_problem_and_the_retry_goes_on(
+    tmp_path: Path,
+    services: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    module: ModuleType,
+    step: str,
+    name: str,
+) -> None:
+    environ = _trusted(tmp_path)
+    for key, value in environ.items():
+        monkeypatch.setenv(key, value)
+    working = getattr(module, step)
+
+    def refused(*args: object) -> str:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(module, step, refused)
+    assert master_services.restore(ALL, environ, tmp_path) == [f"{name}: PermissionError: Permission denied"]
+    assert master_services.pending(environ)
+    monkeypatch.setattr(master_services, "wait", lambda seconds: None)
+    tries: list[int] = []
+
+    def recovers(*args: object) -> object:
+        tries.append(1)
+        return refused() if len(tries) == 1 else working(*args)
+
+    monkeypatch.setattr(module, step, recovers)
+    assert master_services.main(["--retry", *ALL]) == 0
+    assert len(tries) == 2
+    assert not master_services.pending(environ)
+    assert capsys.readouterr().err == f"{name}: PermissionError: Permission denied\n"
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_the_access_file_holds_only_what_the_declared_services_need(
+    tmp_path: Path, services: dict[str, object]
+) -> None:
+    environ = _trusted(tmp_path)
+    assert master_services.restore(("openbao",), environ, tmp_path) == []
+    assert master_services.KEYRING_ENV not in master_services.access_file(environ).read_text()
+    assert master_services.restore(("gws",), environ, tmp_path) == []
+    assert master_services.access_file(environ).read_text() == f"{master_services.KEYRING_ENV}=file\n"
+
+
 def _seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str) -> dict[str, str | None]:
     names = ["OPENBAO_URL", "OPENBAO_TOKEN", "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"]
     receipt = tmp_path / f"{lane}.json"
@@ -271,5 +323,5 @@ def test_the_ready_marker_waits_for_the_declared_services(
 
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     with pytest.raises(KeyboardInterrupt):
-        daemon.run(lambda: (object(), object()))
+        daemon.run(Mock(return_value=(object(), object())))
     assert seen == [False, True]
