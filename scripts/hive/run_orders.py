@@ -1,4 +1,4 @@
-"""Run orders: a workflow run with no swarm task, sent to one hive on its own stream beside the launch orders."""
+"""Run orders: a workflow run with no swarm task, sent to one hive on its own stream."""
 
 import json
 from dataclasses import asdict, dataclass

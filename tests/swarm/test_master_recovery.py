@@ -333,7 +333,7 @@ def _beat(store, monkeypatch, runtime):  # noqa: F811
     monkeypatch.setattr(orders.Consumer, "local", classmethod(lambda cls, redis, hive: cls(redis, hive, runtime)))
     monkeypatch.setattr(daemon.time, "time", lambda: NOW / 1000 + 5)
     polled = []
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: polled.append(consumer.hive))
+    monkeypatch.setattr(daemon.RunConsumer, "poll", lambda self: polled.append(self.hive))
     daemon.beat(store.redis, "lost")
     return polled
 

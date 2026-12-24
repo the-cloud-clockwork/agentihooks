@@ -242,7 +242,7 @@ def local_fenced(setup, monkeypatch, cpus, load5=0.0):
 
     monkeypatch.setattr(commands, "hive_id", lambda: "workstation")
     reading = {"cpus": cpus, "load5": load5, "available_mb": 10**6, "total_mb": 10**6}
-    monkeypatch.setattr(headroom, "measure", lambda pending, now, previous: reading)
+    monkeypatch.setattr(headroom, "measure", lambda now, previous: reading)
     return FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
 
 
@@ -276,7 +276,7 @@ def ceiling_fenced(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap:
 
     fenced = local_fenced(setup, monkeypatch, 16, load5=4.32)
     reading = {"cpus": 16, "load5": 4.32, "load1": load1, "available_mb": 10**6, "total_mb": 10**6}
-    monkeypatch.setattr(headroom, "measure", lambda pending, now, previous: reading)
+    monkeypatch.setattr(headroom, "measure", lambda now, previous: reading)
     write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=cap)
     setup.store.update(setup.config.slug, local_max_agents=20)
     local_agents(setup, 12)

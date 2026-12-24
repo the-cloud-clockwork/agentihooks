@@ -68,7 +68,7 @@ def test_master_admission_records_fallback_auth_and_ui_placement(setup):
 def order_on_a_slot(
     setup: Any, monkeypatch: pytest.MonkeyPatch, cap: int, held: int, forced: bool
 ) -> tuple[Any, list[Any]]:
-    """Send a front door master's launch order on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
+    """Place a front door master's start on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
     from scripts.hive.launch import Selection
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
