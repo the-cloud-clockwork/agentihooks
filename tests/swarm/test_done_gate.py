@@ -356,6 +356,15 @@ def test_a_done_marked_outside_the_worker_lanes_stands(store, by):
     assert (actions, ledger.updates, read.seen) == ([], [], [])
 
 
+@pytest.mark.feature("commit-close-counts-as-outcome")
+def test_a_done_closed_from_its_landed_commit_stands_beside_an_unmerged_pull_request(store: RedisStore) -> None:
+    events = [done("t1", "engineer@a1b2c3-0001")]
+    actions, ledger, read = recheck(store, doc([task(proof={"evidence": LANDED})], events), "OPEN")
+    assert (actions, ledger.updates, read.seen) == ([], [], [])
+    actions, _, _ = recheck(store, doc([task(proof={"evidence": "the probe answers"})], events), "OPEN")
+    assert actions == ["task t1 reopened, its pull request is open"]
+
+
 def test_only_the_latest_done_counts(store):
     events = [done("t1", "engineer@a1b2c3-0001", NOW - 120_000), done("t1", "master@a1b2c3-0001")]
     actions, _, read = recheck(store, doc([task()], events), "OPEN")

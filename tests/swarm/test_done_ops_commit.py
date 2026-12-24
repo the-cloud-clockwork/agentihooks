@@ -120,6 +120,15 @@ def test_a_code_task_closes_on_its_commit_whatever_pull_request_it_records(ops: 
     assert rows.rows["t1"]["proof"] == {"evidence": COMMIT}
 
 
+@pytest.mark.feature("commit-close-counts-as-outcome")
+@pytest.mark.parametrize("given", ["the probe answers", f"the probe answers {COMMIT}"])
+def test_a_close_keeps_its_commit_behind_the_evidence_the_worker_gives(ops: Any, given: str) -> None:
+    rows = ops[1]
+    rows.rows["t1"]["kind"] = "code"
+    assert run("sw", "done", "--commit", COMMIT, "--evidence", given) == 0
+    assert rows.rows["t1"]["proof"] == {"evidence": f"the probe answers {COMMIT}"}
+
+
 @pytest.mark.feature("ops-landing-closes-its-task")
 def test_an_operations_task_that_files_its_fix_reads_no_recorded_commit(ops: Any) -> None:
     rows = ops[1]
