@@ -48,7 +48,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | seat crons | masters | tick | 2 | 60 | drained resume | coordination, inbox | seat-crons-swarm-document |
 | automated cleanup | observe | tick | 2 | 60 | ledger state | none | none |
 | execution reconcile | observe | tick | 2 | 60 | none | none | none |
-| exits sweep | observe | tick | 10 | 60 | none | none | none |
+| exits sweep | observe | tick | 10 | 60 | none | none | exits-sweep-batch-home |
 | lab capacity | observe | slow | 3 | 60 | none | metrics | lab-capacity-reader |
 | launch checks | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | ledger state | observe | tick | 3 | 60 | none | none | none |

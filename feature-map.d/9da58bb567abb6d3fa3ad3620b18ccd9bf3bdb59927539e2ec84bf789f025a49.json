@@ -1,0 +1,19 @@
+{
+  "id": "exits-sweep-batch-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-batch-home",
+  "behaviour": "An exits sweep reads the swarm's agents once, the occupants of the live seats in one call and their inbox homes in a batch, so its store round trips do not grow with the live agents, and a pass whose seats are all quiet makes at most fifteen. Mail moves, settles and stays open as it did when each seat was read alone, mail of an occupant or a task that arrived while the sweep ran included.",
+  "seam": "scripts.inbox.exits.sweep, InboxStore.homes, InboxStore.receiver_task and ExecutionRegistry.current_task",
+  "tests": [
+    "tests/inbox/test_exits_batch.py::test_one_home_follows_the_alias_the_seat_and_the_host_fallbacks",
+    "tests/inbox/test_exits_batch.py::test_many_homes_equal_the_home_of_each",
+    "tests/inbox/test_exits_batch.py::test_many_homes_stay_on_the_controller_with_no_joined_member",
+    "tests/inbox/test_exits_batch.py::test_a_sweep_that_settles_mail_in_every_world_reads_the_agents_once",
+    "tests/inbox/test_exits_batch.py::test_mail_of_an_occupant_admitted_while_the_sweep_reads_the_ledger_stays_open",
+    "tests/inbox/test_exits_batch.py::test_mail_for_a_task_an_agent_picked_up_while_the_sweep_ran_stays_open",
+    "tests/inbox/test_exits_batch.py::test_the_current_task_is_that_of_an_agent_at_work_on_the_seat",
+    "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
+    "tests/tick/steps/test_exits_sweep.py::test_a_quiet_sweep_makes_at_most_fifteen_round_trips_for_any_number_of_agents",
+    "tests/tick/steps/test_exits_sweep.py::test_a_sweep_with_open_seat_mail_makes_the_same_round_trips_for_any_number_of_agents"
+  ]
+}
