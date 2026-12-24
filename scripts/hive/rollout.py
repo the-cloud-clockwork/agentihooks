@@ -34,6 +34,8 @@ START_PROBE_FAILED_MARK = "start-probe"
 CHECKING_MARK = "checking"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+REVISION_LABEL = "controller-revision-hash"
+STATEFUL_SET = "statefulsets/"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
 SETTLE_ATTEMPTS = 60
 OWN_IMAGE_ATTEMPTS = 30
@@ -116,12 +118,14 @@ def readable_window(schedule: str, time_zone: str) -> bool:
 
 @dataclass(frozen=True)
 class Hive:
-    """The hive taking the lease: the namespace its halt alert goes to, the sync window its sync runs in and its
-    worker Deployments, separated by commas."""
+    """The hive taking the lease: the namespace its halt alert goes to, the sync window its sync runs in, its
+    workers separated by commas, a Deployment by its name and a StatefulSet as statefulsets/NAME, and how long it holds
+    the lease."""
 
     namespace: str = ""
     window: SyncWindow | None = None
     workers: str = ""
+    lease_seconds: int = LEASE_SECONDS
 
 
 NO_HIVE = Hive()
@@ -157,8 +161,8 @@ def serving(deployment: Json) -> bool:
 
 
 def all_serving(api: Kubernetes, namespace: str, deployments: str) -> bool:
-    """Tell whether every named deployment is there and serving."""
-    found = [api.request("GET", apps_path(namespace, "deployments", name)) for name in deployments.split(",") if name]
+    """Tell whether every named worker is there and serving."""
+    found = [api.request("GET", worker_path(namespace, name)) for name in deployments.split(",") if name]
     return all(item is not None and serving(item) for item in found)
 
 
@@ -294,9 +298,9 @@ def cooled(lease: Json | None, now: float, cool_off_seconds: int) -> bool:
 def halt_expired(api: Kubernetes, lease: Json | None, now: float, hive: Hive, owner: str) -> None:
     if lease is None or not lease["spec"].get("holderIdentity") or not expired(lease["spec"], now):
         return
-    holder = lease["spec"]["holderIdentity"]
+    holder, limit = lease["spec"]["holderIdentity"], lease["spec"]["leaseDurationSeconds"]
     message = (
-        f"hive rollout lease is still held by {holder} past its {LEASE_SECONDS}s lease limit with no "
+        f"hive rollout lease is still held by {holder} past its {limit}s lease limit with no "
         "confirmed healthy release; halting the rollout for every later hive"
     )
     if hive.namespace:
@@ -315,7 +319,7 @@ def acquire(
 ) -> None:
     window = hive.window
     path = lease_path(namespace, name)
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout + hive.lease_seconds - LEASE_SECONDS
     try:
         while True:
             lease = api.request("GET", path)
@@ -353,7 +357,7 @@ def acquire(
                     store_entries(wanted, WAITERS_ANNOTATION, waiting)
                     store_entries(wanted, HIVES_ANNOTATION, records)
                     wanted["spec"].update(
-                        holderIdentity=owner, leaseDurationSeconds=LEASE_SECONDS, renewTime=micro_time(now)
+                        holderIdentity=owner, leaseDurationSeconds=hive.lease_seconds, renewTime=micro_time(now)
                     )
                     api.request(method, destination, wanted)
                     return
@@ -455,10 +459,7 @@ def release(
     try:
         workloads: list[Json] = []
         for worker in deployment.split(","):
-            workload = api.request(
-                "GET",
-                f"/apis/apps/v1/namespaces/{quote(hive_namespace, safe='')}/deployments/{quote(worker, safe='')}",
-            )
+            workload = api.request("GET", worker_path(hive_namespace, worker))
             if workload is None or not serving(workload):
                 raise RuntimeError("replacement hive is not serving; rollout ownership retained")
             workloads.append(workload)
@@ -515,6 +516,12 @@ def apps_path(namespace: str, kind: str, name: str = "") -> str:
     """Name an apps/v1 collection in namespace, or one object of it when name is given."""
     path = f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/{kind}"
     return f"{path}/{quote(name, safe='')}" if name else path
+
+
+def worker_path(namespace: str, worker: str) -> str:
+    """Name the worker the hooks were given: statefulsets/NAME is a StatefulSet, any other name a Deployment."""
+    name = worker.removeprefix(STATEFUL_SET)
+    return apps_path(namespace, "deployments" if name == worker else "statefulsets", name)
 
 
 def core_path(namespace: str, kind: str, name: str = "") -> str:
@@ -600,9 +607,23 @@ def restarts(pod: Json) -> int:
     return sum(int(item.get("restartCount", 0)) for item in containers)
 
 
+def member_reading(api: Kubernetes, namespace: str, stateful_set: Json) -> dict[str, int]:
+    """Read the restart count of every pod of stateful_set by pod name and uid, because a new pod takes the name of the
+    one it replaces; raises unless all its replicas are started on its update revision."""
+    listed: Json = api.request("GET", core_path(namespace, "pods") + selected(stateful_set)) or {}
+    items: list[Json] = listed.get("items") or []
+    uid, revision = stateful_set["metadata"]["uid"], stateful_set["status"]["updateRevision"]
+    pods = [pod for pod in items if started(pod, uid) and pod["metadata"]["labels"].get(REVISION_LABEL) == revision]
+    if len(pods) != stateful_set["spec"]["replicas"]:
+        raise ProbeFailed(PROBE_FAILED)
+    return {f"{pod['metadata']['name']}/{pod['metadata']['uid']}": restarts(pod) for pod in pods}
+
+
 def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str, int]:
     """Read the restart count of every pod of deployment's current ReplicaSet by pod name; raises unless that
-    ReplicaSet has pods and every one of them is started."""
+    ReplicaSet has pods and every one of them is started. A StatefulSet is read by member_reading."""
+    if deployment.get("kind") == "StatefulSet":
+        return member_reading(api, namespace, deployment)
     replica_set = current_replica_set(api, namespace, deployment)
     if replica_set is None:
         raise ProbeFailed(PROBE_FAILED)
@@ -621,7 +642,7 @@ def worker_reading(api: Kubernetes, namespace: str, deployments: str) -> dict[st
     reading: dict[str, int] = {}
     try:
         for name in filter(None, deployments.split(",")):
-            deployment = api.request("GET", apps_path(namespace, "deployments", name))
+            deployment = api.request("GET", worker_path(namespace, name))
             if deployment is None:
                 return None
             reading.update(probe_reading(api, namespace, deployment))
@@ -776,6 +797,8 @@ def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None
     never leaves a hive paused. Every name is tried before the first failure is raised."""
     failures: list[Exception] = []
     for name in filter(None, deployments.split(",")):
+        if name.startswith(STATEFUL_SET):
+            continue
         path = apps_path(namespace, "deployments", name)
         try:
             deployment = api.request("GET", path)
@@ -812,7 +835,9 @@ def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> Non
     recreate it."""
     image = own_image(api, namespace)
     for name in filter(None, deployments.split(",")):
-        if restamp(api, namespace, name, release, image):
+        if name.startswith(STATEFUL_SET):
+            print(f"hive worker {name} not kept: a StatefulSet restarts its pods for every release")
+        elif restamp(api, namespace, name, release, image):
             print(f"hive worker {name} already runs release {release}; kept without a restart")
 
 
@@ -826,6 +851,7 @@ def main() -> None:
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
     parser.add_argument("--start-probe-seconds", type=int, default=DEFAULT_START_PROBE_SECONDS)
+    parser.add_argument("--lease-seconds", type=int, default=LEASE_SECONDS)
     parser.add_argument("--release")
     parser.add_argument("--sync-window-schedule")
     parser.add_argument("--sync-window-seconds", type=int, default=0)
@@ -867,6 +893,7 @@ def main() -> None:
                     if args.sync_window_schedule
                     else None,
                     args.deployment,
+                    args.lease_seconds,
                 ),
             )
         except WindowClosed as closed:

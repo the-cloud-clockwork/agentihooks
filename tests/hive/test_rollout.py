@@ -1232,8 +1232,8 @@ def test_a_two_pod_hive_holds_the_lease_for_both_pods_and_waits_as_much_longer(m
     cluster.lease["spec"]["leaseDurationSeconds"] = 100_000
     start = clock.now
     with pytest.raises(TimeoutError):
-        module.acquire(cluster, "default", "shared", "second", hive=hive)
-    assert clock.now - start == 7200
+        module.acquire(cluster, "default", "shared", "second", timeout=0, hive=hive)
+    assert clock.now - start == 5400 - module.LEASE_SECONDS
 
 
 @pytest.mark.feature("hive-two-pods")

@@ -56,6 +56,18 @@
 {{- fail "set worker hive memory with workers.memoryPerAgentMi, not workers.resources" }}
 {{- end }}
 {{- $node := toString ($workers.node | default "") }}
+{{- $name := printf "%s-worker-hive%s" (include "swarm.fullname" $root) $suffix }}
+{{- $members := int (include "swarm.hiveMembers" $workers) }}
+{{- $kinds := splitList "," (include "swarm.hiveKinds" $workers) }}
+{{- if and (gt $members 1) (lt (int $perAgent.limit) 850) }}
+{{- fail (printf "workers.memoryPerAgentMi.limit %d is below the 850 MiB the admission budget counts per agent: the pods could not hold maxAgents" (int $perAgent.limit)) }}
+{{- end }}
+{{- if and (gt $members 1) (not $node) (not (hasKey $workers.homeVolume "emptyDir")) }}
+{{- fail "workers.members 2 needs workers.node or an emptyDir homeVolume: one volume set by hand would be one home for two pods" }}
+{{- end }}
+{{- if and (gt $members 1) (gt (len $name) 52) }}
+{{- fail (printf "the StatefulSet name %s must be at most 52 characters: its pods carry it with a revision in one label" $name) }}
+{{- end }}
 {{- $storage := dict }}
 {{- $tmpVolume := dict "emptyDir" (dict) }}
 {{- $folder := $root.Release.Name }}
@@ -75,7 +87,6 @@
 {{- if ne (len $workers.homeVolume) 1 }}
 {{- fail "workers.homeVolume needs exactly one volume source; set emptyDir: null beside a hostPath or persistentVolumeClaim" }}
 {{- end }}
-{{- $memory := dict "requests" (dict "memory" (printf "%dMi" (mul $workers.maxAgents $perAgent.request))) "limits" (dict "memory" (printf "%dMi" (mul $workers.maxAgents $perAgent.limit))) }}
 {{- $worktrees := dict "WT_MIN_FREE_GB" ($workers.worktreeMinFreeGb | toString) "WT_MAX_PER_REPO" ($workers.worktreeMaxPerRepo | toString) "WT_STALE_DAYS" ($workers.worktreeStaleDays | toString) }}
 apiVersion: v1
 kind: ConfigMap
@@ -86,24 +97,79 @@ metadata:
     app.kubernetes.io/component: worker-hive{{ $suffix }}
 data:
   {{- toYaml $worktrees | nindent 2 }}
+{{- $wave := .wave }}
+{{- if gt $members 1 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: worker-hive{{ $suffix }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "swarm.selector" (dict "root" $root "component" (printf "worker-hive%s" $suffix)) | nindent 4 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: worker-hive{{ $suffix }}
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "swarm.selector" (dict "root" $root "component" (printf "worker-hive%s" $suffix)) | nindent 6 }}
+{{- end }}
+{{- range $kind := $kinds }}
+{{- $pair := eq $kind "StatefulSet" }}
+{{- $share := ternary $members 1 $pair }}
+{{- $resources := deepCopy $workers.resources }}
+{{- range $side, $perAgentMi := dict "requests" $perAgent.request "limits" $perAgent.limit }}
+{{- $sizes := get $resources $side | default dict }}
+{{- $_ := set $sizes "memory" (printf "%dMi" (div (mul $workers.maxAgents $perAgentMi) $share)) }}
+{{- if and $pair (hasKey $sizes "cpu") }}
+{{- $_ := set $sizes "cpu" (include "swarm.cpuShare" (dict "cpu" $sizes.cpu "share" $share)) }}
+{{- end }}
+{{- $_ := set $resources $side $sizes }}
+{{- end }}
 ---
 apiVersion: apps/v1
+{{- if $pair }}
+kind: StatefulSet
+{{- else }}
 kind: Deployment
+{{- end }}
 metadata:
-  name: {{ include "swarm.fullname" $root }}-worker-hive{{ $suffix }}
+  name: {{ $name }}
   {{- if $root.Values.workers.rollout.enabled }}
   annotations:
-    argocd.argoproj.io/sync-wave: {{ .wave | quote }}
+    argocd.argoproj.io/sync-wave: {{ $wave | quote }}
   {{- end }}
   labels:
     {{- include "swarm.labels" $root | nindent 4 }}
     app.kubernetes.io/component: worker-hive{{ $suffix }}
 spec:
+  {{- if $pair }}
+  replicas: {{ sub $members (int $workers.firstMember) }}
+  ordinals:
+    start: {{ int $workers.firstMember }}
+  serviceName: {{ $name }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  {{- else }}
   replicas: {{ $workers.replicas }}
   progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}
   {{- if not (hasKey $workers.homeVolume "emptyDir") }}
   strategy:
     type: Recreate
+  {{- end }}
   {{- end }}
   selector:
     matchLabels:
@@ -137,7 +203,7 @@ spec:
         - name: worker-hive
           image: {{ include "swarm.hiveImage" (dict "root" $root "image" $workers.image) }}
           imagePullPolicy: {{ $workers.image.pullPolicy }}
-          {{- if $root.Values.workers.rollout.enabled }}
+          {{- if or $pair $root.Values.workers.rollout.enabled }}
           readinessProbe:
             exec:
               command: ["python3", "-m", "scripts.hive.rollout", "ready"]
@@ -165,9 +231,13 @@ spec:
                   key: {{ required "each workers.brainBinding credential key is required" $reference.key }}
             {{- end }}
             {{- end }}
-            {{- if $root.Values.workers.rollout.enabled }}
+            {{- if or $pair $root.Values.workers.rollout.enabled }}
             - name: HIVE_READY_FILE
               value: /tmp/hive-ready
+            {{- end }}
+            {{- if $pair }}
+            - name: HIVE_MEMBERS
+              value: {{ $members | quote }}
             {{- end }}
             {{- if $github.secretName }}
             - name: HIVE_GITHUB_AUTH_MODE
@@ -257,15 +327,21 @@ spec:
               readOnly: true
             - name: home
               mountPath: /home/worker
+              {{- if and $pair $node }}
+              subPathExpr: $(SWARM_HIVE_ID)
+              {{- end }}
             - name: tmp
               mountPath: /tmp
+              {{- if and $pair $storage.tmp }}
+              subPathExpr: $(SWARM_HIVE_ID)
+              {{- end }}
             {{- if $workers.caSecret.name }}
             - name: ca
               mountPath: /run/hive-ca
               readOnly: true
             {{- end }}
           resources:
-            {{- toYaml (mergeOverwrite (deepCopy $workers.resources) $memory) | nindent 12 }}
+            {{- toYaml $resources | nindent 12 }}
       volumes:
         {{- if $brain.secretName }}
         - name: swarm-brain
@@ -290,9 +366,21 @@ spec:
                 path: ssh/host_key
               {{- end }}
         - name: home
+          {{- if and $pair $node }}
+          hostPath:
+            path: {{ $storage.homes }}
+            type: Directory
+          {{- else }}
           {{- toYaml $workers.homeVolume | nindent 10 }}
+          {{- end }}
         - name: tmp
+          {{- if and $pair $storage.tmp }}
+          hostPath:
+            path: {{ $storage.tmp }}
+            type: Directory
+          {{- else }}
           {{- toYaml $tmpVolume | nindent 10 }}
+          {{- end }}
         {{- if $workers.caSecret.name }}
         - name: ca
           secret:
@@ -301,7 +389,17 @@ spec:
               - key: {{ required "workers.caSecret.key is required" $workers.caSecret.key }}
                 path: ca.pem
         {{- end }}
+{{- end }}
 {{- if $node }}
+{{- $owners := list }}
+{{- if has "Deployment" $kinds }}
+{{- $owners = append $owners $folder }}
+{{- end }}
+{{- if has "StatefulSet" $kinds }}
+{{- range $index := until $members }}
+{{- $owners = append $owners (printf "%s-%d" $name $index) }}
+{{- end }}
+{{- end }}
 {{- $mount := $storage.mount | default dict }}
 {{- $roots := list $storage.homes }}
 {{- if $storage.tmp }}
@@ -316,11 +414,16 @@ spec:
 {{- if not (hasPrefix (printf "%s/" $mount.path) .) }}
 {{- fail (printf "hiveStorage folder %s for node %s is not under its mount %s" . $node $mount.path) }}
 {{- end }}
-{{- $folders = append $folders (printf "/storage%s/%s" (trimPrefix $mount.path .) $folder) }}
+{{- $kept := . }}
+{{- range $owners }}
+{{- $folders = append $folders (printf "/storage%s/%s" (trimPrefix $mount.path $kept) .) }}
+{{- end }}
 {{- end }}
 {{- else }}
 {{- range $index, $_ := $roots }}
-{{- $folders = append $folders (printf "/storage/%d/%s" $index $folder) }}
+{{- range $owners }}
+{{- $folders = append $folders (printf "/storage/%d/%s" $index .) }}
+{{- end }}
 {{- end }}
 {{- end }}
 ---

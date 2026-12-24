@@ -318,6 +318,46 @@ claim:{{ .persistentVolumeClaim.claimName }}
 600
 {{- end }}
 
+{{- define "swarm.hiveMembers" -}}
+{{- $members := toString (ternary 1 .members (kindIs "invalid" .members)) -}}
+{{- if not (has $members (list "1" "2")) -}}
+{{- fail (printf "workers.members must be 1 or 2, not %s" $members) -}}
+{{- end -}}
+{{- $members -}}
+{{- end }}
+
+{{- define "swarm.hiveKinds" -}}
+{{- if eq (include "swarm.hiveMembers" .) "1" -}}
+Deployment
+{{- else -}}
+{{- $first := toString (.firstMember | default 0) -}}
+{{- if not (has $first (list "0" "1")) -}}
+{{- fail (printf "workers.firstMember must be 0 or 1, not %s" $first) -}}
+{{- end -}}
+{{- if not .keepDeployment -}}
+StatefulSet
+{{- else if eq $first "1" -}}
+Deployment,StatefulSet
+{{- else -}}
+{{- fail "workers.keepDeployment needs workers.firstMember 1: a hive never runs three pods" -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- define "swarm.cpuShare" -}}
+{{- $cpu := toString .cpu -}}
+{{- if not (regexMatch "^([0-9]+m|[0-9]+([.][0-9]+)?)$" $cpu) -}}
+{{- fail (printf "workers.resources cpu %s must be a CPU quantity such as 4500m or 14" $cpu) -}}
+{{- end -}}
+{{- $milli := ternary (trimSuffix "m" $cpu | int) (round (mulf (float64 $cpu) 1000.0) 0 | int) (hasSuffix "m" $cpu) -}}
+{{- $each := div $milli .share -}}
+{{- if mod $each 1000 -}}
+{{- printf "%dm" $each -}}
+{{- else -}}
+{{- div $each 1000 -}}
+{{- end -}}
+{{- end }}
+
 {{- define "swarm.hivePlacement" -}}
 {{- $workers := .workers -}}
 {{- $selector := deepCopy ($workers.nodeSelector | default dict) -}}

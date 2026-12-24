@@ -378,6 +378,15 @@ nats:
 
 workers:
   replicas: 0
+  # Pods of one hive, 1 or 2. 1 renders a Deployment. 2 renders a StatefulSet whose pods update one after the other,
+  # pod 1 first, each with its own home and /tmp folder and half of the hive's CPU and memory below, behind a
+  # disruption budget that keeps one pod; ephemeral-storage stays per pod and maxAgents stays the hive's. It needs
+  # workers.node or an emptyDir homeVolume, and AGENTIHOOKS_HIVE_POD_IDENTITY on in the hive's settings.
+  members: 1
+  # The move of a running hive to two pods, one change at a time: firstMember 1 with keepDeployment true adds pod 1
+  # beside the Deployment, keepDeployment false removes the Deployment, firstMember 0 adds pod 0.
+  firstMember: 0
+  keepDeployment: false
   maxAgents: 20
   sandboxProfiles:
     seccomp: ""

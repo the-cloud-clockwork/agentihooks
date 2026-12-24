@@ -10,7 +10,41 @@
 {{- if or (lt $startProbe 0) (gt $startProbe 1200) }}
 {{- fail "workers.rollout.startProbeSeconds must be between 0 and 1200" }}
 {{- end }}
+{{- $deployments := list }}
+{{- $statefulSets := list }}
+{{- $gated := list }}
+{{- $members := 1 }}
+{{- $hives := list }}
+{{- if gt (int $workers.replicas) 0 }}
+{{- $hives = append $hives (dict "suffix" "" "workers" $workers) }}
+{{- end }}
+{{- range $workers.hives }}
+{{- $hive := omit $workers "hives" }}
+{{- range $key, $value := omit . "name" }}
+{{- $_ := set $hive $key $value }}
+{{- end }}
+{{- $hives = append $hives (dict "suffix" (printf "-%s" .name) "workers" $hive) }}
+{{- end }}
+{{- range $hive := $hives }}
+{{- $worker := printf "%s-worker-hive%s" (include "swarm.fullname" $) $hive.suffix }}
+{{- $members = max $members (int (include "swarm.hiveMembers" $hive.workers)) }}
+{{- range $kind := splitList "," (include "swarm.hiveKinds" $hive.workers) }}
+{{- if eq $kind "StatefulSet" }}
+{{- $statefulSets = append $statefulSets $worker }}
+{{- $gated = append $gated (printf "statefulsets/%s" $worker) }}
+{{- else }}
+{{- $deployments = append $deployments $worker }}
+{{- $gated = append $gated $worker }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $budget := add $drain $progress $startProbe 300 }}
+{{- if gt $members 1 }}
+{{- $budget = mul $budget $members }}
+{{- if gt $budget 5400 }}
+{{- fail (printf "a rollout of %d pods takes up to %d seconds, longer than its 5400 second lease; lower workers.rollout.drainSeconds or startProbeSeconds" $members $budget) }}
+{{- end }}
+{{- end }}
 {{- $window := $workers.rollout.syncWindow | default dict }}
 {{- $windowSeconds := 0 }}
 {{- if and $window.schedule (not $window.overrun) }}
@@ -35,13 +69,6 @@
 {{- range $key, $value := omit (first $workers.hives) "name" }}
 {{- $_ := set $placed $key $value }}
 {{- end }}
-{{- end }}
-{{- $deployments := list }}
-{{- if gt (int $workers.replicas) 0 }}
-{{- $deployments = append $deployments (printf "%s-worker-hive" (include "swarm.fullname" .)) }}
-{{- end }}
-{{- range $workers.hives }}
-{{- $deployments = append $deployments (printf "%s-worker-hive-%s" (include "swarm.fullname" $) .name) }}
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount
@@ -97,6 +124,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-3"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 rules:
+  {{- if $deployments }}
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames: {{ $deployments | toJson }}
@@ -104,6 +132,13 @@ rules:
   - apiGroups: [apps]
     resources: [replicasets]
     verbs: [get, list, update]
+  {{- end }}
+  {{- if $statefulSets }}
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: {{ $statefulSets | toJson }}
+    verbs: [get]
+  {{- end }}
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list]
@@ -138,7 +173,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
 spec:
-  activeDeadlineSeconds: 5500
+  activeDeadlineSeconds: {{ ternary 7300 5500 (gt $members 1) }}
   backoffLimit: 3
   {{- if eq $action "acquire" }}
   podFailurePolicy:
@@ -178,7 +213,7 @@ spec:
             - --hive-namespace
             - {{ $.Release.Namespace | quote }}
             - --deployment
-            - {{ join "," $deployments | quote }}
+            - {{ join "," $gated | quote }}
             {{- if eq $action "release" }}
             - --start-probe-seconds
             - {{ $startProbe | quote }}
@@ -186,6 +221,10 @@ spec:
             {{- if eq $action "acquire" }}
             - --cool-off-seconds
             - {{ $coolOff | quote }}
+            {{- if gt $members 1 }}
+            - --lease-seconds
+            - "5400"
+            {{- end }}
             {{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion)) (has (toString $workers.rollout.release) (list "" (toString $.Chart.AppVersion))) }}
             - --release
             - {{ toString $.Chart.AppVersion | quote }}
