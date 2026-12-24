@@ -450,7 +450,7 @@ the linked bundle, or the folder `--bundle` names, takes the rules the register
 recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
 `present` (the ids the culture or a live canon note on any master seat still holds) and
 `missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
-back by the master with `culture add` or a canon note. With no linked bundle or
+back by the master with `culture add` or a canon note. A rule past its end is not checked. With no linked bundle or
 no register the command fails and names what is missing.
 
 ---
