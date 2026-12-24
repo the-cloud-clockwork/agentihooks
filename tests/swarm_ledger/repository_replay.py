@@ -13,8 +13,6 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
-from tests.store_double import StoreDouble
-
 VERSION = re.compile(r'"page_version": "[0-9a-f]*"')
 SLUG = "replay"
 
@@ -54,8 +52,10 @@ def record(root: Path, folder: Path) -> list:
     os.environ["LEDGER_DIR"] = str(folder)
     for name in ("AGENTIHOOKS_SWARM_DATABASE_URL", "SWARM_AUTH_MODE"):
         os.environ.pop(name, None)
+    sys.path.insert(0, str(root))
+    from tests.store_double import StoreDouble
+
     sys.path.insert(0, str(root / "scripts/swarm_ledger"))
-    sys.path.insert(1, str(root))
     import ledger_core as core
 
     ledger_server, handler = served()
