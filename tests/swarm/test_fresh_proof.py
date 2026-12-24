@@ -292,6 +292,89 @@ def test_closing_a_fix_without_a_receipt_registers_it_pending() -> None:
     assert entry == {"slug": "s", "task": "t1", "check": "fresh-receipt-rule", "pr_url": PR}
 
 
+def report(store: Any, hive: str, *bundles: str) -> None:
+    from scripts.hive import config, registry
+    from scripts.swarm.store import now_ms
+
+    registry.register(store, hive, hive, [])
+    registry.beat(store, hive, {"heartbeat_at": now_ms()})
+    store.set(f"{registry.key(hive)}:config", json.dumps({"bundle": [f"github.com/{name}" for name in bundles]}))
+    assert config.read(store, hive) is not None
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("check", ["fresh-receipt-rule", ""])
+@pytest.mark.parametrize("link", [PR, f"https://github.com/O/r/commit/{'a' * 40}"])
+def test_a_fix_in_a_repository_no_live_hive_loads_needs_no_receipt(link: str, check: str) -> None:
+    store = redis()
+    report(store, "one", "o/bundle")
+    report(store, "two")
+    assert fresh_proof.require(store, "s", fix(pr_url=link, fresh_check=check)) == ""
+    assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("repo", [fresh_proof.PACKAGE, "o/bundle", "O/Bundle"])
+def test_a_fix_in_agentihooks_or_a_bundle_a_live_hive_loads_waits_on_a_service_without_a_bundle(repo: str) -> None:
+    store = redis()
+    report(store, "one")
+    report(store, "two", "o/bundle")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix(pr_url=f"https://github.com/{repo}/pull/12"))
+    assert store.hlen(fresh_proof.PENDING) == 1
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("unknown", ["no report", "no bundle section", "no live hive"])
+def test_a_fix_elsewhere_waits_while_a_live_hive_has_not_said_what_it_loads(unknown: str) -> None:
+    from scripts.hive import registry
+
+    store = redis()
+    report(store, "one", "o/bundle")
+    report(store, "two", "o/bundle")
+    key = f"{registry.key('two')}:config"
+    if unknown == "no report":
+        store.delete(key)
+    elif unknown == "no bundle section":
+        store.set(key, json.dumps({"profiles": []}))
+    else:
+        for hive in ("one", "two"):
+            registry.beat(store, hive, {"heartbeat_at": 1})
+    assert "waits for a session" in fresh_proof.require(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("link", ["", "https://github.com/o/r", "https://example.com/o/r/pull/12"])
+def test_a_marked_fix_without_a_readable_landing_link_still_refuses(link: str) -> None:
+    store = redis()
+    report(store, "one", "o/bundle")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix(pr_url=link))
+    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(pr_url=link, fresh_check=""))
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_merge_pass_closes_a_waiting_fix_that_landed_where_no_session_loads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import linked_issues, ready
+    from scripts.swarm.store import RedisStore
+
+    def settle(url: str, finished: list[str], rows: Any) -> list[str]:
+        return []
+
+    monkeypatch.setattr(linked_issues, "settle", settle)
+    store = RedisStore(redis())
+    report(store.redis, "one", "o/bundle")
+    ledger = Ledger()
+    row = {**fix(fresh_check=""), "state": "pr", "awaiting": fresh_proof.FRESH}
+    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    closed: set[str] = set()
+    ready._close_fresh(run, {"t1": row}, row, closed)
+    assert closed == {"t1"}
+    assert ledger.writes[0][1]["state"] == "done"
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live(source: Path) -> None:
     found = fresh_proof.runtime(source)

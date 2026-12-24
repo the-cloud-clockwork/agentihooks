@@ -1552,6 +1552,21 @@ def test_the_fix_check_names_check_fails_once_the_command_loses_a_name_or_a_skil
         skill.write_text(named)
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_unloaded_repository_check_fails_once_every_fix_waits_or_none_does(
+    monkeypatch: pytest.MonkeyPatch, answer: bool
+) -> None:
+    check = fresh_proof.CHECKS["unloaded-repo-fix-closes"]
+    assert check()
+
+    def unloaded(redis: Any, url: str) -> bool:
+        return answer
+
+    monkeypatch.setattr(fresh_proof, "_unloaded", unloaded)
+    assert not check()
+
+
 @pytest.mark.feature("login-folder-current")
 def test_the_login_folder_check_fails_once_the_session_reads_a_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
