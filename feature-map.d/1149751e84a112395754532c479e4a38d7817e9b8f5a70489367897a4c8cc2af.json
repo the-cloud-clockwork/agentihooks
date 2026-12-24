@@ -8,7 +8,7 @@
     "tests/contracts/ci_tiers/test_dev_push.py::test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite",
     "tests/contracts/ci_tiers/test_dev_push.py::test_one_short_run_tests_at_a_time_and_only_the_newest_push_waits",
     "tests/contracts/ci_tiers/test_dev_push.py::test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never",
-    "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_take_the_home_choice",
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_base"
   ]
 }

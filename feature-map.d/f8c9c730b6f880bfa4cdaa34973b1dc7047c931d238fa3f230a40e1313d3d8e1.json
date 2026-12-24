@@ -1,0 +1,16 @@
+{
+  "id": "own-jobs-run-at-home",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home",
+  "behaviour": "Every workflow job of the operator, his Apps and the merge queue runs on a home runner set. A job names a hosted machine only when .github/hosted-reasons.json says why it stays there, and the runner class check refuses a hosted job without a reason, a reason for a job that is not hosted, and a job of a home class that names a hosted machine.",
+  "seam": "scripts.ci_runner_classes.check and its command over .github/runner-classes.json and .github/hosted-reasons.json",
+  "tests": [
+    "tests/test_ci_runner_classes.py::test_a_job_of_a_home_class_that_names_a_hosted_machine_is_red",
+    "tests/test_ci_runner_classes.py::test_a_hosted_job_without_a_recorded_reason_is_red",
+    "tests/test_ci_runner_classes.py::test_a_hosted_job_with_a_recorded_reason_is_accepted",
+    "tests/test_ci_runner_classes.py::test_a_reason_for_a_job_that_runs_at_home_is_red",
+    "tests/test_ci_runner_classes.py::test_the_command_reads_the_reasons_beside_the_table",
+    "tests/test_ci_anton_runners.py::test_only_a_job_with_a_recorded_reason_names_a_hosted_machine",
+    "tests/test_ci_anton_runners.py::test_a_push_to_dev_by_the_operator_names_no_hosted_machine"
+  ]
+}

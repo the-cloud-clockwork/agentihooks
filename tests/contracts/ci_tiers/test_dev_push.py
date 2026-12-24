@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
+from scripts import ci_runner_trust
 from tests.carried_jobs import is_carried, view
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -272,12 +273,12 @@ def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-def test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor() -> None:
+def test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_take_the_home_choice() -> None:
     dev, checks = _workflow("dev-push.yml"), _workflow("dev-short.yml")
     for name in SHORT - {"base"}:
         assert is_carried(checks["jobs"][name]), name
-    hosted = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
-    assert hosted == dict.fromkeys(("base", "short-set", "gate"), "ubuntu-latest")
+    direct = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
+    assert direct == dict.fromkeys(("base", "short-set", "gate"), ci_runner_trust.home("light"))
     assert lanes.problems(dev) == lanes.problems(checks) == []
 
 
