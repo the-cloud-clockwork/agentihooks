@@ -44,5 +44,5 @@
   "rollback_rehearsal": "C recorded a newer set as uploaded only, so retention_allowed turned false and preserved named the drilled set; a re-drill after damaging its brain component failed, the set lost acceptance and preserved still named it",
   "status": "fixture_partial",
   "supported_versions": "backup format 1.x; component versions the caller lists in Access.versions",
-  "tested_commit": "fcc25dddecd7e9609adf0acc8fedf48770519915"
+  "tested_commit": "bc8b7320ce8d30e04235b33b38652e5fd981426b"
 }

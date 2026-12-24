@@ -217,16 +217,23 @@ def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_gr
     session.validate()
     session.activate("current", 0)
     uid = fields["session_uid"]
+    found = bank.ask("session_search", body(inputs, query="kernel feed"))["results"]
+    asked = {
+        "session_list": body(inputs),
+        "session_search": body(inputs, query="kernel feed"),
+        "session_get": body(inputs, session_uid=uid),
+        "session_records": body(inputs, citation=next(row["citation"] for row in found if row["session_uid"] == uid)),
+    }
+    assert set(asked) == {*records.TOOLS, *records.ALIASES.values()}
     narrow = grant(inputs, narrow=True)
-    shown = []
-    for reader in (grant(inputs), narrow):
-        listing = bank.ask("session_list", body(inputs), granted=reader)
-        found = bank.ask("session_search", body(inputs, query="kernel feed"), granted=reader)
-        shown.append([uid in {row["session_uid"] for row in rows} for rows in (listing["sessions"], found["results"])])
-    assert shown == [[True, True], [False, False]]
-    assert bank.ask("session_get", body(inputs, session_uid=uid))["state"] == "answered"
-    refused = bank.ask("session_get", body(inputs, session_uid=uid), granted=narrow)
-    assert error(refused) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
+    unavailable = {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
+    for name, request in asked.items():
+        shown, hidden = bank.ask(name, request), bank.ask(name, request, granted=narrow)
+        assert shown["state"] == "answered" and uid not in json.dumps(hidden), name
+        if name in ("session_list", "session_search"):
+            assert uid in json.dumps(shown) and hidden["state"] == "answered", name
+        else:
+            assert error(hidden) == unavailable, name
 
 
 @pytest.mark.parametrize(
