@@ -1002,6 +1002,37 @@ def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_an
         assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected
 
 
+def join_report_store(ages_ms: list[int | None]) -> RedisStore:
+    """A store whose own hive's join report table holds one row per age, ended that long ago, or open for None."""
+    from scripts.hive import join_report
+    from scripts.swarm.commands import hive_id
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    now = int(time.time() * 1000)
+    for number, age in enumerate(ages_ms):
+        row = {"execution_id": f"e{number}"} | ({} if age is None else {"ended_at": now - age})
+        store.redis.hset(join_report.key(hive_id()), f"e{number}", json.dumps(row))
+    return store
+
+
+@pytest.mark.feature("hive-beat-reads-open-join-reports")
+@pytest.mark.parametrize(
+    ("ages_ms", "expected"),
+    [
+        ([None, None], True),
+        ([None, 5_000], True),
+        ([None, 90_000], False),
+        ([], False),
+    ],
+)
+def test_the_open_join_reports_check_refuses_an_old_ended_row_and_an_empty_table(
+    ages_ms: list[int | None], expected: bool
+) -> None:
+    with patch.object(stores, "connect", return_value=join_report_store(ages_ms)):
+        assert fresh_proof.CHECKS["join-reports-open-only"]() is expected
+
+
 @pytest.mark.feature("fix-class-flags-in-task-specs")
 def test_the_fix_check_names_check_fails_once_the_command_loses_a_name_or_a_skill_copies_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

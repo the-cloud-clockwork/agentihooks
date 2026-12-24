@@ -58,8 +58,10 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.context import enforcement, profile_chain
+    from scripts.hive import join_report
     from scripts.swarm import seat_words_smoke
     from scripts.swarm import store as stores
+    from scripts.swarm.commands import hive_id
     from tests.swarm.test_fresh_checks import progress_email_bundle, starvation_store
 
     state = progress_email_bundle(tmp_path / "bundle")
@@ -68,6 +70,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
     live = {"code": seat_words_smoke.digest(), "passed": True, "runs": played}
     rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
+    rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(
