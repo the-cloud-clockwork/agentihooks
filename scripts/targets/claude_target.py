@@ -336,7 +336,7 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
         name = owner(rules_dir.parent)
         if name:
             profile, overlays = split_key(name)
-            claude_md = render_claude(profile, force=True, overlays=overlays) / "CLAUDE.md"
+            claude_md = render_claude(profile, force=True, overlays=overlays, strict=False) / "CLAUDE.md"
         else:
             _i = _install_module()
             layers = next(

@@ -125,6 +125,7 @@ def findings(ledger, agents, activity, limits, waiting=frozenset(), green=frozen
         *master_rc(agents),
         *master_fallback_auth(agents),
         *master_headless(agents),
+        *missing_skills(agents),
         *stale_claims(agents, tasks, limits),
         *over_monitoring(activity, limits),
     ]
@@ -448,6 +449,30 @@ def master_headless(agents: list[dict]) -> list[Finding]:
             )
         )
     return found
+
+
+def missing_skills(agents: list[dict[str, Any]]) -> list[Finding]:
+    """One finding per front door skill nobody ships that a live agent's home was rendered without."""
+    near: dict[str, str] = {}
+    lacking: dict[str, list[tuple[str, str]]] = {}
+    for agent in agents:
+        validation = (agent.get("profile_decision") or {}).get("validation") or {}
+        if agent.get("state") in ("finished", "ended"):
+            continue
+        for skill, nearest in validation.get("missing_skills", {}).items():
+            near[skill] = nearest
+            lacking.setdefault(skill, []).append((validation["profile"], agent["name"]))
+    return [
+        Finding(
+            "missing skill",
+            skill,
+            f"profiles {', '.join(sorted({profile for profile, _ in held}))} name the skill {skill}, which nobody ships",
+            (f"nearest: {near[skill]}", f"agents {', '.join(sorted(name for _, name in held))}"),
+            "every skill a profile names ships with the package, a bundle or a plugin",
+            len(held),
+        )
+        for skill, held in sorted(lacking.items())
+    ]
 
 
 def stale_claims(agents, tasks, limits):

@@ -6,7 +6,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -318,7 +318,13 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     return [*flags, *remaining]
 
 
-def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None = None) -> None:
+def write(
+    home: Path,
+    profile: str,
+    target: str,
+    skills: tuple[str, ...] | None = None,
+    missing: Mapping[str, str] | None = None,
+) -> None:
     manifest = home.parent / f"{target}.sources.json"
     rows = json.loads(manifest.read_text())
     revisions: dict[str, str | None] = {}
@@ -339,6 +345,8 @@ def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None 
     }
     if skills is not None:
         data["skills"] = sorted(skills)
+    if missing:
+        data["missing_skills"] = dict(missing)
     (home / FILE).write_text(json.dumps(data) + "\n")
 
 
