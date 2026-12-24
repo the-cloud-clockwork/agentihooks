@@ -68,7 +68,6 @@ def measured_costs(
 ) -> dict[str, float]:
     tests, durations, missing = function_tests(results)
     functions = {function: sum(durations.get(node, missing) for node in nodes) for function, nodes in tests.items()}
-    fallback = max(60.0, max(functions.values(), default=0.0))
     costs = {}
     for name in names:
         function = name.rpartition("__mutmut_")[0]
@@ -81,7 +80,7 @@ def measured_costs(
             if killer in tests.get(function, ())
             else head_seconds([durations.get(node, missing) for node in early])
             if early
-            else functions.get(function, fallback)
+            else functions.get(function, 0.0)
         )
         observed = memory.cost(name, tests.get(function, ())) if memory is not None else None
         costs[name] = observed if observed is not None else MUTANT_SECONDS + 1.25 * seconds
