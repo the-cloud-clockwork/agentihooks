@@ -216,6 +216,24 @@ def test_a_page_a_server_answered_from_behind_its_leader_is_asked_for_again_and_
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(records, a=b"1", b=b"2")
+    together, asked = records._together, list[int]()
+
+    async def slow_and_behind(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        _, upto, left = await together(subjects)
+        asked.append(upto)
+        await asyncio.sleep(0.2)
+        return {}, upto - 1, left
+
+    monkeypatch.setattr(records, "_together", slow_and_behind)
+    assert [held.value for held in records.many(["a", "b"]).values()] == [b"1", b"2"]
+    assert len(asked) <= 3
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
     """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
     names = [key_of("large", str(number)) for number in range(110)]

@@ -36,6 +36,7 @@ TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
 REPEATS = 5
+REPEAT_S = 0.3
 LAGS = 64
 LAG_S = 0.01
 UP_TO, SEQUENCE, SUBJECT, LEFT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject", "Nats-Num-Pending"
@@ -300,14 +301,17 @@ class Records:
         self, subjects: list[str], leader: asyncio.Future[int]
     ) -> tuple[dict[str, nats_batch.Last], int, int]:
         """The last messages of subjects in one answer, asked for again, at most REPEATS times, while the server that
-        answers holds less than leader names, the sequence the leader had when the read began. An answer that had no
-        room for all of them is not asked for again."""
+        answers holds less than leader names, the sequence the leader had when the read began. Each wait is twice the one
+        before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
+        once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
+        its whole read."""
         found = await self._together(subjects)
-        for _ in range(REPEATS):
+        ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else float("inf")
+        for turn in range(REPEATS):
             _, upto, left = found
-            if left or not 0 <= upto < await leader:
+            if left or not 0 <= upto < await leader or time.monotonic() > ends:
                 break
-            await asyncio.sleep(LAG_S)
+            await asyncio.sleep(LAG_S * 2**turn)
             found = await self._together(subjects)
         return found
 
