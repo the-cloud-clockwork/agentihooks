@@ -308,7 +308,7 @@ def test_focus_weight_below_the_cap_still_leads_with_the_focused_task():
     assert order["open-hot"] < order["open-plain"]
 
 
-def focus_split(holders=1):
+def focus_split(holders: int = 1) -> dict[str, Any]:
     tasks = [task(f"c{i}", phase="", state="claimed", kind="hot") for i in range(holders)]
     tasks += [task("a", phase=""), task("h", phase="", kind="hot")]
     tasks += [task("a2", phase="", depends_on=["a"]), task("h2", phase="", depends_on=["h"])]
@@ -577,7 +577,9 @@ def test_the_rank_pass_holds_tasks_the_applied_check_refuses(store, home, shippe
     assert [a for a in actions if "head of" in a] == [] and ledger.comments == []
 
 
-def test_the_queue_head_follows_claims_operator_ranks_and_waits_with_one_comment_per_change(store, home, shipped):
+def test_the_queue_head_follows_claims_operator_ranks_and_waits_with_one_comment_per_change(
+    store: RedisStore, home: Any, shipped: list[Any]
+) -> None:
     store.update(SLUG, autonomy="full", max_eng=2)
     tasks = [*deep_and_wide(), task("w1", phase="", depends_on=["l1"])]
     found = doc(tasks, phases=[])
