@@ -2,7 +2,7 @@
   "id": "lab-manifest-parse-once-per-revision",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-parse-once",
-  "behaviour": "The lab scheduler parses a dependency manifest once per repository and commit, whether it was stored or just fetched, and answers every later queue and promotion expansion from the parse it kept. It keeps the two last used revisions of each repository and drops the oldest before it reads another. Each expansion merges the outside notes stored by then into its own copy, so a new note reaches the next expansion and the kept manifest never changes.",
+  "behaviour": "The lab scheduler parses a dependency manifest once per repository and commit, whether it was stored or just fetched, and answers every later queue and promotion expansion from the parse it kept. It keeps the two last used revisions of each repository and drops the oldest before it reads another. Each expansion merges the outside notes stored by then into its own copy, so a new note reaches the next expansion and the kept manifest never changes. A kept manifest holds each repeated number, file path and escape reason once.",
   "seam": "scripts.ci_lab.scheduler.StoredManifests and MirrorExpander.expand over scripts.ci_lab.objects.LocalObjects and a git origin fixture, counting scheduler.UNPACK and json.loads, scripts.ci_lab.manifests.fetch and parsed over a fake GitHub client, and scripts.ci_lab.manifest_measure.main",
   "tests": [
     "tests/ci_lab/test_manifest_cache.py::test_repeated_queue_and_promotion_expansions_of_one_base_build_the_units_of_a_freshly_read_manifest",
@@ -12,6 +12,7 @@
     "tests/ci_lab/test_manifest_cache.py::test_a_note_written_between_expansions_reaches_the_next_one_and_never_the_kept_manifest",
     "tests/ci_lab/test_manifest_cache.py::test_stored_manifests_keep_the_two_last_used_revisions_of_each_repository",
     "tests/ci_lab/test_manifest_cache.py::test_a_full_repository_drops_its_oldest_revision_before_it_reads_the_next",
+    "tests/ci_lab/test_manifest_cache.py::test_a_kept_manifest_holds_each_repeated_number_path_and_reason_once",
     "tests/ci_lab/test_manifest_cache.py::test_the_measurement_prints_the_resident_and_traced_memory_of_its_expansions"
   ]
 }

@@ -76,7 +76,8 @@ from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest,
 from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
-from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
+from scripts.ci_lab.manifest_cache import Bases, noted, shared_values
+from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered, load, parsed
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -2199,44 +2200,36 @@ class StoredManifests:
     """Packed dependency manifests in the lab object store, one per dev commit under `objects.manifest_folder`; one of
     the newest `MANIFEST_DEPTH` commits with none stored is fetched from its dev push Tests run, off the scheduler pass
     unless another fetch is given, and stored once. The notes of the files test batches opened outside them sit under
-    its `outside/<commit>/` folder, by the manifest commit their grade keyed on."""
+    its `outside/<commit>/` folder, by the manifest commit their grade keyed on. `bases` keeps the last used ones
+    unpacked, so a manifest is parsed once, by its fetch or its first read."""
 
     objects: Objects
     fetch: Fetch = field(default_factory=lambda: Background(Fetcher()))
+    bases: Bases = field(default_factory=Bases)
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
-        """Return the manifest of the first commit that has one stored, with the notes of its commit merged into its
-        test records, or among the newest one fetched, which no note names yet; None when none has. Each commit's
-        manifest key is looked up on its own, so a read never lists the whole folder."""
+        """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
+        of its test records, or among the newest one fetched, which no note names yet; None when none has. Each
+        commit's manifest key is looked up on its own, so a read never lists the whole folder. The answer shares its
+        records with the kept manifest, so callers only read it."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
         for index, commit in enumerate(commits):
             path = f"{folder}{commit}.json"
             if self.objects.exists(path):
-                return self._merged(UNPACK(json.loads(self.objects.read(path))), folder)
+                base = self.bases(slug, commit, partial(self._unpacked, path))
+                return noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
             packed = self.fetch(slug, commit) if index < MANIFEST_DEPTH else None
             if packed is not None:
                 self.objects.write_once(path, packed)
-                return UNPACK(json.loads(packed))
+                return {**self.bases(slug, commit, partial(self._unpacked, path, packed))}
         return None
 
-    def _merged(self, manifest: dict[str, Any], folder: str) -> dict[str, Any]:
-        """Return the manifest with the files of each note of its commit added to the outside list of every test record
-        the note names, and of every test module the note names that no record holds to that module's list under
-        `expand_tests.UNLISTED`, present only when a note names such a module."""
-        records: dict[str, dict[str, Any]] = manifest["tests"]
-        unlisted: dict[str, list[str]] = {}
-        notes = f"{folder}{NOTES}{manifest['commit']}/"
-        for name in self.objects.keys(notes):
-            note = json.loads(self.objects.read(name))
-            for test in note["tests"]:
-                if test in records:
-                    records[test]["outside"] = sorted({*records[test].get("outside", ()), *note["outside"]})
-                elif "::" not in test:
-                    unlisted[test] = sorted({*unlisted.get(test, ()), *note["outside"]})
-        if unlisted:
-            manifest[expand_tests.UNLISTED] = unlisted
-        return manifest
+    def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
+        """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
+        bytes are decoded in the call, so none of them stay in memory beside their text during the parse."""
+        found = load(self.objects.read(path).decode()) if packed is None else parsed(packed)
+        return UNPACK(shared_values(found))
 
 
 def note_outside(objects: Objects, repo: str, commit: str, tests: Sequence[str], outside: Sequence[str]) -> None:

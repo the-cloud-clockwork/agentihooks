@@ -59,7 +59,7 @@ def measure(packed: Path, commit: str, expansions: int = EXPANSIONS) -> dict[str
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Print the measurement of one packed manifest file as JSON."""
-    parser = argparse.ArgumentParser(prog="manifest_measure", description=measure.__doc__)
+    parser = argparse.ArgumentParser(prog="manifest_measure", description=__doc__)
     parser.add_argument("packed", type=Path)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--expansions", type=int, default=EXPANSIONS)

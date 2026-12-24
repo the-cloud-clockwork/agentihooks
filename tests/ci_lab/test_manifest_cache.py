@@ -18,6 +18,7 @@ from tests.ci_lab.test_manifests import COMMIT, archive, artifact, github
 from tests.ci_lab.test_scheduler import (
     DELIVERY,
     FIRST_TEST,
+    OTHER_TEST,
     REPO,
     SLUG,
     SUITE_MANIFEST,
@@ -54,11 +55,11 @@ def parses(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
     return counts
 
 
-def _expander(tmp_path: Path, manifests: scheduler.Manifests) -> scheduler.MirrorExpander:
+def _expander(tmp_path: Path, read: scheduler.Manifests) -> scheduler.MirrorExpander:
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     toolchain = Toolchain("3.12", {}, "", "", "image", {})
-    return scheduler.MirrorExpander(node, tmp_path / "stores", toolchain, manifests, Port().verdicts)
+    return scheduler.MirrorExpander(node, tmp_path / "stores", toolchain, read, Port().verdicts)
 
 
 def _stored(tmp_path: Path, suite: Suite) -> LocalObjects:
@@ -183,6 +184,23 @@ def test_a_full_repository_drops_its_oldest_revision_before_it_reads_the_next(
     for commit in ("a", "b", "c"):
         stored(REPO, [commit])
     assert held == [[], ["a"], ["b"]]
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_a_kept_manifest_holds_each_repeated_number_path_and_reason_once(tmp_path: Path) -> None:
+    reasons = [["importlib", "scripts/alpha.py", False], ["open", "docs/c.md", True]]
+    record = {"units": [1000], "files": ["docs/c.md"], "escapes": True, "reasons": reasons}
+    other = {**record, "files": ["docs/c.md", "docs/p.md"], "reasons": reasons[:1]}
+    manifest = {**SUITE_MANIFEST, "tests": {FIRST_TEST: record, OTHER_TEST: other}}
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}a.json", packed_file(manifest, "a"))
+    found = scheduler.StoredManifests(objects, unfetched)(REPO, ["a"])
+    assert found is not None
+    assert found == {**manifest, "commit": "a"}
+    first, second = found["tests"][FIRST_TEST], found["tests"][OTHER_TEST]
+    assert first["units"][0] is second["units"][0]
+    assert first["files"][0] is second["files"][0]
+    assert first["reasons"][0] is second["reasons"][0]
 
 
 @pytest.mark.feature("lab-manifest-parse-once-per-revision")

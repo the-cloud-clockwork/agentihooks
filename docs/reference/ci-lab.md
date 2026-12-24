@@ -3526,8 +3526,13 @@ none stored goes through `manifests.fetch`, which finds the commit's gate run of
 workflow, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
-never fetched again. A commit without such a run or artifact, an expired artifact, an archive
-GitHub answers is gone (410) and a manifest recorded for another commit fetch nothing; a refused
+never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
+unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
+however many heads expand on it. A kept manifest holds each repeated number, file path and escape
+reason once; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
+one packed manifest take. A commit without such a run or artifact, an expired artifact, an archive
+GitHub answers is gone (410) and a manifest recorded for another commit fetch
+nothing; a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
 raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
@@ -3579,9 +3584,10 @@ list, whatever its graded outcome, `note_outside` writes it as a note of that ma
 sorted list, where `<digest>` is `digests.digest` of that note. A grade with no manifest commit writes
 no note. The object store is write once, so the packed `<commit>.json` manifests are never rewritten,
 and the same tests and list write one note per commit. A `StoredManifests` read that finds a stored
-manifest merges each note of that manifest's commit into the `outside` list of each test record the
-note names, sorted and without duplicates; the next expansion keys those tests on the measured tree
-and the batch on the noted files' blob ids. A test module path a note names that the manifest lists
+manifest merges each note of that manifest's commit into a copy of the kept manifest, in the
+`outside` list of each test record the note names, sorted and without duplicates; the next expansion
+keys those tests on the measured tree and the batch on the noted files' blob ids. A test module path
+a note names that the manifest lists
 no record for goes into the manifest's `unlisted` mapping instead, with the same merge, and an unknown
 test node id is skipped. A note written
 while grades keyed on an older commit's manifest never reaches a newer commit's records or keys. A
