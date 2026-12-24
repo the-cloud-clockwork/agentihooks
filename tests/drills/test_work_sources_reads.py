@@ -33,7 +33,7 @@ class Held:
         raise NotFoundError
 
 
-def filtered(js: Held, count: int, last: int) -> list[int]:
+def filtered_sequences(js: Held, count: int, last: int) -> list[int]:
     with patch.object(work_sources, "listed", new=AsyncMock(return_value=({"events.one": count}, last))):
         return [row.seq for row in asyncio.run(work_sources.filtered(js, "stream-one", "events.>"))]
 
@@ -73,24 +73,28 @@ def test_a_filtered_read_takes_each_message_once_and_none_that_came_after_the_li
 ) -> None:
     monkeypatch.setattr(work_sources, "SPAN", 2)
     js = Held(1, 3, 4)
-    assert filtered(js, 2, 3) == [1, 3]
+    assert filtered_sequences(js, 2, 3) == [1, 3]
     assert sorted(js.begins) == [1, 2, 3]
 
 
 @pytest.mark.feature("drill-work-ledger")
 def test_a_filtered_read_takes_one_turn_of_the_reader_limit_for_each_span(monkeypatch: pytest.MonkeyPatch) -> None:
-    turns: list[int] = []
+    limits: list[int] = []
+    turns: list[None] = []
 
     class Gate(asyncio.Semaphore):
+        def __init__(self, value: int) -> None:
+            limits.append(value)
+            super().__init__(value)
+
         async def acquire(self) -> Literal[True]:
-            turns.append(self._value)
+            turns.append(None)
             return await super().acquire()
 
     monkeypatch.setattr(asyncio, "Semaphore", Gate)
     monkeypatch.setattr(work_sources, "SPAN", 2)
-    assert filtered(Held(1, 2, 3, 4), 4, 4) == [1, 2, 3, 4]
-    assert len(turns) == 2
-    assert turns[0] == nats_batch.READERS
+    assert filtered_sequences(Held(1, 2, 3, 4), 4, 4) == [1, 2, 3, 4]
+    assert (limits, len(turns)) == ([nats_batch.READERS], 2)
 
 
 @pytest.mark.feature("drill-work-ledger")
