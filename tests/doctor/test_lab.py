@@ -216,7 +216,7 @@ def base_tree(*listed: str, excluded: dict[str, Any] | None = None) -> dict[str,
     }
 
 
-def github(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | Exception) -> list[list[str]]:
+def github(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | Exception | None) -> list[list[str]]:
     asked: list[list[str]] = []
 
     def gh_api(args: list[str], *, timeout: float, text: bool) -> SimpleNamespace:
@@ -292,12 +292,14 @@ def test_an_unreadable_repository_is_a_finding_and_not_an_exception(
     tree = base_tree("lint")
     [workflow, nested] = tree["workflows"]["entries"]
     cut = {"entries": [{**workflow, "object": blob("jobs: {}", cut=True)}, nested]}
-    failures: list[tuple[dict[str, Any] | Exception, str]] = [
+    failures: list[tuple[dict[str, Any] | Exception | None, str]] = [
         (subprocess.CalledProcessError(1, ["gh"], stderr="gh: Could not resolve to a Repository\n"), "gh: Could not"),
         (subprocess.TimeoutExpired(["gh", "a long query"], 30), "GitHub did not answer in 30 seconds"),
         (FileNotFoundError("no gh"), "no gh"),
         ({**tree, "delivery": None}, "dev holds no delivery.yaml"),
-        ({**tree, "workflows": None}, "dev holds no .github/workflows"),
+        ({**tree, "workflows": None}, "dev holds no .github/workflows/test.yml"),
+        ({**tree, "workflows": {"entries": [nested]}}, "dev holds no .github/workflows/test.yml"),
+        (None, "GitHub returned no repository"),
         ({**tree, "delivery": blob(None)}, "GitHub returned delivery.yaml incomplete"),
         ({**tree, "workflows": cut}, "GitHub returned .github/workflows/test.yml incomplete"),
     ]

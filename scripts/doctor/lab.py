@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from scripts.ci_lab import delivery, shadow, shadow_report, static_exclusions
+from scripts.ci_lab import delivery, shadow, shadow_report, static_exclusions, static_gates
 from scripts.swarm import claim_hold, lab_capacity, release_wait
 from scripts.swarm.health.findings import CI_BEHIND_MINUTES, MINUTE_MS, Finding, ci_behind_minutes
 
@@ -179,11 +179,14 @@ def base_files(repository: str) -> dict[str, str]:
     fields = [part for key, value in variables.items() for part in ("-f", f"{key}={value}")]
     answer = shadow_report.gh_api(["graphql", *fields], timeout=shadow_report.TIMEOUT_S, text=True)
     tree = json.loads(answer.stdout)["data"]["repository"]
-    for key, path in (("delivery", delivery.DELIVERY), ("workflows", delivery.WORKFLOWS)):
-        if not tree[key]:
-            raise ValueError(f"{BASE} holds no {path}")
-    blobs = {f"{delivery.WORKFLOWS}/{entry['name']}": entry["object"] for entry in tree["workflows"]["entries"]}
+    if not tree:
+        raise ValueError("GitHub returned no repository")
+    entries = (tree["workflows"] or {"entries": ()})["entries"]
+    blobs = {f"{delivery.WORKFLOWS}/{entry['name']}": entry["object"] for entry in entries}
     blobs |= {delivery.DELIVERY: tree["delivery"], static_exclusions.PATH: tree["exclusions"]}
+    for path in (delivery.DELIVERY, static_gates.WORKFLOW.as_posix()):
+        if not blobs.get(path):
+            raise ValueError(f"{BASE} holds no {path}")
     return {path: _whole(path, blob) for path, blob in blobs.items() if blob}
 
 
