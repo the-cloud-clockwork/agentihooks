@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -63,3 +64,10 @@ def unread(folder: Path, seat: str) -> list[Line]:
     cursor.parent.mkdir(parents=True, exist_ok=True)
     cursor.write_text(str(total))
     return mine
+
+
+def close(folder: Path) -> None:
+    """Remove the room with every seat's place in it, the line read and the line told last."""
+    shutil.rmtree(paths.room(folder).parent, ignore_errors=True)
+    for place in folder.glob("seats/*/room.*"):
+        place.unlink(missing_ok=True)

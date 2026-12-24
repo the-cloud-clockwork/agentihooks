@@ -608,6 +608,28 @@ def test_the_quick_room_check_fails_once_the_stamp_counts_lines_or_a_line_is_tol
         assert not check()
 
 
+@pytest.mark.feature("quick-room-notice-after-read")
+@pytest.mark.parametrize("kept", ["room.cursor", "room.told"])
+def test_the_short_limit_and_place_check_fails_once_a_half_time_is_lost_or_a_place_outlives_its_room(kept: str) -> None:
+    from scripts.quick import paths, room
+    from scripts.swarm import limits
+
+    close = room.close
+
+    def keeping(folder: Path) -> None:
+        place = paths.seat_dir(folder, "master") / kept
+        text = place.read_text()
+        close(folder)
+        place.write_text(text)
+
+    check = fresh_proof.CHECKS["quick-short-limit-and-place"]
+    assert check()
+    with patch.object(room, "close", keeping):
+        assert not check()
+    with patch.object(limits, "notices", side_effect=[[], [limits.PASSED], []]):
+        assert not check()
+
+
 @pytest.mark.feature("inbox-outbox-nats-stall")
 def test_the_kept_message_check_fails_once_a_timeout_is_not_kept_or_a_landed_send_is_refused() -> None:
     from nats.errors import TimeoutError as Unanswered

@@ -9,6 +9,7 @@
     "tests/quick/test_launch_tick_mutants.py::test_a_line_already_told_is_not_repeated_when_another_seat_gets_a_line",
     "tests/quick/test_launch_tick_mutants.py::test_the_first_line_of_a_new_room_is_told_over_the_stamp_of_the_old_room",
     "tests/quick/test_cli.py::test_a_swarm_started_again_in_its_folder_tells_and_reads_its_first_new_line",
-    "tests/swarm/test_fresh_checks.py::test_the_quick_room_check_fails_once_the_stamp_counts_lines_or_a_line_is_told_twice"
+    "tests/swarm/test_fresh_checks.py::test_the_quick_room_check_fails_once_the_stamp_counts_lines_or_a_line_is_told_twice",
+    "tests/swarm/test_fresh_checks.py::test_the_short_limit_and_place_check_fails_once_a_half_time_is_lost_or_a_place_outlives_its_room"
   ]
 }

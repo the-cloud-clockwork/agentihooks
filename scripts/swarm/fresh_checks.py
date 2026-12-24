@@ -1346,6 +1346,32 @@ def quick_room_after_read() -> bool:
         return [first, tick.tell(folder, seat, herdr), tick.tell(folder, seat, herdr)] == ["room", "room", "idle"]
 
 
+def quick_short_limit_and_place() -> bool:
+    """Whether a limit first seen past its deadline is told once with its half time, and a quick swarm seat is told of
+    and reads the first line of the room that follows a closed one."""
+    from datetime import UTC, datetime, timedelta
+    from tempfile import TemporaryDirectory
+
+    from scripts.quick import paths, registry, room, tick
+    from scripts.swarm import limits
+
+    seat = registry.Seat(1, "master", "probe", "claude", "probe")
+    ready: dict[str, Any] = {"bare.return_value": False, "status.return_value": "idle", "typed.return_value": ""}
+    herdr, start = Mock(**ready), datetime.now(UTC)
+    with TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        limits.hold(str(folder), "probe", start + timedelta(minutes=6), start)
+        told = [limits.notices(str(folder), start + timedelta(minutes=minutes)) for minutes in (2, 7, 12)]
+        paths.create(folder, [seat.seat])
+        heard: list[tuple[str, int]] = []
+        for _ in range(2):
+            room.post(folder, "probe", seat.seat, "probe", 1)
+            heard.append((tick.tell(folder, seat, herdr), len(room.unread(folder, seat.seat))))
+            room.close(folder)
+    once = [len(texts) for texts in told] == [0, 1, 0] and told[1][0].startswith(limits.HALF + limits.PASSED)
+    return once and heard == [("room", 1)] * 2
+
+
 def master_seat_words() -> bool:
     """Whether the last live run of the master's seat words passed for both kinds of swarm on the code loaded here."""
     from scripts.swarm import seat_words_smoke

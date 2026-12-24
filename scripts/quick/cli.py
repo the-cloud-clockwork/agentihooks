@@ -4,7 +4,6 @@ import argparse
 import dataclasses
 import json
 import os
-import shutil
 import sys
 import time
 from collections.abc import Mapping
@@ -276,7 +275,7 @@ def _stop(now: bool, environ: dict[str, str]) -> int:
         _hold(found.folder, environ, STOP_NOW)
     with paths.host_locked(environ):
         registry.path(found.folder).unlink(missing_ok=True)
-        shutil.rmtree(paths.room(found.folder).parent, ignore_errors=True)
+        room.close(found.folder)
         paths.unregister(environ, found.swarm.quick_id)
     print(f"stopped quick swarm {found.swarm.quick_id}; seat folders stay in {found.folder}")
     return 0
