@@ -201,6 +201,7 @@ def test_finder_uses_package_paths_and_skips_non_source_loaders(tmp_path: Path) 
     assert code.find_spec("namespace", [str(package)]) is None
 
 
+@pytest.mark.feature("ledger-server-package-data")
 def test_a_package_below_the_root_still_reads_its_own_data_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
