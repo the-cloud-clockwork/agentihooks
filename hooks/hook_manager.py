@@ -677,6 +677,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""))
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
+    run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
@@ -1035,6 +1036,28 @@ def _stop_block_for(payload: dict) -> str | None:
     return conditions.stop_block(payload) or master_question.stop(payload) or None
 
 
+def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str, str]]:
+    """The message that the session's quota was refreshed, for the main conversation alone: it holds the warnings."""
+    from hooks.config import QUOTA_POLICY_ENABLED
+    from hooks.context import quota_refresh
+
+    if agent_id or sys.platform == "win32" or not QUOTA_POLICY_ENABLED:
+        return []
+    try:
+        refreshed = quota_refresh.notice(session_id)
+    except OSError as e:
+        log("quota refresh notice failed", {"session_id": session_id, "error": str(e)})
+        return []
+    return [("alert", refreshed)] if refreshed else []
+
+
+def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
+    from hooks.common import inject_context
+
+    for kind, refreshed in _quota_refresh_blocks(session_id, agent_id):
+        inject_context(refreshed, also_log=False, skip_compression=True, kind=kind)
+
+
 def _inject_after_tool(payload: dict) -> None:
     if sys.platform == "win32":
         return
@@ -1044,6 +1067,7 @@ def _inject_after_tool(payload: dict) -> None:
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
     if not payload.get("agent_id"):
         _inject_inbox(session_id, cwd)
+    _inject_quota_refresh(session_id, payload.get("agent_id", ""))
     _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
@@ -1841,6 +1865,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             log("broadcast pretool failed", {"error": str(e)})
 
     if _can_inject_pretool:
+        _pretool_blocks.extend(_quota_refresh_blocks(session_id, payload.get("agent_id", "")))
         _pretool_blocks.extend(("inbox", b) for b in _seat_inbox_blocks(payload, session_id))
         _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
         _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
