@@ -45,7 +45,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "_prompt_controls",
         "_prompt_broadcasts",
         "_inject_refocus",
-        "_inject_ledger_decision",
         "_link_codex_rollout",
     ):
         monkeypatch.setattr(hook_manager, name, nothing)

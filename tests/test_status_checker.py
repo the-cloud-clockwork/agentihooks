@@ -166,11 +166,10 @@ class TestCheckGuardrails:
             patch("hooks.config.CONTEXT_REFRESH_COMPRESSION", "standard"),
             patch("hooks.config.CONTEXT_COMPRESSION_SCOPE", "all"),
             patch("hooks.config.CONTEXT_AUDIT_ENABLED", True),
-            patch("hooks.config.COMPACT_SUGGEST_ENABLED", True),
         ):
             result = check_guardrails()
-            assert result["active"] == 5
-            assert result["total"] == 5
+            assert result["active"] == 4
+            assert result["total"] == 4
 
     def test_compression_inactive_when_scope_default(self):
         """scope=refresh is a no-op post context-refresh removal — must not report active."""

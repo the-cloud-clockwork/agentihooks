@@ -16,7 +16,7 @@ def _record(monkeypatch) -> list:
     return calls
 
 
-def test_inbox_refocus_ledger_and_quota_helpers_tag_their_kind(monkeypatch):
+def test_inbox_refocus_and_quota_helpers_tag_their_kind(monkeypatch):
     from hooks import hook_manager
 
     calls = _record(monkeypatch)
@@ -25,14 +25,11 @@ def test_inbox_refocus_ledger_and_quota_helpers_tag_their_kind(monkeypatch):
     monkeypatch.setattr(hook_manager, "_refocus_blocks", Mock(return_value=["focus"]))
     waiting = Mock(return_value=["wait"])
     monkeypatch.setattr(hook_manager, "_wait_nudge_blocks", waiting)
-    monkeypatch.setattr("hooks.context.ledger_decision.directive", Mock(return_value="decision"))
     monkeypatch.setattr("hooks.context.quota_policy.posttool_context", Mock(return_value="quota"))
 
-    hook_manager._inject_ledger_decision({"session_id": "s"})
     hook_manager._inject_after_tool({"session_id": "s", "cwd": "/w", "tool_name": "Bash"})
 
     assert calls == [
-        (("decision",), {**QUIET, "kind": "alert"}),
         (("mail",), {**QUIET, "kind": "inbox"}),
         (("focus",), {**QUIET, "kind": "refocus"}),
         (("wait",), {**QUIET, "kind": "refocus"}),
@@ -65,7 +62,6 @@ def test_prompt_submit_tags_policy_secret_warning_and_enforcements(monkeypatch):
         "_master_coding",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=False))
@@ -233,25 +229,6 @@ def test_auto_dev_switch_buffers_when_claude_forces_buffering(monkeypatch, capsy
 
     assert capsys.readouterr().out == ""
     assert emitter.drain_blocks() == [("other", "[auto-dev-switch] switched")]
-
-
-def test_runtime_manifesto_buffers_when_claude_forces_buffering(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from hooks import config
-    from hooks.context import ci_manifesto
-    from hooks.targets import emitter
-
-    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    emitter.force_buffer(plain=True)
-    monkeypatch.setattr(config, "CI_MANIFESTO_ENABLED", True)
-    monkeypatch.setattr(config, "CI_MANIFESTO_RUNTIME_INJECT", True)
-    monkeypatch.setattr(ci_manifesto, "_build_injection", Mock(return_value="doctrine"))
-
-    ci_manifesto.inject_on_session_start()
-
-    assert capsys.readouterr().out == ""
-    assert emitter.drain_blocks() == [("other", "doctrine")]
 
 
 @pytest.mark.feature("context-once-not-on-cadence")

@@ -267,7 +267,6 @@ def test_every_typed_prompt_reaches_the_window(monkeypatch):
         "_operator_mode",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=True))

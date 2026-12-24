@@ -438,7 +438,6 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("controls", hm._prompt_controls, (payload, "s", typed)),
         ("broadcasts", hm._prompt_broadcasts, ("s",)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),
-        ("ledger_decision", hm._inject_ledger_decision, (payload,)),
     ]
 
 

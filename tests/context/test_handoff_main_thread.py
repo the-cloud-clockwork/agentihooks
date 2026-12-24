@@ -28,7 +28,7 @@ def handoff_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "RETRY_BREAKER_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
-    for name in ("_swarm_heartbeat", "_swarm_after_tool", "_inject_ledger_decision"):
+    for name in ("_swarm_heartbeat", "_swarm_after_tool"):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr(hook_manager, "_operator_question", Mock(return_value=""))
     for name in ("_inbox_blocks", "_refocus_blocks", "_wait_nudge_blocks"):
