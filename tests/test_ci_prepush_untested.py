@@ -1,4 +1,5 @@
 import sys
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,13 @@ def test_the_step_is_left_out_once_its_hold_is_retired(
     _commit(checked, {"scripts/lost.py": HOLDS}, "new")
 
     assert (STEP in dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))) is planned
+
+
+@pytest.mark.feature("prepush-untested-module")
+def test_the_step_stays_planned_on_a_runner_without_a_redis_client(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ci_prepush.stores, "redis_client", lambda environ=None: import_module("no_such_redis_client"))
+    _commit(checked, {"scripts/lost.py": HOLDS}, "new")
+
+    assert STEP in dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))

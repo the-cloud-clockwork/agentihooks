@@ -288,10 +288,11 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 
 
 def _redis() -> Any:
-    """Return the swarm's Redis, or None where none answers, which leaves every hold in force."""
+    """Return the swarm's Redis, or None where none answers or no client is installed, as on the lint runner. Every hold
+    then stays in force."""
     try:
         return stores.connect().redis
-    except stores.Unreachable:
+    except (stores.Unreachable, ModuleNotFoundError):
         return None
 
 
