@@ -145,3 +145,41 @@ def launch_check_store_error() -> bool:
         join_report.reason_label(miss["reason"]) == label
         and failed_checks({"hive_redis_status": miss}) == f"hive_redis_status ({label})"
     )
+
+
+def hook_caches_without_redis() -> bool:
+    """Whether a read stays refused until a compaction and a signal ends its life, all in files with no Redis asked."""
+    import os
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks import _redis, config, hook_manager
+    from hooks.context import branch_guard, enforcement, file_read_cache, swarm_refocus
+
+    scopes = ("probe", "probe/scout")
+    manager, guard = cast(Any, hook_manager), cast(Any, branch_guard)
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(branch_guard, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(_redis, "get_redis", return_value=None) as asked,
+        patch.object(hook_manager, "log"),
+        patch.object(hook_manager, "_request_trace_flush"),
+        patch.object(swarm_refocus, "mark_compacted"),
+        patch.object(enforcement, "reset_session_delivery"),
+    ):
+        text = Path(folder) / "text"
+        text.write_text("one")
+
+        def refused() -> list[bool]:
+            return [file_read_cache.was_file_read(scope, str(text)) for scope in scopes]
+
+        for scope in scopes:
+            file_read_cache.mark_file_read(scope, str(text))
+        held = refused()
+        manager.on_pre_compact({"session_id": "probe"})
+        guard.set_pr_signal("probe")
+        armed = guard._has_pr_signal("probe")
+        os.utime(guard._pr_signal_flag("probe"), (0, 0))
+        ended = not guard._has_pr_signal("probe")
+        return held == [True, True] and refused() == [False, False] and armed and ended and not asked.called

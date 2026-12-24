@@ -126,3 +126,26 @@ def test_launch_store_error_check_rejects_lost_details(field: str) -> None:
 
     with patch.object(join_checks, "timed_failure", side_effect=lose_detail):
         assert not check()
+
+
+@pytest.mark.feature("hook-state-without-redis")
+def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_are_gone() -> None:
+    from hooks import _redis, state_file
+    from hooks.context import file_read_cache
+
+    kept = state_file.read
+
+    def from_redis(kind: str, session_id: str, ttl: float) -> dict[str, Any]:
+        _redis.get_redis()
+        return kept(kind, session_id, ttl)
+
+    check = fresh_proof.CHECKS["hook-caches-without-redis"]
+    assert check()
+    with patch.object(file_read_cache, "clear_session_cache"):
+        assert not check()
+    with patch.object(state_file, "live", return_value=True):
+        assert not check()
+    with patch.object(state_file, "read", side_effect=from_redis):
+        assert not check()
+    with patch.object(state_file, "update"):
+        assert not check()
