@@ -411,7 +411,8 @@ def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
         pipe.configure_mock(**{"execute.side_effect": answers})
         return pipe
 
-    client: Any = MagicMock(
+    client: Any = MagicMock()
+    client.configure_mock(
         **{
             "pipeline.side_effect": pipeline,
             "hmget.side_effect": unset_fields,
@@ -452,7 +453,8 @@ def reap_batched_reads() -> bool:
         store, names, agents = _counting_store(count)
         real = SimpleNamespace(from_environ=lambda: SimpleNamespace(backend="nats"))
         starts = Mock(get_many=Mock(side_effect=names.get_many.side_effect), get=Mock(return_value=None))
-        bus: Any = MagicMock(**{"for_swarm.return_value.state.return_value": starts})
+        bus: Any = MagicMock()
+        bus.for_swarm.return_value.state.return_value = starts
         with (
             patch.object(scope, "member", return_value="probe"),
             patch.object(name_state, "shared_store", return_value=names),
