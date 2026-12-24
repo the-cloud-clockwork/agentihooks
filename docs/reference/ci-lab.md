@@ -2532,6 +2532,11 @@ key; the builders are pure and read no file, clock or network.
 
 ### Inputs per kind
 
+The `mutant` rows are the inputs of the `mutant_key` builder, which no scheduler path calls. The
+mutant keys the lab stores come from `expand_mutation.mutant_units`, which takes no toolchain: its
+runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha256 of
+`.github/test-requirements.lock`. Both put the kind's version in `SCHEMAS` in the prefix.
+
 | Kind | Input | What it is |
 |---|---|---|
 | `toolchain` | `interpreter` | Python version the unit runs on |

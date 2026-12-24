@@ -284,7 +284,7 @@ def test_an_edit_to_code_no_trampolined_function_holds_changes_every_key(tmp_pat
         (LOCKFILE, "pytest==8.4.2", "pytest==8.4.3", True),
     ],
 )
-def test_only_the_mutmut_pin_and_runner_tree_enter_the_key(
+def test_only_the_mutmut_pin_runner_tree_and_lock_enter_the_key(
     tmp_path: Path, name: str, old: str, new: str, changed: bool
 ) -> None:
     root = repository(tmp_path, {**MUTANT_FILES, LOCKFILE: "pytest==8.4.2\n"})
