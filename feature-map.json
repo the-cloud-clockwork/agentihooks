@@ -15991,7 +15991,6 @@
         "tests/ci_lab/test_worktrees.py::test_an_open_lease_keeps_git_s_modes_in_its_own_tree_beside_the_sealed_one",
         "tests/ci_lab/test_worktrees.py::test_an_open_tree_is_shared_counted_and_evicted_apart_from_the_sealed_one",
         "tests/ci_lab/test_run_tests.py::test_a_batch_runs_with_its_source_tree_bound_read_only",
-        "tests/ci_lab/test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write",
         "tests/ci_lab/test_executors.py::test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_sealed_one"
       ]
     },
