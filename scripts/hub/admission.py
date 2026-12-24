@@ -668,7 +668,7 @@ class Admission:
         try:
             beside = heads.result(), seeds.result(), memory.result()
             placed.result()
-            handed = partial(self._handed, slug, request, agent, now, {**row, **live}, rows, doc, timer, *beside)
+            handed = partial(self._handed, slug, request, agent, now, {**row, **live}, rows, doc, timer, beside)
             admitted = as_one(
                 redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
             )
@@ -689,17 +689,16 @@ class Admission:
         rows: dict[str, Any],
         doc: dict[str, Any],
         timer: _StepTimer,
-        heads: dict[str, str],
-        seeds: dict[str, str],
-        memory: dict[str, Any],
+        beside: tuple[dict[str, str], dict[str, str], dict[str, Any]],
     ) -> dict[str, Any]:
         """The admission of a claimed agent: its spawn task primed and its seat, pending life and transfer written with
-        the kept admission."""
+        the kept admission. beside holds the branch heads, the claim seeds and the seat notes read ahead."""
         from scripts.hive import orders
         from scripts.swarm import preempt, profile_choice, prompt, tick
         from scripts.swarm_ledger import ledger_workspace
 
         task_id, name, offer = request["task"], agent.name, self._key(slug, request)
+        heads, seeds, memory = beside
         redis = cast(Any, self.store).redis
         self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
         self.store.seats.occupy(agent.seat, name, now)

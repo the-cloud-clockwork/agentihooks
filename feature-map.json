@@ -4249,7 +4249,7 @@
       "id": "hub-admission-seat-choice-race",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-predecessor-drop-proof",
-      "behaviour": "A hub admission never replaces the agent another hive's admission started while it was choosing its seat: the late admission is refused, the first agent stays listed on its seat, and the next ask takes another seat. A seat whose starting agent is not listed yet counts as taken until the launch deadline passes.",
+      "behaviour": "A hub admission never replaces the agent another hive's admission started while it was choosing its seat: the first agent stays listed on its seat, and the late admission reads the seats again and takes another one. A seat whose starting agent is not listed yet counts as taken until the launch deadline passes.",
       "seam": "Admission.admit for two hives choosing one free seat",
       "rules": [
         "hub-admission-occupant-after-seat-choice"
