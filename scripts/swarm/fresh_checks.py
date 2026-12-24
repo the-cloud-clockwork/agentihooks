@@ -344,7 +344,7 @@ def transfer_write_retries() -> bool:
         store = cast(Any, MagicMock())
         store.redis.hget.return_value = json.dumps(row)
         pipe = store.redis.pipeline.return_value.__enter__.return_value
-        pipe.execute.side_effect = [Changed()] * conflicts + [None]
+        pipe.configure_mock(**{"execute.side_effect": [Changed()] * conflicts + [None]})
         try:
             cast(Any, transfers).fresh(store, "probe", "probe", 1)
         except SwarmError:
@@ -410,16 +410,14 @@ def status_batched_reads() -> bool:
             return [[]] * (len(pipe.method_calls) - 1)
 
         pipe.__enter__.return_value = pipe
-        pipe.execute.side_effect = answers
+        pipe.configure_mock(**{"execute.side_effect": answers})
         return pipe
 
     def requests(count: int) -> int:
-        client: Any = MagicMock()
-        names: Any = Mock(watch_key="probe")
-        client.pipeline.side_effect = pipeline
-        client.hmget.side_effect = unset_fields
-        client.mget.side_effect = unset
-        names.get_many.side_effect = unnamed
+        client: Any = MagicMock(
+            **{"pipeline.side_effect": pipeline, "hmget.side_effect": unset_fields, "mget.side_effect": unset}
+        )
+        names: Any = Mock(watch_key="probe", get_many=Mock(side_effect=unnamed))
         store = cast(Any, SimpleNamespace(redis=client, key=joined))
         agents = [AgentRecord(f"probe-{n}", "eng", "probe", execution_id=str(n), hive="probe") for n in range(count)]
         with (
