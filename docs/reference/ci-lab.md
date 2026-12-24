@@ -986,15 +986,16 @@ The worker count:
 
 | `elasticity.enabled` | Replicas |
 |---|---|
-| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `workersPerNode × nodeMax` (3 × 7 = 21), and holds the current workers, never fewer than `floorWorkers`, after `elasticity.fallbackFailures` (3) failed reads of that query |
+| `true`, the shipped value | The Deployment carries no `replicas`. The `ci-lab-worker` KEDA ScaledObject sizes it from `max_over_time(sum(ci_lab_slots_wanted)[2m:15s])` at a target of `worker.slots` per worker, between `elasticity.floorWorkers` (1) and `elasticity.ceilingWorkers` (8), its `maxReplicaCount`. From the fourth failed read of that query in a row, when the failures exceed `elasticity.fallbackFailures` (3), it holds the current workers, never fewer than `floorWorkers` |
 | `false` | `worker.replicas` (3), one node of workers |
 
-`elasticity.nodeMax` (7) is the CI pool maximum of the OCI cluster autoscaler, the middle field
-of its `--nodes=0:7:$(OCI_INSTANCE_POOL_ID)` flag in
-`k8s/manifests/cluster-autoscaler-oci/deployment.yaml`, so the worker ceiling is three workers on
-every node the autoscaler may run. Each scale up step adds at most `workersPerNode` workers, one
-node of them, per `elasticity.scaleUpPeriodSeconds`. The other `elasticity` values tune the
-ScaledObject's polling and scale down.
+`elasticity.ceilingWorkers` (8) is the lab's share of the CI pool. The chart refuses to render when
+it is below `floorWorkers` or above `workersPerNode × nodeMax` (3 × 4 = 12). `elasticity.nodeMax`
+(4) is the CI pool maximum of the OCI cluster autoscaler, the middle field of its
+`--nodes=0:4:$(OCI_INSTANCE_POOL_ID)` flag in
+`k8s/manifests/cluster-autoscaler-oci/deployment.yaml`. Each scale up step adds at most
+`workersPerNode` workers, one node of them, per `elasticity.scaleUpPeriodSeconds`. The other
+`elasticity` values tune the ScaledObject's polling and scale down.
 
 ### Isolation
 
@@ -1102,10 +1103,11 @@ console port and another LAN service were refused.
 | `worker.resources` | 5 CPU, `8Gi` and `20Gi` ephemeral, requests equal to limits | Container resources, copied as written |
 | `elasticity.enabled` | `true` | Renders the ScaledObject and drops `replicas` from the Deployment |
 | `elasticity.floorWorkers` | `1` | ScaledObject minimum, and the fewest workers its fallback holds |
-| `elasticity.workersPerNode` | `3` | Workers per CI node: a factor of the ScaledObject maximum and its scale up step |
-| `elasticity.nodeMax` | `7` | CI pool node maximum: the other factor of the ScaledObject maximum |
+| `elasticity.ceilingWorkers` | `8` | ScaledObject maximum, the lab's share of the CI pool, from `floorWorkers` to `workersPerNode × nodeMax` (12) |
+| `elasticity.workersPerNode` | `3` | Workers per CI node: a factor of the highest `ceilingWorkers` allowed, and the scale up step |
+| `elasticity.nodeMax` | `4` | CI pool node maximum: the other factor of the highest `ceilingWorkers` allowed |
 | `elasticity.pollingInterval` | `15` | Seconds between the ScaledObject's trigger reads |
-| `elasticity.fallbackFailures` | `3` | Failed trigger reads before the ScaledObject holds the current workers |
+| `elasticity.fallbackFailures` | `3` | Failed trigger reads in a row that start no fallback; the next one, the fourth, makes the ScaledObject hold the current workers |
 | `elasticity.scaleUpPeriodSeconds` | `60` | Period of the scale up step of `workersPerNode` workers, with no stabilisation window |
 | `elasticity.scaleDownWindowSeconds` | `300` | Scale down stabilisation window |
 | `elasticity.scaleDownPodsPerMinute` | `2` | Most workers removed per 60 seconds |
@@ -1167,7 +1169,7 @@ values must match:
 | Test | Holds |
 |---|---|
 | `tests/unit/ci_lab/test_packing.py` | Requests equal limits at 5 CPU, `8Gi` and `20Gi`, whole cores and `CI_LAB_SLOTS` equal to them; three workers plus the reserve fit the Terraform `ci` node and a fourth does not, and the node cache requests fit inside the reserve; `nodeMax` equals the autoscaler's CI pool maximum, and with elasticity off the replicas equal `workersPerNode`; the scheduler name is a `runner-binpack` profile, the priority class is defined, the node selector equals the node cache's and the Terraform pool's labels, the tolerations equal the node cache's, and the anti affinity is exactly the one above |
-| `tests/unit/ci_lab/test_scaledobject.py` | Among its ScaledObject checks, `maxReplicaCount` equals `workersPerNode × nodeMax` |
+| `tests/unit/ci_lab/test_scaledobject.py` | Among its ScaledObject checks, `maxReplicaCount` equals `ceilingWorkers`, and a `ceilingWorkers` below `floorWorkers` or above `workersPerNode × nodeMax` refuses to render |
 | `tests/unit/ci_lab/test_worker_isolation.py` | No token, service links, account, pull secret, init container or `envFrom`, only `emptyDir` and hostPath volumes; the environment equals the contract above; the image equals the scheduler's `CI_LAB_IMAGE`; the security contexts above with the node cache's UID and no host namespaces; the writable and read only mounts above; `safe-to-evict` as the only annotation, a grace of at least 1800 plus 300 seconds and the rollout strategy |
 | `tests/unit/ci_lab/test_network.py` | The policy selects the worker pod labels in both directions; exactly three egress rules, DNS, the scheduler on 8800 and MinIO on 9000, with no `ipBlock`; one ingress rule, the monitoring Prometheus on 9108, matching the container's `metrics` port |
 
@@ -1669,7 +1671,7 @@ kubectl -n ci-lab logs deploy/ci-lab-scheduler --since 10m | grep --line-buffere
 ```
 
 The counters, read once before the merge and again after the reap, from the scheduler or from
-Prometheus once the ServiceMonitor's 30 second scrape follows it:
+Prometheus once the ServiceMonitor's scrape, every 3 minutes with a 170 second timeout, follows it:
 
 ```bash
 curl -fsS http://<scheduler>:9108/metrics | grep -E '^ci_lab_units_(redelivered|lost)_total '
@@ -1723,10 +1725,11 @@ the autoscaler adds. `kubectl uncordon <node>` makes the node schedulable again.
 
 The KEDA ScaledObject `ci-lab-worker` sizes the worker Deployment as [Packing](#packing) describes,
 and [Configuration](#configuration) lists every `elasticity` value. `elasticity.floorWorkers`, 1 by
-default, is both its `minReplicaCount` and its `fallback` replicas. After
-`elasticity.fallbackFailures` failed trigger reads the fallback, `currentReplicasIfHigher`, holds the
-current workers, never fewer than the floor. The trigger sets `ignoreNullValues` to
-`"false"`, so a missing `ci_lab_slots_wanted` series counts as a failed read.
+default, is both its `minReplicaCount` and its `fallback` replicas. The fourth failed trigger read
+in a row, the first to exceed `elasticity.fallbackFailures` (3), starts the fallback,
+`currentReplicasIfHigher`, which holds the current workers, never fewer than the floor. A good read
+sets the count back to zero. The trigger sets `ignoreNullValues` to `"false"`, so a missing
+`ci_lab_slots_wanted` series counts as a failed read.
 
 A values pull request into the deployment repository's `dev` changes the floor:
 
@@ -1767,8 +1770,9 @@ count. The same count in Prometheus:
 count(kube_node_spec_taint{key="<label domain>/workload", value="ci"} and on (node) kube_node_spec_taint{key="<label domain>/remote", value="oci"})
 ```
 
-A floor of `0` also makes the fallback `0`. A Prometheus outage still holds the workers that run, but
-a pool already at no workers stays there and the lab grades nothing until the series returns.
+A floor of `0` also makes the fallback `0`. From the fourth failed read on, a Prometheus outage still
+holds the workers that run, but a pool already at no workers stays there and the lab grades nothing
+until the series returns.
 
 ### Worker loss limitations
 
@@ -1798,7 +1802,7 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `Forbidden` and `the chaos account deletes only lab worker pods` | The pod the Job chose lacks a worker selector label, or one differs | `kubectl -n ci-lab get pod <pod> --show-labels` against the three worker labels |
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
-| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait until two and a half minutes after the kill or after the scheduler's last start, whichever is later; then the `reaped` lines in the scheduler log |
+| `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait until five minutes after the kill or after the scheduler's last start, whichever is later; then the `reaped` lines in the scheduler log |
 | `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
 | The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
