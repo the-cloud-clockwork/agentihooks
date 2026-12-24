@@ -83,6 +83,7 @@ TEXT_LIMIT = 65535
 DISPATCH_TEXT = TEXT_LIMIT // 2
 LOG_TAIL = 4096
 LOGS_LIMIT = TEXT_LIMIT // 2
+SUMMARY_CUT = " (cut at GitHub's limit)"
 TIMEOUT = 30
 ACCEPTED = (200, 201)
 LIMITED_STATUSES = (403, 429)
@@ -146,11 +147,12 @@ class Bearer:
 
 @dataclass(frozen=True)
 class Budget:
-    """The text a check run output may take: all of it, the share the failed units' log tails may take, and how a part
-    of it is measured."""
+    """The text a check run output may take: all of it, the share the failed units' log tails may take, the summary
+    beside it, and how a part of either is measured."""
 
     text: int
     logs: int
+    summary: int
     size: Callable[[str], int]
 
 
@@ -159,8 +161,8 @@ def _encoded(text: str) -> int:
     return len(json.dumps(text)) - 2
 
 
-CHECK_RUN_BUDGET = Budget(TEXT_LIMIT, LOGS_LIMIT, len)
-DISPATCH_BUDGET = Budget(DISPATCH_TEXT, DISPATCH_TEXT // 2, _encoded)
+CHECK_RUN_BUDGET = Budget(TEXT_LIMIT, LOGS_LIMIT, TEXT_LIMIT, len)
+DISPATCH_BUDGET = Budget(DISPATCH_TEXT, DISPATCH_TEXT // 2, DISPATCH_TEXT // 2, _encoded)
 
 
 def token(repo: str, environ: Mapping[str, str]) -> Token:
@@ -186,8 +188,8 @@ def name(gate: str, shadow: bool) -> str:
 
 def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
     """Return the check run output: the run id, grader revision and details link, the log tail of each failed unit
-    within the budget's log share and every unit key that fits beside them in its text, each part measured as the
-    budget measures it; GitHub's check run limit in characters by default."""
+    within the budget's log share and every unit key that fits beside them in its text, and a summary cut to the
+    budget's, each part measured as the budget measures it; GitHub's check run limit in characters by default."""
     logs = _logs(output, budget)
     text, listed = _listing(output, budget.text - budget.size(logs), budget.size)
     facts = [
@@ -196,7 +198,9 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
         f"Details: {output.details}",
         f"Unit keys: {listed} of {len(output.units)} listed",
     ]
-    return {"title": output.title, "summary": "\n".join([output.summary, "", *facts]), "text": logs + text}
+    tail = "\n".join(["", "", *facts])
+    summary = _fitting(list(output.summary), budget.summary - budget.size(tail), SUMMARY_CUT, budget.size)[0]
+    return {"title": output.title, "summary": summary + tail, "text": logs + text}
 
 
 def _logs(output: Output, budget: Budget) -> str:

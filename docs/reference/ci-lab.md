@@ -3321,7 +3321,8 @@ units ended without a verdict, their keys, and that `agentihooks ci lab rereques
 url grades them again.
 A failed or cancelled check adds no such line, whatever its units lost. A summary names at most 50
 unit keys and counts the rest, so a grade of thousands of units stays under GitHub's 65535 character
-summary limit.
+summary limit. The poster cuts any longer summary, adds a note that it did, and keeps the run, grader,
+details and unit key lines after it.
 
 #### Limitations
 
