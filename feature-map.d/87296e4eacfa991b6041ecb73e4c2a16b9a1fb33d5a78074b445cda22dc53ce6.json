@@ -1,0 +1,14 @@
+{
+  "id": "swarm-status-batched-agent-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3056",
+  "behaviour": "The swarm status report reads the pending mail of its agents once per inbox world and their heartbeats, stored observations, join reports and state times once for all, so its store requests do not grow with the number of agents, and shows what the readers of one agent give.",
+  "seam": "status.status_report and InboxStore.reached with pending_mail_of",
+  "tests": [
+    "tests/swarm/test_status_batched_reads.py::test_the_agent_rows_hold_what_the_readers_of_one_agent_give",
+    "tests/swarm/test_status_batched_reads.py::test_a_report_over_forty_agents_makes_no_more_requests_than_one_over_ten",
+    "tests/inbox/test_pending_together.py::test_mail_to_a_name_an_alias_and_a_held_seat_reads_together_as_it_does_alone",
+    "tests/inbox/test_pending_together.py::test_no_names_reach_no_address_and_hold_no_mail",
+    "tests/inbox/test_pending_together.py::test_aliases_that_keep_moving_are_refused_and_one_move_is_read_again"
+  ]
+}
