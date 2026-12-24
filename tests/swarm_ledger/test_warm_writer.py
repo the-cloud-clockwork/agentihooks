@@ -3,10 +3,10 @@ the request names, and leaves the same rows the in process call leaves."""
 
 import json
 import os
+import select
 import signal
 import socket
 import stat
-import sys
 import threading
 import time
 import uuid
@@ -552,18 +552,9 @@ def test_a_connection_that_sends_nothing_gets_no_reply_and_no_error(
 
 
 @pytest.mark.feature("ledger-warm-writer")
-def test_the_writer_finishes_a_request_in_flight_then_returns_once_the_checkout_moves(
-    memory_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    paced: list[tuple[float, float | None]],
+def test_the_writer_finishes_a_request_in_flight_then_returns_once_stopped(
+    memory_path: Path, monkeypatch: pytest.MonkeyPatch, paced: list[tuple[float, float | None]]
 ) -> None:
-    checkout = ["one"]
-
-    def revision(root: Path | str) -> str:
-        assert root == warm_writer.ROOT
-        return checkout[0]
-
     entered, release = threading.Event(), threading.Event()
 
     def replied(slug: str, path: str, payload: Any, extra: Any) -> tuple[Any, int, bytes]:
@@ -571,7 +562,6 @@ def test_the_writer_finishes_a_request_in_flight_then_returns_once_the_checkout_
         release.wait(10.0)
         return None, 200, b'{"late": 1}'
 
-    monkeypatch.setattr(warm_writer, "revision", revision)
     monkeypatch.setattr(database_ledger, "replied", replied)
     where = memory_path / "w.sock"
     stopped, returned = threading.Event(), threading.Event()
@@ -590,7 +580,7 @@ def test_the_writer_finishes_a_request_in_flight_then_returns_once_the_checkout_
     asking.start()
     try:
         assert entered.wait(10.0)
-        checkout[0] = "two"
+        stopped.set()
         assert not returned.wait(0.3)
         release.set()
         assert returned.wait(10.0)
@@ -603,7 +593,6 @@ def test_the_writer_finishes_a_request_in_flight_then_returns_once_the_checkout_
     assert paced
     assert set(paced) == {(0.05, 0.05)}
     assert not where.exists()
-    assert f"the ledger writer {os.getpid()} restarts: the checkout moved from one to two" in capsys.readouterr().err
 
 
 @pytest.mark.feature("ledger-warm-writer")
@@ -617,24 +606,31 @@ def test_the_checkout_moves_only_to_a_new_revision(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.feature("ledger-warm-writer")
 def test_the_writer_command_serves_the_home_socket_until_sigterm(monkeypatch: pytest.MonkeyPatch) -> None:
-    served: list[tuple[Path, threading.Event, list[str]]] = []
+    served: list[tuple[str, Path, threading.Event, int | None]] = []
 
-    def serve(where: Path, stopped: threading.Event) -> int:
-        served.append((where, stopped, list(sys.argv)))
+    def serve(where: Path, stopped: threading.Event, *, ready: int | None) -> int:
+        served.append(("serve", where, stopped, ready))
         return 0
 
+    def supervise(where: Path, stopped: threading.Event) -> int:
+        served.append(("supervise", where, stopped, None))
+        return 0
+
+    checkout = [""]
+    monkeypatch.setattr(warm_writer, "revision", lambda root: checkout[0])
     monkeypatch.setattr(warm_writer, "serve", serve)
+    monkeypatch.setattr(warm_writer, "supervise", supervise)
     previous = signal.getsignal(signal.SIGTERM)
     try:
-        assert run(["writer", "serve"]) == 0
-        handler: Any = signal.getsignal(signal.SIGTERM)
-        handler(signal.SIGTERM, None)
+        for revision, extra in (("", []), ("one", []), ("one", ["--ready", "7"])):
+            checkout[0] = revision
+            assert run(["writer", "serve", *extra]) == 0
+            handler: Any = signal.getsignal(signal.SIGTERM)
+            handler(signal.SIGTERM, None)
     finally:
         signal.signal(signal.SIGTERM, previous)
-    [(where, stopped, argv)] = served
-    assert where == warm_writer.socket_path()
-    assert stopped.is_set()
-    assert argv == ["agentihooks ledger writer", "serve"]
+    assert [(name, ready) for name, _, _, ready in served] == [("serve", None), ("supervise", None), ("serve", 7)]
+    assert all(where == warm_writer.socket_path() and stopped.is_set() for _, where, stopped, _ in served)
 
 
 @pytest.mark.feature("ledger-warm-writer")
@@ -678,3 +674,262 @@ def test_the_writer_answers_the_name_the_swarm_holds_now(writer: Path, monkeypat
     sock = writer_client.connected(10.0, writer)
     status, body = writer_client.ask(sock, "", writer_client.NAMES, {"name": "eng@ab-1"})
     assert (status, json.loads(body)) == (200, {"name": "eng@ab-1-now"})
+
+
+@dataclass
+class Loads:
+    """The ledgers read from this host's saved copies; a read of ``slug`` waits until released."""
+
+    slug: str
+    read: list[str] = field(default_factory=list)
+    begun: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+    broken: bool = False
+
+
+@pytest.fixture
+def loads(twins: Twins, memory_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Loads]:
+    """A host that saved a copy of one twin ledger, ``there``, and has loaded none."""
+    monkeypatch.setattr(warm_writer, "revision", same_revision)
+    copies = host_entries.Copies(memory_path / "entries", "database")
+    monkeypatch.setattr(sqlite.SQLiteLedgerRepository, "copies", copies)
+    found = Loads(twins.there)
+    repository: Any = storage.default()
+    repository.forget()
+    repository.current(twins.there)
+    repository.forget()
+    adopt = copies.adopt
+
+    def adopted(slug: str, generation: int) -> Any:
+        found.read.append(slug)
+        if slug == found.slug:
+            found.begun.set()
+            found.release.wait(10.0)
+            if found.broken:
+                raise OSError("copy unreadable")
+        return adopt(slug, generation)
+
+    monkeypatch.setattr(copies, "adopt", adopted)
+    yield found
+    found.release.set()
+
+
+def commented(where: Path, slug: str) -> int:
+    """The status the writer on ``where`` answers one comment on ``slug`` with."""
+    payload = {"operation_id": uuid.uuid4().hex, "ops": [COMMENT], "guards": guarded(slug, "phases/p1/comments")}
+    with database_ledger.acting(""):
+        return over_socket(where, slug, "operations", payload)[0]
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_starting_writer_takes_no_request_until_its_saved_ledgers_are_loaded(
+    twins: Twins, loads: Loads, memory_path: Path
+) -> None:
+    where, stopped = memory_path / "w.sock", threading.Event()
+    served = threading.Thread(target=warm_writer.serve, args=(where, stopped, 0.05), daemon=True)
+    served.start()
+    try:
+        assert loads.begun.wait(10.0)
+        assert not where.exists()
+        loads.release.set()
+        deadline = time.monotonic() + 10.0
+        while not answering(where) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        repository: Any = storage.default()
+        assert repository.current(twins.there).writer is not None
+        assert commented(where, twins.there) == 200
+        assert loads.read == [twins.there]
+    finally:
+        loads.release.set()
+        stopped.set()
+    served.join(10.0)
+    assert not served.is_alive()
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_write_sent_while_the_next_writer_loads_is_answered_by_the_one_before(
+    twins: Twins, loads: Loads, memory_path: Path
+) -> None:
+    where = memory_path / "w.sock"
+    ending, stopped = threading.Event(), threading.Event()
+    loads.release.set()
+    before = serving(where, ending)
+    loads.begun.clear()
+    loads.release.clear()
+    repository: Any = storage.default()
+    repository.forget()
+    closing, ready = os.pipe()
+    after = threading.Thread(target=warm_writer.serve, args=(where, stopped, 0.05, ready), daemon=True)
+    after.start()
+    try:
+        assert loads.begun.wait(10.0)
+        assert commented(where, twins.here) == 200
+        assert select.select([closing], [], [], 0)[0] == []
+        loads.release.set()
+        assert select.select([closing], [], [], 10.0)[0] == [closing]
+        assert os.read(closing, 1) == b""
+        ending.set()
+        before.join(10.0)
+        assert not before.is_alive()
+        assert commented(where, twins.there) == 200
+    finally:
+        os.close(closing)
+        loads.release.set()
+        ending.set()
+        stopped.set()
+    after.join(10.0)
+    assert not after.is_alive()
+    assert not where.exists()
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_writer_whose_socket_another_writer_took_ends_by_itself(loads: Loads, memory_path: Path) -> None:
+    where = memory_path / "w.sock"
+    loads.release.set()
+    before = serving(where, threading.Event())
+    closing, ready = os.pipe()
+    stopped = threading.Event()
+    after = threading.Thread(target=warm_writer.serve, args=(where, stopped, 0.05, ready), daemon=True)
+    after.start()
+    try:
+        before.join(10.0)
+        assert not before.is_alive()
+        assert answering(where)
+    finally:
+        os.close(closing)
+        stopped.set()
+    after.join(10.0)
+    assert not after.is_alive()
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_writer_that_cannot_load_a_saved_ledger_still_answers(
+    twins: Twins, loads: Loads, memory_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    where, stopped = memory_path / "w.sock", threading.Event()
+    loads.broken = True
+    loads.release.set()
+    served = serving(where, stopped)
+    try:
+        assert f"ledger {twins.there} was not loaded before the writer started" in caplog.text
+        loads.broken = False
+        assert commented(where, twins.there) == 200
+    finally:
+        stopped.set()
+    served.join(10.0)
+    assert not served.is_alive()
+
+
+CHILD = """
+import os, signal, sys, time
+def say(word):
+    with open({log!r}, "a") as log:
+        log.write(word + " " + str(os.getpid()) + "\\n")
+def end(signum, frame):
+    say("ended")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, end)
+say("started")
+if os.path.exists({broken!r}):
+    sys.exit(3)
+time.sleep(0.2)
+say("ready")
+os.close(int(sys.argv[-1]))
+while True:
+    time.sleep(0.01)
+"""
+
+
+@dataclass
+class Children:
+    """The writers a supervisor starts, each a process that logs its start, readiness and end."""
+
+    log: Path
+    broken: Path
+    checkout: str = "one"
+
+    def words(self) -> list[str]:
+        """What the writers logged, in order."""
+        return [line.split()[0] for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def logged(self, count: int) -> list[str]:
+        """What the writers logged once they logged ``count`` lines, or after ten seconds."""
+        deadline = time.monotonic() + 10.0
+        while len(self.words()) < count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self.words()
+
+
+@pytest.fixture
+def children(memory_path: Path, monkeypatch: pytest.MonkeyPatch) -> Children:
+    """A supervisor's writers replaced by logging processes, on a checkout a test can move."""
+    found = Children(memory_path / "log", memory_path / "broken")
+    monkeypatch.setattr(warm_writer, "COMMAND", CHILD.format(log=str(found.log), broken=str(found.broken)))
+    monkeypatch.setattr(warm_writer, "revision", lambda root: found.checkout)
+    return found
+
+
+def supervising(where: Path, stopped: threading.Event) -> tuple[threading.Thread, list[int]]:
+    """A supervisor on ``where`` in a thread, and the code it returns."""
+    codes: list[int] = []
+    thread = threading.Thread(target=lambda: codes.append(warm_writer.supervise(where, stopped, 0.05)), daemon=True)
+    thread.start()
+    return thread, codes
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_moved_checkout_ends_the_running_writer_only_once_the_next_one_is_ready(
+    children: Children, memory_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stopped = threading.Event()
+    supervisor, codes = supervising(memory_path / "w.sock", stopped)
+    try:
+        assert children.logged(2) == ["started", "ready"]
+        children.checkout = "two"
+        assert children.logged(5) == ["started", "ready", "started", "ready", "ended"]
+    finally:
+        stopped.set()
+    supervisor.join(10.0)
+    assert children.words() == ["started", "ready", "started", "ready", "ended", "ended"]
+    assert codes == [0]
+    assert f"the ledger writer {os.getpid()} restarts: the checkout moved from one to two" in capsys.readouterr().err
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_next_writer_that_fails_ends_the_supervisor_with_its_code_for_the_service_to_start_again(
+    children: Children, memory_path: Path
+) -> None:
+    supervisor, codes = supervising(memory_path / "w.sock", threading.Event())
+    assert children.logged(2) == ["started", "ready"]
+    children.broken.touch()
+    children.checkout = "two"
+    supervisor.join(10.0)
+    assert codes == [3]
+    assert children.words() == ["started", "ready", "started", "ended"]
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_supervisor_starts_no_writer_beside_one_that_already_answers(
+    children: Children, writer: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert warm_writer.supervise(writer, threading.Event(), 0.05) == 1
+    assert f"a ledger writer already answers on {writer}" in capsys.readouterr().err
+    assert children.words() == []
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_supervised_writer_answers_on_the_home_socket(memory_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(memory_path))
+    monkeypatch.setattr(warm_writer, "revision", same_revision)
+    where, stopped = memory_path / writer_client.NAME, threading.Event()
+    supervisor, codes = supervising(where, stopped)
+    deadline = time.monotonic() + 60.0
+    while not answering(where) and supervisor.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    try:
+        assert answering(where)
+    finally:
+        stopped.set()
+    supervisor.join(30.0)
+    assert codes == [0]
+    assert not where.exists()
