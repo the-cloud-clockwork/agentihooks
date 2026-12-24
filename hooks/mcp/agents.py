@@ -8,6 +8,8 @@ from importlib import import_module
 from typing import Any
 from uuid import uuid4
 
+from hooks.mcp._session import caller_environ
+
 STAGE = "run"
 NESTED = "agent_run is refused inside a worker run, so runs cannot nest"
 
@@ -68,7 +70,7 @@ def launch(definition: Any, case: str, wait: bool) -> Any:
 
 def start(profile: str, case: str, wait: bool) -> Any:
     """Save a one-stage run of the profile, then run it to its end or hand it to a detached resume."""
-    if _module("hooks.context.worker_mode").active():
+    if _module("hooks.context.worker_mode").active(caller_environ()):
         raise ValueError(NESTED)
     _module("scripts.agents.cli").show_card(profile)
     return launch(one_stage(profile), case, wait)

@@ -1043,9 +1043,10 @@ def write_guard(
 
 
 def require_master() -> None:
-    """Raise ConditionError unless the agent process that runs this command or MCP server holds a master seat.
+    """Raise ConditionError unless the agent process that runs this command holds a master seat.
 
-    A network server serves every session and cannot tell which one calls, so it refuses.
+    The shared MCP server serves every session, so there the agent is the process that opened the connection; a header
+    that claims a master proves nothing.
     """
     from hooks.context.account_sessions import agent_pid
     from hooks.context.broadcast import live_session_ids
@@ -1053,10 +1054,14 @@ def require_master() -> None:
     from hooks.context.swarm_pin import unpin
     from hooks.mcp._session import env_fallback_allowed
 
-    unpin()
-    if not env_fallback_allowed() or not (
-        is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid())))
-    ):
+    if env_fallback_allowed():
+        unpin()
+        held = is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid())))
+    else:
+        from hooks.mcp._peer import holds_master_seat
+
+        held = holds_master_seat()
+    if not held:
         raise ConditionError(_master_only())
 
 

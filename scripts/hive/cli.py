@@ -770,13 +770,14 @@ def _refresh_root_bus() -> None:
 
 
 def _daemon(command: str) -> int:
-    from scripts import serena_router_daemon
+    from scripts import mcp_daemon, serena_router_daemon
     from scripts.hive import daemon, lanes
 
     def run() -> object:
         daemon.fill_operator_env()
         _refresh_root_bus()
         serena_router_daemon.ensure()
+        mcp_daemon.ensure()
         lanes.serve(os.environ)
         return daemon.run(lambda: daemon.clients(redis_client()))
 

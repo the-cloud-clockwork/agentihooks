@@ -7,6 +7,7 @@ outside a swarm), a ledger or swarm slug narrows it, and "all" crosses swarms.
 import json
 
 from hooks.common import log
+from hooks.mcp._session import caller_environ
 
 
 def _respond(name: str, call) -> str:
@@ -46,7 +47,9 @@ def register(mcp):
         """
         return _respond(
             "recall_search",
-            lambda tools: tools.search(query, tools.filters(scope, kinds, author, seat, period), limit),
+            lambda tools: tools.search(
+                query, tools.filters(scope, kinds, author, seat, period), limit, caller_environ()
+            ),
         )
 
     @mcp.tool()
@@ -57,7 +60,7 @@ def register(mcp):
             ref: an item key from recall_search ("<ledger>/tasks/rc6") or a ref inside the scope ("tasks/rc6").
             scope: as in recall_search.
         """
-        return _respond("recall_get", lambda tools: tools.get(ref, scope))
+        return _respond("recall_get", lambda tools: tools.get(ref, scope, caller_environ()))
 
     @mcp.tool()
     def recall_timeline(scope: str = "", kinds: str = "", period: str = "", limit: int = 200) -> str:
@@ -70,7 +73,8 @@ def register(mcp):
             limit: most entries returned.
         """
         return _respond(
-            "recall_timeline", lambda tools: tools.timeline(tools.filters(scope, kinds, period=period), limit)
+            "recall_timeline",
+            lambda tools: tools.timeline(tools.filters(scope, kinds, period=period), limit, caller_environ()),
         )
 
     @mcp.tool()

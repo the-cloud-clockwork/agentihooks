@@ -38,24 +38,13 @@ def path(name: str, target: str, root: Path) -> Path:
 
 
 async def _list(url: str, headers: dict[str, str]) -> list[str]:
-    import httpx
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamable_http_client
-    from mcp.types import PaginatedRequestParams
+    from fastmcp.client.transports import StreamableHttpTransport
 
-    timeout = httpx.Timeout(LIST_TIMEOUT_SECONDS, read=READ_TIMEOUT_SECONDS)
-    async with httpx.AsyncClient(headers=headers, timeout=timeout) as http:
-        async with streamable_http_client(url, http_client=http) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                names: list[str] = []
-                cursor: str | None = None
-                while True:
-                    page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
-                    names += [tool.name for tool in page.tools]
-                    cursor = page.nextCursor
-                    if not cursor:
-                        return names
+    from scripts import mcp_client
+
+    transport = StreamableHttpTransport(url, headers=headers)
+    async with mcp_client.connect(transport, timeout=READ_TIMEOUT_SECONDS, init_timeout=LIST_TIMEOUT_SECONDS) as client:
+        return [tool.name for tool in await client.list_tools()]
 
 
 def advertised(url: str, headers: dict[str, str]) -> list[str]:

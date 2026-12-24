@@ -1,3 +1,4 @@
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -14,6 +15,7 @@ from types import FrameType
 from typing import cast
 
 from hooks.proc import _process
+from scripts import mcp_daemon
 from scripts.account_names import oauth_env
 from scripts.swarm_v2 import filesystem
 from scripts.swarm_v2 import supervision_processes as trees
@@ -128,6 +130,22 @@ class Supervisor:
             self.wait()
         return False
 
+    def tools(self, deadline: float) -> None:
+        """Start the MCP server this container's agent reaches; the agent starts without it when it does not come up."""
+        if mcp_daemon.resolve_backend() == "none":
+            return
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [sys.executable, "-m", "scripts.install", "mcp", "start"],
+                env=self.environment,
+                cwd=self.launch.attempt,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=max(0.1, deadline - time.monotonic()),
+                check=False,
+            )
+
     def start(self) -> str | None:
         deadline = time.monotonic() + self.launch.budgets.startup
         self.spawn("herdr", self.launch.herdr)
@@ -137,6 +155,7 @@ class Supervisor:
         for role in roles:
             if not self.ready(role, deadline):
                 return "termination" if self.stop else f"{role}_startup_failure"
+        self.tools(deadline)
         directory = self.launch.checkout or self.launch.attempt
         agent = native_command(
             checkpoint_runtime.command(self.launch.attempt, self.launch.agent), directory, self.environment

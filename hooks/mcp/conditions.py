@@ -5,6 +5,11 @@ from pathlib import Path
 from typing import Any
 
 from hooks.common import log
+from hooks.mcp._session import caller_folder, caller_path
+
+
+def _folder(cwd: str) -> str:
+    return caller_path(cwd) if cwd else caller_folder()
 
 
 def register(mcp: Any) -> None:
@@ -65,7 +70,7 @@ def register(mcp: Any) -> None:
                     language=language,
                     scope=scope,
                     profile=profile,
-                    cwd=cwd or None,
+                    cwd=_folder(cwd) if cwd or scope == "directory" else None,
                     run_async=run_async,
                     replace=replace,
                 )
@@ -86,11 +91,9 @@ def register(mcp: Any) -> None:
                 to the session's project directory.
         """
         try:
-            import os
-
             from hooks.context.conditions import inventory
 
-            result = inventory(cwd or os.getcwd())
+            result = inventory(_folder(cwd))
             conditions = [
                 {
                     k: e[k]
@@ -113,11 +116,9 @@ def register(mcp: Any) -> None:
             cwd: as in condition_list.
         """
         try:
-            import os
-
             from hooks.context.conditions import inventory
 
-            match = next((e for e in inventory(cwd or os.getcwd())["conditions"] if e["file"] == file), None)
+            match = next((e for e in inventory(_folder(cwd))["conditions"] if e["file"] == file), None)
             if match is None:
                 return json.dumps({"success": False, "error": f"no active condition named {file!r}"})
             return json.dumps(
@@ -142,13 +143,11 @@ def register(mcp: Any) -> None:
             cwd: as in condition_list.
         """
         try:
-            import os
-
             from hooks.context.conditions import ConditionError, remove_condition, require_master
 
             try:
                 require_master()
-                result = remove_condition(file=file, scope=scope, cwd=cwd or os.getcwd())
+                result = remove_condition(file=file, scope=scope, cwd=_folder(cwd))
             except ConditionError as e:
                 return json.dumps({"success": False, "error": str(e)})
             return json.dumps({"success": True, **result})

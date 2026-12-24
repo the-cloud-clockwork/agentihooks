@@ -706,16 +706,7 @@ class CopilotAdapter:
 
         Reuse the claude-side builder rather than re-deriving the URL: it validates MCP_PORT and honours MCP_SCHEME.
         """
-        _i = _install_module()
-        python_bin = str(_i._detect_venv() or sys.executable)
-        transport = _i._resolve_installer_mcp_transport()
-        if transport == "stdio":
-            entry: dict = {"command": python_bin, "args": ["-m", "hooks.mcp"]}
-        else:
-            entry = {
-                "type": "http",
-                "url": _i._build_mcp_config("")["mcpServers"][MCP_SERVER_NAME]["url"],
-            }
+        entry = _install_module()._build_mcp_config(self.name)["mcpServers"][MCP_SERVER_NAME]
         self._migrate_legacy_mcp(entry.get("url"))
         self.register_mcp({MCP_SERVER_NAME: entry})
 

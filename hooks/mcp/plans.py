@@ -1,7 +1,6 @@
 """Plans MCP category: plan_ingest puts a plan file or inline text into a ledger, as agentihooks plan ingest does."""
 
 import json
-import os
 import sys
 import tempfile
 from argparse import Namespace
@@ -9,30 +8,34 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
-from hooks.mcp._session import env_fallback_allowed
+from hooks.mcp._session import caller_environ, caller_path, env_fallback_allowed
 
-NETWORK = "plan_ingest runs only under stdio: a network transport serves every session and cannot name the author"
+NETWORK = "plan_ingest cannot name the author: the request carries no agent name"
 
 
 def run(path: str, text: str, ledger: str, dry_run: bool) -> dict[str, Any]:
     """One ingest as the tool's JSON: success, plan, phases and the swarm state, or success false with the refusal."""
-    if not env_fallback_allowed():
+    environ = caller_environ()
+    if not env_fallback_allowed() and not environ.get("AGENTIHOOKS_AGENT_NAME"):
         return {"success": False, "error": NETWORK}
     if bool(path) == bool(text):
         return {"success": False, "error": "pass exactly one of path or text"}
     if path == "-":
         return {"success": False, "error": "standard input is the MCP channel; pass the plan as text"}
+    try:
+        source = caller_path(path) if path else ""
+    except ValueError as exc:
+        return {"success": False, "error": str(exc)}
     from scripts.plans import ingest
 
     with tempfile.TemporaryDirectory() as folder:
-        source = path
         if text:
             source = str(Path(folder) / "inline.md")
             Path(source).write_bytes(text.encode())
         args = Namespace(path=source, ledger=ledger, dry_run=dry_run, repo="")
         try:
             with redirect_stdout(sys.stderr):
-                result = ingest.ingest(args, os.environ)
+                result = ingest.ingest(args, environ)
         except (ingest.IngestError, SystemExit, OSError) as exc:
             return {"success": False, "error": str(exc)}
     state = result.pop("swarm", "dry run")

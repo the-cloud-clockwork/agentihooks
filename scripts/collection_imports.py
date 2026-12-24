@@ -4,7 +4,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-HEAVY = "mcp"
+HEAVY = frozenset({"mcp", "mcp_types", "fastmcp"})
 _COMMENTS_STRINGS_CONTINUATIONS = re.compile(
     r"#[^\n]*|(\"\"\"|''')(?:\\[\s\S]|[^\\])*?\1|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\\n"
 )
@@ -50,7 +50,7 @@ def loads_heavy(root: Path, name: str, seen: set[str]) -> bool:
     if name in seen:
         return False
     seen.add(name)
-    if name.split(".")[0] == HEAVY:
+    if name.split(".")[0] in HEAVY:
         return True
     path = _module_file(root, name)
     parents = {name.rsplit(".", i)[0] for i in range(1, name.count(".") + 1)}

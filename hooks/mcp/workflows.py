@@ -2,11 +2,14 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+
+from hooks.mcp._session import caller_environ, caller_folder, caller_path
 
 NESTED = "workflow_run is refused inside a worker run, so runs cannot nest"
 KINDS = ("timer", "cron")
@@ -27,14 +30,14 @@ def _respond(call: Callable[[], Any]) -> str:
 
 def listed() -> dict[str, Any]:
     """Every workflow the current folder resolves, with its layer and file, and the load errors."""
-    found, errors = _module("scripts.workflows.loader").resolve(Path.cwd())
+    found, errors = _module("scripts.workflows.loader").resolve(Path(caller_folder()))
     workflows = [{"name": name, "layer": found[name].layer, "path": str(found[name].path)} for name in sorted(found)]
     return {"success": True, "workflows": workflows, "errors": errors}
 
 
 def definition(name: str) -> Any:
     """The named workflow as the current folder resolves it."""
-    found, _ = _module("scripts.workflows.loader").resolve(Path.cwd())
+    found, _ = _module("scripts.workflows.loader").resolve(Path(caller_folder()))
     if name not in found:
         raise ValueError(f"no workflow named {name}")
     return found[name].workflow
@@ -42,7 +45,7 @@ def definition(name: str) -> Any:
 
 def start(name: str, case: str, wait: bool) -> Any:
     """Run the named workflow on the case to its end, or hand it to a detached resume."""
-    if _module("hooks.context.worker_mode").active():
+    if _module("hooks.context.worker_mode").active(caller_environ()):
         raise ValueError(NESTED)
     return _module("hooks.mcp.agents").launch(definition(name), case, wait)
 
@@ -53,7 +56,7 @@ def scheduled(name: str, case: str, moment: dict[str, str], timezone: str, owner
     if sum(1 for value in moment.values() if value) != 1:
         raise commands.CommandError("give one of expression or when")
     definition(name)
-    slot = commands.target_slot("workflow", name, case)
+    slot = replace(commands.target_slot("workflow", name, caller_path(case)), project=caller_folder())
     scheduler = commands.connect()
     message = f"workflow {name}"
     if moment["expression"]:

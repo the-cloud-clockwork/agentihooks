@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from hooks.common import log
-from hooks.mcp._session import env_fallback_allowed
+from hooks.mcp._session import caller_environ, env_fallback_allowed, resolve_session_id
 from scripts.scheduler import commands
 
 
@@ -18,11 +18,12 @@ def owner(session_id: str, agent_name: str) -> str:
     if agent_name:
         return agent_name
     if not env_fallback_allowed():
-        if not session_id:
+        caller = caller_environ().get("AGENTIHOOKS_AGENT_NAME") or resolve_session_id(session_id)
+        if not caller:
             raise commands.CommandError(
                 "pass agent_name or session_id: this server cannot tell which session is calling"
             )
-        return session_id
+        return caller
     from scripts.inbox.cli import identity
 
     return identity({**os.environ, "CLAUDE_CODE_SESSION_ID": session_id} if session_id else None)

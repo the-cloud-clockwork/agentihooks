@@ -35,21 +35,11 @@ def _notify(to: str, subject: str, text: str, environ: dict) -> str:
 
 
 async def _send(url: str, bearer: str, arguments: dict) -> dict:
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamablehttp_client
+    from scripts import mcp_client
 
-    from scripts.swarm.langfuse_read import gateway_client
-
-    headers = {"Authorization": f"Bearer {bearer}", "Host": "llm.homeofanton.com", "x-mcp-servers": "notifications"}
-    async with asyncio.timeout(TIMEOUT_S):
-        async with streamablehttp_client(
-            url, headers=headers, timeout=TIMEOUT_S, httpx_client_factory=gateway_client
-        ) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                result = await session.call_tool(TOOL, arguments)
-    texts = [item.text for item in result.content if item.type == "text"]
-    if result.isError:
+    result = await mcp_client.gateway_call(url, bearer, "notifications", TOOL, arguments, TIMEOUT_S)
+    texts = mcp_client.texts(result)
+    if result.is_error:
         raise RuntimeError(texts[0] if texts else "an error")
     reply = json.loads(texts[0]) if texts else {}
     if not isinstance(reply, dict):

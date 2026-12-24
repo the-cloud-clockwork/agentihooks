@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from scripts import serena_router_daemon
+from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
@@ -62,6 +62,7 @@ class LaneTasks:
         task = placed(event.swarm, admitted["task"])
         if not serena_router_daemon.ensure():
             raise RuntimeError("spawn unavailable: serena")
+        mcp_daemon.ensure()
         return SpawnRequest(config, event.data["lane"], admitted["name"], task)
 
     def reopen(self, event: Envelope, refused: str = "") -> None:

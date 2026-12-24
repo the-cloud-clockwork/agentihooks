@@ -350,12 +350,9 @@ def _query_mcp_tools(url: str, headers: dict[str, str]) -> Optional[int]:
 def _count_hooks_utils_tools() -> int:
     """Count tools from the agentihooks MCP server by building it."""
     try:
-        from hooks.mcp import build_server
+        from hooks.mcp import build_server, tool_names
 
-        server = build_server()
-        if hasattr(server, "_tool_manager"):
-            return len(server._tool_manager._tools)
-        return 0
+        return len(tool_names(build_server()))
     except Exception:
         return 0
 
