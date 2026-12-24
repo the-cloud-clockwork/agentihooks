@@ -112,8 +112,8 @@ def loss(objects: Objects, run: str, key: str) -> str:
 
 def _line(unit: Final, path: str, base: str) -> str:
     """Return the line of a failed, lost or refused unit, with no link for one that has no path."""
-    state = f"lost ({unit.outcome})" if unit.outcome in UNGRADED else "failed"
-    state = f"refused ({UNBUILT})" if unit.outcome == UNBUILT else state
+    ended = "refused" if unit.outcome == UNBUILT else "lost"
+    state = f"{ended} ({unit.outcome})" if unit.outcome in UNGRADED else "failed"
     link = f"[report]({base}/{path})" if base else f"`{path}`"
     return f"- {state} {unit.kind} `{unit.key}`{f': {link}' if path else ''}\n"
 

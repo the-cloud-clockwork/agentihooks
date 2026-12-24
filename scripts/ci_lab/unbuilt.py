@@ -31,13 +31,20 @@ def _close(state: State, missing: str) -> None:
 def end(scheduler: Scheduler, state: State) -> list[str]:
     """Refuse a live grade once one of its units ended unbuilt: drop the pending units of its head and end the open
     ones of this grade and of every other live grade of the head, which share those jobs. The caller stores this
-    grade. A unit another worker still runs is left to that worker, whose answer no grade reads."""
+    grade. A unit another worker still runs is left to that worker, whose answer no grade reads, and is not tried again
+    when its lease expires."""
     tried = next((slot for slot in state.units.values() if slot.outcome == UNBUILT), None)
     if tried is None or state.refusal or state.superseded:
         return []
     job = scheduler.queue.job(tried.job)
     missing = redact(job.crash if job else "", mode="strict") or "packages its worker did not name"
-    rerun_rows.dropped(scheduler.queue, scheduler.objects, state.head, scheduler.queue.drop)
+    queue = scheduler.queue
+    rerun_rows.dropped(
+        queue,
+        scheduler.objects,
+        state.head,
+        lambda head: queue.retire([*queue.members(head, "pending"), *queue.members(head, "leased")]),
+    )
     _close(state, missing)
     for found in scheduler.grades_of(state.head):
         expired = "expired" in found

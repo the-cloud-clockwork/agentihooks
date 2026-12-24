@@ -3342,8 +3342,9 @@ details and unit key lines after it.
 
 Every unit of a head runs on the environment its lock names, so one unit that misses a package answers for all of
 them. When a worker names missing packages, the scheduler's next pass drops the head's pending units and ends every
-open unit of each live grade of the head as `unbuilt`. No unit is tried again, whatever `lab.retry` says, and a unit
-that already ended keeps its verdict. Each check that holds such a unit says so once:
+open unit of each live grade of the head as `unbuilt`. A unit another worker leased before that pass, which runs every
+2 seconds, ends on its own and is not tried again. The refused grade retries nothing, whatever `lab.retry` says, and a
+unit that already ended keeps its verdict. Each check that holds an `unbuilt` unit says so once:
 
 ```
 The lab refused this head: its environment needs packages the lab's package cache does not hold: tree-sitter, mcp==2.0.
@@ -3363,7 +3364,7 @@ The summary of every completed check run with units, the required check included
 key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
 log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
 dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
-lease history, or that its job record was gone. An `unbuilt` unit counts as lost and its line reads `refused`; only
+lease history, or that its job record was gone. An `unbuilt` unit is in the count `L lost` and its line reads `refused (unbuilt)`; only
 the unit that was tried has a record, and the others show no link. When the lines pass GitHub's summary limit, the ones
 that fit end with a link to `lab/grades/<run>/checks/<check>.txt`, which holds all of them.
 

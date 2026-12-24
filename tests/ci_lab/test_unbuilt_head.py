@@ -118,6 +118,24 @@ def test_every_live_grade_of_the_head_ends_with_the_refusal(runs: Callable[..., 
 
 
 @pytest.mark.feature("lab-unbuilt-head-refused")
+def test_a_unit_still_running_when_its_head_is_refused_is_not_tried_again_once_its_lease_expires(
+    runs: Callable[..., Run],
+) -> None:
+    run = runs({HEAD_A: pull_plan({"lint": (unit(1), unit(2))})})
+    run.push(HEAD_A, event="pull_request", action="synchronize")
+    run.tick(1000)
+    running, missed = run.lease(slots=2, ttl_ms=100)
+    crashed(run, missed, PACKAGES)
+    run.tick(1001)
+
+    run.tick(1200)
+
+    assert found(run.engine.queue, running.job).state == "lost"
+    assert run.lease(slots=9) == []
+    assert {slot.outcome for slot in run.grade(HEAD_A).units.values()} == {"unbuilt"}
+
+
+@pytest.mark.feature("lab-unbuilt-head-refused")
 def test_a_unit_that_already_ended_keeps_its_verdict_on_a_refused_head(runs: Callable[..., Run]) -> None:
     done, missed, never = unit(1), unit(2), unit(3)
     run = runs({HEAD_A: pull_plan({"lint": (done, missed, never)})})
