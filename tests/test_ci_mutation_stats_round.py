@@ -162,7 +162,7 @@ def test_several_workers_collect_the_ids_one_worker_collects(tmp_path: Path, mon
     assert collect_test_ids(runner, entries, 3) == alone
     assert len({(tmp_path / f"{name}.pid").read_text() for name in "abc"}) == 3
     with pytest.raises(SystemExit) as failed:
-        collect_test_ids(runner, [*entries, "test_c.py::test_missing"], 3)
+        collect_test_ids(runner, ["test_a.py", "test_b.py", "test_c.py::test_missing"], 3)
     assert failed.value.code == 1
 
 
