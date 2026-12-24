@@ -235,6 +235,21 @@ class TestRefusal:
         }
         assert plan_read.sharers(doc, task(doc, "linked")) == ["unlinked"]
 
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    def test_setting_a_malformed_slice_with_a_plan_slice_is_refused_by_name(
+        self,
+        published: str,  # noqa: F811
+    ) -> None:
+        from scripts.swarm_ledger import ledger_core as core
+
+        add(published, "a", plan_slice="first")
+        add(published, "b", plan_slice="second")
+        fields = {"plan_slice": "first", "slice": "bad"}
+        op = {"op": "task_update", "id": "move", "by": "planner", "item": "tasks/b", "fields": fields}
+        core.check_op(op)
+        state, rejected = core.sync(published, ops=[op])
+        assert (rejected, state["_meta"]["warnings"]) == (["move"], ["task b needs a slice as its parent, not bad"])
+
 
 class TestIntent:
     def test_a_shared_table_slice_is_judged_only_on_the_row_naming_the_task(self, table):

@@ -118,7 +118,7 @@ def _document(doc: dict[str, Any], task: dict[str, Any]) -> str:
     """The plan a task's lines count in: its slice's plan, which a republish moves while the task's link stays, else the
     plan its own link names, else its phase's plan."""
     if held := str(task.get("slice") or ""):
-        return f"plans/{held.split('/')[1].split('.')[0]}"
+        return f"plans/{held.removeprefix('slices/').partition('.')[0]}"
     link = str(task.get("plan_url") or "")
     if own := _plan_of(doc, link):
         return own
