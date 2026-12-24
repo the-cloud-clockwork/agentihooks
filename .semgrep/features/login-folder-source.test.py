@@ -34,6 +34,12 @@ def linked_slot_of_the_caller(folder, environ):
     return slot_links.build(folder, claude_home(environ), {})
 
 
+def resolved_and_then_ignored(folder, environ):
+    source = outside_login(environ)
+    # ruleid: feature-login-folder-source
+    return _rebuild(folder, claude_home(environ), config=source)
+
+
 def from_the_resolver(folder, environ):
     source = outside_login(environ)
     rendered = claude_home(source)

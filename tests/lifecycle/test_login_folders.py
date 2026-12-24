@@ -70,7 +70,7 @@ def test_an_ended_old_copy_goes_once_its_conversations_are_in_the_shared_folder(
 
     assert sweep(layout) == [(str(home), "removed")]
 
-    assert not home.parent.exists()
+    assert not home.exists() and (home.parent / "owner.lock").is_file()
     assert (main / TALK).read_text() == "one\ntwo\n"
     assert (main / "projects" / "-work" / "only-here.jsonl").read_text() == "mine\n"
     assert (main / "projects" / "-work" / "behind.jsonl").read_text() == "one\ntwo\n"
@@ -92,7 +92,7 @@ def test_removing_a_linked_folder_leaves_what_it_links_to(layout: tuple[Path, Pa
 
     assert sweep(layout) == [(str(home), "removed")]
 
-    assert not home.parent.exists()
+    assert not home.exists() and (home.parent / "owner.lock").is_file()
     assert (main / TALK).read_text() == "kept\n"
     assert (main / "rules" / "one.md").read_text() == "rule"
 
@@ -154,14 +154,45 @@ def test_a_dry_run_only_reports(layout: tuple[Path, Path, Path]) -> None:
 
 
 @pytest.mark.feature("login-folder-sweep")
-def test_a_conversation_the_shared_folder_holds_shorter_keeps_the_old_folder(layout: tuple[Path, Path, Path]) -> None:
+@pytest.mark.parametrize(("held", "shared"), [((3, 90), (1, 50)), ((1, 50), (3, 90))], ids=["held", "shared"])
+def test_a_conversation_whose_newer_file_is_shorter_keeps_the_old_folder(
+    layout: tuple[Path, Path, Path], held: tuple[int, int], shared: tuple[int, int]
+) -> None:
     main, state, _ = layout
     home = state / "claude-ai" / "s_fork" / "claude"
-    write(home / TALK, "one\ntwo\nthree\n", age=90)
-    write(main / TALK, "one\n", age=50)
+    write(home / TALK, "line\n" * held[0], age=held[1])
+    write(main / TALK, "line\n" * shared[0], age=shared[1])
 
     assert sweep(layout) == [(str(home), "error")]
-    assert (home / TALK).read_text() == "one\ntwo\nthree\n" and (main / TALK).read_text() == "one\n"
+    assert (home / TALK).read_text() == "line\n" * held[0]
+    assert (main / TALK).read_text() == "line\n" * shared[0]
+
+
+@pytest.mark.feature("login-folder-sweep")
+def test_a_file_a_session_made_in_its_linked_folder_moves_to_the_main_folder(layout: tuple[Path, Path, Path]) -> None:
+    main, state, _ = layout
+    home = linked(main, state, "s_made")
+    (home / "CLAUDE.md").symlink_to(write(main / "CLAUDE.md", "today"))
+    write(home / "history.jsonl", "typed\n")
+    write(home / "policy-limits.json", "{}")
+
+    assert sweep(layout) == [(str(home), "removed")]
+    assert (main / "history.jsonl").read_text() == "typed\n"
+    assert not (main / "policy-limits.json").exists() and not (main / ".claude.json").exists()
+
+
+@pytest.mark.feature("login-folder-sweep")
+def test_a_folder_rebuilt_while_the_sweep_waits_for_its_lock_stays(
+    layout: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, state, _ = layout
+    home = linked(main, state, "s_rebuilt")
+    snap = later()
+    seen = iter([(snap.now - 700, 1), (snap.now - 5, 1)])
+    monkeypatch.setattr(login_folders, "walk_stats", lambda path: next(seen))
+
+    assert sweep(layout, snap) == []
+    assert home.is_dir()
 
 
 @pytest.mark.feature("login-folder-sweep")

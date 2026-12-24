@@ -53,8 +53,11 @@ def differences(environ: Mapping[str, str]) -> list[str]:
     if agent and home.parent.name != aicode_tokens.slug(agent):
         return [FOREIGN.format(name=home.parent.name)]
     source = _source(home, environ)
-    skills = sorted(_names(source / "skills") | _names(home / "skills"))
-    entries = [f"skills/{name}" for name in skills] + [f"plugins/{name}" for name in sorted(_names(source / "plugins"))]
+    entries = [
+        f"{kind}/{name}"
+        for kind in ("skills", "plugins")
+        for name in sorted(_names(source / kind) | _names(home / kind))
+    ]
     return [name for name in (*SERVED, *entries) if not _same(home, source, name)]
 
 

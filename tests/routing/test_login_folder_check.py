@@ -96,6 +96,10 @@ def _own_skill(home: Path) -> None:
     (home / "skills" / "two").mkdir()
 
 
+def _own_plugin(home: Path) -> None:
+    (home / "plugins" / "two").mkdir()
+
+
 def _no_plugins(home: Path) -> None:
     shutil.rmtree(home / "plugins")
 
@@ -111,6 +115,7 @@ def _no_plugins(home: Path) -> None:
         (_stale_styles, "output-styles"),
         (_copied_skill, "skills/one"),
         (_own_skill, "skills/two"),
+        (_own_plugin, "plugins/two"),
         (_no_plugins, "plugins/one"),
     ],
 )
