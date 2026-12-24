@@ -185,6 +185,15 @@ def test_a_complete_report_without_landings_is_computed_again(monkeypatch: pytes
     assert delivery_week.due(redis, now) is False
 
 
+def test_an_unfinished_later_week_leaves_the_last_ended_week_not_due() -> None:
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    delivery_week.save(redis, {"week": "2026-12-07", "landings": 301, "complete": True})
+    delivery_week.save(redis, {"week": "2026-12-14", "landings": 5, "complete": False})
+    assert delivery_week.due(redis, datetime(2026, 12, 16, 12, tzinfo=UTC)) is False
+
+
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
     compared: list[Any] = [SwarmError("HTTP 404"), ""]
