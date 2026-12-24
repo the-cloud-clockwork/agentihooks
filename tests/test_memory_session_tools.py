@@ -241,7 +241,9 @@ def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_gr
     reads = {
         name: getattr(propagator, name)
         for name, method in inspect.getmembers(revocation.Propagator, inspect.isfunction)
-        if not name.startswith("_") and "grant" in inspect.signature(method).parameters
+        if not name.startswith("_")
+        and "__mutmut_" not in name
+        and "grant" in inspect.signature(method).parameters
     }
     assert set(reads) == {"pack", "lesson"}
     for name, read in reads.items():
