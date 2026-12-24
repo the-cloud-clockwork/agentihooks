@@ -282,12 +282,12 @@ def _requirement(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement
         return Requirement(key, "nested", problems=() if known else (f"{uses} is not in the tree",))
     if uses.partition("@")[0].endswith(f"/{EXECUTOR_FILE}"):
         return _carried(key, job, workflow, tree)
+    if key.startswith(f"{EXECUTOR_FILE}/") and is_candidate(workflow):
+        return Requirement(key, "admitted")
     if LABEL.search(json.dumps(runner, default=str)):
         return _direct(key, job, workflow, tree)
     if runner == HOSTED:
         return Requirement(key, "hosted")
-    if runner == ADMITTED_RUNNER and is_candidate(workflow):
-        return Requirement(key, "admitted")
     return Requirement(key, "unresolved", problems=(f"the report cannot read where {uses or runner} runs",))
 
 

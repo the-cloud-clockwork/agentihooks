@@ -95,6 +95,7 @@ def fixture_contract() -> dict[str, Any]:
 
     contract = candidate_contract()
     admission = contract["jobs"]["admission"]
+    admission["runs-on"] = HOSTED
     admission["steps"] = [*admission["steps"][:2], deepcopy(ADMIT)]
     for job in contract["jobs"].values():
         if job["runs-on"] == ADMITTED_RUNNER:
@@ -123,6 +124,7 @@ def _call(recipe: str, command: str) -> dict[str, Any]:
 def proof_workflow() -> dict[str, Any]:
     """The dispatch and diffcheck push proof that calls the fixture in sequence and verifies what callers receive."""
     from scripts.ci_branch_lanes import GROUP
+    from scripts.ci_runner_trust import home
 
     observed = {
         variable(job, key): "${{ needs." + job + "." + ("result" if key == "result" else "outputs." + key) + " }}"
@@ -163,7 +165,7 @@ def proof_workflow() -> dict[str, Any]:
             "verify": {
                 "needs": list(CALLS),
                 "if": "${{ !cancelled() }}",
-                "runs-on": HOSTED,
+                "runs-on": home("light"),
                 "timeout-minutes": 5,
                 "steps": [
                     {"uses": "actions/checkout@v4", "with": checkout},

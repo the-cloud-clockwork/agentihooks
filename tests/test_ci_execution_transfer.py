@@ -9,6 +9,7 @@ from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
 from scripts.ci_executor import ActionStep, CheckoutStep, Recipe, Revision, RunStep, candidate_contract, is_candidate
 from scripts.ci_executor.steps import render_steps
 from scripts.ci_executor.transfer import check
+from tests.test_ci_runner_trust import POLICY
 
 pytestmark = pytest.mark.unit
 
@@ -515,12 +516,12 @@ def test_transfers_recipe_plants_are_red(plant: str) -> None:
     else:
         step["with"]["path"] = "protected/.github/actions"
     table = {
-        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "hosted" if name == "admission" else "admitted"
+        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "light" if name == "admission" else "admitted"
         for name in contract["jobs"]
     }
     assert not is_candidate(contract)
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
-    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {})
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, POLICY)
     assert not ci_branch_lanes.protected_executor(contract)
     if plant != "broadened_save":
         with pytest.raises(ValueError):

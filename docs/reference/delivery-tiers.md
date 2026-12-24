@@ -35,6 +35,13 @@ Work on this repository lands on `dev` by direct push, so no new workflow may st
 
 A pull request from an outside contributor or a fork never runs on our own runners: its jobs run on GitHub's hosted runners only, and in a swarm a master reads it.
 
+The operator's own builds run on his own runners: a push, a schedule, a dispatch, a release, a merge group or a pull request of the repository itself by an actor of `.github/workflows/trusted-actors.json`. Each job makes that choice in its `runs-on`, and `.github/runner-classes.json` names its home set. Two checks hold it:
+
+- `python -m scripts.ci_runner_classes` is red on a job of a home class that names `ubuntu-latest`, and on a `hosted` job without a reason in `.github/hosted-reasons.json`.
+- `python -m scripts.ci_runner_trust` is red on a job that can land at home in a workflow that any other event can start, such as `workflow_run`, `issue_comment` or `pull_request_review`, also through a workflow that calls it.
+
+The full gate grades with the checks of the last promoted `dev` revision, and callers run the copy of `protected-execution.yml` on `main`. So a new version of that file takes two releases. The first one carries its digest as `CANDIDATE_DIGEST` and the digest of the installed file as `PREVIOUS_DIGEST` in `scripts/ci_executor/digests.py`. After that release, `python -m scripts.ci_executor.fixture --write .github/workflows` writes the file, and the second release brings it to every caller.
+
 `Gate — Protected` also works without a pull request run of Tests. When the `test.yml` on the base branch has no `pull_request` trigger, `scripts.ci_tests_start` does not wait for that run and `scripts.gate_required_status` follows the protected grade. While the base branch has the trigger, a head without the run stays held, also when the head removes the trigger itself.
 
 ## Lab authority and back pressure
@@ -1432,7 +1439,7 @@ gh run view <run id> --log | grep -E '"requeue"|Log only'
 
 ### Stalled runs
 
-A job whose runner pod or node vanished can stay `in_progress` with no failure, so its Tests run never completes and Queue retry never sees it. The Lost runner workflow, `.github/workflows/lost-runner.yml`, is scheduled every ten minutes (GitHub can start scheduled runs late) on a hosted runner, queues on a shared hosted lane, and runs `python -m scripts.ci_lost_runner --repo <owner>/<repo>` with the TCC Main CI app token. It examines every unfinished Tests run (in progress, queued, pending, waiting or requested), whatever its event. A run is stalled when:
+A job whose runner pod or node vanished can stay `in_progress` with no failure, so its Tests run never completes and Queue retry never sees it. The Lost runner workflow, `.github/workflows/lost-runner.yml`, is scheduled every ten minutes (GitHub can start scheduled runs late) on the light home runner set, queues on a shared hosted lane, and runs `python -m scripts.ci_lost_runner --repo <owner>/<repo>` with the TCC Main CI app token. It examines every unfinished Tests run (in progress, queued, pending, waiting or requested), whatever its event. A run is stalled when:
 
 - a job started at least ten minutes ago and runs on a self-hosted runner that is absent from or offline in the organization runner list,
 - no other job is running on a live runner,

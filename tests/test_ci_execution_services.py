@@ -12,6 +12,7 @@ from scripts.ci_executor.services import (
     check_services,
     service,
 )
+from tests.test_ci_runner_trust import POLICY
 
 pytestmark = pytest.mark.unit
 
@@ -169,12 +170,12 @@ def test_services_recipe_plants_are_red() -> None:
     job = contract["jobs"]["execute_services"]
     job["services"]["redis"]["ports"] = ["6379:6379"]
     table = {
-        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "hosted" if name == "admission" else "admitted"
+        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "light" if name == "admission" else "admitted"
         for name in contract["jobs"]
     }
     assert not is_candidate(contract)
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
-    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {})
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, POLICY)
     assert not ci_branch_lanes.protected_executor(contract)
     with pytest.raises(ValueError, match="carried shape"):
         Service(REDIS, **{k: v for k, v in job["services"]["redis"].items() if k != "ports"}, ports=("6379:6379",))

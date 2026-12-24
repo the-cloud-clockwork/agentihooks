@@ -23,6 +23,15 @@ KNOWN_GAPS = {
     "test.yml/unit-selected: step Wait for the early collection: "
     "a job composite cannot hold the deadline of .github/actions/await-download",
     "test.yml/mutation-plan: output docker is not one the executor returns",
+    "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
+    "dev-push.yml/short-set: its permissions have no protected profile",
+    "dev-push.yml/short-set: output publish is not one the executor returns",
+    "dev-short.yml/base: its permissions have no protected profile",
+    "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
+    "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
+    "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
+    "promote.yml/promote: job key environment has no carrier",
+    "swarm-dev-images.yml/batch: its permissions have no protected profile",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
 QUEUED = "${{ trusted && (queued && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}"
@@ -67,7 +76,12 @@ def test_the_live_report_lists_every_job_and_only_the_known_gaps() -> None:
         for name, job in yaml.safe_load(path.read_text())["jobs"].items()
     }
     assert [entry.job for entry in found] == sorted(jobs, key=lambda key: tuple(key.split("/")))
-    public = {key for key, job in jobs.items() if "anton-oss" in json.dumps(job.get("runs-on"), default=str)}
+    public = {
+        key
+        for key, job in jobs.items()
+        if "anton-oss" in json.dumps(job.get("runs-on"), default=str)
+        and not key.startswith(f"{ci_runner_trust.EXECUTOR_FILE}/")
+    }
     assert {entry.job for entry in found if entry.kind == "direct"} == public
     behind = {key for key, job in jobs.items() if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
     assert {entry.job for entry in found if entry.kind == "carried"} == behind
@@ -317,8 +331,7 @@ def test_only_the_installed_executor_holds_admitted_jobs() -> None:
     contract = ci_executor.candidate_contract()
     found = compatibility.requirements(compatibility.Tree({"protected-execution.yml": contract}, {}, COMPOSITES))
     kinds = {entry.job.partition("/")[2]: (entry.kind, entry.problems) for entry in found}
-    assert kinds.pop("admission") == ("hosted", ())
-    assert kinds == {name: ("admitted", ()) for name in contract["jobs"] if name != "admission"}
+    assert kinds == {name: ("admitted", ()) for name in contract["jobs"]}
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")

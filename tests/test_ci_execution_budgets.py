@@ -213,7 +213,7 @@ def test_queue_allocation_stays_in_the_admitted_class() -> None:
 
     contract = api.candidate_contract()
     table = {
-        ci_runner_trust.EXECUTOR_FILE + "/" + name: ("hosted" if name == "admission" else "admitted")
+        ci_runner_trust.EXECUTOR_FILE + "/" + name: ("light" if name == "admission" else "admitted")
         for name in contract["jobs"]
     }
     assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, provenance.POLICY) == []
