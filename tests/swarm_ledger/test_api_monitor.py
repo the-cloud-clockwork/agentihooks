@@ -245,7 +245,7 @@ def test_route_reads_the_view_at_the_current_millisecond(monkeypatch: pytest.Mon
     assert reply["revision"] == monitor.resources.revision({"agents": 1})
 
 
-SERVICES = SimpleNamespace(swarm=SimpleNamespace(store=lambda: "store"))
+SERVICES: Any = SimpleNamespace(swarm=SimpleNamespace(store=lambda: "store"))
 
 
 @pytest.mark.feature("monitor-answers-stored-reading")
@@ -285,7 +285,7 @@ def test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_it
         now[0] += 2.0
         return {"agents": 1}
 
-    readings.take(read, Event())
+    readings.take(read, monitor.Attempt())
     now[0] = 100.0 + monitor.EVERY_S - 0.5
     assert readings.answer(read) == ({"agents": 1}, int((monitor.EVERY_S - 0.5) * 1000))
     assert reads == [100.0]
@@ -296,16 +296,32 @@ def test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_it
 def test_a_failed_read_keeps_the_stored_rows_and_is_logged(
     error: Exception, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    readings = monitor.Readings()
-    ended = Event()
-    readings.take(lambda: {"agents": 40}, Event())
-    readings.take(mock.Mock(side_effect=error), ended)
-    assert ended.is_set()
+    readings, attempt = monitor.Readings(), monitor.Attempt()
+    readings.take(lambda: {"agents": 40}, monitor.Attempt())
+    readings.take(mock.Mock(side_effect=error), attempt)
+    assert attempt.ended.is_set()
     assert readings.answer(mock.Mock())[0] == {"agents": 40}
     logged = capsys.readouterr().err.splitlines()
     assert "monitor reading took" in logged[0]
-    assert "monitor reading failed after" in logged[1]
-    assert type(error).__name__ in logged[1]
+    assert f"monitor reading failed with {type(error).__name__}" in logged[1]
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_a_read_that_dies_ends_its_attempt_so_the_next_request_reads_again() -> None:
+    readings, attempt = monitor.Readings(), monitor.Attempt()
+    with pytest.raises(SystemExit):
+        readings.take(mock.Mock(side_effect=SystemExit), attempt)
+    assert attempt.ended.is_set()
+    assert readings.answer(lambda: {"agents": 40})[0] == {"agents": 40}
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_each_failed_first_read_answers_its_own_waiters_with_its_reason() -> None:
+    readings = monitor.Readings()
+    for error, status in ((monitor.RedisError("down"), 503), (KeyError("name"), 500), (monitor.SwarmError("no"), 503)):
+        with pytest.raises(APIError) as caught:
+            readings.answer(mock.Mock(side_effect=error))
+        assert (caught.value.status, caught.value.code) == (status, "storage_error")
 
 
 @pytest.mark.feature("monitor-answers-stored-reading")

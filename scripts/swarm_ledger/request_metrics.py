@@ -532,9 +532,11 @@ def report(hours: float, end: float | None = None) -> dict:
     writes = [row for row in rows if row[1] in WRITES]
     walls = sorted(row[3] for row in writes)
     days, routes = {}, {}
+    answered: list[Row] = rows
     slowest: dict[tuple[str, str], float] = {}
+    for row in answered:
+        slowest[row[1], row[2]] = max(row[3], slowest.get((row[1], row[2]), 0.0))
     for ended, method, route, wall, cpu, *_waits in rows:
-        slowest[method, route] = max(wall, slowest.get((method, route), 0.0))
         entry = routes.setdefault((method, route), {"method": method, "route": route, "count": 0, "cpu_seconds": 0.0})
         entry["count"] += 1
         entry["cpu_seconds"] += cpu

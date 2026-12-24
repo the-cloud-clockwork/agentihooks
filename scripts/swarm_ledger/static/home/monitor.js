@@ -77,19 +77,22 @@ export function monitor() {
   }
   const box = h("aside", { class: "monitor", "aria-labelledby": "monitor-title" },
     h("div", { class: "monitor-head" }, h("h2", { id: "monitor-title" }, "Resource Monitor")), list);
+  let next;
+  const again = (ms) => { clearTimeout(next); next = setTimeout(read, ms); };
   const read = async () => {
+    again(EVERY_MS);
     try {
       const resp = await readMonitor();
       if (!resp.ok) throw new Error(String(resp.status));
       const { data, age_ms: age = 0 } = await resp.json();
       paint(box, data);
       box.dataset.stale = age > OLD_MS ? "yes" : "no";
-      box.title = `Read ${Math.round(age / 1000)} seconds ago`;
+      box.dataset.tip = age > OLD_MS ? `These figures were read ${Math.round(age / 1000)} seconds ago` : "";
     } catch (error) {
       box.dataset.stale = "yes";
-      box.title = `The resources could not be read (${error.message}); the figures are the last ones read`;
+      box.dataset.tip = `The resources could not be read (${error.message}); the figures are the last ones read`;
     }
-    setTimeout(read, box.dataset.stale === "yes" ? SOON_MS : EVERY_MS);
+    if (box.dataset.stale === "yes") again(SOON_MS);
   };
   read();
   return box;

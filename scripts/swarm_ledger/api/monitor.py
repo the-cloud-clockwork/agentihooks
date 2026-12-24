@@ -5,8 +5,9 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from threading import Event, Lock, Thread
-from typing import Any, cast
+from typing import Any
 
 from redis import RedisError
 
@@ -93,13 +94,20 @@ def view(store: object, now_ms: int) -> dict:
     }
 
 
-def reading(services: Services) -> dict:
-    try:
-        return view(services.swarm.store(), int(time.time() * 1000))
-    except SwarmError as exc:
-        raise APIError(503, "storage_error", str(exc)) from None
-    except RedisError as exc:
-        raise APIError(503, "storage_error", "The swarm store is unreachable") from exc
+def refusal(error: Exception) -> APIError:
+    if isinstance(error, SwarmError):
+        return APIError(503, "storage_error", str(error))
+    if isinstance(error, RedisError):
+        return APIError(503, "storage_error", "The swarm store is unreachable")
+    return APIError(500, "storage_error", "Resource could not be read or written")
+
+
+@dataclass
+class Attempt:
+    """One background read, and why it gave no reading once it ended without one."""
+
+    ended: Event = field(default_factory=Event)
+    refused: APIError | None = None
 
 
 class Readings:
@@ -107,49 +115,46 @@ class Readings:
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock, self._lock = clock, Lock()
-        self._held: tuple[float, dict] | None = None
-        self._refused: APIError | None = None
-        self._running: Event | None = None
+        self._held: tuple[float, dict[str, Any]] | None = None
+        self._running: Attempt | None = None
 
-    def answer(self, read: Callable[[], dict]) -> tuple[dict, int]:
+    def answer(self, read: Callable[[], dict[str, Any]]) -> tuple[dict[str, Any], int]:
         """The stored reading and its age in milliseconds, at once; one older than EVERY_S also starts the next read.
         A process with no reading yet waits FIRST_S at most, then raises why there is none."""
         with self._lock:
-            if self._running is None and (self._held is None or self._clock() - self._held[0] >= EVERY_S):
-                running = Event()
-                Thread(target=self.take, args=(read, running), name="monitor-reading", daemon=True).start()
-                self._running, self._refused = running, None
-            held, first = self._held, self._running
-        if held is None and first is not None:
-            first.wait(FIRST_S)
-            with self._lock:
-                held, refused = self._held, self._refused
-            if held is None:
-                raise refused or APIError(503, "storage_error", FIRST)
-        started, data = cast(tuple[float, dict], held)
+            held, attempt = self._held, self._running
+            if attempt is None and (held is None or self._clock() - held[0] >= EVERY_S):
+                attempt = Attempt()
+                Thread(target=self.take, args=(read, attempt), name="monitor-reading", daemon=True).start()
+                self._running = attempt
+        if held is None and attempt is not None:
+            attempt.ended.wait(FIRST_S)
+            held = self._held
+        if held is None:
+            raise (attempt and attempt.refused) or APIError(503, "storage_error", FIRST)
+        started, data = held
         return data, int((self._clock() - started) * 1000)
 
-    def take(self, read: Callable[[], dict], done: Event) -> None:
+    def take(self, read: Callable[[], dict[str, Any]], attempt: Attempt) -> None:
         """Take one reading and store it under the moment it began; a failed one leaves the stored reading as it is."""
-        started, held, refused, failed = self._clock(), None, None, ""
+        started, ended = self._clock(), "stopped"
         try:
-            held = (started, read())
-        except APIError as exc:
-            refused, failed = exc, f"{type(exc.__cause__ or exc).__name__}: {exc.__cause__ or exc}"
-        except Exception as exc:
-            refused = APIError(500, "storage_error", "Resource could not be read or written")
-            failed = f"{type(exc).__name__}: {exc}"
-        took = self._clock() - started
-        with self._lock:
-            self._held, self._refused, self._running = held or self._held, refused, None
-        done.set()
-        ended = f"failed after {took:.2f}s: {failed}" if failed else f"took {took:.2f}s"
-        sys.stderr.write(f"{time.strftime('%H:%M:%S')} monitor reading {ended}\n")
+            self._held = started, read()
+            ended = "took"
+        except Exception as error:
+            attempt.refused = refusal(error)
+            ended = f"failed with {type(error).__name__}: {error} after"
+        finally:
+            with self._lock:
+                self._running = None
+            attempt.ended.set()
+            took = self._clock() - started
+            sys.stderr.write(f"{time.strftime('%H:%M:%S')} monitor reading {ended} {took:.2f}s\n")
 
 
 READINGS = Readings()
 
 
-def route(services: Services) -> dict:
-    data, age_ms = READINGS.answer(lambda: reading(services))
+def route(services: Services) -> dict[str, Any]:
+    data, age_ms = READINGS.answer(lambda: view(services.swarm.store(), int(time.time() * 1000)))
     return {"data": data, "age_ms": age_ms, "revision": resources.revision(data)}
