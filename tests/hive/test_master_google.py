@@ -7,6 +7,7 @@ Google's token endpoint; the hub's answer is sealed by the hub's own code.
 import base64
 import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -265,6 +266,13 @@ def _commands(folder: Path) -> list[str]:
     return [line for line in found if str(folder) in line]
 
 
+def _written(pipe: Path) -> str:
+    """What the first writer of a named pipe wrote, for as long as a session may take."""
+    with os.fdopen(os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)) as reader:
+        assert select.select([reader], [], [], WAIT_S)[0], "gws never ran"
+        return reader.read()
+
+
 def _openable(path: str) -> bool:
     """Whether another process of this user opens the file."""
     code = f"open({path!r}, 'rb').close()"
@@ -334,7 +342,7 @@ def test_no_other_process_of_the_user_opens_the_holder_or_the_gws_it_runs(start:
     pipe = tmp_path / "pipe"
     os.mkfifo(pipe)
     master = start(calls=(("-c", f"echo $$ > {pipe}; read -r line < {pipe}"),))
-    gws = int(pipe.read_text())
+    gws = int(_written(pipe))
     private = [_openable(f"/proc/{gws}/{name}") for name in ("environ", "mem")]
     pipe.write_text("go\n")
     holder = master.holder()
