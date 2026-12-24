@@ -122,7 +122,8 @@ def test_the_step_is_left_out_once_its_hold_is_retired(
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    redis.set(f"{hold_expiry.KEY}:{ci_prepush.UNTESTED_HOLD}", f'{{"status": "{status}"}}')
+    metric = hold_expiry.HOLDS[ci_prepush.UNTESTED_HOLD].metric
+    redis.set(f"{hold_expiry.KEY}:{ci_prepush.UNTESTED_HOLD}", f'{{"metric": "{metric}", "status": "{status}"}}')
     monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
     _commit(checked, {"scripts/lost.py": HOLDS}, "new")
 

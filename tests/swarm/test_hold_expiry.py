@@ -240,6 +240,7 @@ def test_a_hold_whose_number_changed_drops_the_old_baseline_and_is_watched_again
     store = redis()
     store.set(f"{hold_expiry.KEY}:probe", json.dumps({"activated_ms": 0, "baseline": 3.0, "status": status, **named}))
     monkeypatch.setattr(hold_expiry, "HOLDS", PROBE)
+    assert hold_expiry.live(store, "probe") is True
     assert hold_expiry.start(store, 10 * HOUR, lambda: None) is True
     assert hold_expiry.evaluate(store, 10 * HOUR, measuring(7.0, 7.0), PROBE) == [
         "hold probe watched: median_hours_open 7.0 over the 48 hours before"

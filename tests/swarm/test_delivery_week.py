@@ -327,6 +327,25 @@ def test_red_runs_per_landing_is_not_measured_when_github_fails(monkeypatch: pyt
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_capped_listing_of_dev_push_runs_is_halved_until_it_fits(monkeypatch: pytest.MonkeyPatch) -> None:
+    halves = {
+        "2026-12-07T00:00:00Z..2026-12-07T23:59:59Z": ("note1", "note2"),
+        "2026-12-08T00:00:00Z..2026-12-08T23:59:59Z": ("note3",),
+    }
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        if "status=failure" not in args[1]:
+            return dev_pushes((landing(1), landing(2), landing(3), landing(4)), {"success": ("note4",)})(
+                args, repo_dir, runner
+            )
+        heads = halves.get(args[1].split("created=")[1].split("&")[0])
+        return json.dumps({"total": 1001 if heads is None else len(heads), "heads": list(heads or ())})
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    assert delivery_week.red_per_landing("o/r", *WINDOW) == pytest.approx(0.75)
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.store_double import StoreDouble
 

@@ -260,7 +260,8 @@ def count_landings(repo_dir: str, weeks: list[datetime], run: Runner) -> dict[st
 
 
 def _run_heads(repo_dir: str, conclusion: str, since: datetime, until: datetime, run: Runner) -> list[str]:
-    """The head of every Dev push run created in [since, until) that ended with the conclusion."""
+    """The head of every Dev push run created in [since, until) that ended with the conclusion, the window halved while
+    a listing caps its answer."""
     span = f"{_stamp(since.timestamp())}..{_stamp(until.timestamp() - 1)}"
     path = (
         f"repos/{{owner}}/{{repo}}/actions/workflows/{SHORT_RUN}/runs?event=push&branch=dev&status={conclusion}"
@@ -269,9 +270,12 @@ def _run_heads(repo_dir: str, conclusion: str, since: datetime, until: datetime,
     out: str = READS._gh(["api", path, "--paginate", "--jq", RUN_HEADS], repo_dir, run)
     pages: list[dict[str, Any]] = [json.loads(line) for line in out.splitlines() if line.strip()]
     found: list[str] = [head for page in pages for head in page["heads"]]
-    if not pages or len(found) < pages[0]["total"]:
+    if pages and len(found) >= pages[0]["total"]:
+        return found
+    if not pages or until - since <= MIN_SPLIT:
         raise SwarmError(f"listed {len(found)} of the {conclusion} Dev push runs created in {span}")
-    return found
+    middle = since + (until - since) / 2
+    return _run_heads(repo_dir, conclusion, since, middle, run) + _run_heads(repo_dir, conclusion, middle, until, run)
 
 
 def red_per_landing(repo_dir: str, since: datetime, until: datetime, run: Runner = subprocess.run) -> float | None:

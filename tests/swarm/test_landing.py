@@ -141,7 +141,8 @@ def test_a_landing_shows_the_warnings_of_its_green_check(bench: Bench, capsys: p
     bench.land()
 
     assert bench.dev() == git(bench.root, "rev-parse", "HEAD")
-    assert capsys.readouterr().err == "::warning::a profile lists the skill\n"
+    shown = [line for line in capsys.readouterr().err.splitlines() if not line.startswith("land: ")]
+    assert shown == ["::warning::a profile lists the skill"]
 
 
 @pytest.mark.feature("one-landing-step")

@@ -68,9 +68,12 @@ def _save(redis: Any, name: str, kept: dict[str, Any]) -> None:
 
 
 def live(redis: Any, name: str) -> bool:
-    """Whether the hold still applies: every hold does until its evaluation retires it, and when Redis cannot say."""
+    """Whether the hold still applies: every hold does until an evaluation of its present metric retires it, and when
+    Redis cannot say."""
     try:
-        return state(redis, name).get("status") != RETIRED
+        spec = HOLDS.get(name)
+        kept = watched(redis, spec) if spec else state(redis, name)
+        return kept.get("status") != RETIRED
     except Exception:
         return True
 
