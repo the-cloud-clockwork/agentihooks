@@ -131,6 +131,20 @@ def _artifacts(endpoint: str) -> tuple[list[dict[str, Any]], int]:
     return found, ARTIFACT_PAGES
 
 
+def _record(actions: str, artifact: int) -> bytes:
+    """A record's archive, from the folder ``DEP_RECORDS`` names when an earlier job left it there, else downloaded
+    and left in that folder."""
+    folder = os.environ.get("DEP_RECORDS")
+    held = Path(folder) / f"{artifact}.zip" if folder else None
+    if held is not None and held.is_file():
+        return held.read_bytes()
+    data = _api(f"{actions}/artifacts/{artifact}/zip")
+    if held is not None:
+        held.parent.mkdir(parents=True, exist_ok=True)
+        held.write_bytes(data)
+    return data
+
+
 def _usable(
     pool: ThreadPoolExecutor, actions: str, runs: list[dict[str, Any]], tally: Counter[str]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -147,7 +161,7 @@ def _usable(
             tally["unavailable"] += 1
             continue
         jobs = pool.submit(read_jobs, f"{actions}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", JOB_PAGE)
-        download = pool.submit(_api, f"{actions}/artifacts/{kept[0]['id']}/zip")
+        download = pool.submit(_record, actions, kept[0]["id"])
         tally["requests"] += 2
         passed = {job["name"] for job in jobs.result() if job["conclusion"] == "success"}
         if not (UNIT_JOBS <= passed or COPY_JOB in passed):

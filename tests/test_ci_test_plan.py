@@ -419,6 +419,19 @@ def test_a_usable_record_older_than_ten_cancelled_runs_is_found(monkeypatch):
     ]
 
 
+@pytest.mark.feature("dev-push-keeps-the-coverage-record")
+def test_a_record_an_earlier_job_left_is_not_downloaded_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DEP_RECORDS", str(tmp_path / "records"))
+    _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
+    requests = _counted(monkeypatch)
+    first = ci_test_plan.find_record(REPOSITORY, LATER)
+    second = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert first is not None and first == second
+    assert first[1] == _manifest(1)
+    assert [endpoint for endpoint in requests if endpoint.endswith("/zip")] == [f"{ACTIONS}/artifacts/1/zip"]
+    assert [path.name for path in (tmp_path / "records").iterdir()] == ["1.zip"]
+
+
 def test_the_search_stops_at_its_request_budget_and_reports_every_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

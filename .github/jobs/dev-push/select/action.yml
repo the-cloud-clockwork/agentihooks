@@ -35,6 +35,15 @@ runs:
         path: ~/dev-durations
         key: durations-merged-${{ github.sha }}
         restore-keys: durations-merged-
+    - name: Restore the last coverage record
+      id: restored
+      uses: actions/cache/restore@v4
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+      with:
+        path: ~/dep-records
+        key: dep-records-${{ github.sha }}
+        restore-keys: dep-records-
     - name: Select the tests the change reaches
       id: select
       env:
@@ -48,6 +57,7 @@ runs:
           if [[ -f "$file" ]]; then durations+=("$file"); fi
         done
         set -o pipefail
+        export DEP_RECORDS="$HOME/dep-records"
         python -m scripts.ci_select --base "$BASE" --head "$GITHUB_SHA" --event pull_request --short --legs 20 --durations "${durations[@]}" | tee "$RUNNER_TEMP/selection.txt"
     - name: Hand each leg its test paths
       id: matrix
@@ -55,3 +65,20 @@ runs:
       run: |
         matrix="$(sed -n 's/^files_\([0-9]*\)=\(.*\)$/\1 \2/p' "$RUNNER_TEMP/selection.txt" | jq -Rcn '{include: [inputs | capture("^(?<leg>[0-9]+) (?<paths>.*)$") | .leg |= tonumber]}')"
         echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+    - name: Keep the two newest coverage records
+      id: records
+      shell: bash -e {0}
+      run: |
+        [[ -d ~/dep-records ]] || exit 0
+        cd ~/dep-records
+        mapfile -t held < <(find . -name '*.zip' -printf '%f\n' | sort -rn)
+        (( ${#held[@]} )) || exit 0
+        (( ${#held[@]} < 3 )) || rm -- "${held[@]:2}"
+        echo "key=dep-records-${held[0]%.zip}" >> "$GITHUB_OUTPUT"
+    - name: Save a new coverage record for the next push
+      if: steps.records.outputs.key != '' && steps.records.outputs.key != steps.restored.outputs.cache-matched-key
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ~/dep-records
+        key: ${{ steps.records.outputs.key }}

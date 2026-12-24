@@ -146,6 +146,42 @@ def test_the_short_run_asks_the_selector_for_its_short_form() -> None:
     assert "--short" in line.split()
 
 
+@pytest.mark.feature("dev-push-keeps-the-coverage-record")
+@pytest.mark.parametrize(
+    ("held", "kept", "key"),
+    [
+        ([], [], ""),
+        (["7.zip"], ["7.zip"], "key=dep-records-7\n"),
+        (["7.zip", "9.zip", "12.zip"], ["12.zip", "9.zip"], "key=dep-records-12\n"),
+    ],
+)
+def test_the_selector_keeps_its_newest_records_for_the_next_push(
+    tmp_path: Path, held: list[str], kept: list[str], key: str
+) -> None:
+    steps = yaml.safe_load((ROOT / ".github/jobs/dev-push/select/action.yml").read_text())["runs"]["steps"]
+    [select] = [step for step in steps if step.get("id") == "select"]
+    [trim] = [step for step in steps if step.get("id") == "records"]
+    [restore] = [step for step in steps if step.get("id") == "restored"]
+    [save] = [step for step in steps if step.get("uses", "").startswith("actions/cache/save@")]
+    assert restore["with"]["path"] == save["with"]["path"] == "~/dep-records"
+    assert restore["with"]["restore-keys"] == "dep-records-"
+    assert save["with"]["key"] == "${{ steps.records.outputs.key }}"
+    assert "steps.restored.outputs.cache-matched-key" in save["if"]
+    assert 'export DEP_RECORDS="$HOME/dep-records"' in select["run"]
+    assert steps.index(restore) < steps.index(select) < steps.index(trim) < steps.index(save)
+    folder = tmp_path / "dep-records"
+    if held:
+        folder.mkdir()
+    for name in held:
+        (folder / name).touch()
+    output = tmp_path / "output"
+    output.touch()
+    environ = {**os.environ, "HOME": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", trim["run"]], check=True, env=environ, cwd=tmp_path)
+    assert sorted(path.name for path in folder.glob("*")) == sorted(kept)
+    assert output.read_text() == key
+
+
 @pytest.mark.feature("dev-images-follow-the-short-set")
 def test_only_a_green_short_set_publishes_the_dev_images() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
