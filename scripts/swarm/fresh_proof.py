@@ -98,11 +98,43 @@ def _receipt_rule() -> bool:
 
 
 def _hold_expiry() -> bool:
-    from scripts.swarm import hold_expiry
+    """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
+    baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.swarm import delivery_week, hold_expiry
+
+    def measure(metric: str, since_ms: int, until_ms: int) -> float:
+        return 7.0
+
+    now = datetime.now(UTC)
+    push = {"activity_type": "push", "timestamp": now.isoformat(), "before": "a", "after": "b"}
+
+    def answer(args: list[str], repo_dir: str, run: Runner) -> str:
+        if "/activity?" in args[1]:
+            return json.dumps(push)
+        if "/compare/" in args[1]:
+            return "1"
+        heads = ["b"] if "status=failure" in args[1] else []
+        return json.dumps({"total": len(heads), "heads": heads})
 
     spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
-    return hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED and hold_expiry.judged(spec, 10.0, 4.0) == (
-        hold_expiry.KEPT
+    old = {"metric": "merged", "activated_ms": 0, "baseline": 3.0, "status": hold_expiry.RETIRED}
+    kept: dict[str, str] = {f"{hold_expiry.KEY}:probe": json.dumps(old)}
+    store = SimpleNamespace(get=kept.get, set=kept.__setitem__)
+    hold_expiry.evaluate(store, 1, measure, {"probe": spec})
+    watch = hold_expiry.state(store, "probe")
+    until = int(now.timestamp() * 1000) + 1000
+    with patch.object(delivery_week, "READS", SimpleNamespace(_gh=answer)):
+        read = hold_expiry.github_measure("o/r")(hold_expiry.RED_PER_LANDING, until - hold_expiry.WINDOW_MS, until)
+    return (
+        hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED
+        and hold_expiry.judged(spec, 10.0, 4.0) == hold_expiry.KEPT
+        and watch["status"] == hold_expiry.WATCHING
+        and math.isclose(watch["baseline"], 7.0)
+        and read is not None
+        and math.isclose(read, 1.0)
     )
 
 

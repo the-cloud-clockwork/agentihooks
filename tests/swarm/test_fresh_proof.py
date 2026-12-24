@@ -149,6 +149,22 @@ def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_f
     assert check() is False
 
 
+@pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.parametrize("fault", ["old baseline kept", "landings not measured"])
+def test_the_hold_check_fails_once_a_changed_number_or_a_window_of_landings_is_ignored(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import delivery_week, hold_expiry
+
+    check = fresh_proof.CHECKS["hold-expiry-verdict"]
+    assert check() is True
+    if fault == "old baseline kept":
+        monkeypatch.setattr(hold_expiry, "watched", lambda redis, spec: hold_expiry.state(redis, spec.name))
+    else:
+        monkeypatch.setattr(delivery_week, "red_per_landing", lambda *args: None)
+    assert check() is False
+
+
 @pytest.mark.feature("branch-lanes-checkout-imports")
 def test_the_branch_lanes_check_fails_once_a_module_the_grader_imports_leaves_the_checkout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

@@ -19,6 +19,7 @@
     "tests/tick/steps/test_hold_expiry.py::test_the_host_job_starts_nothing_once_every_hold_is_judged",
     "tests/swarm/test_hold_expiry.py::test_a_window_with_landings_and_no_pull_request_measures_the_untested_modules_hold",
     "tests/swarm/test_hold_expiry.py::test_a_hold_whose_number_changed_drops_the_old_baseline_and_is_watched_again",
-    "tests/swarm/test_hold_expiry.py::test_a_hold_stays_in_force_when_the_store_cannot_answer"
+    "tests/swarm/test_hold_expiry.py::test_a_hold_stays_in_force_when_the_store_cannot_answer",
+    "tests/swarm/test_fresh_proof.py::test_the_hold_check_fails_once_a_changed_number_or_a_window_of_landings_is_ignored"
   ]
 }
