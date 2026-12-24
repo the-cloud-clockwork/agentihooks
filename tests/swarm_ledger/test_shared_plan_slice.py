@@ -410,6 +410,34 @@ class TestRelink:
         assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "alpha", "3-5")
         assert relinked["slice"] == ""
 
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("back", ["artifact", "cleared", "unpublished"])
+    def test_a_link_back_to_the_phase_plan_that_names_the_held_slice_gives_its_slice_record(
+        self,
+        published: str,  # noqa: F811
+        back: str,
+    ) -> None:
+        own, _ = own_plan(published, "alpha", OWN)
+        state, _ = add(published, "a", plan_url=own, plan_slice="first")
+        phase_plan = state["phases"][0]["plan"].removeprefix("plans/")
+        links = {"artifact": state["phases"][0]["plan_ref"]["artifact"], "unpublished": f"{PLANS}/unpublished"}
+        relinked, rejected = relink(published, plan_url=links.get(back, ""), plan_slice="first")
+        assert (rejected, relinked["plan_slice"], relinked["plan_lines"]) == ([], "first", "4-6")
+        assert relinked.get("slice") == f"slices/{phase_plan}.first"
+
+    @pytest.mark.feature("plan-shared-slice-own-document")
+    @pytest.mark.parametrize("by_record", [False, True])
+    def test_a_link_that_names_the_held_slice_is_refused_where_another_open_task_holds_it(
+        self,
+        published: str,  # noqa: F811
+        by_record: bool,
+    ) -> None:
+        own, _ = own_plan(published, "alpha", OWN)
+        state, _ = add(published, "b", plan_slice="first")
+        named = {"slice": task(state, "b")["slice"]} if by_record else {"plan_slice": "first"}
+        state, _ = add(published, "a", plan_url=own, plan_slice="first")
+        assert relink(published, plan_url="", **named) == (task(state, "a"), ["relink"])
+
 
 class TestIntent:
     def test_a_shared_table_slice_is_judged_only_on_the_row_naming_the_task(self, table):

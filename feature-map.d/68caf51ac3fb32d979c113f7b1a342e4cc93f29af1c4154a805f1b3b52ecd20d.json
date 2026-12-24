@@ -2,7 +2,7 @@
   "id": "plan-shared-slice-own-document",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-check-reads-own-plan",
-  "behaviour": "Two open tasks of one phase whose own published plans have slices on the same lines are both accepted, also when their slices repeat a slice name of the phase plan, whose slice record only a task on the phase plan gets, by a task add or the hierarchy backfill. A task linked to its own published plan later drops that record, and the backfill drops one it still holds. A task update that links a task to another plan and names no slice gives it the lines of the slice it holds in that plan, and the slice record back when that is the plan of its phase; it is refused when that plan lacks the slice or another open task holds it. Tasks on the same slice of the same plan are still refused, whether they name the plan by its issue link, its stored artifact or only through their phase, and a task a republish moved to a newer phase plan holds its slice in that plan and none in its old one. A task set that names a malformed slice is refused by name.",
+  "behaviour": "Two open tasks of one phase whose own published plans have slices on the same lines are both accepted, also when their slices repeat a slice name of the phase plan, whose slice record only a task on the phase plan gets, by a task add or the hierarchy backfill. A task linked to its own published plan later drops that record, and the backfill drops one it still holds. A task update that links a task to another plan gives it the lines of the slice it names, or of the one it holds when it names none, in that plan, and the slice record back when that is the plan of its phase; it is refused when that plan lacks the slice or another open task holds it, also when the write names the slice the task already holds. Tasks on the same slice of the same plan are still refused, whether they name the plan by its issue link, its stored artifact or only through their phase, and a task a republish moved to a newer phase plan holds its slice in that plan and none in its old one. A task set that names a malformed slice is refused by name.",
   "seam": "scripts.swarm_ledger.plan_read sharers, called by the shared slice refusal on ledger task add and task set, by plan read and by the intent check; scripts.swarm_ledger.ledger_plans with_slice, called by the ledger task add; scripts.swarm_ledger.hierarchy_backfill preview; scripts.swarm_ledger.ledger_tasks apply on a task update that names plan_url",
   "tests": [
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_two_tasks_with_their_own_plans_of_equal_length_in_one_phase_are_both_added",
@@ -17,6 +17,8 @@
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_a_plan_without_the_held_slice_is_refused_and_keeps_the_task",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_to_a_plan_whose_slice_another_open_task_holds_is_refused_and_keeps_the_task",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_that_names_its_slice_takes_the_lines_of_that_slice",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_back_to_the_phase_plan_that_names_the_held_slice_gives_its_slice_record",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRelink::test_a_link_that_names_the_held_slice_is_refused_where_another_open_task_holds_it",
     "tests/swarm_ledger/test_hierarchy_backfill.py::test_backfill_gives_only_a_task_on_its_phase_plan_the_slice_record_of_that_plan",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_a_task_moved_to_a_newer_phase_plan_holds_its_slice_there_and_not_in_its_old_plan",
     "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_a_phase_known_only_by_its_stored_plan_is_the_plan_a_task_link_names",
@@ -25,6 +27,7 @@
     "tests/swarm_ledger/test_plan_hierarchy.py::test_with_slice_names_the_phase_plan_slice_unless_the_link_is_another_published_plan",
     "tests/swarm_ledger/test_plan_hierarchy.py::test_the_slice_record_and_the_shared_slice_check_read_an_own_plan_by_every_link_key",
     "tests/swarm/test_fresh_checks.py::test_the_slice_record_check_fails_once_every_link_or_only_no_link_gets_the_phase_plan_record",
-    "tests/swarm/test_fresh_checks.py::test_the_relink_check_fails_once_a_relink_keeps_its_old_lines_or_gets_no_slice_record_back"
+    "tests/swarm/test_fresh_checks.py::test_the_relink_check_fails_once_a_relink_keeps_its_old_lines_or_gets_no_slice_record_back",
+    "tests/swarm/test_fresh_checks.py::test_the_named_relink_check_fails_once_a_named_slice_gets_no_record_or_no_shared_slice_check"
   ]
 }
