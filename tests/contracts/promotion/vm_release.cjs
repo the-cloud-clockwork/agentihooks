@@ -90,6 +90,24 @@ test('a release that is not a stable tag is refused before any read', async () =
   }
 });
 
+test('a pinned commit is left alone and named, with no pull request read, merged or raised', async () => {
+  const commit = '9faf4c7ab4e6a1d84200b83cd1697bd81b79258b';
+  const f = fixture({ pinned: `${commit}\n`, open: [raisePull(4, 'v2.17.1440')], raisedPin: 'v2.17.1440\n' });
+  const said = [];
+  await raise({ github: f.github, core: { info: line => said.push(line) }, release: '2.17.1453' });
+  assert.deepEqual(f.calls.map(([name]) => name), ['getRef', 'getContent']);
+  assert.equal(said.length, 1);
+  assert.match(said[0], new RegExp(`pins the commit ${commit}.*v2\\.17\\.1453`));
+});
+
+test('a pin that is neither a stable tag nor a full commit hash still fails the run', async () => {
+  for (const pinned of ['dev', '9faf4c7ab', '9FAF4C7AB4E6A1D84200B83CD1697BD81B79258B', '9faf4c7ab4e6a1d84200b83cd1697bd81b79258b0']) {
+    const f = fixture({ pinned: `${pinned}\n` });
+    await assert.rejects(raise({ github: f.github, core: f.core, release: '2.17.1453' }), /Not a stable release tag/);
+    assert.deepEqual(f.named('create'), [], pinned);
+  }
+});
+
 test('a red older raise is closed for the newer release and other pull requests are left alone', async () => {
   const f = fixture({ open: [raisePull(4, 'v2.17.1440'), { number: 6, head: { ref: 'engineer-1', repo: REPO } }],
     raisedPin: 'v2.17.1440\n', gate: ['completed', 'failure'] });
