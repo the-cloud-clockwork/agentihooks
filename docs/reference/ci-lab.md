@@ -92,8 +92,9 @@ Memory admission: each unit carries a charge, `requirements.JOB_MEMORY` by the w
 member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint` unit
 is charged 1 GiB; the `type-gate`, `semgrep` and `test-count` units keep the 3 GiB of their kind. On 24 December 2026
 the reports of one day held no lint process above 536 MiB, and the size check, the one lint gate that starts a process
-pool, reached 681 MiB over its whole process tree on 32 processors, so the lint charge leaves a margin of 343 MiB, half
-the measured figure. A worker with a 4 GiB limit lends at most 3.5 GiB and so runs up to three lint units at a time.
+pool, reached 681 MiB over its whole process tree on 32 processors, the count of the largest lab node, so the lint charge
+leaves a margin of 343 MiB, about half the measured figure. That pool starts one process per processor, so a node with
+more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5 GiB and so runs up to three lint units at a time.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
