@@ -16,9 +16,9 @@ SID = "master-session"
 
 @pytest.fixture(autouse=True)
 def scheduler_storage(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
 
@@ -502,12 +502,11 @@ def test_the_protection_mutation_refusal_binds_the_master_alone(
 
 @pytest.mark.feature("panic-master-keeps-every-tool")
 def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(master, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import blockers
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     store = RedisStore(redis)
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=1))
@@ -523,13 +522,12 @@ def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(
 
 
 def test_the_shell_guard_refuses_another_sessions_push_during_panic(unseated, monkeypatch):
-    import fakeredis
-
     from hooks.context import blocker_window
     from scripts.swarm import panic
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     panic.engage(RedisStore(redis), "sw", "60 errors in the last hour", True, [], 0)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")

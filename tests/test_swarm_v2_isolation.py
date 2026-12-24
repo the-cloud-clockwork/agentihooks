@@ -380,10 +380,10 @@ def test_b_the_guards_are_inert_outside_a_test(monkeypatch, tmp_path_factory):
 
 
 def test_c_an_interrupted_run_leaves_its_lock_and_the_next_run_takes_its_own(tmp_path, rejections):
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    redis = StoreDouble(server)
     redis.set("live:swarm:demo:claim:t1", "live-agent")
     first = build(tmp_path / "one", "run1")
     assert acquire(redis, first, "claim", "worker-1", 60_000)
@@ -402,9 +402,9 @@ def test_c_an_interrupted_run_leaves_its_lock_and_the_next_run_takes_its_own(tmp
 
 
 def test_c_a_sweep_needs_the_owning_run_and_replays_without_a_second_effect(tmp_path, rejections):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     first = build(tmp_path / "one", "run1")
     acquire(redis, first, "claim", "worker-1", 60_000)
     forged = replace(first, run_id="run9")

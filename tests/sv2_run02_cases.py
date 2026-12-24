@@ -100,9 +100,9 @@ def case_b() -> dict:
 
 
 def lost_remote() -> dict:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = store.next_name("sw", "eng")
     target = {"pod_namespace": "workers", "pod_name": "worker-1"}

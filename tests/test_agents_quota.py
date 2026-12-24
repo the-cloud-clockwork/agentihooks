@@ -403,12 +403,11 @@ def test_an_interactive_master_already_listed_is_marked_and_not_listed_twice():
 def _front_door_store(
     monkeypatch: pytest.MonkeyPatch, agents: list["AgentRecord"], live: set[str] | None = None
 ) -> None:
-    import fakeredis
-
     from scripts.swarm import store
     from scripts.swarm.runtime import HerdrRuntime
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     swarm = store.RedisStore(client)
     swarm.create(store.SwarmConfig("sw", "/r", 4, 0))
     for agent in agents:

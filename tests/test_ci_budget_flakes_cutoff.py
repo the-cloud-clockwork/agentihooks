@@ -19,11 +19,11 @@ from tests.test_ci_budget_flakes import NOW_MS, TEST, _budget, _gh
     ids=["before-fix", "after-fix", "old-then-new", "at-merge", "no-merge"],
 )
 def test_followups_only_count_retry_passes_after_the_latest_test_fix(last_retry, merged, remaining, preceding_old):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     added = []
     ledger = SimpleNamespace(followup=lambda slug, text: added.append(text))
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     config = SimpleNamespace(repo="/repo")
     budget = _budget(TEST)
     if preceding_old:

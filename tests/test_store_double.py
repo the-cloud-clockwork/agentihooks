@@ -301,6 +301,15 @@ def test_every_command_raises_our_error_while_the_store_is_cut_off(double: Any) 
 
 
 @pytest.mark.feature("store-test-double")
+def test_a_question_about_logins_is_answered_as_where_no_redis_runs(double: Any) -> None:
+    assert double.acl_setuser("hive-m1", enabled=True) is True
+    assert double.acl_whoami() == "" and double.acl_getuser("hive-m1") is None and double.acl_deluser("hive-m1") is None
+    assert double.config_get("maxmemory") == {} and double.keys("*") == []
+    with pytest.raises(NotImplementedError, match="acl_users"):
+        double.acl_users()
+
+
+@pytest.mark.feature("store-test-double")
 def test_the_hook_sees_each_command_as_redis_would_be_sent_it(double: Any) -> None:
     sent: list[tuple[Any, ...]] = []
     double.server.on_command = lambda *command: sent.append(command)
@@ -368,7 +377,7 @@ def test_a_spy_on_a_method_nothing_calls_is_refused(double: Any, monkeypatch: py
             monkeypatch.setattr(double.pipeline(), name, print)
         with pytest.raises(AttributeError):
             monkeypatch.setattr(type(double), name, print)
-    for call in (lambda: double.eval("return 1", 0), lambda: double.acl_setuser("x"), lambda: double.pipeline().bitop):
+    for call in (lambda: double.eval("return 1", 0), lambda: double.acl_users(), lambda: double.pipeline().bitop):
         with pytest.raises(NotImplementedError):
             call()
 

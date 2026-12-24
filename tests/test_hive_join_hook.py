@@ -10,13 +10,12 @@ from tests.test_hook_manager import quiet_session_start as quiet_session_start
 
 
 def test_hive_hook_starts_and_ends_the_same_execution(monkeypatch, tmp_path):
-    from fakeredis import FakeRedis
-
     from hooks.context import hive_join
     from scripts.hive import join_checks, join_report
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = client.next_name("sw", "eng")
     agent = store.AgentRecord(name, "eng", "task", hive="worker", harness="claude", seat="eng-1@sw")
@@ -60,13 +59,12 @@ def test_hive_hook_starts_and_ends_the_same_execution(monkeypatch, tmp_path):
 def test_a_session_end_records_its_reason_on_the_report_the_beat_ended_first(
     monkeypatch: pytest.MonkeyPatch, session: str, reason: str, status: str | int
 ) -> None:
-    from fakeredis import FakeRedis
-
     from hooks.context import hive_join
     from scripts.hive import join_report
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     record = store.AgentRecord(client.next_name("sw", "eng"), "eng", "task", hive="worker", seat="eng-1@sw")
     agent = client.start_execution("sw", record)
@@ -101,15 +99,14 @@ def test_session_outside_a_swarm_does_not_connect(monkeypatch):
 def test_root_hive_session_writes_its_join_report_without_a_member_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from fakeredis import FakeRedis
-
     from hooks.context import hive_join
     from scripts.hive import join_checks, join_report
     from scripts.swarm import commands, store
+    from tests.store_double import StoreDouble
 
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.setenv("SWARM_HIVE_ID", "root")
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = client.next_name("sw", "eng")
     agent = store.AgentRecord(name, "eng", "task", hive=commands.hive_id(), harness="claude", seat="eng-1@sw")
@@ -134,13 +131,12 @@ def test_root_hive_session_writes_its_join_report_without_a_member_id(
 
 
 def _root_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Any, Any, dict[str, str]]:
-    from fakeredis import FakeRedis
-
     from scripts.swarm import commands, store
+    from tests.store_double import StoreDouble
 
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.setenv("SWARM_HIVE_ID", "root")
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = client.next_name("sw", "eng")
     agent = store.AgentRecord(name, "eng", "task", hive=commands.hive_id(), harness="claude", seat="eng-1@sw")
@@ -243,13 +239,12 @@ def test_hive_report_failure_does_not_abort_the_session_or_log_details(monkeypat
 
 
 def test_hive_hook_reports_defaults_for_the_named_agent_once(monkeypatch):
-    from fakeredis import FakeRedis
-
     from hooks.context import hive_join
     from scripts.hive import join_checks, join_report
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=2, max_ci=0))
     seated = []
     for slot, task in enumerate(("other", "task"), start=1):
@@ -312,13 +307,12 @@ def test_hive_hook_reports_defaults_for_the_named_agent_once(monkeypatch):
 def test_failed_startup_ledger_checks_recover_in_the_same_agent_session(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
-    from fakeredis import FakeRedis
-
     from hooks.context import hive_join
     from scripts.hive import join_checks, join_report
     from scripts.swarm import launch_check, ledger_client, store
+    from tests.store_double import StoreDouble
 
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = client.start_execution(
         "sw", store.AgentRecord(client.next_name("sw", "eng"), "eng", "task", hive="worker", seat="eng-1@sw")
@@ -368,12 +362,11 @@ def test_posttool_dispatch_rechecks_the_agent_hive_report(monkeypatch):
 
 
 def _events_agent(monkeypatch: pytest.MonkeyPatch, home: Path, harness: str, profile: str) -> tuple[Any, Any]:
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks, join_report
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client = store.RedisStore(StoreDouble())
     client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = client.next_name("sw", "eng")
     agent = store.AgentRecord(name, "eng", "task", hive="worker", harness=harness, profile=profile, seat="eng-1@sw")

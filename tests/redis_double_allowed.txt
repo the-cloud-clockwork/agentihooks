@@ -303,27 +303,7 @@ tests/seat_brief/test_seat_brief.py: moves in landing 8
 tests/seat_brief/test_seat_show.py: moves in landing 8
 tests/seat_brief/test_shares.py: moves in landing 8
 tests/storage/conftest.py: proves the errors of the Redis client are ours
-tests/sv2_ctl01_cases.py: moves in landing 6
-tests/sv2_ctl02_cases.py: moves in landing 6
-tests/sv2_ctl03_cases.py: moves in landing 6
-tests/sv2_ctl04_cases.py: moves in landing 6
-tests/sv2_git01_cases.py: moves in landing 6
-tests/sv2_hdr05_cases.py: moves in landing 6
-tests/sv2_kub02_cases.py: moves in landing 6
-tests/sv2_ldg02_cases.py: moves in landing 6
-tests/sv2_mst01_cases.py: moves in landing 6
-tests/sv2_mst03_cases.py: moves in landing 6
-tests/sv2_mst04_cases.py: moves in landing 6
-tests/sv2_obs04_cases.py: moves in landing 6
-tests/sv2_obs05_cases.py: moves in landing 6
-tests/sv2_run02_cases.py: moves in landing 6
-tests/sv2_run03_cases.py: moves in landing 6
-tests/sv2_run04_cases.py: moves in landing 6
-tests/sv2_run05_cases.py: moves in landing 6
-tests/sv2_ux01_cases.py: moves in landing 6
-tests/sv2_ux02_cases.py: moves in landing 6
-tests/sv2_ux04_cases.py: moves in landing 6
-tests/sv2_ux05_cases.py: moves in landing 6
+tests/sv2_ctl01_cases.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/swarm/health/test_night_watch_step_nats.py: runs the Lua CAS of scripts/swarm/health/night_watch.py
 tests/swarm/test_archive_in_pages.py: proves the paged archive on the Redis backend beside the records one
 tests/swarm/test_capacity.py: proves what a Redis login with a key grant may count
@@ -374,61 +354,10 @@ tests/swarm_ledger/test_swarm_control_env.py: moves in landing 10
 tests/swarm_ledger/test_swarm_panel.py: moves in landing 10
 tests/swarm_ledger/test_talk_count.py: moves in landing 10
 tests/swarm_ledger/test_talk_executor.py: moves in landing 10
-tests/test_agents_quota.py: moves in landing 6
-tests/test_ci_budget_defects.py: moves in landing 6
-tests/test_ci_budget_flakes.py: moves in landing 6
-tests/test_ci_budget_flakes_cutoff.py: moves in landing 6
 tests/test_ci_select.py: plants a test file that loads it, as text
-tests/test_context_recycle_expert.py: moves in landing 6
-tests/test_deps_pod_identity.py: moves in landing 6
-tests/test_event_relay.py: moves in landing 6
-tests/test_expert_handoffs_check.py: moves in landing 6
-tests/test_expert_missions_check.py: moves in landing 6
-tests/test_expert_proofs_check.py: moves in landing 6
-tests/test_fable_launch_routes.py: moves in landing 6
-tests/test_hive_join_hook.py: moves in landing 6
-tests/test_host_guard_sync.py: moves in landing 6
-tests/test_kind_drain_agent.py: moves in landing 6
 tests/test_live_redis_guard.py: proves the key guard on the Redis client
-tests/test_master_coding.py: moves in landing 6
-tests/test_master_question.py: moves in landing 6
-tests/test_mcp_workflows.py: moves in landing 6
-tests/test_swarm_controller_probes.py: moves in landing 6
-tests/test_swarm_execution_card.py: moves in landing 6
-tests/test_swarm_lifecycle.py: moves in landing 6
-tests/test_swarm_redis_grace.py: moves in landing 6
-tests/test_swarm_redis_key_prefix.py: moves in landing 6
-tests/test_swarm_v2_account_listing.py: moves in landing 6
-tests/test_swarm_v2_approved_accounts.py: moves in landing 6
-tests/test_swarm_v2_artifacts_grant.py: moves in landing 6
-tests/test_swarm_v2_commands.py: moves in landing 6
-tests/test_swarm_v2_control_service.py: moves in landing 6
-tests/test_swarm_v2_controller.py: moves in landing 6
-tests/test_swarm_v2_deployed_runtime.py: moves in landing 6
-tests/test_swarm_v2_fleet_dashboard.py: moves in landing 6
-tests/test_swarm_v2_front_door.py: moves in landing 6
-tests/test_swarm_v2_health.py: moves in landing 6
-tests/test_swarm_v2_herdr_hive_lifecycle.py: moves in landing 6
-tests/test_swarm_v2_herdr_operator_service.py: moves in landing 6
-tests/test_swarm_v2_herdr_publications.py: moves in landing 6
-tests/test_swarm_v2_herdr_visibility.py: moves in landing 6
-tests/test_swarm_v2_isolation.py: moves in landing 6
-tests/test_swarm_v2_kubernetes_terminal.py: moves in landing 6
-tests/test_swarm_v2_kubernetes_terminal_views.py: moves in landing 6
-tests/test_swarm_v2_launch.py: moves in landing 6
-tests/test_swarm_v2_master_scale.py: moves in landing 6
-tests/test_swarm_v2_master_seats.py: moves in landing 6
-tests/test_swarm_v2_master_step.py: moves in landing 6
-tests/test_swarm_v2_masters_channel.py: moves in landing 6
-tests/test_swarm_v2_observe.py: moves in landing 6
-tests/test_swarm_v2_operations.py: moves in landing 6
-tests/test_swarm_v2_operator_setup.py: moves in landing 6
-tests/test_swarm_v2_operator_terminal.py: moves in landing 6
-tests/test_swarm_v2_process.py: moves in landing 6
-tests/test_swarm_v2_proof_swarm.py: moves in landing 6
-tests/test_swarm_v2_scratch_swarms.py: moves in landing 6
-tests/test_swarm_v2_telemetry.py: moves in landing 6
-tests/test_swarm_v2_terminal_jump.py: moves in landing 6
+tests/test_swarm_redis_key_prefix.py: proves the key guard on the Redis client and inside a child pytest run
+tests/test_swarm_v2_operations.py: proves the journal takes one Redis connection for each transaction
 tests/tick/steps/test_autoscaler_alert.py: moves in landing 9
 tests/tick/steps/test_delivery_week.py: moves in landing 9
 tests/tick/steps/test_drop_remote.py: moves in landing 9

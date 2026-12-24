@@ -49,9 +49,9 @@ class TestResolveEventSessionId:
 
 @pytest.fixture
 def fake_redis(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeStrictRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr("hooks.observability.event_relay._store", lambda: fake)
     return fake
 

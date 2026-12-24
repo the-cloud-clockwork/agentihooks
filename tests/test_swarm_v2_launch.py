@@ -61,9 +61,9 @@ class Homes:
 
 class World:
     def __init__(self, monkeypatch, cap=1, runtime=None, homes=None):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
         self.clock = [1000]
         monkeypatch.setattr("time.time", lambda: self.clock[0] / 1000)

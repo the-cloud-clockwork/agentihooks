@@ -843,19 +843,17 @@ def test_a_repeated_registration_reports_the_accepted_archive_watermark(world, w
     assert world.register(agent, token)[1]["archive_watermark"] == 12
 
 
-def test_a_failed_lock_release_keeps_the_committed_heartbeat(world, worker, monkeypatch):
+def test_a_failed_lock_release_keeps_the_committed_heartbeat(world, worker):
     from redis.exceptions import ConnectionError as StoreLost
 
     agent, token = worker
     lock = world.store.key("fixture", "heartbeat-lock", agent.execution_id)
-    evaluate = world.store.redis.eval
 
-    def lost(script, count, *args):
-        if args[:count] == (lock,):
+    def lost(name, *args):
+        if name == "EVAL" and args[2 : 2 + args[1]] == (lock,):
             raise StoreLost("fixture release lost")
-        return evaluate(script, count, *args)
 
-    monkeypatch.setattr(world.store.redis, "eval", lost)
+    world.store.redis.server.on_command = lost
     status, ack = world.put(agent.execution_id, token, world.beat(agent, 1))
     assert (status, ack["renewal_sequence"], stored(world, agent)["renewal_sequence"]) == (200, 1, 1)
     assert world.store.redis.exists(lock)

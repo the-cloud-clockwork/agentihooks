@@ -24,15 +24,15 @@ EVIDENCE_CLASS = (
 
 class World:
     def __init__(self) -> None:
-        import fakeredis
+        from tests.store_double import StoreServer
 
-        self.server = fakeredis.FakeServer()
+        self.server = StoreServer()
         self.store().create(SwarmConfig(SLUG, "agentihooks", 2, 0))
 
     def store(self) -> RedisStore:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        return RedisStore(fakeredis.FakeRedis(server=self.server, decode_responses=True))
+        return RedisStore(StoreDouble(self.server))
 
     def service(self, authorize=lambda: True) -> control_service.ControlService:
         return control_service.ControlService(self.store(), SLUG, KEY, authorize, owner=OWNER)

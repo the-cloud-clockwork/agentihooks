@@ -20,11 +20,10 @@ HELP = "Link the host process guard to this checkout, or report its drift"
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    live = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(sync, "_scheduler", lambda: live)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
     return live
@@ -424,12 +423,12 @@ def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, s
 
 
 def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     started = []
     monkeypatch.setattr(sync.shutil, "which", lambda name: "/usr/bin/timeout" if name == "timeout" else None)
     monkeypatch.setattr(sync.subprocess, "Popen", lambda command, **options: started.append((command, options)))
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     event = {"payload": json.dumps({"script": "/home/me/guard-daemon.sh"})}
     state = RedisStateStore(redis, "scheduler")
     sync.tick(event, "delivery", state)
@@ -448,9 +447,8 @@ def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
 
 
 def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
-    import fakeredis
-
     from hooks import common
+    from tests.store_double import StoreDouble
 
     started, logged = [], []
     monkeypatch.setattr(sync.shutil, "which", lambda name: None)
@@ -464,7 +462,7 @@ def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
     sync.tick(
         {"payload": json.dumps({"script": "/g.sh"})},
         "one",
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"),
+        RedisStateStore(StoreDouble(), "scheduler"),
     )
     assert started == [["/g.sh"]]
     assert logged == [("host guard failed to start", {"error": "denied"})]

@@ -47,9 +47,13 @@ class LostAcknowledgement:
 
 @pytest.fixture
 def fixture():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return launched(StoreDouble())
+
+
+def launched(redis):
+    store = RedisStore(redis)
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     agent = store.start_execution(
         "fixture",
@@ -280,12 +284,12 @@ def test_invalid_generation_is_rejected_before_journal_write(fixture, generation
 
 
 def test_snapshot_preserves_unresolved_journal_for_observation(fixture):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     store, agent, transport, operations = fixture
     first = operations.execute("fixture", request(agent))
     state = store.export("fixture")
-    restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    restored = RedisStore(StoreDouble())
     restored.restore("fixture", state)
     recovered = Operations(restored, [transport], dispatch_enabled=False).recover("fixture")
     assert recovered == [replace(first, phase=Phase.APPLIED, result={"uid": "object-1"})]
@@ -474,8 +478,10 @@ def test_nonfinite_payload_is_rejected_without_persistence_or_dispatch(fixture, 
     assert not transport.lookups
 
 
-def test_runtime_journal_uses_one_redis_connection_per_transaction(fixture):
-    store, agent, transport, operations = fixture
+def test_runtime_journal_uses_one_redis_connection_per_transaction():
+    import fakeredis
+
+    store, agent, transport, operations = launched(fakeredis.FakeRedis(decode_responses=True))
     store.redis.connection_pool.max_connections = 1
     first = operations.execute("fixture", request(agent))
     applied = operations.execute("fixture", request(agent))

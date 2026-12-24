@@ -16,7 +16,7 @@ from scripts.events.bus import StateConflict
 from scripts.events.nats_batch import Last
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox.record_bell import Bell
-from scripts.inbox.record_client import GATE, ON_RECORDS, Listener, StoreClient, StorePipeline
+from scripts.inbox.record_client import GATE, NO_SERVER, ON_RECORDS, Listener, StoreClient, StorePipeline
 from scripts.inbox.record_commands import COMMANDS
 from scripts.inbox.record_layout import HEADS
 from scripts.inbox.record_step import Script
@@ -182,10 +182,18 @@ class StoreServer:
 
 
 class NoRedis:
+    """The Redis of a swarm that runs none: what the client asks a server about its logins finds nobody there."""
+
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
+        if name in NO_SERVER:
+            return self._unreachable
         raise NotImplementedError(f"the store double has no Redis behind it, where {name} would go")
+
+    def _unreachable(self, *_: Any, **__: Any) -> Any:
+        with as_redis():
+            raise ConnectionError("no Redis runs here")
 
 
 def _words(value: Any) -> list[Any]:

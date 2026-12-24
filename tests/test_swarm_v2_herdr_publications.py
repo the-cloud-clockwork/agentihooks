@@ -34,9 +34,9 @@ def no_dns(host, port, type):  # noqa: A002
 
 class Factory:
     def __init__(self, error=None) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.redis = fakeredis.FakeRedis(decode_responses=True)
+        self.redis = StoreDouble()
         self.error, self.calls = error, []
 
     def __call__(self, url, **options):

@@ -88,7 +88,7 @@ def case_b():
 
 
 def case_c():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     runs = []
     for _ in range(2):
@@ -97,7 +97,7 @@ def case_c():
         stale = observer.observe("fixture", agent, [beat(agent, 900.0), pod(agent)], NOW)
         watch_lost = [beat(agent, 900.0), pod(agent, Reading.UNREACHABLE, "", age=-5.0)]
         uncertain = observer.observe("fixture", agent, watch_lost, NOW + 5)
-        restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        restored = RedisStore(StoreDouble())
         restored.restore("fixture", store.export("fixture"))
         restarted = Observer(restored, "kubernetes", LIMITS)
         executions = restored.key("fixture", "executions")

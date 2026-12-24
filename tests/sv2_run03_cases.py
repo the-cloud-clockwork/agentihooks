@@ -64,14 +64,14 @@ def case_b():
 
 
 def case_c():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     runs = []
     for _ in range(2):
         store, agent, transport, operations = fixture.__wrapped__()
         first = operations.execute("fixture", request(agent))
         snapshot = store.export("fixture")
-        restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        restored = RedisStore(StoreDouble())
         restored.restore("fixture", snapshot)
         restarted = Operations(restored, [transport], dispatch_enabled=False)
         recovered = restarted.recover("fixture")

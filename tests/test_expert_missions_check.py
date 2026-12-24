@@ -18,10 +18,10 @@ SOURCE = "/missions/batch.md"
 
 class Store:
     def __init__(self, swarms: tuple[str, ...], stopped: tuple[str, ...] = ()) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
         self.swarms, self.stopped = swarms, stopped
-        self.redis: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+        self.redis: Any = StoreDouble()
 
     def slugs(self) -> list[str]:
         return list(self.swarms)

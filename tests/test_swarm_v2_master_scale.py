@@ -30,10 +30,10 @@ LEAD_NAME = f"{SLUG}-master-1"
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    store = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    server = StoreServer()
+    store = RedisStore(StoreDouble(server))
     store.create(SwarmConfig(SLUG, "/repo", 20, 0))
     store.update(SLUG, state="running")
     master_scale.set_rule(store.redis, SLUG, master_scale.rule_of(FIXTURE["rule"]))
@@ -406,9 +406,9 @@ def test_twenty_back_to_five_retires_extra_seats_through_their_handoffs(swarm, t
     assert all((row["plan"], row["phase"], row["slice"], row["task"]) == ("", "", "", "") for row in rows)
     assert len({row["event_id"] for row in rows}) == 6
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    restarted = RedisStore(fakeredis.FakeRedis(server=runtime.server, decode_responses=True))
+    restarted = RedisStore(StoreDouble(runtime.server))
     assert masters.MasterSeats(restarted.redis).owners(SLUG, DOC) == owners(store)
     assert master_scale.run(SLUG, restarted.config(SLUG), restarted, runtime, DOC, NOW + 4 * MINUTE + HOLD) == []
 
@@ -570,9 +570,9 @@ def test_a_seat_without_phases_is_told_it_owns_none_yet():
 
 
 def test_the_tick_runs_the_scaling_pass_with_its_swarm_and_ledger_document(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 20, 0, state="running"))
     runtime, calls = FakeRuntime(), []
     monkeypatch.setattr(master_scale, "run", lambda *args: calls.append(args) or [])

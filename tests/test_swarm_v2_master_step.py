@@ -22,9 +22,9 @@ LEAD_NAME = f"{SLUG}-master-1"
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 30, 30, max_plan=30, masters_step=12))
     store.update(SLUG, state="running")
     runtime = FakeRuntime()

@@ -44,9 +44,9 @@ class Backend:
 
 @pytest.fixture
 def fixture():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     agent = store.start_execution(
         "fixture",

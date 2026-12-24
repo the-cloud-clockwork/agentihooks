@@ -89,9 +89,9 @@ class Pods:
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
     return store
 

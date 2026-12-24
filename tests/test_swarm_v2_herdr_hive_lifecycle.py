@@ -44,9 +44,9 @@ class Client(cases.Herdr):
 
 
 def setup(tmp_path: Path, beat: int | None) -> tuple[Service, Client, RedisStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     if beat is not None:
         registry.update(store.redis, "hive-three", [f"name={LABEL}"])
         registry.beat(store.redis, "hive-three", {"heartbeat_at": beat})

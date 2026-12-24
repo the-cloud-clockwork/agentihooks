@@ -34,10 +34,10 @@ def fixture() -> dict:
 
 class World:
     def __init__(self, data: dict, redis=None):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
         self.data, self.slug, self.ran = data, data["swarm"], []
-        self.store = RedisStore(redis or fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+        self.store = RedisStore(redis or StoreDouble())
         if redis is None:
             self.store.create(SwarmConfig(self.slug, ".", 3, 0, state="running"))
             self.seats = {row["seat"]: self.start(row) for row in data["agents"]}

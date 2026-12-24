@@ -26,9 +26,9 @@ STALE = "the page is stale: this agent was replaced, finished or moved task; wai
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     return store
 

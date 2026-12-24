@@ -1,5 +1,4 @@
 import json
-from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -18,9 +17,9 @@ ACCOUNTS = [f"account-{number}" for number in range(6)]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def hive(store: RedisStore, name: str, used: dict[str, float], observed_ms: int) -> None:
@@ -47,26 +46,18 @@ def route(store: RedisStore, accounts: list[str]) -> approved.AccountRoute:
     return approved.AccountRoute(lambda: accounts, observations, dict, "claude")
 
 
-def commands(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def commands(store: RedisStore) -> list[str]:
     asked: list[str] = []
-    execute = store.redis.execute_command
-
-    def counted(*args: Any, **options: Any) -> Any:
-        asked.append(args[0])
-        return execute(*args, **options)
-
-    monkeypatch.setattr(store.redis, "execute_command", counted)
+    store.redis.server.on_command = lambda *command: asked.append(command[0])
     return asked
 
 
 @pytest.mark.feature("quota-account-listing-one-read")
 @pytest.mark.parametrize("listing", ["rows", "banded_rows"])
-def test_a_listing_reads_the_hives_once_however_many_accounts(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, listing: str
-) -> None:
+def test_a_listing_reads_the_hives_once_however_many_accounts(store: RedisStore, listing: str) -> None:
     hive(store, "one", dict.fromkeys(ACCOUNTS, 10.0), NOW_MS)
     hive(store, "two", dict.fromkeys(ACCOUNTS, 20.0), NOW_MS - 1000)
-    asked = commands(store, monkeypatch)
+    asked = commands(store)
     assert len(getattr(route(store, ACCOUNTS[:1]), listing)(6, NOW_MS / 1000)) == 1
     single = list(asked)
     asked.clear()

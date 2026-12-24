@@ -73,12 +73,11 @@ def launch(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.fixture
 def scheduler(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
-
     from scripts.inbox import cli as inbox_cli
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    found = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    found = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(commands, "connect", lambda: found)
     monkeypatch.setattr(commands.time, "time", lambda: NOW)
     monkeypatch.setattr(inbox_cli, "registered_name", lambda: "")

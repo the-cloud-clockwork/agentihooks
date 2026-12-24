@@ -26,9 +26,9 @@ LIMITS = Thresholds(fresh_s=120.0, lost_after_s=600.0)
 
 
 def fresh_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     agent = store.start_execution(
         "fixture",

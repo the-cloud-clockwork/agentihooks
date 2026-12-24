@@ -132,7 +132,7 @@ def test_the_master_route_follows_the_seat_the_tick_lead_rule_names(seat: str, h
 
 @pytest.mark.feature("balance-master-route")
 def test_the_master_routes_name_every_swarms_front_door_route_by_its_account() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     agents = {
         "sw": [
@@ -150,9 +150,7 @@ def test_the_master_routes_name_every_swarms_front_door_route_by_its_account() -
             )
         ],
     }
-    store = SimpleNamespace(
-        redis=fakeredis.FakeRedis(decode_responses=True), slugs=lambda: list(agents), agents=lambda slug: agents[slug]
-    )
+    store = SimpleNamespace(redis=StoreDouble(), slugs=lambda: list(agents), agents=lambda slug: agents[slug])
 
     assert front_door.master_routes(cast(front_door.Swarms, store), lambda found: found) == {
         "home": "claude ai login",
@@ -162,12 +160,10 @@ def test_the_master_routes_name_every_swarms_front_door_route_by_its_account() -
 
 @pytest.mark.feature("master-route-live-masters-only")
 def test_the_master_routes_skip_a_front_door_master_the_live_rule_drops() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     agents = [DOOR, replace(DOOR, name="master@a1b2c3-0002", seat="master-2@sw", account="beta")]
-    store = SimpleNamespace(
-        redis=fakeredis.FakeRedis(decode_responses=True), slugs=lambda: ["sw"], agents=lambda slug: agents
-    )
+    store = SimpleNamespace(redis=StoreDouble(), slugs=lambda: ["sw"], agents=lambda slug: agents)
 
     routes = front_door.master_routes(cast(front_door.Swarms, store), lambda found: found[1:])
 
@@ -176,11 +172,10 @@ def test_the_master_routes_skip_a_front_door_master_the_live_rule_drops() -> Non
 
 @pytest.mark.feature("master-route-acting-front-door")
 def test_the_master_routes_name_the_lead_seat_when_no_master_seat_is_held() -> None:
-    import fakeredis
-
     from scripts.inbox.seats import SeatRegistry
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     gone = replace(DOOR, name="master@a1b2c3-0009", state="finished")
     SeatRegistry(redis).occupy("master@sw", gone.name, 1)
     agents = [gone, DOOR]
@@ -218,16 +213,14 @@ def test_the_master_quota_names_the_login_account_or_api_for_the_front_door_only
 
 @pytest.mark.feature("home-master-quota")
 def test_the_master_quotas_list_every_swarms_front_door_by_swarm_name() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     agents = {
         "sw": [DOOR, replace(DOOR, name="engineer@a1b2c3-0002", lane="eng", task="t1", seat="eng-1@sw", account="x")],
         "other": [replace(DOOR, name="master@d4e5f6-0001", seat="master@other", account="beta", route_kind="api")],
         "idle": [],
     }
-    store = SimpleNamespace(
-        redis=fakeredis.FakeRedis(decode_responses=True), slugs=lambda: list(agents), agents=lambda slug: agents[slug]
-    )
+    store = SimpleNamespace(redis=StoreDouble(), slugs=lambda: list(agents), agents=lambda slug: agents[slug])
 
     assert front_door.quotas(cast(front_door.Swarms, store)) == [
         {"swarm": "other", "quota": "API"},

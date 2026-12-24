@@ -19,9 +19,9 @@ HELD = {"sw-eng-1": ENG, "sw-ci-1": CI, "sw-plan-1": PLANNER, "ot-master-1": OTH
 
 @pytest.fixture
 def channel():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     masters.MasterSeats(redis).set_count(SLUG, 2)
     seats = SeatRegistry(redis)
     seats.occupy(LEAD, "sw-master-1", 1)
@@ -239,13 +239,12 @@ def test_every_broadcast_publish_refuses_a_masters_channel(monkeypatch, capsys):
 
 @pytest.mark.feature("masters-channel")
 def test_swarm_masters_channel_command_lets_masters_talk_and_refuses_the_engineer(monkeypatch, capsys):
-    import fakeredis
-
     from scripts.gates import Who
     from scripts.swarm import cli
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))
     masters.MasterSeats(store.redis).set_count(SLUG, 2)
     for seat, name in ((LEAD, "sw-master-1"), (SECOND, "sw-master-2"), (ENG, "sw-eng-1")):

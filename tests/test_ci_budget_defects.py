@@ -62,9 +62,9 @@ JOBS = {1: _jobs(1, "16:08"), 3: _jobs(3, "14:50")}
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     return store, SimpleNamespace(repo="/repo")
 
 

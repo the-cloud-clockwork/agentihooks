@@ -21,9 +21,9 @@ SWARM = fleet.viewer(FX["grants"]["swarm"])
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def fired(sample, found=FOUND):

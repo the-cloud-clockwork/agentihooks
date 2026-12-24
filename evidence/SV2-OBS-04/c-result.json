@@ -43,7 +43,7 @@
       },
       "live": 200,
       "redis_last_ok_kept": true,
-      "redis_reason": "ConnectionError: FakeRedis is emulating a connection error.",
+      "redis_reason": "ConnectionError: nats is unreachable: the test cut the store off",
       "remediation": [
         "dependency_unavailable",
         "credential_rejected"

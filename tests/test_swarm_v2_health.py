@@ -44,18 +44,18 @@ class Controller:
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
 def store(server, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     clock = Clock()
     monkeypatch.setattr("time.time", clock)
-    found = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    found = RedisStore(StoreDouble(server))
     found.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
     found.clock = clock
     return found

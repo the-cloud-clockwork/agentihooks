@@ -636,10 +636,10 @@ def test_anton_and_a_remote_worker_sharing_pid_4321_are_each_ended_only_by_their
 
 
 def test_a_qualified_execution_started_by_the_store_terminates_through_the_router(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     with bounded("the store started execution terminate"):
-        store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        store = RedisStore(StoreDouble())
         store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
         seed = replace(record(execution=""), name=store.next_name("sw", "eng"), seat="eng-1@sw")
         started = store.start_execution("sw", seed)
@@ -649,21 +649,18 @@ def test_a_qualified_execution_started_by_the_store_terminates_through_the_route
 
 
 def test_a_store_call_blocked_on_its_server_fails_within_its_bound():
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    store = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
-    server.lock.acquire()
-    release = threading.Timer(5, server.lock.release)
-    release.start()
+    server = StoreServer()
+    store = RedisStore(StoreDouble(server))
+    answered = threading.Event()
+    server.on_command = lambda *_: answered.wait(5)
     try:
         with pytest.raises(pytest.fail.Exception, match="^swarm create did not finish within 0.5 seconds$"):
             with bounded("swarm create", 0.5):
                 store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     finally:
-        release.cancel()
-        if server.lock.locked():
-            server.lock.release()
+        answered.set()
 
 
 def test_the_bound_refuses_a_child_process_that_outlives_the_test():
@@ -697,9 +694,9 @@ def test_the_routed_runtime_keeps_the_adapter_refusal_when_a_retire_fails(tmp_pa
 
 
 def test_a_local_target_may_carry_the_pid_start_time():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = store.next_name("sw", "eng")
     agent = AgentRecord(name, "eng", "t1", seat="eng-1@sw", runtime_target=record().runtime_target)
@@ -717,9 +714,9 @@ def test_a_local_target_may_carry_the_pid_start_time():
 
 
 def launch_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return store
 
@@ -783,9 +780,9 @@ def test_a_local_launch_admitted_by_the_local_runtime_is_retired_through_the_tic
 
 @pytest.fixture
 def remote_swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     name = store.next_name("sw", "eng")
     target = {"pod_namespace": "workers", "pod_name": "worker-1"}

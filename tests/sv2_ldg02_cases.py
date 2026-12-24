@@ -2,7 +2,6 @@ import hashlib
 import json
 from pathlib import Path
 
-import fakeredis
 import pytest
 
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -10,6 +9,7 @@ from scripts.swarm_v2.api.executions import ExecutionsAPI, heartbeat_rejections,
 from scripts.swarm_v2.auth_context import GrantRefused, LaunchAuthority, LaunchKey
 from scripts.swarm_v2.authority import TaskAuthority
 from scripts.swarm_v2.controller import Controller
+from tests.store_double import StoreDouble
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/worker-heartbeat.json"
 INPUTS = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -18,7 +18,7 @@ SLUG = INPUTS["swarm"]
 
 class World:
     def __init__(self, monkeypatch):
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
         self.clock = [INPUTS["clock_ms"]]
         monkeypatch.setattr("time.time", lambda: self.clock[0] / 1000)

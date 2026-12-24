@@ -31,9 +31,9 @@ OTHER = AgentRecord("sw-master-2", MASTER, MASTER, pane_id="pm2", seat=SECOND)
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))
     masters.MasterSeats(store.redis).set_count(SLUG, 2)
     return store, InboxStore(store.redis)
@@ -480,36 +480,24 @@ def test_package_cases_match_their_committed_evidence(case):
 
 @pytest.mark.feature("claim-account-reads-batched")
 def test_the_live_master_seats_are_read_in_as_many_requests_whatever_their_number(
-    swarm: tuple[RedisStore, InboxStore], monkeypatch: pytest.MonkeyPatch
+    swarm: tuple[RedisStore, InboxStore],
 ) -> None:
     store, _ = swarm
     names = [f"sw-master-{number}" for number in range(1, 7)]
     agents = [
         AgentRecord(name, MASTER, MASTER, seat=seat) for name, seat in zip(names, masters.seats(SLUG, 6), strict=True)
     ]
-    asked: list[str] = []
-
-    def counted(kind: type, method: str) -> None:
-        original = getattr(kind, method)
-
-        def call(self: object, *args: object, **kwargs: object) -> object:
-            asked.append(str(args[0]) if args else method)
-            return original(self, *args, **kwargs)
-
-        monkeypatch.setattr(kind, method, call)
 
     def held(count: int) -> tuple[dict[str, str], int]:
         masters.MasterSeats(store.redis).set_count(SLUG, count)
         seated(store, *agents[:count])
-        asked.clear()
-        return masters.held(store.redis, SLUG, agents[:count]), len(asked)
+        before = store.redis.server.requests
+        return masters.held(store.redis, SLUG, agents[:count]), store.redis.server.requests - before
 
-    counted(type(store.redis), "execute_command")
-    counted(type(store.redis.pipeline()), "execute")
     two, few = held(2)
     six, many = held(6)
     assert list(two.values()) == names[:2] and list(six.values()) == names
-    assert few == many <= 4
+    assert 0 < few == many <= 4
 
 
 @pytest.mark.feature("claim-account-reads-batched")

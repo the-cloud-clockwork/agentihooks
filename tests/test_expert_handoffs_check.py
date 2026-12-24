@@ -20,10 +20,10 @@ RECOVERY = "## Intent\nContinue the mission; the last expert left no handoff.\n\
 
 class Store:
     def __init__(self, swarms: tuple[str, ...], stopped: tuple[str, ...] = ()) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
         self.swarms, self.stopped = swarms, stopped
-        self.redis: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+        self.redis: Any = StoreDouble()
         self.documents: dict[tuple[str, str], str] = {}
         self.envelopes: dict[tuple[str, str], dict[str, Any]] = {}
 
