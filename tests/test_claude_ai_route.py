@@ -724,6 +724,34 @@ def test_an_old_copied_slot_folder_is_set_aside_and_its_session_files_survive(
 
 
 @pytest.mark.feature("claude-ai-slot-links-home")
+def test_a_slot_keeps_a_real_plans_folder_and_no_file_fetched_for_another_account(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    main = _plain_shell(tmp_path, monkeypatch) / ".claude"
+    (main / "plans").mkdir()
+    (main / "plans" / "main.md").write_text("main plan")
+    fetched = ("policy-limits.json", "policy-limits.json.stamp.json", "remote-settings.json.synced-at")
+    for name in fetched:
+        (main / name).write_text("main account")
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    environ = {"HOME": str(main.parent), "AGENTIHOOKS_AGENT_NAME": "quick"}
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    plans = _slot_home("quick") / "plans"
+    assert not plans.is_symlink()
+    assert not [name for name in fetched if (plans.parent / name).exists()]
+    (plans / "slot.md").write_text("slot plan")
+    (plans.parent / "remote-settings.json").write_text("slot account")
+    claude_ai.launch_claude("/opt/claude", [], environ, "")
+    assert (plans / "slot.md").read_text() == "slot plan" and not (plans / "slot.md").is_symlink()
+    assert (plans / "main.md").readlink() == main / "plans" / "main.md"
+    assert not (main / "remote-settings.json").exists()
+
+
+@pytest.mark.feature("claude-ai-slot-links-home")
 def test_a_file_a_slot_session_made_moves_to_the_main_folder_at_the_next_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

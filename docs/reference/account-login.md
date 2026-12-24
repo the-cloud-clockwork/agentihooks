@@ -210,7 +210,7 @@ on.
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
   the agent name as an account slug (`s-251025` becomes `s_251025`, and
   `pid_<pid>` with no agent name). That folder holds only the slot's account and
-  login files; every other entry is a link to its rendered profile, or to
+  login files and a real `plans` folder; every other entry is a link to its rendered profile, or to
   `~/.claude` without one, so a change there shows in the slot at once. A launch
   from inside a slot or master login folder links to `~/.claude`, never to that
   folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot

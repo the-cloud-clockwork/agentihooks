@@ -12,6 +12,8 @@ from scripts import master_claude_login as login
 from scripts.profiles import binding
 
 OWN = (login.CREDENTIALS, login.CONFIG, binding.FILE, "backups")
+FETCHED = ("policy-limits.json", "remote-settings.json")
+PLANS = "plans"
 SHARED = (
     "projects",
     "sessions",
@@ -20,10 +22,14 @@ SHARED = (
     "shell-snapshots",
     "tasks",
     "todos",
-    "plans",
     "paste-cache",
     "uploads",
 )
+
+
+def _own(name: str) -> bool:
+    """The account's own files: the login ones, and those Claude Code fetches again for each account."""
+    return name in OWN or name.startswith(FETCHED)
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -49,6 +55,21 @@ def _private(path: Path, text: str) -> None:
     path.chmod(login.PRIVATE_FILE)
 
 
+def _merge(held: Path, shared: Path) -> None:
+    if held.is_dir() and not held.is_symlink():
+        shutil.copytree(held, shared, ignore=_links, dirs_exist_ok=True, copy_function=_copy_newer)
+
+
+def _plans(held: Path, source: Path, plans: Path, linked: bool) -> None:
+    """A real folder, since Claude Code refuses a plan written through a link: the slot's plans, links to the rest."""
+    source.mkdir(parents=True, exist_ok=True)
+    plans.mkdir()
+    _merge(held, plans if linked else source)
+    for plan in source.iterdir():
+        if not (plans / plan.name).exists():
+            (plans / plan.name).symlink_to(plan.absolute())
+
+
 def build(folder: Path, source: Path, account_file: Mapping[str, object]) -> Path:
     """Link ``folder / "claude"`` to ``source`` and return it. A folder an older version copied is set aside whole
     once its session files are in ``source``."""
@@ -57,16 +78,16 @@ def build(folder: Path, source: Path, account_file: Mapping[str, object]) -> Pat
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(mode=login.PRIVATE_DIR)
     for name in SHARED:
-        shared, held = (source / name).resolve(), target / name
+        shared = (source / name).resolve()
         shared.mkdir(parents=True, exist_ok=True)
         (staging / name).symlink_to(shared)
-        if held.is_dir() and not held.is_symlink():
-            shutil.copytree(held, shared, ignore=_links, dirs_exist_ok=True, copy_function=_copy_newer)
+        _merge(target / name, shared)
+    _plans(target / PLANS, source / PLANS, staging / PLANS, linked)
     for made in target.iterdir() if linked else ():
-        if not made.is_symlink() and made.name not in OWN and not os.path.lexists(source / made.name):
+        if not made.is_symlink() and not _own(made.name) and not os.path.lexists(source / made.name):
             shutil.move(made, source / made.name)
     for entry in source.iterdir():
-        if entry.name not in (*OWN, *SHARED):
+        if not _own(entry.name) and entry.name not in (*SHARED, PLANS):
             (staging / entry.name).symlink_to(entry.absolute())
     grant = target / login.CREDENTIALS
     if grant.is_file() and not grant.is_symlink():
