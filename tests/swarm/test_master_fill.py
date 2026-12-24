@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, SpawnError, tick
+from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, Placed, SpawnError, tick
 from scripts.swarm_v2 import master_fill, master_seat_alarm
 from scripts.swarm_v2.masters import MasterSeats
 from tests.swarm.test_tick import FakeRuntime, masters, tasks
@@ -142,6 +142,28 @@ def test_a_failed_seat_two_launch_leaves_no_record_and_says_why(store):
     actions = tick("sw", store, tasks(("t1", "eng")), runtime, 2 + STARTUP_GRACE_MS)
     assert "master spawn failed in seat master-2@sw: herdr down" in actions
     assert not [a for a in masters(store) if a.seat == "master-2@sw" and a.state != "finished"]
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_seat_two_launch_that_raises_after_its_session_opened_keeps_its_record_and_is_not_filled_twice(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    MasterSeats(store.redis).set_count("sw", 2)
+    runtime = FakeRuntime()
+    spawn = runtime.spawn
+
+    def opened(config: SwarmConfig, lane: str, name: str, task: dict[str, object]) -> Placed:
+        spawn(config, lane, name, task)
+        raise SpawnError("the message store timed out")
+
+    monkeypatch.setattr(runtime, "spawn", opened)
+    config = store.config("sw")
+    actions = master_fill.run("sw", config, store, runtime, {}, 1)
+    assert "master spawn failed in seat master-2@sw: the message store timed out" in actions
+    [record] = masters(store)
+    assert (record.state, record.seat, {record.name}) == ("starting", "master-2@sw", runtime.live)
+    master_fill.run("sw", config, store, runtime, {}, 2)
+    assert [name for name, _ in runtime.masters] == [record.name]
 
 
 def test_a_stopping_swarm_launches_no_seat_two_master(store):

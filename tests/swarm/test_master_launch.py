@@ -11,7 +11,7 @@ from scripts.handoff import transfers
 from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity, capacity, launch_check, master_launch, master_start, runtime
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError, Unreachable
 from scripts.swarm.tick import Placed, SpawnError
 from tests.swarm.test_capacity import account
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -1005,6 +1005,86 @@ def test_a_failed_launch_leaves_no_pending_start_of_its_own(up, monkeypatch):
     answers(monkeypatch)
     assert run("sw", "master", "up", "--new") == 1
     assert master_start.read(store, "sw") == {}
+
+
+def _opens_then_raises(rt: ResumingRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
+    spawn = rt.spawn
+
+    def opened(config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        spawn(config, lane, name, task)
+        raise Unreachable("the message store timed out")
+
+    monkeypatch.setattr(rt, "spawn", opened)
+
+
+def _cannot_say() -> set[str]:
+    raise Unreachable("the message store timed out")
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_start_that_raises_after_its_session_opened_keeps_its_record_and_refuses_a_second(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, _, rt = up
+    store.redis.hset(store.key("sw", "launch-assignments"), MASTER, json.dumps({"harness": "claude"}))
+    _opens_then_raises(rt, monkeypatch)
+    answers(monkeypatch)
+    assert run("sw", "master", "up", "--new") == 1
+    [record] = masters(store)
+    assert (record.state, record.seat, {record.name}) == ("starting", "master@sw", rt.live)
+    assert master_start.read(store, "sw")["name"] == record.name
+    assert not store.redis.hexists(store.key("sw", "launch-assignments"), MASTER)
+    refused = capsys.readouterr().err
+    assert record.name in refused and "the message store timed out" in refused
+    assert run("sw", "master", "up", "--new") == 1
+    assert f"the front door master {record.name} is starting" in capsys.readouterr().err
+    assert [name for name, _ in rt.masters] == [record.name]
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_master_kept_after_its_start_raised_is_finished_once_its_session_reports(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, rt = up
+    _opens_then_raises(rt, monkeypatch)
+    with pytest.raises(SwarmError):
+        direct(store, rt, master_launch.NEW)
+    assert master_start.observe("sw", store.config("sw"), store, ledger, rt, AT + 1) == []
+    assert [(a.name, a.state) for a in masters(store)] == [(rt.masters[0][0], "working")]
+    assert master_start.read(store, "sw") == {}
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_failed_start_keeps_its_record_while_the_runtime_cannot_say_whether_the_session_lives(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, rt = up
+
+    def lost(*_: object) -> Placed:
+        monkeypatch.setattr(rt, "live_names", _cannot_say)
+        raise SpawnError("herdr down")
+
+    monkeypatch.setattr(rt, "spawn", lost)
+    with pytest.raises(SwarmError, match="herdr down"):
+        direct(store, rt, master_launch.NEW)
+    [record] = masters(store)
+    assert (record.state, master_start.read(store, "sw")["name"]) == ("starting", record.name)
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_start_that_failed_before_its_spawn_leaves_no_record_even_when_the_runtime_cannot_say(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, rt = up
+
+    def refused(*_: object) -> None:
+        monkeypatch.setattr(rt, "live_names", _cannot_say)
+        raise SwarmError("no quota was read")
+
+    monkeypatch.setattr(capacity, "feed_spent", refused)
+    with pytest.raises(SwarmError, match="no quota was read"):
+        direct(store, rt, master_launch.NEW)
+    assert (masters(store), master_start.read(store, "sw"), rt.masters) == ([], {}, [])
 
 
 def test_no_master_started_leaves_a_stopped_swarm_and_closed_ledger_untouched(up, monkeypatch):

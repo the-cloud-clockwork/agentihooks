@@ -1,0 +1,14 @@
+{
+  "id": "master-start-keeps-opened-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-start-leaves-process",
+  "behaviour": "A master start whose spawn call raises after its session opened keeps the starting record and, for the front door, its pending start mark, so a second start is refused while that session lives and its first report finishes the record; a runtime that cannot say whether the session lives keeps the record too, and a start whose session is not alive, or that failed before the spawn call, drops the record as before.",
+  "seam": "scripts.swarm.master_launch._new, scripts.swarm_v2.master_fill.place, scripts.swarm.seat_spawn.may_live, scripts.swarm.master_start.observe",
+  "tests": [
+    "tests/swarm/test_master_launch.py::test_a_start_that_raises_after_its_session_opened_keeps_its_record_and_refuses_a_second",
+    "tests/swarm/test_master_launch.py::test_a_master_kept_after_its_start_raised_is_finished_once_its_session_reports",
+    "tests/swarm/test_master_launch.py::test_a_failed_start_keeps_its_record_while_the_runtime_cannot_say_whether_the_session_lives",
+    "tests/swarm/test_master_launch.py::test_a_start_that_failed_before_its_spawn_leaves_no_record_even_when_the_runtime_cannot_say",
+    "tests/swarm/test_master_fill.py::test_a_seat_two_launch_that_raises_after_its_session_opened_keeps_its_record_and_is_not_filled_twice"
+  ]
+}
