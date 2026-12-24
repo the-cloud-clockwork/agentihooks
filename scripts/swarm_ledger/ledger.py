@@ -4,6 +4,7 @@
 import argparse
 import collections
 import functools
+import importlib
 import itertools
 import json
 import os
@@ -134,13 +135,7 @@ from scripts.swarm_ledger import (
 )
 from scripts.swarm_ledger.repository import postgres
 
-
-def load_settings() -> None:
-    """Read the settings files into the environment, which the store and the ledger address below are taken from."""
-    ports.hooks().config
-
-
-load_settings()
+importlib.import_module("hooks.config")
 repository = storage.default()
 
 BASE = "" if ledger_link.remote() else ledger_link.base()
@@ -445,7 +440,7 @@ def cmd_leave(args):
     print(json.dumps({"left": args.name}))
 
 
-def cmd_events(args: argparse.Namespace) -> None:
+def cmd_events(args: Any) -> None:
     from scripts.swarm_ledger import watch_ledger
 
     line: Any = cast(Any, watch_ledger).line

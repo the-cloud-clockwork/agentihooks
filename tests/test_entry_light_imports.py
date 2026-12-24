@@ -106,6 +106,12 @@ def test_a_ledger_command_reads_the_settings_files_before_its_own_code(tmp_path:
 
 
 @pytest.mark.feature("ledger-command-light-imports")
+def test_loading_the_ledger_command_binds_no_port(tmp_path: Path) -> None:
+    code = "from scripts.swarm_ledger import ledger, ports; print(sorted(ports.BOUND))"
+    assert fresh(tmp_path, code) == "[]\n"
+
+
+@pytest.mark.feature("ledger-command-light-imports")
 @pytest.mark.parametrize("prog", ["ledger", "api"])
 def test_the_entry_runs_ledger_and_api_by_their_own_invoked_name(prog: str, monkeypatch: pytest.MonkeyPatch) -> None:
     run = MagicMock(return_value=7)
