@@ -78,6 +78,7 @@ CASES = [
 
 
 @pytest.mark.parametrize(("fail", "ours", "theirs"), CASES)
+@pytest.mark.feature("storage-own-errors")
 def test_a_failed_call_raises_our_class_and_still_the_redis_one_on_either_store(
     store: Store, fail: Callable[[Any], None], ours: type[Exception], theirs: type[Exception]
 ) -> None:
@@ -88,6 +89,7 @@ def test_a_failed_call_raises_our_class_and_still_the_redis_one_on_either_store(
             fail(client)
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_a_store_that_is_gone_raises_our_class_and_still_the_redis_one_on_either_store(store: Store) -> None:
     client, cut = store
     client.set("text", "1")
@@ -97,6 +99,7 @@ def test_a_store_that_is_gone_raises_our_class_and_still_the_redis_one_on_either
             client.get("text")
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_a_refused_login_and_a_refused_command_stay_apart() -> None:
     assert issubclass(client_errors.AuthenticationError, errors.LoginRefused)
     assert issubclass(client_errors.NoPermissionError, errors.NotPermitted)
@@ -112,6 +115,7 @@ def _under(base: type[Exception]) -> Iterator[type[Exception]]:
         yield from _under(found)
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_every_error_the_client_defines_is_one_of_ours_and_adopting_twice_changes_nothing() -> None:
     from scripts.storage import redis_backend
 
@@ -125,10 +129,12 @@ def _run(code: str) -> str:
     return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_our_classes_load_no_redis_client() -> None:
     assert _run("import sys, scripts.storage.errors; print('redis' in sys.modules)").strip() == "False"
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_the_nats_records_raise_ours_in_a_process_that_made_no_redis_client() -> None:
     code = (
         "from scripts.inbox import record_layout\n"
@@ -147,6 +153,7 @@ def _loads_the_backend(tree: ast.AST) -> bool:
     return False
 
 
+@pytest.mark.feature("storage-own-errors")
 def test_every_module_that_makes_a_redis_client_loads_the_backend() -> None:
     makers: dict[str, bool] = {}
     for path in [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "hooks").rglob("*.py")]:
