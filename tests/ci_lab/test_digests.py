@@ -273,6 +273,8 @@ def test_the_specification_names_every_input_per_kind() -> None:
     for kind, name in re.findall(r"^\| `(\w+)` \| `(\w+)` \|", section, re.MULTILINE):
         listed.setdefault(kind, set()).add(name)
     assert listed == {kind: {item.name for item in fields(record)} for kind, record in RECORDS.items()}
+    versions = re.findall(r"^\| (\w+) \| `\w+_key` \| (\d+)", section, re.MULTILINE)
+    assert {kind: int(version) for kind, version in versions} == digests.SCHEMAS
 
 
 def test_a_gate_with_no_commit_id_read_hashes_as_it_did_before_the_commit_id_key() -> None:
