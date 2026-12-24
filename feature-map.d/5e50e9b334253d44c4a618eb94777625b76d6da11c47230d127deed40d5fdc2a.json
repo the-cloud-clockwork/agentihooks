@@ -11,6 +11,27 @@
     "tests/test_claude_slot_smoke.py::test_the_tested_name_changes_with_the_watched_files_and_the_claude_version",
     "tests/test_claude_slot_smoke.py::test_an_answer_with_an_old_word_or_without_a_new_one_is_wrong",
     "tests/test_claude_slot_smoke.py::test_a_report_line_hides_the_account",
-    "tests/test_claude_slot_smoke.py::test_a_report_line_with_a_long_word_hides_the_account_in_linear_time"
+    "tests/test_claude_slot_smoke.py::test_a_report_line_with_a_long_word_hides_the_account_in_linear_time",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_gets_a_home_of_its_own_and_links_to_each_stored_login",
+    "tests/test_claude_slot_smoke_play.py::test_the_command_of_a_run_notes_its_caller_and_hands_on_to_the_tested_code",
+    "tests/test_claude_slot_smoke_play.py::test_a_launch_sees_only_the_run_and_the_login_it_is_given",
+    "tests/test_claude_slot_smoke_play.py::test_a_session_is_a_claude_ai_start_with_the_small_model",
+    "tests/test_claude_slot_smoke_play.py::test_a_command_runs_in_the_work_folder_in_a_session_of_its_own",
+    "tests/test_claude_slot_smoke_play.py::test_a_command_that_never_ends_is_killed_with_its_session",
+    "tests/test_claude_slot_smoke_play.py::test_the_end_of_a_session_kills_every_process_it_opened",
+    "tests/test_claude_slot_smoke_play.py::test_the_words_are_new_in_each_run_and_stand_in_the_three_files",
+    "tests/test_claude_slot_smoke_play.py::test_a_step_is_timed_and_an_error_in_it_is_its_detail",
+    "tests/test_claude_slot_smoke_play.py::test_a_setting_saved_through_a_slot_must_land_in_the_main_folder",
+    "tests/test_claude_slot_smoke_play.py::test_two_slots_must_carry_their_own_accounts",
+    "tests/test_claude_slot_smoke_play.py::test_an_old_copied_folder_must_be_set_aside_and_its_conversation_resume",
+    "tests/test_claude_slot_smoke_play.py::test_a_first_session_without_a_conversation_cannot_be_resumed",
+    "tests/test_claude_slot_smoke_play.py::test_a_quick_engineer_must_not_inherit_the_login_of_its_master",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got",
+    "tests/test_claude_slot_smoke_play.py::test_the_end_of_a_run_ends_its_sessions_and_never_reaches_a_stored_login",
+    "tests/test_claude_slot_smoke_play.py::test_a_whole_run_reports_each_step_and_is_red_with_one_red_step",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_takes_the_logins_of_the_set_home_and_tests_its_own_checkout",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_without_a_login_or_without_claude_could_not_run",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_that_breaks_still_cleans_up",
+    "tests/test_claude_slot_smoke_play.py::test_claude_is_found_on_the_path_first_and_then_in_the_own_folder"
   ]
 }
