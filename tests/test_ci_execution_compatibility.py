@@ -108,6 +108,29 @@ def test_a_direct_job_is_listed_with_everything_a_carrier_must_hold() -> None:
 
 @pytest.mark.feature("protected-execution-caller-compatibility")
 @pytest.mark.parametrize(
+    ("runs_on", "pool", "problems"),
+    [
+        (
+            "${{ needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch' }}",
+            "batch",
+            (),
+        ),
+        (
+            "${{ needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-light' }}",
+            None,
+            ("its runner is not one class pool",),
+        ),
+    ],
+)
+def test_the_docker_pool_pair_resolves_and_an_unrelated_pair_does_not(
+    runs_on: str, pool: str | None, problems: tuple[str, ...]
+) -> None:
+    found = grade(JOB | {"runs-on": runs_on})
+    assert (found.pool, found.problems) == (pool, problems)
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+@pytest.mark.parametrize(
     ("needs", "recipe"),
     [
         ({}, "job"),
