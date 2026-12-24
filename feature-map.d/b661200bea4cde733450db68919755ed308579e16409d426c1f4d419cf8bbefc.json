@@ -2,12 +2,13 @@
   "id": "claim-waits-side-by-side",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A hub admission does not wait for one thing after another where nothing depends on it: the account seat check reads the hub's own open connection, the root hive's kept slots are counted beside the withdrawal and placement checks, and the branch heads a claim may continue from are read from GitHub while the claim is written. Heads read ahead that miss a branch asked for are read again, and a branch read that breaks undoes the claim.",
+  "behaviour": "A hub admission does not wait for one thing after another where nothing depends on it: the account seat check reads the hub's own open connection, the root hive's kept slots are counted beside the withdrawal and placement checks, and the branch heads a claim may continue from are read from GitHub, and the seat's notes and the copied work folder from the store, while the claim is written. Heads read ahead that miss a branch asked for are read again, and a branch read that breaks undoes the claim.",
   "seam": "scripts.hub.admission.Admission.admit",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_checks_the_account_seats_of_a_claim_over_its_own_open_connection",
     "tests/hub/test_admission_waits.py::test_the_branch_a_claim_continues_from_is_read_while_the_ledger_write_still_runs",
     "tests/hub/test_admission_waits.py::test_a_branch_read_that_breaks_beside_a_claim_undoes_the_claim",
+    "tests/hub/test_admission_waits.py::test_the_seat_notes_and_the_copied_work_folder_are_read_while_the_ledger_write_still_runs",
     "tests/hub/test_branch_heads.py::test_heads_read_ahead_answer_only_when_they_cover_every_branch_asked_for",
     "tests/swarm/test_events_placement.py::test_the_slots_root_keeps_are_counted_while_the_withdrawal_check_still_runs"
   ]

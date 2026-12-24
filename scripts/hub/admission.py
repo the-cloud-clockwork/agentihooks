@@ -568,6 +568,8 @@ class Admission:
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
+        from scripts.swarm_ledger import ledger_workspace
+        from scripts.tick.steps import place
 
         task_id, lane, now = request["task"], request["lane"], self.clock()
         row = rows[task_id]
@@ -596,6 +598,8 @@ class Admission:
             self._unclaim(slug, task_id, name)
             raise
         timer.mark("execution")
+        memory = self._aside(partial(place.seat_memory, self.store, slug, seat))
+        seeds = self._aside(partial(self._seeds, slug, row, doc, name))
         live = self._mark(slug, request, row, name)
         timer.mark("ledger")
         if live is None:
@@ -613,9 +617,9 @@ class Admission:
                 for member in members
                 if member in rows
             ]
-            claimed[orders.SEEDS] = self._seeds(slug, claimed, doc, name)
+            claimed[orders.SEEDS] = {**seeds.result(), "steering.md": ledger_workspace.steering(claimed, doc)}
             timer.mark("seeds")
-            primed = tick.primed(self.store, slug, seat, claimed)
+            primed = tick.primed(self.store, slug, seat, claimed, memory.result())
             task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
             timer.mark("primed")
             task["stack_base"] = self._stack_base(slug, task, rows)

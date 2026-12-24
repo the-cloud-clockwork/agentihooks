@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,8 @@ from scripts.swarm import (
     quota_refresh,
     seat_fence,
 )
+from scripts.swarm import store as stores
+from scripts.swarm.store import PREFIX, RedisStore
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -628,6 +631,17 @@ def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_
             assert not check()
 
 
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source() -> None:
+    from hooks.context import documentation_evidence
+
+    check = fresh_proof.CHECKS["documentation-own-evidence"]
+    assert check()
+    for commits in ([], ["https://github.com/probe/probe/commit/" + "a" * 40]):
+        with patch.object(documentation_evidence, "delivered_commits", return_value=commits):
+            assert not check()
+
+
 @pytest.mark.feature("ops-landing-closes-its-task")
 def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
     from scripts.swarm import done_gate
@@ -808,3 +822,62 @@ def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_
     assert check()
     with patch.object(master_coding, "PROTECTION_MUTATION", re.compile(pattern)):
         assert not check()
+
+
+@pytest.mark.feature("openbao-header-refusal")
+def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content() -> None:
+    from scripts import openbao_kv
+
+    def shown(token: str) -> str:
+        raise openbao_kv.OpenBaoError(0, f"{openbao_kv.TOKEN_ENV} {token}")
+
+    def unchecked(token: str) -> str:
+        return token
+
+    check = fresh_proof.CHECKS["openbao-header-refusal"]
+    assert check()
+    for wrong in (shown, unchecked):
+        with patch.object(openbao_kv, "header_token", wrong):
+            assert not check()
+
+
+def starvation_store(calls: list[int | None], ago_s: int = 0, lead_ms: int = 5000, newer: int = 0) -> RedisStore:
+    """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
+    given calls, or none, ``lead_ms`` before the pass ended and ``newer`` rows of another step after it."""
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store.redis.sadd(f"{PREFIX}:index", "probe")
+    now = int(time.time() * 1000) - ago_s * 1000
+    for left, count in zip(reversed(range(len(calls))), calls):
+        end, of_pass = now - left * 60_000, {"pass_id": str(left), "outcome": "success"}
+        rows = [] if count is None else [of_pass | {"step": "step starvation", "store_calls": count}]
+        rows += [of_pass | {"step": "last tick"}] * newer
+        for number, row in enumerate(rows, 1):
+            entry = f"{end - lead_ms}-{number}"
+            store.redis.xadd(store.key("probe", "tick:steps"), {"record": json.dumps(row)}, id=entry)
+        ended = {"record": json.dumps(of_pass | {"end_ms": end})}
+        store.redis.xadd(store.key("probe", "tick:passes"), ended, id=f"{end}-0")
+    return store
+
+
+@pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize(
+    ("calls", "layout", "expected"),
+    [
+        ([900, 201, 23, 200, 23], {}, True),
+        ([23, 23, 23, 23, 23], {"newer": 400}, True),
+        ([23, 23, 201, 23, 23], {}, False),
+        ([23, 23, 23, 23, 201], {}, False),
+        ([23, 23, 23, None, 23], {}, False),
+        ([23, 23, 23, 23], {}, False),
+        ([23, 23, 23, 23, 23], {"lead_ms": 31_000}, False),
+        ([23, 23, 23, 23, 23], {"ago_s": 3700}, False),
+        ([], {}, False),
+    ],
+)
+def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds(
+    calls: list[int | None], layout: dict[str, int], expected: bool
+) -> None:
+    with patch.object(stores, "connect", return_value=starvation_store(calls, **layout)):
+        assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected

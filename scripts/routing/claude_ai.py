@@ -8,14 +8,12 @@ from pathlib import Path
 
 from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv, quota_state
 from scripts import master_claude_login as login
-from scripts.claude_config import claude_home, claude_json
+from scripts.claude_config import ROUTE_FOLDER, claude_home, claude_json, outside_login
 from scripts.profiles import binding
-from scripts.routing import launch_override, native_login, reservation
+from scripts.routing import launch_override, native_login, reservation, slot_links
 
 ROUTE = "claude-ai"
 STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
-FOLDER = "claude-ai"
-LINKED = ("projects", "sessions")
 EMPTY = "no claude ai login is stored: run agentihooks claude login --master"
 NONE = "no usable claude ai login: {reasons}"
 SPENT = "{account} has {left:.0f}% left"
@@ -40,10 +38,10 @@ def _restored(number: int, copy: Mapping[str, str]) -> None:
 
 def _home(environ: Mapping[str, str], number: int) -> Path:
     name = aicode_tokens.slug(environ.get("AGENTIHOOKS_AGENT_NAME") or f"pid-{os.getpid()}")
-    with login._locked(Path(login.hooks_config.AGENTIHOOKS_HOME) / FOLDER / name) as folder:
-        target = login._rebuild(folder, claude_home(environ), LINKED)
+    with login._locked(Path(login.hooks_config.AGENTIHOOKS_HOME) / ROUTE_FOLDER / name) as folder:
         account = login._read(login.home(number) / login.CONFIG).get(login.ACCOUNT)
-        login._write(target / login.CONFIG, {**login._read(claude_json(environ)), login.ACCOUNT: account})
+        config = {**login._read(claude_json(environ)), login.ACCOUNT: account}
+        target = slot_links.build(folder, claude_home(environ), config)
     report = environ.get(binding.REPORT)
     if report and binding.pending(Path(report)):
         binding.rehome(Path(report), target)
@@ -79,6 +77,7 @@ def _spent(environ: Mapping[str, str], found: str, now: float) -> str:
 
 
 def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> tuple[dict[str, str], str, int]:
+    environ = outside_login(environ)
     refused = login.refusal(claude_home(environ), cwd)
     if refused:
         raise login.LoginRefused(refused)

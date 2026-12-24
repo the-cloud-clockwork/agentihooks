@@ -2319,8 +2319,8 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `execution` | Starting the execution, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
 | `continuation` | Holding the seat and resolving the continuation, with what is left of its branch read, which starts beside `claim` |
-| `seeds` | The overlaps, the group and the claim seeds |
-| `primed` | Priming the spawn task |
+| `seeds` | The overlaps, the group and the claim seeds, with what is left of reading the copied work folder, which starts beside `ledger` |
+| `primed` | Priming the spawn task, with what is left of reading the seat notes, which starts beside `ledger` |
 | `transfer` | The stack base and attaching the handoff transfer |
 
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names

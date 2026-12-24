@@ -81,10 +81,12 @@
   ],
   ".github/rulesets/dev-history.json": [
     "028765d3118bc97ee1ea82a511cdee04caa074b0",
-    "840a47273b52d69b8eb4e3d5b281bc24fa044f82"
+    "840a47273b52d69b8eb4e3d5b281bc24fa044f82",
+    "aa727c09b388e8b3763775ee38d583e67a891bf0"
   ],
   ".github/rulesets/dev-no-delete.json": [
-    "6d49785b507ab1495a3608804a6f071b5fd99645"
+    "6d49785b507ab1495a3608804a6f071b5fd99645",
+    "5e9c54c73e0a273651d9384c6eb8c6561047e994"
   ],
   ".github/rulesets/main-prod-lockdown.json": [
     "4f152605b994abd91961c4e6c1e55a9bbf5d3653",

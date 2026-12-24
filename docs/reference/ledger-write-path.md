@@ -182,11 +182,16 @@ The route code writes the store the process is configured for:
 Since every writer reaches the store directly, access to the shared database is the write trust boundary. A process
 holding the database URL can write any ledger on it.
 
-A scratch `LEDGER_DIR` alone does not make a proof private, since the database URL decides the store. A swarm session,
-a master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
-`LEDGER_DIR` for the shared store, or set `AGENTIHOOKS_SWARM_DATABASE_URL=""` to keep the proof in its folder.
-Unsetting the URL is not enough: the files under `~/.agentihooks` fill an unset name again and leave an empty one
-alone. A folder under `~/scratchpad` keeps its own store by itself.
+A process that sets `LEDGER_DIR` itself to a folder other than `~/development-ledger`, with
+`AGENTIHOOKS_SWARM_DATABASE_URL` unset or empty, keeps its ledgers in that folder: the files under `~/.agentihooks` do
+not fill the URL for it. With the URL in the process environment the database decides the store, and a swarm session, a
+master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
+`LEDGER_DIR` for the shared store, or unset the URL to keep the proof in its folder. A folder under `~/scratchpad` keeps
+its own store even with the URL set.
+
+A host that keeps its ledger folder elsewhere and shares the database names both `LEDGER_DIR` and the URL in
+`~/.agentihooks/.env`, or exports both. `AGENTIHOOKS_SCRATCH_SHARED_DATABASE=1` asks for the shared database from any
+folder.
 
 Test runs drop the URL and the addresses of the ledger servers (`LEDGER_URL`, `SWARM_URL`) before collection, and a
 test that connects to a database on another machine fails.

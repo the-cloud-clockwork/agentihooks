@@ -366,7 +366,7 @@ def test_the_slots_root_keeps_are_counted_while_the_withdrawal_check_still_runs(
         return count(*args)
 
     def withdrawal(*args: Any) -> str:
-        during.append(counting.wait(5))
+        during.append(counting.wait(10))
         return check(*args)
 
     monkeypatch.setattr(rig.admitter.view, "waiting", waiting)

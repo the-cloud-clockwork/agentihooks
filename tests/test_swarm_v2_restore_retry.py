@@ -1,12 +1,13 @@
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from scripts.swarm_v2.checkpoints import model, restore, runtime
+from scripts.swarm_v2.checkpoints import model, native, restore, runtime
 from scripts.swarm_v2.kubernetes import failures
 from scripts.swarm_v2.kubernetes.replacement import Replacements
 from scripts.swarm_v2.runtime.base import Outcome, Status
@@ -228,3 +229,36 @@ def test_a_checkpoint_that_does_not_verify_is_refused_as_that_checkpoint(
         )
     with pytest.raises(restore.CheckpointRefused, match="^corrupt_object$"):
         runtime.prepare({"restore": directive}, tmp_path)
+
+
+@pytest.mark.feature("restore-retry-older-checkpoint")
+def test_a_replacement_that_ran_unconfirmed_waits_and_keeps_the_session_of_the_lost_attempt(world: Any) -> None:
+    recovery = world.recovery(world.live)
+    first = lose(world, recovery, [entry(world, "newest", 1)]).replacement
+    start(world, first)
+    world.store.put_agent(cases.SLUG, replace(world.occupant(), conversation_id="own-session"))
+    world.show(world.store.execution(cases.SLUG, first), "application_exit")
+    world.reconcile(recovery)
+
+    assert recovery.decision(first).mode == "recovery_pending"
+    assert recovery.fence(first)["native_session"] == world.fx["first"]["native_session"]
+    retry = recovery.decide(first, "resume")
+    assert recovery.restore(retry.replacement)["session_id"] == world.fx["first"]["native_session"]
+
+
+@pytest.mark.feature("restore-retry-older-checkpoint")
+@pytest.mark.parametrize("cause", ["version_changed", "unqualified_version", "unqualified_harness"])
+def test_a_worker_that_cannot_resume_natively_refuses_without_blaming_the_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    verified = model.Verdict(model.COMPLETE, model.NATIVE, model.NATIVE, authoritative=True)
+    validator: Any = SimpleNamespace(verify=lambda checkpoint_id: verified)  # pyright: ignore
+    refusal = native.Unavailable("claude", cause)
+    qualifier: Any = SimpleNamespace(validator=validator, restore=lambda *launch: refusal)  # pyright: ignore
+    document = {"native_session_id": "session", "transcript_durable_cursor": {"sequence": 1}}
+    monkeypatch.setattr(restore.Restorer, "_manifest", lambda self, checkpoint_id: document)  # pyright: ignore
+    directive = restore.Directive("newest", "native", "session", 1)
+
+    with pytest.raises(restore.RestoreRefused, match=f"^{cause}$") as raised:
+        restore.Restorer(qualifier).restore(directive, tmp_path / "tree", tmp_path / "home", tmp_path, "9.0.0")
+    assert not isinstance(raised.value, restore.CheckpointRefused)

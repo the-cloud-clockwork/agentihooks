@@ -27,8 +27,8 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
-in Tests, and `Gate — Required` is the required status check of both dev
-rulesets (`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
+in Tests. The dev rules require no status check
+(`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
 request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
 unless the plan forwards its result; `mutation` must succeed unless the
 plan grades inline in `mutation-stats`.

@@ -118,7 +118,7 @@ def delivered_commits(source: dict[str, Any]) -> list[str]:
     return []
 
 
-def _delivered_changes(source: dict[str, Any]) -> tuple[list[str], str]:
+def delivered_changes(source: dict[str, Any]) -> tuple[list[str], str]:
     diffs = [commit_diff(link) for link in delivered_commits(source)]
     if not diffs and source.get("pr_url"):
         diffs = [pull_request_diff(source["pr_url"])]
@@ -136,7 +136,7 @@ def collect(root: Path, base: str, context: dict | None = None) -> dict:
     except subprocess.CalledProcessError:
         head = git(root, *HEAD_REVISION)
     if context.get("id"):
-        files, changes = _delivered_changes(context)
+        files, changes = delivered_changes(context)
     else:
         files, changes = _local_changes(root, base, head)
     tracked = git(root, *TRACKED_FILES).split("\0")

@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -1154,6 +1155,25 @@ def plan_own_document() -> bool:
     return shared == [["second"], ["first"], []]
 
 
+def documentation_own_evidence() -> bool:
+    """Whether a documentation task takes the commits its own source closed with, else that source's pull request."""
+    from hooks.context import documentation_evidence
+
+    commit, pull = f"https://github.com/probe/probe/commit/{'a' * 40}", "https://github.com/probe/probe/pull/1"
+    sources: list[dict[str, Any]] = [
+        {"kind": "code", "pr_url": pull, "proof": {"evidence": commit}},
+        {"kind": "troubleshoot", "pr_url": commit},
+        {"kind": "code", "pr_url": pull},
+        {"kind": "code"},
+    ]
+    with (
+        patch.object(documentation_evidence, "commit_diff", return_value="diff --git a/commit.py b/commit.py\n"),
+        patch.object(documentation_evidence, "pull_request_diff", return_value="diff --git a/pull.py b/pull.py\n"),
+    ):
+        files = [documentation_evidence.delivered_changes(source)[0] for source in sources]
+    return files == [["commit.py"], ["commit.py"], ["pull.py"], []]
+
+
 def ops_commit_close() -> bool:
     """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
     recorded pull request still waits for that pull request."""
@@ -1526,3 +1546,55 @@ def hand_started_master_record() -> bool:
     if found is None or (found.state, found.pane_id, found.launched_at) != ("working", "pane", bare.started_at):
         return False
     return paired(found) and not paired(bare) and completed(None) is None and completed(beat, "held") is None
+
+
+def openbao_header_refusal() -> bool:
+    """Whether the gws install and the accounts command name the variable of an OpenBao token that holds a line break
+    and show none of its content, while the client takes a valid token as is."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+
+    from scripts import account_env, gws_credentials, openbao_kv
+
+    environ = {
+        openbao_kv.URL_ENV: "http://127.0.0.1:9",
+        openbao_kv.TOKEN_ENV: "madeupalpha\nmadeupomega",
+        "AGENTIHOOKS_HOME": "/nonexistent",
+    }
+    with redirect_stderr(StringIO()) as said:
+        account_env.load(environ, account_env.CLAUDE)
+    texts = [gws_credentials.install(environ, Path("/nonexistent")), said.getvalue()]
+    named = all(openbao_kv.TOKEN_ENV in text and "madeup" not in text for text in texts)
+    return named and openbao_kv.header_token("fixture") == "fixture"
+
+
+def _starvation_rounds(store: Any, slug: str) -> list[float]:
+    """The store calls of the step starvation round in each of the swarm's newest passes of the last hour, newest first,
+    empty when none ran it. The step closes a pass, so its row lies in the last 30 seconds; a pass that shows no finished
+    round there counts as endless calls, never as a round left out."""
+    now = int(time.time() * 1000)
+    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000), count=8)
+    passes: list[Any] = [json.loads(fields["record"]) for _, fields in newest]
+    if not passes:
+        return []
+    pipe = store.redis.pipeline(transaction=False)
+    for row in passes:
+        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(row["end_ms"] + 1000), min=str(row["end_ms"] - 30_000))
+    steps: list[Any] = [json.loads(fields["record"]) for rows in pipe.execute() for _, fields in rows]
+    calls: dict[Any, float] = {
+        row.get("pass_id"): row.get("store_calls", 0)
+        for row in steps
+        if row["step"] == "step starvation" and row.get("outcome") == "success"
+    }
+    return [calls.get(row["pass_id"], float("inf")) for row in passes] if calls else []
+
+
+def step_starvation_rounds() -> bool:
+    """Whether every swarm's last step starvation rounds after the first two read, at least three of them, made at most
+    200 store calls each. A swarm with no such round in the last hour is not judged; one swarm must be."""
+    from scripts.swarm import store as stores
+
+    store: Any = cast(Any, stores).connect()
+    judged = [rounds[:-2] for slug in store.slugs() if (rounds := _starvation_rounds(store, slug))]
+    return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)

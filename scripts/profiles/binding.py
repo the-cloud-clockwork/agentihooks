@@ -14,6 +14,7 @@ PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 FILE = ".profile-binding.json"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 REPORT = "AGENTIHOOKS_PROFILE_REPORT"
+SOURCE = "source"
 CHILDREN = ".threads"
 SHOW = "agentihooks profile binding"
 PROMPT = "Validate your mounted profile using the binding canary command in its instructions before continuing. Stop if validation fails."

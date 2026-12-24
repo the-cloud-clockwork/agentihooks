@@ -1582,6 +1582,9 @@ def test_a_hub_checks_the_account_seats_of_a_claim_over_its_own_open_connection(
     def another(config: BusConfig) -> Bus:
         raise AssertionError("the claim opened a connection of its own")
 
+    own = memory.open_bus(BusConfig())
+    monkeypatch.setattr(own, "close", lambda: None)
+    monkeypatch.setattr(runner, "open_bus", lambda config: own)
     monkeypatch.setattr(runner, "Admission", kept)
     monkeypatch.setattr(factory, "open_bus", another)
     _copied_hub(monkeypatch, hive, ReadLedger())

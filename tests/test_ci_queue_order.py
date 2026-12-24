@@ -426,9 +426,7 @@ def test_a_failed_predecessor_still_fails_admission_after_the_bound(
 
 @pytest.mark.feature("queue-head-runner-admission")
 def test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout() -> None:
-    rules = json.loads((ROOT / ".github/rulesets/dev-no-delete.json").read_text())["rules"]
-    timeout = next(rule["parameters"] for rule in rules if rule["type"] == "merge_queue")
-    assert order.QUEUE_CHECK_TIMEOUT_SECONDS == timeout["check_response_timeout_minutes"] * 60
+    assert order.QUEUE_CHECK_TIMEOUT_SECONDS == 45 * 60
     assert order.GROUP_WORK_SECONDS == 34 * 60, "Green groups took 33.4 minutes at p95 from queue order to the gate"
     assert order.ADMISSION_BOUND_SECONDS == 11 * 60
 

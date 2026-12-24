@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, launch_admission, operator_env
+from scripts.claude_config import outside_login
 from scripts.swarm import brain_binding, effort_range
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
@@ -282,7 +283,8 @@ def _predecessor_export(environ: dict[str, str]) -> str:
 def _config_home_export(environ: dict[str, str]) -> str:
     # A herdr pane inherits the herdr server's environment, not the caller's, so trust lands where Claude reads only if pinned.
     home = environ.get("CLAUDE_CONFIG_DIR")
-    return f"export CLAUDE_CONFIG_DIR={shlex.quote(home)}\n" if home else "unset CLAUDE_CONFIG_DIR\n"
+    kept = f"export CLAUDE_CONFIG_DIR={shlex.quote(home)}\n" if home else "unset CLAUDE_CONFIG_DIR\n"
+    return f"{kept}unset CLAUDE_SECURESTORAGE_CONFIG_DIR\n"
 
 
 def _codex_otel_args(environ: dict[str, str]) -> list[str]:
@@ -1201,7 +1203,7 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     launch = LaunchDeadline(_launch_seconds(args))
-    active_env = dict(os.environ if environ is None else environ)
+    active_env = outside_login(os.environ if environ is None else environ)
     active_env.pop("AGENTIHOOKS_PROFILE_REPORT", None)
     operator_env.fill(active_env)
     try:

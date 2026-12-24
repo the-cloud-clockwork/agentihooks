@@ -1022,7 +1022,7 @@ def test_proofs_workflow_scans_only_on_the_semgrep_proof_against_its_base():
     assert job["with"] == {"base": "${{ inputs.base }}"}
 
 
-def test_scan_holds_the_status_the_dev_rulesets_require():
+def test_scan_holds_the_gate_status() -> None:
     gate = _workflow("test.yml")["jobs"]["gate-required"]
     assert gate["name"] == "${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}"
     assert "semgrep" in gate["needs"]
@@ -1031,10 +1031,6 @@ def test_scan_holds_the_status_the_dev_rulesets_require():
         '["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]'
         in grader["run"]
     )
-    for ruleset in ("dev-history.json", "dev-no-delete.json"):
-        rules = json.loads((_ROOT / ".github/rulesets" / ruleset).read_text())["rules"]
-        checks = next(rule for rule in rules if rule["type"] == "required_status_checks")
-        assert [check["context"] for check in checks["parameters"]["required_status_checks"]] == ["Gate — Required"]
 
 
 def test_caller_and_wrapper_jobs_keep_their_job_id_check_names():
