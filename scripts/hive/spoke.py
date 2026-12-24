@@ -264,7 +264,7 @@ class Spoke:
     def _clear_pending(self, revision: int) -> None:
         self.bus.state("spoke-pending").update(self._pending_key, b"{}", revision)
 
-    def _waiting(self, prior: dict) -> str | None:
+    def _waiting(self, prior: dict[str, Any]) -> str | None:
         state = prior.get("state")
         if state not in ("claimed", "launching", ASKED):
             return None

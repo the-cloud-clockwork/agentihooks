@@ -38,7 +38,9 @@ def without_the_agent() -> Mock:
 
 
 def stopper(rig: SimpleNamespace, hive: Any) -> execution_stop.Stopper:
-    return execution_stop.Stopper(rig.bus, SLUG, HIVE, hive, rig.store.redis)
+    found = execution_stop.Stopper(rig.bus, SLUG, HIVE, hive)
+    found.redis = rig.store.redis
+    return found
 
 
 def send(rig: SimpleNamespace, member: str) -> None:

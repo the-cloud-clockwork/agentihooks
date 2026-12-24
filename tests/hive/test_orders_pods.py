@@ -64,7 +64,7 @@ def running(store: Any, member: str, transport: str = "") -> AgentRecord:
         f"task-{name}",
         pane_id="pane",
         harness="codex",
-        seat=f"seat-{name}",
+        seat=f"eng-{int(name[-4:])}@{SLUG}",
         launched_at=5,
         hive=HIVE,
         transport=transport,
@@ -127,8 +127,10 @@ def test_an_order_read_by_the_sibling_stays_for_the_pod_that_runs_the_agent(pods
 
 
 @pytest.mark.feature("hive-pod-owner-acts")
-@pytest.mark.parametrize("action", ["nudge", "resume"])
-def test_an_order_is_settled_by_the_sibling_once_the_owning_pod_is_gone(pods: SimpleNamespace, action: str) -> None:
+@pytest.mark.parametrize(("action", "answer"), [("nudge", "done"), ("retire", "done"), ("resume", "failed")])
+def test_an_order_is_settled_by_the_sibling_once_the_owning_pod_is_gone_and_a_resume_opens_no_second_copy(
+    pods: SimpleNamespace, action: str, answer: str
+) -> None:
     asked = order(action, pods.agent)
     pods.orders.command(HIVE, asked)
     gone(pods, left="pod-1")
@@ -136,10 +138,22 @@ def test_an_order_is_settled_by_the_sibling_once_the_owning_pod_is_gone(pods: Si
 
     poll(pods, "pod-1", sibling)
 
-    assert acted(sibling)
-    assert pods.orders.command_ack(HIVE, asked.id).status == "done"
+    assert acted(sibling) is (action != "resume")
+    assert pods.orders.command_ack(HIVE, asked.id).status == answer
+    assert pods.redis.xlen(pods.orders.commands(HIVE)) == 0
     [recorded] = [agent for agent in pods.store.agents(SLUG) if agent.name == pods.agent.name]
-    assert recorded.member == ("pod-1" if action == "resume" else "pod-0")
+    assert (recorded.member, recorded.pane_id) == ("pod-0", "pane")
+
+
+@pytest.mark.feature("hive-pod-owner-acts")
+def test_a_resume_names_its_pod_on_a_record_that_named_none(pods: SimpleNamespace) -> None:
+    agent = running(pods.store, "")
+    pods.orders.command(HIVE, order("resume", agent))
+
+    poll(pods, "pod-1", runtime(agent.name))
+
+    [recorded] = [each for each in pods.store.agents(SLUG) if each.name == agent.name]
+    assert (recorded.member, recorded.pane_id) == ("pod-1", "new")
 
 
 @pytest.mark.feature("hive-pod-owner-acts")

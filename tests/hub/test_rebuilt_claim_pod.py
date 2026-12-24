@@ -1,12 +1,12 @@
 """The hub rebuilds a lost claim under the pod its agent record names."""
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from scripts.hive import pod_identity
-from tests.hub.test_reconciler import _stored_start
+from scripts.hive import execution_events, pod_identity
 from tests.hub.test_reconciler import restored as restored
 from tests.hub.test_reconciler import rig as rig
 
@@ -24,4 +24,6 @@ def test_a_rebuilt_claim_names_the_pod_of_the_agent_record_only_while_the_switch
 
     assert ("member" in event.data) is (pod is not None)
     assert event.data.get("member") == pod
-    assert _stored_start(restored.bus)["data"].get("member") == pod
+    key = execution_events.identity("rig", rig.agent.name, rig.agent.generation)
+    stored = json.loads(restored.bus.state(execution_events.STARTS).get(key).value)
+    assert stored["data"].get("member") == pod
