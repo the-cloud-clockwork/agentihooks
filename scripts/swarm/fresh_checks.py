@@ -568,6 +568,22 @@ def lab_plant_without_delivery() -> bool:
     return not lines and found == [("plant", "https://github.com/probe/lab", "lost", "pusher")]
 
 
+def lab_stale_test_names() -> bool:
+    """Whether the lab runs a test module changed since its manifest whole, keeps the tests of an unchanged one by name
+    and makes no unit for one the head lacks."""
+    from scripts.ci_lab import expand_tests
+    from scripts.ci_lab.digests import Toolchain
+
+    kept, changed, gone = "tests/test_kept.py", "tests/test_changed.py", "tests/test_gone.py"
+    record = {"units": [], "files": [], "escapes": False}
+    manifest = {"units": [], "tests": {f"{path}::test_a": record for path in (kept, changed, gone)}}
+    tree = {kept: b"def test_a():\n    pass\n", changed: b"def test_b():\n    pass\n"}
+    former = {kept: "1", changed: "2", gone: "3"}
+    toolchain = Toolchain("3.12", {}, "lock", "project", "image", {})
+    found = expand_tests.units(manifest, tree, {kept: "1", changed: "9"}, {}, toolchain, former)
+    return [unit.members for unit in found] == [(f"{kept}::test_a",), (changed,)]
+
+
 def lab_unexpanded_grade() -> bool:
     """Whether a head pushed to a lab grade ref that cannot expand answers one failed grade naming its error, with no
     check run posted."""

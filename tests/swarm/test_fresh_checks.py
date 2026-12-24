@@ -380,6 +380,16 @@ def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_coun
         assert not check()
 
 
+@pytest.mark.feature("lab-stale-test-names")
+def test_the_stale_test_name_check_fails_once_a_changed_module_is_not_run_whole() -> None:
+    from scripts.ci_lab import expand_tests
+
+    check = fresh_proof.CHECKS["lab-stale-test-names"]
+    assert check()
+    with patch.object(expand_tests, "_whole_units", return_value=()):
+        assert not check()
+
+
 @pytest.mark.feature("lab-grade-ref-unexpanded-grade")
 def test_the_unexpanded_grade_check_fails_once_a_refused_grade_ref_head_keeps_no_grade() -> None:
     from scripts.ci_lab import unexpanded
