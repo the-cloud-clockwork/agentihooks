@@ -15,6 +15,18 @@ def how_we_work_open() -> bool:
     return "the swarm is open" in text and "paused" not in text and "the swarm is closed" not in text
 
 
+def bundle_enforcement_ends() -> bool:
+    """Whether every loaded enforcement of the bundle ends within seven days or carries the operator's words, and the
+    how we work text asks for at least 30 agents."""
+    from hooks.context import enforcement
+    from scripts import ttl
+
+    rows = {str(row["id"]): row for row in enforcement.load_all_enforcements()}
+    shipped = [row for name, row in rows.items() if name.startswith(("bundle-", "anton-"))]
+    text = str(rows.get("bundle-how-we-work", {}).get("message", "")).casefold()
+    return "at least 30 agents" in text and all(ttl.ends(row) <= ttl.standing_end(row) for row in shipped)
+
+
 def quota_refresh_answer() -> bool:
     """A press stores the newest hive reading, however its account is spelled, and only a newer table replaces it."""
     from scripts import agents_quota
