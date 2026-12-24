@@ -255,7 +255,7 @@ class MasterGrants:
     def _try_end(self, name: str, reason: str) -> bool:
         try:
             self._end(name, reason)
-        except openbao_kv.OpenBaoError as exc:
+        except (openbao_kv.OpenBaoError, StateConflict) as exc:
             swarm, execution = name.split("/")
             print(
                 f"hub: the Google token of {execution} in swarm {swarm} was not revoked, trying again next pass ({exc})",
