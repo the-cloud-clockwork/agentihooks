@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -260,7 +261,7 @@ def computer(kind: str, base: Mapping[str, str]) -> Iterator[Rig]:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-class Master:
+class Master(ABC):
     """The master seat of one throwaway swarm: how it is seated, what the hooks kept of his words and who sits there."""
 
     handoff = ""
@@ -270,17 +271,17 @@ class Master:
         self.document = rig.folder / "handoff.md"
         self.document.write_text(DOCUMENT)
 
+    @abstractmethod
     def seat(self) -> None:
         """Start the first master and point the computer at its pane."""
-        raise NotImplementedError
 
+    @abstractmethod
     def kept(self, moment: str) -> str:
         """What the hooks kept of the moment in its file; empty when they kept nothing."""
-        raise NotImplementedError
 
+    @abstractmethod
     def successor(self) -> str:
         """The name or session of a master that took the seat after the first one; empty while none sits."""
-        raise NotImplementedError
 
     def at(self, moment: str) -> float:
         """The moment in seconds; 0 when it never came."""
