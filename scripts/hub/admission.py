@@ -568,6 +568,7 @@ class Admission:
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
+        from scripts.swarm_ledger import ledger_workspace
         from scripts.tick.steps import place
 
         task_id, lane, now = request["task"], request["lane"], self.clock()
@@ -598,7 +599,7 @@ class Admission:
             raise
         timer.mark("execution")
         memory = self._aside(partial(place.seat_memory, self.store, slug, seat))
-        copied = self._aside(partial(self._copied_folder, slug, task_id, name))
+        seeds = self._aside(partial(self._seeds, slug, row, doc, name))
         live = self._mark(slug, request, row, name)
         timer.mark("ledger")
         if live is None:
@@ -616,7 +617,7 @@ class Admission:
                 for member in members
                 if member in rows
             ]
-            claimed[orders.SEEDS] = self._seeds(slug, claimed, doc, name, copied.result())
+            claimed[orders.SEEDS] = {**seeds.result(), "steering.md": ledger_workspace.steering(claimed, doc)}
             timer.mark("seeds")
             primed = tick.primed(self.store, slug, seat, claimed, memory.result())
             task = prompt.carried(successor_fill.task(primed, self.store.config(slug), record.lane))
@@ -688,29 +689,20 @@ class Admission:
             return {"handoff": handoff, "handoff_envelope": resolved}
         return {"reclaim": continuation.resolve(repo, task, rows, lives, {}, reclaim, origin)}
 
-    def _copied_folder(self, slug: str, task_id: str, name: str) -> dict[str, str]:
-        """The latest task copy synced by the hive that last launched the task, else the one synced by the hive of its
+    def _seeds(self, slug: str, task: dict[str, Any], doc: dict[str, Any], name: str) -> dict[str, str]:
+        """The files the hive writes into the task's work folder before the launch: steering from the task and the
+        latest task copy synced by the hive that last launched the task, else the one synced by the hive of its
         previous agent, so a predecessor retired before this admission still hands over its lines."""
         from scripts.swarm_ledger import ledger_workspace
 
-        earlier = [agent for agent in self.store.agents(slug) if agent.task == task_id and agent.name != name]
+        earlier = [agent for agent in self.store.agents(slug) if agent.task == task["id"] and agent.name != name]
         previous = max(earlier, key=lambda agent: agent.started_at, default=None)
         redis = cast(Any, self.store).redis
-        hives = (redis.get(self.store.key(slug, WORK_FOLDER, task_id)), previous and previous.hive)
-        copies = (redis.get(ledger_workspace.task_files_key(hive, slug, task_id)) for hive in hives if hive)
+        hives = (redis.get(self.store.key(slug, WORK_FOLDER, task["id"])), previous and previous.hive)
+        copies = (redis.get(ledger_workspace.task_files_key(hive, slug, task["id"])) for hive in hives if hive)
         held = next(filter(None, copies), None)
         synced: dict[str, str] = json.loads(held) if held else {}
-        return synced
-
-    def _seeds(
-        self, slug: str, task: dict[str, Any], doc: dict[str, Any], name: str, copied: dict[str, str] | None = None
-    ) -> dict[str, str]:
-        """The files the hive writes into the task's work folder before the launch: the copied folder, read here when
-        it was not before, and steering from the claimed task."""
-        from scripts.swarm_ledger import ledger_workspace
-
-        copied = self._copied_folder(slug, task["id"], name) if copied is None else copied
-        return {**copied, "steering.md": ledger_workspace.steering(task, doc)}
+        return {**synced, "steering.md": ledger_workspace.steering(task, doc)}
 
     def _mark(self, slug: str, request: dict[str, Any], row: dict[str, Any], name: str) -> dict[str, Any] | None:
         """The ledger row once claimed by name with its portable work folder, a protected branch cleared and the lane

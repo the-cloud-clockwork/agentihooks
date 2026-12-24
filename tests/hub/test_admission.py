@@ -2730,7 +2730,7 @@ def test_the_seeds_are_built_from_the_ledger_document_the_offer_was_read_against
 ) -> None:
     read: list[Any] = []
 
-    def seeds(self: admission.Admission, slug: str, task: Any, doc: Any, name: str, copied: Any) -> dict[str, str]:
+    def seeds(self: admission.Admission, slug: str, task: dict[str, Any], doc: Any, name: str) -> dict[str, str]:
         read.append(doc)
         return {}
 
