@@ -98,7 +98,7 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
     (first / "shared.txt").write_text("base\n")
     git(first, "add", "scripts", "shared.txt")
     git(first, "commit", "-qm", "base")
-    git(first, "push", "-q", "origin", "dev")
+    git(first, "push", "-q", "origin", "dev", "dev:main")
     other, root = tmp_path / "other", tmp_path / "work"
     git(tmp_path, "clone", "-q", "-b", "dev", str(remote), str(other))
     git(first, "worktree", "add", "-q", "-b", "engineer-test", str(root), "origin/dev")
@@ -295,8 +295,27 @@ def test_a_push_that_reached_dev_before_its_answer_was_lost_counts_as_landed(
 
 
 @pytest.mark.feature("one-landing-step")
-def test_the_push_is_never_forced_and_only_names_dev() -> None:
-    assert landing.PUSH == ("git", "push", "origin", "HEAD:dev")
+def test_a_commit_made_after_the_check_is_not_pushed_with_it(bench: Bench) -> None:
+    landed = bench.land(lambda root, slug: None if commit(root, "late.txt", "late\n") else None)
+
+    assert landed["head"] == bench.checks()[0]["head"] == bench.dev()
+    assert "write late.txt" not in git(bench.remote, "log", "--format=%s", "dev")
+
+
+@pytest.mark.feature("one-landing-step")
+def test_every_push_is_unforced_and_names_only_dev(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, pushes = landing.git_https.run, list[list[str]]()
+
+    def seen(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1] == "push":
+            pushes.append(argv)
+        return run(argv, **options)
+
+    monkeypatch.setattr(landing.git_https, "run", seen)
+    bench.land(bench.moving(1))
+
+    assert pushes == [["git", "push", "origin", f"{row['head']}:dev"] for row in bench.checks()]
+    assert len(pushes) == 2
 
 
 @pytest.mark.feature("one-landing-step")

@@ -21,7 +21,7 @@ from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 
 ATTEMPTS = 5
-PUSH = ("git", "push", "origin", "HEAD:dev")
+TYPED_PUSH = "git push origin HEAD:dev"
 REASON_LINES = 40
 Guard = Callable[[Path, str], None]
 
@@ -64,7 +64,7 @@ def onto_dev(
             _check(root, python, head)
         (guard or judge)(root, slug)
         with _timed(took, "push"):
-            pushed = git_https.run(list(PUSH), cwd=root)
+            pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
         if pushed.returncode:
             refused = pushed.stderr.strip()
             fetched = _fetch(root)
@@ -115,12 +115,13 @@ def _ancestor(root: Path, older: str, newer: str) -> bool:
 
 
 def _rebase(root: Path) -> None:
-    done = subprocess.run(["git", "rebase", ci_prepush.BASE], cwd=root, capture_output=True, text=True)
+    git = ["git", "-C", str(root)]
+    done = subprocess.run([*git, "rebase", ci_prepush.BASE], capture_output=True, text=True)
     if not done.returncode:
         return
-    names = publish.git(root, "diff", "--name-only", "--diff-filter=U").splitlines()
-    subprocess.run(["git", "rebase", "--abort"], cwd=root, capture_output=True)
-    if not names:
+    unmerged = subprocess.run([*git, "diff", "--name-only", "--diff-filter=U"], capture_output=True, text=True)
+    subprocess.run([*git, "rebase", "--abort"], capture_output=True)
+    if not (names := unmerged.stdout.splitlines()):
         raise SwarmError(f"the rebase on dev failed: {done.stderr.strip() or done.stdout.strip()}")
     raise SwarmError(
         f"the rebase on dev conflicts in {', '.join(names)}; the worktree is back on its own head. "
@@ -134,11 +135,13 @@ def _check(root: Path, python: str, head: str) -> None:
         return
     command = [python, "-m", "scripts.ci_prepush", "--landing"]
     if not (root / "scripts" / "ci_prepush" / "__main__.py").is_file():
-        command = [python, "-I", str(Path(publish.__file__).with_name("publish_gate.py"))]
+        command = [python, "-I", str(Path(__file__).with_name("publish_gate.py"))]
     done = subprocess.run(command, cwd=root, capture_output=True, text=True)
     if done.returncode:
         reason = "\n".join((done.stderr + done.stdout).strip().splitlines()[-REASON_LINES:])
-        raise SwarmError(f"the prepush check is red on {head[:12]}, nothing was pushed:\n{reason}")
+        raise SwarmError(
+            f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n{reason}"
+        )
     if not ci_prepush.passed(root) or publish.git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
 
@@ -147,7 +150,7 @@ def _payload(root: Path) -> dict[str, Any]:
     return {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
-        "tool_input": {"command": f"cd {shlex.quote(str(root))} && {shlex.join(PUSH)}"},
+        "tool_input": {"command": f"cd {shlex.quote(str(root))} && {TYPED_PUSH}"},
         "cwd": str(root),
         "session_id": os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID", ""),
     }

@@ -902,8 +902,7 @@ def approved_landing(me: str, led: str, task_id: str) -> str:
         f'passes, then ask the operator to approve the landing: {led} comment tasks/{task_id} "<plain words: what the '
         f'change does, waiting for your approval to land it on dev>", then {me} wait 60 --reason "operator '
         'landing approval"; his answer reaches you as an inbox message. Only after an OPERATOR line on the ledger '
-        f"approves it, land it with {me} land, which rebases on origin/dev, checks and does git push origin HEAD:dev, "
-        "never a merge commit, a force push or main. "
+        "approves it, rebase on origin/dev and git push origin HEAD:dev, never a merge commit, a force push or main. "
         "Without that line nothing lands, and a change made after it needs a new one. "
         f"Then {close_landed(me, led)}. Any other "
         "repository keeps its own way in, and the next steps are for one that takes pull requests."
