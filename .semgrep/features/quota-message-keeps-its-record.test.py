@@ -33,3 +33,8 @@ def notices(inbox, agent, text, windows):
     inbox.send("swarm", agent.name, text)
     # ruleid: feature-quota-message-keeps-its-record
     inbox.send("swarm", agent.name, text, ref="quota")
+
+
+def notice_with_a_reference_out_of_sight(inbox, agent, text, ref):
+    # ruleid: feature-quota-message-keeps-its-record
+    inbox.send("swarm", agent.name, text, ref=ref)

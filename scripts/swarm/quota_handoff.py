@@ -148,8 +148,8 @@ def warn(slug: str, store: RedisStore, environ: dict) -> list[str]:
         if not due:
             continue
         crossed = [window for window, _, _ in due]
-        ref = quota_refresh.order_ref(levels(account, limits, crossed))
-        item = inbox.send("swarm", agent.name, directive(slug, account, crossed), ref=ref)
+        text, about = directive(slug, account, crossed), levels(account, limits, crossed)
+        item = inbox.send("swarm", agent.name, text, ref=quota_refresh.order_ref(about))
         if lives.get(agent.name) != life:
             store.redis.hset(key, agent.name, item.id)
         store.redis.hset(lives_key, agent.name, life)

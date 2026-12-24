@@ -83,7 +83,8 @@ def test_a_refresh_arms_the_warning_again_after_the_warned_session_is_gone(codex
     assert warning(SID, 91.0)
     assert warning(PEER, 10.0) is None
     assert claim.exists()
-    os.utime(claim, (now - qp.QUOTA_USAGE_STALE_SEC - 5,) * 2)
+    claimed = now - qp.QUOTA_USAGE_STALE_SEC - 5
+    os.utime(claim, (claimed, claimed))
     assert warning(PEER, 10.0) is None
     assert not claim.exists()
     assert warning(BETA, 91.0)

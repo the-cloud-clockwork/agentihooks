@@ -855,7 +855,7 @@ message at its next prompt or tool call and the record is cleared, so the next
 real warning is told again:
 
 ```text
-QUOTA REFRESHED: account work now has 92% of its 7-day quota left. Ignore every earlier quota warning, also a handoff ordered for quota and not yet given.
+QUOTA REFRESHED: account work now has 92% of its 7-day quota left. Ignore every earlier quota warning. A handoff ordered for quota and not yet given is withdrawn.
 ```
 
 While another warned window is still over its level the message ends with

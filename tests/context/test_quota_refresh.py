@@ -28,6 +28,7 @@ def clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Clock:
             monkeypatch.delenv(name)
     monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
     monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(quota_policy, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(quota_usage, "QUOTA_USAGE_STALE_SEC", 300)
     monkeypatch.setattr(config, "QUOTA_POLICY_ENABLED", True)
     held = Clock()
@@ -63,7 +64,7 @@ def test_a_refresh_by_hand_with_the_same_reset_date_is_told_once(clock: Clock) -
     answered(clock, 8, 200)
     assert quota_refresh.notice(SID) == (
         "QUOTA REFRESHED: this login now has 92% of its 7-day quota left. "
-        "Ignore every earlier quota warning, also a handoff ordered for quota and not yet given."
+        "Ignore every earlier quota warning. A handoff ordered for quota and not yet given is withdrawn."
     )
     assert quota_refresh.notice(SID) is None
     answered(clock, 7, 300)
@@ -153,7 +154,7 @@ def test_one_refreshed_window_leaves_the_warning_about_the_other_one(clock: Cloc
     )
     read(2, 9, 2)
     told = quota_refresh.notice(SID)
-    assert told is not None and "98% of its 5-hour quota left. Ignore every earlier quota warning, also" in told
+    assert told is not None and "98% of its 5-hour quota left. Ignore every earlier quota warning. A" in told
 
 
 @pytest.mark.feature("quota-refreshed-notice")
@@ -412,6 +413,7 @@ def test_a_swarm_message_is_recorded_once_its_session_was_shown_it(
     monkeypatch.setattr(inbox_delivery, "connect", lambda environ=None: inbox)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "bob")
     item = inbox.deliver(inbox.pending_items("bob")[0].id, "bob")
+    assert item is not None
     monkeypatch.setattr(inbox_delivery, "now_ms", lambda: item.updated_at + 1)
     answered(clock, 8, 1)
     assert quota_refresh.notice(SID) is None

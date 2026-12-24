@@ -116,7 +116,7 @@ def test_a_refresh_withdraws_the_early_warning_and_its_health_proof() -> None:
     key, inbox = storage.key("sw", "quota-capacity"), InboxStore(storage.redis, session_id="s1")
     warned, lives = storage.key("sw", "quota-warnings"), storage.key("sw", "quota-warning-lives")
 
-    def pass_with(five: float, week: float, state: str = "OPEN") -> list[str]:
+    def pass_with(five: int, week: int, state: str = "OPEN") -> list[str]:
         storage.redis.set(key, json.dumps({"accounts": [account(five=five, week=week, state=state).__dict__]}))
         return quota_handoff.warn("sw", storage, {})
 

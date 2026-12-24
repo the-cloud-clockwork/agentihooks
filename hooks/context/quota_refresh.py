@@ -10,7 +10,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
@@ -53,7 +53,7 @@ def _parsed(text: str) -> dict[str, Told]:
 
 
 @contextmanager
-def _record(session_id: str) -> Iterator[dict[str, Told]]:
+def _record(session_id: str) -> Generator[dict[str, Told]]:
     """The session's record, held alone and written back when it changed."""
     path = _path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -175,7 +175,7 @@ def notice(session_id: str, target: str | None = None) -> str | None:
     left = " and ".join(f"{100 - readings[name][1]:.0f}% of its {LABELS[name]} quota" for name in lifted)
     who = f"account {account}" if account else "this login"
     head = f"QUOTA CHANGED: this session now runs on {who}, which has" if moved else f"QUOTA REFRESHED: {who} now has"
-    rest = " about that window." if held else ", also a handoff ordered for quota and not yet given."
+    rest = " about that window." if held else ". A handoff ordered for quota and not yet given is withdrawn."
     return f"{head} {left} left. Ignore every earlier quota warning{rest}"
 
 
