@@ -26,7 +26,7 @@ JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WAITED_READ = "waited-run-read"
 
 
-def is_wait(tool_name: str | None, tool_input: dict) -> bool:
+def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
     if tool_name in NATIVE_WAITS:
         return True
     if tool_name == "write_stdin":
@@ -43,14 +43,14 @@ def _nested_commands(program: str) -> list[str]:
     return [call["cmd"] for call in exec_calls(program) if call.get("cmd")]
 
 
-def declared_wait(slug: str, name: str) -> dict | None:
+def declared_wait(slug: str, name: str) -> dict[str, Any] | None:
     from scripts.swarm import idle
     from scripts.swarm.store import connect
 
     return idle.wait(connect().redis, slug, name)
 
 
-def nudge(payload: dict, environ: Mapping[str, str] | None = None) -> str:
+def nudge(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> str:
     from scripts.swarm.naming import lane_of
 
     env = os.environ if environ is None else environ
@@ -178,7 +178,7 @@ def _covered(slug: str, name: str) -> set[str]:
 
 def _covered_notice(slug: str, name: str, payload: dict[str, Any]) -> str:
     """What a worker is told that reads the status of a run its own open wait covers."""
-    tool_input = payload.get("tool_input") or {}
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
     command = str(tool_input.get("command") or tool_input.get("cmd"))
     if payload.get("tool_name") not in WAIT_TOOLS or "gh" not in command:
         return ""
@@ -225,7 +225,7 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     slug, name = (os.environ.get(key) for key in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"))
     if not slug or not name or payload.get("tool_name") not in WAIT_TOOLS:
         return
-    tool_input = payload.get("tool_input") or {}
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
     command = tool_input.get("command") or tool_input.get("cmd")
     found = commands(command) if command else []
     if lane_of(name) in WORKERS and any(_github_watch(tokens) for tokens in found):
