@@ -131,9 +131,7 @@ class Supervisor:
         return False
 
     def tools(self, deadline: float) -> None:
-        """Start the MCP server this container's agent reaches; the agent starts without it when it does not come up.
-
-        The wait has its own window, so a slow server takes no time from the agent's start."""
+        """Start the MCP server this container's agent reaches; the agent starts without it when it does not come up."""
         if mcp_daemon.resolve_backend() == "none":
             return
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -159,6 +157,8 @@ class Supervisor:
                 return "termination" if self.stop else f"{role}_startup_failure"
         begun = time.monotonic()
         self.tools(begun + self.launch.budgets.startup)
+        if self.stop:
+            return "termination"
         deadline += time.monotonic() - begun
         directory = self.launch.checkout or self.launch.attempt
         agent = native_command(
