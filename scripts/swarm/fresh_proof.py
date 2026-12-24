@@ -92,6 +92,29 @@ def _feature_restriction() -> bool:
     )
 
 
+def _slave_lane_held() -> bool:
+    """Whether a task held for the slave seat is not ready for a worker while a free one is, and the ledger takes a
+    slave as its claimant and refuses an engineer."""
+    from scripts.swarm import readiness
+    from scripts.swarm_ledger import ledger_tasks
+
+    lanes = {"held": "slave", "free": "eng"}
+    rows: dict[str, Any] = {
+        name: {"id": name, "title": name, "state": "open", "lane": lane} for name, lane in lanes.items()
+    }
+    doc: dict[str, Any] = {"overview": "o", "tasks": list(rows.values()), "phases": [], "freezes": []}
+    ready: Callable[..., bool] = cast(Any, readiness).ready
+    if [name for name, row in rows.items() if ready(row, rows, doc, {}, "", slug="probe")] != ["free"]:
+        return False
+    check: Callable[[dict[str, Any]], None] = cast(Any, ledger_tasks).check_task
+    check({**rows["held"], "claimed_by": "slave@a1b2c3-0001"})
+    try:
+        check({**rows["held"], "claimed_by": "engineer@a1b2c3-0001"})
+    except ValueError as refusal:
+        return str(refusal) == ledger_tasks.SLAVE_CLAIMS
+    return False
+
+
 def _receipt_rule() -> bool:
     published = Runtime("o/r", "abc", 1000)
     return not admits(published, 1000) and admits(published, 1001)
@@ -534,7 +557,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
-    "slave-lane-held": fresh_checks.slave_lane_held,
+    "slave-lane-held": _slave_lane_held,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,

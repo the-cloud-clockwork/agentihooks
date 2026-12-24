@@ -681,29 +681,6 @@ def cut_holds_and_groups() -> bool:
     return ledger_tasks.apply(doc, claim, context()) and rows["stopped"]["claimed_by"] == "engineer@probe-0001"
 
 
-def slave_lane_held() -> bool:
-    """Whether a task held for the slave seat is not ready for a worker while a free one is, and the ledger takes a
-    slave as its claimant and refuses an engineer."""
-    from scripts.swarm import readiness
-    from scripts.swarm_ledger import ledger_tasks
-
-    lanes = {"held": "slave", "free": "eng"}
-    rows: dict[str, Any] = {
-        name: {"id": name, "title": name, "state": "open", "lane": lane} for name, lane in lanes.items()
-    }
-    doc: dict[str, Any] = {"overview": "o", "tasks": list(rows.values()), "phases": [], "freezes": []}
-    ready: Callable[..., bool] = cast(Any, readiness).ready
-    if [name for name, row in rows.items() if ready(row, rows, doc, {}, "", slug="probe")] != ["free"]:
-        return False
-    check: Callable[[dict[str, Any]], None] = cast(Any, ledger_tasks).check_task
-    check({**rows["held"], "claimed_by": "slave@a1b2c3-0001"})
-    try:
-        check({**rows["held"], "claimed_by": "engineer@a1b2c3-0001"})
-    except ValueError as refusal:
-        return str(refusal) == ledger_tasks.SLAVE_CLAIMS
-    return False
-
-
 def lab_plant_without_delivery() -> bool:
     """Whether the lab takes in a plant branch head it never received, by the time and actor of its push, and leaves
     alone one it knows and one pushed more than a day ago."""
