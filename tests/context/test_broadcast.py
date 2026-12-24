@@ -173,7 +173,6 @@ class TestDelivery:
             assert len(pending_after) == 0
 
     def test_persistent_always_pending(self, broadcast_file):
-        """An alert persists by default, and a persistent message is injected again every turn."""
         from hooks.context.broadcast import create_broadcast, get_pending_broadcasts, mark_delivered
 
         with patch("hooks.context.broadcast._broadcast_path", return_value=broadcast_file):
