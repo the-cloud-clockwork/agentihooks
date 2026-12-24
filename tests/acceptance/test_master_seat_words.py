@@ -19,7 +19,7 @@ from hooks.lifecycle import handoff_close
 from scripts import terminate_agent
 from scripts.quick import handoff, member, registry
 from scripts.swarm import idle, master_retire, operator_grace, tick_master, typed_time
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.tick.steps import agents as agent_steps
 from scripts.tick.steps import observe
 from tests.quick.test_master_grace import Clock, Seat, clock, seat
@@ -367,7 +367,10 @@ def test_a_cron_a_delivery_and_a_notification_never_restart_the_hold(pane: Pane,
     pane.clock.seconds += 250
     payload = {"session_id": SESSION, "prompt": words}
     hook_manager._quick_grace("typed", payload)
-    hook_manager._swarm_heartbeat("working", words, None, SESSION, hook_manager._keep_typed_time(payload))
+    his = hook_manager._keep_typed_time(payload)
+    keep_going.tell(payload, hook_manager._operator_words(payload))
+    hook_manager._swarm_heartbeat("working", words, None, SESSION, his)
+    assert (keep_going.held(SESSION), pane.told) == (False, [])
     pane.answers()
     pane.clock.seconds += 50
     assert pane.pane_stop() == GOES
@@ -460,6 +463,24 @@ def test_a_handoff_whose_time_could_not_be_kept_still_counts(pane: Normal, monke
         pane.hand_off()
     pane.clock.seconds += 301
     assert pane.leaves("handoff") == GOES
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-seat-words")
+def test_with_no_store_the_hold_lasts_until_his_message_is_answered(
+    pane: Normal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unset() -> None:
+        raise SwarmError("no store is set")
+
+    pane.enter("working")
+    pane.types("where are we?")
+    monkeypatch.setattr("scripts.swarm.store.connect", unset)
+    pane.clock.seconds += 301
+    assert pane.pane_stop() == STAYS
+    typed_time.keep_answered(SLUG, NAME, pane.now_ms)
+    pane.clock.seconds += 1
+    assert pane.pane_stop() == GOES
 
 
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)

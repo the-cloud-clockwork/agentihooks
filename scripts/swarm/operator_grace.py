@@ -50,15 +50,15 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
 
 
 def talks(slug: str, name: str, redis: Any = None) -> bool:
-    """``held`` now, asked on the master's own machine: with no store to read, the time kept there decides."""
+    """``held`` now, asked on the master's own machine: with no store to read, the times kept there decide."""
     from scripts.swarm import store
 
     now_ms = time.time_ns() // 1_000_000
     try:
         redis = store.connect().redis if redis is None else redis
     except SwarmError:
-        last = typed_time.last(slug, name)
-        return last is not None and now_ms < last + GRACE_MS
+        last, silent = typed_time.last(slug, name), {"state": idle.IDLE, "at": 0}
+        return last is not None and now_ms < released_at(last, typed_time.answered(slug, name), silent)
     return held(redis, slug, name, now_ms)
 
 

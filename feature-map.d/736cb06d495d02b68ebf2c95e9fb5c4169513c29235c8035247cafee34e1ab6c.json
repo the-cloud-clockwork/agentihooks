@@ -29,6 +29,7 @@
     "tests/acceptance/test_master_seat_words.py::test_a_master_seated_by_hand_is_held_by_the_same_rule",
     "tests/acceptance/test_master_seat_words.py::test_a_stray_master_he_talks_to_is_held_and_reaped_once_he_is_quiet",
     "tests/acceptance/test_master_seat_words.py::test_a_handoff_word_that_could_not_be_kept_leaves_keep_going_open",
-    "tests/acceptance/test_master_seat_words.py::test_a_handoff_whose_time_could_not_be_kept_still_counts"
+    "tests/acceptance/test_master_seat_words.py::test_a_handoff_whose_time_could_not_be_kept_still_counts",
+    "tests/acceptance/test_master_seat_words.py::test_with_no_store_the_hold_lasts_until_his_message_is_answered"
   ]
 }

@@ -19,6 +19,13 @@ def hears(prompt, slug):
     return keep_going.order(prompt) if is_operator_prompt(prompt, slug) else ""
 
 
+def parses(text):
+    # ruleid: feature-one-reader-of-his-words
+    going = re.compile(r"\bkeep\s+going\b")
+    # ruleid: feature-one-reader-of-his-words
+    return idle.said(text) if going.search(text) else None
+
+
 def asks(store, slug, master, live, now_ms):
     # ok: feature-one-reader-of-his-words
     if operator_grace.keeps(store, slug, master, live, now_ms):

@@ -12,6 +12,7 @@ rules:
       - pattern: $M.last_order(...)
       - pattern: $M.last_word(...)
       - pattern: $M.nobodys(...)
+      - pattern: idle.said(...)
       - pattern: $M.is_operator_prompt(...)
       - pattern: is_operator_prompt(...)
       - pattern: typed_time.last(...)
@@ -24,6 +25,7 @@ rules:
       - patterns:
           - pattern-either:
               - pattern: re.$FIND($WORDS, ...)
+              - pattern: re.compile($WORDS)
               - pattern: $WORDS in $TEXT
           - metavariable-regex:
               metavariable: $WORDS
