@@ -472,7 +472,8 @@ def executors(pod: Pod, suite: Suite, settings: Mutation) -> dict[str, Executor]
 
 
 def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
-    """Return the pod, suite and mutation settings the worker contract environment names."""
+    """Return the pod, suite and mutation settings the worker contract environment names. The pod's whitelist gains the
+    browser path of the worker image when the environment names one, so every unit finds Chromium."""
     allowed = worker.environment(environ)
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
@@ -484,7 +485,8 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     bundler = worker.Client(allowed[contract.SCHEDULER_URL]).bundle
     cache = allowed.get(contract.UV_CACHE_DIR)
     node_cache = Path(cache) if cache else None
-    pod = Pod(trees, root, ports, WHITELIST, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
+    whitelist = WHITELIST | {name: allowed[name] for name in (contract.BROWSERS,) if name in allowed}
+    pod = Pod(trees, root, ports, whitelist, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)
     suite = Suite(Path(allowed[contract.FLAKES]))

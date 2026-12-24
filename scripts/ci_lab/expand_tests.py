@@ -21,7 +21,7 @@ from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation import scope
 
-LEFT_OUT = ("browser", "docker", "network")
+LEFT_OUT = ("docker", "network")
 PYTEST_INVOCATION = (
     "pytest",
     "--dist",
@@ -205,8 +205,8 @@ def _module_marks(tree: Mapping[str, bytes], path: str) -> Marks:
 
 
 def without_left_out_tests(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
-    """Return the manifest without the tests that carry a LEFT_OUT marker in the tree: a unit finds no Chromium, no
-    Docker daemon and no network."""
+    """Return the manifest without the tests that carry a LEFT_OUT marker in the tree: a unit finds no Docker daemon and
+    no network."""
     marked = {
         path: _module_marks(tree, path).left_out for path in {test.partition("::")[0] for test in manifest["tests"]}
     }

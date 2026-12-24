@@ -290,6 +290,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
 | `CI_LAB_IMAGE_FILE` | yes | no | Path of a file that holds the worker image `CI_LAB_IMAGE` otherwise names, such as a mounted config map key. The scheduler reads it at each use, so a new worker image needs no restart: the next expansion keys its units on it, the next lease call compares workers with it, and an open lease wait ends without a grant. A missing, unreadable or empty file keeps the last value read, then `CI_LAB_IMAGE`, and is logged once. Unset, `CI_LAB_IMAGE` applies as is. A `subPath` mount never receives updates, so mount the whole folder |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
+| `PLAYWRIGHT_BROWSERS_PATH` | no | yes | Folder of the Chromium the worker image holds, which the image itself sets. Every unit receives it; unset, a browser test fails in its unit because it finds no Chromium |
 | `UV_CACHE_DIR` | no | yes | The node's read only uv cache. [Head venv builds](#head-venv-builds) run offline on a writable copy of it, and no ordinary unit receives the variable; unset, builds use the network |
 
 A worker started with any `GITHUB_APP_*` variable, or any variable with `REDIS` in its name, in its
@@ -391,7 +392,7 @@ through `rate()` or `increase()`.
 
 `METRICS` maps each name to its label names. Environment names have constants too:
 `BUS_PREFIX`, `MINIO_PREFIX`, `GITHUB_APP_PREFIX`, `REDIS_URL`, `RUNTIME_CONFIG`,
-`SCHEDULER_URL`, `SLOTS`, `GIT_MIRROR` and `UV_CACHE_DIR`, with `SCHEDULER_PORT` and
+`SCHEDULER_URL`, `SLOTS`, `GIT_MIRROR`, `BROWSERS` and `UV_CACHE_DIR`, with `SCHEDULER_PORT` and
 `METRICS_PORT` for the ports.
 
 [Alerts and dashboard](#alerts-and-dashboard) lists the series the scheduler sets today and the
@@ -3506,18 +3507,21 @@ their module does not: `run_tests.run` runs a batch that ended before any test r
 modules. When those lack a name the batch holds, that run counts as the first attempt, not as the
 retry of a flake. A whole module that holds no test passes.
 
-A unit runs with an environment that names no browser path, so Playwright finds no Chromium there: a
-test that needs it would skip and its batch would still pass. It has no Docker daemon and no network
-either. Such a test carries `@pytest.mark.browser`, `@pytest.mark.docker` or `@pytest.mark.network`
-itself, never through its module or class; `expand_tests.LEFT_OUT` lists the three.
+A unit has no Docker daemon and no network. A test that needs one carries `@pytest.mark.docker` or
+`@pytest.mark.network` itself, never through its module or class; `expand_tests.LEFT_OUT` lists the two.
 `expand_tests.without_left_out_tests` reads the markers from the head's test sources and leaves those tests out of the
 batches and out of the merge group choice, while the plain tests of the same module stay.
 `PYTEST_INVOCATION` also deselects the markers, for a module that runs whole. A module that holds only
-marked tests makes no unit. The marked tests run in the Tests jobs on GitHub Actions, which install
-Chromium and have Docker and the network.
+such tests makes no unit. They run in the Tests jobs on GitHub Actions, which have Docker and the network.
 
-`tests/browser_marker.py` holds the rule on every test run: a test without its own marker fails when
-it skips for a missing Chromium, or when a fixture it uses is an open browser. A test that opens the
+Browser tests run in the lab. Every unit, mutation units included, receives the worker's
+`PLAYWRIGHT_BROWSERS_PATH`, the folder of the Chromium its image holds. That Chromium belongs to one Playwright
+version, so a head that pins another version needs a worker image built with it.
+
+`tests/browser_marker.py` holds the marker rule on every test run: a test without its own
+`@pytest.mark.browser` fails when it skips for a missing Chromium, or when a fixture it uses is an open
+browser. A test that carries the marker skips without Chromium on a workstation and fails in a lab unit,
+so a browser the lab cannot start is red. A test that opens the
 browser in its own body is caught only where Chromium is missing.
 
 | Head | Unit job |
@@ -5860,14 +5864,14 @@ values its units run with:
 
 | `Build` field | Value on the worker | Source |
 |---|---|---|
-| `whitelist` | `{"LANG": "C.UTF-8"}` | `executors.WHITELIST`, also every unit's whitelist |
+| `whitelist` | `{"LANG": "C.UTF-8"}` and the worker's `PLAYWRIGHT_BROWSERS_PATH` when it is set | `executors.WHITELIST` and the worker environment, also every unit's whitelist |
 | `ports` | ranges of 10 ports between 20000 and 29999 | `PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)`, the one allocator the pod's units take their ranges from; each uv command holds one range while it runs |
 | `timeout` | 1800 seconds for each of the two uv commands | `executors.UNIT_TIMEOUT_S`, which reads `worker.UNIT_TIMEOUT_SECONDS` |
 | `node_cache` | `/cache/uv` | the worker's `UV_CACHE_DIR`; unset or empty, builds use the network |
 
 The two commands of one build can therefore run for up to 3600 seconds before the unit's own run
 starts. `executors.settings` reads the work paths from the [worker environment](#environment)
-but passes the first three settings as constants, so no pod variable or chart value changes them;
+but passes the first three settings as constants, the browser path aside, so no other pod variable or chart value changes them;
 changing one means changing `scripts.ci_lab.executors` and rolling a new worker image.
 
 The build's environment is built in this order, each later entry replacing an earlier one of the
@@ -5880,8 +5884,8 @@ same name:
    `TMPDIR`, the XDG folders, `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE`,
    `CI_LAB_PORT_FIRST` and `CI_LAB_PORT_LAST`.
 
-The worker's whitelist names only `LANG`, which the private `LANG` sets to the same value, so on a
-worker pod uv and its build hooks see exactly the private variables, the uv variables and
+The worker's whitelist names `LANG`, which the private `LANG` sets to the same value, and the browser path, so on a
+worker pod uv and its build hooks see exactly the private variables, the browser path, the uv variables and
 `PATH=/bin:/usr/bin`. Without a node uv cache, `HOME` and `XDG_CACHE_HOME` inside the run folder make
 uv's default cache private to each command and empty at its start. The worker finds `uv` with `shutil.which` on its own `PATH` before the
 environment is cleared, and creates the venv on its own interpreter (`--python` with

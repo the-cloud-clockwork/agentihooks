@@ -148,7 +148,7 @@ markers = [
     "feature(id): Behaviour test owned by the feature map",
     "unit: Unit tests",
     "wall_clock: asserts an elapsed real time bound; the mutation stats pass deselects it",
-    "browser: needs Chromium; the CI lab leaves it out. Put it on the test itself, never on a module or class",
+    "browser: needs Chromium; the CI lab runs it and fails it when it finds none. Put it on the test itself, never on a module or class",
     "docker: needs a Docker daemon; the CI lab leaves it out",
     "network: needs a package index or another host; the CI lab leaves it out",
     "codex_rollouts: runs the real Codex rollout lookup instead of the conftest stub",
