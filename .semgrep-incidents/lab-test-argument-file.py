@@ -29,6 +29,11 @@ def inline(box: Any, argv: list[str], batch: list[str]) -> None:
     box.run([*argv, *batch], 1, True)
     # ruleid: lab-test-argument-file
     box.run(argv + [dep_manifest.node(test) for test in batch], 1, True)
+    # ruleid: lab-test-argument-file
+    box.run(argv + _nodes(batch), 1, True)
+    command = [*argv, *batch]
+    # ruleid: lab-test-argument-file
+    box.run(command, 1, True)
 
 
 def command_prefix(box: Any, step: str, args: list[str]) -> None:
@@ -43,3 +48,8 @@ def argument_file(box: Any, argv: list[str], batch: list[str], folder: Path) -> 
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     # ok: lab-test-argument-file
     box.run([*argv, f"@{selection}"], 1, True)
+    # ok: lab-test-argument-file
+    box.run(argv + [f"@{selection}"], 1, True)
+    command = [*argv, f"@{selection}"]
+    # ok: lab-test-argument-file
+    box.run(command, 1, True)

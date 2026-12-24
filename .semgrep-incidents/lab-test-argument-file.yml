@@ -14,7 +14,16 @@ rules:
               - metavariable-regex:
                   metavariable: $NODES
                   regex: ^(?!(argv|SHELL)$)
-          - pattern: $BOX.run($ARGV + $NODES, ...)
+          - patterns:
+              - pattern-inside: |
+                  $COMMAND = [..., *$NODES, ...]
+                  ...
+              - pattern: $BOX.run($COMMAND, ...)
+              - metavariable-regex:
+                  metavariable: $NODES
+                  regex: ^(?!(argv|SHELL)$)
+          - pattern: $BOX.run($ARGV + _nodes($BATCH), ...)
+          - pattern: $BOX.run($ARGV + [$NODE for $TEST in $BATCH], ...)
       - metavariable-regex:
           metavariable: $BOX
           regex: ^(?!subprocess$)
