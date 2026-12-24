@@ -67,7 +67,8 @@ would end before a worker did.
 
 A starting writer loads before it answers. `warm_writer.load_saved` reads every stored ledger this host keeps a saved
 copy of and makes the private copy its first write takes, and only then does `warm_writer.bound` put the socket at
-`ledger-writer.sock`, in one step. Until then a client finds no socket and runs its request in process. A ledger that
+`ledger-writer.sock`, in one step. Until then the writer before it goes on answering, or,
+where none runs, a client finds no socket and runs its request in process. A ledger that
 cannot be loaded is logged and loads at its first request.
 
 On a git checkout `agentihooks ledger writer serve` is a supervisor, `warm_writer.supervise`, that runs the writer as a

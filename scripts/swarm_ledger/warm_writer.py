@@ -117,7 +117,13 @@ def owned(where: Path, inode: int) -> bool:
         return False
 
 
-def bound(where: Path, taking: bool = False) -> socketserver.ThreadingUnixStreamServer | None:
+class WriterServer(socketserver.ThreadingUnixStreamServer):
+    """A writer server that knows the inode of its own socket file."""
+
+    inode = 0
+
+
+def bound(where: Path, taking: bool = False) -> WriterServer | None:
     """The owner only writer server at ``where``, put there in one step; None while another writer answers there,
     unless ``taking`` its place."""
     if not taking and answered(where):
@@ -126,9 +132,10 @@ def bound(where: Path, taking: bool = False) -> socketserver.ThreadingUnixStream
     staged.unlink(missing_ok=True)
     previous = os.umask(0o177)
     try:
-        server = socketserver.ThreadingUnixStreamServer(str(staged), Answering)
+        server = WriterServer(str(staged), Answering)
     finally:
         os.umask(previous)
+    server.inode = staged.stat().st_ino
     staged.replace(where)
     return server
 
@@ -193,16 +200,15 @@ def serve(where: Path, stopped: threading.Event, check_s: float = CHECK_S, ready
         server = bound(where, taking=ready is not None)
         if server is None:
             return refused(where)
-        inode = where.stat().st_ino
         listening = threading.Thread(target=server.serve_forever)
         listening.start()
         try:
             if ready is not None:
                 os.close(ready)
-            while not stopped.is_set() and owned(where, inode):
+            while not stopped.is_set() and owned(where, server.inode):
                 ledger_server.scheduled_wait(check_s, timeout=check_s)
         finally:
-            if owned(where, inode):
+            if owned(where, server.inode):
                 where.unlink(missing_ok=True)
             server.shutdown()
             listening.join()

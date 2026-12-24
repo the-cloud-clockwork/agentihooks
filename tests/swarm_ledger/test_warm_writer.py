@@ -803,6 +803,33 @@ def test_a_writer_whose_socket_another_writer_took_ends_by_itself(loads: Loads, 
 
 
 @pytest.mark.feature("ledger-writer-loaded-before-it-answers")
+def test_a_writer_that_loses_its_socket_as_it_starts_ends_and_leaves_the_socket_of_the_other(
+    memory_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    where, stopped = memory_path / "w.sock", threading.Event()
+    bound, rivals = warm_writer.bound, []
+
+    def outrun(path: Path, taking: bool = False) -> Any:
+        server = bound(path, taking)
+        rivals.append(bound(path, taking=True))
+        return server
+
+    monkeypatch.setattr(warm_writer, "bound", outrun)
+    served = threading.Thread(target=warm_writer.serve, args=(where, stopped, 0.05), daemon=True)
+    served.start()
+    served.join(10.0)
+    ended = not served.is_alive()
+    stopped.set()
+    served.join(10.0)
+    try:
+        assert ended
+        assert answering(where)
+    finally:
+        for rival in rivals:
+            rival.server_close()
+
+
+@pytest.mark.feature("ledger-writer-loaded-before-it-answers")
 def test_a_writer_that_cannot_load_a_saved_ledger_still_answers(
     twins: Twins, loads: Loads, memory_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
