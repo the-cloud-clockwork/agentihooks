@@ -659,6 +659,17 @@ def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_
             assert not check()
 
 
+@pytest.mark.feature("prepush-gate-lint")
+def test_the_line_limit_check_fails_once_prepush_lets_every_length_through_or_refuses_every_length() -> None:
+    from scripts.ci_prepush import gate_lint
+
+    check = fresh_proof.CHECKS["prepush-line-limit"]
+    assert check()
+    for errors in ([], ["too long"]):
+        with patch.dict(gate_lint.CHECKS, {"line limits": lambda base, head, names, errors=errors: errors}):
+            assert not check()
+
+
 @pytest.mark.feature("ops-landing-closes-its-task")
 def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
     from scripts.swarm import done_gate

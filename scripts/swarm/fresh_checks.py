@@ -1223,6 +1223,25 @@ def documentation_own_evidence() -> bool:
     return files == [["commit.py"], ["commit.py"], ["pull.py"], []]
 
 
+def prepush_line_limit() -> bool:
+    """Whether the prepush check passes the swarm command file one line below its limit and refuses it at the limit."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.ci_prepush import gate_lint
+
+    name = "scripts/swarm/cli.py"
+    limit = gate_lint.LINE_LIMITS[name]
+    refusals: list[int] = []
+    with TemporaryDirectory() as folder:
+        pushed = Path(folder) / name
+        pushed.parent.mkdir(parents=True)
+        for lines in (limit - 1, limit):
+            pushed.write_text("pass\n" * lines)
+            refusals.append(len(gate_lint.CHECKS["line limits"](Path(folder), Path(folder), {name})))
+    return refusals == [0, 1]
+
+
 def ops_commit_close() -> bool:
     """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
     recorded pull request still waits for that pull request."""

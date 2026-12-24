@@ -410,6 +410,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "login-quota-account": fresh_checks.login_quota_account,
     "plan-own-document": fresh_checks.plan_own_document,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "prepush-line-limit": fresh_checks.prepush_line_limit,
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
     "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,

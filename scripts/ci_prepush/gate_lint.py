@@ -29,7 +29,7 @@ def _swallowed(base: Path, head: Path, names: Collection[str]) -> list[str]:
     return swallowed_exceptions.grade(allowed, pushed, listed)
 
 
-def _lines(base: Path, head: Path, names: Collection[str]) -> list[str]:
+def _line_limits(base: Path, head: Path, names: Collection[str]) -> list[str]:
     pushed = {name: limit for name, limit in LINE_LIMITS.items() if name in names and (head / name).is_file()}
     counts = {name: len((head / name).read_text().splitlines()) for name in pushed}
     return [
@@ -39,7 +39,7 @@ def _lines(base: Path, head: Path, names: Collection[str]) -> list[str]:
     ]
 
 
-CHECKS = {"design rules": _design, "swallowed exceptions": _swallowed, "line limits": _lines}
+CHECKS = {"design rules": _design, "swallowed exceptions": _swallowed, "line limits": _line_limits}
 
 
 def main(argv: list[str] | None = None) -> int:

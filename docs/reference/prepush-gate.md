@@ -291,8 +291,8 @@ It compares with the `Graded dev revision` named in the commit message of
 `origin/main`, which the gate fetches together with `dev`, and grades only files
 the push changes; errors in other files, and a call contract a pushed class shares
 only with a class the push leaves alone, stay with the gate.
-It also refuses a push that changes `scripts/swarm/cli.py` and leaves it at 2850 lines or more, with
-`<file> has <count> lines and must stay below 2850; move the addition into the module it calls`.
+It also refuses a push that changes `scripts/swarm/cli.py` and leaves it at its line limit or more, with
+`<file> has <count> lines and must stay below <limit>; move the addition into the module it calls`.
 The limit is held in `LINE_LIMITS` of `scripts/ci_prepush/gate_lint.py`, where
 `test_parser_is_separate_and_cli_has_size_headroom` reads it too.
 A check that cannot run prints
