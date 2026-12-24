@@ -6289,6 +6289,10 @@ any other content:
 The head changes the frozen gate file .github/workflows/writer-lock.yml to content tests/registry/FROZEN_GATES.json on the base does not accept; announce its blob there by its own pull request first.
 ```
 
+Only blobs listed after the base's own blob are accepted; when the base's blob is not listed, every
+listed blob is. To roll the file back, announce the earlier bytes again with
+`python -m scripts.ci_frozen announce`, which lists them last, then land them.
+
 #### Change the job
 
 Adding an input path or a test file, or changing a step, takes two pull requests:

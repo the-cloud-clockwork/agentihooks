@@ -1,0 +1,10 @@
+{
+  "id": "frozen-candidate-announces-a-rollback",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grader-revision-floor",
+  "behaviour": "Announcing an earlier revision of a frozen gate file again lists it last, so a rollback has a new announcement to land from, while announcing the newest revision twice changes nothing.",
+  "seam": "Frozen candidate announce command",
+  "tests": [
+    "tests/test_ci_frozen.py::test_announcing_an_earlier_revision_again_lists_it_last"
+  ]
+}
