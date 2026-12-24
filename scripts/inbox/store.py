@@ -943,10 +943,14 @@ class InboxStore:
         history, entry = self.key("history", item.id), self.key("entry", item.id)
         pipe.watch(history, entry)
         entries, about = pipe.lrange(history, 0, -1), pipe.get(entry)
+        unsent = pipe.sismember(self.key("wake-outbox"), item.id)
         moved = replace(moved, sequence=pipe.incr(dest.key("sequence", moved.address)))
         pipe.multi()
         if pooled:
             self.pool.stage_remove(pipe, item)
+        if unsent:
+            pipe.srem(self.key("wake-outbox"), item.id)
+            pipe.sadd(dest.key("wake-outbox"), item.id)
         pipe.delete(self.key("item", item.id), history, entry)
         for index in ("address", "open", "pending"):
             pipe.zrem(self.key(index, item.address), item.id)
