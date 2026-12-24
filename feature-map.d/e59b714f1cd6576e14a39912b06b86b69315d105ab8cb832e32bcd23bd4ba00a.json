@@ -5,7 +5,6 @@
   "behaviour": "The gate compares dev with the dev revision main carries, starts nothing when that is the head, and refuses a base that is missing or equal to the head. Mutation compares a head that is already on dev with that revision alone, never with the merge base with dev, which is the head itself and would leave nothing to mutate.",
   "seam": "scripts.ci_gate_dispatch.start and the admission job of test.yml, scripts.ci_mutation.scope.own_bases",
   "tests": [
-    "tests/test_ci_gate_dispatch.py::test_the_gate_starts_on_dev_from_the_revision_main_carries",
     "tests/test_ci_gate_dispatch.py::test_a_promoted_head_starts_no_gate_and_an_unusable_base_fails",
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_gate_refuses_a_base_that_compares_nothing",
     "tests/test_ci_gate_dispatch.py::test_a_github_answer_is_read_from_one_bounded_command",
