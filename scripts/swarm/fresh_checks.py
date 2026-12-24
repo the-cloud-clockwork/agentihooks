@@ -875,6 +875,44 @@ def exits_batched_reads() -> bool:
     return requests(8) == requests(1)
 
 
+def codex_ended_rows() -> bool:
+    """Whether a tick deletes the rows of ended Codex launches and keeps a running, an unknown and a listed one."""
+    from dataclasses import asdict, replace
+
+    from scripts.codex_session.binding import CONNECTED, EXITED, FAILED, RECORDS, TransportRecord
+    from scripts.swarm.execution import ExecutionRegistry
+
+    gone = TransportRecord("exited", 1, "eng-1@probe", "gone", "probe", "unix:///probe", state=EXITED)
+    launches = [
+        gone,
+        replace(gone, execution_id="failed", state=FAILED),
+        replace(gone, execution_id="running", state=CONNECTED),
+        replace(gone, execution_id="unknown", state="probe"),
+        replace(gone, execution_id="listed", agent_name="listed"),
+    ]
+    rows = {launch.execution_id: json.dumps(asdict(launch)) for launch in launches}
+
+    def key(slug: str, part: str) -> str:
+        return part
+
+    def stored(part: str) -> list[str]:
+        return list(rows.values()) if part == RECORDS else []
+
+    def delete(part: str, *names: str) -> None:
+        for name in names:
+            rows.pop(name)
+
+    client = Mock(hvals=Mock(side_effect=stored), hdel=Mock(side_effect=delete))
+    registry = ExecutionRegistry(cast(Any, SimpleNamespace(redis=client, key=key, listed=lambda slug: {"listed"})))
+    with (
+        patch.object(registry, "archive"),
+        patch.object(registry, "agents", return_value=[]),
+        patch.object(registry, "occupants", return_value={}),
+    ):
+        registry.reconcile("probe", Mock(live_names=Mock(return_value=set())), 1)
+    return set(rows) == {"running", "unknown", "listed"}
+
+
 def cleanup_batched_reads() -> bool:
     """Whether automated cleanup reads eight agents with an open question each in as many requests as one of them."""
     from scripts.hive import scope

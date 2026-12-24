@@ -524,6 +524,18 @@ def test_the_exits_reads_check_fails_once_the_seat_or_the_inbox_home_of_each_age
         assert not check()
 
 
+@pytest.mark.feature("codex-ended-rows-removed")
+def test_the_ended_rows_check_fails_once_ended_rows_stay_or_a_running_one_goes() -> None:
+    from scripts.codex_session import binding
+
+    check = fresh_proof.CHECKS["codex-ended-rows"]
+    assert check()
+    with patch.object(binding.BindingStore, "sweep_ended", return_value=0):
+        assert not check()
+    with patch.object(binding, "_finished_with", return_value=True):
+        assert not check()
+
+
 @pytest.mark.feature("storage-own-errors")
 @pytest.mark.parametrize("name", ["StoreGone", "BadValue"])
 def test_the_storage_errors_check_fails_once_either_store_raises_another_class(name: str) -> None:

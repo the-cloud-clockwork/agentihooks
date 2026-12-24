@@ -375,6 +375,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
+    "codex-ended-rows": fresh_checks.codex_ended_rows,
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,

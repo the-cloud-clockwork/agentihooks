@@ -14,6 +14,7 @@
     "tests/codex_session/test_ended_rows.py::test_a_release_after_the_row_is_gone_frees_the_publication",
     "tests/codex_session/test_ended_rows.py::test_a_launch_that_finishes_after_its_row_is_gone_removes_its_home",
     "tests/codex_session/test_ended_rows.py::test_a_home_is_reclaimed_when_its_row_goes_meanwhile",
-    "tests/inbox/test_codex_stand_down.py::test_a_stand_down_refuses_a_conversation_whose_row_is_gone"
+    "tests/inbox/test_codex_stand_down.py::test_a_stand_down_refuses_a_conversation_whose_row_is_gone",
+    "tests/swarm/test_fresh_checks.py::test_the_ended_rows_check_fails_once_ended_rows_stay_or_a_running_one_goes"
   ]
 }
