@@ -2,10 +2,11 @@
   "id": "swarm-stall-watch-wait-keeps-alerted-start",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-wait-keeps-start",
-  "behaviour": "A stall that already sent its alert keeps its start while its task waits on a dependency or a release, so an answered stall sends no second alert once the wait ends. A stall that never alerted, a new one after an answered one included, counts its full limit from the end of the wait.",
+  "behaviour": "A stall that already sent its alert keeps its start while its task waits on a dependency, as long as every pass of the wait still sees that stall, so an answered stall sends no second alert once the wait ends. A stall that never alerted, or that ended and came back, counts its full limit from the end of the wait.",
   "seam": "scripts.swarm.stall_watch.stall_pass over a held task that starts and ends a wait after its alert was answered",
   "tests": [
     "tests/swarm/test_stall_watch.py::test_an_answered_stall_stays_quiet_after_its_task_waits",
-    "tests/swarm/test_stall_watch.py::test_a_new_stall_after_an_answered_one_gets_the_full_limit_after_a_wait"
+    "tests/swarm/test_stall_watch.py::test_a_new_stall_after_an_answered_one_gets_the_full_limit_after_a_wait",
+    "tests/swarm/test_stall_watch.py::test_an_answered_stall_that_ends_and_returns_inside_a_wait_alerts_again"
   ]
 }
