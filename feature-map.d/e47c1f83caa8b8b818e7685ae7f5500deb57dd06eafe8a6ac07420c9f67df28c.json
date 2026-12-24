@@ -1,0 +1,14 @@
+{
+  "id": "handoff-transfer-write-retries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3057",
+  "behaviour": "A handoff transfer write tries again, five times at most with a short random wait and the row read fresh, when another write came between, so an unrelated transfer never fails a seat launch; a refused row and a row another successor took are refused at once.",
+  "seam": "scripts.handoff.transfers attach, fresh and confirm on a store whose transfers change between the read and the write",
+  "tests": [
+    "tests/handoff/test_transfers.py::test_an_attach_is_written_when_another_transfer_was_written_between",
+    "tests/handoff/test_transfers.py::test_a_change_is_made_on_the_row_as_the_write_between_left_it",
+    "tests/handoff/test_transfers.py::test_a_transfer_write_that_always_conflicts_is_refused_after_the_last_try",
+    "tests/handoff/test_transfers.py::test_a_change_that_refuses_the_row_is_not_tried_again",
+    "tests/handoff/test_transfers.py::test_a_row_another_successor_took_between_is_not_written_over"
+  ]
+}
