@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 LOCKFILE = stats_cache.LOCKFILE
-SCHEMAS: dict[str, int] = {"static": 1, "test": 1, "stats": stats_cache.SCHEMA, "mutant": 2, "grade": 1}
+SCHEMAS: dict[str, int] = {"static": 1, "test": 1, "stats": stats_cache.SCHEMA, "mutant": 3, "grade": 1}
 
 
 @dataclass(frozen=True)

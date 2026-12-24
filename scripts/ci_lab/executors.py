@@ -416,11 +416,13 @@ def _run(
     pod: Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, Path]:
     """Run one mutation runner request in the sandbox from the grader tree, bound read only, so the grader's copy of
-    the runner grades the tree the request names; the result is None when the runner failed."""
+    the runner grades the tree the request names, on the tool path of a test unit; the result is None when the runner
+    failed."""
     folder = Path(tempfile.mkdtemp(dir=root))
     source, output = folder / "request.json", folder / "result.json"
     source.write_text(json.dumps(request))
-    box = Sandbox(root, grader, pod.ports, pod.whitelist, (grader,))
+    whitelist = {**pod.whitelist, "PATH": run_static.tool_path(venv, pod.whitelist)}
+    box = Sandbox(root, grader, pod.ports, whitelist, (grader,))
     argv = [str(venv / "bin" / "python"), "-m", run_mutation.__name__, str(source), str(output)]
     outcome = box.run(argv, pod.timeout)
     return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome.log

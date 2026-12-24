@@ -20,7 +20,7 @@ from scripts import dep_manifest
 from scripts.ci_lab import open_capture, venvs
 from scripts.ci_lab.expand_tests import PYTEST_INVOCATION, module_of
 from scripts.ci_lab.outcomes import FAILED, PASSED
-from scripts.ci_lab.run_static import IMAGE_TOOLS
+from scripts.ci_lab.run_static import tool_path
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox
 
 __all__ = ["COVERAGE", "Attempt", "Lab", "Verdict", "flake_rows", "outside", "run"]
@@ -101,7 +101,7 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
     """Return the whitelist with venv first on the path and the attempt's output files under folder."""
     return {
         **whitelist,
-        "PATH": os.pathsep.join((str(venv / "bin"), whitelist.get("PATH", f"{IMAGE_TOOLS}{os.pathsep}{os.defpath}"))),
+        "PATH": tool_path(venv, whitelist),
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
