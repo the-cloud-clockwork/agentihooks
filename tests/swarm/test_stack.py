@@ -117,8 +117,8 @@ def parked(env, monkeypatch, tmp_path):
     ledger.rows["t1"].update({"depends_on": ["a", "b"], "branch": "eng-t1", "issue_url": ISSUE})
     ledger.updates = []
     update = ledger.update_task
-    ledger.update_task = lambda slug, task, fields, by="swarm", if_state=(): (
-        ledger.updates.append((task, fields, by)) or update(slug, task, fields, by, if_state)
+    ledger.update_task = lambda slug, task, fields, by="swarm", if_state=(), if_match=None: (
+        ledger.updates.append((task, fields, by)) or update(slug, task, fields, by, if_state, if_match)
     )
     ledger.comment = lambda slug, task, text, by: ledger.comments.append((slug, task, text, by))
     for name in ("state", "tasks", "comment", "update_task"):
