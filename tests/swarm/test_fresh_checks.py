@@ -388,3 +388,17 @@ def test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old
     assert check()
     with patch.object(push_stop, "pushed_at", return_value=pushed_at):
         assert not check()
+
+
+@pytest.mark.feature("intent-check-task-without-phase")
+@pytest.mark.parametrize("found", [{}, {"title": "Own title", "description": "Own text"}])
+def test_the_intent_own_text_check_fails_once_a_phase_text_is_empty_or_ignored(found: dict[str, str]) -> None:
+    from scripts.gates import intent
+
+    def parent(doc: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+        return {"phase": found.get("title", ""), "phase_intent": found.get("description", "")}
+
+    check = fresh_proof.CHECKS["intent-own-text"]
+    assert check()
+    with patch.object(intent, "_parent", parent):
+        assert not check()

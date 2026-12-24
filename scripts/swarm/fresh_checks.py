@@ -705,3 +705,17 @@ def push_stop_late_push_mark() -> bool:
             return gate.decide(Call(""), who, None).allowed
 
     return allowed(2_500) and not allowed(1_500)
+
+
+def intent_own_text() -> bool:
+    """Whether the intent check judges a task without a phase on its own text, and any other task on its phase."""
+    from scripts.gates import intent
+
+    task = {"id": "probe", "title": "Own title", "description": "Own text"}
+    doc = {"overview": "", "phases": [{"id": "p", "title": "Phase title", "description": "Phase text"}]}
+
+    def judged_on(phase: str) -> tuple[str, str]:
+        state = intent.plan_state(doc, {**task, "phase": phase}, [])
+        return state["phase"], state["phase_intent"]
+
+    return judged_on("") == ("Own title", "Own text") and judged_on("p") == ("Phase title", "Phase text")

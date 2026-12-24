@@ -383,6 +383,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hold-expiry-verdict": _hold_expiry,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
+    "intent-own-text": fresh_checks.intent_own_text,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "message-step-expiry": fresh_checks.message_step_expiry,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
