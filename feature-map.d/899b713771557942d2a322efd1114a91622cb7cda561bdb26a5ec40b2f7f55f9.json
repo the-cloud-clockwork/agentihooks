@@ -11,7 +11,7 @@
     "tests/hub/test_admission.py::test_a_codex_lane_ignores_free_claude_seats",
     "tests/hub/test_admission.py::test_a_hive_without_account_slots_keeps_admitting",
     "tests/hub/test_admission.py::test_a_closed_hive_account_holds_without_reading_occupancy",
-    "tests/hub/test_admission.py::test_hive_account_occupancy_counts_only_live_local_workers",
+    "tests/hub/test_admission.py::test_account_occupancy_counts_the_live_workers_of_every_hive",
     "tests/hub/test_admission.py::test_an_unreported_account_has_a_free_hive_seat",
     "tests/hub/test_admission.py::test_a_seatless_hive_leaves_the_queued_offer_for_a_second_hive"
   ]

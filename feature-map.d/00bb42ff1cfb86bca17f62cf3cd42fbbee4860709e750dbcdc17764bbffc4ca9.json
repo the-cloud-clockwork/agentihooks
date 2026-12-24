@@ -1,0 +1,27 @@
+{
+  "id": "launch-slot-refusals",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-slot-refusals",
+  "behaviour": "A Claude login account takes sessions up to the one ceiling the hub runs with, whatever ceiling a hive or a launching pane reports, and closes only when a hive reports it spent. The hub offers a hive a task only while that account slot would grant the seat. A launch whose slot request gets no answer asks again until its launch deadline. A launch the slot refuses ends as a routing refusal that names its reason on every Claude and Codex route, and never steers its task off the harness.",
+  "seam": "account_slots.Remote against the hub slot service on a memory bus, admission_seats.available, install.cmd_claude and codex_router.main with a refused slot, and Admission.failed",
+  "tests": [
+    "tests/hive/test_launch_slot_refusals.py::test_a_hive_with_a_smaller_ceiling_leaves_every_hive_the_ceiling_of_the_hub",
+    "tests/hive/test_launch_slot_refusals.py::test_a_hive_that_reports_the_account_spent_still_closes_it_for_every_hive",
+    "tests/hive/test_launch_slot_refusals.py::test_an_account_outside_the_claude_logins_keeps_its_own_cap",
+    "tests/hive/test_launch_slot_refusals.py::test_a_hive_takes_over_the_ceiling_the_hub_answers_its_heartbeat_with",
+    "tests/hive/test_launch_slot_refusals.py::test_a_heartbeat_answer_without_a_ceiling_leaves_the_hive_its_own",
+    "tests/hive/test_launch_slot_refusals.py::test_the_published_heartbeat_hands_its_answer_back",
+    "tests/hive/test_launch_slot_refusals.py::test_a_launching_pane_reports_the_newest_cap_another_hive_published",
+    "tests/hive/test_launch_slot_refusals.py::test_the_hub_offers_a_hive_only_the_account_seat_its_slot_would_grant",
+    "tests/hive/test_launch_slot_refusals.py::test_a_launch_asks_again_after_an_unanswered_request_until_the_hub_answers",
+    "tests/hive/test_launch_slot_refusals.py::test_a_launch_gives_up_only_once_its_own_deadline_has_passed",
+    "tests/hive/test_launch_slot_refusals.py::test_a_launch_without_a_deadline_asks_once_and_a_refusal_is_never_asked_again",
+    "tests/hive/test_launch_slot_refusals.py::test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_never_sees_it",
+    "tests/hive/test_launch_slot_refusals.py::test_the_pane_gets_the_launch_deadline_and_the_ceiling_of_its_hive",
+    "tests/hive/test_launch_slot_refusals.py::test_a_refused_slot_ends_every_claude_launch_as_a_routing_refusal",
+    "tests/hive/test_launch_slot_refusals.py::test_the_exit_of_the_pane_keeps_the_slot_refusal_its_launch_named",
+    "tests/hive/test_launch_slot_refusals.py::test_a_refused_slot_ends_a_codex_launch_as_a_routing_refusal",
+    "tests/hive/test_launch_slot_refusals.py::test_neither_slot_refusal_steers_the_task_off_its_harness",
+    "tests/swarm/test_fresh_checks.py::test_the_launch_slot_check_fails_once_a_small_ceiling_binds_or_a_slow_answer_ends_the_launch"
+  ]
+}

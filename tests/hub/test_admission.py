@@ -2775,7 +2775,7 @@ def test_full_hive_accounts_hold_without_spending_a_claim_or_writing(rig: Simple
     _advertise_seats(rig, advertised)
     values = [
         {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
-        {"holders": {}, "hives": {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}},
+        {"holders": {}, "hives": {"hive-a": {"cap": 2, "sessions": 2, "observed": [], "expires_ms": 7_001}}},
     ]
     for slot, value in zip(advertised, values, strict=True):
         _account_value(seat_bus.bucket, account_slots.key(slot["harness"], slot["account"]), value)
@@ -2871,13 +2871,13 @@ def test_a_closed_hive_account_holds_without_reading_occupancy(
     "holders, hives, cap, free",
     [
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 1, False),
-        ({"busy": {"hive": "hive-b", "expires_ms": 7_001}}, {}, 1, True),
+        ({"busy": {"hive": "hive-b", "expires_ms": 7_001}}, {}, 1, False),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_000}}, {}, 1, True),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001, "master": True}}, {}, 1, True),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 2, True),
         ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 2, False),
         ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_000}}, 1, True),
-        ({}, {"hive-b": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 1, True),
+        ({}, {"hive-b": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 1, False),
         (
             {"busy": {"hive": "hive-a", "expires_ms": 7_001}},
             {"hive-a": {"sessions": 1, "observed": ["busy"], "expires_ms": 7_001}},
@@ -2911,24 +2911,21 @@ def test_a_closed_hive_account_holds_without_reading_occupancy(
         "nonnegative-manual-count",
     ],
 )
-def test_hive_account_occupancy_counts_only_live_local_workers(
+def test_account_occupancy_counts_the_live_workers_of_every_hive(
     seat_bus: Any, holders: dict[str, Any], hives: dict[str, Any], cap: int, free: bool
 ) -> None:
     key = account_slots.key("claude", "a")
-    value = {"holders": holders, "hives": hives}
+    value = {"holders": holders, "hives": {hive: {"cap": cap, **row} for hive, row in hives.items()}}
     _account_value(seat_bus.bucket, key, value)
 
-    assert (
-        admission_seats.available("hive-a", [{"harness": "claude", "account": "a", "cap": cap}], ("claude",), 7_000)
-        is free
-    )
+    assert admission_seats.available([{"harness": "claude", "account": "a", "cap": cap}], ("claude",), 7_000) is free
 
     assert json.loads(seat_bus.bucket.get(key).value) == value
 
 
 @pytest.mark.feature("hub-admission-hive-account-seat")
 def test_an_unreported_account_has_a_free_hive_seat(seat_bus: Any) -> None:
-    assert admission_seats.available("hive-a", [{"harness": "claude", "account": "new", "cap": 1}], ("claude",), 7_000)
+    assert admission_seats.available([{"harness": "claude", "account": "new", "cap": 1}], ("claude",), 7_000)
     seat_bus.opened.assert_called_once_with(BusConfig.from_environ())
 
 
@@ -2944,7 +2941,7 @@ def test_a_seatless_hive_leaves_the_queued_offer_for_a_second_hive(
 
     advertised = [{"harness": "claude", "account": "a", "cap": 1}]
     _advertise_seats(rig, advertised)
-    _advertise_seats(rig, advertised, "hive-b")
+    _advertise_seats(rig, [{**advertised[0], "account": "b"}], "hive-b")
     _account_value(
         seat_bus.bucket,
         account_slots.key("claude", "a"),
