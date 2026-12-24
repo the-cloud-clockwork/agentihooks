@@ -2,6 +2,7 @@ import json
 import subprocess
 import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, Mock, call, patch
@@ -18,13 +19,18 @@ def how_we_work_open() -> bool:
 def bundle_enforcement_ends() -> bool:
     """Whether every loaded enforcement of the bundle ends within seven days or carries the operator's words, and the
     how we work text asks for at least 30 agents."""
-    from hooks.context import enforcement
+    from hooks.context import enforcement, profile_chain
     from scripts import ttl
 
-    rows = {str(row["id"]): row for row in enforcement.load_all_enforcements()}
-    shipped = [row for name, row in rows.items() if name.startswith(("bundle-", "anton-"))]
-    text = str(rows.get("bundle-how-we-work", {}).get("message", "")).casefold()
-    return "at least 30 agents" in text and all(ttl.ends(row) <= ttl.standing_end(row) for row in shipped)
+    def kept(row: dict[str, Any]) -> bool:
+        limit = ttl.ends({name: value for name, value in row.items() if name != "ends_at"})
+        return ttl.forced(row) or ttl.ends(row) <= limit
+
+    bundle = profile_chain.bundle_path(profile_chain.read_state())
+    rows = enforcement.load_all_enforcements()
+    shipped = [row for row in rows if bundle and Path(str(row.get("store", ""))).is_relative_to(bundle)]
+    text = next((str(row.get("message", "")) for row in rows if row.get("id") == "bundle-how-we-work"), "").casefold()
+    return "at least 30 agents" in text and all(kept(row) for row in shipped)
 
 
 def quota_refresh_answer() -> bool:
