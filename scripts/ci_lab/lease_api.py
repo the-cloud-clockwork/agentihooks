@@ -308,6 +308,12 @@ def _log_request(request: BaseHTTPRequestHandler, code: int | str = "-", size: i
     request.log_message('"%s" %s %s', line, str(code), str(size))
 
 
+class Server(ThreadingHTTPServer):
+    """A server that holds the connections of many units delivering at once until it accepts them."""
+
+    request_queue_size = 128
+
+
 def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
     """Bind JSON routes on host and port, each request's method, target, body and Authorization header answered by
     reply; the caller runs serve_forever."""
@@ -331,7 +337,7 @@ def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
         (BaseHTTPRequestHandler,),
         {"do_GET": handle, "do_POST": handle, "log_request": _log_request},
     )
-    return ThreadingHTTPServer((host, port), handler)
+    return Server((host, port), handler)
 
 
 def serve(

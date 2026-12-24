@@ -621,6 +621,22 @@ def test_access_logs_keep_default_status_and_size(
         server.server_close()
 
 
+@pytest.mark.feature("lab-lease-api-backlog")
+def test_the_lease_server_holds_the_connections_of_a_full_pod_until_it_accepts_them(
+    lab: leases.Leases, signer: Signer
+) -> None:
+    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    waiting: list[socket.socket] = []
+    try:
+        for _ in range(40):
+            waiting.append(socket.create_connection(("127.0.0.1", server.server_port), timeout=2))
+    finally:
+        for connection in waiting:
+            connection.close()
+        server.server_close()
+    assert len(waiting) == 40
+
+
 def order(routes: lease_api.ControlRoutes, path: str, body: object, authorization: str = BEARER) -> object:
     return lease_api.command(routes, "POST", path, json.dumps(body).encode(), authorization)
 

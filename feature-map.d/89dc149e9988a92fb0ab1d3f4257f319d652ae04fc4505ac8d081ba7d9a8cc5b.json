@@ -1,0 +1,11 @@
+{
+  "id": "lab-lease-api-backlog",
+  "origin": "regression",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-three-flaky-race-tests",
+  "behaviour": "The CI lab's lease API holds the connections of forty units that deliver at once until it accepts them, so a full pod's burst loses no upload, completion or heartbeat call.",
+  "seam": "scripts.ci_lab.lease_api.bind, reached through serve, with more connections opened than it accepted",
+  "tests": [
+    "tests/ci_lab/test_lease_api.py::test_the_lease_server_holds_the_connections_of_a_full_pod_until_it_accepts_them"
+  ]
+}
