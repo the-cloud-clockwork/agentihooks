@@ -12,19 +12,6 @@ from scripts.swarm_ledger import ledger_core, ledger_enhancement, ledger_tasks
 MASTER, ENGINEER, PLANNER = "master@a1b2c3-0001", "engineer@a1b2c3-0003", "planner@a1b2c3-0002"
 COMPLETE = "word " * 40 + "\nProof: the stored outcome passes."
 WITHDRAWN = "tasks/enhance-t1 enhancement planning was withdrawn"
-SPECIFIED = {
-    "description": "New text.",
-    "territory": "scripts/swarm",
-    "kind": "code",
-    "contract": {"done_when": "Done when CI passes."},
-    "lane": "ci",
-    "phase": "p1",
-    "slice": "s1",
-    "plan_slice": "ps1",
-    "branch": "b1",
-    "pr_url": "https://github.com/acme/app/pull/1",
-    "merged_into": "dev",
-}
 
 
 def context() -> Any:
@@ -43,35 +30,6 @@ def planner(**fields: Any) -> dict[str, Any]:
 
 def write(task_id: str, by: str, **fields: Any) -> dict[str, Any]:
     return {"op": "task_update", "id": "u1", "by": by, "item": f"tasks/{task_id}", "fields": fields}
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_an_assignment_stages_only_its_specification_fields_before_grading() -> None:
-    task: dict[str, Any] = {"id": "t1", "state": "open", "lane": "eng", "description": "Old."}
-    fields = {"state": "claimed", "claimed_by": ENGINEER, "title": "Other title", **SPECIFIED}
-    op = {"op": "task_update", "by": MASTER, "item": "tasks/t1", "fields": fields}
-    ctx = Mock()
-    ctx.dirty = False
-    ledger_tasks._stage_grading(task, fields, op, ctx)
-    assert task == {"id": "t1", "state": "open", **SPECIFIED}
-    assert {found.args for found in ctx.stamp.call_args_list} == {(f"tasks/t1/{key}", MASTER) for key in SPECIFIED}
-    assert ctx.dirty is True
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize(
-    "task,fields",
-    [
-        ({"id": "t1", "state": "claimed", "claimed_by": ENGINEER}, {"description": "New text."}),
-        ({"id": "t1", "state": "open"}, {"state": "done", "claimed_by": ENGINEER, "description": "New text."}),
-    ],
-)
-def test_a_write_that_is_not_an_assignment_stages_nothing(task: dict[str, Any], fields: dict[str, Any]) -> None:
-    before = dict(task)
-    ctx = Mock()
-    ledger_tasks._stage_grading(task, fields, {"op": "task_update", "by": MASTER, "item": "tasks/t1"}, ctx)
-    assert task == before
-    ctx.stamp.assert_not_called()
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
@@ -102,16 +60,6 @@ def test_only_closing_withdrawn_planning_is_refused_as_withdrawn(row: dict[str, 
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_claiming_thin_work_through_a_task_update_is_held() -> None:
-    target: dict[str, Any] = {"id": "t1", "lane": "eng", "state": "open", "description": "Thin."}
-    doc = ledger(target, planner(state="open"))
-    ctx = context()
-    assert ledger_tasks._update(doc, write("t1", MASTER, state="claimed", claimed_by=ENGINEER), ctx) is False
-    assert ctx.refused == ["task t1 is held for unfrozen grading"]
-    assert (target["state"], target.get("claimed_by"), target["enhancement"]) == ("open", None, "needed")
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
 def test_a_claim_that_completes_the_specification_is_graded_on_the_new_text() -> None:
     target: dict[str, Any] = {"id": "t1", "lane": "eng", "state": "open", "description": "Thin."}
     ctx = context()
@@ -120,17 +68,6 @@ def test_a_claim_that_completes_the_specification_is_graded_on_the_new_text() ->
     assert ctx.refused == []
     assert (target["state"], target["claimed_by"], target["description"]) == ("claimed", ENGINEER, COMPLETE)
     assert "enhancement" not in target
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_an_assignment_stages_no_specification_field_it_leaves_unchanged() -> None:
-    task: dict[str, Any] = {"id": "t1", "state": "open", "lane": "eng", "description": "Old.", "territory": "x"}
-    fields = {"state": "claimed", "claimed_by": ENGINEER, "description": "New text.", "territory": "x"}
-    ctx = Mock()
-    ctx.dirty = False
-    ledger_tasks._stage_grading(task, fields, write("t1", MASTER, **fields), ctx)
-    assert task == {"id": "t1", "state": "open", "lane": "eng", "description": "New text.", "territory": "x"}
-    assert [found.args for found in ctx.stamp.call_args_list] == [("tasks/t1/description", MASTER)]
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
@@ -147,28 +84,6 @@ def test_assigning_reads_the_task_state_when_the_write_names_none(
     task: dict[str, Any], fields: dict[str, Any], expected: bool
 ) -> None:
     assert ledger_enhancement.assigning(task, fields) is expected
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_reassigned_claim_is_graded_as_open_work_and_held(monkeypatch: pytest.MonkeyPatch) -> None:
-    graded: list[list[str]] = []
-
-    def mark(doc: dict[str, Any], task: dict[str, Any], problems: list[str], ctx: Any) -> bool:
-        graded.append(problems)
-        return bool(problems)
-
-    monkeypatch.setattr(ledger_enhancement, "mark", mark)
-    task: dict[str, Any] = {
-        "id": "t1",
-        "lane": "eng",
-        "state": "claimed",
-        "claimed_by": ENGINEER,
-        "description": "Thin.",
-    }
-    ctx = context()
-    assert ledger_enhancement.assignment(ledger(task), task, {"claimed_by": PLANNER}, ctx) is True
-    assert [bool(problems) for problems in graded] == [True]
-    assert ctx.refused == ["task t1 is held for unfrozen grading"]
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")

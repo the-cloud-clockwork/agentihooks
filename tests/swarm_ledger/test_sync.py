@@ -198,7 +198,7 @@ class StatsSync(unittest.TestCase):
                 {**task, "id": "n1", "task": "t1", "title": "Held head"},
                 {**task, "id": "n2", "task": "t2", "title": "Held tail", "depends_on": ["t1"]},
                 {**task, "id": "n3", "task": "t3", "title": "Live work"},
-                {"op": "freeze_set", "id": "f1", "verb": "freeze", "target": "tasks/t1", "reason": "hold"},
+                {"op": "freeze_set", "id": "f1", "verb": "focus", "target": "tasks/t3", "reason": "hold"},
             ],
         )
         self.assertEqual(rejected, [])
