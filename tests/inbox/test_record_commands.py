@@ -100,15 +100,13 @@ KINDS = {"hash": _hash, "list": _list, "set": _set, "zset": _zset, "string": _st
 
 
 def _answer(redis: Any, call: tuple[Any, ...]) -> Any:
-    from scripts.storage.errors import BadValue, StoreRefused
+    from scripts.storage import errors
 
     name, *args = call
     try:
         found = getattr(redis, name)("key", *args)
-    except StoreRefused:
-        return StoreRefused
-    except BadValue:
-        return BadValue
+    except (errors.StoreRefused, errors.BadValue) as error:
+        return next(ours for ours in type(error).__mro__ if ours.__module__ == errors.__name__)
     return sorted(found) if name in ("hkeys", "hvals", "smembers") else found
 
 

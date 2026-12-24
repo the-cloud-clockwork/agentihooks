@@ -931,8 +931,8 @@ thread, gets the same value without reading again. A different function or diffe
 | The local slot claims hash, `local_slots.key(machine)` | Read and written on every claim under `WATCH` | The same |
 
 `FencedRuntime._local_refusal` passes the pass cache to `local_slots.claim`, so each claim counts the live workers
-from the pass scan. The claim hash is never cached: every claim still reads it under `WATCH` and retries on a
-`WatchError`, so concurrent launches in one pass cannot take more than `local-max-agents` slots between them.
+from the pass scan. The claim hash is never cached: every claim still reads it under `WATCH` and retries on
+`Changed`, so concurrent launches in one pass cannot take more than `local-max-agents` slots between them.
 `local_slots.occupancy`, read by the hive launch, the swarm probe and the spawn stall health check, takes no cache and scans each time.
 
 Before this cache, each launch walked `/proc` three times, once each through `running`, `held` and `claim`, so five

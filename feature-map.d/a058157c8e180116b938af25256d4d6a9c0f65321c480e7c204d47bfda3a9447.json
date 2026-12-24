@@ -58,7 +58,7 @@
     "tests/inbox/test_records_races_nats.py::test_a_lagging_server_is_not_believed",
     "tests/inbox/test_records_races_nats.py::test_a_corrected_wall_clock_ends_no_lease",
     "tests/inbox/test_records_races_nats.py::test_a_lease_written_after_a_sleep_no_clock_of_the_host_counted_ends_in_the_future",
-    "tests/inbox/test_records_races_nats.py::test_nats_down_at_the_start_is_a_redis_error",
+    "tests/inbox/test_records_races_nats.py::test_nats_down_at_the_start_is_a_store_error",
     "tests/inbox/test_records_races_nats.py::test_a_listener_fails_once_the_keys_moved",
     "tests/inbox/test_records_races_nats.py::test_a_listener_fails_after_nats_dropped_the_connection",
     "tests/inbox/test_records_races_nats.py::test_a_long_wait_ends_soon_after_the_connection_was_cut",

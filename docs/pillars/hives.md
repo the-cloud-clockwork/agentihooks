@@ -535,7 +535,7 @@ hive refresh refused: the hive at https://swarm.example.internal:8770 is unreach
 ```
 
 A hive whose own Redis credential was refused refreshes it through this service. When the service answers 503, the
-swarm Redis client raises `AuthenticationError` with `the hive Redis credential was refused and the hive refused a
+swarm store raises `LoginRefused` with `the hive Redis credential was refused and the hive refused a
 refresh (the hive Redis did not answer; try again)`. The `hive` commands print a `refused` line only for their own
 refusals. This error comes from the swarm's `redis_client()` helper, so commands that open the swarm Redis, such as
 `hive list`, `hive set`, `hive show` and `hive run`, end with a traceback whose last line carries this text.
@@ -3911,14 +3911,14 @@ process, so a Redis rollout no longer leaves a joined hive down until someone re
 
 ### What counts as a lost connection
 
-The beat loop treats two redis-py errors as a lost connection:
+The beat loop treats two storage errors as a lost connection, each with the redis-py error it stands for:
 
-- `ConnectionError`, which includes `AuthenticationError`;
-- `TimeoutError`.
+- `StoreGone` (`ConnectionError`), which includes `LoginRefused` (`AuthenticationError`);
+- `StoreSilent` (`TimeoutError`).
 
 Either one counts wherever the loop meets it: while connecting, during a beat (heartbeat, registry record, launch
 orders, reports). The wait between beats asks Redis nothing. Any other error, such as a `NOPERM`
-answer to a member credential or a `ResponseError`, ends `hive run` with a traceback as before. The
+answer to a member credential or another `StoreRefused` (`ResponseError`), ends `hive run` with a traceback as before. The
 `agentihooks-hive` user service then restarts it after 5 seconds (`Restart=always`), and a worker pod restarts its
 container.
 
@@ -3937,8 +3937,8 @@ that accepts a connection and drops it during the beat keeps the longer delay.
 
 Each reconnect goes through the same Redis connection code as the first start. When the member's saved Redis
 password is refused, it first tries the password saved in `hive.env` by another process on the host, then refreshes
-the member through the hive endpoint, one refresh per host at a time. A refused refresh surfaces as an
-`AuthenticationError`, so the daemon backs off and tries again instead of exiting.
+the member through the hive endpoint, one refresh per host at a time. A refused refresh surfaces as
+`LoginRefused`, so the daemon backs off and tries again instead of exiting.
 
 ### What resumes
 
@@ -4031,7 +4031,7 @@ reconnect line to the journal.
 | Symptom | Check | Fix |
 |---|---|---|
 | `hive list` shows a joined hive stale after a Redis rollout | `journalctl --user -u agentihooks-hive`, or the pod log, for `hive Redis connection lost` | Repeated lines with a 30 second delay mean Redis or the network is still unreachable from the hive; fix that and the hive returns on its next beat. No lines and an exited service mean the hive runs code from before [#5168](https://github.com/the-cloud-clockwork/agentihooks/pull/5168); upgrade it and restart the service or roll its pod. |
-| Every reconnect logs `AuthenticationError` with `the hive refused a refresh` | Whether the hive endpoint is reachable and the member is still enrolled | Rejoin the hive with a new invite when the member was revoked; see [Adding a machine to a hive](#adding-a-machine-to-a-hive). |
+| Every reconnect logs `LoginRefused` with `the hive refused a refresh` | Whether the hive endpoint is reachable and the member is still enrolled | Rejoin the hive with a new invite when the member was revoked; see [Adding a machine to a hive](#adding-a-machine-to-a-hive). |
 | `hive run` exits with a traceback right after Redis returns | The error in the traceback | The error is not a lost connection, so the daemon does not retry it; fix the error it names, such as a Redis user missing a permission. The service restarts the process after 5 seconds. |
 | A hive reads stale while its service is active, the journal shows no `hive Redis connection lost` line, and `ss -tnp` shows its Redis connection established with a `Send-Q` above 0 | The hive's agentihooks version | The hive runs code from before [#5475](https://github.com/the-cloud-clockwork/agentihooks/pull/5475), whose wait between beats has no read timeout. Restart the service to recover at once, then upgrade the hive. See [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
 | The journal shows `hive Redis connection lost (TimeoutError: ...)` every few beats and the hive flaps between live and stale | Redis latency from the hive, for example `redis-cli --latency` against the same address | Redis or the path to it accepts connections but does not answer within the 5 second command or 15 second wait read timeout. Fix the Redis load or the network path; the daemon reconnects on its own each time. |
@@ -5523,7 +5523,7 @@ agentihooks hive list
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The worker hive pod is in `CrashLoopBackOff` and its log ends in `AuthenticationError: the hive Redis credential was refused and the hive refused a refresh (...)` | The saved Redis password was retired and the automatic refresh failed; the text in brackets names why | Read the bracketed reason. `CERTIFICATE_VERIFY_FAILED` means the refresh does not trust the endpoint's CA: check the pod sets `LEDGER_CA_PEM` from the ledger CA. `the ledger credential belongs to no hive member` means the member was removed: deliver a new credential with `agentihooks hive add` or a new invite |
+| The worker hive pod is in `CrashLoopBackOff` and its log ends in `LoginRefused: the hive Redis credential was refused and the hive refused a refresh (...)` | The saved Redis password was retired and the automatic refresh failed; the text in brackets names why | Read the bracketed reason. `CERTIFICATE_VERIFY_FAILED` means the refresh does not trust the endpoint's CA: check the pod sets `LEDGER_CA_PEM` from the ledger CA. `the ledger credential belongs to no hive member` means the member was removed: deliver a new credential with `agentihooks hive add` or a new invite |
 | The pod crash loops with `AuthenticationError` after every restart while a refresh by hand works | The pod runs a release from before a restart kept the refreshed `hive.env` | Roll the pod onto a current image |
 
 ### Accounts on a worker pod

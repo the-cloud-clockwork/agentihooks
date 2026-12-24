@@ -21,7 +21,11 @@ OURS: dict[type[Exception], type[errors.StoreError]] = {
     client.LockError: errors.LockFailed,
     client.LockNotOwnedError: errors.LockLost,
 }
-BARE: type[Exception] = client.RedisError
+
+
+def is_the_clients(error: Exception) -> bool:
+    """Whether the Redis client raised it, its bare class included, which is none of ours."""
+    return isinstance(error, client.RedisError)
 
 
 def gone(error: Exception) -> bool:

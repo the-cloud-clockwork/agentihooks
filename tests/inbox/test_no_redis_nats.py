@@ -208,7 +208,7 @@ def test_readiness_fails_once_nats_is_gone(swarm: StoreClient, asked: list[str])
 
     assert readiness.available(swarm)
     records = Mock()
-    records.get.side_effect = Unreachable("nats is unreachable")
+    records.get.side_effect = StoreGone("nats is unreachable")
     swarm.store.records = records
     assert not readiness.available(swarm)
     assert asked == []

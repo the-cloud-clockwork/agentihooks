@@ -1271,13 +1271,13 @@ def storage_own_errors() -> bool:
 
     from scripts.inbox import record_commands
     from scripts.storage import errors
-    from scripts.storage.redis_backend import BARE, redis
+    from scripts.storage.redis_backend import is_the_clients, redis
 
     def raises(call: Callable[[], object], ours: type[Exception], on_redis: bool) -> bool:
         try:
             call()
         except Exception as error:
-            return isinstance(error, ours) and isinstance(error, BARE) is on_redis
+            return isinstance(error, ours) and is_the_clients(error) is on_redis
         return False
 
     lost = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))

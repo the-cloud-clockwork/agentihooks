@@ -266,7 +266,7 @@ def test_a_lease_written_after_a_sleep_no_clock_of_the_host_counted_ends_in_the_
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_nats_down_at_the_start_is_a_redis_error() -> None:
+def test_nats_down_at_the_start_is_a_store_error() -> None:
     def down() -> Answering:
         raise NoServersError
 

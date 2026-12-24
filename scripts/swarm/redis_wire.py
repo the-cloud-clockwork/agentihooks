@@ -7,12 +7,12 @@ from functools import cache
 from redis.client import PubSub
 from redis.lock import Lock
 
-from scripts.storage.redis_backend import BARE, redis
+from scripts.storage.redis_backend import is_the_clients, redis
 
 LUA = "redis.call("
 SAMPLES = ("k", 1, ["k"], {"k": "v"})
 SPARE = 3
-REFUSED = (TypeError, ValueError, AttributeError, IndexError, BARE)
+REFUSED = (TypeError, ValueError, AttributeError, IndexError)
 
 
 class _Recorder(redis.Redis):
@@ -52,7 +52,9 @@ def _record(owner: type, name: str, values: tuple) -> tuple[list[str], bool]:
         result = getattr(target, name)(*values)
         if inspect.isgenerator(result):
             list(result)
-    except REFUSED:
+    except Exception as error:
+        if not isinstance(error, REFUSED) and not is_the_clients(error):
+            raise
         return recorder.sent, False
     return recorder.sent, True
 

@@ -45,27 +45,29 @@ def _lost_lock(client: Any) -> None:
 
 
 CASES = [
-    (_refused, errors.StoreRefused),
-    (_bad_value, errors.BadValue),
-    (_changed, errors.Changed),
-    (_lost_lock, errors.LockLost),
+    (_refused, errors.StoreRefused, client_errors.ResponseError),
+    (_bad_value, errors.BadValue, client_errors.DataError),
+    (_changed, errors.Changed, client_errors.WatchError),
+    (_lost_lock, errors.LockLost, client_errors.LockNotOwnedError),
 ]
 
 
-def _is_the_clients_only_on_redis(client: Any, error: BaseException) -> bool:
-    return isinstance(error, client_errors.RedisError) is not isinstance(client, StoreClient)
+def _raised_by(client: Any, error: BaseException, theirs: type[Exception]) -> bool:
+    if isinstance(client, StoreClient):
+        return not isinstance(error, client_errors.RedisError)
+    return isinstance(error, theirs)
 
 
-@pytest.mark.parametrize(("fail", "ours"), CASES)
+@pytest.mark.parametrize(("fail", "ours", "theirs"), CASES)
 @pytest.mark.feature("storage-own-errors")
 def test_a_failed_call_raises_our_class_on_either_store_and_a_redis_one_only_on_redis(
-    store: Store, fail: Callable[[Any], None], ours: type[Exception]
+    store: Store, fail: Callable[[Any], None], ours: type[Exception], theirs: type[Exception]
 ) -> None:
     client, _ = store
     client.delete("text", "lock")
     with pytest.raises(ours) as raised:
         fail(client)
-    assert _is_the_clients_only_on_redis(client, raised.value)
+    assert _raised_by(client, raised.value, theirs)
 
 
 @pytest.mark.feature("storage-own-errors")
@@ -75,7 +77,7 @@ def test_a_store_that_is_gone_raises_our_class_on_either_store_and_a_redis_one_o
     cut()
     with pytest.raises(errors.StoreGone) as raised:
         client.get("text")
-    assert _is_the_clients_only_on_redis(client, raised.value)
+    assert _raised_by(client, raised.value, client_errors.ConnectionError)
 
 
 @pytest.mark.feature("storage-own-errors")
