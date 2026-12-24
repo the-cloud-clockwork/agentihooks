@@ -1,4 +1,5 @@
-"""Reads a record back right after its write was acknowledged, with one of the three servers of its bucket stopped."""
+"""Reads a record back right after its write was acknowledged, with one of the three servers of its bucket stopped: the
+one that led the bucket, so the others elected a leader first."""
 
 import asyncio
 import json
