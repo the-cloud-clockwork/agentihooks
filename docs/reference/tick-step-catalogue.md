@@ -79,7 +79,6 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | grouping release | task passes | tick | 2 | 60 | ledger state | none | none |
 | run window | task passes | tick | 2 | 60 | drained resume | none | none |
 | size pass | task passes | tick | 2 | 60 | ledger state | none | none |
-| verification notices | task passes | tick | 2 | 60 | ledger state | none | none |
 | orphans | tasks | tick | 2 | 60 | drained resume, reap | none | swarm-tick-events-orphans |
 | command runner | wrapper commands | tick | 2 | 60 | none | none | none |
 | deliver pending scope | wrapper events | slow | 2 | 60 | tick view | inbox, ledger | deliver-pending-scope-on-settle |
