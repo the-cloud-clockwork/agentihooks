@@ -4061,6 +4061,8 @@ agentihooks swarm <id> set max-agents=30
 agentihooks swarm <id> status
 ```
 
+The quota button of the scaling control on the ledger page sets the same mode.
+
 ### How the paced budget is computed
 
 The tick stores one sample per Claude and Codex subscription account whenever its quota has a newer reading: the week
