@@ -6,7 +6,7 @@ from typing import Any
 
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.swarm import launch_check, master_refusals, master_start, reaper, seat_spawn
+from scripts.swarm import launch_check, launch_lines, master_refusals, master_start, reaper, seat_spawn
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import finished_seats, master_seat_alarm, masters
 from scripts.swarm_v2.masters_channel import SWARM
@@ -29,8 +29,6 @@ def run(
     limit: int | None = None,
 ) -> list[str]:
     """limit caps the seats filled below the count, so a seat the scaling pass is retiring stays empty."""
-    from scripts.swarm import seat_launch
-
     if config.state == ENDED:
         return []
     seats = masters.MasterSeats(store.redis)
@@ -40,7 +38,7 @@ def run(
         store.redis.hset(seats.key(slug), FILL, count)
     else:
         store.redis.hdel(seats.key(slug), FILL)
-    return seat_launch.reporting(store, slug, MASTER, lambda: _fill(slug, config, store, runtime, doc, now_ms, count))
+    return launch_lines.reporting(store, slug, MASTER, lambda: _fill(slug, config, store, runtime, doc, now_ms, count))
 
 
 def _fill(

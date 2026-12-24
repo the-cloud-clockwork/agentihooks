@@ -1804,18 +1804,22 @@ def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(
 
 
 @pytest.mark.feature("seat-launch-lines-kept")
-@pytest.mark.parametrize("fault", ["", "removed before the work", "never removed"])
+@pytest.mark.parametrize("fault", ["", "removed before the work", "removed before the pass took it", "never removed"])
 def test_the_launch_lines_check_needs_a_line_kept_until_its_step_returned_and_reported_once(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    from scripts.swarm import seat_launch
+    from scripts.swarm import launch_lines
 
     def faulty(store: Any, slug: str, lane: str, work: Callable[[], list[str]]) -> list[str]:
-        entries = store.redis.lrange(seat_launch.results_key(store, slug, lane), 0, -1)
+        queue = launch_lines.results_key(store, slug, lane)
+        entries = store.redis.lrange(queue, 0, -1)
         if fault == "removed before the work":
-            store.redis.ltrim(seat_launch.results_key(store, slug, lane), len(entries), -1)
-        return [*(line for entry in entries for line in json.loads(entry)), *work()]
+            store.redis.ltrim(queue, len(entries), -1)
+        actions = [*(line for entry in entries for line in json.loads(entry)), *work()]
+        if fault == "removed before the pass took it":
+            store.redis.ltrim(queue, len(entries), -1)
+        return actions
 
     if fault:
-        monkeypatch.setattr(seat_launch, "reporting", faulty)
+        monkeypatch.setattr(launch_lines, "reporting", faulty)
     assert fresh_proof._observe("seat-launch-lines-kept") is not bool(fault)
