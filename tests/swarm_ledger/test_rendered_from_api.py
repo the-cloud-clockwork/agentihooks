@@ -37,6 +37,15 @@ def test_the_served_view_carries_each_phase_status_and_label():
     }
 
 
+@pytest.mark.feature("swarm-phase-release-task")
+@pytest.mark.parametrize("review", ["pending", "sent_back"])
+def test_a_phase_stored_with_a_plan_review_is_served_as_building(review: str) -> None:
+    stored = phase("p", "Planned", planning="auto", review={"state": review})
+    plan = {"id": "plan-p", "title": "Plan", "phase": "p", "kind": "plan", "lane": "plan", "state": "done"}
+    view = server.page_view({"phases": [stored], "tasks": [plan], "_meta": {}}, *server.NO_DOCTOR)
+    assert view["phase_status"] == {"p": {"state": "building", "label": "Building"}}
+
+
 def test_a_waiting_label_names_every_unfinished_dependency_by_title_or_id():
     doc = {"phases": [phase("x", "", depends_on=["gone", "y"]), phase("y", "Yankee")], "tasks": []}
     assert phase_state.label(doc["phases"][0], doc) == "Waits for phase gone, Yankee"

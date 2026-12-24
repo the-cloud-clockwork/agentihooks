@@ -93,7 +93,6 @@ def test_a_phase_row_never_folds_and_always_shows_its_description(context):
 
 
 @pytest.mark.browser
-@pytest.mark.feature("swarm-phase-release-task")
 def test_a_phase_stored_with_a_plan_review_builds_and_offers_no_review_button(browser) -> None:
     reviewed = {**DOC["phases"][0], "planning": "auto", "review": {"state": "pending"}}
     context = browser.new_context(viewport={"width": 1600, "height": 900})
