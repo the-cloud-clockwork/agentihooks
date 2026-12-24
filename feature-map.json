@@ -17,7 +17,8 @@
         "tests/test_worker_questions.py::test_stop_reads_final_answer_when_harness_supplies_only_a_transcript",
         "tests/test_worker_questions.py::test_stop_correction_runs_before_marking_worker_idle",
         "tests/test_worker_questions.py::test_worker_start_receives_inbox_and_verified_relay_guidance",
-        "tests/test_worker_questions.py::test_worker_tool_refusal_does_not_request_a_presence_phrase"
+        "tests/test_worker_questions.py::test_worker_tool_refusal_does_not_request_a_presence_phrase",
+        "tests/swarm/test_fresh_checks.py::test_the_worker_question_check_fails_once_a_question_waits_repeats_or_a_routed_or_present_one_is_stopped"
       ]
     },
     {

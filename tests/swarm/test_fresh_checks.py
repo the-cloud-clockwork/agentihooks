@@ -182,3 +182,19 @@ def test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_i
             check()
     with patch.object(daemon_failures, "lost", return_value=(Exception,)):
         assert not check()
+
+
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def test_the_worker_question_check_fails_once_a_question_waits_repeats_or_a_routed_or_present_one_is_stopped() -> None:
+    from hooks.context import master_question, operator_mode
+
+    check = fresh_proof.CHECKS["worker-question-route"]
+    assert check()
+    with patch.object(master_question, "stop", return_value=""):
+        assert not check()
+    with patch.object(master_question, "stop", return_value="agentihooks msg send master@probe"):
+        assert not check()
+    with patch.object(master_question, "_pane_question", return_value=True):
+        assert not check()
+    with patch.object(operator_mode, "present", return_value=False):
+        assert not check()
