@@ -1,5 +1,6 @@
 """A lab unit survives a scheduler roll: its worker retries an unanswered delivery call while the lease heartbeats."""
 
+import email.message
 import http.client
 import threading
 import time
@@ -29,6 +30,8 @@ __all__ = ["clock", "jobs", "lab", "scheduler", "sink"]
 
 REFUSED = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
 CLOSED = http.client.RemoteDisconnected("Remote end closed connection without response")
+UNAVAILABLE = urllib.error.HTTPError("http://lab", 503, "Service Unavailable", email.message.Message(), None)
+MISSING = urllib.error.HTTPError("http://lab", 404, "Not Found", email.message.Message(), None)
 DELIVERED = {"/h1:test:a/report": b'{"key": "a"}', "/h1:test:a/log": b"log of h1"}
 
 
@@ -102,7 +105,7 @@ def rolled(
 @pytest.mark.feature("lab-delivery-across-a-scheduler-roll")
 @pytest.mark.parametrize(
     "failure",
-    [(call, error) for call in ("upload_url", "put", "complete") for error in (REFUSED, CLOSED)],
+    [(call, error) for call in ("upload_url", "put", "complete") for error in (REFUSED, CLOSED, UNAVAILABLE)],
     ids=lambda failure: f"{failure[0]}-{type(failure[1]).__name__}",
 )
 def test_an_unanswered_delivery_call_is_retried_while_the_lease_heartbeats(
@@ -193,13 +196,54 @@ def test_a_delivery_unanswered_past_its_window_crashes_the_unit_and_leaves_it_to
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(worker, "DELIVERY_SECONDS", 0.0)
+    monkeypatch.setattr(worker, "DELIVERY_SECONDS", worker.TIMEOUT_SECONDS + 3)
     jobs.enqueue([UNIT_A], "h1", {})
     client = Rolling(scheduler, call="upload_url", times=1_000_000)
     pod = rolled(client, lambda lease, _root: finished(tmp_path, lease), tmp_path, Brief())
     pod.run_once()
 
     assert pod.drain() == []
-    assert client.failed == ["upload_url"]
+    assert client.failed == ["upload_url"] * 3
     assert found(jobs, "h1:test:a").state == "leased"
     assert "unit h1:test:a crashed: URLError(ConnectionRefusedError(111" in capsys.readouterr().err
+
+
+@pytest.mark.feature("lab-delivery-across-a-scheduler-roll")
+def test_a_delivery_call_answered_with_a_client_error_crashes_the_unit_at_once(
+    scheduler: str, jobs: queue.Queue, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+    client = Rolling(scheduler, call="upload_url", error=MISSING, times=1_000_000)
+    pod = rolled(client, lambda lease, _root: finished(tmp_path, lease), tmp_path, Brief())
+    pod.run_once()
+
+    assert pod.drain() == []
+    assert client.failed == ["upload_url"]
+    assert found(jobs, "h1:test:a").state == "leased"
+    assert "unit h1:test:a crashed: <HTTPError 404" in capsys.readouterr().err
+
+
+@pytest.mark.feature("lab-delivery-across-a-scheduler-roll")
+def test_a_completion_the_scheduler_applied_before_its_reply_was_lost_ends_with_no_crash(
+    scheduler: str, jobs: queue.Queue, sink: Sink, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+
+    @dataclass(frozen=True)
+    class Cut(Rolling):
+        def complete(self, job: str, token: str, outcome: str) -> bool:
+            applied = super().complete(job, token, outcome)
+            if applied:
+                self.failed.append("complete")
+                raise CLOSED
+            return applied
+
+    client = Cut(scheduler)
+    pod = rolled(client, lambda lease, _root: finished(tmp_path, lease), tmp_path, Brief())
+    pod.run_once()
+
+    assert pod.drain() == []
+    assert client.failed == ["complete"]
+    assert found(jobs, "h1:test:a").outcome == "passed"
+    assert sink.bodies == DELIVERED
+    assert "crashed" not in capsys.readouterr().err

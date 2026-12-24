@@ -1260,6 +1260,7 @@ its done criteria name are not recorded:
 | The worker exits at start with `ci-lab worker refuses` | Its environment holds a `GITHUB_APP_` or `REDIS` variable | Remove the variable from the chart |
 | The worker exits at start with a `KeyError` naming a `CI_LAB_` variable | A required work setting is missing from the pod environment | Compare the pod's `env` with the contract table above |
 | The worker log repeats `ci-lab worker: lease call failed, retrying in <n>s` | The scheduler is not answering on 8800, or answers with a server error: it is rolling, restarting or down. The worker keeps running, retries after a backoff that doubles from 1 up to 10 seconds, and leases again on the first answer | `kubectl -n ci-lab get deploy ci-lab-scheduler` and `kubectl -n ci-lab logs deploy/ci-lab-scheduler --since 10m` |
+| The worker log repeats `ci-lab worker: delivery call failed, retrying in <n>s` | The scheduler or the object store is not answering a finished unit's upload address, upload or completion call. The unit keeps its slot and its heartbeat and is delivered on the first answer, see [Worker uploads](#worker-uploads) | The same two commands, and the object store when the error names its host |
 | The worker exits with an `HTTPError` 4xx raised from `Client.lease` | The scheduler answered the lease call with a client error other than `426`, such as a 404 when `CI_LAB_SCHEDULER_URL` names a wrong path; a retry cannot change that answer, so the process ends with the traceback without draining its running units, which are left to finish or reap | Compare the pod's `CI_LAB_SCHEDULER_URL` with the contract table above |
 | The worker log reads `ci-lab worker: the lab wants another image, restarting` and the container restarts with no crash | `Client.lease` got a `426`: the worker's pod names a floating tag and runs a digest other than `CI_LAB_IMAGE`. It stops leasing, drains within the grace and exits 0, and the kubelet starts the container again on the same pod | Compare the pod's running image digest with `CI_LAB_IMAGE`; expected once per release until the chart rolls that pod |
 | A head's units are reaped undelivered and the worker log shows a failed `git fetch` | The node mirror lacks the head and the worker has no other source | The node cache's `fetched-at` stamp and warm log, see [Verify every node](ci-lab-node-cache.md#verify-every-node) |
@@ -4520,6 +4521,14 @@ A SigV2 URL, which botocore signs when no signature version is set, also signs t
 the form type urllib adds to every worker PUT then makes MinIO answer 403 `SignatureDoesNotMatch`.
 A refused PUT crashes the unit with that status, and the worker's crash line names the storage error code
 from the response body, plus `request has expired` for an expired URL, never the URL or any other body field.
+
+An upload URL, upload or completion call that gets no answer (refused, reset, closed or timed out), or a server
+error, is tried again. The worker prints `ci-lab worker: delivery call failed, retrying in <n>s`, waits 1 second,
+doubling up to 10, and keeps the lease's heartbeat going until the delivery ends. It starts no new try that could
+still run 300 seconds after the delivery began (`worker.DELIVERY_SECONDS`, less the client's 60 second timeout), so
+the delivery fits the termination grace; the unit then crashes with the last error and its lease reaps. A refused lease token or the end of the termination grace stops the delivery with no crash. The retry
+cannot save a lease the scheduler reaps before it answers again: a scheduler that starts reaps every lease that
+expired while none ran, 120 seconds after its last heartbeat.
 
 Workers ask the scheduler's lease API on port `8800`:
 
