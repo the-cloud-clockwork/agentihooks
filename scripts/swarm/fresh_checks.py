@@ -1927,3 +1927,26 @@ def monitor_stored_reading() -> bool:
             for read in reads:
                 read.join(5)
     return kept and len(reads) == 2
+
+
+def size_cap_current_dev() -> bool:
+    """Whether the merge queue admits a pull request reported above the file cap once its head changes three files
+    against current dev, and refuses one whose head changes as many as reported."""
+    from scripts.swarm import delivery_batching, merge_queue
+    from scripts.swarm.store import SwarmError
+
+    reported = delivery_batching.max_files() + 1
+    raw: dict[str, Any] = {"changedFiles": reported, "headRefOid": "probe", "baseRefName": "dev"}
+    raw["repository"] = {"nameWithOwner": "probe/probe"}
+    owned: dict[str, Any] = {"tasks_targeting.return_value": [{"id": "probe"}]}
+
+    def admitted(files: int) -> bool:
+        with patch.object(merge_queue, "rest", return_value={"files": [{}] * files}):
+            try:
+                merge_queue.size_admission("probe", raw, None, Mock())
+            except SwarmError:
+                return False
+        return True
+
+    with patch.object(merge_queue.ledger_client, "LedgerClient", return_value=Mock(**owned)):
+        return admitted(3) and not admitted(reported)
