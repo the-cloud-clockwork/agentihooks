@@ -37,6 +37,7 @@ hook() {
   fi
 }
 lease() { kubectl get lease agentihooks-hive-rollout -o jsonpath="$1"; }
+generation() { kubectl get deployment "$name" -o jsonpath='{.metadata.generation}'; }
 uid() { kubectl get pod "$1" -o jsonpath='{.metadata.uid}'; }
 ready() { kubectl get pod "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'; }
 revision() { kubectl get pod "$1" -o jsonpath='{.metadata.labels.controller-revision-hash}'; }
@@ -96,9 +97,14 @@ render hive-rollout | only rest | kubectl apply -f -
 hive --set workers.members=1
 kubectl rollout status "deployment/$name" --timeout=240s
 old="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
-applied="$(hive "${moving[@]}")"
-grep -qx "deployment.apps/$name unchanged" <<< "$applied"
+written="$(generation)"
+hive "${moving[@]}" | tee "$out/beside.txt"
+grep -q "^deployment.apps/$name " "$out/beside.txt"
 serve
+if [[ "$(generation)" != "$written" ]]; then
+  echo "the move changed the Deployment, so its pod restarts" >&2
+  exit 1
+fi
 [[ "$(ready "$old")" == True && "$(ready "$one")" == True ]]
 echo "pod 1 joined beside the Deployment pod $old" | tee "$out/two-pods.txt"
 alone="$(render worker-hive --set workers.firstMember=1)"
