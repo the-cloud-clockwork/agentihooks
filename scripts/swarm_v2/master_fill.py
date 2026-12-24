@@ -7,7 +7,7 @@ from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
 from scripts.swarm import launch_check, master_refusals, master_start, reaper, seat_spawn
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import master_seat_alarm, masters
+from scripts.swarm_v2 import finished_seats, master_seat_alarm, masters
 from scripts.swarm_v2.masters_channel import SWARM
 
 ENDED = "stopping"
@@ -40,6 +40,8 @@ def run(
     else:
         store.redis.hdel(seats.key(slug), FILL)
     actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
+    numbered = [a for a in store.agents(slug) if a.lane == MASTER and not masters.is_lead(slug, a)]
+    finished_seats.end(store, slug, runtime, numbered, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
     empty = [masters.seat(i) for i in range(2, count + 1) if seat_address(slug, masters.seat(i)) not in taken]
     for seat_name in empty:

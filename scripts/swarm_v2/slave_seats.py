@@ -20,7 +20,7 @@ from scripts.swarm import default_models, effort_range, lease, naming, operator_
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
-from scripts.swarm_v2 import front_door, masters, revive_requests
+from scripts.swarm_v2 import finished_seats, front_door, masters, revive_requests
 
 ENDED = "stopping"
 SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
@@ -390,7 +390,8 @@ def run(
     done |= {a.seat: LIVE_AGAIN for a in store.agents(slug) if a.lane == SLAVE and a.name in live_names}  # pyright: ignore[reportUnknownMemberType]
     actions += _settle(slug, store, ledger, records, done)
     paired = _paired(store, slug, live_masters)
-    taken = taken_slave_seats(store, slug, live_names)
+    finished_seats.end(store, slug, runtime, [a for a in store.agents(slug) if a.lane == SLAVE], now_ms)  # pyright: ignore[reportUnknownMemberType]
+    taken = taken_slave_seats(store, slug, runtime.live_names())
     for master_bare, master_agent in sorted(paired.items()):
         slave_bare = slave_of(master_bare)
         address = seat_address(slug, slave_bare)

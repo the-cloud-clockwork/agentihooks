@@ -24,7 +24,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import AgentRecord, RedisStore
-from scripts.swarm_v2 import master_scale, master_seat_alarm
+from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -461,7 +461,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     forced = forced or bool(pending.get("task", {}).get("forced"))
     if any(m.state != "finished" for m in masters) or tick.master_start.blocked(pending, now_ms):
         return []
-    if any(m.name in runtime.live_names() for m in masters):
+    if finished_seats.end(store, slug, runtime, masters, now_ms):
         return ["the old master is still running, waiting for it to end before starting the next"]
     if refused := tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
         return master_refusals.record(store, slug, tick.MASTER, refused, now_ms)
@@ -622,7 +622,9 @@ def respawn_seat(
     config = store.config(slug)
     if seat == tick.MASTER:
         return _respawn_front(slug, config, store, runtime, now_ms, drop or partial(store.drop_agent, slug), True)
-    if tick.seat_address(slug, seat) in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
+    address = tick.seat_address(slug, seat)
+    finished_seats.end(store, slug, runtime, [a for a in store.agents(slug) if a.seat == address], now_ms)  # pyright: ignore[reportUnknownMemberType]
+    if address in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
         return []
     payload = master_fill._assignment(store, slug, seat, doc)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
     return [master_fill.launch(slug, config, store, runtime, seat, payload, now_ms)]  # pyright: ignore[reportUnknownMemberType]
