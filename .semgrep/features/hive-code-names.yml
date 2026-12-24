@@ -1,0 +1,23 @@
+rules:
+  - id: feature-hive-code-names
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      A counted hive name. On 2026-12-24 the operator ordered that every hive everywhere, on the page and in herdr, ends
+      in a random four character code like jr63. Take the name from names.fresh in scripts/hive/names.py, the one place
+      that makes it, and never build one from a number.
+    pattern-either:
+      - pattern-regex: hive-\{[^}\n]*:0?\d*d\}
+      - pattern-regex: hive-%0?\d*d
+      - pattern-regex: PREFIX\w*\}\{[^}\n]*:0?\d*d\}
+      - pattern-regex: "[\"']swarm-hive-[\"'{]"
+      - pattern-regex: \bhive-\d{2,}\b
+    paths:
+      include:
+        - /scripts/**
+        - /hooks/**
+        - /deploy/**
+        - /profiles/**
+        - hive-code-names.test.py
+      exclude:
+        - /scripts/ci_runner_reachability.py

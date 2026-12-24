@@ -167,7 +167,7 @@ def world(tmp_path, monkeypatch):
     import fakeredis
 
     redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    registry.update(redis, "root", ["ui=yes"])
+    registry.update(redis, "root", ["ui=yes", "name=hive-rt55"])
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 OPERATOR operator\n")
     bao = Bao(

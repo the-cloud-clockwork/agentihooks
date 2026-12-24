@@ -9,7 +9,7 @@ import pytest
 
 from scripts.hive import auth, cli, invite, machine, names, registry
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-code-names")]
+pytestmark = pytest.mark.unit
 
 PUBLIC = "redis://hive.example:6380/2"
 SHAPE = re.compile(r"hive-[a-z2-9]{4}")
@@ -37,6 +37,7 @@ def shown(redis: Any, hive_id: str) -> dict[str, Any]:
     return record
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_fresh_name_is_random_and_always_follows_the_rule() -> None:
     made = [names.fresh(()) for _ in range(500)]
     assert len(set(made)) > 450
@@ -47,12 +48,14 @@ def test_a_fresh_name_is_random_and_always_follows_the_rule() -> None:
         assert not set(code) & set("01oli")
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_held_name_is_never_handed_out(monkeypatch: pytest.MonkeyPatch) -> None:
     drawn = iter("jr63" + "abcd" + "2345" + "kt42")
     monkeypatch.setattr(names.secrets, "choice", lambda letters: next(drawn))
     assert names.fresh({"hive-jr63"}) == "hive-kt42"
 
 
+@pytest.mark.feature("hive-code-names")
 @pytest.mark.parametrize(
     "name",
     [
@@ -85,10 +88,12 @@ def test_a_name_outside_the_rule_is_refused_with_the_reason(name: str) -> None:
     )
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_name_inside_the_rule_is_accepted() -> None:
     assert names.check("hive-jr63") == "hive-jr63"
 
 
+@pytest.mark.feature("hive-code-names")
 @pytest.mark.parametrize(
     ("name", "counted"),
     [
@@ -106,6 +111,7 @@ def test_the_old_names_are_told_apart(name: str, counted: bool) -> None:
     assert bool(names.COUNTED.fullmatch(name)) is counted
 
 
+@pytest.mark.feature("hive-code-names")
 @pytest.mark.parametrize("given", ["swarm-hive-009", "Laptop"])
 def test_every_way_to_give_a_name_refuses_one_outside_the_rule(redis: Any, given: str) -> None:
     registry.update(redis, "root", ["max-agents=1"])
@@ -122,6 +128,7 @@ def test_every_way_to_give_a_name_refuses_one_outside_the_rule(redis: Any, given
     assert auth.members(redis) == {}
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_given_name_is_kept_for_life(redis: Any) -> None:
     registry.update(redis, "box", ["name=hive-jr63"])
     assert registry.update(redis, "box", ["name=hive-jr63", "max-agents=2"])["name"] == "hive-jr63"
@@ -134,6 +141,7 @@ def test_a_given_name_is_kept_for_life(redis: Any) -> None:
     assert shown(redis, "box")["name"] == "hive-jr63"
 
 
+@pytest.mark.feature("hive-code-names")
 @pytest.mark.parametrize("beating", [True, False])
 def test_a_name_another_hive_holds_is_refused_live_or_not(redis: Any, beating: bool) -> None:
     registry.update(redis, "old", ["name=hive-jr63"])
@@ -143,6 +151,7 @@ def test_a_name_another_hive_holds_is_refused_live_or_not(redis: Any, beating: b
         registry.update(redis, "new", ["name=hive-jr63"])
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_new_headed_hive_gets_its_own_code_and_headed_is_read_from_its_record(redis: Any) -> None:
     first = registry.update(redis, "root", ["ui=yes"])
     second = registry.update(redis, "vm", ["ui=yes"])
@@ -153,6 +162,7 @@ def test_a_new_headed_hive_gets_its_own_code_and_headed_is_read_from_its_record(
     assert registry.update(redis, "root", ["ui=no"])["name"] == first["name"]
 
 
+@pytest.mark.feature("hive-code-names")
 def test_an_old_name_reads_and_stays_until_the_one_command_changes_it(redis: Any) -> None:
     for hive_id in ("root", "vm"):
         registry.register(redis, hive_id, "swarm-master", [])
@@ -164,6 +174,7 @@ def test_an_old_name_reads_and_stays_until_the_one_command_changes_it(redis: Any
         registry.update(redis, "pod", ["name=hive-jr63"])
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_member_takes_the_name_its_credential_file_carries(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
     monkeypatch.setenv(auth.NAME_ENV, "hive-jr63")
@@ -178,17 +189,20 @@ def test_a_member_takes_the_name_its_credential_file_carries(redis: Any, monkeyp
     assert registry.beat(redis, "old", {"heartbeat_at": 5})["name"] == "old"
 
 
+@pytest.mark.feature("hive-code-names")
 def test_the_credential_file_and_every_refresh_carry_the_name(redis: Any) -> None:
     grant = auth.mint(redis, "hive-jr63", PUBLIC)
     assert f"\n{auth.NAME_ENV}=hive-jr63\n" in auth.env_text("https://hive.example", grant)
     assert auth.refresh(redis, grant["ledger_credential"], PUBLIC)["name"] == "hive-jr63"
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_removed_hive_leaves_its_name_taken(redis: Any) -> None:
     machine.removal(redis, "hive-jr63", "hive removed")
     assert "hive-jr63" in machine.held_names(redis, herdr())
 
 
+@pytest.mark.feature("hive-code-names")
 def test_invite_without_a_label_makes_the_code_itself(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
