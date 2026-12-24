@@ -329,7 +329,7 @@ def test_the_limit_truncates_results(inputs, corpus):
 
 def test_candidates_are_capped_before_fusion(inputs, corpus, monkeypatch):
     chunks = [fake(f"c{index}") for index in range(10)]
-    monkeypatch.setattr(corpus.searcher, "_scoped", lambda domain, projects: chunks)
+    monkeypatch.setattr(corpus.searcher, "_scoped", lambda granted, projects: chunks)
     monkeypatch.setattr(search, "lexical", lambda c, p, t: [(f"c{index}", 10.0 - index, ["t"]) for index in range(10)])
     monkeypatch.setattr(corpus.searcher, "_vector", lambda q, e, c: ([("c5", 0.9)], {"state": "used"}))
     one = corpus.searcher.search(grant(inputs), query(inputs, limit=1))
@@ -339,7 +339,7 @@ def test_candidates_are_capped_before_fusion(inputs, corpus, monkeypatch):
 
 
 def test_vector_candidates_are_capped_and_ordered(inputs, corpus):
-    chunks = corpus.searcher._scoped(DOMAIN, sorted(grant(inputs).projects))
+    chunks = corpus.searcher._scoped(grant(inputs), sorted(grant(inputs).projects))
     text = "database fix build readme"
     ranked, label = corpus.searcher._vector(Query(DOMAIN, text, limit=1), embedder(inputs), chunks)
     assert len(ranked) == 4 and label["state"] == "used"
@@ -350,7 +350,7 @@ def test_vector_candidates_are_capped_and_ordered(inputs, corpus):
 
 
 def test_a_stale_or_orthogonal_vector_is_skipped(inputs, corpus):
-    chunks = corpus.searcher._scoped(DOMAIN, sorted(grant(inputs).projects))
+    chunks = corpus.searcher._scoped(grant(inputs), sorted(grant(inputs).projects))
     labels = corpus.labels()
     target = labels["lock:1:turn"]
     corpus.catalog.db.execute("UPDATE chunk_vector SET content_hash = 'stale' WHERE chunk_id = ?", (target,))

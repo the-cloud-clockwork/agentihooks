@@ -163,8 +163,9 @@ class SessionTools:
 
     def _visible(self, grant: Grant, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
         allowed = json.dumps(projects)
-        rows = self.catalog.db.execute(VISIBLE, (grant.corpus, session_uid, session_uid, allowed, allowed))
-        return [tuple(row) for row in rows if owned(row[0], grant.projects)]
+        asked = (grant.corpus, session_uid, session_uid, allowed, allowed)
+        rows: list[tuple[str, str]] = self.catalog.db.execute(VISIBLE, asked).fetchall()
+        return [row for row in rows if owned(row[0], grant.projects)]
 
     def _summary(self, domain: str, session_uid: str, provider: str) -> dict:
         found = {

@@ -13,6 +13,7 @@ import json
 import sqlite3
 from collections.abc import Container
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import quote, unquote
 
 from hooks.memory.catalog import BatchCommit, Catalog, Conflict, ForeignSession, StoredEvent
@@ -107,7 +108,7 @@ def _check_events(events: list) -> None:
         raise Rejected("invalid_request", "event sequences repeat inside the batch")
 
 
-def _authorize(grant: Grant, request: dict) -> None:
+def _authorize(grant: Grant, request: dict[str, Any]) -> None:
     if request["access_domain"] != grant.corpus:
         raise Rejected("forbidden_scope", "the grant does not cover the requested corpus")
     if request["owner_project"] not in grant.projects:
@@ -130,7 +131,7 @@ def _record_error(record: object) -> str:
     return ""
 
 
-def _prepare(grant: Grant, request: dict) -> BatchCommit:
+def _prepare(grant: Grant, request: dict[str, Any]) -> BatchCommit:
     events, rejected = [], []
     session_uid = stored_identity(request["owner_project"], request["session_uid"])
     for event in request["events"]:
@@ -173,7 +174,7 @@ def _refusal(request: object, error: Rejected) -> dict:
     }
 
 
-def ingest(catalog: Catalog, grant: Grant, request: dict) -> dict:
+def ingest(catalog: Catalog, grant: Grant, request: dict[str, Any]) -> dict[str, Any]:
     try:
         _check_envelope(request)
         _check_events(request["events"])
