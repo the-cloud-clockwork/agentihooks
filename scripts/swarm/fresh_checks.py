@@ -2971,7 +2971,7 @@ def memory_packs_by_owner() -> bool:
     from hooks.memory.catalog import Catalog, SessionSource
 
     def read(projects: list[str], key: str) -> list[str]:
-        answers = []
+        answers: list[str] = []
         for reader in (stored.pack, stored.lesson):
             try:
                 answers.append(str(reader(Grant("probe", "probe", frozenset(projects)), "probe", key)["text"]))
@@ -2982,10 +2982,10 @@ def memory_packs_by_owner() -> bool:
     owners = ["probe/a", "probe/b"]
     sessions = [stored_identity(owner, "session") for owner in owners]
     with TemporaryDirectory() as folder:
-        catalog = Catalog(Path(folder) / "catalog.sqlite3")
+        catalog: Any = Catalog(Path(folder) / "catalog.sqlite3")
         for uid in sessions:
             catalog.register(SessionSource("probe", uid, "g", "claude", uid, "retain-until-deleted"))
-        stored = revocation.Propagator(catalog)
+        stored: Any = cast(Any, revocation).Propagator(catalog)
         stored.put_pack("probe", "held", {"text": "held"}, sessions)
         stored.put_lesson("probe", "held", "held", sessions)
         opened, missing = read(owners, "held"), read(owners, "missing")
