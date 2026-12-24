@@ -14,7 +14,9 @@ from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
 from scripts.events.resource_names import legacy_stream_name
 from scripts.events.subjects import stream_name, subject
 from scripts.hive import presence
-from scripts.inbox.store import CLOSED
+from scripts.inbox.store import CLOSED, ROW_BATCH
+from scripts.inbox.store import PREFIX as INBOX
+from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 
 Record = dict[str, Any]
@@ -359,6 +361,18 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
     return result, reclaims
 
 
+def inbox_items(redis: Any, hives: set[str]) -> list[dict[str, str]]:
+    heads = [f"{INBOX}:item:", *(f"{ROOT}:hive:{hive}:inbox:item:" for hive in hives)]
+    keys = sorted(key for head in heads for key in redis.scan_iter(match=head + "*"))
+    rows: list[dict[str, str]] = []
+    for begin in range(0, len(keys), ROW_BATCH):
+        with redis.pipeline(transaction=False) as pipe:
+            for key in keys[begin : begin + ROW_BATCH]:
+                pipe.hgetall(key)
+            rows.extend(row for row in pipe.execute() if row)
+    return rows
+
+
 def inbox_work(redis: Any, sources: Record) -> list[Record]:
     found: dict[str, Record] = {}
     members = {swarm: set(redis.hgetall(f"{PREFIX}:{swarm}:agents")) for swarm in sources["swarms"]}
@@ -370,10 +384,8 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
             found[raw["id"]] = work(
                 "inbox", swarm, raw["id"], {"state": "pending", "owner": raw["key"], "source": "nats"}
             )
-    for key in sorted(redis.scan_iter(match="*:inbox:item:*")):
-        raw = redis.hgetall(key)
-        if not raw:
-            raise RuntimeError("inbox item expired during snapshot")
+    hives = {hive for buckets in sources["buckets"].values() for hive in buckets["hive-presence"]}
+    for raw in inbox_items(redis, hives):
         address = raw["address"]
         swarm = next(
             (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
