@@ -1,0 +1,10 @@
+{
+  "id": "ledger-load-memory-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reds-1553530130",
+  "behaviour": "The ledger load job keeps the test ledger of its base run and of its head run in the runner's memory, so its write time limit grades the ledger's own write path and a slow disk under one runner turns no release gate red.",
+  "seam": "The load job of .github/workflows/ledger-load.yml and the memory wrapper of the load gate",
+  "tests": [
+    "tests/test_ledger_load_workflow.py::test_the_ledger_load_job_keeps_both_test_ledgers_off_the_disk_of_its_runner"
+  ]
+}
