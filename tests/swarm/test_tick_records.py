@@ -372,10 +372,10 @@ def test_a_long_pass_error_is_cut_to_its_bound() -> None:
 
 @pytest.mark.feature("swarm-tick-pass-errors")
 def test_a_refused_pass_error_write_is_journalled(capsys: pytest.CaptureFixture[str]) -> None:
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
-        raise StoreError("down")
+        raise RedisError("down")
 
     store = SimpleNamespace(key=lambda slug, name: f"{slug}:{name}", redis=SimpleNamespace(lpush=refuse, lrange=refuse))
     timing.pass_error(store, "sw", {"pass_id": "p", "end_ms": 1, "error": "boom"})

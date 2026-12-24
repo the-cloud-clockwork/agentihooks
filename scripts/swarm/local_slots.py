@@ -79,7 +79,7 @@ def maximum(store: RedisStore, slug: str, ceiling: int) -> int:
 def claim(
     store: RedisStore, machine: str, slug: str, task: str, name: str, local_max: int, cache: PassCache | None = None
 ) -> int:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     while True:
         with store.redis.pipeline() as pipe:
@@ -97,7 +97,7 @@ def claim(
                 pipe.execute()
                 _journal(slug, machine, task, name, local_max, taken)
                 return len(taken)
-            except Changed:
+            except WatchError:
                 continue
 
 
@@ -135,7 +135,7 @@ def _successor_receipts(pipe: Any, request: Successor, now: int) -> dict[tuple[s
 
 
 def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = False) -> int:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     while True:
         with getattr(store, "redis").pipeline() as pipe:
@@ -162,12 +162,12 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                 pipe.execute()
                 request.receipts.update(receipts)
                 return len(names)
-            except Changed:
+            except WatchError:
                 continue
 
 
 def release_successor(store: RedisStore, request: Successor) -> None:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     if not request.receipts:
         return
@@ -188,7 +188,7 @@ def release_successor(store: RedisStore, request: Successor) -> None:
                         pipe.hset(bucket, name, previous)
                 pipe.execute()
                 return
-            except Changed:
+            except WatchError:
                 continue
 
 

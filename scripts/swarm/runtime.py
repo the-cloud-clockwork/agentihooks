@@ -845,16 +845,17 @@ class HerdrRuntime:
             return "subscription"
         return "subscription" if self._master_account_spent() else "interactive"
 
-    def _master_account_spent(self) -> bool:
+    def _master_account_spent(self):
+        from redis.exceptions import RedisError
+
         from scripts.routing import master_account
-        from scripts.storage.errors import StoreError
         from scripts.swarm import quota_handoff
 
         if not hasattr(self, "_quota_accounts"):
             return False
         try:
             declared = master_account.load(os.environ).get("claude")
-        except (OSError, StoreError):
+        except (OSError, RedisError):
             return False
         own = next(
             (row for row in self._quota_accounts if declared and (row.harness, row.name) == ("claude", declared.slug)),

@@ -112,9 +112,9 @@ def _unavailable(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import Error
 
         return (Error, OSError, RuntimeError, StateConflict)
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
-    return (StoreError, OSError, StateConflict)
+    return (RedisError, OSError, StateConflict)
 
 
 def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
@@ -127,9 +127,10 @@ def _unanswered(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import TimeoutError as BusTimeout
 
         return (ConnectionClosedError, NoServersError, BusTimeout, OSError)
-    from scripts.storage.errors import StoreGone, StoreSilent
+    from redis.exceptions import ConnectionError as Refused
+    from redis.exceptions import TimeoutError as RedisTimeout
 
-    return (StoreGone, StoreSilent, OSError)
+    return (Refused, RedisTimeout, OSError)
 
 
 def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
@@ -142,9 +143,9 @@ def _refused(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import AuthorizationError
 
         return (AuthorizationError,)
-    from scripts.storage.errors import LoginMalformed, LoginRefused, NotPermitted
+    from redis.exceptions import AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError
 
-    return (LoginRefused, LoginMalformed, NotPermitted)
+    return (AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError)
 
 
 def refused(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:

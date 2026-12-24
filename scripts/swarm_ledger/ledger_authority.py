@@ -232,14 +232,14 @@ def refusal(name: str, op: dict[str, Any]) -> str:
     return ""
 
 
-def claim_refusal(by: str) -> str:
-    from scripts.storage.errors import StoreError
+def claim_refusal(by):
+    from redis import RedisError
 
     NameRegistry = ports.swarm().naming.NameRegistry
 
     try:
         launched = NameRegistry(ports.swarm().store.redis_client()).entry(by).get("operator")
-    except StoreError:
+    except RedisError:
         return ""
     return f"{by} was launched with swarm profile up and claims no item" if launched else ""
 

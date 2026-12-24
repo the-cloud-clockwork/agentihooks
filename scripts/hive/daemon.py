@@ -505,7 +505,6 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.retry import Retry
 
     from scripts.hive.redis_context import contextual
-    from scripts.storage import redis_backend  # noqa: F401
     from scripts.swarm.store import following
 
     pool = source.connection_pool

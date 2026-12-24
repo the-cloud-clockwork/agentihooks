@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import quote, urlsplit
 
-from scripts.storage.errors import StoreError
+from redis.exceptions import RedisError
+
 from scripts.swarm import stack_env, store
 from scripts.swarm_ledger import ledger_link
 
@@ -39,7 +40,7 @@ def prepare(home: Path, environ: Mapping[str, str], out: TextIO) -> int:
         staged = target.with_suffix(".env.next")
         stack_env.write_private(staged, f"AGENTIHOOKS_SWARM_REDIS_URL={shlex.quote(endpoint)}\n")
         os.replace(staged, target)
-    except (StoreError, OSError) as exc:
+    except (RedisError, OSError) as exc:
         print(f"Client preparation failed ({type(exc).__name__}); existing client settings are unchanged.", file=out)
         return 1
     print("Named Redis clients activated on the existing store; services, data and ports are unchanged.", file=out)

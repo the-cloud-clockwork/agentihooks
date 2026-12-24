@@ -2592,10 +2592,10 @@ def test_freezes_matches_command_prefixes():
 
 
 def test_panic_found_fails_open_on_a_redis_error(store, monkeypatch):
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     def broken(found: RedisStore, slug: str) -> None:
-        raise StoreError("down")
+        raise RedisError("down")
 
     monkeypatch.setattr(panic, "state", broken)
     assert blocker_window._panic_found(store, SLUG, 0) == {}

@@ -25,10 +25,10 @@ def test_autonomy_of_a_ledger_without_a_swarm_is_empty(swarms):
 
 
 def test_autonomy_is_empty_when_redis_fails(monkeypatch):
-    from scripts.storage.errors import StoreError
+    from redis import RedisError
 
     def down():
-        raise StoreError("down")
+        raise RedisError("down")
 
     monkeypatch.setattr(swarm_store, "connect", down)
     assert ledger_freezes.autonomy("demo") == ""

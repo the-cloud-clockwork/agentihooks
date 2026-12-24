@@ -771,13 +771,13 @@ def pass_budget_hold(store: Any, slug: str) -> str:
 
 
 def update_pass_budget(store: Any, slug: str) -> str:
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     stage = os.environ.get("AGENTIHOOKS_TICK_STAGE", "S1")
     target = STAGE_TARGETS[stage]
     try:
         rows = tick_report.history(store, slug, "tick:passes", PASS_WINDOW)
-    except StoreError:
+    except RedisError:
         rows = []
     if len(rows) < PASS_WINDOW:
         return pass_budget_hold(store, slug)

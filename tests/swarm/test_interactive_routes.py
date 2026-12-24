@@ -324,12 +324,13 @@ def test_the_declared_master_account_is_spent_at_the_handoff_warning_with_anothe
 
 
 def test_an_unreadable_master_account_keeps_the_interactive_route(tmp_path, monkeypatch):
+    from redis.exceptions import RedisError
+
     from scripts.routing import master_account
-    from scripts.storage.errors import StoreError
     from scripts.swarm.capacity import Account
 
     def load(environ):
-        raise StoreError("down")
+        raise RedisError("down")
 
     monkeypatch.setattr(master_account, "load", load)
     runtime = HerdrRuntime(home=tmp_path, run=lambda *a, **k: None, choose=lambda *_: ("claude", "requested"))

@@ -107,7 +107,7 @@ class BindingStore:
         self.redis = store.redis
 
     def reserve(self, slug: str, record: TransportRecord) -> TransportRecord:
-        from scripts.storage.errors import Changed
+        from redis.exceptions import WatchError
 
         records, endpoints = self.store.key(slug, RECORDS), self.store.key(slug, ENDPOINTS)
         record = replace(record, state=STARTING)
@@ -124,7 +124,7 @@ class BindingStore:
                     pipe.hset(endpoints, record.endpoint_ref, record.execution_id)
                     pipe.execute()
                     return record
-                except Changed:
+                except WatchError:
                     continue
         raise BindingError("a concurrent launch changed the transport records; this launch was refused")
 

@@ -33,8 +33,9 @@ def check(op):
 
 
 def watched_masters(by: str) -> list[str]:
+    from redis.exceptions import RedisError
+
     from scripts.doctor.priming import TEMPLATE
-    from scripts.storage.errors import StoreError
 
     operator_words = ports.hooks().operator_words
     RedisStore, SwarmError = ports.swarm().store.RedisStore, ports.swarm().store.SwarmError
@@ -49,7 +50,7 @@ def watched_masters(by: str) -> list[str]:
         if not watched or store.config(slug).template != TEMPLATE:
             return []
         code = store.names.code_of(watched)
-    except (StoreError, SwarmError):
+    except (RedisError, SwarmError):
         return []
     return operator_words.recorded(f"master@{code}-*") if code else []
 

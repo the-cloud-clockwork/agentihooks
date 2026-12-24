@@ -1,7 +1,7 @@
 import json
 import shlex
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from itertools import batched
 from typing import Any
 from uuid import uuid4
@@ -166,10 +166,8 @@ def get(store, slug: str, transfer: str) -> dict:
     return json.loads(raw)
 
 
-def _change(
-    store: RedisStore, slug: str, transfer: str, change: Callable[[dict[str, Any]], object], seat: str = ""
-) -> dict[str, Any]:
-    from scripts.storage.errors import Changed
+def _change(store, slug, transfer, change, seat=""):
+    from redis.exceptions import WatchError
 
     key = store.key(slug, "transfers")
     with store.redis.pipeline() as pipe:
@@ -184,7 +182,7 @@ def _change(
             _write(pipe, store, slug, row, held)
             pipe.execute()
             return row
-        except Changed as exc:
+        except WatchError as exc:
             raise SwarmError("The transfer changed; retry the command") from exc
 
 

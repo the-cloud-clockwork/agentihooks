@@ -236,7 +236,7 @@ def request(
     environ: Mapping[str, str] = os.environ,
     task_revisions: Mapping[str, int] | None = None,
 ) -> dict:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     parsed = _parse(body)
     control = BY_ACTION[parsed[0]]
@@ -258,7 +258,7 @@ def request(
                 commands.enqueue(pipe, store, slug, row)
                 pipe.execute()
                 return record
-            except Changed:
+            except WatchError:
                 continue
     raise Refused(503, "lifecycle controls kept changing; nothing was queued")
 
@@ -307,7 +307,7 @@ def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: 
 
 
 def _settle(store: RedisStore, slug: str, record: dict, error: str, result: dict) -> None:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     state = "failed" if error else ISSUED if "worker_command" in result else "applied"
     settled = {**record, "state": state, "error": error, "result": result}
@@ -323,7 +323,7 @@ def _settle(store: RedisStore, slug: str, record: dict, error: str, result: dict
                     pipe.hdel(pending, record["agent"])
                 pipe.execute()
                 return
-            except Changed:
+            except WatchError:
                 continue
     store.redis.hset(_key(store, slug, "ops"), record["op"], json.dumps(settled))
     raise SwarmError("lifecycle controls kept changing; the outcome was recorded without its watch")

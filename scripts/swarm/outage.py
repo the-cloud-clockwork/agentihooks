@@ -274,11 +274,11 @@ def redis_state(evidence: list[str], now_ms: int) -> None:
 
 
 def connect_tick(connector: Callable[[], RedisStore], clock: Callable[[], int]) -> RedisStore | None:
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     try:
         store = connector()
-    except (SwarmError, StoreError) as exc:
+    except (SwarmError, RedisError) as exc:
         evidence = f"Redis connect check failed: {type(exc).__name__}"
         redis_state([evidence], clock())
         print(evidence)
@@ -289,19 +289,20 @@ def connect_tick(connector: Callable[[], RedisStore], clock: Callable[[], int]) 
 
 def guard_tick(function: Callable) -> Callable:
     @wraps(function)
-    def guarded(store: RedisStore, slug: str, *args: Any, **kwargs: Any) -> Any:
-        from scripts.storage.errors import StoreError
+    def guarded(store, slug, *args, **kwargs):
+        from redis.exceptions import RedisError
+
         from scripts.swarm.cli import now_ms
 
         try:
             store.redis.ping()
-        except StoreError as exc:
+        except RedisError as exc:
             evidence = f"Redis ping check failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]
         try:
             actions = function(store, slug, *args, **kwargs)
-        except StoreError as exc:
+        except RedisError as exc:
             evidence = f"Redis operation failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]
@@ -313,13 +314,14 @@ def guard_tick(function: Callable) -> Callable:
 
 def guard_command(function: Callable) -> Callable:
     @wraps(function)
-    def guarded(store: RedisStore, args: Any) -> Any:
-        from scripts.storage.errors import StoreError
+    def guarded(store, args):
+        from redis.exceptions import RedisError
+
         from scripts.swarm.cli import now_ms
 
         try:
             return function(store, args)
-        except StoreError as exc:
+        except RedisError as exc:
             evidence = f"Redis operation failed: {type(exc).__name__}"
             redis_state([evidence], now_ms())
             print(evidence)

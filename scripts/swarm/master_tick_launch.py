@@ -25,7 +25,7 @@ def pending(store: Any, slug: str) -> bool:
 
 
 def release(store: Any, slug: str, reservation: str, actions: list[str] | None = None) -> None:
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     with store.redis.pipeline() as pipe:
         try:
@@ -37,7 +37,7 @@ def release(store: Any, slug: str, reservation: str, actions: list[str] | None =
                 pipe.set(store.key(slug, "master-tick-result"), json.dumps(actions), px=LIFETIME_MS)
             pipe.delete(key(store, slug))
             pipe.execute()
-        except Changed:
+        except WatchError:
             return
 
 

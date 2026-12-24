@@ -306,20 +306,21 @@ class PushStop:
 
     def frozen(self, store: Any, slug: str) -> bool:
         """Whether the swarm's panic holds, which denies every push but the fix; a Redis error reads as no panic."""
-        from scripts.storage.errors import StoreError
+        from redis.exceptions import RedisError
+
         from scripts.swarm import panic
 
         try:
             return panic.state(store, slug) is not None
-        except StoreError:
+        except RedisError:
             return False
 
     def paused(self, store: Any, slug: str) -> bool:
-        from scripts.storage.errors import StoreError
+        from redis.exceptions import RedisError
 
         try:
             return store.config(slug).state == "paused"
-        except StoreError:
+        except RedisError:
             return False
 
     def reviewing(self, session: str) -> bool:

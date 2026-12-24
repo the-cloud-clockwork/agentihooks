@@ -164,10 +164,10 @@ def test_watched_is_the_legacy_key_alone_on_the_bus(bus):
 
 @pytest.mark.parametrize("error", ["redis", OSError, StateConflict])
 def test_resolve_keeps_the_name_when_the_store_fails(client, on_redis, monkeypatch, caplog, error):
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     names = naming.NameRegistry(client)
-    raised = StoreError if error == "redis" else error
+    raised = RedisError if error == "redis" else error
 
     def down(*_):
         raise raised("down")

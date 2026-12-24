@@ -193,12 +193,12 @@ def test_a_report_reads_the_environment_it_is_given(store, monkeypatch):
 
 
 def test_a_report_on_an_unreachable_redis_is_dropped(hive):
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     class Down:
         def __getattr__(self, name):
             def fail(*args, **kwargs):
-                raise StoreError("down")
+                raise RedisError("down")
 
             return fail
 

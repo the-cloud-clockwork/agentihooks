@@ -96,13 +96,13 @@ def check(op: dict[str, Any]) -> None:
 
 
 def autonomy(slug: str) -> str:
-    from scripts.storage.errors import StoreError
+    from redis import RedisError
 
     SwarmError, connect = ports.swarm().store.SwarmError, ports.swarm().store.connect
 
     try:
         return connect().config(slug).autonomy
-    except (SwarmError, StoreError):
+    except (SwarmError, RedisError):
         return ""
 
 

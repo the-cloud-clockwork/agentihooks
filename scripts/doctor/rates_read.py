@@ -81,7 +81,7 @@ def pulls(
     urls: Iterable[str],
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> dict[str, Pull]:
-    from scripts.storage.errors import NotPermitted
+    from redis.exceptions import NoPermissionError
 
     found = {}
     for url in sorted(set(urls)):
@@ -94,7 +94,7 @@ def pulls(
             raw = json.dumps(fetched)
             try:
                 redis.set(key, raw, ex=OPEN_TTL_S if fetched["state"] == "OPEN" else SETTLED_TTL_S)
-            except NotPermitted:
+            except NoPermissionError:
                 pass
         found[url] = pull(json.loads(raw))
     return found

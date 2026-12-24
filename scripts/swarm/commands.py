@@ -73,7 +73,7 @@ def rows(store: RedisStore, slug: str) -> list[dict[str, Any]]:
 
 def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> dict[str, Any] | None:
     """Accept a pending row once, however many processes read the queue; a write to another row only asks again."""
-    from scripts.storage.errors import Changed
+    from redis.exceptions import WatchError
 
     client: Any = store.redis
     while True:
@@ -88,7 +88,7 @@ def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> 
                 pipe.hset(records, key, json.dumps(row))
                 pipe.execute()
                 return row
-            except Changed:
+            except WatchError:
                 continue
 
 

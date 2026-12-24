@@ -12,6 +12,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
+import redis
+from redis.exceptions import WatchError
+
 from scripts.ci_lab import contract, expand_tests, queue
 from scripts.ci_lab.objects import Objects, manifest_folder
 from scripts.ci_lab.scheduler import (
@@ -25,8 +28,6 @@ from scripts.ci_lab.scheduler import (
     stored_grade,
 )
 from scripts.ci_lab.units import Unit
-from scripts.storage.errors import Changed
-from scripts.storage.redis_backend import redis
 
 __all__ = ["compact", "main"]
 
@@ -86,7 +87,7 @@ def _grade(client: Any, objects: Objects, key: str, kept: set[str], wanted: Want
             try:
                 pipe.execute()
                 counts["grades stripped"] += 1
-            except Changed:
+            except WatchError:
                 counts["grades written meanwhile"] += 1
 
 

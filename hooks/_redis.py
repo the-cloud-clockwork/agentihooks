@@ -6,16 +6,15 @@ entries with redis_key.
 """
 
 import os
-from typing import Any
 
-_redis_client: Any = None
+_redis_client = None
 _redis_checked = False
 
 _KEY_PREFIX: str = os.getenv("REDIS_KEY_PREFIX", "agenticore")
 _installations: dict[str, str] = {}
 
 
-def get_redis() -> Any:
+def get_redis():
     """Return a ``redis.Redis`` client or ``None`` if unavailable.
 
     Lazily connects on first call.  Returns ``None`` when ``REDIS_URL`` is
@@ -35,8 +34,6 @@ def get_redis() -> Any:
 
     try:
         import redis as redis_lib
-
-        from scripts.storage import redis_backend  # noqa: F401
 
         timeout = float(os.getenv("REDIS_SOCKET_TIMEOUT", "5.0"))
         _redis_client = redis_lib.Redis.from_url(

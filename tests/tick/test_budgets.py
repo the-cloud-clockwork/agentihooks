@@ -169,14 +169,14 @@ def test_a_budgeted_step_lands_on_the_steps_stream_trimmed_to_its_history(monkey
 
 @pytest.mark.feature("swarm-tick-live-budgets")
 def test_a_failed_steps_pipeline_reports_the_steps_stream(capsys: pytest.CaptureFixture[str]) -> None:
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     class Pipe:
         def __getattr__(self, name: str) -> Any:
             return lambda *args, **kwargs: None
 
         def execute(self) -> None:
-            raise StoreError("down")
+            raise RedisError("down")
 
     class Redis:
         def pipeline(self, transaction: bool = True) -> Pipe:

@@ -278,7 +278,7 @@ def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
 
 
 def run(watch: Watch) -> list[str]:
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     client = redis_budget.capped(watch.store.redis)
     budget = redis_budget.Budget(client, BUDGET_S)
@@ -297,13 +297,13 @@ def run(watch: Watch) -> list[str]:
             if record is not None:
                 record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
         actions = apply(bound, reply.value, expected, observed, deadline)
-    except (redis_budget.Spent, StoreError) as exc:
+    except (redis_budget.Spent, RedisError) as exc:
         budget.why = budget.why or f"Redis failed: {exc}"
         if marks is not None:
             marks.update(at=watch.now_ms, generation=marks.get("generation", 0) + 1)
             try:
                 swapped(client, watch.store.key(watch.slug, KEY), expected or "", json.dumps(marks))
-            except StoreError as failed:
+            except RedisError as failed:
                 budget.why = budget.why or f"Redis failed: {failed}"
     except cpu_worker.WorkerError as exc:
         budget.why = str(exc)

@@ -405,10 +405,10 @@ def test_names_with_an_empty_list_reads_no_records(store, redis, monkeypatch):
 
 
 def test_resolve_many_keeps_every_name_when_redis_fails(redis, monkeypatch, caplog):
-    from scripts.storage.errors import StoreError
+    from redis.exceptions import RedisError
 
     def down(keys):
-        raise StoreError("down")
+        raise RedisError("down")
 
     monkeypatch.setattr(redis, "mget", down)
     assert naming.NameRegistry(redis).resolve_many(["a", "b"]) == {"a": "a", "b": "b"}

@@ -2,7 +2,8 @@ import json
 import time
 from typing import Any
 
-from scripts.storage.errors import StoreError
+from redis import RedisError
+
 from scripts.swarm_ledger import ports
 
 from . import resources, schemas
@@ -127,6 +128,6 @@ def route(handler: object, services: Services, parts: list, read_body: BodyReade
         data = one(store, parts[1], now_ms) if len(parts) == 2 else view(store, now_ms)
     except (SwarmError, HiveError) as exc:
         raise APIError(503, "storage_error", str(exc)) from None
-    except StoreError:
+    except RedisError:
         raise APIError(503, "storage_error", "The swarm store is unreachable") from None
     return {"data": data, "revision": resources.revision(data)}

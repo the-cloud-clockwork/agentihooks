@@ -17,7 +17,7 @@ __all__ = ["opened", "provision"]
 def opened(environ: Mapping[str, str]) -> Any:
     """Return the client of the lab's keys. No Redis stands beside the bucket, so its gate is set before the first use."""
     if not contract.on_records(environ):
-        from scripts.storage.redis_backend import redis
+        import redis
 
         factory: Any = redis.Redis
         return factory.from_url(environ[contract.REDIS_URL], decode_responses=True)

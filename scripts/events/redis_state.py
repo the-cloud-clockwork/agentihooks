@@ -78,7 +78,7 @@ class RedisStateStore:
         return self._write(key, value, revision, f"state key {key!r} is not at revision {revision}")
 
     def _write(self, key: str, value: bytes, revision: int | None, conflict: str) -> int:
-        from scripts.storage.errors import Changed
+        from redis.exceptions import WatchError
 
         for _ in range(WRITE_TRIES):
             with self.redis.pipeline() as pipe:
@@ -99,13 +99,13 @@ class RedisStateStore:
                     pipe.hset(self._current, key, row)
                     pipe.execute()
                     return written
-                except Changed:
+                except WatchError:
                     if WRITE_DEADLINE.get() != float("inf"):
                         break
         raise StateConflict(f"state key {key!r} kept changing")
 
     def delete(self, key: str, revision: int) -> int:
-        from scripts.storage.errors import Changed
+        from redis.exceptions import WatchError
 
         for _ in range(WRITE_TRIES):
             with self.redis.pipeline() as pipe:
@@ -128,7 +128,7 @@ class RedisStateStore:
                     pipe.delete(self._history + key)
                     pipe.execute()
                     return written
-                except Changed:
+                except WatchError:
                     continue
         raise StateConflict(f"state key {key!r} kept changing")
 

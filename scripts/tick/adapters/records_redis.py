@@ -197,7 +197,7 @@ class RedisRecords:
 
         Returns the batch size, 0 when the plan declines, or None when a watched key changed before the commit.
         """
-        from scripts.storage.errors import Changed
+        from redis.exceptions import WatchError
 
         with self.redis.pipeline() as pipe:
             try:
@@ -212,7 +212,7 @@ class RedisRecords:
                 self.queue_batch(pipe, slug, batch)
                 pipe.execute()
                 return len(batch.writes)
-            except Changed:
+            except WatchError:
                 return None
 
     def fenced_batch(self, slug: str, batch: FencedBatch, beside: Callable[[Any], object] | None = None) -> int:
