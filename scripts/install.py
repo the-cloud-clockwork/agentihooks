@@ -2911,7 +2911,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     print()
     _install_cli_tool()
 
-    # --- 10b. The MCP server runs from the command's environment, which the step above just rebuilt ---
     _install_systemd_user_unit(_mcp_transport)
     _ensure_mcp_daemon(_mcp_transport)
 
