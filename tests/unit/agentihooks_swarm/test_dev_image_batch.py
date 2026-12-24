@@ -1,4 +1,4 @@
-"""The dev images reach our services as one chart version, at most once in thirty minutes."""
+"""The dev images reach our services as one chart version, at most once in the publish window."""
 
 import re
 import shutil
