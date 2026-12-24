@@ -1,0 +1,10 @@
+{
+  "id": "ledger-server-package-data",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "The ledger server starts from an installed package as it does from a checkout. Its code loader records the source of every module below its root, which is all of site-packages in an installed copy, and still lets each package read its own data files.",
+  "seam": "scripts.swarm_ledger.server_code.LoadedCode.find_spec and Source.get_resource_reader, installed by scripts.swarm_ledger.ledger_server",
+  "tests": [
+    "tests/swarm_ledger/test_server_loaded_code.py::test_a_package_below_the_root_still_reads_its_own_data_files"
+  ]
+}
