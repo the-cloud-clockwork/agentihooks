@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -8,34 +9,37 @@ import yaml
 
 from scripts.ci_lab import checks, scheduler, webhooks
 from scripts.ci_lab.units import Priority
-from scripts.ci_lab.webhooks import CheckEvent, HeadEvent
+from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
 from tests.ci_lab.test_promotion_gate import APP, Engine, Origin
 from tests.ci_lab.test_promotion_gate import engine as engine
-from tests.ci_lab.test_scheduler import DELIVERY, HEAD_A, _commit
+from tests.ci_lab.test_scheduler import DELIVERY, HEAD_A, Consumer, Delivery, _commit
 from tests.ci_lab.test_scheduler import origin as origin
+from tests.ci_lab.test_scheduler_intake import Pages
 
 REPO = "https://github.com/acme/widgets"
 LISTED = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": ["lint"]}})
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def completed(**changes: Any) -> dict[str, Any]:
+def recorded(**changes: Any) -> Delivery:
+    """Return the bus delivery the receiver records for a completed check of the gate run."""
     run = {
         "name": "lab-authority",
         "head_sha": HEAD_A,
         "conclusion": "success",
         "app": {"slug": "github-actions"},
         "output": {"summary": None},
-        "check_suite": {"head_branch": "dev"},
         **changes,
     }
-    return {
+    payload = {
         "action": "completed",
         "repository": {"html_url": REPO},
         "sender": {"login": APP},
         "check_run": run,
     }
+    [event] = webhooks.head_events("check_run", payload)
+    return Delivery(webhooks.envelope(event))
 
 
 def gate(repo: Path, head: str, actor: str = APP) -> scheduler.Head:
@@ -57,26 +61,33 @@ def released(repo: Path) -> tuple[str, str]:
 
 
 @pytest.mark.feature("lab-gate-head-grade")
-def test_the_passed_authority_check_of_a_gate_run_is_a_gate_head_beside_its_check_event() -> None:
-    check, head = webhooks.head_events("check_run", completed())
-    assert isinstance(check, CheckEvent)
-    assert head == HeadEvent("gate", REPO, HEAD_A, "", APP, "completed")
+def test_the_inbox_reads_the_passed_authority_check_as_a_gate_head_and_still_observes_it() -> None:
+    delivery = recorded()
+    seen: list[Mapping[str, Any]] = []
+    heads = scheduler.BusInbox(Consumer([delivery]), observe=seen.append).heads()
+    assert heads == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), HEAD_A)]
+    assert seen == [delivery.event.data]
+    assert delivery.acked
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_gate_head_stays_unacknowledged_when_a_later_fetch_fails() -> None:
+    delivery = recorded()
+    with pytest.raises(RuntimeError, match="later fetch failed"):
+        scheduler.BusInbox(Pages([delivery], fail_after=1), batch=1).heads()
+    assert not delivery.acked
 
 
 @pytest.mark.feature("lab-gate-head-grade")
 @pytest.mark.parametrize(
     "changes",
-    [
-        {"name": "lab-verdict"},
-        {"conclusion": "cancelled"},
-        {"app": {"slug": "another-app"}},
-        {"check_suite": {"head_branch": "feature"}},
-    ],
-    ids=["another-job", "not-passed", "another-app", "another-branch"],
+    [{"name": "lab-verdict"}, {"conclusion": "cancelled"}, {"app": {"slug": "another-app"}}],
+    ids=["another-job", "not-passed", "another-app"],
 )
 def test_any_other_completed_check_asks_for_no_gate_grade(changes: dict[str, Any]) -> None:
-    [event] = webhooks.head_events("check_run", completed(**changes))
-    assert isinstance(event, CheckEvent)
+    delivery = recorded(**changes)
+    assert scheduler.BusInbox(Consumer([delivery])).heads() == []
+    assert delivery.acked
 
 
 @pytest.mark.feature("lab-gate-head-grade")
