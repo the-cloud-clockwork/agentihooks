@@ -398,8 +398,10 @@ def test_quota_handoff_requires_an_account_other_than_its_predecessor(stalled, m
     monkeypatch.setattr(plugins, "claude_only", lambda profile: False)
     monkeypatch.setattr(
         store,
-        "handoff_envelope",
-        lambda slug, task: {"reason": "quota", "launch": {"harness": "claude", "account": "acct"}},
+        "handoff_envelopes",
+        lambda slug, tasks: dict.fromkeys(
+            tasks, {"reason": "quota", "launch": {"harness": "claude", "account": "acct"}}
+        ),
     )
     tick_failure(stalled)
     clock[0] += 600_000
