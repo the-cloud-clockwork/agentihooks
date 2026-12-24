@@ -13,10 +13,10 @@ class MissingLabInputs(ValueError):
 
 
 def require(request: GradeRequest, grader: str, tree: Container[str]) -> None:
-    """Raise MissingLabInputs naming each input the grader revision's tree lacks. A promotion or backfill head reads
-    delivery.yaml only for the gate of main, so it needs that file only when it names a promotion."""
+    """Raise MissingLabInputs naming each input the grader revision's tree lacks. A promotion or backfill grade reads
+    no delivery.yaml there, so it needs none."""
     inputs = [WORKFLOW.as_posix(), REGISTRY.as_posix()]
-    if request.tier < Priority.PROMOTION or request.promotion:
+    if request.tier < Priority.PROMOTION:
         inputs.append(DELIVERY)
     missing = [path for path in inputs if path not in tree]
     if missing:

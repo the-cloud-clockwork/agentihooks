@@ -1,4 +1,3 @@
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,6 +5,7 @@ import pytest
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.checks import Output
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.lab_inputs import MissingLabInputs
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -27,9 +27,8 @@ def _lacking(repo: Path, *paths: str) -> tuple[str, str]:
 
 
 def _refusal(expander: scheduler.MirrorExpander, request: GradeRequest) -> str:
-    with pytest.raises(ValueError, match="lacks lab inputs") as refused:
+    with pytest.raises(MissingLabInputs) as refused:
         expander.expand(request)
-    assert refused.type.__name__ == "MissingLabInputs"
     return str(refused.value)
 
 
@@ -60,17 +59,14 @@ def test_a_promotion_head_without_lab_inputs_is_refused_at_the_head(
 
 
 @pytest.mark.feature("lab-missing-inputs-named-refusal")
-def test_a_promotion_head_needs_its_delivery_declaration_only_when_it_names_a_promotion(
-    tmp_path: Path, origin: Origin, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("tier", [Priority.PROMOTION, Priority.BACKFILL])
+def test_a_promotion_or_backfill_head_without_a_delivery_declaration_still_expands(
+    tmp_path: Path, origin: Origin, monkeypatch: pytest.MonkeyPatch, tier: Priority
 ) -> None:
     repo, base, _ = origin
     head = _drop(repo, DELIVERY)
-    remote = f"file://{repo}"
-    request = GradeRequest(remote, head, base, Priority.PROMOTION, ACTOR, False)
-    expander = _expander(tmp_path, monkeypatch)
-    assert expander.expand(request).grader == head
-    refusal = _refusal(expander, replace(request, promotion=head))
-    assert refusal == f"{remote} lacks lab inputs at {head}: {DELIVERY}"
+    request = GradeRequest(f"file://{repo}", head, base, tier, ACTOR, False)
+    assert _expander(tmp_path, monkeypatch).expand(request).grader == head
 
 
 @pytest.mark.feature("lab-missing-inputs-named-refusal")
