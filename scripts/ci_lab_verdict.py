@@ -8,7 +8,8 @@ posted, so the lab marks a gate this pull request does not run as skipped, and f
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
 gate fails like any other and the step prints an error that names the check and the command that grades it again.
 On a gate run the grader is checked out at the revision the gate compares with, and a check graded against another base,
-or naming none, counts as absent.
+or naming none, counts as absent. `current` reads each authoritative gate's check once more when the gate sums up and
+returns the needs of that job with those grades, so a grade that landed after the wait counts.
 """
 
 import json
@@ -179,6 +180,15 @@ def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, w
     return {f"lab_{gate}": result for gate, result in results.items()}
 
 
+def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str) -> dict[str, Any]:
+    """Return the needs of the job that sums up the gate with each authoritative lab grade as it stands now, read once
+    without a wait; a grade that is missing or pending now is a failure."""
+    job: Mapping[str, Any] = needs["lab-verdict"]
+    outputs: Mapping[str, str] = job["outputs"]
+    grades = lab_outputs(grader_root, outputs["authoritative"], fetch, app, 0.0)
+    return {**needs, "lab-verdict": {**job, "outputs": {**outputs, **grades}}}
+
+
 def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
     """Append each output to the step output file and print it."""
     lines = "".join(f"{key}={value}\n" for key, value in outputs.items())
@@ -188,23 +198,28 @@ def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
-    """Run `authority <grader root> <event>` or `verdict <grader root> <authoritative> <repo> <sha> <app>`; the
-    verdict step ends with one error line for each check the lab left neutral."""
+    """Run `authority <grader root> <event>`, `verdict <grader root> <authoritative> <repo> <sha> <app>` or
+    `current <grader root> <repo> <sha> <app>`; the verdict and current steps end with one error line for each check
+    the lab left neutral."""
     step, grader, *rest = argv
     notes: list[str] = []
     if step == "authority":
         [event] = rest
         outputs = authority(Path(grader), event, environ)
-    elif step == "verdict":
-        authoritative, repo, sha, app = rest
+    elif step in ("verdict", "current"):
+        *given, repo, sha, app = rest
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
-        fetch = against(fetcher(repo, sha), gate_base(Path(grader), environ))
-        outputs = lab_outputs(Path(grader), authoritative, remembering(fetch, seen), app, WAIT_S)
+        fetch = remembering(against(fetcher(repo, sha), gate_base(Path(grader), environ)), seen)
+        if step == "verdict":
+            [authoritative] = given
+            outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)
+        else:
+            outputs = {"needs": json.dumps(current(Path(grader), json.loads(environ["NEEDS"]), fetch, app))}
         notes = [LOST.format(check=check) for check in lost(seen, app)]
     else:
-        raise ValueError(f"unknown step {step!r}; expected authority or verdict")
+        raise ValueError(f"unknown step {step!r}; expected authority, verdict or current")
     publish(outputs, environ)
     for note in notes:
         print(note)

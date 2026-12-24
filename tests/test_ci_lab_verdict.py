@@ -250,7 +250,7 @@ def test_runs_from_other_apps_never_satisfy_the_poll() -> None:
 @pytest.mark.parametrize("extra", [[], ["{}", "org/repo", "abc", LAB]])
 def test_unknown_step_is_refused(tmp_path: Path, extra: list[str]) -> None:
     args = ["grade", str(tree(tmp_path, ["lint"])), "pull_request", *extra]
-    with pytest.raises(ValueError, match="^unknown step 'grade'; expected authority or verdict$"):
+    with pytest.raises(ValueError, match="^unknown step 'grade'; expected authority, verdict or current$"):
         verdict.main(args, {"GITHUB_OUTPUT": str(tmp_path / "out")})
 
 
