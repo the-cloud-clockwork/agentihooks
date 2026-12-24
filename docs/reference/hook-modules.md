@@ -37,7 +37,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 |---|---|---|---|
 | `hooks/context/_strip.py` | Support of `branch_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/account_sessions.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
-| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | works |
+| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by no named order; the front door master confirms before it is deleted after that release, because it carries the brain's emergency signal | works |
 | `hooks/context/approval_guard.py` | Refuses a pull request approval by an agent | None seen. Proof: one refused `gh pr review --approve` in a transcript | unknown |
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | None seen. Proof: one switch in the hook log | unknown |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | None seen. Proof: one shortened output in a transcript | unknown |
@@ -46,22 +46,22 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/brain_routes.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | None seen. Proof: one stored marker with its session id | unknown |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
-| `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | works |
-| `hooks/context/ci_manifesto.py` | Injects only: the enabled manifestos at session start; it also reads the operator's signals | None seen. Proof: the manifesto text in a session start. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by the front door master's ruling of 24 December: its session list is how an inbox message finds its session | works |
+| `hooks/context/ci_manifesto.py` | Injects only: the enabled manifestos at session start; it also reads the operator's signals | None seen. Proof: the manifesto text in a session start. Kept by the front door master's ruling of 24 December for its signal reader, which lifts refusals of `branch_guard`; the start text is deleted after the release | unknown |
 | `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale | None seen. Proof: one ended worker named in a transcript or the swarm log | unknown |
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | None seen. Proof: one refused write in a transcript | unknown |
-| `hooks/context/compact_advisor.py` | Injects only: the top consumers in the status line warning | None seen. Proof: the warning in a status line. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/compact_advisor.py` | Injects only: the top consumers in the status line warning | None seen. Proof: the warning in a status line. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | unknown |
 | `hooks/context/conditions.py` | Runs the condition scripts and refuses a condition write by a session that is no master | 17 live refusals, last on 24 December | works |
 | `hooks/context/context_recycle.py` | Refuses work past the context limit until the handoff is written; adds the handoff notice | 3 live refusals, last on 5 December; the notice reached 26 sessions | works |
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | None seen. Proof: one lifted gate after the typed words | unknown |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
-| `hooks/context/delivery_requirements.py` | Injects only: the delivery line at session start | Seen in 1174 sessions, last on 24 December. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | works |
+| `hooks/context/delivery_requirements.py` | Injects only: the delivery line at session start | Seen in 1174 sessions, last on 24 December. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | works |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
-| `hooks/context/enforcement.py` | Injects only: the operator's enforcements, once at start and after each compaction | Seen in 1338 sessions, last on 24 December. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | works |
+| `hooks/context/enforcement.py` | Injects only: the operator's enforcements, once at start and after each compaction | Seen in 1338 sessions, last on 24 December. Kept by no named order; the front door master confirms before it is deleted after that release, because the text it adds is the operator's own orders | works |
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix | None seen. Proof: one receipt with its session id | unknown |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
@@ -71,7 +71,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
 | `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words | None seen. Proof: a master past its limit after the typed words | unknown |
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
-| `hooks/context/ledger_decision.py` | Injects only: the plan ingest line after an accepted plan | None seen. Proof: the line in a transcript with an accepted plan. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/ledger_decision.py` | Injects only: the plan ingest line after an accepted plan | None seen. Proof: the line in a transcript with an accepted plan. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted; `operator_mode` keeps the binding check it reads from here | unknown |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
 | `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Holds a master's stop until its checkpoint is kept | None seen, on the workstation neither. Proof: one held stop in a master transcript | unknown |
@@ -86,7 +86,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/prepush_guard.py` | Refuses a push whose commit has not passed the prepush check, or that would cancel a running check | 183 live refusals, last on 24 December | works |
 | `hooks/context/prod_lockdown.py` | Refuses merges and queue writes that belong to CI | 5 live refusals, last on 23 December | works |
 | `hooks/context/profile_chain.py` | Support of `conditions` | Takes the mark of `conditions` | works |
-| `hooks/context/project_bridge.py` | Injects only: a Claude project's rules, for Codex and Copilot | None seen. Proof: the text in a Codex session. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/project_bridge.py` | Injects only: a Claude project's rules, for Codex and Copilot | None seen. Proof: the text in a Codex session. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted | unknown |
 | `hooks/context/project_cache.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_identity.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_memory.py` | Support of `task_context` | Takes the mark of `task_context`. Proof: the one `task_context` asks for | unknown |
@@ -94,12 +94,12 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/project_resources.py` | Finds a project's own enforcement and condition files | None seen. Proof: one project entry told in a session | unknown |
 | `hooks/context/project_sessions.py` | Support of `task_context` | Takes the mark of `task_context`. Proof: the one `task_context` asks for | unknown |
 | `hooks/context/quarantine.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
-| `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | None seen. Proof: the block in a quick seat's transcript. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | None seen. Proof: the block in a quick seat's transcript. Kept by the front door master's ruling of 24 December: it hands a quick swarm seat its plan and counts its waiting messages | unknown |
 | `hooks/context/quota_policy.py` | Refuses work after a quota handoff; adds the quota alerts | None seen. Proof: one refused call after a handoff | unknown |
 | `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | None seen. Proof: one swapped model in a transcript | unknown |
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | None seen. Proof: one hard stop in a transcript | unknown |
-| `hooks/context/rules_refresh.py` | Injects only: changed rules, once, after `agentihooks refresh-rules` | None seen. Proof: the text in a running session after a refresh. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/rules_refresh.py` | Injects only: changed rules, once, after `agentihooks refresh-rules` | None seen. Proof: the text in a running session after a refresh. Kept by the front door master's ruling of 24 December only until the release that carries the new comment gate, then deleted; the installer keeps the profile home helpers it reads from here | unknown |
 | `hooks/context/scheduled_broadcasts.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
 | `hooks/context/scheduled_prompts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/serena_binding.py` | Support of `serena_edit_guard` | Takes the mark of `serena_edit_guard` | works |
@@ -110,9 +110,9 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/swarm_heartbeat.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/swarm_ledger.py` | Refuses the stop of a session with open ledger events | 4 live refusals, last on 6 December | works |
 | `hooks/context/swarm_pin.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
-| `hooks/context/swarm_refocus.py` | Injects only: the task and phase block, once at start and after each compaction | Seen in 1123 sessions, last on 24 December. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | works |
+| `hooks/context/swarm_refocus.py` | Injects only: the task and phase block, once at start and after each compaction | Seen in 1123 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: it hands a worker the task it claimed | works |
 | `hooks/context/swarm_wait_nudge.py` | Refuses loops that poll GitHub checks | 31 live refusals, last on 24 December | works |
-| `hooks/context/task_context.py` | Injects only: the project memory pack | None seen. Proof: one delivered pack in the outcome counts. Kept by no named order: the front door master knows of none, and the operator has not ruled on it | unknown |
+| `hooks/context/task_context.py` | Injects only: the project memory pack | None seen. Proof: one delivered pack in the outcome counts. Kept by no named order; the front door master confirms before it is deleted after that release, because the brain feed, which stays, hands out its pack | unknown |
 | `hooks/context/tool_end.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/tool_matcher.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/trace_sweep.py` | Support of `injection_trace` | Takes the mark of `injection_trace` | works |
@@ -127,9 +127,16 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 ## Conditions
 
 The scripts live in `profiles/package/conditions`, `.agentihooks/conditions` and
-each role's `.claude/conditions`. One name can stand in several roles. A name
-marked unknown stays until the front door master rules on it, because only a
+each role's `.claude/conditions`. One name can stand in several roles. Only a
 master session may change a condition.
+
+The front door master ruled on 24 December 2026 that a condition nobody can show
+refusing something goes once a release carries the new comment gate:
+`no_serena_writes`, `no_dev_pull_request`, `quiet_claim`, `ui_slop`, `bias`,
+`blind` and `relevance` here, and `no_page_overwrite`, `review_keyword_guard`
+and `review_resolve_guard` in the bundle. `ad_spend_cap` stays because it guards
+real money. `first_read_reset`, `own_tab_mark` and the bundle's `prompt_guard`
+stay because they serve a condition that works.
 
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
