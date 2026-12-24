@@ -1310,6 +1310,19 @@ def _operator_question(payload: dict) -> str:
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
 
 
+def _screen_prompt(payload: dict[str, Any]) -> str:
+    """The prompt guard's refusal of a shell call the harness would stop for, in a session of any kind."""
+    if payload.get("tool_name") != "Bash":
+        return ""
+    try:
+        from scripts.gates.prompts import screen_refusal
+
+        return screen_refusal(payload)
+    except (ImportError, OSError, RuntimeError, ValueError) as e:
+        log("prompt guard failed", {"error": str(e)})
+        return ""
+
+
 def _arm_gate_lifts(payload: dict) -> None:
     try:
         from scripts.gates.base import Who
@@ -1546,7 +1559,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     if _quota_policy_block:
         raise BlockAction(_quota_policy_block)
 
-    _question_block = _operator_question(payload)
+    _question_block = _operator_question(payload) or _screen_prompt(payload)
     if _question_block:
         raise BlockAction(_question_block)
 
@@ -2700,7 +2713,7 @@ def _request_trace_flush(payload: dict, reason: str) -> None:
         log("trace flush request failed", {"error": str(e)})
 
 
-def on_permission_request(payload: dict) -> None:
+def on_permission_request(payload: dict[str, Any]) -> None:
     """Handle PermissionRequest event."""
     tool_name = payload.get("tool_name", "unknown")
     log(f"Permission requested: {tool_name}", {"tool": tool_name})
@@ -2719,6 +2732,10 @@ def on_permission_request(payload: dict) -> None:
             f"Denied {tool_name}: swarm sessions and subagents cannot wait for permission. "
             "Use an allowed tool or report the missing capability through the swarm inbox.",
         )
+    elif payload.get("permission_mode") == "bypassPermissions" and not operator_mode.typed_on(
+        payload.get("session_id")
+    ):
+        emit_permission_decision("PermissionRequest", "deny", operator_mode.UNATTENDED_REFUSAL.format(tool=tool_name))
 
 
 def emit_permission_decision(

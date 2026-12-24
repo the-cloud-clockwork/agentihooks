@@ -290,6 +290,9 @@ Configure via [`TOKEN_CONTROL_ENABLED`, `TOKEN_MONITOR_ENABLED`, `TOKEN_WARN_PCT
 **Handler actions:**
 
 1. Logs the permission request and tool name
+2. Answers a planner's plan exit, and the question and plan prompts by [operator presence](../reference/operator-presence.md)
+3. Denies any other request of a swarm session, which cannot wait for a prompt
+4. Denies a request of a session outside a swarm that runs with permissions skipped, unless `operator on` was typed in it; a session in a mode that asks keeps its prompt
 
 ---
 

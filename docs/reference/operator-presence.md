@@ -12,7 +12,8 @@ Every swarm agent starts with the operator marked absent from its pane:
 engineers, CI agents and masters alike. While off, the question tool is
 refused and permission prompts do not open; reply length is not limited.
 The operator lifts this only by typing `operator on` in that agent's own pane.
-A session outside a swarm is never gated.
+A session outside a swarm keeps its question tool; its permission prompts open
+only in a mode that asks (see [Which sessions are gated](#which-sessions-are-gated)).
 
 The rule exists because swarm agents run unsupervised: the operator does not
 read their panes, so an agent must never write as if he did. Anything an agent
@@ -92,9 +93,13 @@ A session is gated when any of these holds:
 | A ledger session binding exists for the session id | A successful `agentihooks api --slug <slug> --as <name> join` writes it under the ledger folder's `.sessions` directory (`LEDGER_DIR`, default `~/development-ledger`), so a session that joins a ledger is gated even outside a swarm |
 | A master seat record exists for the session id | The `take-master` skill records it under `master_seats` in the AgentiHooks home, so a master opened by hand is gated without swarm environment |
 
-A session with none of these is standalone: it is always treated as present,
-its question tool and permission prompts work normally. Where the agent runs (a hive id, the workstation) plays no part
-in the decision.
+A session with none of these is standalone: it is always treated as present and
+its question tool works normally. Its permission prompts open in a mode that asks.
+When it runs with permissions skipped (`bypassPermissions`), nobody is expected to
+answer a dialog on its screen, so a permission request the harness still raises is
+denied at once, with the safe forms named, unless `operator on` was typed in that
+pane. Where the agent runs (a hive id, the workstation) plays no part in the
+decision.
 
 ## Switching it on and off
 
