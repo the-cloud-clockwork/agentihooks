@@ -7,6 +7,7 @@ is what WATCH, MULTI and EXEC are on Redis.
 
 import asyncio
 import json
+import math
 import re
 import secrets
 import time
@@ -307,7 +308,7 @@ class Records:
         once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
         its whole read."""
         found = await self._together(subjects)
-        ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else float("inf")
+        ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
             _, upto, left = found
             if left or not 0 <= upto < await leader or time.monotonic() > ends:

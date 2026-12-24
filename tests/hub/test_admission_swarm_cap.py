@@ -96,6 +96,18 @@ def test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_swarm_slot(
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=2)
+    monkeypatch.setattr(admission, "SWARM_WAIT_S", 0)
+    rig.store.redis.set(KEY, "another admission", px=3000)
+
+    assert rig.admitter.admit(SLUG, ask()) == {"held": admission.SWARM_BUSY}
+    assert rig.store.claimant(SLUG, "t1") is None
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 @pytest.mark.parametrize("cap", [1, 2])
 def test_the_swarm_lock_is_let_go_once_the_claimed_agent_is_recorded_and_counted(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: int

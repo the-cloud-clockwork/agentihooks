@@ -363,15 +363,12 @@ def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> No
         _settle_taken(inbox, item, seat, taker, outcome["reason"], bool(outcome["seat"]))
 
 
-def _settle_peer_mail(
-    inbox: "InboxStore", slug: str, store: "RedisStore", active: set, agents: list | None = None
-) -> None:
-    """agents is the sweep's own read of the swarm's agents; the task of one whose seat holds mail is read again, since
-    the agent may have moved on by now."""
+def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", active: set, agents: list) -> None:
+    """agents is the sweep's own read of the live agents active names; the task of one whose seat holds mail is read
+    again, since the agent may have moved on by now."""
     from scripts.inbox.store import CLOSED
 
-    rows = store.agents(slug) if agents is None else agents
-    candidates = [agent for agent in rows if agent.name in active and agent.seat]
+    candidates = [agent for agent in agents if agent.seat]
     quiet = inbox.quiet([agent.seat for agent in candidates]) if candidates else set()
     for agent in candidates:
         if agent.seat in quiet:

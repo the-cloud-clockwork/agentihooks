@@ -125,7 +125,7 @@ def scoped(store: Any, credentials: str | None) -> Any:
     return store if swarms is None else InScope(store, swarms)
 
 
-def swarm_room(store: Any, slug: str, launching: str) -> tuple[int, int]:
+def swarm_room(store: Any, slug: str, launching: str | None) -> tuple[int, int]:
     """The swarm's live workers across every hive, without the agent being launched, and its max agents."""
     ceiling = store.config(slug).max_agents
     if not ceiling:

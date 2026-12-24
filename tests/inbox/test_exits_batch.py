@@ -148,6 +148,35 @@ def test_mail_for_a_task_an_agent_picked_up_while_the_sweep_ran_stays_open(fleet
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
+def test_only_mail_at_the_seat_an_agent_left_while_the_sweep_ran_stays_open(fleet: Fleet) -> None:
+    _, store, inbox = fleet
+    seats = {"sw-eng-1": SEAT, "sw-eng-2": "eng-2@sw"}
+    for number, (name, seat) in enumerate(seats.items(), 1):
+        store.put_agent("sw", AgentRecord(name, "eng", f"t{number}", seat=seat))
+        store.seats.occupy(seat, name, 1)
+    sent: list[str] = []
+
+    def tasks() -> dict[str, dict[str, str]]:
+        store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t3", seat="eng-3@sw"))
+        sent.extend(inbox.send("sender", seat, "about old work", task="old").id for seat in seats.values())
+        return {}
+
+    exits.sweep(inbox, "sw", store, tasks)
+    assert [inbox.get(item).state for item in sent] == ["pending", "cancelled"]
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_a_sweep_takes_the_reopened_names_of_a_world_after_one_that_has_none(fleet: Fleet) -> None:
+    _, store, inbox = fleet
+    name = occupy(store, 1)
+    member = inbox.home_store(name)
+    member.send("sender", name, "work")
+    assert (inbox.reopened_exits(), member.reopened_exits()) == (set(), {name})
+    exits.sweep(inbox, "sw", store, dict)
+    assert member.reopened_exits() == set()
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
 @pytest.mark.parametrize(
     ("changes", "seat", "expected"),
     [

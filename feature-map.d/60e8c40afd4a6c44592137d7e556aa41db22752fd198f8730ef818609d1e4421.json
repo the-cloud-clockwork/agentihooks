@@ -9,7 +9,8 @@
     "tests/hub/test_admission_swarm_cap.py::test_a_swarm_cap_of_zero_skips_the_count_and_the_lock",
     "tests/hub/test_admission_swarm_cap.py::test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_swarm_slot",
     "tests/hub/test_admission_swarm_cap.py::test_the_swarm_lock_is_let_go_once_the_claimed_agent_is_recorded_and_counted",
-    "tests/hub/test_admission_swarm_cap.py::test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim"
+    "tests/hub/test_admission_swarm_cap.py::test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim",
+    "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"

@@ -138,11 +138,12 @@ class SwarmTurn:
         if not self._store.config(self._slug).max_agents:
             return ""
         key = self._store.key(self._slug, SWARM_TURN)
-        lock = cast(Any, self._store).redis.lock(key, timeout=SWARM_TURN_S, blocking_timeout=SWARM_WAIT_S)
+        redis: Any = self._store.redis
+        lock = redis.lock(key, timeout=SWARM_TURN_S, blocking_timeout=SWARM_WAIT_S)
         if not lock.acquire():
             return SWARM_BUSY
         self._lock = lock
-        live, cap = lanes.swarm_room(self._store, self._slug, "")
+        live, cap = lanes.swarm_room(self._store, self._slug, None)
         return f"{live} of {cap} agents in the swarm" if cap and live >= cap else ""
 
     def leave(self) -> bool:

@@ -129,12 +129,13 @@ def test_handoff_binds_the_new_receivers_task(swarm: RedisStore) -> None:
     from scripts.inbox.exits import _settle_peer_mail
 
     target = "eng-1@sw"
-    swarm.put_agent(SLUG, AgentRecord("sw-eng-1", "eng", "t2", seat=target, state="working"))
+    receiver = AgentRecord("sw-eng-1", "eng", "t2", seat=target, state="working")
+    swarm.put_agent(SLUG, receiver)
     swarm.seats.occupy(target, "sw-eng-1", at=2)
     inbox = InboxStore(swarm.redis)
     item = inbox.send("operator", SLAVE, "worker report", task="t1")
     inbox.close(item.id, "sw-slave-1", "handoff", target)
-    _settle_peer_mail(inbox, SLUG, swarm, {"sw-eng-1"})
+    _settle_peer_mail(inbox, SLUG, swarm, {"sw-eng-1"}, [receiver])
     moved = inbox.get(item.id)
     assert (moved.address, moved.state, moved.task) == (target, "pending", "t2")
     master = inbox.close(item.id, "sw-eng-1", "handoff", FRONT)
