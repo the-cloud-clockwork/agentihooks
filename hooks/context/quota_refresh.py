@@ -42,8 +42,8 @@ def _codex_reading(session_id: str) -> Reading | None:
     return quota.observed_at, session_account(agent_pid()), used
 
 
-def _reading(session_id: str) -> Reading | None:
-    if os.environ.get("AGENTIHOOKS_TARGET") == "codex":
+def _reading(session_id: str, target: str) -> Reading | None:
+    if target == "codex":
         return _codex_reading(session_id)
     found = quota_usage.live_reading(session_id)
     if found is None:
@@ -88,10 +88,11 @@ def _compared(session_id: str, reading: Reading) -> tuple[list[str], str]:
     return fell, before
 
 
-def notice(session_id: str) -> str | None:
+def notice(session_id: str, target: str | None = None) -> str | None:
     """The one message a session gets when a live reading shows its quota was refreshed, or that it now runs on an
     account with more room than the one its warnings were about."""
-    reading = _reading(session_id) if session_id else None
+    target = target or os.environ.get("AGENTIHOOKS_TARGET", "claude")
+    reading = _reading(session_id, target) if session_id else None
     if reading is None or not reading[2]:
         return None
     _, account, used = reading
