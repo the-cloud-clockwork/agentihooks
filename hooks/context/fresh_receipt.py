@@ -20,7 +20,11 @@ def _keep(session: str, started_ms: int) -> None:
 
 
 def _due(state: dict[str, Any]) -> bool:
-    return bool(state) and state["tries"] < len(GAPS_S) and time.time() - state["tried"] >= GAPS_S[state["tries"]]
+    if not state:
+        return False
+    tries: int = state["tries"]
+    tried: float = state["tried"]
+    return tries < len(GAPS_S) and time.time() - tried >= GAPS_S[tries]
 
 
 def _record(session: str, source: str, started_ms: int) -> list[dict[str, Any]]:
