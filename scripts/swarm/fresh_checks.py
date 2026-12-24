@@ -423,6 +423,26 @@ def message_step_expiry() -> bool:
     )
 
 
+def master_loop_pooled_item() -> bool:
+    """Whether a repeated master loop send is confirmed at every seat of its swarm and refused anywhere else."""
+    from scripts.swarm import master_loop
+    from scripts.tick.deadline import Deadline
+
+    def confirmed(address: str, named: str) -> bool:
+        held = SimpleNamespace(id=master_loop.item_id("probe", None), ref=named, address=address)
+        inbox = cast(Any, SimpleNamespace(send=Mock(return_value=held)))
+        return master_loop.deliver(inbox, Deadline.after(60), "probe", None, "duties")[0]
+
+    own = master_loop.ref("probe", None)
+    seats = ("master@probe", "slave@probe", "master-2@probe", "slave-2@probe")
+    strangers = ("master-2@other", "engineer@other", "master@323133-1471")
+    return (
+        all(confirmed(seat, own) for seat in seats)
+        and not any(confirmed(address, own) for address in strangers)
+        and not confirmed(seats[2], "other")
+    )
+
+
 def lab_count_outside_turn() -> bool:
     """Whether the lab counts a finished attempt once and without the turn its other queue writes take."""
     from scripts.ci_lab import queue

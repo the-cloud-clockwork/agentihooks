@@ -390,6 +390,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "intent-own-text": fresh_checks.intent_own_text,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
+    "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "message-step-expiry": fresh_checks.message_step_expiry,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,

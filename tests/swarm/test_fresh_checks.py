@@ -310,6 +310,19 @@ def test_the_message_step_check_fails_once_an_expiry_is_held_or_a_timeout_with_t
         assert not check()
 
 
+@pytest.mark.feature("master-loop-confirms-pooled-item")
+def test_the_master_loop_check_fails_once_an_item_at_another_master_is_refused() -> None:
+    from scripts.swarm import master_loop
+
+    def front_only(address: str) -> bool:
+        return address in ("master@probe", "slave@probe")
+
+    check = fresh_proof.CHECKS["master-loop-pooled-item"]
+    assert check()
+    with patch.object(master_loop, "is_seat", side_effect=front_only):
+        assert not check()
+
+
 @pytest.mark.feature("lab-tally-outside-writer-turn")
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps
