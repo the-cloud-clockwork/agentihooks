@@ -230,7 +230,9 @@ def test_runtime_snapshot_retains_the_declared_master_account(
 
 
 @pytest.mark.feature("quota-rows-beside-prepare")
-def test_a_quota_snapshot_uses_the_account_rows_it_is_given_and_reads_none(tmp_path: Path) -> None:
+def test_a_quota_snapshot_uses_the_account_rows_it_is_given_and_reads_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm.runtime import HerdrRuntime
 
     given = [capacity.Account("codex", "pool", "OPEN", 0, 80.0, 60.0, cap=3)]
@@ -241,8 +243,8 @@ def test_a_quota_snapshot_uses_the_account_rows_it_is_given_and_reads_none(tmp_p
         asked.append(now)
         return given
 
-    runtime.quota_accounts = read
-    runtime.host = lambda: None
+    monkeypatch.setattr(runtime, "quota_accounts", read)
+    monkeypatch.setattr(runtime, "host", lambda: None)
     config = SwarmConfig("quota", str(tmp_path), max_eng=1, max_ci=0, scaling="manual")
 
     given_numeric, _ = runtime.quota_snapshot(config, [], 1.0, rows=given)

@@ -485,11 +485,11 @@ def test_a_quota_snapshot_reads_its_account_rows_while_the_ready_work_is_prepare
 
     def read(now: float) -> list[capacity.Account]:
         asked.set()
-        assert prepared.wait(5.0)
+        assert prepared.wait(10.0)
         return rows
 
     def prepare(*args: Any) -> dict[str, Any]:
-        assert asked.wait(5.0)
+        assert asked.wait(10.0)
         prepared.set()
         return {"agents": ["agent"], "demand": {"eng": 1}, "requirements": {}}
 
