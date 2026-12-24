@@ -1356,8 +1356,11 @@ def test_mail_waiting_at_a_slave_seat_follows_the_next_slave_to_its_hive(
 
 @pytest.mark.feature("slave-seat-mail-kept")
 def test_the_registered_check_fails_once_a_slave_stop_withdraws_its_seat_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import slave_seat_mail
     from scripts.swarm import fresh_proof
 
     assert fresh_proof._observe("slave-seat-mail-kept") is True
+    assert slave_seat_mail._settled("running") == (["slave@probe"], 0)
+    assert slave_seat_mail._settled("stopped") == ([], 1)
     monkeypatch.setattr(exits, "_next_slave_seat", lambda inbox, name: "")
     assert fresh_proof._observe("slave-seat-mail-kept") is False
