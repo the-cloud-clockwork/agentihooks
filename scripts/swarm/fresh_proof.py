@@ -97,6 +97,33 @@ def _receipt_rule() -> bool:
     return not admits(published, 1000) and admits(published, 1001)
 
 
+def _unloaded_repo_fix() -> bool:
+    """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
+    and one judged while a hive has not reported, are registered as pending."""
+    from unittest.mock import Mock, patch
+
+    from scripts.hive import config, registry
+
+    reports: dict[str, dict[str, list[str]]] = {"one": {"bundle": ["github.com/probe/loaded"]}, "two": {"bundle": []}}
+    kept = Mock(hget=Mock(return_value=None))
+
+    def waits(repo: str, known: dict[str, dict[str, list[str]]]) -> bool:
+        def read(redis: Any, hive_id: str) -> dict[str, list[str]] | None:
+            return known.get(hive_id)
+
+        task = {"id": repo, "change": "fix", FIELD: "fresh-receipt-rule"}
+        task["pr_url"] = f"https://github.com/probe/{repo}/pull/1"
+        with (
+            patch.object(registry, "hives", return_value=[{"id": name} for name in reports]),
+            patch.object(registry, "live", return_value=True),
+            patch.object(config, "read", read),
+        ):
+            return "waits for a session" in require(kept, "probe", task)
+
+    asked = (waits("elsewhere", reports), waits("loaded", reports), waits("elsewhere", {"one": reports["one"]}))
+    return asked == (False, True, True) and kept.hset.call_count == 2
+
+
 def _hold_expiry() -> bool:
     """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
     baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
@@ -513,7 +540,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
-    "unloaded-repo-fix-closes": fresh_checks.unloaded_repo_fix_closes,
+    "unloaded-repo-fix-closes": _unloaded_repo_fix,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,

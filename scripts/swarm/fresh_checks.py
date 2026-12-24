@@ -2625,32 +2625,6 @@ def fix_check_asks_service() -> bool:
     )
 
 
-def unloaded_repo_fix_closes() -> bool:
-    """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
-    and one judged while a hive has not reported, are registered as pending."""
-    from scripts.hive import config, registry
-    from scripts.swarm import fresh_proof
-
-    reports: dict[str, dict[str, list[str]]] = {"one": {"bundle": ["github.com/probe/loaded"]}, "two": {"bundle": []}}
-    kept = Mock(hget=Mock(return_value=None))
-
-    def waits(repo: str, known: dict[str, dict[str, list[str]]]) -> bool:
-        def read(redis: Any, hive_id: str) -> dict[str, list[str]] | None:
-            return known.get(hive_id)
-
-        task = {"id": repo, "change": "fix", fresh_proof.FIELD: "fresh-receipt-rule"}
-        task["pr_url"] = f"https://github.com/probe/{repo}/pull/1"
-        with (
-            patch.object(registry, "hives", return_value=[{"id": name} for name in reports]),
-            patch.object(registry, "live", return_value=True),
-            patch.object(config, "read", read),
-        ):
-            return "waits for a session" in fresh_proof.require(kept, "probe", task)
-
-    asked = (waits("elsewhere", reports), waits("loaded", reports), waits("elsewhere", {"one": reports["one"]}))
-    return asked == (False, True, True) and kept.hset.call_count == 2
-
-
 def login_folder_current() -> bool:
     """Whether every entry this session's claude ai login folder serves is the one of its source, and the folder is
     its own; a session outside such a folder passes."""
