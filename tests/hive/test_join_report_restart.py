@@ -18,11 +18,10 @@ RESTARTED = {"exit_reason": "agent ended with its member's restart", "status": "
 
 @pytest.fixture
 def store() -> "RedisStore":
-    from fakeredis import FakeRedis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("swarm", "repo", 8, 0))
     return store
 

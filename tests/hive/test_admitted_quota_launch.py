@@ -17,14 +17,13 @@ def _account(name, sessions=0, cap=3, state="OPEN"):
 
 @pytest.fixture
 def hive(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.hive.orders import Consumer, Orders
     from scripts.swarm import lease, runtime
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("fixture", str(tmp_path), 4, 0))
     held = lease.acquire(store, "fixture", "controller")

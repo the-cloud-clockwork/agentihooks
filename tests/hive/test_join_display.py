@@ -6,12 +6,11 @@ import pytest
 
 @pytest.fixture
 def store(monkeypatch):
-    from fakeredis import FakeRedis
-
     from scripts.hive import cli, registry
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "repo", 8, 0))
     monkeypatch.setattr(cli, "redis_client", lambda: store.redis)
     monkeypatch.setattr(

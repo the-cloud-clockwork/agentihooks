@@ -18,9 +18,9 @@ DECISION = {
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("workstation", "/repo", 15, 0, max_plan=0))
     return result
 

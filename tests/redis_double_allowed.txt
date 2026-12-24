@@ -6,7 +6,7 @@ tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of script
 tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
 tests/codex_session/test_binding.py: moves in landing 8
 tests/codex_session/test_ended_rows.py: moves in landing 8
-tests/codex_session/test_push_process.py: moves in landing 8
+tests/codex_session/test_push_process.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/conftest.py: loads it once for each worker; leaves with landing 12
 tests/context/test_account_session_families.py: moves in landing 11
 tests/context/test_account_sessions.py: moves in landing 11
@@ -87,90 +87,23 @@ tests/handoff/test_envelope.py: moves in landing 8
 tests/handoff/test_observe_occupancy.py: moves in landing 8
 tests/handoff/test_resolve.py: moves in landing 8
 tests/handoff/test_transfers.py: moves in landing 8
-tests/hive/test_account_push_nats.py: moves in landing 7
-tests/hive/test_admission.py: moves in landing 7
 tests/hive/test_admission_step_nats.py: runs the Lua _RESERVE, _RECORD and _ADMITTED of scripts/hive/admission.py
-tests/hive/test_admitted_quota_launch.py: moves in landing 7
-tests/hive/test_agent_token_records.py: moves in landing 7
-tests/hive/test_auth.py: moves in landing 7
-tests/hive/test_auth_agent_records.py: moves in landing 7
-tests/hive/test_bus_revocations.py: moves in landing 7
-tests/hive/test_cli.py: moves in landing 7
-tests/hive/test_compare_parity.py: moves in landing 7
-tests/hive/test_config.py: moves in landing 7
-tests/hive/test_config_compiled.py: moves in landing 7
-tests/hive/test_config_gaps.py: moves in landing 7
-tests/hive/test_controller_launch.py: moves in landing 7
-tests/hive/test_create.py: moves in landing 7
-tests/hive/test_create_calls.py: moves in landing 7
-tests/hive/test_credentials_prune.py: moves in landing 7
-tests/hive/test_daemon.py: moves in landing 7
-tests/hive/test_daemon_catalog_read.py: moves in landing 7
-tests/hive/test_daemon_checkout_restart.py: moves in landing 7
-tests/hive/test_daemon_order_authority.py: moves in landing 7
-tests/hive/test_daemon_write_failures.py: moves in landing 7
-tests/hive/test_drain_history.py: moves in landing 7
-tests/hive/test_excluded_placement.py: moves in landing 7
-tests/hive/test_execution_stop.py: moves in landing 7
-tests/hive/test_fifteen_local_slots.py: moves in landing 7
-tests/hive/test_headroom.py: moves in landing 7
-tests/hive/test_herdr_stats.py: moves in landing 7
-tests/hive/test_hive_capabilities.py: moves in landing 7
-tests/hive/test_hive_ceiling.py: moves in landing 7
-tests/hive/test_hive_roll_members.py: moves in landing 7
-tests/hive/test_hive_rollout_list_state.py: moves in landing 7
-tests/hive/test_hive_state_seams.py: moves in landing 7
-tests/hive/test_holder_backfill.py: moves in landing 7
-tests/hive/test_invite.py: moves in landing 7
-tests/hive/test_join_checks.py: moves in landing 7
-tests/hive/test_join_checks_failures.py: moves in landing 7
-tests/hive/test_join_display.py: moves in landing 7
-tests/hive/test_join_report.py: moves in landing 7
-tests/hive/test_join_report_ended.py: moves in landing 7
-tests/hive/test_join_report_finished.py: moves in landing 7
-tests/hive/test_join_report_gone.py: moves in landing 7
-tests/hive/test_join_report_restart.py: moves in landing 7
-tests/hive/test_join_report_scan.py: moves in landing 7
-tests/hive/test_launch_hive_sessions.py: moves in landing 7
-tests/hive/test_launch_logs.py: moves in landing 7
-tests/hive/test_ledger_ca_join.py: moves in landing 7
-tests/hive/test_machine.py: moves in landing 7
-tests/hive/test_machine_names.py: moves in landing 7
-tests/hive/test_master_hive_findings.py: moves in landing 7
-tests/hive/test_master_hive_items.py: moves in landing 7
-tests/hive/test_master_key_grants.py: moves in landing 7
-tests/hive/test_master_login_recovery.py: moves in landing 7
-tests/hive/test_master_swarms.py: moves in landing 7
-tests/hive/test_member_rejoin.py: moves in landing 7
-tests/hive/test_member_scope.py: moves in landing 7
-tests/hive/test_member_swarms.py: moves in landing 7
-tests/hive/test_nats_grant.py: moves in landing 7
-tests/hive/test_nats_trust.py: moves in landing 7
-tests/hive/test_orders.py: moves in landing 7
-tests/hive/test_prompt_transport.py: moves in landing 7
-tests/hive/test_redis_acl.py: moves in landing 7
-tests/hive/test_redis_context.py: moves in landing 7
-tests/hive/test_refresh.py: moves in landing 7
-tests/hive/test_registry.py: moves in landing 7
-tests/hive/test_remove.py: moves in landing 7
-tests/hive/test_reports.py: moves in landing 7
-tests/hive/test_required_env.py: moves in landing 7
-tests/hive/test_reserved_account_retry.py: moves in landing 7
-tests/hive/test_resume_order.py: moves in landing 7
-tests/hive/test_review_lane_spawn.py: moves in landing 7
-tests/hive/test_role_placement.py: moves in landing 7
-tests/hive/test_rollout_halts.py: moves in landing 7
-tests/hive/test_root_bus.py: moves in landing 7
-tests/hive/test_run_case_text.py: moves in landing 7
-tests/hive/test_run_collect.py: moves in landing 7
-tests/hive/test_run_consumer.py: moves in landing 7
-tests/hive/test_run_orders.py: moves in landing 7
-tests/hive/test_run_placement.py: moves in landing 7
-tests/hive/test_scheduler_wake_grant.py: moves in landing 7
-tests/hive/test_server.py: moves in landing 7
-tests/hive/test_server_bounds.py: moves in landing 7
-tests/hive/test_signer_sync.py: moves in landing 7
-tests/hive/test_slave_hive_placement.py: moves in landing 7
+tests/hive/test_auth.py: proves the Redis logins of hive members and what each may reach
+tests/hive/test_bus_revocations.py: proves that a revoked member loses its Redis login beside its NATS one
+tests/hive/test_create.py: proves that an unfinished create ends the Redis login it made
+tests/hive/test_daemon_write_failures.py: proves a refused write on the Redis clients of the hive daemon
+tests/hive/test_invite.py: proves the Redis login an invited member gets
+tests/hive/test_machine.py: proves that a failed delivery ends the Redis login it made
+tests/hive/test_master_key_grants.py: proves which Redis keys the login of a master hive may reach
+tests/hive/test_member_swarms.py: proves when the Redis login of a member is renewed
+tests/hive/test_nats_grant.py: proves the Redis logins minted beside a NATS grant
+tests/hive/test_redis_acl.py: proves the calls that write Redis logins
+tests/hive/test_redis_context.py: proves the key names in the errors of the Redis clients of the hive daemon
+tests/hive/test_refresh.py: proves how a hive member's Redis login is renewed
+tests/hive/test_remove.py: proves that a removed hive loses its Redis login
+tests/hive/test_scheduler_wake_grant.py: proves which wake keys the Redis login of a member may reach
+tests/hive/test_server.py: proves the time bound of the hive endpoint's Redis connections
+tests/hive/test_signer_sync.py: proves that a revoked member loses its Redis login
 tests/hub/test_admission.py: moves in landing 10
 tests/hub/test_admission_gates.py: moves in landing 10
 tests/hub/test_claim_count_step_nats.py: runs the Lua _COUNT of scripts/hub/claims.py
@@ -224,16 +157,16 @@ tests/inbox/test_operator_front_door.py: moves in landing 8
 tests/inbox/test_operator_writes.py: moves in landing 8
 tests/inbox/test_outbox.py: moves in landing 8
 tests/inbox/test_outbox_folder.py: moves in landing 8
-tests/inbox/test_outbox_nats.py: moves in landing 8
+tests/inbox/test_outbox_nats.py: proves the replay of sends on the Redis backend beside the records one
 tests/inbox/test_outcomes.py: moves in landing 8
 tests/inbox/test_pending_set.py: moves in landing 8
 tests/inbox/test_pending_together.py: moves in landing 8
 tests/inbox/test_pool.py: moves in landing 8
 tests/inbox/test_realtime.py: moves in landing 8
 tests/inbox/test_receive.py: moves in landing 8
-tests/inbox/test_record_commands.py: moves in landing 8
-tests/inbox/test_record_listener_nats.py: moves in landing 8
-tests/inbox/test_records_move_nats.py: moves in landing 8
+tests/inbox/test_record_commands.py: compares the commands over records with the same commands on Redis
+tests/inbox/test_record_listener_nats.py: proves the listener on the Redis backend beside the records one
+tests/inbox/test_records_move_nats.py: proves the move of the keys from Redis to records
 tests/inbox/test_reply_after_retirement.py: moves in landing 8
 tests/inbox/test_reply_relay.py: moves in landing 8
 tests/inbox/test_reply_unreachable_page.py: moves in landing 8
@@ -259,7 +192,7 @@ tests/inbox/test_waker_reconnect.py: moves in landing 8
 tests/instruction_register/test_bounded_gateway.py: moves in landing 8
 tests/instruction_register/test_embedding_refusal.py: moves in landing 8
 tests/instruction_register/test_engine.py: moves in landing 8
-tests/instruction_register/test_store.py: moves in landing 8
+tests/instruction_register/test_store.py: proves the bytes answers of the Redis vector store
 tests/instruction_register/test_workstation_route.py: moves in landing 8
 tests/lifecycle/test_gc_schedule.py: moves in landing 11
 tests/lifecycle/test_inbox_mail.py: moves in landing 11

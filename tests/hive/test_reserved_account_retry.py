@@ -13,16 +13,15 @@ SECOND_FULL = "account reservation is full: account=claude:second sessions=6 cap
 
 @pytest.fixture
 def setup() -> SimpleNamespace:
-    import fakeredis
-
     from scripts.hive import admission, headroom, launch, registry
     from scripts.swarm import lease
     from scripts.swarm.capacity import Account
     from scripts.swarm.profile_choice import ProfileDecision
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("fixture", "agentihooks", 1, 1)
     store.create(config)
     held = lease.acquire(store, config.slug, "controller")

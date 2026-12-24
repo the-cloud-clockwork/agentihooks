@@ -9,8 +9,9 @@ from scripts.hive import admission, auth, headroom
 from tests.swarm.test_cli import env as env
 
 if TYPE_CHECKING:
-    import fakeredis
     from redis import Redis
+
+    from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
@@ -23,16 +24,16 @@ def reading(cpus=16, load5=0.0, available_mb=60 * GB, total_mb=64 * GB, **fields
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
 def redis(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
+    return StoreDouble(server)
 
 
 def test_an_idle_hive_has_room_until_projected_cpu_passes_eighty_percent():
@@ -206,7 +207,7 @@ class _Granted:
     """A Redis client logged in under a hive member's key patterns. It refuses a key as Redis 7.4 does: EVAL declares
     every key it names read and written and ZCOUNT only read, so a key the member may only read refuses EVAL."""
 
-    def __init__(self, redis: "fakeredis.FakeRedis", patterns: tuple[str, ...]) -> None:
+    def __init__(self, redis: "StoreDouble", patterns: tuple[str, ...]) -> None:
         self.redis = redis
         self.written = [pattern[1:] for pattern in patterns if pattern.startswith("~")]
         self.read = self.written + [pattern[3:] for pattern in patterns if pattern.startswith("%R~")]
@@ -232,7 +233,7 @@ class _Granted:
 
 @pytest.mark.feature("hive-member-reads-every-hive-pending-admission")
 def test_a_hive_member_reads_every_hives_pending_admission_through_its_read_only_grant(
-    redis: "fakeredis.FakeRedis",
+    redis: "StoreDouble",
 ) -> None:
     admission.reserve(redis, "hive-two", "s/one", 2)
     admission.reserve(redis, "hive-one", "s/own", 2)
@@ -243,7 +244,7 @@ def test_a_hive_member_reads_every_hives_pending_admission_through_its_read_only
 
 
 def test_pending_counts_the_reservations_that_expire_after_the_server_clock_millisecond(
-    redis: "fakeredis.FakeRedis", monkeypatch: pytest.MonkeyPatch
+    redis: "StoreDouble", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(redis, "time", lambda: (1_000, 900_400))
     now = 1_000_900
@@ -258,14 +259,14 @@ def test_a_reservation_key_lives_in_the_swarm_keyspace():
 
 
 def test_concurrent_reservations_never_pass_the_room(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     room, callers = 3, 12
     barrier = threading.Barrier(callers)
     results = []
 
     def launch(n):
-        client = fakeredis.FakeRedis(server=server, decode_responses=True)
+        client = StoreDouble(server)
         barrier.wait()
         results.append(admission.reserve(client, "anton", f"s/agent-{n}", room)[0])
 
@@ -275,7 +276,7 @@ def test_concurrent_reservations_never_pass_the_room(server):
     for thread in threads:
         thread.join()
     assert sorted(results) == [False] * (callers - room) + [True] * room
-    assert admission.pending(fakeredis.FakeRedis(server=server, decode_responses=True), "anton") == room
+    assert admission.pending(StoreDouble(server), "anton") == room
 
 
 @pytest.mark.parametrize(
@@ -548,7 +549,7 @@ def test_a_max_agents_refusal_falls_in_its_own_reason():
 
 @pytest.mark.feature("hive-admission-pending-launches")
 def test_a_released_launch_frees_its_room_at_once_while_an_unanswered_launch_holds_it(
-    redis: "fakeredis.FakeRedis",
+    redis: "StoreDouble",
 ) -> None:
     measured = reading(cpus=8, load5=3.65)
     admission.reserve(redis, "hive-two", "s/answered", 2)
@@ -565,7 +566,7 @@ def test_a_released_launch_frees_its_room_at_once_while_an_unanswered_launch_hol
     assert admission.HOST_PERCENT == 80
 
 
-def test_a_new_launch_of_a_released_name_reserves_again(redis: "fakeredis.FakeRedis") -> None:
+def test_a_new_launch_of_a_released_name_reserves_again(redis: "StoreDouble") -> None:
     admission.reserve(redis, "anton", "s/one", 1)
     admission.release(redis, "anton", "s/one")
     assert admission.reserve(redis, "anton", "s/one", 1) == (True, 0)
@@ -871,7 +872,7 @@ def test_an_agent_cpu_setting_that_names_no_cpu_leaves_the_measured_figure(
 
 @pytest.mark.feature("hive-admission-measured-agent-cpu")
 def test_a_reading_taken_after_a_stale_one_has_no_pod_load_and_takes_the_default_figure(
-    redis: "fakeredis.FakeRedis",
+    redis: "StoreDouble",
 ) -> None:
     stale = reading(pod_cpus=7.0, pod_cpu_usec=1_000_000, pod_load=6.7, agents={"claude": 9}, measured_at=0)
     redis.set(headroom.key("h1"), json.dumps(stale))

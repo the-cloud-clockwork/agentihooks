@@ -13,10 +13,10 @@ COMMANDS = 12
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     store = auth._store(redis)
     hive_state.amend(store, "member.m1", lambda _: {"name": "n", "ledger": "d", "agents": {}})
     hive_state.amend(store, "ledger.d", lambda _: "m1")

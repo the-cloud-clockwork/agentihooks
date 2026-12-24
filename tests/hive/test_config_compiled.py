@@ -225,11 +225,10 @@ def test_failed_probe_keeps_redacted_diagnostics_outside_parity_lists(monkeypatc
 def test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
-
     from scripts.hive import registry
+    from tests.store_double import StoreDouble
 
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = StoreDouble()
     answers = iter([{"herdr": ["server=silent"]}, {"herdr": ["server=answers"]}])
     calls: list[int] = []
 
@@ -340,11 +339,10 @@ def test_each_unhealthy_probe_state_uses_the_short_cache(state: str) -> None:
 
 @pytest.mark.feature("hive-compiled-inventory")
 def test_a_long_cached_failure_is_refreshed_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.hive import registry
+    from tests.store_double import StoreDouble
 
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = StoreDouble()
     key = f"{registry.key('probe')}:config"
     redis.set(key, json.dumps({"herdr": ["unknown"]}), ex=config.TTL_SECONDS)
     monkeypatch.setattr(config, "snapshot", lambda *args: {"herdr": ["server=answers"]})

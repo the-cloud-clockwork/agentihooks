@@ -13,11 +13,10 @@ def passing():
 
 @pytest.fixture
 def store():
-    from fakeredis import FakeRedis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for slug in ("swarm", "other"):
         store.create(SwarmConfig(slug, "repo", 8, 0))
     return store

@@ -51,10 +51,11 @@ def test_a_refused_step_write_keeps_the_timer_running(
     error: str,
     tmp_path: Path,
 ) -> None:
-    import fakeredis
     from redis import exceptions
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
     stop, _ = member_loop
     marker = tmp_path / "ready"
     monkeypatch.setenv("HIVE_READY_FILE", str(marker))
@@ -98,10 +99,11 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
 def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], step: str
 ) -> None:
-    import fakeredis
     from redis.exceptions import NoPermissionError
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
     stop, _ = member_loop
     registry.register(redis, "member", "worker", [])
     registry.beat(redis, "member", {"heartbeat_at": 1000})
@@ -161,10 +163,11 @@ def test_a_refused_failure_report_is_retried_without_stopping_the_member(
     member_loop: tuple[threading.Event, list[float]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    import fakeredis
     from redis.exceptions import NoPermissionError
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
     registry.register(redis, "member", "worker", [])
     registry.beat(redis, "member", {"heartbeat_at": 1000})
     write = registry.beat
@@ -203,11 +206,12 @@ def test_a_refused_failure_report_is_retried_without_stopping_the_member(
 def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], error: str
 ) -> None:
-    import fakeredis
     from redis import exceptions
 
+    from tests.store_double import StoreDouble
+
     failure = getattr(exceptions, error)
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     stop, _ = member_loop
     monkeypatch.setattr(daemon, "beat", lambda client, hive: None)
     monkeypatch.setattr(
@@ -275,9 +279,9 @@ def test_a_keyless_direct_write_refusal_reports_its_real_key(
 def test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     registry.register(redis, "member", "worker", [])
     registry.beat(
         redis,
@@ -297,12 +301,12 @@ def test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure(
 def test_failure_reports_keep_exact_counts_and_clear_only_the_recovered_step(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
     from redis.exceptions import NoPermissionError
 
     from scripts.hive import daemon_failures
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     registry.register(redis, "member", "worker", [])
     publish = Mock(wraps=registry.beat)
     monkeypatch.setattr(daemon_failures.registry, "beat", publish)

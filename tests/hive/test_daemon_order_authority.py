@@ -7,11 +7,11 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def consumer(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.delenv("SWARM_SECRET", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member-elsewhere")
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     seen = []
 
     def stream(hive):

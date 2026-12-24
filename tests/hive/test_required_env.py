@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
@@ -30,13 +30,13 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def redis() -> fakeredis.FakeRedis:
-    import fakeredis
+def redis() -> StoreDouble:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
-def live(redis: fakeredis.FakeRedis, hive_id: str, snapshot: dict | None) -> None:
+def live(redis: StoreDouble, hive_id: str, snapshot: dict | None) -> None:
     import time
 
     from scripts.hive import registry
@@ -109,7 +109,7 @@ def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path: Path, monk
 
 @pytest.mark.feature("hive-required-env-report")
 def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
-    redis: fakeredis.FakeRedis, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: StoreDouble, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import deps_preflight
     from scripts.hive import cli, config
@@ -127,7 +127,7 @@ def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
 
 @pytest.mark.feature("hive-required-env-report")
 def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
-    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import cli, registry
 
@@ -157,7 +157,7 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
     ],
 )
 def test_compare_required_exits_one_when_a_single_live_hive_falls_short(
-    redis: fakeredis.FakeRedis,
+    redis: StoreDouble,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     snapshot: dict | None,
@@ -174,7 +174,7 @@ def test_compare_required_exits_one_when_a_single_live_hive_falls_short(
 
 @pytest.mark.feature("hive-required-env-report")
 def test_compare_required_exits_zero_when_every_live_hive_has_every_key(
-    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import cli
 
@@ -202,7 +202,7 @@ def test_compare_help_describes_the_required_flag(
 
 @pytest.mark.feature("hive-required-env-report")
 def test_plain_compare_ignores_the_required_section(
-    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import cli
 
@@ -226,7 +226,7 @@ BOTH_NAMES_CASES = [
 @pytest.mark.feature("hive-required-env-both-names")
 @pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
 def test_compare_required_reads_complete_only_when_both_openbao_names_are_reported(
-    redis: fakeredis.FakeRedis,
+    redis: StoreDouble,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     report: dict[str, str],
@@ -252,7 +252,7 @@ def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str],
 
 @pytest.mark.feature("hive-required-env-both-names")
 def test_compare_required_grades_a_joined_member_against_the_join_keys(
-    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import cli, config, scope
 

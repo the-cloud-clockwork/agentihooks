@@ -12,9 +12,9 @@ PUBLIC = "redis://hive.example:6380/2"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -104,10 +104,12 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.REDIS_STALLED})
 
 
-def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound(admin):
+def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound():
+    import fakeredis
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    admin = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     admin.set_retry(Retry(NoBackoff(), 3))
     early = admin.connection_pool.get_connection()
     admin.connection_pool.release(early)

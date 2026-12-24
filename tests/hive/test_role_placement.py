@@ -255,8 +255,6 @@ def test_a_refused_hive_lane_stays_refused_when_the_workstation_herdr_answers(se
 
 
 def test_master_fill_spawns_a_refused_seat_two_master_on_the_workstation_herdr_server(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import controller, lease
     from scripts.swarm.profile_choice import ProfileDecision
     from scripts.swarm.store import RedisStore, SwarmConfig
@@ -265,9 +263,10 @@ def test_master_fill_spawns_a_refused_seat_two_master_on_the_workstation_herdr_s
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     MasterSeats(store.redis).set_count("sw", 2)
     herdr = FakeRuntime()

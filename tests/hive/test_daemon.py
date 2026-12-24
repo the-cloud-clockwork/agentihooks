@@ -28,9 +28,9 @@ def no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch):
@@ -1392,16 +1392,16 @@ def test_an_overlong_beat_does_not_sleep_again(monkeypatch):
 def test_run_resumes_registration_after_a_dropped_and_restored_redis(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
+    server = StoreServer()
     clients, sleeps, queued, now = [], [], [], [1000.0]
     stream = f"{registry.key('machine')}:orders"
     monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: consumer.poll())
 
     def connect():
         assert len(clients) < 3
-        clients.append(fakeredis.FakeRedis(server=server, decode_responses=True))
+        clients.append(StoreDouble(server))
         return clients[-1], clients[-1]
 
     def backoff(seconds):
@@ -1575,9 +1575,9 @@ def _stall_run(
 def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    healthy = fakeredis.FakeRedis(decode_responses=True)
+    healthy = StoreDouble()
     clients, beaten_at = [], []
 
     def connect():
@@ -1608,9 +1608,9 @@ def test_a_stalled_wait_socket_never_holds_a_beat(
 ) -> None:
     import time
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    healthy = fakeredis.FakeRedis(decode_responses=True)
+    healthy = StoreDouble()
     beats, waiters = [], []
 
     def connect():
@@ -1639,11 +1639,10 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(
     import time
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.scheduler import process_timer
+    from tests.store_double import StoreDouble
 
-    silent = fakeredis.FakeRedis(decode_responses=True)
+    silent = StoreDouble()
     clock, beats, waits = [0.0], [], []
 
     def monotonic():

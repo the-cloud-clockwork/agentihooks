@@ -8,10 +8,9 @@ import pytest
 
 @pytest.mark.parametrize("failed", [None, "join", "ack"])
 def test_startup_observes_ledger_join_and_write_independently(monkeypatch, failed, tmp_path):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
     from scripts.swarm import ledger_client
+    from tests.store_double import StoreDouble
 
     ledger = ledger_client._ledger()
     calls = []
@@ -32,7 +31,7 @@ def test_startup_observes_ledger_join_and_write_independently(monkeypatch, faile
         "transcript_dir": "",
     }
     report = {"agent": "engineer", "slug": "sw", "execution_id": "execution", "started_at": 1000, "context": context}
-    checks = join_checks.startup(FakeRedis(decode_responses=True), report)
+    checks = join_checks.startup(StoreDouble(), report)
     assert checks["ledger_join"] is (failed != "join")
     assert checks["ledger_write"] is (failed != "ack")
     assert checks["github"] is True
@@ -44,9 +43,8 @@ def test_startup_observes_ledger_join_and_write_independently(monkeypatch, faile
 
 
 def test_cheap_checks_record_missing_local_capabilities(tmp_path):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
+    from tests.store_double import StoreDouble
 
     context = {
         "home": str(tmp_path / "missing"),
@@ -56,7 +54,7 @@ def test_cheap_checks_record_missing_local_capabilities(tmp_path):
         "transcript_dir": "",
     }
     checks = join_checks.cheap(
-        FakeRedis(decode_responses=True),
+        StoreDouble(),
         {"slug": "sw", "execution_id": "execution", "started_at": 0, "context": context},
     )
     assert checks == {
@@ -203,10 +201,11 @@ def test_a_falsy_probe_is_a_miss_without_an_exception():
 
 
 def slow_store(message: str) -> Any:
-    from fakeredis import FakeRedis
     from redis.exceptions import TimeoutError as RedisTimeout
 
-    store: Any = FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    store: Any = StoreDouble()
     read = store.hgetall
 
     def hgetall(name: str) -> Any:

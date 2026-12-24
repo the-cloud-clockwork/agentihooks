@@ -129,9 +129,8 @@ def test_busy_counts_only_order_workers_still_running(monkeypatch: pytest.Monkey
 def test_a_moved_checkout_waits_for_a_running_resume_process(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
-
     from scripts.hive import orders
+    from tests.store_double import StoreDouble
 
     resume = Mock()
     resume.poll.return_value = None
@@ -146,7 +145,7 @@ def test_a_moved_checkout_waits_for_a_running_resume_process(
     monkeypatch.setattr(dispatch, "_resumes", [])
     with monkeypatch.context() as spawn:
         spawn.setattr(orders.subprocess, "Popen", Mock(return_value=resume))
-        redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+        redis = StoreDouble()
         order = orders.CommandOrder("resume:x:1:1", "resume", "rig", "engineer", "x", 1, "continue", 5, "pane")
         orders.Consumer(redis, "root", Mock())._spawn_resume(order)
     roots, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=resume_ends))

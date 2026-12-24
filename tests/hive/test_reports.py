@@ -29,17 +29,16 @@ def _herdr(args):
 
 @pytest.fixture
 def remote(monkeypatch, request):
-    import fakeredis
-
     from scripts import terminate_agent
     from scripts.hive import registry, reports
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     params = getattr(request, "param", {})
     monkeypatch.setenv("SWARM_HIVE_ID", "controller")
     monkeypatch.setattr(terminate_agent, "sessions", lambda *args, **kwargs: [])
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     agent = store.start_execution(

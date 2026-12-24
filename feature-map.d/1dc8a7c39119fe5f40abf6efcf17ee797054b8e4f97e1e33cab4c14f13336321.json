@@ -14,6 +14,7 @@
     "tests/test_store_double.py::test_a_published_message_reaches_the_clients_that_listen",
     "tests/test_store_double.py::test_every_command_raises_our_error_while_the_store_is_cut_off",
     "tests/test_store_double.py::test_a_question_about_logins_is_answered_as_where_no_redis_runs",
+    "tests/test_store_double.py::test_settings_of_connections_are_taken_and_a_count_of_them_is_refused",
     "tests/test_store_double.py::test_the_hook_sees_each_command_as_redis_would_be_sent_it",
     "tests/test_store_double.py::test_a_command_of_the_pipelines_can_be_wrapped_and_many_keys_set_at_once",
     "tests/test_store_double.py::test_the_hook_sees_a_script_and_a_command_it_fails_stores_nothing",

@@ -21,9 +21,9 @@ MEMBER_REDIS = "redis://" + "member@h:1/0"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

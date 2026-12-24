@@ -18,9 +18,9 @@ REPORT = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": 
 
 @pytest.fixture
 def redis(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client = StoreDouble()
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: REPORT)
     monkeypatch.setattr(cli, "refresh_lock", lambda environ: nullcontext())
     registry.update(client, "machine", SETTINGS)

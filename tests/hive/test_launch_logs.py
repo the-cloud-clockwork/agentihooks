@@ -38,13 +38,12 @@ def test_hive_codex_server_launch_captures_its_receipt(tmp_path):
 
 @pytest.mark.feature("hive-launch-logs-key-by-hive")
 def test_a_hub_admitted_execution_with_no_runtime_target_still_keys_its_receipt_by_hive(monkeypatch):
-    import fakeredis
-
     from scripts.hive import launch_logs
     from scripts.hive.orders import Orders
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = SimpleNamespace(execution_id="execution-one", generation=7, hive="hive-one", runtime_target={})
 
     def lookup(slug, execution):
@@ -64,13 +63,12 @@ def test_a_hub_admitted_execution_with_no_runtime_target_still_keys_its_receipt_
 
 
 def test_failed_server_log_survives_pod_files_and_keeps_receipt_generation(tmp_path, monkeypatch):
-    import fakeredis
-
     from scripts.hive import launch_logs
     from scripts.hive.orders import Orders
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = SimpleNamespace(
         execution_id="execution-one", generation=7, hive="hive-one", runtime_target={"host_id": "hive-one"}
     )
@@ -148,12 +146,11 @@ def test_multiline_keys_are_redacted_before_any_output(kind, closed):
 
 
 def test_log_is_persisted_before_server_exit_and_retention_is_bounded(monkeypatch):
-    import fakeredis
-
     from scripts.hive import launch_logs
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = SimpleNamespace(execution_id="execution", generation=2, hive="hive", runtime_target={"host_id": "hive"})
     monkeypatch.setattr(store.execution_registry, "get", lambda slug, execution: agent)
     monkeypatch.setattr(launch_logs, "connect", lambda: store)

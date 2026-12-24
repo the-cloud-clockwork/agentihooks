@@ -83,9 +83,9 @@ def test_a_hive_declaring_exactly_the_needs_fits_and_one_declaring_none_does_not
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_a_placed_run_carries_the_hive_path_of_its_repository() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     orders = Orders({})
     elsewhere = hive("far", repos=["/srv/hive/agentihooks"])
     assert run_placement.deliver(redis, RUN, [elsewhere], orders, NOW) == "far"
@@ -94,9 +94,9 @@ def test_a_placed_run_carries_the_hive_path_of_its_repository() -> None:
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_a_placed_run_sends_one_run_order_to_the_chosen_hive() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     orders = Orders({"a": 2})
     assert run_placement.deliver(redis, RUN, [hive("a"), hive("b")], orders, NOW) == "b"
     assert orders.sent == [("b", RUN)]
@@ -105,9 +105,9 @@ def test_a_placed_run_sends_one_run_order_to_the_chosen_hive() -> None:
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_a_run_with_no_fitting_hive_records_its_wait_and_sends_nothing() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     orders = Orders({})
     reason = f"no live hive that lists the repo {REPO} declares build, lint"
     assert run_placement.deliver(redis, RUN, [hive("a", capabilities=[])], orders, NOW) == Wait(reason)
@@ -120,9 +120,9 @@ def test_a_run_with_no_fitting_hive_records_its_wait_and_sends_nothing() -> None
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_a_later_placement_clears_the_recorded_wait() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     run_placement.deliver(redis, RUN, [], Orders({}), NOW)
     assert list(run_placement.waits(redis)) == ["delivery-1"]
     run_placement.deliver(redis, RUN, [hive("a")], Orders({}), NOW + 1)
@@ -131,11 +131,10 @@ def test_a_later_placement_clears_the_recorded_wait() -> None:
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_dispatch_sends_a_run_order_on_the_chosen_hive_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.hive import registry, run_orders
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(run_placement, "time", SimpleNamespace(time=lambda: NOW / 1000))
     stale = hive("a", heartbeat_at=NOW - 100_000, beat_at=NOW - 100_000)
     monkeypatch.setattr(registry, "hives", lambda client: [stale, hive("b"), hive("c")] if client is redis else [])
@@ -152,11 +151,10 @@ def test_dispatch_sends_a_run_order_on_the_chosen_hive_stream(monkeypatch: pytes
 
 @pytest.mark.feature("scheduled-run-hive-placement")
 def test_a_sent_run_order_expires_an_hour_after_send_on_the_consumer_millisecond_clock() -> None:
-    import fakeredis
-
     from scripts.hive import run_orders
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = run_orders.RunOrders(redis)
     run_placement.RunOrderSender(redis, NOW / 1000).send("b", RUN)
     [(_, fields)] = cast("list[tuple[str, dict[str, str]]]", redis.xrange(store.stream("b")))

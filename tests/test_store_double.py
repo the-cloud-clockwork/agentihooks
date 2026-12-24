@@ -310,6 +310,15 @@ def test_a_question_about_logins_is_answered_as_where_no_redis_runs(double: Any)
 
 
 @pytest.mark.feature("store-test-double")
+def test_settings_of_connections_are_taken_and_a_count_of_them_is_refused(double: Any) -> None:
+    double.get_connection_kwargs()["socket_timeout"] = 1
+    double.set_retry(None)
+    double.connection_pool.reset()
+    with pytest.raises(AttributeError):
+        double.connection_pool.max_connections = 1
+
+
+@pytest.mark.feature("store-test-double")
 def test_the_hook_sees_each_command_as_redis_would_be_sent_it(double: Any) -> None:
     sent: list[tuple[Any, ...]] = []
     double.server.on_command = lambda *command: sent.append(command)

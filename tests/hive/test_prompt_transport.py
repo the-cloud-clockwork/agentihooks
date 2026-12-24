@@ -37,15 +37,14 @@ def at(home):
 
 @pytest.fixture
 def setup(homes):
-    import fakeredis
-
     from scripts.hive.orders import Consumer, LaunchOrder
     from scripts.swarm import lease
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.base import Outcome, Status
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     config = SwarmConfig("fixture", "agentihooks", 1, 0)
     store.create(config)
@@ -532,9 +531,9 @@ def test_the_seed_budget_counts_the_json_bytes_the_admit_reply_carries(homes: Si
 def test_a_recon_plan_of_five_hundred_long_lines_syncs_whole_while_another_file_that_size_stays_behind(
     homes: SimpleNamespace,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     recon = "# What will be built\n" + ("r" * 259 + "\n") * 499
     with at(homes.controller):
         folder = ledger_workspace.scaffold("fixture", TASK)

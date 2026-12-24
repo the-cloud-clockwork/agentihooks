@@ -181,8 +181,24 @@ class StoreServer:
         return self._records
 
 
+class NoPool:
+    __slots__ = ()
+
+    def reset(self) -> None:
+        return None
+
+
 class NoRedis:
-    """The Redis of a swarm that runs none: what the client asks a server about its logins finds nobody there."""
+    """The Redis of a swarm that runs none: what the client asks a server about its logins finds nobody there. It takes
+    the settings a client is given for its connections, which are never made."""
+
+    connection_pool = NoPool()
+
+    def get_connection_kwargs(self) -> dict[str, Any]:
+        return {}
+
+    def set_retry(self, _: Any) -> None:
+        return None
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):

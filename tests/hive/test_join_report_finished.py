@@ -22,12 +22,11 @@ def _gone() -> dict:
 
 @pytest.mark.feature("hive-join-heartbeat-keeps-passed-grade")
 def test_a_heartbeat_after_the_session_closed_keeps_the_passed_launch_grade(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     agent = AgentRecord("engineer", "eng", "task", execution_id="execution", hive="worker")
     join_report.start(redis, "swarm", agent, "session", passing(), {}, 1000)
     monkeypatch.setattr(join_report, "cheap_checks", lambda *args: _gone())
@@ -40,12 +39,11 @@ def test_a_heartbeat_after_the_session_closed_keeps_the_passed_launch_grade(monk
 
 @pytest.mark.feature("hive-join-heartbeat-keeps-passed-grade")
 def test_a_heartbeat_still_recovers_a_check_missing_at_join(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_report
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     agent = AgentRecord("engineer", "eng", "task", execution_id="execution", hive="worker")
     join_report.start(redis, "swarm", agent, "session", {**passing(), "pane": False}, {}, 1000)
     monkeypatch.setattr(join_report, "cheap_checks", lambda *args: {"pane": True, "transcript": False})

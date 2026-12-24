@@ -7,7 +7,7 @@ import pytest
 from scripts.hive import auth, cli, machine, registry, remove
 
 if TYPE_CHECKING:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
@@ -18,9 +18,9 @@ CLOUD = "ssh://worker@203.0.113.9:22"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     registry.update(redis, "root", ["ui=yes"])
     registry.beat(redis, "root", {"heartbeat_at": registry.wall_ms()})
     return redis
@@ -119,7 +119,7 @@ def test_a_target_with_an_invalid_port_or_address_is_refused(target: str) -> Non
 
 
 @pytest.mark.feature("hive-one-per-machine-by-port")
-def test_a_saved_machine_with_an_invalid_port_does_not_stop_the_add(admin: "FakeRedis") -> None:
+def test_a_saved_machine_with_an_invalid_port_does_not_stop_the_add(admin: "StoreDouble") -> None:
     run = Run([{"id": "a1", "label": "broken", "target": "ssh://worker@203.0.113.9:abc"}])
 
     grant = _add(admin, run)
@@ -185,7 +185,7 @@ def test_a_saved_machine_without_a_target_is_not_taken_for_the_added_host(admin)
 
 
 @pytest.mark.feature("hive-one-per-machine-by-port")
-def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin: "FakeRedis") -> None:
+def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin: "StoreDouble") -> None:
     run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9:22"}])
 
     with pytest.raises(auth.HiveError) as refused:
@@ -200,7 +200,7 @@ def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin: "FakeRedis") 
 
 
 @pytest.mark.feature("hive-one-per-machine-by-port")
-def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin: "FakeRedis") -> None:
+def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin: "StoreDouble") -> None:
     run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9"}])
 
     with pytest.raises(auth.HiveError) as refused:
@@ -215,7 +215,7 @@ def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin: "F
 
 
 @pytest.mark.feature("hive-one-per-machine-by-port")
-def test_a_second_hive_on_the_same_port_of_a_host_is_refused(admin: "FakeRedis") -> None:
+def test_a_second_hive_on_the_same_port_of_a_host_is_refused(admin: "StoreDouble") -> None:
     run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
 
     with pytest.raises(auth.HiveError) as refused:
@@ -229,7 +229,7 @@ def test_a_second_hive_on_the_same_port_of_a_host_is_refused(admin: "FakeRedis")
 
 
 @pytest.mark.feature("hive-one-per-machine-by-port")
-def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin: "FakeRedis") -> None:
+def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin: "StoreDouble") -> None:
     run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
 
     grant = _add(admin, run, target="ssh://worker@10.10.30.207:2227", label="swarm-hive-001")
@@ -240,7 +240,7 @@ def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin: "F
 
 
 def test_cli_add_names_the_hive_after_its_machine_on_every_run(
-    admin: "FakeRedis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    admin: "StoreDouble", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls = []
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
@@ -284,14 +284,14 @@ def test_remove_deletes_the_files_of_a_hive_that_hive_create_named() -> None:
     ]
 
 
-def test_a_saved_label_outside_the_hive_pattern_holds_no_ordinal(admin: "FakeRedis") -> None:
+def test_a_saved_label_outside_the_hive_pattern_holds_no_ordinal(admin: "StoreDouble") -> None:
     admin.hset(machine.MACHINES, "worker-001", "anton-9")
 
     assert machine.name(admin, "worker-002") == "swarm-hive-001"
     assert admin.hgetall(machine.MACHINES) == {"worker-001": "anton-9", "worker-002": "swarm-hive-001"}
 
 
-def test_a_known_machine_answers_its_saved_name_and_writes_nothing(admin: "FakeRedis") -> None:
+def test_a_known_machine_answers_its_saved_name_and_writes_nothing(admin: "StoreDouble") -> None:
     admin.hset(machine.MACHINES, "worker-002", "swarm-hive-005")
 
     assert machine.name(admin, "worker-002") == "swarm-hive-005"
@@ -299,7 +299,7 @@ def test_a_known_machine_answers_its_saved_name_and_writes_nothing(admin: "FakeR
 
 
 @pytest.mark.feature("hive-label-reserves-identifier")
-def test_an_interface_hive_reserves_its_settled_name_and_identifier(admin: "FakeRedis") -> None:
+def test_an_interface_hive_reserves_its_settled_name_and_identifier(admin: "StoreDouble") -> None:
     registry.update(admin, "swarm-hive-001", ["ui=yes"])
 
     held = machine.held_names(admin, Run())

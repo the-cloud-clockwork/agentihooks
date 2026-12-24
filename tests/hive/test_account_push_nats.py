@@ -113,9 +113,9 @@ def test_several_accounts_go_in_order_and_stop_at_the_first_that_fails(monkeypat
 
 @pytest.fixture
 def admin() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

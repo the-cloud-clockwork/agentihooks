@@ -8,11 +8,10 @@ NOW = 10_000_000
 
 
 def swarm(*listed: str) -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1, master_hives=list(listed)))
     return store
 

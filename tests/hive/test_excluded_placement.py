@@ -10,9 +10,9 @@ from tests.hive.test_placement import NOW, REPO, hive
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def headless(hive_id="anton", **fields):

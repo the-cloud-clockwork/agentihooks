@@ -25,9 +25,9 @@ def _every_running_report_is_live(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def redis() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    return FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def _agent(name: str) -> AgentRecord:

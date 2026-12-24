@@ -13,9 +13,9 @@ COMPOSE = {"AGENTIHOOKS_DEPLOYMENT": "compose"}
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -608,26 +608,7 @@ def test_a_cold_host_read_issues_five_redis_commands(redis: Any, swarm: Any, mon
     name = place(swarm, "m1")
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "true")
     issued: list[object] = []
-    direct = redis.execute_command
-    opened = redis.pipeline
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        issued.append(args[0])
-        return direct(*args, **kwargs)
-
-    def pipeline(*args: Any, **kwargs: Any) -> Any:
-        pipe = opened(*args, **kwargs)
-        run = pipe.execute
-
-        def execute(*inner: Any, **options: Any) -> Any:
-            issued.append(tuple(entry[0][0] for entry in pipe.command_stack))
-            return run(*inner, **options)
-
-        monkeypatch.setattr(pipe, "execute", execute)
-        return pipe
-
-    monkeypatch.setattr(redis, "execute_command", command)
-    monkeypatch.setattr(redis, "pipeline", pipeline)
+    redis.server.on_command = lambda *command: issued.append(command[0])
     assert scope.PASS.get() is None
     assert scope.host(redis, "fixture", name) == "m1"
     assert issued == ["HGET", "SMEMBERS", "HGET", "HGETALL", "HGET"]

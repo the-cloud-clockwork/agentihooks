@@ -12,15 +12,14 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def setup(monkeypatch):
-    import fakeredis
-
     from scripts.hive.orders import Consumer, LaunchOrder, Orders, carried
     from scripts.swarm import launch_check, lease
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.base import Outcome, Status
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     held = lease.acquire(store, "fixture", "controller")

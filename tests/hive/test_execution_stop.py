@@ -40,7 +40,7 @@ def runtime() -> Mock:
 def rig() -> Iterator[SimpleNamespace]:
     """A started execution on hive-a with its claim, agent record, ledger row and hub lifecycle, on a bus whose clock
     the test moves."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     now = [0]
     bus: Any = memory.open_bus(BusConfig(), clock=lambda: now[0])
@@ -61,7 +61,7 @@ def rig() -> Iterator[SimpleNamespace]:
         return dict(row)
 
     ledger: Any = SimpleNamespace(task=lambda slug, task_id: dict(row), update_task=update)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.hset(store.key(SLUG, "executions"), agent.execution_id, json.dumps(asdict(agent)))
     store.redis.hset(store.key(SLUG, "agents"), agent.name, json.dumps(asdict(agent)))
     store.redis.set(store.key(SLUG, "claim", agent.task), agent.name)

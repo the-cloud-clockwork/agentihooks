@@ -128,9 +128,9 @@ def test_the_distributed_controller_still_places_an_engineer_on_a_headless_hive(
 
 @pytest.fixture
 def swarm() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return store
 

@@ -11,11 +11,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def setup() -> "tuple[Any, ModuleType, RunOrder]":
-    import fakeredis
-
     from scripts.hive import run_orders
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     order = run_orders.RunOrder(
         "run-1", "grade", "case text", "agentihooks", "owner@fixture", ("build", "lint", "test"), "host", 9000
     )
@@ -55,17 +54,16 @@ def test_a_duplicate_run_order_send_adds_no_entry(setup: "tuple[Any, ModuleType,
 def test_a_send_raced_by_another_sender_adds_no_entry(
     setup: "tuple[Any, ModuleType, RunOrder]", monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.client import Pipeline
-
     redis, run_orders, order = setup
     store = run_orders.RunOrders(redis)
-    multi = Pipeline.multi
+    pipeline = type(redis.pipeline())
+    multi = pipeline.multi
 
-    def raced(pipe: Pipeline) -> None:
+    def raced(pipe: Any) -> None:
         redis.hset(store.receipt(order), "sent", "1")
         multi(pipe)
 
-    monkeypatch.setattr(Pipeline, "multi", raced)
+    monkeypatch.setattr(pipeline, "multi", raced)
     assert store.send("host", order) is None
     assert redis.xlen(store.stream("host")) == 0
 

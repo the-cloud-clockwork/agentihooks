@@ -16,9 +16,9 @@ HIVE_LINE = "old\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\the
 
 @pytest.fixture
 def redis() -> "Redis":
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _listed(redis: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> str:

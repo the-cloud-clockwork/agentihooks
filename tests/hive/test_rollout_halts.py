@@ -34,9 +34,9 @@ def _kubectl(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) 
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_an_unset_env_reads_no_lease_and_calls_no_live_command(

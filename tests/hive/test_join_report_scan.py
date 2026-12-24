@@ -8,25 +8,13 @@ pytestmark = pytest.mark.unit
 
 
 def _recording_redis(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[str]]:
-    from fakeredis import FakeRedis
-
     from scripts.events import state
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv(state.BACKEND_ENV, "redis")
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     walked: list[str] = []
-    scan, keys = redis.scan, redis.keys
-
-    def recorded_scan(*args: Any, **kwargs: Any) -> Any:
-        walked.append(f"scan {kwargs.get('match')}")
-        return scan(*args, **kwargs)
-
-    def recorded_keys(*args: Any, **kwargs: Any) -> Any:
-        walked.append(f"keys {args}")
-        return keys(*args, **kwargs)
-
-    monkeypatch.setattr(redis, "scan", recorded_scan)
-    monkeypatch.setattr(redis, "keys", recorded_keys)
+    redis.server.on_command = lambda *command: walked.append(str(command)) if command[0] in ("SCAN", "KEYS") else None
     return redis, walked
 
 

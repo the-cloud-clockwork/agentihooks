@@ -57,9 +57,9 @@ class OneStore(Store):
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     registry.update(redis, "root", ["ui=yes"])
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "a.pub").write_text("ssh-ed25519 FIRST a\n")

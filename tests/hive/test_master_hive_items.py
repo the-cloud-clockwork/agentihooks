@@ -33,11 +33,11 @@ def _drained(reason: str, agents: str) -> str:
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     """Three swarms on one fake Redis, with a registry clock that moves one millisecond per read."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     ticks = iter(range(NOW_MS, NOW_MS + 1_000_000))
     monkeypatch.setattr(registry, "wall_ms", lambda: next(ticks))
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    result = RedisStore(StoreDouble())
     for slug in SWARMS:
         result.create(SwarmConfig(slug, "/repo", 1, 1))
     return result
