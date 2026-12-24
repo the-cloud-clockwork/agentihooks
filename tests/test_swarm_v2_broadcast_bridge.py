@@ -120,7 +120,6 @@ def quiet(monkeypatch):
         "_operator_mode",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr("hooks.context.rules_refresh.maybe_inject", Mock())
