@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_ledger import storage
+from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger import conftest
 
 
@@ -17,4 +18,6 @@ def memory_free(request: pytest.FixtureRequest) -> int:
 def test_the_shared_ledger_folder_is_in_memory_only_with_room(memory_free: int, ledger_dir: Path) -> None:
     in_memory = ledger_dir.stat().st_dev == conftest.MEMORY.stat().st_dev
     assert in_memory == (memory_free >= conftest.MEMORY_ROOM)
-    assert storage.default().path.is_relative_to(ledger_dir)
+    repository = storage.default()
+    assert isinstance(repository, SQLiteLedgerRepository)
+    assert repository.path.parent == ledger_dir
