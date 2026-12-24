@@ -2604,6 +2604,11 @@ That replay used a test list recorded on 3 December. The proof now builds its li
 when it starts, from the tests that reach `scripts/ci_gate_queue.py`, so its times
 are not comparable with the ones below. Each job's `inputs.json` holds its list.
 
+The first run on the current tests,
+[51616336813](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51616336813),
+selects 25 test files, runs 164 tests in part three of ten and takes 166 seconds
+for the whole job, 93 of them in the proof itself.
+
 ### Historical pull request baseline
 
 All runs below use attempt one and ten successful matrix parts on the batch
