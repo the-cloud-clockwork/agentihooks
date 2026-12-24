@@ -606,8 +606,9 @@ def _unloaded(redis: Any, url: str) -> bool:
     if link is None or _loaded(repo := link.group(1).lower()):
         return False
     at = registry.wall_ms()
-    live = [hive["id"] for hive in registry.hives(redis) if registry.live(hive, at)]
-    reported = [(config.read(redis, hive) or {}).get("bundle") for hive in live]
+    read: Callable[[Any, str], dict[str, Any] | None] = cast(Any, config).read
+    reports = [read(redis, hive["id"]) for hive in registry.hives(redis) if registry.live(hive, at)]
+    reported: list[list[str] | None] = [report.get("bundle") if report else None for report in reports]
     return bool(reported) and all(found is not None and f"github.com/{repo}" not in found for found in reported)
 
 
