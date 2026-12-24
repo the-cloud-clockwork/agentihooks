@@ -12,6 +12,7 @@ from scripts.swarm import idle
 
 TYPED, SENT = ".typed", ".sent"
 WORD, WORD_SENT = ".word", ".word-sent"
+HANDED, ANSWERED = ".handed", ".answered"
 
 
 def _home() -> Path:
@@ -53,6 +54,27 @@ def keep(slug: str, name: str, at: int) -> None:
 def last(slug: str, name: str) -> int | None:
     """The time kept on this machine, None when the agent runs elsewhere or he never typed to it."""
     return _read(_file(slug, name, TYPED))
+
+
+def keep_handed(slug: str, name: str, at: int) -> None:
+    """Keep ``at`` as the time a handoff of ``name`` was accepted on this machine."""
+    _write(_file(slug, name, HANDED), at)
+
+
+def handed(slug: str, name: str) -> int | None:
+    """When a handoff of ``name`` was last accepted on this machine."""
+    return _read(_file(slug, name, HANDED))
+
+
+def keep_answered(slug: str, name: str, at: int) -> None:
+    """Keep ``at`` as the end of a turn of ``name``, once the operator typed to it on this machine."""
+    if last(slug, name) is not None:
+        _write(_file(slug, name, ANSWERED), at)
+
+
+def answered(slug: str, name: str) -> int | None:
+    """When the last turn of ``name`` ended on this machine."""
+    return _read(_file(slug, name, ANSWERED))
 
 
 def keep_word(slug: str, name: str, word: idle.Word) -> None:

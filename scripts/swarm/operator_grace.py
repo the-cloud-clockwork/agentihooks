@@ -50,7 +50,7 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
 
 
 def talks(slug: str, name: str, redis: Any = None) -> bool:
-    """``held`` now. With no store to read, the time kept on this machine decides, and a master with none stays."""
+    """``held`` now, asked on the master's own machine: with no store to read, the time kept there decides."""
     from scripts.swarm import store
 
     now_ms = time.time_ns() // 1_000_000
@@ -58,7 +58,7 @@ def talks(slug: str, name: str, redis: Any = None) -> bool:
         redis = store.connect().redis if redis is None else redis
     except SwarmError:
         last = typed_time.last(slug, name)
-        return last is None or now_ms < last + GRACE_MS
+        return last is not None and now_ms < last + GRACE_MS
     return held(redis, slug, name, now_ms)
 
 
@@ -87,8 +87,10 @@ def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) ->
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
-    """Whether ``agent`` is a live master the operator still talks to."""
-    return live and agent.lane == MASTER and held(store.redis, slug, agent.name, now_ms)
+    """Whether ``agent`` is a live master the operator still talks to, or one whose finished handoff he took back."""
+    if not live or agent.lane != MASTER:
+        return False
+    return held(store.redis, slug, agent.name, now_ms) or (agent.state == "finished" and withdrawn(store, slug, agent))
 
 
 def staying(
@@ -125,9 +127,13 @@ def withdraws(kept_at: int, handed_at: int | None) -> bool:
 
 
 def withdrawn(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
-    """Whether his keep going took back the held handoff of ``agent``, until his handoff word makes it count again."""
-    marked = _at(store, slug, agent, HANDED)
-    return marked is not None and withdraws(lifted_at(store.redis, slug, agent.name), marked)
+    """Whether his keep going took back the handoff of ``agent``, until his handoff word makes it count again. One
+    that already finished its record is taken back only while no successor sits."""
+    handed = _at(store, slug, agent, LEFT if agent.state == "finished" else HANDED)
+    if handed is None or not withdraws(lifted_at(store.redis, slug, agent.name), handed):
+        return False
+    listed: list[AgentRecord] = store.agents(slug) if agent.state == "finished" else []  # pyright: ignore[reportUnknownMemberType]
+    return not any(one.seat == agent.seat and one.name != agent.name and one.state != "finished" for one in listed)
 
 
 def _key(store: RedisStore, slug: str, name: str, kind: str) -> str:
@@ -141,6 +147,8 @@ def _at(store: RedisStore, slug: str, agent: AgentRecord, kind: str) -> int | No
 
 def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
     """End ``agent`` after its accepted handoff, or mark that handoff for ``due`` while the operator talks to it."""
+    if agent.lane == MASTER:
+        typed_time.keep_handed(slug, agent.name, now_ms)
     if keeps(store, slug, agent, True, now_ms):
         store.redis.set(_key(store, slug, agent.name, HANDED), now_ms)
     else:
@@ -152,10 +160,14 @@ def answer(store: RedisStore, slug: str, agent: AgentRecord) -> tuple[str, str]:
     return ENDED if _at(store, slug, agent, HANDED) is None else HELD
 
 
-def answering(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
-    """Whether ``agent`` handed off and stays only to answer the operator, so its context limit takes no tool away."""
-    handed = _at(store, slug, agent, HANDED) or _at(store, slug, agent, LEFT)
-    return handed is not None and held(store.redis, slug, agent.name, now_ms)
+def answering(slug: str, name: str, now_ms: int) -> bool:
+    """Whether ``name``, asking for a tool on this machine, handed off and stays only to answer the operator, so its
+    context limit takes no tool away. Only what this machine kept is read, so the gate asks no store."""
+    handed, typed = typed_time.handed(slug, name), typed_time.last(slug, name)
+    at, word = typed_time.last_word(slug, name)
+    if handed is None or typed is None or (word == idle.KEEP and withdraws(at, handed)):
+        return False
+    return now_ms < released_at(typed, typed_time.answered(slug, name), {"state": idle.WORKING, "at": now_ms})
 
 
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:
@@ -170,17 +182,19 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: in
 
 
 def _taken_back(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> AgentRecord:
+    """``agent`` working again after his keep going took back the handoff that finished it. A record without an
+    execution identity stays finished, and ``keeps`` holds it."""
+    if not withdrawn(store, slug, agent):
+        return agent
+    store.revive_agent(slug, replace(agent, state="working"))
+    listed: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    back = next((one for one in listed if one.name == agent.name), agent)
+    if store.seats.left(agent.name, agent.seat):
+        store.seats.occupy(agent.seat, agent.name, now_ms)
     left = _at(store, slug, agent, LEFT)
-    if left is None or not withdraws(lifted_at(store.redis, slug, agent.name), left):
-        return agent
-    others: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
-    if any(one.seat == agent.seat and one.name != agent.name and one.state != "finished" for one in others):
-        return agent
-    back = replace(agent, state="working")
-    store.put_agent(slug, back)  # pyright: ignore[reportUnknownMemberType]
-    store.redis.set(_key(store, slug, agent.name, HANDED), left)
-    store.redis.delete(_key(store, slug, agent.name, LEFT))
-    store.seats.occupy(agent.seat, agent.name, now_ms)
+    if back.state != "finished" and left is not None:
+        store.redis.set(_key(store, slug, agent.name, HANDED), left)
+        store.redis.delete(_key(store, slug, agent.name, LEFT))
     return back
 
 

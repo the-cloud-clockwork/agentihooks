@@ -19,11 +19,13 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
     slug, name = master_coding.bound(session, env)
     if not (slug and name):
         return False
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    if state == idle.IDLE:
+        typed_time.keep_answered(slug, name, at)
     if redis is None:
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
         idle.answered(redis, slug, name, at)
@@ -47,20 +49,25 @@ def is_operator_prompt(prompt: str, slug: str) -> bool:
     )
 
 
-def keep_typed(prompt: str, environ: Any = None, now_ms: int | None = None, session: str = "") -> bool:
-    """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other."""
-    env = os.environ if environ is None else environ
-    slug, name = master_coding.bound(session, env)
+def keep_typed(
+    prompt: str,
+    environ: Any = None,
+    now_ms: int | None = None,
+    session: str = "",
+    typed: bool | None = None,
+) -> bool:
+    """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other.
+    ``typed`` is what this function said of the same prompt before its session was recorded."""
     from hooks.context.operator_words import nobodys
 
-    if not (slug and name and is_operator_prompt(prompt, slug)) or nobodys(prompt, name, session):
+    env = os.environ if environ is None else environ
+    slug, name = master_coding.bound(session, env)
+    if typed is None:
+        typed = bool(slug and name) and is_operator_prompt(prompt, slug) and not nobodys(prompt, name, session)
+    if not typed:
         return False
-    return _kept(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
-
-
-def _kept(slug: str, name: str, at: int) -> bool:
     try:
-        typed_time.keep(slug, name, at)
+        typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
     except OSError as error:
         log("typed time not kept", {"agent": name, "error": str(error)})
     return True
@@ -75,19 +82,19 @@ def heard(
     typed: bool | None = None,
 ) -> bool:
     """Record a prompt the operator sent, so the inbox wake pass leaves the pane alone for its quiet window. ``typed``
-    is what ``keep_typed`` said of this prompt before the session was recorded; None asks it here."""
+    is what ``keep_typed`` said of this prompt before its session was recorded."""
     env = os.environ if environ is None else environ
     slug, name = master_coding.bound(session, env)
     if not (slug and name):
         return False
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
-    typed = keep_typed(prompt, env, at, session) if typed is None else typed and _kept(slug, name, at)
+    kept = keep_typed(prompt, env, at, session, typed)
     if redis is None:
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
     idle.begin_turn(redis, slug, name, at)
-    if not typed:
+    if not kept:
         return False
     typed_time.send(redis, slug, name, at)
     return True

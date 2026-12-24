@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
 from hooks.context import keep_going, master_coding
 from hooks.context.context_usage import left_pct, used_tokens
@@ -398,20 +397,10 @@ def gate(
 
 def _answers_him(slug: str, session_id: str, environ: Mapping[str, str]) -> bool:
     """Whether this session is a master that handed off and stays only to answer the operator."""
-    from scripts.storage.errors import StoreError
-    from scripts.swarm import hook_redis, operator_grace
-    from scripts.swarm.store import MASTER, AgentRecord, RedisStore
+    from scripts.swarm import operator_grace
 
     name = master_coding.bound(session_id, environ)[1]
-    if naming.lane_of(name) != MASTER:
-        return False
-    try:
-        store = RedisStore(hook_redis.client(dict(environ)))
-        master = AgentRecord(name, MASTER, MASTER)
-        return operator_grace.answering(store, slug, master, time.time_ns() // 1_000_000)
-    except StoreError as error:
-        log("held handoff not read", {"agent": name, "error": str(error)})
-        return False
+    return naming.lane_of(name) == MASTER and operator_grace.answering(slug, name, time.time_ns() // 1_000_000)
 
 
 def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str]) -> str | None:
