@@ -474,6 +474,7 @@ def test_a_resumed_master_that_will_not_end_keeps_its_seat_and_no_new_master_sta
     assert f"the front door seat master@sw is held by the live {old}" in capsys.readouterr().err
     assert (rt.masters, old in rt.live) == ([], True)
     assert store.seats.occupant("master@sw").occupant == old
+    assert not store.seats.left(old, "master@sw")
     tick_module._recover_master("sw", store.config("sw"), store, rt, AT)
     assert [a.name for a in masters(store)] == [old]
 
