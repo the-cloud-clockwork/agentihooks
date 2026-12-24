@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from scripts.gates import log
-from scripts.gates.base import Who
+from scripts.gates.base import LedgerGate, Who
 from scripts.inbox.seats import SeatRegistry, seat_address
 from scripts.swarm.store import MASTER, AgentRecord
 from scripts.swarm_v2 import masters
@@ -149,7 +149,11 @@ def _connect():
 
 class Door:
     def __init__(
-        self, slug: str, inner: Any = None, connect: Callable[[], Any] | None = None, home: Path | None = None
+        self,
+        slug: str,
+        inner: LedgerGate | None = None,
+        connect: Callable[[], Any] | None = None,
+        home: Path | None = None,
     ) -> None:
         self.slug, self.inner, self.connect, self.home = slug, inner, connect or _connect, home
         self._redis = None

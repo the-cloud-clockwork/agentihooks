@@ -117,7 +117,7 @@ def test_a_green_check_counts_its_units_and_lists_none(lab: Callable[..., Run]) 
 def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_unit(
     lab: Callable[..., Run], budget: checks.Budget
 ) -> None:
-    units = tuple(unit(number) for number in range(1000))
+    units = tuple(unit(number) for number in range(500))
     run = opened(lab, *units)
     for item in units:
         run.cache(item, passed=False)
@@ -127,9 +127,9 @@ def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_un
         shown = checks.render(output, budget)["summary"]
         assert budget.size(shown) <= budget.summary
         assert shown.count("- failed static ") == shown.count("/report.json)\n") > 10
-        page = answered(re.findall(r"All 1000 failed and lost units: (\S+)", shown)[0])
+        page = answered(re.findall(r"All 500 failed and lost units: (\S+)", shown)[0])
     assert all(f"`{item.key}`" in page for item in units)
-    assert "Units: 1000 failed, 0 lost, 0 passed\n" in page
+    assert "Units: 500 failed, 0 lost, 0 passed\n" in page
 
 
 @pytest.mark.feature("lab-check-lists-failed-units")

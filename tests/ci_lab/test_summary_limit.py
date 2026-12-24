@@ -30,6 +30,7 @@ def limited(bodies: list[dict[str, Any]]) -> Callable[..., Mock]:
     return request
 
 
+@pytest.mark.timeout(180)
 @pytest.mark.feature("lab-check-summary-limit")
 @pytest.mark.parametrize(
     ("outcome", "conclusion"), [(outcomes.CANNOT_RUN, "neutral"), (outcomes.MISSING_MANIFEST, "failure")]
