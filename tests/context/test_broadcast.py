@@ -2,6 +2,7 @@
 
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -29,11 +30,6 @@ def broadcast_file(broadcast_dir):
 @pytest.fixture()
 def sessions_file(broadcast_dir):
     return broadcast_dir / "active-sessions.json"
-
-
-# ---------------------------------------------------------------------------
-# Broadcast file I/O
-# ---------------------------------------------------------------------------
 
 
 class TestBroadcastFileIO:
@@ -81,13 +77,7 @@ class TestBroadcastFileIO:
         with patch("hooks.context.broadcast._broadcast_path", return_value=broadcast_file):
             _save_broadcasts([{"id": "test", "message": "msg"}])
         assert broadcast_file.exists()
-        # No .tmp file should remain
         assert not broadcast_file.with_suffix(".tmp").exists()
-
-
-# ---------------------------------------------------------------------------
-# Message creation
-# ---------------------------------------------------------------------------
 
 
 class TestCreateBroadcast:
@@ -101,7 +91,7 @@ class TestCreateBroadcast:
         assert msg_id is not None
         assert len(msgs) == 1
         assert msgs[0]["severity"] == "alert"
-        assert msgs[0]["persistent"] is True  # alert default
+        assert msgs[0]["persistent"] is True
 
     def test_create_critical(self, broadcast_file):
         from hooks.context.broadcast import _load_broadcasts, create_broadcast
@@ -144,13 +134,7 @@ class TestCreateBroadcast:
             msgs = _load_broadcasts()
 
         assert len(msgs) == 3
-        # Should keep the newest
         assert msgs[-1]["message"] == "Message 4"
-
-
-# ---------------------------------------------------------------------------
-# Expiry and cleanup
-# ---------------------------------------------------------------------------
 
 
 class TestExpiry:
@@ -165,7 +149,7 @@ class TestExpiry:
             "source": "operator",
             "created_at": "2026-04-06T00:00:00Z",
             "ttl_seconds": 60,
-            "expires_at": "2026-04-06T00:01:00Z",  # already expired
+            "expires_at": "2026-04-06T00:01:00Z",
             "delivered_to": [],
         }
         with patch("hooks.context.broadcast._broadcast_path", return_value=broadcast_file):
@@ -173,11 +157,6 @@ class TestExpiry:
             msgs = _load_broadcasts(cleanup=True)
 
         assert len(msgs) == 0
-
-
-# ---------------------------------------------------------------------------
-# Delivery tracking
-# ---------------------------------------------------------------------------
 
 
 class TestDelivery:
@@ -194,15 +173,15 @@ class TestDelivery:
             assert len(pending_after) == 0
 
     def test_persistent_always_pending(self, broadcast_file):
+        """An alert persists by default, and a persistent message is injected again every turn."""
         from hooks.context.broadcast import create_broadcast, get_pending_broadcasts, mark_delivered
 
         with patch("hooks.context.broadcast._broadcast_path", return_value=broadcast_file):
-            create_broadcast("Alert msg", severity="alert")  # persistent by default
+            create_broadcast("Alert msg", severity="alert")
             pending = get_pending_broadcasts("sess-1")
             assert len(pending) == 1
 
             mark_delivered("sess-1", pending[0]["id"])
-            # Persistent messages are still pending (re-injected every turn)
             pending_after = get_pending_broadcasts("sess-1")
             assert len(pending_after) == 1
 
@@ -214,14 +193,8 @@ class TestDelivery:
 
             mark_delivered("sess-1", get_pending_broadcasts("sess-1")[0]["id"])
 
-            # sess-2 should still see it
             pending_sess2 = get_pending_broadcasts("sess-2")
             assert len(pending_sess2) == 1
-
-
-# ---------------------------------------------------------------------------
-# Severity filtering for PreToolUse
-# ---------------------------------------------------------------------------
 
 
 class TestCriticalFiltering:
@@ -246,11 +219,6 @@ class TestCriticalFiltering:
             critical = get_critical_broadcasts("sess-1")
 
         assert len(critical) == 0
-
-
-# ---------------------------------------------------------------------------
-# Session registry
-# ---------------------------------------------------------------------------
 
 
 class TestSessionRegistry:
@@ -416,6 +384,8 @@ class TestSessionRegistry:
 
         assert sessions["gone"]["status"] == "dead"
 
+    @pytest.mark.feature("broadcast-registration-leaves-other-processes-alone")
+    def test_register_does_not_touch_other_pids(self, broadcast_dir: Path) -> None:
         """Registering a new session from pid A must not affect sessions from pid B."""
         from hooks.context.broadcast import _load_sessions, register_session
 
@@ -600,13 +570,14 @@ class TestSessionRegistry:
         assert everything["local"]["status"] == "dead"
 
     def test_stale_session_cleaned(self, broadcast_dir):
+        """The recorded pid is above any the kernel gives out, so no process can hold it."""
         from hooks.context.broadcast import _save_sessions, get_active_sessions
 
         sessions_file = broadcast_dir / "active-sessions.json"
         stale = {
             "sess-dead": {
                 "started_at": "2026-04-07T00:00:00Z",
-                "pid": 999999999,  # non-existent PID
+                "pid": 999999999,
                 "cwd": "/tmp",
                 "model": "opus",
             }
@@ -616,11 +587,6 @@ class TestSessionRegistry:
             sessions = get_active_sessions(cleanup=True)
 
         assert "sess-dead" not in sessions
-
-
-# ---------------------------------------------------------------------------
-# Banner formatting
-# ---------------------------------------------------------------------------
 
 
 class TestBannerFormatting:
@@ -649,11 +615,6 @@ class TestBannerFormatting:
         assert "Incident" in context
         assert "Cred rotation" in context
         assert "CRITICAL" in context.upper()
-
-
-# ---------------------------------------------------------------------------
-# Clear and list
-# ---------------------------------------------------------------------------
 
 
 class TestClearAndList:
@@ -689,11 +650,6 @@ class TestClearAndList:
             result = list_broadcasts()
 
         assert len(result) == 2
-
-
-# ---------------------------------------------------------------------------
-# Integration: hook injection
-# ---------------------------------------------------------------------------
 
 
 class TestHookIntegration:
@@ -840,11 +796,6 @@ class TestHookIntegration:
             assert get_posttool_context("codex-session") is None
 
 
-# ---------------------------------------------------------------------------
-# Edge cases
-# ---------------------------------------------------------------------------
-
-
 class TestEdgeCases:
     def test_corrupt_broadcast_file(self, broadcast_file):
         from hooks.context.broadcast import _load_broadcasts
@@ -868,12 +819,6 @@ class TestEdgeCases:
             create_broadcast("msg", severity="nonexistent")
             msgs = _load_broadcasts()
         assert msgs[0]["severity"] == "alert"
-
-
-# ---------------------------------------------------------------------------
-# Injection robustness — size budget, empty suppression, dedup, display label
-# (P0.1, P0.2, A.1, A.3)
-# ---------------------------------------------------------------------------
 
 
 class TestInjectionRobustness:
@@ -944,7 +889,6 @@ class TestInjectionRobustness:
             },
         ]
         out = format_critical_context(msgs)
-        # Only the newer (id:b) should remain.
         assert "id:b" in out
         assert "id:a" not in out
 
@@ -983,7 +927,6 @@ class TestInjectionRobustness:
             for i in range(50)
         ]
         out = format_critical_context(msgs)
-        # No cap → 50 lines emitted (each at 1KB+ → 50+ KB total)
         assert out.count("- [ALERT]") == 50
 
     def test_format_broadcast_banner_truncates_long_body(self):
@@ -1018,11 +961,6 @@ class TestInjectionRobustness:
         assert "[ALERT]" not in out
 
 
-# ---------------------------------------------------------------------------
-# P1.2 — content_hash field on every broadcast entry
-# ---------------------------------------------------------------------------
-
-
 class TestContentHashField:
     def test_create_broadcast_sets_content_hash(self, broadcast_file):
         from hooks.context.broadcast import _load_broadcasts, create_broadcast
@@ -1042,7 +980,6 @@ class TestContentHashField:
             create_broadcast("same body", severity="info", channel="brain")
             msgs = _load_broadcasts()
         assert msgs[0]["content_hash"] == msgs[1]["content_hash"]
-        # but ids are different (UUIDs)
         assert msgs[0]["id"] != msgs[1]["id"]
 
     def test_find_broadcast_by_content_hash(self, broadcast_file):
