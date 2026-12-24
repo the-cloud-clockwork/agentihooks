@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -120,3 +121,30 @@ def test_a_swarm_culture_is_empty_until_set_and_kept_per_swarm():
     assert culture.get("rig") == ""
     culture.set("rig", "plain words on the page")
     assert (culture.get("rig"), culture.get("other")) == ("plain words on the page", "")
+
+
+@pytest.mark.feature("swarm-notes-one-round-trip")
+def test_the_notes_of_every_seat_are_read_in_one_round_trip(
+    memory: SeatMemory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(1, 13):
+        memory.learn(f"eng-{number}@rig", "rig-eng-1", f"canon {number}", at=number, maturity="canon", warrant="said")
+        memory.learn(f"eng-{number}@rig", "rig-eng-1", f"own {number}", at=number)
+    memory.scoped("rig", "eng-2@rig")
+    trips: list[int] = []
+    opened = memory.redis.pipeline
+
+    def pipeline(**options: Any) -> Any:
+        pipe = opened(**options)
+        run = pipe.execute
+        monkeypatch.setattr(pipe, "execute", lambda: trips.append(len(pipe)) or run())
+        return pipe
+
+    monkeypatch.setattr(memory.redis, "pipeline", pipeline)
+    monkeypatch.setattr(memory.redis, "lrange", lambda *_: pytest.fail("a seat's notes were read by themselves"))
+    notes = memory.scoped("rig", "eng-2@rig")
+    assert trips == [12]
+    assert [(note["seat"], note["number"]) for note in notes if note["maturity"] == "note"] == [("eng-2@rig", 2)]
+    assert [note["seat"] for note in notes if note["maturity"] == "canon"] == sorted(
+        f"eng-{number}@rig" for number in range(1, 13)
+    )

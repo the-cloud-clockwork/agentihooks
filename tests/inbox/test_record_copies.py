@@ -1,0 +1,124 @@
+"""A list the store read whole is used again until its head changes, so a claim reads no note or ended agent twice."""
+
+from typing import Any
+
+import pytest
+
+from scripts.inbox import record_store
+from scripts.inbox.record_store import RecordStore
+from scripts.inbox.records import Record, Step
+
+KEY = "agentihooks:swarm:rig:history"
+ROWS = [f"row {number}" for number in range(500)]
+
+
+class Held:
+    """The records of one bucket in a dict, naming every record a step asks for."""
+
+    def __init__(self) -> None:
+        self.records: dict[str, Record] = {}
+        self.asked: list[str] = []
+        self.revision = 0
+
+    def get(self, key: str) -> Record:
+        return self.many([key])[key]
+
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        self.asked += keys
+        return {key: self.records.get(key, Record(None, 0)) for key in keys}
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
+        return self.many(keys), True
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
+        return self.many([key for key in self.records if key.startswith(f"{root}.")])
+
+    def now_ms(self) -> int:
+        return 1_800_000_000_000
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        return {}
+
+    def verify(self, step: Step, keys: list[str]) -> None:
+        assert all(self.records.get(key, Record(None, 0)) == step.read[key] for key in keys)
+
+    def commit(self, step: Step) -> None:
+        for key, write in {**step.fresh, **step.unchecked, **step.writes}.items():
+            self.revision += 1
+            self.records[key] = Record(write.value, self.revision)
+
+
+@pytest.fixture
+def held() -> Held:
+    return Held()
+
+
+@pytest.fixture
+def store(held: Held) -> RecordStore:
+    store = RecordStore(held)
+    store.transact([("rpush", (KEY, *ROWS), {})])
+    held.asked.clear()
+    return store
+
+
+def _rows(store: RecordStore, start: int = 0, key: str = KEY) -> Any:
+    return store.read([("lrange", (key, start, -1), {})])[0]
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_list_read_whole_is_read_again_by_its_head_alone(held: Held, store: RecordStore) -> None:
+    assert _rows(store) == ROWS
+    assert len(held.asked) > len(ROWS)
+    held.asked.clear()
+    assert _rows(store) == ROWS
+    assert _rows(store, -3) == ROWS[-3:]
+    assert len(held.asked) == 2
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize(
+    ("change", "after"),
+    [
+        (("rpush", (KEY, "new"), {}), [*ROWS, "new"]),
+        (("lset", (KEY, 7, "changed"), {}), [*ROWS[:7], "changed", *ROWS[8:]]),
+        (("ltrim", (KEY, 5, -1), {}), ROWS[5:]),
+        (("delete", (KEY,), {}), []),
+    ],
+)
+def test_a_changed_list_is_never_answered_from_its_copy(store: RecordStore, change: Any, after: list[str]) -> None:
+    assert _rows(store) == ROWS
+    store.transact([change])
+    assert _rows(store) == after
+    assert _rows(store) == after
+
+
+@pytest.mark.feature("record-list-copies")
+def test_the_end_of_a_list_is_no_copy_of_it(held: Held, store: RecordStore) -> None:
+    assert _rows(store, -3) == ROWS[-3:]
+    assert _rows(store) == ROWS
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_read_under_watch_uses_no_copy(held: Held, store: RecordStore) -> None:
+    assert _rows(store) == ROWS
+    watched = store.step()
+    store.watch(watched, [KEY])
+    held.asked.clear()
+    assert store.read([("lrange", (KEY, 0, -1), {})], watched) == [ROWS]
+    assert len(held.asked) >= len(ROWS)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore) -> None:
+    size = sum(map(len, ROWS))
+    monkeypatch.setattr(record_store, "COPIES_BYTES", 2 * size)
+    others = [f"{KEY}-{number}" for number in range(2)]
+    for key in others:
+        store.transact([("rpush", (key, *ROWS), {})])
+    for key in (KEY, others[0], KEY, others[1]):
+        assert _rows(store, key=key) == ROWS
+    held.asked.clear()
+    assert _rows(store) == ROWS
+    assert len(held.asked) == 1
+    assert _rows(store, key=others[0]) == ROWS
+    assert len(held.asked) > len(ROWS)

@@ -204,7 +204,8 @@ def test_the_sweep_drops_only_the_parts_no_key_uses(
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     assert sweeper.sweep() == record_sweep.Swept(800, 600, False)
     assert sweeper.sweep() == record_sweep.Swept(800, 0, False)
-    assert (client.hgetall("a:kept"), client.lrange("a:list", 0, -1)) == whole
+    unread = StoreClient(None, lambda: records)
+    assert (unread.hgetall("a:kept"), unread.lrange("a:list", 0, -1)) == whole
     assert len(records.notes(record_layout.PARTS)) == 600 + 2 + 400
 
 

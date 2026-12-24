@@ -1385,6 +1385,24 @@ def test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_an
     assert "hub: ledger copy swarm=one not read: SystemExit: the ledger refused" in capsys.readouterr().err
 
 
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_a_hub_reads_the_notes_and_ended_agents_of_every_swarm_before_it_answers_claims_and_on_every_interval(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    from scripts.inbox.seats import SeatMemory
+    from scripts.swarm.store import RedisStore
+
+    ledger = ReadLedger()
+    monkeypatch.setattr(SeatMemory, "scoped", lambda memory, slug, seat: ledger.reads.append(("notes", slug)))
+    monkeypatch.setattr(RedisStore, "earlier_lives", lambda store, slug, task: ledger.reads.append(("ended", slug)))
+    lists = {(kind, slug) for kind in ("notes", "ended") for slug in ("one", "two")}
+    assert lists <= set(_copied_hub(monkeypatch, hive, ledger))
+    [keeper] = [each for each in HeldInterval.built if each.every == 30.0]
+    ledger.reads.clear()
+    keeper.callback()
+    assert lists <= set(ledger.reads)
+
+
 class StoredLedger:
     """The stored ledger read in this process through the ledger API routes, as the hub's own client reads it."""
 
