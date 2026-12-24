@@ -699,3 +699,22 @@ def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_s
         assert not check()
     with patch.object(Admission, "_expert_hold", return_value="room for 1 more on the hive with 1 kept"):
         assert not check()
+
+
+@pytest.mark.feature("one-landing-step")
+def test_the_landing_check_fails_once_a_landing_gives_up_at_once_or_never_or_skips_a_check() -> None:
+    from scripts.swarm import landing
+
+    check, onto_dev = fresh_proof.CHECKS["landing-tries-again"], landing.onto_dev
+
+    def attempts(count: int) -> Callable[..., dict[str, Any]]:
+        return lambda root, python, slug, guard: onto_dev(root, python, slug, count, guard)
+
+    def unchecked(*args: Any, **options: Any) -> dict[str, Any]:
+        with patch.object(landing, "_check"):
+            return onto_dev(*args, **options)
+
+    assert check()
+    for wrong in (attempts(1), attempts(landing.ATTEMPTS + 1), unchecked):
+        with patch.object(landing, "onto_dev", wrong):
+            assert not check()

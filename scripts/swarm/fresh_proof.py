@@ -397,6 +397,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
+    "landing-tries-again": fresh_checks.landing_tries_again,
     "login-quota-account": fresh_checks.login_quota_account,
     "plan-own-document": fresh_checks.plan_own_document,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,

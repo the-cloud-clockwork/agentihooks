@@ -1274,3 +1274,52 @@ def inbox_every_hive() -> bool:
         resent = reports.report_pass(inbox, Mock(), "probe", [task], 1)
         woken = waker._backstop(inbox, "probe", "master@probe", False, 1)
     return len(closed) == 2 and found == ["held"] and resent == [] and bool(woken)
+
+
+def landing_tries_again() -> bool:
+    """Whether a landing whose push meets a moved dev rebases, checks again and pushes that head, and gives up after a
+    bounded number of refusals."""
+    from pathlib import Path
+
+    from scripts.swarm import landing
+    from scripts.swarm.store import SwarmError
+
+    seen: list[str] = []
+    rebased: list[Path] = []
+
+    def git(root: Path, *args: str) -> str:
+        return {"status": "", "rev-parse": f"head-{len(rebased)}"}.get(args[0], "https://example.com/r")
+
+    def check(root: Path, python: str, head: str) -> None:
+        seen.append(f"check {head}")
+
+    def landed(refusals: int) -> str:
+        def push(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+            seen.append(" ".join(argv[1:]))
+            refused = sum(row.startswith("push") for row in seen) <= refusals
+            return subprocess.CompletedProcess(argv, int(refused), "", "fetch first")
+
+        seen.clear()
+        rebased.clear()
+        with patch.object(landing.git_https, "run", push):
+            try:
+                return landing.onto_dev(Path("/probe"), "python", "probe", guard=Mock())["head"]
+            except SwarmError:
+                return ""
+
+    with (
+        patch.object(landing.publish, "git", git),
+        patch.object(landing.swarm_heartbeat, "outcome"),
+        patch.object(landing, "_fetch", return_value=0.0),
+        patch.object(landing, "_rebase", rebased.append),
+        patch.object(landing, "_ancestor", return_value=False),
+        patch.object(landing, "_check", check),
+        patch("sys.stderr"),
+    ):
+        again = landed(1) == "head-2" and seen == [
+            "check head-1",
+            "push origin head-1:dev",
+            "check head-2",
+            "push origin head-2:dev",
+        ]
+        return again and landed(99) == "" and len(seen) == 2 * landing.ATTEMPTS
