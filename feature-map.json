@@ -6447,7 +6447,10 @@
       "tests": [
         "tests/swarm/test_run_wait.py::test_the_tick_ends_a_run_wait_with_its_conclusion",
         "tests/swarm/test_run_wait.py::test_a_red_run_names_its_failed_jobs_and_ends_the_wait",
-        "tests/swarm/test_run_wait.py::test_a_mutation_wait_is_refused_with_the_kinds_list"
+        "tests/swarm/test_run_wait.py::test_a_mutation_wait_is_refused_with_the_kinds_list",
+        "tests/swarm/test_run_wait.py::test_a_failed_github_read_names_its_endpoint_and_cause",
+        "tests/swarm/test_run_wait.py::test_an_answer_that_is_not_json_names_its_endpoint",
+        "tests/swarm/test_run_wait.py::test_a_red_run_names_the_failed_jobs_of_every_page_read_as_the_waits_caller"
       ]
     },
     {

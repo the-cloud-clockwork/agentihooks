@@ -180,7 +180,7 @@ def runs_resolution(held: dict[str, Any], caller: str = "waits.checks") -> str:
     return ""
 
 
-def _failed_jobs(repo: str, number: str, caller: str = "waits.checks") -> str:
+def _failed_jobs(repo: str, number: str, caller: str) -> str:
     try:
         endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
         listed = _api(endpoint, caller)["jobs"]

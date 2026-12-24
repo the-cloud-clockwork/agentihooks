@@ -159,7 +159,7 @@ def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -
     from scripts.swarm.store import SwarmError
     from scripts.swarm.store_faults import StoreError
 
-    who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
     try:
         wait: Any = declared_wait(slug, name)
         on: dict[str, Any] = (wait or {}).get("on") or {}
