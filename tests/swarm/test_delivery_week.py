@@ -250,6 +250,82 @@ def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]], landings: t
     return answer
 
 
+def dev_pushes(landings: tuple[dict[str, Any], ...], heads: dict[str, tuple[str, ...]], total: int = 0) -> Any:
+    """GitHub's answers for a window of pushes, with the heads of its Dev push runs by conclusion."""
+    others = answers([], [], landings)
+
+    def answer(args: list[str], repo_dir: str, run: Any) -> str:
+        if "/workflows/dev-push.yml/" not in args[1]:
+            return others(args, repo_dir, run)
+        found = heads.get(args[1].split("status=")[1].split("&")[0], ())
+        return json.dumps({"total": max(total, len(found)), "heads": list(found)})
+
+    return answer
+
+
+WINDOW = (datetime(2026, 12, 7, tzinfo=UTC), datetime(2026, 12, 9, tzinfo=UTC))
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_red_runs_per_landing_counts_only_landings_whose_run_was_not_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    pushes = (landing(1), landing(2), landing(3, note=False), landing(4), landing(5), landing(6))
+    heads = {
+        "success": ("note1", "note5"),
+        "failure": ("note2", "repair3"),
+        "timed_out": ("note6",),
+        "cancelled": ("note4",),
+    }
+    asked: list[str] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        asked.append(args[1])
+        return dev_pushes(pushes, heads)(args, repo_dir, runner)
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    assert delivery_week.red_per_landing("o/r", *WINDOW) == pytest.approx(0.75)
+    listed = [path for path in asked if "dev-push.yml" in path]
+    assert {path.split("status=")[1].split("&")[0] for path in listed} == {
+        "failure",
+        "timed_out",
+        "startup_failure",
+        "success",
+    }
+    for path in listed:
+        assert "event=push&branch=dev&" in path
+        assert "created=2026-12-07T00:00:00Z..2026-12-08T23:59:59Z" in path
+    compared = [path.rpartition("...")[2] for path in asked if "/compare/" in path]
+    assert sorted(compared) == ["note1", "note2", "note5", "note6", "repair3"]
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_window_whose_runs_all_passed_has_no_red_run_per_landing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", dev_pushes((landing(1),), {"success": ("note1",)}))
+    assert delivery_week.red_per_landing("o/r", *WINDOW) == pytest.approx(0.0)
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+@pytest.mark.parametrize(
+    ("heads", "total"),
+    [({"cancelled": ("note1",)}, 0), ({"failure": ("repair2",)}, 0), ({"success": ("note1",)}, 1001)],
+    ids=["only cancelled", "only a repair", "capped listing"],
+)
+def test_red_runs_per_landing_is_not_measured_without_a_finished_landing_or_a_whole_listing(
+    monkeypatch: pytest.MonkeyPatch, heads: dict[str, tuple[str, ...]], total: int
+) -> None:
+    pushes = (landing(1), landing(2, note=False))
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", dev_pushes(pushes, heads, total))
+    assert delivery_week.red_per_landing("o/r", *WINDOW) is None
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_red_runs_per_landing_is_not_measured_when_github_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: Any, **__: Any) -> str:
+        raise SwarmError("GitHub API failed")
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", broken)
+    assert delivery_week.red_per_landing("o/r", *WINDOW) is None
+
+
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.store_double import StoreDouble

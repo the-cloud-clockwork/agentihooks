@@ -1,7 +1,8 @@
-"""A push that deletes a skill waits until no linked local profile lists it."""
+"""A push that deletes a skill warns of every linked local profile that still lists it, and goes."""
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 from scripts import ci_prepush
 
 GRADER = "scripts/ci_prepush/deleted_skills.py"
+MODULE = "scripts.ci_prepush.deleted_skills"
 SKILL = "profiles/package/skills/fold-tasks/SKILL.md"
 ROLE_SKILL = "profiles/package/roles/master/.claude/skills/old-loop/SKILL.md"
 
@@ -37,47 +39,47 @@ def push(tmp_path: Path) -> Path:
     return root
 
 
-def _planned(root: Path, tmp_path: Path) -> list[list[str]]:
+def _ran(root: Path, warn: Callable[[list[str]], int]) -> tuple[int, list[list[str]]]:
+    """The gate's exit code on the pushed files with every graded step green, and the commands of the skill check."""
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "push")
-    grade = tmp_path / "grade"
-    grade.mkdir()
-    return [command for name, command in ci_prepush.plan(root, "base", grade) if name == "deleted skills"]
+    warned: list[list[str]] = []
+
+    def execute(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        asked = command[2] == MODULE
+        if asked:
+            warned.append(command)
+        return subprocess.CompletedProcess(command, warn(command[3:]) if asked else 0)
+
+    return ci_prepush.run(root, "base", execute), warned
 
 
 @pytest.mark.feature("prepush-deleted-skills")
-def test_a_push_that_deletes_or_renames_a_skill_plans_the_check_with_each_name(push: Path, tmp_path: Path) -> None:
+def test_a_push_that_deletes_or_renames_a_skill_plans_the_check_with_each_name(push: Path) -> None:
     (push / ROLE_SKILL).unlink()
     (push / "profiles/package/skills/fold-tasks").rename(push / "profiles/package/skills/fold-notes")
 
-    module = "scripts.ci_prepush.deleted_skills"
-    assert _planned(push, tmp_path) == [[sys.executable, "-m", module, "fold-tasks", "old-loop"]]
+    assert _ran(push, lambda skills: 0) == (0, [[sys.executable, "-m", MODULE, "fold-tasks", "old-loop"]])
 
 
 @pytest.mark.feature("prepush-deleted-skills")
 @pytest.mark.parametrize("gone", ["profiles/package/skills/fold-tasks/run.sh", GRADER])
-def test_a_push_that_deletes_no_skill_or_holds_no_check_plans_nothing(push: Path, tmp_path: Path, gone: str) -> None:
+def test_a_push_that_deletes_no_skill_or_holds_no_check_plans_nothing(push: Path, gone: str) -> None:
     (push / gone).unlink()
     if gone == GRADER:
         (push / SKILL).unlink()
 
-    assert _planned(push, tmp_path) == []
+    assert _ran(push, lambda skills: 0) == (0, [])
 
 
 @pytest.mark.feature("prepush-deleted-skills")
-@pytest.mark.parametrize(("status", "steps"), [("watching", 1), ("kept", 1), ("retired", 0)])
-def test_a_retired_deleted_skills_hold_plans_no_step(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, steps: int
-) -> None:
-    from scripts.swarm import hold_expiry
-    from tests.store_double import StoreDouble
-
-    redis = StoreDouble()
-    redis.set(f"{hold_expiry.KEY}:{ci_prepush.DELETED_SKILL_HOLD}", f'{{"status": "{status}"}}')
-    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+def test_a_skill_check_that_fails_never_refuses_the_push(push: Path) -> None:
     (push / SKILL).unlink()
 
-    assert len(_planned(push, tmp_path)) == steps
+    code, warned = _ran(push, lambda skills: 3)
+
+    assert (code, len(warned)) == (0, 1)
+    assert ci_prepush.passed(push)
 
 
 @pytest.fixture
@@ -100,18 +102,23 @@ def linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
 
 
 @pytest.mark.feature("prepush-deleted-skills")
-def test_the_check_refuses_and_names_every_linked_profile_that_lists_the_skill(
-    linked: dict[str, Path], capsys: pytest.CaptureFixture[str]
+def test_a_push_that_deletes_a_named_skill_warns_of_every_linked_profile_and_ends_green(
+    push: Path, linked: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.ci_prepush import deleted_skills
 
-    assert deleted_skills.main(["fold-tasks"]) == 1
+    (push / SKILL).unlink()
 
-    refused = [line for line in capsys.readouterr().out.splitlines() if line.startswith("::error::")]
-    assert len(refused) == 2
-    for line, manifest in zip(refused, (linked["alone"], linked["bundle"] / "profiles" / "lead")):
+    assert _ran(push, deleted_skills.main)[0] == 0
+
+    out = capsys.readouterr().out
+    warned = [line for line in out.splitlines() if line.startswith("::warning::")]
+    assert len(warned) == 2
+    for line, manifest in zip(warned, (linked["alone"], linked["bundle"] / "profiles" / "lead")):
         assert str(manifest / "profile.yml") in line
         assert "fold-tasks" in line and "nearest: fold-notes" in line
+    assert "::error::" not in out and "every cheap gate passed" in out
+    assert ci_prepush.passed(push)
 
 
 @pytest.mark.feature("prepush-deleted-skills")
@@ -124,7 +131,7 @@ def test_the_check_passes_when_no_linked_profile_misses_the_skill(
     for folder in (linked["bundle"], linked["alone"]):
         _write(folder / ".claude" / "skills" / "fold-tasks" / "SKILL.md", "---\nname: fold-tasks\n---\n")
     assert deleted_skills.main(["fold-tasks"]) == 0
-    assert "::error::" not in capsys.readouterr().out
+    assert "::warning::" not in capsys.readouterr().out
 
 
 @pytest.mark.feature("prepush-deleted-skills")

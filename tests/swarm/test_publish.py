@@ -106,6 +106,7 @@ def publication(repository, tmp_path, monkeypatch):
         "from pathlib import Path\n"
         "assert subprocess.check_output(['git', 'show', 'HEAD:chosen.txt'], text=True) == 'after'\n"
         "assert not subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], text=True)\n"
+        "print(os.environ.get('PUBLISH_GATE_PRINTS', ''))\n"
         "sys.exit(0) if os.environ.get('PUBLISH_GATE_UNSTAMPED') else None\n"
         "subprocess.run(['git', 'commit', '--allow-empty', '-qm', 'Different head'], check=True) if os.environ.get('PUBLISH_GATE_NEW_HEAD') else None\n"
         "head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True)\n"
@@ -199,6 +200,22 @@ def test_publication_commits_explicit_files_before_grading_and_pushing(publicati
         ("swarm", "t1", {**fields, "repository_branches": {str(repository): "engineer-test"}}, agent.name)
     ]
     assert git(worktree, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test"
+
+
+@pytest.mark.feature("prepush-deleted-skills")
+def test_a_publication_shows_the_warnings_of_its_green_check(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import publish
+
+    monkeypatch.setenv("PUBLISH_GATE_PRINTS", "ci_prepush: deleted skills\n::warning::a profile lists the skill")
+    publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    head = git(publication.root, "rev-parse", "HEAD")
+    assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
+    assert capsys.readouterr().err == "::warning::a profile lists the skill\n"
 
 
 @pytest.mark.feature("swarm-publish-prerequisite-branch")

@@ -60,7 +60,8 @@ def test_the_host_job_starts_nothing_once_every_hold_is_judged(monkeypatch: pyte
     probe = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
     monkeypatch.setattr(hold_expiry, "HOLDS", {"probe": probe})
     for name in hold_expiry.HOLDS:
-        store.redis.set(f"{hold_expiry.KEY}:{name}", '{"status": "retired", "activated_ms": 0}')
+        judged = '{"metric": "median_hours_open", "status": "retired", "activated_ms": 0}'
+        store.redis.set(f"{hold_expiry.KEY}:{name}", judged)
     host = local_host(store, "sw", {})
     assert host.run({"job": "hold expiry", "now_ms": NOW}, deadline=Deadline.after(5)) is False
     store.redis.delete(*(f"{hold_expiry.KEY}:{name}" for name in hold_expiry.HOLDS))
