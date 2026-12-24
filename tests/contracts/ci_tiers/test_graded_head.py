@@ -20,7 +20,6 @@ ELSEWHERE = {
     ("test.yml", "select"),
     ("test.yml", "lab-authority"),
     ("test.yml", "lab-verdict"),
-    ("test.yml", "lint-actions"),
     ("test.yml", "queue-fail-fast"),
     ("test.yml", "test-summary"),
 }
@@ -37,8 +36,9 @@ def _checkouts(file: str) -> Iterator[tuple[str, str, str]]:
         if str(job.get("uses", "")).startswith("./"):
             yield from _checkouts(job["uses"].rsplit("/", 1)[1])
         for step in job.get("steps", []):
-            if str(step.get("uses", "")).startswith("actions/checkout@"):
-                yield file, name, str(step.get("with", {}).get("ref", ""))
+            inputs = step.get("with", {})
+            if str(step.get("uses", "")).startswith("actions/checkout@") and "repository" not in inputs:
+                yield file, name, str(inputs.get("ref", ""))
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
