@@ -146,7 +146,7 @@ def page_view(state, fix_phase, watched):
     return {**state, **rows, "marks": marks, "phase_status": status, "_meta": {**meta, "limits": PAGE_LIMITS}}
 
 
-def doctor_holds(slug):
+def doctor_holds(slug: str) -> tuple[str, bool]:
     from redis import RedisError
 
     SwarmError = ports.swarm().store.SwarmError
