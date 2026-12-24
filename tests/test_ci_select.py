@@ -81,7 +81,9 @@ def test_a_change_to_the_test_harness_runs_the_full_suite(repo, changed):
 
 
 @pytest.mark.feature("ci-select-dependency-files-run-the-whole-suite")
-@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+@pytest.mark.parametrize(
+    "path", [".github/test-excludes.txt", ".github/test-constraints.txt", ".github/test-requirements.lock"]
+)
 def test_a_changed_dependency_file_runs_more_than_the_tests_that_name_it(repo: Path, path: str) -> None:
     write(repo, {"tests/test_names_it.py": f"PATH = {path!r}\n"})
     assert decide(repo, [path]) == ("full", [])
