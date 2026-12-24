@@ -809,7 +809,7 @@ def test_the_batch_read_check_fails_once_a_server_behind_is_believed_or_few_keys
 
     check = fresh_proof.CHECKS["batch-read-current"]
     assert check()
-    for name, broken in (("_newest", believed), ("READERS", 0)):
+    for name, broken in (("newest", believed), ("READERS", 0)):
         with patch.object(nats_batch, name, broken):
             assert not check()
 

@@ -361,6 +361,31 @@ def test_a_stream_that_cannot_be_asked_for_its_last_sequence_fails_the_read(monk
 
 
 @pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("unled", [1, 49, 50])
+def test_an_answer_that_names_no_leader_is_asked_for_again_for_five_seconds(
+    monkeypatch: pytest.MonkeyPatch, unled: int
+) -> None:
+    client, waits = _Client({}, []), list[float]()
+
+    async def electing(subject: str, payload: bytes, timeout: float) -> SimpleNamespace:
+        led = len(waits) >= unled
+        info = {"state": {"last_seq": 9 if led else 3}, "cluster": {"name": "c", **({"leader": "lead"} if led else {})}}
+        return SimpleNamespace(data=json.dumps(info).encode())
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(client, "request", electing)
+    monkeypatch.setattr(nats_batch.asyncio, "sleep", sleep)
+    if unled < 50:
+        assert asyncio.run(nats_batch.newest(_js(client), "S")) == (9, "lead")
+    else:
+        with pytest.raises(BusTimeout):
+            asyncio.run(nats_batch.newest(_js(client), "S"))
+    assert waits == [0.1] * unled
+
+
+@pytest.mark.feature("bus-state-batch")
 def test_headers_up_to_a_mark_wait_for_the_mark_past_a_heartbeat() -> None:
     client = _Client({}, [_msg("s.a", None, None, 1), _beat(1, 9), _msg("mark", None, None, 2)])
     found = asyncio.run(nats_batch.headers_up_to(_js(client), "S", ["s.*"], "mark"))
