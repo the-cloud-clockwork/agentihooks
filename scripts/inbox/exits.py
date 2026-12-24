@@ -351,7 +351,7 @@ def _settle_world_seats(
     _settle_peer_mail(inbox, slug, store, active, live)
     if slug in store.slugs():
         empty = seats - {agent.seat for agent in live}
-        _settle_unfillable(inbox, store, store.config(slug), empty)
+        _settle_unfillable(inbox, store, slug, empty)
 
 
 def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
@@ -427,7 +427,8 @@ def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", activ
                 inbox.send(BY, notice_address(inbox, item), _told(item, owner, exit_text), fyi=True)
 
 
-def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", config: "SwarmConfig", seats: set[str]) -> None:
+def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", slug: str, seats: set[str]) -> None:
+    config = store.config(slug)
     quiet = inbox.quiet(sorted(seats)) if seats else set()
     for seat in sorted(seats - quiet):
         why = _slave_seat_closed(store, seat) if SLAVE_SEAT.fullmatch(seat) else no_successor(seat, config)

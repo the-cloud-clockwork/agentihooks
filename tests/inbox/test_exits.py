@@ -1332,25 +1332,31 @@ def test_mail_waiting_at_a_slave_seat_is_withdrawn_once_the_seat_closes_for_good
 
 
 @pytest.mark.feature("slave-seat-mail-kept")
+@pytest.mark.parametrize(("before", "after"), [("", "m1"), ("m1", ""), ("m1", "m1")])
 def test_mail_waiting_at_a_slave_seat_follows_the_next_slave_to_its_hive(
-    redis: Any, monkeypatch: pytest.MonkeyPatch
+    redis: Any, monkeypatch: pytest.MonkeyPatch, before: str, after: str
 ) -> None:
     from scripts.hive import auth, scope
+
+    def started(hive: str, previous: str = "") -> AgentRecord:
+        name: str = store.next_name("sw", "slave")
+        record = AgentRecord(name, "slave", "slave", seat=SLAVE_SEAT, hive=hive)
+        admitted = store.start_execution("sw", record, previous)
+        store.seats.occupy(SLAVE_SEAT, name, 1)
+        return admitted
 
     monkeypatch.setattr(scope, "member", lambda: "")
     inbox, store = InboxStore(redis), RedisStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
     redis.sadd(auth.INDEX, "m1")
-    slave = slave_seated(store)
+    slave = started(before)
     item = inbox.send("sender", SLAVE_SEAT, "close my task")
-    inbox.deliver(item.id, slave.name)
+    InboxStore(redis, world=before).deliver(item.id, slave.name)
     slave_leaves(store, inbox, slave)
-    name: str = store.next_name("sw", "slave")
-    store.start_execution("sw", AgentRecord(name, "slave", "slave", seat=SLAVE_SEAT, hive="m1"))
-    store.seats.occupy(SLAVE_SEAT, name, 2)
+    following = started(after, slave.execution_id)
     exits.sweep(inbox, "sw", store, dict)
-    assert [mail.id for mail in InboxStore(redis, world="m1").pending_mail(name)] == [item.id]
+    assert [mail.id for mail in InboxStore(redis, world=after).pending_mail(following.name)] == [item.id]
     assert inbox.pending_items("sender") == []
 
 
