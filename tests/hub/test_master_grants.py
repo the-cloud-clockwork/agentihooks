@@ -223,7 +223,7 @@ def test_a_master_past_its_launch_is_refused(rig: Rig, state: str) -> None:
 @pytest.mark.feature("master-google-grant")
 def test_a_master_replaced_during_its_launch_is_refused(rig: Rig) -> None:
     master = rig.launch()
-    rig.launch(previous=master.execution_id)
+    rig.launch(previous=master.execution_id, placed="")
 
     assert refused(rig.ask(master)) == f"execution {master.execution_id} is not launching"
     assert rig.api.minted == []
