@@ -18,7 +18,6 @@ from tests.test_profile_render import world as world
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
-TEMPLATE = "doctrine://docs/{id*}{?offset,limit,etag}"
 HANDOFF = {"skill/handoff": {"templates/handoff.md": "# Handoff template\n"}}
 SECTION = "ANTON-CORE-CI-MANIFESTO#2.1"
 LAYER = """version: 1
@@ -97,6 +96,8 @@ async def test_a_document_is_listed_with_its_etag_and_read_in_parts(home: Path) 
 @pytest.mark.feature("mcp-disclosure-resources")
 async def test_document_ids_are_completed_from_the_callers_home(home: Path) -> None:
     from mcp.types import PromptReference, ResourceTemplateReference
+
+    from hooks.mcp._content import TEMPLATE
 
     ref = ResourceTemplateReference(uri=TEMPLATE)
     sections = ["MANIFESTO", "MANIFESTO#1", "MANIFESTO#2"]

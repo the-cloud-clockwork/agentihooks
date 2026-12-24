@@ -72,7 +72,7 @@ class CallerInstructions(Middleware):
         context: MiddlewareContext[mt.InitializeRequest],
         call_next: CallNext[mt.InitializeRequest, mt.InitializeResult | None],
     ) -> mt.InitializeResult | None:
-        result = await call_next(context)
+        result = await super().on_initialize(context, call_next)
         return None if result is None else await _instructed(result)
 
     async def on_discover(
@@ -80,5 +80,5 @@ class CallerInstructions(Middleware):
         context: MiddlewareContext[mt.DiscoverRequest],
         call_next: CallNext[mt.DiscoverRequest, mt.DiscoverResult | dict[str, Any]],
     ) -> mt.DiscoverResult | dict[str, Any]:
-        result = await call_next(context)
+        result = await super().on_discover(context, call_next)
         return await _instructed(result) if isinstance(result, mt.DiscoverResult) else result

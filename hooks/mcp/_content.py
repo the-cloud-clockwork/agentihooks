@@ -202,14 +202,14 @@ class DoctrineProvider(Provider):
     async def _list_resources(self) -> Sequence[Resource]:
         home = await caller_home()
         if home is None:
-            return []
+            return await super()._list_resources()
         documents = [_document_resource(document) for document in home.documents.values()]
         return [*documents, *(_asset_resource(key, file) for key, file in home.assets.items())]
 
     async def _list_prompts(self) -> Sequence[Prompt]:
         home = await caller_home()
         if home is None:
-            return []
+            return await super()._list_prompts()
         return [_prompt(composition) for composition in COMPOSITIONS if composition.main in home.documents]
 
 
@@ -225,6 +225,8 @@ class HomeSkills(SkillManifestProvider):
 
         from hooks.mcp._watch import refresh
 
+        if resource.skill_path not in await self.load_manifests():
+            raise ResourceError(f"this home no longer holds the skill {resource.skill_path}")
         folder = (await _home()).skills[resource.skill_path].folder
         content = await asyncio.to_thread((folder / resource.file_path).read_bytes)
         if etag(content) != resource.file.digest:

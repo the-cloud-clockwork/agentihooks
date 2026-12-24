@@ -55,7 +55,7 @@ class FailureLog(Middleware):
     async def on_message(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
         start = time.monotonic()
         try:
-            return await call_next(context)
+            return await super().on_message(context, call_next)
         except Exception as exc:
             log(
                 "MCP request failed",

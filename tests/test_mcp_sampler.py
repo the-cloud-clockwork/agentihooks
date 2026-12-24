@@ -81,6 +81,9 @@ def _gateway(monkeypatch: pytest.MonkeyPatch, content: str | None) -> Gateway:
 async def test_the_brief_is_hidden_and_refused_unless_a_sampler_is_configured(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settings: dict[str, str]
 ) -> None:
+    from hooks.mcp._sampler import NoSampler, configured
+
+    assert configured(settings) == NoSampler()
     server = _server(monkeypatch, settings)
     assert ("serves no brief" in capsys.readouterr().err) is bool(settings)
     async with caller(server, home) as client:

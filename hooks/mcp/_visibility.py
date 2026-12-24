@@ -56,7 +56,7 @@ class CallerVisibility(Transform):
         return await _shown(tools)
 
     async def get_tool(self, name: str, call_next: GetToolNext, *, version: VersionSpec | None = None) -> Tool | None:
-        found = await call_next(name, version=version)
+        found = await super().get_tool(name, call_next, version=version)
         if found is None or await allowed(found):
             return found
         return (await HIDDEN.list_tools([found]))[0]
@@ -67,7 +67,7 @@ class CallerVisibility(Transform):
     async def get_resource(
         self, uri: str, call_next: GetResourceNext, *, version: VersionSpec | None = None
     ) -> Resource | None:
-        found = await call_next(uri, version=version)
+        found = await super().get_resource(uri, call_next, version=version)
         if found is None or await allowed(found):
             return found
         return (await HIDDEN.list_resources([found]))[0]
@@ -78,7 +78,7 @@ class CallerVisibility(Transform):
     async def get_resource_template(
         self, uri: str, call_next: GetResourceTemplateNext, *, version: VersionSpec | None = None
     ) -> ResourceTemplate | None:
-        found = await call_next(uri, version=version)
+        found = await super().get_resource_template(uri, call_next, version=version)
         if found is None or await allowed(found):
             return found
         return (await HIDDEN.list_resource_templates([found]))[0]
@@ -89,7 +89,7 @@ class CallerVisibility(Transform):
     async def get_prompt(
         self, name: str, call_next: GetPromptNext, *, version: VersionSpec | None = None
     ) -> Prompt | None:
-        found = await call_next(name, version=version)
+        found = await super().get_prompt(name, call_next, version=version)
         if found is None or await allowed(found):
             return found
         return (await HIDDEN.list_prompts([found]))[0]
@@ -111,5 +111,5 @@ class GuardedTools(Transform):
         return [self._marked(tool) for tool in tools]
 
     async def get_tool(self, name: str, call_next: GetToolNext, *, version: VersionSpec | None = None) -> Tool | None:
-        found = await call_next(name, version=version)
+        found = await super().get_tool(name, call_next, version=version)
         return self._marked(found) if found is not None else None

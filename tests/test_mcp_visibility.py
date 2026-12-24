@@ -111,6 +111,7 @@ async def test_the_guarded_tools_are_marked_destructive_and_ask_the_user_only_wh
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hooks.mcp import build_server
+    from hooks.mcp._visibility import GUARDED
 
     async def marks() -> dict[str, tuple[bool, bool]]:
         async with caller(build_server(["conditions"]), None) as client:
@@ -125,6 +126,7 @@ async def test_the_guarded_tools_are_marked_destructive_and_ask_the_user_only_wh
     quiet = await marks()
     monkeypatch.setenv("AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION", "true")
     asking = await marks()
-    assert quiet["condition_set"] == quiet["condition_clear"] == (True, False)
-    assert asking["condition_set"] == asking["condition_clear"] == (True, True)
+    assert GUARDED == {"condition_set", "condition_clear"}
+    assert {quiet[name] for name in GUARDED} == {(True, False)}
+    assert {asking[name] for name in GUARDED} == {(True, True)}
     assert quiet["condition_list"] == asking["condition_list"] == (False, False)
