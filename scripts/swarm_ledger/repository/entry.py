@@ -42,7 +42,7 @@ class Entry:
 
     @property
     def pieces(self) -> Iterable[str]:
-        """The canonical text in pieces, so a caller never holds the whole of it."""
+        """The canonical text in pieces: one per stored part, or the one text the entry was made with."""
         return pieces(self.fragments) if self._text is None else (self._text,)
 
     def mutable(self) -> dict:

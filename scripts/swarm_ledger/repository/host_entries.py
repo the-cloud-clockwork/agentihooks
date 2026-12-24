@@ -62,7 +62,8 @@ def write(file: Path, generation: int, text: Iterable[str]) -> None:
                 stream.writelines(piece.encode() for piece in text)
             os.replace(staged, file)
         finally:
-            staged.unlink(missing_ok=True)
+            with suppress(OSError):
+                staged.unlink()
 
 
 def failed(saved: Future[None]) -> None:

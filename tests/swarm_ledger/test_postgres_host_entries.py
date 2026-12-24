@@ -18,7 +18,7 @@ STATE = {"title": "copy", "tasks": [], "_meta": {"rev": 1, "events": []}}
 @dataclass(frozen=True)
 class Copy:
     generation: int
-    pieces: str
+    pieces: Iterable[str]
 
 
 @pytest.fixture
