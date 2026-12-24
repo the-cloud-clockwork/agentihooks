@@ -54,6 +54,30 @@ def test_only_a_green_commit_with_both_images_is_picked(monkeypatch: pytest.Monk
 
 
 @pytest.mark.feature("dev-images-reach-services-as-one-batch")
+def test_every_page_of_registry_tags_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = {
+        "/v2/the-cloud-clockwork/agentihooks-swarm/tags/list?n=1000": (["dev-a"], {"link": '</next>; rel="next"'}),
+        "/next": (["dev-b"], {}),
+    }
+    monkeypatch.setattr(images, "_ask", lambda name, path: ({"tags": pages[path][0]}, pages[path][1]))
+    assert images.tags(images.SWARM) == {"dev-a", "dev-b"}
+
+
+@pytest.mark.feature("dev-images-reach-services-as-one-batch")
+def test_a_failed_registry_read_publishes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, ...]] = []
+
+    def refuse(*asked_for: str) -> None:
+        raise OSError("the registry is unreachable")
+
+    monkeypatch.setattr(images, "_ask", refuse)
+    monkeypatch.setattr(images, "_run", lambda *command: asked.append(command) or "")
+    with pytest.raises(OSError, match="unreachable"):
+        images.publish("o/r", NOW)
+    assert asked == []
+
+
+@pytest.mark.feature("dev-images-reach-services-as-one-batch")
 def test_the_chart_carries_both_digests_the_commit_and_the_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
