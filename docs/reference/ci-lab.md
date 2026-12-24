@@ -3759,12 +3759,12 @@ A mutant unit's key is the sha256 of the JSON, object keys sorted, of a list hol
 2. the function's source text, without the blank lines and comments above it;
 3. `expand_mutation.module_digest`: the syntax tree of the module's code outside its functions and
    methods, so whitespace and comments do not count;
-4. `expand_mutation.runner_digest`: the mutmut pin and the sha256 of every tracked file under
-   `scripts/ci_mutation/`;
-5. `stats_cache.runtime_digest`: the sha256 of the head's `.github/test-requirements.lock`, the
-   digest that picks the venv the mutants run on, or null without the file;
-6. the function's entry of `expand_mutation.covering`: test id to fingerprint;
-7. the unlisted test hashes described above.
+4. the digest of the pair of `expand_mutation.runner_digest`, the mutmut pin and the sha256 of every
+   tracked file under `scripts/ci_mutation/`, and `stats_cache.runtime_digest`, the sha256 of the
+   head's `.github/test-requirements.lock` that picks the venv the mutants run on, or null without
+   the file;
+5. the function's entry of `expand_mutation.covering`: test id to fingerprint;
+6. the unlisted test hashes described above.
 
 Its members are `<name>__mutmut_1` to `<name>__mutmut_<n>`, one per mutation mutmut creates in the
 function. A function whose mutants price over the 1800 second sandbox timeout gets several units
