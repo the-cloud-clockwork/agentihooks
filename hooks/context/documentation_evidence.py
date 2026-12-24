@@ -102,16 +102,16 @@ def commit_diff(link: str) -> str:
 
 
 def delivered_commits(source: dict[str, Any]) -> list[str]:
-    """The commit links a source task of a kind that closes on commits recorded, empty when it names none.
+    """The commit links a source task recorded, empty when it names none.
 
-    The done gate is imported here because the session start hook loads this module and needs none of it.
+    Its evidence counts only for a kind that stores its landed commit there. The done gate is imported here because
+    the session start hook loads this module and needs none of it.
     """
     from scripts.swarm import done_gate
 
-    if ledger_kinds.kind(source) not in done_gate.COMMITTED:
-        return []
     proof: dict[str, str] = source.get("proof") or {}
-    recorded: tuple[str, str] = (proof.get("evidence", ""), source.get("pr_url") or "")
+    evidence = proof.get("evidence", "") if ledger_kinds.kind(source) in done_gate.COMMITTED else ""
+    recorded: tuple[str, str] = (evidence, source.get("pr_url") or "")
     for links in map(str.split, recorded):
         if links and all(map(done_gate.COMMIT_LINK.fullmatch, links)):
             return links

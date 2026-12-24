@@ -170,6 +170,7 @@ def document(
         ("ci", LANDED, {"evidence": LANDED}),
         ("ops", "", {"evidence": LANDED}),
         ("ops", LANDED, {"command": "apply", "output": "applied"}),
+        ("troubleshoot", LANDED, {"evidence": LANDED.replace("a" * 40, "b" * 40)}),
     ],
 )
 def test_two_finished_sources_each_document_only_their_own_recorded_change(
