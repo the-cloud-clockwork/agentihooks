@@ -61,8 +61,10 @@ it, provision the lab heads bus and its scheduler and relay consumers, Redis, th
 and a readable shared git mirror. The scheduler also needs a writable private mirror store and
 access to the repository's `dev` branch to read its runner trust list and retry policy. Startup
 binds the listeners only after these clients and the scheduler have been built.
-While it reads `dev`, a git call that runs past its bound (30 seconds for the branch listing, 60 for
-the fetch) does not end the start: the scheduler prints `reading <repository> again in 2s: <error>`,
+Each new pod starts with an empty mirror, so its first fetch brings the whole repository and has
+`START_FETCH_TIMEOUT_S`, 300 seconds; the fetches of the passes keep `FETCH_TIMEOUT_S`, 60 seconds.
+While the start reads `dev`, a git call that still runs past its bound (30 seconds for the branch
+listing) does not end it: the scheduler prints `reading <repository> again in 2s: <error>`,
 waits and reads again until the remote answers. The listeners stay closed and the pod is not ready
 until then. A call the remote refuses still ends the start.
 
@@ -250,7 +252,7 @@ with `{"error": "a grade lookup names one full commit sha"}`. See
 | Symptom | Check and action |
 |---|---|
 | Startup fails before either listener appears | Check that `CI_LAB_RUNTIME_CONFIG` names a readable YAML file and run the runtime validator; missing required environment names also prevent startup |
-| The pod stays unready and its log repeats `reading <repository> again in 2s` | The remote does not answer git within the bound; check the network from the pod to the remote, and that the shared git mirror is current, since the fetch brings every object the mirror lacks. The start goes on by itself once the remote answers |
+| The pod stays unready and its log repeats `reading <repository> again in 2s` | The remote does not answer git within the bound; check the network from the pod to the remote. A fetch that is cut starts from zero, so a whole repository that needs more than 300 seconds never arrives. The start goes on by itself once the remote answers |
 | Startup fails while reading the repository | Check `git` on `PATH`, the shared mirror mount, private mirror store permissions, repository authentication and access to `dev` |
 | Startup fails with a `jsonschema.ValidationError` | Dev's `delivery.yaml` breaks its schema; the retry policy read validates it. See the troubleshooting table of [Retry policy](#retry-policy) |
 | Startup cannot reach a dependency | Check the Redis and object store settings and bus authentication; provision the lab heads stream and consumers before starting the scheduler |

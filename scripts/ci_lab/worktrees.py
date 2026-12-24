@@ -19,6 +19,7 @@ __all__ = ["Lab", "Mirror", "Unserved", "Worktrees", "answered", "empty", "lab"]
 
 UNSERVED_ERRORS = ("not our ref", "unadvertised object")
 ANSWER_WAIT_S = 2.0
+START_FETCH_TIMEOUT_S = 300.0
 
 WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR

@@ -104,7 +104,7 @@ from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
-from scripts.ci_lab.worktrees import Lab, Mirror, answered, lab
+from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
@@ -2351,8 +2351,8 @@ class MirrorExpander:
         return head
 
     def _on_dev(self, repo: str, path: str) -> str:
-        """Return one file of the repository's dev branch head."""
-        mirror = self._mirror(repo)
+        """Return one file of dev's head, its fetch bound for the empty mirror a start fills, not for a pass."""
+        mirror = replace(self._mirror(repo), timeout_s=START_FETCH_TIMEOUT_S)
         return self._git(mirror, "show", f"{self._dev_head(repo, mirror)}:{path}")
 
     def merge_base(self, repo: str, head: str) -> str:
