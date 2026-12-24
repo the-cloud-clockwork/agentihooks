@@ -339,8 +339,8 @@ journalctl --user -u agentihooks-hive --since "5 minutes ago" | grep 'hive spoke
 ```
 
 The spokes also beat the root hive's presence entry, key `root` in each `events` swarm's `hive-presence` bucket.
-Each spoke renews it when its poll starts and again every 15 seconds while the poll runs. When no spoke takes work in a pass, the
-hive waits 5 seconds before the next pass. The entry holds `heartbeat_ms` and `expires_ms` and lapses 45 seconds after the last beat. With the
+A thread beside the spokes renews it every 15 seconds, and each spoke renews it when its poll starts and every 15 seconds while the
+poll runs. When no spoke takes work in a pass, the hive waits 5 seconds before the next pass. The entry holds `heartbeat_ms` and `expires_ms` and lapses 45 seconds after the last beat. With the
 root credential its state subject can be read directly; the state stream name follows
 [Subjects and streams per swarm](swarm-bus-scope.md#subjects-and-streams-per-swarm):
 

@@ -2011,7 +2011,9 @@ The hub creates the hive buckets; members are not allowed to create them:
 | `account-slots` | Per harness and account, the executions holding one of its sessions and each hive's cap for it. A spoke reserves a slot here before launching, so hives sharing an account stay under its cap. |
 | `hive-slot-accounts` | Per hive, the harness and account pairs it has reported, so its beat renews every slot it holds. |
 
-A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds.
+A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds. The beats run on a thread and bus
+connection of their own beside the lane spokes, so a spoke held in a launch, a poll or a wait never makes a running
+hive look lost.
 
 ### Offer order
 
@@ -2832,9 +2834,9 @@ these hold:
 - this hub has watched presence for a full 45 seconds with no gap longer than one beat;
 - its swarm's config engine is `events`, and this hub has seen it on `events` for a full 45 seconds.
 
-Only spokes beat presence, and they poll only swarms on the `events` engine, so a swarm switched to `legacy` keeps
-its running executions however long its hives stay silent. After a switch back to `events` its spokes beat again
-before the 45 seconds pass. When the hub cannot read the swarm store, it keeps the swarms it last read and prints
+Only a hive that runs lane spokes beats presence, and only for swarms on the `events` engine, so a swarm switched to
+`legacy` keeps its running executions however long its hives stay silent. After a switch back to `events` its hives
+beat again before the 45 seconds pass. When the hub cannot read the swarm store, it keeps the swarms it last read and prints
 `hub: hive loss kept its last events swarms; the store read failed (<error>)`.
 
 The hub then publishes `execution.exited` with reason `hive-lost` for each of that hive's executions that are still
@@ -3597,7 +3599,7 @@ why and starts again after 30 seconds. Spokes take work from the bus and bind to
 creating them. Outside distributed mode `agentihooks swarm spoke` refuses, because the workstation then runs the
 swarm engine itself, but `agentihooks hive run` still starts the eng, ci, review and plan spokes: under the `events` engine
 the tick launches no workstation task and offers each one pinned to the root hive, so the root hive's lane spokes
-are its only taker, and only a spoke poll beats the hive's presence. `hive run` loads the operator env files before
+are its only taker, and only a hive that runs lane spokes beats presence. `hive run` loads the operator env files before
 the spokes read their bus settings, and a draining hive polls no spoke but keeps beating presence on every `events`
 swarm, so the hub never judges its running agents lost. Only a memory bus refuses the lane spokes, on every hive.
 The bus settings a member hive needs arrive with its

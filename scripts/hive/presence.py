@@ -2,7 +2,7 @@ import json
 import time
 from collections.abc import Callable
 
-from scripts.events.bus import Bus
+from scripts.events.bus import Bus, StateConflict
 from scripts.scheduler import process_interval
 
 BUCKET = "hive-presence"
@@ -15,10 +15,17 @@ def now_ms() -> int:
 
 
 def beat(bus: Bus, hive: str, at_ms: int) -> int:
+    """Renews the hive's record; a conflict means another beat of this hive landed first, so the record is as fresh."""
     store = bus.state(BUCKET)
     entry = store.get(hive)
     value = json.dumps({"heartbeat_ms": at_ms, "expires_ms": at_ms + TTL_MS}).encode()
-    return store.update(hive, value, entry.revision) if entry else store.create(hive, value)
+    try:
+        return store.update(hive, value, entry.revision) if entry else store.create(hive, value)
+    except StateConflict:
+        landed = store.get(hive)
+        if landed is None:
+            raise
+        return landed.revision
 
 
 def lost(bus: Bus, hive: str | None, at_ms: int) -> bool:

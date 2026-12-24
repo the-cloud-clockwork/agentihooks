@@ -259,6 +259,45 @@ def _wait_failed(exc: BaseException | None) -> None:
     print(f"hive lane spokes retry wait failed ({type(exc).__name__}: {exc}); sleeping instead", file=sys.stderr)
 
 
+def _present(
+    environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object] = time.sleep
+) -> None:
+    """Beats the hive's presence while ``serving``, apart from the lane loop, which one launch, poll or wait can hold
+    past the presence TTL. A hive that serves no lane beats nothing, since the reconciler reads a presence record as a
+    hive with spokes."""
+    if not lanes(environ.get(EXCLUDED_ENV)):
+        return
+    while serving():
+        try:
+            _keep_beating(environ, serving, wait)
+        except Exception as exc:
+            print(f"hive presence beats stopped ({type(exc).__name__}: {exc}); starting again", file=sys.stderr)
+            wait(IDLE_S)
+
+
+def _keep_beating(environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object]) -> None:
+    from scripts.events import factory
+    from scripts.events.config import BusConfig
+    from scripts.swarm import commands
+    from scripts.swarm.store import SwarmError, connect, store_errors
+
+    config = replace(BusConfig.from_environ(environ), provision=False)
+    bus = factory.open_bus(config)
+    try:
+        store, hive = scoped(connect(), config.credentials), commands.hive_id()
+        slugs: list[str] = []
+        while serving():
+            try:
+                slugs = readiness.Source(store).slugs()
+            except (SwarmError, *store_errors()) as exc:
+                print(f"hive presence kept its last swarms; the store read failed ({exc})", file=sys.stderr)
+            for slug in slugs:
+                presence.beat(bus.for_swarm(slug), hive, presence.now_ms())
+            wait(presence.BEAT_SECONDS)
+    finally:
+        bus.close()
+
+
 def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:
     if (environ.get(BACKEND_ENV) or DEFAULT_BACKEND) == "memory":
         print(
@@ -269,4 +308,6 @@ def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:
         return None
     thread = threading.Thread(target=_serve, args=(environ,), name="lane-spokes", daemon=True)
     thread.start()
+    beats = threading.Thread(target=_present, args=(environ, thread.is_alive), name="hive-presence", daemon=True)
+    beats.start()
     return thread
