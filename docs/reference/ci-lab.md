@@ -61,7 +61,9 @@ it, provision the lab heads bus and its scheduler and relay consumers, Redis, th
 and a readable shared git mirror. The scheduler also needs a writable private mirror store and
 access to the repository's `dev` branch to read its runner trust list and retry policy. Startup
 binds the listeners only after these clients and the scheduler have been built.
-Each new pod starts with an empty mirror, so its first fetch brings the whole repository and has
+A new pod keeps the git mirrors of the pod before it when a
+[cache policy](#bound-a-persistent-scheduler-cache) is set, so its first fetch brings only new
+commits. Without them the first fetch brings the whole repository, so it has
 `START_FETCH_TIMEOUT_S`, 300 seconds; the fetches of the passes keep `FETCH_TIMEOUT_S`, 60 seconds.
 While the start reads `dev`, a git call that still runs past its bound (30 seconds for the branch
 listing) does not end it: the scheduler prints `reading <repository> again in 2s: <error>`,
@@ -199,9 +201,13 @@ and no required flag, existing paths and startup behavior remain unchanged.
 
 The policy derives `CI_LAB_GIT_MIRROR` and `CI_LAB_MIRROR_STORE` under a Pod-specific
 generation in the root. An exclusive root lock protects ownership. A container restart in
-the same Pod retains healthy cache data; a replacement Pod starts a fresh generation and
-removes stale generations marked as owned. Foreign directories and symlink targets are
-preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
+the same Pod retains healthy cache data. A replacement Pod starts a fresh generation, moves the
+git mirrors (`store/*.git`) of each earlier healthy generation into it without the `*.lock` files
+a killed git left, and removes the rest of every earlier generation marked as owned. An invalid
+generation and a symlinked store or mirror are never adopted. Foreign directories and symlink
+targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
+A start that ends on a failed git call, a refusal by GitHub included, marks its generation
+invalid, so a damaged mirror never outlives the restart.
 
 Allocated blocks are scanned every ten seconds plus scan time, without following symlinks
 or counting hardlinks twice. This is an asynchronous threshold, so usage can overshoot the

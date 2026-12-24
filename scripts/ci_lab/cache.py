@@ -4,6 +4,7 @@ import fcntl
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
@@ -86,6 +87,28 @@ def _directory(path: Path) -> None:
         raise PolicyError(f"unsafe cache directory: {path}")
 
 
+def _invalid(generation: Path) -> bool:
+    marker = generation / ".invalid"
+    return marker.exists() or marker.is_symlink()
+
+
+def _folder(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def _adopt(previous: Path, generation: Path) -> None:
+    """Move the git mirrors of an earlier Pod's healthy generation into this Pod's, without the lock files a killed
+    git left, which refuse every later fetch; the root lock shows that no git still runs in them."""
+    if _invalid(previous) or not _folder(previous / "store"):
+        return
+    for mirror in sorted((previous / "store").glob("*.git")):
+        target = generation / "store" / mirror.name
+        if _folder(mirror) and not target.exists():
+            for stale in list(mirror.rglob("*.lock")):
+                stale.unlink()
+            mirror.rename(target)
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
@@ -93,16 +116,17 @@ def _generation(root: Path, pod: str) -> Path:
     if generation.exists() or generation.is_symlink():
         if not _marked(generation):
             raise PolicyError("current cache generation is not owned")
-        if (generation / ".invalid").exists() or (generation / ".invalid").is_symlink():
+        if _invalid(generation):
             shutil.rmtree(generation)
-    for previous in root.iterdir():
-        if previous.name != pod and _pod(previous.name) and _marked(previous):
-            shutil.rmtree(previous)
     if not generation.exists():
         generation.mkdir(mode=0o750)
         (generation / ".owner").write_text(MARKER)
     _directory(generation / "node")
     _directory(generation / "store")
+    for previous in list(root.iterdir()):
+        if previous.name != pod and _pod(previous.name) and _marked(previous):
+            _adopt(previous, generation)
+            shutil.rmtree(previous)
     return generation
 
 
@@ -189,6 +213,8 @@ def run(
     *,
     required: bool = False,
 ) -> int:
+    """Return what start answers over this Pod's cache generation, or over environ without a policy. A failed git call
+    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged."""
     configuration = _configuration(environ, required)
     if configuration is None:
         return start(environ)
@@ -202,6 +228,9 @@ def run(
         watcher.start()
         try:
             return start(resolved)
+        except subprocess.CalledProcessError:
+            (generation / ".invalid").touch()
+            raise
         finally:
             try:
                 watcher.close()
