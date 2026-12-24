@@ -13,7 +13,7 @@ rules:
         - forced-master-slot-reservation-refused.py
     patterns:
       - pattern-inside: |
-          def send_order(...):
+          def start(...):
               ...
       - pattern-inside: |
           $READING = $SLOTS.reserve_reading(...)
