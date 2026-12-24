@@ -122,11 +122,23 @@ def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_tas
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
-def test_done_on_a_direct_landing_closes_once_a_fresh_session_showed_the_named_check(
-    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str]
+def test_done_on_a_marked_direct_landing_leaves_the_check_to_the_ledger_and_hands_it_the_commit(
+    seated: Any, github: GitHub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store, rows, _ = seated
     rows.rows["t1"][fresh_proof.FIELD] = CHECK
+    written = rows.update_task
+
+    def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
+        if refusal := fresh_proof.require(store.redis, slug, {**rows.rows[task_id], **fields}):
+            raise SwarmError(refusal)
+        return written(slug, task_id, fields, **guards)
+
+    def require_landed(*args: Any) -> str:
+        pytest.fail("a hive worker may not write the pending record")
+
+    monkeypatch.setattr(rows, "update_task", update_task)
+    monkeypatch.setattr(fresh_proof, "require_landed", require_landed)
     capsys.readouterr()
     assert run("sw", "done", "--commit", COMMIT) == 1
     assert "waits for a session started after its release" in capsys.readouterr().err

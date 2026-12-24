@@ -2263,10 +2263,11 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
     print(json.dumps(result))
 
 
-def _require_shown(store: RedisStore, slug: str, task: dict[str, Any]) -> None:
-    """Refuse to close a landing an agent or the operator sees before a session started after it showed it."""
-    if waiting := fresh_proof.require_landed(store.redis, slug, task):
-        raise SwarmError(waiting)
+def _require_shown(task: dict[str, Any]) -> None:
+    """Refuse to close an unmarked landing an agent or the operator sees. The ledger write refuses a marked one and
+    registers its check, since a hive worker may not write that record."""
+    if refused := fresh_proof.unmarked(task):
+        raise SwarmError(refused)
 
 
 def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
@@ -2305,7 +2306,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
-    _require_shown(store, args.slug, {**row, "pr_url": args.commit or url or ""})
+    _require_shown({**row, "pr_url": args.commit or url or ""})
     link = args.pr or (args.commit if fresh_proof.marked(row) else "")
     fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
     closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
