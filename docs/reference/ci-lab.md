@@ -3256,8 +3256,11 @@ with its reason, and `ci_only` lists them with one more kind of job:
 | `writer-lock` | It runs a Postgres container and calls nested reusable workflows, and lab units run with no Docker daemon or network |
 | `<static job>/<job>` | A job of a workflow a static job calls that calls a further workflow. Its reason names that workflow |
 
-`python -m scripts.ci_lab.static_gates --root . --ci-only` prints one JSON line per such job in
-workflow order. On dev it prints:
+`--ci-only` prints one JSON line per such job in workflow order:
+
+```bash
+python -m scripts.ci_lab.static_gates --root . --ci-only
+```
 
 ```json
 {"job": "writer-lock", "reason": "runs a Postgres container and calls nested reusable workflows, and lab units run with no Docker daemon or network"}
@@ -3419,8 +3422,10 @@ python -m scripts.ci_lab.static_gates --root . \
   | python -c 'import json,sys; print(sorted({json.loads(line)["job"] for line in sys.stdin}))'
 ```
 
-On dev it prints
-`['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/scan', 'test-count', 'type-gate']`.
+```text
+['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/scan', 'test-count', 'type-gate']
+```
+
 The `checks` of a promotion grade hold one key per gate with units, so the six static gates
 appear there beside `unit`, the mutation gates the head has units for and `required`:
 
