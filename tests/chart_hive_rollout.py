@@ -213,6 +213,23 @@ def test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused() -> 
         raise AssertionError("a malformed appVersion must not fall back to the floating worker tag")
 
 
+def test_a_dev_hive_chart_runs_its_own_image_over_the_release_tag_and_a_release_chart_refuses_it() -> None:
+    digest = "dev@sha256:" + "a" * 64
+    image = f"ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:{digest}"
+    settings = ("workers.image.tag=release", f"workers.devImage={digest}")
+    objects = render(*settings)
+    worker = next(item for item in objects if item["kind"] == "Deployment")
+    assert worker["spec"]["template"]["spec"]["containers"][0]["image"] == image
+    assert hook_images(objects) == {image}
+    assert release_stamps(objects) == [None]
+    try:
+        render_released("2.17.467", *settings)
+    except subprocess.CalledProcessError as error:
+        assert "workers.devImage belongs to a dev hive chart" in error.stderr
+    else:
+        raise AssertionError("a release chart must not run a dev hive image")
+
+
 def release_stamps(objects: list[dict]) -> list[str | None]:
     """Name the release stamp on every worker hive pod template."""
     return [
@@ -514,6 +531,7 @@ if __name__ == "__main__":
     test_a_release_tag_worker_is_not_rolled_by_a_release_image_digest()
     test_a_released_chart_runs_its_hooks_on_the_hive_worker_of_its_own_version()
     test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused()
+    test_a_dev_hive_chart_runs_its_own_image_over_the_release_tag_and_a_release_chart_refuses_it()
     test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_version()
     test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker()
     test_worker_sandbox_profiles_preserve_shared_security()

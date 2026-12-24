@@ -1153,3 +1153,19 @@ def test_the_size_cap_check_fails_once_the_reported_count_judges_or_no_count_ref
         assert not check()
     with patch.object(merge_queue, "current_files", lambda raw, run: 3):
         assert not check()
+
+
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_the_lost_hive_check_fails_once_a_failed_sync_frees_the_lease_of_a_hive_that_is_down() -> None:
+    from scripts.hive import rollout
+
+    def frees(api: Any, namespace: str, name: str, owner: str, *_: str) -> None:
+        lease = api.request("GET", rollout.lease_path(namespace, name))
+        lease["spec"]["holderIdentity"] = ""
+        api.request("PUT", rollout.lease_path(namespace, name), lease)
+
+    check = fresh_proof.CHECKS["lost-hive-keeps-lease"]
+    assert check()
+    for wrong in (frees, lambda *_: None):
+        with patch.object(rollout, "abandon", wrong):
+            assert not check()

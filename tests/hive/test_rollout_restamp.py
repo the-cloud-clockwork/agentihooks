@@ -395,7 +395,7 @@ def test_the_syncfail_hook_unpauses_restamped_workers_even_when_abandon_fails(mo
         rollout.main()
     assert calls == [
         ("unpause", api, "hive", "a,b"),
-        ("abandon", api, "default", "agentihooks-hive-rollout", "hive/app"),
+        ("abandon", api, "default", "agentihooks-hive-rollout", "hive/app", "hive", "a,b"),
     ]
 
 

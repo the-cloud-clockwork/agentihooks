@@ -109,3 +109,53 @@ def test_the_release_chart_names_the_release_images(tmp_path: Path) -> None:
     assert after == before
     with pytest.raises(SystemExit):
         images.write_tags(tmp_path / "chart", "2.17.1581", "2.17.1581")
+
+
+@pytest.mark.feature("hives-follow-one-dev-chart")
+@pytest.mark.parametrize(
+    ("image", "age", "published"),
+    [
+        (ONE, timedelta(days=1), False),
+        (TWO, timedelta(hours=2, minutes=59), False),
+        (TWO, timedelta(hours=3), True),
+    ],
+)
+def test_a_hive_batch_needs_a_new_image_and_three_hours(image: str, age: timedelta, published: bool) -> None:
+    last = images.HiveBatch(OLD, ONE, NOW - age)
+    assert (images.held(last, images.HiveBatch(NEW, image, NOW), images.HIVE_WINDOW) is None) is published
+
+
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_a_hive_batch_takes_the_newest_green_commit_with_its_own_hive_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    red, no_image = "c" * 40, "d" * 40
+    monkeypatch.setattr(images, "tags", {images.HIVE: {f"dev-{red}", f"dev-{NEW}", f"dev-{OLD}"}}.__getitem__)
+    monkeypatch.setattr(images, "graded", lambda repository, commit: commit != red)
+    history = [red, no_image, NEW, OLD]
+    assert images.newest_hive("o/r", history, None) == NEW
+    assert images.newest_hive("o/r", history, images.HiveBatch(NEW, ONE, NOW)) is None
+
+
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_the_hive_chart_carries_its_image_and_stays_out_of_the_services_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chart = tmp_path / "chart"
+    shutil.copytree(ROOT / images.SOURCE, chart)
+    before = yaml.safe_load((chart / "values.yaml").read_text())
+    asked: list[tuple[str, ...]] = []
+    monkeypatch.setattr(images, "_run", lambda *command: asked.append(command) or "")
+    batch = images.HiveBatch(NEW, ONE, NOW)
+    images.package_hive(batch, chart, tmp_path)
+    after = yaml.safe_load((chart / "values.yaml").read_text())
+    assert before["workers"].pop("devImage") == ""
+    assert after["workers"].pop("devImage") == f"dev@{ONE}"
+    assert after == before
+    [command] = asked
+    assert command[command.index("--version") + 1] == batch.version == "0.2.0-dev.20261224120000"
+    assert command[command.index("--app-version") + 1] == "dev"
+    services = "0.1.0-dev.20261224130000"
+    monkeypatch.setattr(images, "tags", lambda name: {"2.17.1581", services, batch.version})
+    monkeypatch.setattr(images, "_run", lambda *command: (chart / "Chart.yaml").read_text())
+    assert images.last_hive_batch() == batch
+    assert not images.VERSION.fullmatch(batch.version)
+    assert not images.HIVE_VERSION.fullmatch(services)

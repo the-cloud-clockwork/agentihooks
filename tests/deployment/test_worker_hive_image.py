@@ -531,6 +531,34 @@ def test_the_kind_job_publishes_the_proven_image_on_dev_pushes_after_the_chart_p
     assert "localhost:5001/agentihooks-hive-worker:dev" in publish["run"]
 
 
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_the_dev_hive_image_is_kept_per_commit_under_a_development_version_above_the_newest_release(
+    tmp_path: Path,
+) -> None:
+    from packaging.version import Version
+
+    steps = hive_jobs()["kind"]["steps"]
+    publish = next(step for step in steps if step.get("name") == "Publish the proven hive worker image")
+    assert "--tag ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:dev-$GITHUB_SHA " in publish["run"]
+    assert '--build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}"' in PROOF.read_text()
+    build = next(step for step in steps if "kind-proof.sh" in step.get("run", ""))
+    refs = "".join(f"abc\\trefs/tags/{tag}\\n" for tag in ("v2.17.1581", "v2.17.1580", "v2.17.99"))
+    git = tmp_path / "git"
+    git.write_text(f"#!/bin/sh\nprintf '{refs}'\n")
+    git.chmod(0o755)
+    script = build["run"].replace("bash deploy/worker/kind-proof.sh", 'printf %s "$AGENTIHOOKS_VERSION"')
+    done = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_RUN_NUMBER": "77"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    built = Version(done.stdout)
+    assert built.is_devrelease
+    assert Version("2.17.1581") < built < Version("2.17.1582")
+
+
 @pytest.mark.parametrize(("installed", "downloads"), [(True, 0), (False, 2)])
 def test_the_kind_job_keeps_the_runner_kind_and_downloads_only_without_one(tmp_path, installed, downloads):
     step = next(step for step in hive_jobs()["kind"]["steps"] if step.get("name") == "Install kind")

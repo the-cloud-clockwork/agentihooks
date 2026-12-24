@@ -210,6 +210,31 @@ def test_abandon_on_a_preroll_sync_failure_frees_the_lease_and_clears_a_stale_he
     assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
 
 
+@pytest.mark.feature("hives-follow-one-dev-chart")
+@pytest.mark.parametrize(
+    ("served_before", "serves_after", "holder"),
+    [(True, False, "first"), (True, True, ""), (False, False, "")],
+)
+def test_a_failed_sync_keeps_the_lease_only_when_the_hive_it_found_serving_is_lost(
+    served_before: bool, serves_after: bool, holder: str
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    if not served_before:
+        cluster.pod_reads = [[pod("worker-a", ready="False")]]
+    hive = module.Hive("hive", None, "hive-worker-hive")
+    module.acquire(cluster, "default", "shared", "first", timeout=0, hive=hive)
+    cluster.healthy = serves_after
+    module.abandon(cluster, "default", "shared", "first", "hive", "hive-worker-hive")
+    assert cluster.lease["spec"]["holderIdentity"] == holder
+    if holder:
+        with pytest.raises(TimeoutError):
+            module.acquire(cluster, "default", "shared", "second", timeout=0, cool_off_seconds=0)
+        cluster.healthy = True
+        module.release(cluster, "default", "shared", "first", "hive", "hive-worker-hive")
+        assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
 def test_clear_frees_a_lease_and_drops_the_release_failed_marker() -> None:
     module = rollout()
