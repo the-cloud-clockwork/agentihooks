@@ -17,7 +17,7 @@ from scripts.swarm_ledger import new_ledger
 from tests.test_package_swarm_skills import test_swarm_skills_pass_the_skill_gate as skill_gate
 from tests.test_profile_render import world as world
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("package-fastmcp-doctrine")]
+pytestmark = pytest.mark.unit
 
 PACKAGE = sidecar.PACKAGE
 TEMPLATES = PACKAGE / "templates"
@@ -54,6 +54,7 @@ def _render(role: str) -> Path:
 
 
 @pytest.mark.parametrize("role", manifestos.roles())
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check(
     package: Path, capsys: pytest.CaptureFixture[str], role: str
 ) -> None:
@@ -78,6 +79,7 @@ def test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check(
 
 
 @pytest.mark.parametrize("asset", sorted(name for names in ASSETS.values() for name in names))
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_a_package_that_lost_an_asset_is_refused(package: Path, asset: str) -> None:
     (package / asset).unlink()
 
@@ -85,6 +87,7 @@ def test_a_package_that_lost_an_asset_is_refused(package: Path, asset: str) -> N
         _render("engineer")
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_an_engineer_reads_a_section_by_its_citation(package: Path) -> None:
     from scripts.profiles import doctrine
 
@@ -93,6 +96,7 @@ def test_an_engineer_reads_a_section_by_its_citation(package: Path) -> None:
     assert text.startswith("## 3. Caller Identity and State")
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_the_skill_passes_the_skill_gate_and_every_reference_is_linked() -> None:
     skill_gate(SKILL.name)
     text = (SKILL / "SKILL.md").read_text()
@@ -102,10 +106,12 @@ def test_the_skill_passes_the_skill_gate_and_every_reference_is_linked() -> None
     assert not re.search(r"manifesto|§|~/\.claude/skills", "".join(path.read_text() for path in kept), re.I)
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_the_handoff_template_passes_the_handoff_check() -> None:
     assert handoff.problems((TEMPLATES / "handoff.md").read_text(), lambda address: True) == []
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_the_pull_request_template_asks_for_every_section_and_passes_once_filled() -> None:
     text = (TEMPLATES / "pull-request.md").read_text()
 
@@ -113,10 +119,12 @@ def test_the_pull_request_template_asks_for_every_section_and_passes_once_filled
     assert pr_body.missing_sections(re.sub(r"<!--.*?-->", "Filled.", text, flags=re.S)) == []
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_the_changelog_template_opens_with_a_section_the_release_notes_read() -> None:
     assert ci_changelog_fragments.heading_problems((TEMPLATES / "changelog.md").read_text()) == []
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_the_ledger_template_builds_a_ledger_whose_task_is_build_ready() -> None:
     content = json.loads((TEMPLATES / "ledger-content.json").read_text())
 
