@@ -17,13 +17,17 @@ from typing import Any
 
 from hooks.lifecycle.guard import _home
 from hooks.lifecycle.refresh import _closing_marker
-from scripts.quick.member import Member
+from scripts.quick import grace, registry
+from scripts.quick.layout import MASTER
+from scripts.quick.member import Member, master_folder
 from scripts.quick.member import find as find_member
 from scripts.quick.registry import PENDING
 
 CLOSE_ENV = "AGENTIHOOKS_HANDOFF_CLOSE_OLD"
 CLAIM_HOLD_S = 180
 RELAUNCH_S = 3600
+HOLD_POLL_S = 5.0
+HOLD_LIMIT_S = 7 * 24 * 3600
 
 
 def due(payload: dict, environ: dict, status: str) -> bool:
@@ -88,12 +92,40 @@ def close_and_relaunch(close_argv: list[str], relaunch_argv: list[str], claim: P
     _ran(relaunch_argv, RELAUNCH_S, "relaunch")
 
 
+def _outlast(folder: Path, pid: int, claim: Path) -> bool:
+    """Wait while the operator talks to the live master of the quick swarm in ``folder``; whether it still runs."""
+    while (alive := Path(f"/proc/{pid}").exists()) and grace.held(folder):
+        claim.touch()
+        time.sleep(HOLD_POLL_S)
+    return alive
+
+
+def close_master(close_argv: list[str], relaunch_argv: list[str], claim: Path, folder: Path, pid: int) -> None:
+    """``close_and_relaunch`` for a quick master once the operator lets it go, or its successor alone when it has died
+    meanwhile; nothing when its handoff was taken back."""
+    alive = _outlast(folder, pid, claim)
+    swarm = registry.load(folder)
+    seat = swarm.seat(MASTER) if swarm else None
+    if seat is None or seat.state != PENDING:
+        claim.unlink(missing_ok=True)
+    elif alive:
+        close_and_relaunch(close_argv, relaunch_argv, claim)
+    else:
+        _ran(relaunch_argv, RELAUNCH_S, "relaunch")
+
+
 def close(command: list[str], marker: Path, record: Path, claim: Path) -> None:
     marker.touch()
     if _ran(command, 120, "terminate"):
         record.unlink(missing_ok=True)
     else:
         claim.unlink(missing_ok=True)
+
+
+def close_held(command: list[str], marker: Path, record: Path, claim: Path, folder: Path, pid: int) -> None:
+    """``close`` for a quick master whose session moved to another account, once the operator lets it go."""
+    _outlast(folder, pid, claim)
+    close(command, marker, record, claim)
 
 
 def _claim(pid: int, session_id: str) -> Path:
@@ -129,17 +161,20 @@ def on_stop(payload: dict[str, Any]) -> bool:
         return False
     if not _claimed(pid, session_id):
         return False
+    claim = _claim(pid, session_id)
     if quick is not None:
-        job = (close_and_relaunch, close_command(pid, keep_pane=True), relaunch_command(quick), _claim(pid, session_id))
-        fork_and_call(*job, timeout_sec=RELAUNCH_S + 180, task_name="quick-handoff-close")
+        commands = (close_command(pid, keep_pane=True), relaunch_command(quick), claim)
+        if quick.seat.seat == MASTER:
+            held = (close_master, *commands, quick.folder, pid)
+            fork_and_call(*held, timeout_sec=HOLD_LIMIT_S, task_name="quick-master-handoff-close")
+        else:
+            job = (close_and_relaunch, *commands)
+            fork_and_call(*job, timeout_sec=RELAUNCH_S + 180, task_name="quick-handoff-close")
         return True
-    fork_and_call(
-        close,
-        close_command(pid),
-        _closing_marker(pid, dict(os.environ)),
-        handoff_record(pid, session_id),
-        _claim(pid, session_id),
-        timeout_sec=180,
-        task_name="handoff-close",
-    )
+    ending = (close_command(pid), _closing_marker(pid, dict(os.environ)), handoff_record(pid, session_id), claim)
+    if folder := master_folder(os.environ):
+        held = (close_held, *ending, Path(folder), pid)
+        fork_and_call(*held, timeout_sec=HOLD_LIMIT_S, task_name="quick-master-close")
+    else:
+        fork_and_call(close, *ending, timeout_sec=180, task_name="handoff-close")
     return True

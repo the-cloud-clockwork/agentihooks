@@ -12,10 +12,12 @@ from hooks.context import keep_going
 from hooks.context.context_usage import left_pct, used_tokens
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
+from scripts.quick import grace as quick_grace
 from scripts.quick import handoff as quick_handoff
 from scripts.quick import paths as quick_paths
 from scripts.quick.member import Member
 from scripts.quick.member import find as find_member
+from scripts.quick.registry import PENDING
 from scripts.swarm import expert_launch, naming
 
 _INSTRUCTIONS = (
@@ -382,6 +384,8 @@ def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, env
     found = _quick(environ) if session_id else None
     used = _used(session_id) if found else None
     if found is None or used is None or used < _gate_limit() * 1000 or tool_name in _READ_TOOLS:
+        return None
+    if found.seat.state == PENDING and quick_grace.holds(found):
         return None
     if tool_name in _WRITE_TOOLS and _handoff_write(tool_input):
         return None

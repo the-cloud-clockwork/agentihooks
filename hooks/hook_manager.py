@@ -661,6 +661,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
 
     run = budget.run
     _keep_typed_time(payload)
+    _quick_grace("typed", payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -1119,6 +1120,18 @@ def _keep_typed_time(payload: dict[str, Any]) -> None:
     keep_typed(payload.get("prompt", ""))
 
 
+def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
+    """Keep when the operator typed to a quick master, when it last worked and when its turn ended."""
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.context.quick_swarm import grace
+
+        grace(moment, payload)
+    except Exception as e:
+        log("quick master time not kept", {"moment": moment, "error": str(e)})
+
+
 def _swarm_outcome(payload: dict) -> None:
     if sys.platform == "win32":
         return
@@ -1538,6 +1551,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("swarm activity record failed", {"error": str(e)})
     _swarm_heartbeat("working", payload=payload)
+    _quick_grace("worked", payload)
 
     from hooks.context.swarm_gates import pretool as _swarm_gates
 
@@ -2305,6 +2319,7 @@ def on_stop(payload: dict) -> None:
 
     metrics = parse_transcript_metrics(transcript_path) if transcript_path else {}
     _swarm_heartbeat("idle", payload=payload)
+    _quick_grace("answered", payload)
     _master_login_checkpoint()
     log(
         "Claude stopped",

@@ -23,6 +23,7 @@ GRACE_S = GRACE_MS // 1000
 LATE_MS = 120_000
 KIND = "held handoff"
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
+STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
     "handoff-held",
@@ -43,15 +44,19 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
 
 
 def freed_at(redis: Any, slug: str, name: str) -> int:
-    """When his last message stops holding ``name``: 300 seconds after it, and not before its answer ended or its
-    session hung; 0 when he never typed to it."""
-    from scripts.swarm.health import findings as health
-
+    """When his last message stops holding ``name``; 0 when he never typed to it."""
     times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
     last = max((at for at in times if at is not None), default=None)
     if last is None:
         return 0
-    answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
+    return released_at(last, idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name))
+
+
+def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) -> int:
+    """The rule for the master of a ledger swarm and of a quick one: a message typed at ``last`` holds it for 300
+    seconds, and not less than until its answer ended or its session hung."""
+    from scripts.swarm.health import findings as health
+
     if answered is not None and answered >= last:
         ended = answered
     elif beat is None or (beat["state"] == idle.IDLE and beat["at"] >= last):
@@ -86,7 +91,7 @@ def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> di
 def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Container[str], now_ms: int) -> None:
     """Refuse a command that would end one of ``agents`` while the operator talks to it."""
     if names := staying(store, slug, agents, live, now_ms):
-        raise SwarmError(f"{names[0]} stays in its seat: {TALKING}; try again later")
+        raise SwarmError(STAYS.format(name=names[0]))
 
 
 def _key(store: RedisStore, slug: str, name: str) -> str:

@@ -46,13 +46,15 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
 
 def quick_folder(words: str) -> str:
     """The folder of the quick swarm this session is the master of; empty for any other session, and for the opening
-    prompt of a successor, which holds a handoff and is not the operator's."""
+    prompt of a successor, which holds a handoff, may start with the profile check and is not the operator's."""
+    from scripts.profiles import binding
     from scripts.quick import layout, member, paths
 
     folder = member.master_folder(os.environ)
-    if folder and words.strip() == paths.read_text(paths.opening(Path(folder), layout.MASTER)).strip():
+    if not folder or words.strip().startswith(binding.PROMPT):
         return ""
-    return folder
+    opening = paths.read_text(paths.opening(Path(folder), layout.MASTER)).strip()
+    return "" if words.strip() == opening else folder
 
 
 def limits(payload: Mapping[str, Any], typed: bool) -> str:

@@ -1,8 +1,11 @@
-"""The quick swarm block a quick swarm member receives, once at its start and once after each compaction."""
+"""The quick swarm block a quick swarm member receives, once at its start and once after each compaction, and the times
+the operator's grace of a quick master reads."""
 
 import json
 import os
 from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
 
 STATE_DIR = "quick_refocus"
 
@@ -22,3 +25,30 @@ def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = Non
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"delivered": True, "last": event}))
     return seeds.block(found) if due else ""
+
+
+def grace(moment: str, payload: Mapping[str, Any]) -> None:
+    """Keep the time of a moment the operator's grace of a quick master reads: he typed to it, it worked, its turn
+    ended. A sub agent's end is no end of the master's answer."""
+    from scripts.quick import grace as kept
+    from scripts.quick import member
+
+    if moment == kept.TYPED:
+        folder = _typed_to(payload)
+    else:
+        folder = "" if moment == kept.ANSWERED and payload.get("agent_id") else member.master_folder(os.environ)
+    if folder:
+        kept.keep(Path(folder), moment)
+
+
+def _typed_to(payload: Mapping[str, Any]) -> str:
+    """The folder of the quick swarm whose master the operator typed this prompt to; empty for any other prompt."""
+    from hooks.context import master_checkpoints, scheduled_prompts
+    from hooks.context.swarm_heartbeat import is_operator_prompt
+
+    words = str(payload.get("prompt") or "")
+    if scheduled_prompts.fired(str(payload.get("session_id") or ""), words):
+        return ""
+    if not is_operator_prompt(words, os.environ.get("AGENTIHOOKS_SWARM", "")):
+        return ""
+    return master_checkpoints.quick_folder(words)

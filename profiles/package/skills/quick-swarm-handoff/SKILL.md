@@ -36,6 +36,11 @@ The quick swarm block names your seat folder. Everything goes there.
    it to the operator, or to the master from an engineer seat. Done when it
    prints that the handoff was accepted.
 
+   From the master seat it can print that the handoff is accepted and held:
+   the operator typed to you in the last 300 seconds, or your answer to him is
+   not finished. Stay, answer him and do not run the command again. The
+   handoff completes itself once he has been quiet that long.
+
 5. Stop. At your next stop this session ends with its pane kept, and the
    successor opens in the same pane with the seat's seed and your handoff as
    its opening prompt. If it does not, the pane shows the reason and the command

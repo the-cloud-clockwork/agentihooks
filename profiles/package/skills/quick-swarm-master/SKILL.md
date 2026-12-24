@@ -134,6 +134,14 @@ When it cannot, it names the reason, accepts nothing and this session stays
 open. Otherwise it ends this session at its next stop with its pane kept, and
 the successor opens in the same pane from the handoff.
 
+While the operator talks to you the handoff is accepted and held: you stay for
+300 seconds after his last typed message and until your answer to it is
+finished, then it completes itself. Answer him meanwhile. When he wants you to
+go on instead, take it back with `agentihooks quick relaunch master --folder
+<folder> --adopt`, run by yourself. `quick relaunch master --force` and
+`agentihooks quick stop` are refused during that time; run `agentihooks quick
+stop --now` when he told you to stop the swarm.
+
 When the start still fails after the session ended, the pane shows the reason,
 the command that starts the seat again and the way back to its last session.
 The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly
@@ -147,7 +155,8 @@ Of the master's seat, the same command works, also when its session died
 without a handoff: `agentihooks quick relaunch master --folder <folder>
 --force`. Run it from any pane or a plain shell on that computer, the seat's
 own pane included. It ends a master that still runs, so use it only on one
-that is dead or unusable. The successor opens with the master's seed and the
+that is dead or unusable. A dead one is replaced at once; one that runs while
+the operator talks to it is kept. The successor opens with the master's seed and the
 last handoff the seat holds, which can be older than the session that died. A
 seat that reads `launching` is refused while its start can still run. After 15
 minutes the start counts as cut off, by a restart of the computer for example,
