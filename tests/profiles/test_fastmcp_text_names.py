@@ -6,7 +6,7 @@ import inspect
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -198,8 +198,9 @@ def test_every_name_the_migration_page_calls_gone_is_gone() -> None:
         with pytest.raises((ImportError, AttributeError)):
             _resolve(name)
     for keyword in keywords:
+        old: dict[str, Any] = {keyword: None}
         with pytest.raises(TypeError, match=keyword):
-            FastMCP("old", **{keyword: None})
+            FastMCP("old", **old)
 
 
 @pytest.mark.parametrize(
@@ -267,7 +268,7 @@ async def test_the_server_template_answers_and_refuses(tmp_path: Path) -> None:
     exec(compile(SERVER.read_text(), str(SERVER), "exec"), space)
     server = space["build_server"](folder)
 
-    async with Client(server) as client:
+    async with cast(Any, Client(server)) as client:
         tools = await client.list_tools()
         assert sorted(tool.name for tool in tools) == ["list_notes", "read_note", "whoami"]
         assert all(tool.annotations and tool.annotations.read_only_hint for tool in tools)
