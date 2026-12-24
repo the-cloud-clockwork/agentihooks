@@ -1099,3 +1099,19 @@ def test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_
     for wrong in (waits, ageless, rereads):
         with patch.object(monitor.Readings, "answer", wrong):
             assert not check()
+
+
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_the_lost_hive_check_fails_once_a_failed_sync_frees_the_lease_of_a_hive_that_is_down() -> None:
+    from scripts.hive import rollout
+
+    def frees(api: Any, namespace: str, name: str, owner: str, *_: str) -> None:
+        lease = api.request("GET", rollout.lease_path(namespace, name))
+        lease["spec"]["holderIdentity"] = ""
+        api.request("PUT", rollout.lease_path(namespace, name), lease)
+
+    check = fresh_proof.CHECKS["lost-hive-keeps-lease"]
+    assert check()
+    for wrong in (frees, lambda *_: None):
+        with patch.object(rollout, "abandon", wrong):
+            assert not check()
