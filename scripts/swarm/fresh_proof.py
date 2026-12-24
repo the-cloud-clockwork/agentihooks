@@ -247,6 +247,38 @@ def _unloaded_repo_fix() -> bool:
     return asked == (False, True, True) and kept.hset.call_count == 2
 
 
+def _late_store_receipt() -> bool:
+    """Whether a start the store did not answer is kept, and a later tool call hands its receipts, with that start, to
+    a process of its own."""
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call, patch
+
+    from hooks import _async, config
+    from hooks.context import fresh_receipt
+    from scripts.swarm import store as stores
+
+    clock = Mock(return_value=1000.5)
+    answers = [stores.Unreachable("probe"), SimpleNamespace(redis=None)]
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(fresh_receipt, "time", SimpleNamespace(time=clock)),
+        patch.object(stores, "connect", side_effect=answers) as connect,
+        patch.object(_async, "fork_and_call") as fork,
+        patch(f"{__name__}.record", return_value=[]) as recorded,
+    ):
+        try:
+            fresh_receipt.run({"session_id": "probe", "source": "startup"})
+        except stores.Unreachable:
+            clock.return_value += fresh_receipt.GAPS_S[0]
+        fresh_receipt.retry({"session_id": "probe"})
+        waited = connect.call_count == 1
+        later, *values = fork.call_args.args
+        later(*values)
+        return waited and recorded.call_args == call(None, "probe", "startup", 1_000_000)
+
+
 def _thread_patch_scan_offline() -> bool:
     """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
     from scripts import ci_thread_patches
@@ -760,6 +792,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
+    "late-store-receipt": _late_store_receipt,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "landing-tries-again": fresh_checks.landing_tries_again,
