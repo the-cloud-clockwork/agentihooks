@@ -380,6 +380,7 @@ def main(argv: list[str]) -> int:
     buckets.provision(bus)
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
+    admission.seats = functools.partial(bus.state, "account-slots")
     copier = None
     if source is not None:
         admission.copy()

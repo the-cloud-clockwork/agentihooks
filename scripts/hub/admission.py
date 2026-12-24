@@ -6,8 +6,11 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -62,6 +65,7 @@ CLAIM_FIELDS = (
 )
 NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
+READS_ASIDE = 16  # pragma: no mutate
 
 
 def release_key(text: str) -> Version | None:
@@ -164,6 +168,13 @@ class Admission:
         self._store, self.ledger, self.clock = store, ledger or LedgerClient(service=True), clock
         self.source = source or readiness.Source(store, self.ledger)
         self.view = admission_view.Narrow(lambda: self.store, self.ledger, self.source)
+        self.seats: Callable[[], Any] | None = None
+        self._readers = ThreadPoolExecutor(READS_ASIDE, "admission-read")
+
+    def _aside[T](self, read: Callable[[], T]) -> Future[T]:
+        """Starts a read beside the admission; its error is raised where the answer is taken, and an admission that
+        ends before that leaves the read to finish alone."""
+        return self._readers.submit(copy_context().run, read)
 
     @property
     def store(self) -> RedisStore:
@@ -212,6 +223,7 @@ class Admission:
         timer.mark("held")
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
         view = self.view.task(slug, task_id, timer.mark)
+        kept_slots = self._aside(lambda: self._reserved(slug, view.rows[task_id], request["hive"]))
         if withdrawn := admission_view.withdrawal(
             SimpleNamespace(key=task_id, version=generation, data={"lane": lane}), view
         ):
@@ -232,7 +244,7 @@ class Admission:
         if self._unclaimable(slug, request, view.rows):
             return None
         timer.mark("cap")
-        reserved = self._reserved(slug, view.rows[task_id], request["hive"])
+        reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
@@ -247,8 +259,9 @@ class Admission:
                 held: dict[str, str] = {hive_admission.HELD: full}
                 return held
             timer.mark("full")
+            heads = self._aside(partial(self._heads, slug, view.rows[task_id]))
             with self._claiming(offer, request["hive"]):
-                admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm)
+                admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
         if admitted is None:
             refused(slug, request, "another holder took the claim")
             return None
@@ -382,7 +395,7 @@ class Admission:
         if record is None:
             return ""
         harnesses = offer_quota.permitted(self.store.config(slug), request["lane"], task)
-        if admission_seats.available(request["hive"], record.get("slots"), harnesses, self.clock()):
+        if admission_seats.available(request["hive"], record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
         return "no free account seat on the asking hive"
 
@@ -551,6 +564,7 @@ class Admission:
         doc: dict[str, Any],
         timer: _StepTimer,
         swarm: SwarmTurn,
+        heads: Future[dict[str, str]],
     ) -> dict[str, Any] | None:
         from scripts.hive import orders
         from scripts.swarm import launch_check, preempt, profile_choice, prompt, tick
@@ -590,7 +604,7 @@ class Admission:
             self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
             self.store.seats.occupy(seat, name, now)
             claimed: dict[str, Any] = {**row, **live}
-            claimed.update(self._continuation(slug, claimed, rows))
+            claimed.update(self._continuation(slug, claimed, rows, heads.result))
             timer.mark("continuation")
             claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
             members: list[str] = claimed.get("group_members") or []
@@ -637,9 +651,23 @@ class Admission:
             return tick._stack_base(task, rows, config.repo_origin, stack.repo_key)
         return tick._stack_base(task, rows, config.repo)
 
-    def _continuation(self, slug: str, task: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
+    def _heads(self, slug: str, row: dict[str, Any]) -> dict[str, str]:
+        """The remote heads of every branch a claim of the row may continue from, a protected branch left out as the
+        claim clears it; empty when there is none or the swarm stores no repository origin."""
+        from scripts.swarm import continuation
+
+        config = self.store.config(slug)
+        if not config.repo_origin:
+            return {}
+        recorded: str = "" if row.get("branch") in continuation.PROTECTED else row.get("branch") or ""
+        lives: list[str] = [] if recorded else self.store.earlier_lives(slug, row["id"])
+        return branch_heads.heads(config.repo_origin, envelope.candidates(lives, recorded))
+
+    def _continuation(
+        self, slug: str, task: dict[str, Any], rows: dict[str, Any], heads: Callable[[], Mapping[str, str]] = dict
+    ) -> dict[str, Any]:
         """The handoff or the recorded branch a reclaimed task continues from, resolved on the claimed row so a cleared
-        protected branch is never continued; empty for a first life with no branch."""
+        protected branch is never continued, with the heads read ahead; empty for a first life with no branch."""
         from scripts.swarm import continuation
 
         task_id: str = task["id"]
@@ -648,7 +676,7 @@ class Admission:
         if not (handoff or lives or task.get("branch")):
             return {}
         config = self.store.config(slug)
-        reclaim, origin = branch_heads.reclaimer(config)
+        reclaim, origin = branch_heads.reclaimer(config, heads)
         repo = config.repo_origin or config.repo
         rows = {**self.view.branched(slug, envelope.candidates(lives, task.get("branch") or "")), **rows}
         if handoff:

@@ -2312,13 +2312,13 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
 | `placement` | Whether the asking hive may run the task |
 | `cap` | The lane agent, required harness and profile check |
-| `turn` | The root slot count, then waiting for the hive's admission turn |
+| `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
 | `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, a free account seat, then waiting for the swarm's admission lock and counting its live workers against its max agents |
 | `claim` | Naming the agent and claiming the task in the swarm store |
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | Holding the seat and resolving the continuation, its branch read included |
+| `continuation` | Holding the seat and resolving the continuation, with what is left of its branch read, which starts beside `claim` |
 | `seeds` | The overlaps, the group and the claim seeds |
 | `primed` | Priming the spawn task |
 | `transfer` | The stack base and attaching the handoff transfer |
