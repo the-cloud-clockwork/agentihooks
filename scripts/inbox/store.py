@@ -653,6 +653,54 @@ class InboxStore:
     def pending_mail(self, me):
         return self._with_seat(me, self.pending_items)
 
+    def reached(self, names: list[str]) -> dict[str, list[str]]:
+        """The addresses whose mail each of ``names`` receives, the same in every world: its current name, the
+        aliases of that name and the seat it holds and has not left. One read of each kind serves all names."""
+        from scripts.swarm.store_faults import Changed
+
+        if not names:
+            return {}
+        asked = [("alias", name) for name in dict.fromkeys(names)]
+        for _ in range(MOVE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    before = self.names.revisions(*asked)
+                    pipe.watch(*self._watched_names(asked))
+                    current = self.names.resolve_many(names)
+                    owners = list(dict.fromkeys(current.values()))
+                    owned = [("aliases-of", owner) for owner in owners]
+                    before += self.names.revisions(*owned)
+                    pipe.watch(*self._watched_names(owned))
+                    aliases = self.names.aliases_each(owners)
+                    seats = self.seats.kept_by(owners)
+                    if self.names.revisions(*asked, *owned) != before:
+                        continue
+                    pipe.multi()
+                    pipe.ping()
+                    pipe.execute()
+                    break
+                except Changed:
+                    continue
+        else:
+            raise InboxError(f"aliases for {len(names)} names changed meanwhile")
+        return {name: [me, *aliases[me], *filter(None, [seats[me]])] for name, me in current.items()}
+
+    def _watched_names(self, pairs: list[tuple[str, str]]) -> list[str]:
+        return list(dict.fromkeys(key for pair in pairs for key in self.names.watched(*pair)))
+
+    def pending_mail_of(self, reached: dict[str, list[str]]) -> dict[str, list[Item]]:
+        """``pending_mail`` of each name in this world, read together from the addresses ``reached`` gives it."""
+        pending = self._pending_at(list(dict.fromkeys(address for found in reached.values() for address in found)))
+        owners = {item_id: address for address, ids in pending.items() for item_id in ids}
+        items: dict[str, Item] = {item.id: item for item in self._listed_at(owners)}
+        return {
+            name: sorted(
+                (items[item_id] for item_id in {i for address in found for i in pending[address]} if item_id in items),
+                key=_order,
+            )
+            for name, found in reached.items()
+        }
+
     def _with_seat(self, me: str, read: Callable[[str], list["Item"]]) -> list["Item"]:
         from scripts.swarm.store_faults import Changed
 
@@ -1283,22 +1331,30 @@ class InboxStore:
             pipe.execute()
             return moved
 
-    def pending(self):
+    def pending(self) -> list[Item]:
         if not self.redis.exists(self.key("waiting", "built")):
             self._build_waiting()
-        addresses = sorted(self.redis.smembers(self.key("waiting")))
+        owners = {}
+        for address, pending in self._pending_at(sorted(self.redis.smembers(self.key("waiting")))).items():
+            for item_id in pending:
+                owners.setdefault(item_id, address)
+        return sorted(self._listed_at(owners), key=_order)
+
+    def _pending_at(self, addresses: list[str]) -> dict[str, list[str]]:
+        """The ids pending at each of ``addresses``, read together; only an address that holds mail and was never
+        indexed is back filled, on its own."""
         if not addresses:
-            return []
+            return {}
         with self.redis.pipeline(transaction=False) as pipe:
             for address in addresses:
                 pipe.sismember(self.key("indexed"), address)
+                pipe.zcard(self.key("address", address))
                 pipe.zrange(self.key("pending", address), 0, -1)
-            rows = pipe.execute()
-        owners = {}
-        for address, (indexed, pending) in zip(addresses, zip(*[iter(rows)] * 2)):
-            for item_id in pending if indexed else self._back_fill(address):
-                owners.setdefault(item_id, address)
-        return sorted(self._listed_at(owners), key=_order)
+            rows = iter(pipe.execute())
+        return {
+            address: self._back_fill(address) if held and not indexed else ids
+            for address, indexed, held, ids in zip(addresses, rows, rows, rows)
+        }
 
     def pending_items(self, address):
         return sorted(self._listed(self._pending_ids(address), address), key=_order)

@@ -25,6 +25,7 @@ from scripts.swarm import (
     capabilities,
     drain_watch,
     failed_panes,
+    hash_pages,
     idle,
     lab_capacity,
     launch_check,
@@ -320,21 +321,32 @@ def _ruling(found):
     return {"state": found.ruling, "reason": found.ruling_reason, "by": found.ruled_by, "at": found.ruled_at}
 
 
-def observation(store, slug, agent):
-    found = observe.stored(store, slug, agent.execution_id) if agent.execution_id else None
-    if found:
-        return {
-            "state": found.state.value,
-            "terminal": found.terminal.value,
-            "failure": found.failure.value,
-            "confidence": found.confidence.value,
-            "needs_operator": found.needs_operator,
-            "observed_at": found.observed_at,
-            "confirmed_at": found.confirmed_at,
-            "sources": found.sources,
-            **({"ruling": _ruling(found)} if found.ruling else {}),
-        }
-    beat = idle.heartbeat(store.redis, slug, agent.name)
+def observations(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+    """What the page shows of each agent's state, by its name: its stored observation, else its heartbeat."""
+    seen = observe.stored_each(store, slug, [agent.execution_id for agent in agents if agent.execution_id])
+    unseen = [agent.name for agent in agents if agent.execution_id not in seen]
+    beats = idle.heartbeats(store.redis, slug, unseen)
+    return {
+        agent.name: _observed(seen[agent.execution_id]) if agent.execution_id in seen else _beating(beats[agent.name])
+        for agent in agents
+    }
+
+
+def _observed(found: observe.Classification) -> dict[str, Any]:
+    return {
+        "state": found.state.value,
+        "terminal": found.terminal.value,
+        "failure": found.failure.value,
+        "confidence": found.confidence.value,
+        "needs_operator": found.needs_operator,
+        "observed_at": found.observed_at,
+        "confirmed_at": found.confirmed_at,
+        "sources": found.sources,
+        **({"ruling": _ruling(found)} if found.ruling else {}),
+    }
+
+
+def _beating(beat: dict[str, Any] | None) -> dict[str, Any]:
     if not beat:
         return {"state": UNCLASSIFIED, "observed_at": None, "sources": {}}
     at = beat["at"] / 1000
@@ -397,7 +409,13 @@ def status_report(
     held = front_door.held_seats(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
-    worlds = InboxStore(store.redis).worlds()
+    names = [a.name for a in visible]
+    state_since = hash_pages.picked(store.redis, store.key(slug, "state-since"), names)
+    observed = observations(store, slug, visible)
+    joined = join_report.read_each(store.redis, visible)
+    inbox = InboxStore(store.redis)
+    reached = inbox.reached(names)
+    mail = [world.pending_mail_of(reached) for world in inbox.worlds()]
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
     return {
         "config": {
@@ -410,16 +428,16 @@ def status_report(
                 "hive": agent_hive(a),
                 "status": agent_status(a),
                 "promoted": a.name == promotion.get("promoted"),
-                "state_since": int(store.redis.hget(store.key(slug, "state-since"), a.name) or 0),
-                "observation": observation(store, slug, a),
+                "state_since": int(state_since.get(a.name) or 0),
+                "observation": observed[a.name],
                 "capabilities": transport(a),
                 "route": front_door.master_route(slug, a, held),
-                "hive_join": join_report.read(store.redis, a),
+                "hive_join": joined[a.name],
                 "gates": active.get(a.name, []),
                 "inbox": [
                     {"text": item.text, "sender": item.sender, "state": item.state}
-                    for world in worlds
-                    for item in world.pending_mail(a.name)
+                    for held_mail in mail
+                    for item in held_mail[a.name]
                 ],
             }
             for a in visible

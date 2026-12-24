@@ -242,6 +242,17 @@ class SeatRegistry:
         """name exited while holding seat's current occupancy, so it takes no more of its mail."""
         return self.exit_of(name).get("generation") == self.occupant(seat).generation
 
+    def kept_by(self, names: list[str]) -> dict[str, str]:
+        """The seat each of ``names``, all of them current names, holds and has not left, '' for one with none."""
+        known = dict(zip(names, self._known_seats(names), strict=True))
+        held, exits = self.occupants(seat for seat in known.values() if seat), self.exits(names)
+        return {
+            name: seat
+            if seat and held[seat].occupant == name and exits[name].get("generation") != held[seat].generation
+            else ""
+            for name, seat in known.items()
+        }
+
     def history(self, address):
         return [json.loads(entry) for entry in self.redis.lrange(f"{self.key(address)}:history", 0, -1)]
 

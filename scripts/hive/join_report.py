@@ -117,6 +117,26 @@ def read(redis: "Redis", agent: "AgentRecord") -> dict[str, Any]:
     return report if report.get("generation") == agent.generation else {}
 
 
+def read_each(redis: "Redis", agents: list["AgentRecord"]) -> dict[str, dict[str, Any]]:
+    """``read`` of each of ``agents`` by its name, the running reports in one call and the ended ones in another."""
+    found: dict[str, dict[str, Any]] = {agent.name: {} for agent in agents}
+    placed = [agent for agent in agents if host(agent) and agent.execution_id]
+    if not placed:
+        return found
+    with redis.pipeline(transaction=False) as pipe:
+        for agent in placed:
+            pipe.hget(key(host(agent)), agent.execution_id)
+        raws = {agent.name: raw for agent, raw in zip(placed, pipe.execute(), strict=True)}
+    if gone := [agent for agent in placed if not raws[agent.name]]:
+        ended = redis.mget([ended_key(host(agent), agent.execution_id) for agent in gone])
+        raws.update(zip((agent.name for agent in gone), ended, strict=True))
+    for agent in placed:
+        report = json.loads(raws[agent.name] or "{}")
+        if report.get("generation") == agent.generation:
+            found[agent.name] = report
+    return found
+
+
 def listing(redis: "Redis", hive: str) -> list[dict]:
     return [json.loads(raw) for raw in redis.hvals(key(hive))]
 

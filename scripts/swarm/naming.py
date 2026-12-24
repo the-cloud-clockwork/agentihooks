@@ -392,6 +392,19 @@ class NameRegistry:
         name = self.resolve(name, reader)
         return sorted(self.names_state.get("aliases-of", name, self._legacy_aliases_of(name), reader) or [])
 
+    def aliases_each(self, owners: list[str]) -> dict[str, list[str]]:
+        """The aliases of each of ``owners``, all of them current names, read in one call."""
+        if not owners:
+            return {}
+        found = self.names_state.get_many("aliases-of", owners, self._legacy_aliases_each)
+        return {owner: sorted(held or []) for owner, held in zip(owners, found, strict=True)}
+
+    def _legacy_aliases_each(self, client: Any, owners: list[str]) -> list[list[str]]:
+        with client.pipeline(transaction=False) as pipe:
+            for owner in owners:
+                pipe.smembers(self.key("aliases-of", owner))
+            return [sorted(held) for held in pipe.execute()]
+
     def _legacy_code_of(self, slug):
         return lambda client: client.hget(self.key("code-of"), slug)
 
