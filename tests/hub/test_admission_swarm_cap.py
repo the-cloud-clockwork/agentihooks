@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.hub import admission
-from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.swarm.store import AgentRecord, SwarmConfig, SwarmError
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
 
@@ -120,7 +120,7 @@ def test_the_swarm_lock_is_let_go_once_the_claimed_agent_is_recorded_and_counted
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
-def test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_leaves_the_new_owners(
+def test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig.store.update(SLUG, max_agents=1)
@@ -139,5 +139,9 @@ def test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_leaves_the_new_
         return start(*args)
 
     monkeypatch.setattr(rig.store, "start_execution", lapsed)
-    assert rig.admitter.admit(SLUG, ask())["hive"] == "hive-a"
+    with pytest.raises(SwarmError, match="lapsed before the agent was recorded"):
+        rig.admitter.admit(SLUG, ask())
     assert rig.store.redis.get(KEY) == "new owner"
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.store.agents(SLUG) == []
+    assert rig.rows["t1"]["state"] == "open"

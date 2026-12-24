@@ -7,7 +7,7 @@ import sys
 import time
 import uuid
 from collections.abc import Generator, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -34,6 +34,7 @@ BUSY = "another admission for the hive is in progress"
 SWARM_TURN = "admitting"
 SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
 SWARM_BUSY = "another admission for the swarm is in progress"
+SWARM_LAPSED = "the swarm's admission lock lapsed before the agent was recorded, claim undone"
 ACCOUNT_HOLD = "no permitted harness has a free account seat"
 NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
@@ -138,14 +139,18 @@ class SwarmTurn:
         live, cap = lanes.swarm_room(self._store, self._slug, "")
         return f"{live} of {cap} agents in the swarm" if cap and live >= cap else ""
 
-    def leave(self) -> None:
-        """Lets the lock go once; one that lapsed stays with the admission that took it since."""
+    def leave(self) -> bool:
+        """Lets the lock go once. False when it had lapsed, since another admission may have counted the swarm without
+        this one's agent; the lock then stays with whoever took it."""
         from redis.exceptions import LockNotOwnedError
 
         lock, self._lock = self._lock, None
-        if lock is not None:
-            with suppress(LockNotOwnedError):
+        try:
+            if lock is not None:
                 lock.release()
+        except LockNotOwnedError:
+            return False
+        return True
 
 
 class Admission:
@@ -530,7 +535,8 @@ class Admission:
         timer.mark("seat")
         try:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
-            swarm.leave()
+            if not swarm.leave():
+                raise SwarmError(SWARM_LAPSED)
         except Exception:
             self._unclaim(slug, task_id, name)
             raise
