@@ -8,6 +8,7 @@
     "tests/swarm/test_dev_push_watch.py::test_the_lander_of_the_file_hears_of_a_type_error_while_the_round_still_runs",
     "tests/swarm/test_dev_push_watch.py::test_every_lander_of_the_round_hears_of_an_error_no_landing_changed_the_file_of",
     "tests/swarm/test_dev_push_watch.py::test_an_error_the_last_finished_round_held_is_not_told_again_until_it_was_repaired",
+    "tests/swarm/test_dev_push_watch.py::test_a_commit_that_names_two_tasks_reaches_the_landers_of_both",
     "tests/swarm/test_dev_push_watch.py::test_the_master_hears_of_an_error_whose_lander_has_left",
     "tests/swarm/test_dev_push_watch.py::test_a_log_unreadable_three_times_is_told_by_job_name",
     "tests/swarm/test_dev_push_watch.py::test_a_round_with_many_failed_jobs_is_read_over_several_passes",

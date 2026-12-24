@@ -8,6 +8,7 @@ one of its landings has no live agent.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -60,27 +61,20 @@ def errors_of(name: str, log: str) -> set[str]:
     return {f"type errors in {path}" for path in TYPE_ERRORS.findall(log)} | tests or {f"the job {name}"}
 
 
-def _read(repo: str, endpoint: str, jq: str, run: Callable[..., Any], pages: tuple[str, ...] = ()) -> list[Any]:
-    return cast(Any, promotion_watch)._read(repo, endpoint, jq, run, pages=pages)
-
-
-def _log(repo: str, job_id: int, run: Callable[..., Any]) -> str:
+def _api(repo: str, run: Callable[..., Any], *args: str) -> str:
     reads = cast(Any, github_reads)
     return reads.rest(
-        CALLER,
-        ["api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs", "--allow-escape-sequences"],
-        run,
-        **reads.location(repo),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
+        CALLER, ["api", *args], run, **reads.location(repo), capture_output=True, text=True, check=True, timeout=60
     ).stdout
+
+
+def _read(repo: str, endpoint: str, jq: str, run: Callable[..., Any], pages: tuple[str, ...] = ()) -> list[Any]:
+    return [json.loads(line) for line in _api(repo, run, endpoint, *pages, "--jq", jq).splitlines() if line]
 
 
 def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Callable[..., Any]) -> set[str]:
     try:
-        log = _log(repo, job["id"], run)
+        log = _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
     except dev_red.READ_ERRORS:
         tries = key(slug, f"tries:{job['id']}")
         count = redis.incr(tries)
@@ -91,15 +85,15 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
     return errors_of(job["name"].split(" / execute")[0], log)
 
 
-def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> dict[str, str]:
-    """The task each commit of the round names, by commit; a commit that names none is left out."""
+def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> dict[str, set[str]]:
+    """The tasks each commit of the round names, by commit; a commit that names none is left out."""
     found = _read(repo, f"repos/{{owner}}/{{repo}}/compare/{before}...{head}", LANDED_JQ, run)
-    named = {commit["sha"]: TASK.findall(commit["message"]) for commit in found}
-    return {sha: tasks[-1] for sha, tasks in named.items() if tasks}
+    named = {commit["sha"]: set(TASK.findall(commit["message"])) for commit in found}
+    return {sha: tasks for sha, tasks in named.items() if tasks}
 
 
 def _suspects(
-    repo: str, head: str, errors: Iterable[str], landings: dict[str, str], run: Callable[..., Any]
+    repo: str, head: str, errors: Iterable[str], landings: dict[str, set[str]], run: Callable[..., Any]
 ) -> dict[str, set[str]]:
     """The tasks that can have caused each error: those that changed its file, else every task of the round."""
     changed: dict[str, set[str]] = {}
@@ -108,8 +102,8 @@ def _suspects(
         path = found[0] if (found := FILE.search(error.removeprefix("type errors in "))) else ""
         if path and path not in changed and len(changed) < PATHS_A_PASS:
             commits = _read(repo, f"repos/{{owner}}/{{repo}}/commits?sha={head}&path={path}&per_page=30", SHA_JQ, run)
-            changed[path] = {landings[commit["sha"]] for commit in commits if commit["sha"] in landings}
-        suspects[error] = changed.get(path) or set(landings.values())
+            changed[path] = {task for commit in commits for task in landings.get(commit["sha"], ())}
+        suspects[error] = changed.get(path) or {task for tasks in landings.values() for task in tasks}
     return suspects
 
 
@@ -167,6 +161,7 @@ def _round(
     redis.delete(key(slug, "open"))
     if held:
         redis.sadd(key(slug, "open"), *held)
+        redis.expire(key(slug, "open"), KEEP_S)
     redis.set(key(slug, "done"), last["id"])
     return actions, True
 

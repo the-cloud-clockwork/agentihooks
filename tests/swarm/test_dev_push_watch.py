@@ -139,6 +139,15 @@ def test_an_error_the_last_finished_round_held_is_not_told_again_until_it_was_re
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_commit_that_names_two_tasks_reaches_the_landers_of_both(swarm: Swarm) -> None:
+    seats = [swarm.lander("a", "t-one"), swarm.lander("a", "t-two")]
+    swarm.github.commits = [{"sha": "a", "message": "Change it; task t-one, refs #1; task t-two, refs #2"}]
+    swarm.github.round(900, {7: TEST_LOG})
+    swarm.refresh()
+    assert [len(swarm.mail(seat)) for seat in seats] == [1, 1]
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_the_master_hears_of_an_error_whose_lander_has_left(swarm: Swarm) -> None:
     swarm.lander("a", "t-one", live=False)
     swarm.github.round(900, {7: TEST_LOG})
