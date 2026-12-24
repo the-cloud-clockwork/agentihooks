@@ -80,6 +80,21 @@ def _held(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
     return run
 
 
+def _launching(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
+    """Wrap ``call`` to give the launch lines it reports the deadline of its step, past which its return is dropped."""
+
+    def run(tick: Any, get: Get) -> Any:
+        from scripts.swarm import seat_launch
+
+        token = seat_launch.STEP_DEADLINE.set(get("deadline"))
+        try:
+            return call(tick, get)
+        finally:
+            seat_launch.STEP_DEADLINE.reset(token)
+
+    return run
+
+
 def _master_wake(tick: Any, get: Get) -> Any:
     if get("config").state in QUIET_STATES:
         return []
@@ -327,7 +342,7 @@ STEPS = (
     CallStep(
         "master scale",
         SEATS,
-        _held(_master_scale),
+        _held(_launching(_master_scale)),
         RESUMED,
         pass_domains("config", "doc"),
         kept=True,
@@ -347,7 +362,7 @@ STEPS = (
     CallStep(
         "dispatch seat",
         DISPATCH,
-        _held(_dispatch_seat),
+        _held(_launching(_dispatch_seat)),
         RESUMED | {"sleeping", "quota notice"},
         pass_domains("config", "doc", "sleeping"),
         kept=True,
@@ -387,7 +402,7 @@ def _slave_seats(tick: Any, get: Get) -> Any:
 SLAVE_SEATS = CallStep(
     "slave-seats",
     SEATS,
-    _slave_seats,
+    _launching(_slave_seats),
     needs=RESUMED,
     reads=pass_domains("config", "doc") | {Domain("slave-respawn"), Domain("master-revive")},
     writes=frozenset({Domain("slave-respawn"), Domain("master-down"), Domain("master-revive")}),
