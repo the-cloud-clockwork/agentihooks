@@ -137,13 +137,19 @@ def test_an_element_name_used_again_is_read_again(store: RecordStore, changes: l
 
 @pytest.mark.feature("record-list-copies")
 def test_a_list_an_older_release_changed_is_read_whole(held: Held, store: RecordStore) -> None:
+    def older(value: str) -> None:
+        store.transact([("lset", (KEY, 7, value), {})])
+        head = json.loads(held.records[head_of(KEY)].value or b"")
+        head.pop("e", None)
+        held.records[head_of(KEY)] = Record(json.dumps(head).encode(), held.revision)
+
     assert _rows(store) == ROWS
-    store.transact([("lset", (KEY, 7, "older"), {})])
-    older = json.loads(held.records[head_of(KEY)].value or b"")
-    older.pop("e", None)
-    held.records[head_of(KEY)] = Record(json.dumps(older).encode(), held.revision)
+    for value in ("older", "older again"):
+        older(value)
+        assert _rows(store) == [*ROWS[:7], value, *ROWS[8:]]
+    older("last")
     store.transact([("rpush", (KEY, "new"), {})])
-    assert _rows(store) == [*ROWS[:7], "older", *ROWS[8:], "new"]
+    assert _rows(store) == [*ROWS[:7], "last", *ROWS[8:], "new"]
 
 
 @pytest.mark.feature("record-list-copies")
