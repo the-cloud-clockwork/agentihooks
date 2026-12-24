@@ -62,23 +62,25 @@ def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, mo
 def test_the_enforcement_ends_check_fails_on_a_late_end_without_his_words_or_the_old_agent_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts import ttl
-
-    monkeypatch.setattr(ttl, "STANDING_SHIPPED_AT_MS", ttl.to_ms("2026-12-24"))
     work = {"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents.", "at": "2026-12-24"}
-    late = {"at": "2026-12-18", "ends_at": "2027-12-18T00:00:00Z"}
-    ordered = {"id": "anton-no-patches", "message": "m", **late, "forced": "enforcements 365 days"}
-    other = {"id": "brain-usage", "message": "m", "ends_at": "2027-12-18T00:00:00Z"}
-    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
+    late = {"message": "m", "at": "2026-12-18", "ends_at": "2027-12-18T00:00:00Z"}
+    ordered = {"id": "anton-no-patches", **late, "forced": "enforcements 365 days"}
+    brain = {"id": "brain-usage", **late, "store": str(tmp_path / "linked" / "enforcements.json")}
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
+    monkeypatch.setattr(enforcement, "_load_profile_enforcements", lambda: [brain])
 
     def answer(*rows: dict[str, str]) -> bool:
-        (tmp_path / "enforcements.json").write_text(json.dumps({"enforcements": rows}))
+        (bundle / "enforcements.json").write_text(json.dumps({"enforcements": rows}))
         return fresh_proof.CHECKS["bundle-enforcement-ends"]()
 
     within = {**work, "ends_at": "2026-12-31T00:00:00Z"}
-    assert answer(within, ordered, other)
+    assert answer(within, ordered)
     assert not answer({**work, "ends_at": "2026-12-31T00:00:01Z"}, ordered)
-    assert not answer(within, {"id": "bundle-anti-slop", "message": "m", **late})
+    assert not answer(within, {"id": "any-name", **late})
+    assert not answer(within, {"id": "bundle-anti-slop", **late, "ends_at": "2026-12-31T00:00:00Z"})
+    assert not answer(within, {**ordered, "forced": "keep it"})
     assert not answer({**within, "message": "The swarm is open, at most 20 agents."}, ordered)
     assert not answer(ordered)
     assert not answer()
