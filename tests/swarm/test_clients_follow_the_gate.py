@@ -21,6 +21,7 @@ OTHER_DATA = {
 
 HOOKS_CLIENT = {
     "scripts/status_checker.py": "shows whether the Redis at REDIS_URL answers",
+    "scripts/swarm/fresh_checks.py": "puts a mock in its place and fails when a hook asks for it, so it opens none",
     "scripts/swarm/store.py": "shared_client, which takes it only while the records are switched off",
 }
 
