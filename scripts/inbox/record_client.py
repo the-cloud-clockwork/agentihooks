@@ -9,9 +9,9 @@ import contextlib
 import fnmatch
 import secrets
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, partial
 from importlib import import_module
 from typing import Any
 
@@ -24,7 +24,7 @@ from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
-from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis
+from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
 from scripts.inbox.records import GATE, Moment
 
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
@@ -140,6 +140,9 @@ class StoreClient:
             return self._one((STEP, (body, script.keys, script), {}))
         return _issue(self.base, (STEP, (body, script.keys, script), {}))
 
+    def run_as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
+        return self.store.as_one(body, keys, checked) if self.on_records() else body()
+
     def register_script(self, script: str | bytes) -> "Registered":
         return Registered(self, script)
 
@@ -180,6 +183,9 @@ class StoreClient:
     def publish(self, channel: str, message: Any) -> int:
         if not self.on_records():
             return self.base.publish(channel, message)
+        if (held := joined()) is not None:
+            held.after.append(partial(record_bell.publish, self.store.records.bus, channel, message))
+            return 0
         record_bell.publish(self.store.records.bus, channel, message)
         return 0
 

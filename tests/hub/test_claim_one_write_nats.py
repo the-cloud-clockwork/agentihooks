@@ -1,6 +1,7 @@
 """A hub claim on NATS records: few requests, granted once, and never a claim without its execution."""
 
 import itertools
+import json
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -14,7 +15,7 @@ from scripts.hive import admission as hive_admission
 from scripts.hub import admission
 from scripts.inbox import records, store_calls
 from scripts.swarm import admission_view, launch_check
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.helpers.narrow_ledger import DocLedger
 from tests.hub.test_admission import SLUG, ask, claimant_only
@@ -115,7 +116,8 @@ def test_a_claim_reads_once_more_when_the_agent_list_moved_and_is_refused_when_i
         def moved_first(self: Any, step: records.Step) -> None:
             if left[0] and any(claim_of(name) for name in step.writes):
                 left[0] -= 1
-                rig.store.redis.hset(agents, f"other-{left[0]}", '{"name": "other", "state": "finished"}')
+                other = AgentRecord(f"other-{left[0]}", "eng", "", state="finished").row()
+                rig.store.redis.hset(agents, other["name"], json.dumps(other))
             commit(self, step)
 
         def claim_of(name: str) -> bool:

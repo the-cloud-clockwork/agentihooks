@@ -49,6 +49,11 @@ class RedisStateStore:
         return self._current
 
     @property
+    def keys(self) -> list[str]:
+        """Every key a read or a write of the store touches, the history apart."""
+        return [self._current, self._revision, self._projected, self._published]
+
+    @property
     def revision_key(self) -> str:
         return self._revision
 

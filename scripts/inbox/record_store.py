@@ -8,9 +8,9 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
-from threading import Lock
+from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -21,9 +21,11 @@ from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, Items, Parts, Table, View, head_of
+from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 
 TRIES = 64
+JOINED_TRIES = 2
 PAUSE_S = 0.002
 LONGEST_PAUSE_S = 0.1
 STEP = "step"
@@ -197,6 +199,25 @@ class Copies:
                 self._size -= self._held.popitem(last=False)[1].size
 
 
+@dataclass
+class Joined:
+    """The one step every command of a thread runs in until it is stored. failed is the error of a change that broke
+    halfway, after which nothing of the step may be stored; after holds what waits until it is stored."""
+
+    store: "RecordStore"
+    step: Step
+    view: View
+    thread: int = field(default_factory=get_ident)
+    failed: Exception | None = None
+    after: list[Callable[[], object]] = field(default_factory=list[Callable[[], object]])
+
+
+def joined() -> Joined | None:
+    """The joined step of this thread; a thread started beside it, which has a copy of the context, is in none."""
+    held: Joined | None = JOINED.get()
+    return held if held is not None and held.thread == get_ident() else None
+
+
 class RecordStore:
     """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
 
@@ -204,16 +225,67 @@ class RecordStore:
         self.records, self.bucket = records, bucket
         self._copies = Copies()
 
+    def _joined(self) -> Joined | None:
+        held = joined()
+        return held if held is not None and held.store is self else None
+
     def step(self) -> Step:
-        return Step(self.records)
+        held = self._joined()
+        return Step(self.records) if held is None else held.step
+
+    def as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
+        """What record_step.as_one does. A body inside another one joins the step of that one."""
+        if self._joined() is not None:
+            return body()
+        wanted = [*keys]
+        for _ in range(JOINED_TRIES):
+            step = Step(self.records)
+            held = Joined(self, step, View(step, self.records.now_ms(), bucket=self.bucket))
+            token = JOINED.set(held)
+            try:
+                self.watch(step, wanted)
+                answer = body()
+            except Exception:
+                if checked and self._torn(step):
+                    continue
+                raise
+            finally:
+                JOINED.reset(token)
+            if held.failed is not None:
+                raise held.failed
+            if self._stored(held, checked):
+                for call in held.after:
+                    call()
+                return answer
+        raise Moved(f"the records kept changing over {JOINED_TRIES} joined tries")
+
+    def _stored(self, held: Joined, checked: bool) -> bool:
+        """Whether the joined step is stored now; not when a record moved that it read, or without checked, wrote."""
+        held.view.flush()
+        step = held.step
+        if not step.writes:
+            return True
+        if not checked:
+            step.read = {name: found for name, found in step.read.items() if name in step.writes}
+        try:
+            self.records.commit(step)
+        except TooLarge as error:
+            raise ResponseError(str(error)) from error
+        except StateConflict:
+            return False
+        return True
 
     def watch(self, step: Step, keys: Iterable[str]) -> None:
         step.prefetch(head_of(key) for key in keys)
 
     def _view(self, step: Step, calls: list[Call]) -> View:
         """What a step sees, with the heads of the keys and the members its calls name already read together."""
-        self.watch(step, keys_of(calls))
         view = View(step, self.records.now_ms(), bucket=self.bucket)
+        self._warm(step, view, calls)
+        return view
+
+    def _warm(self, step: Step, view: View, calls: list[Call]) -> None:
+        self.watch(step, keys_of(calls))
         wanted: list[tuple[Parts, dict[str, str]]] = []
         for name, args, kwargs in calls:
             if members := record_commands.members_in(name, args, kwargs):
@@ -224,7 +296,18 @@ class RecordStore:
             found = step.parts([*dict.fromkeys(names)])
             for parts, missing in wanted:
                 parts.take(missing, found)
-        return view
+
+    def _within(self, held: Joined, calls: list[Call]) -> list[Any]:
+        """The answers to calls on a joined step. A split value nothing changed yet is lent from its copy."""
+        self._warm(held.step, held.view, calls)
+        for name, args, kwargs in calls:
+            if name in KEPT_READS:
+                entry = held.view.entry(record_commands.keys_in(name, args, kwargs)[0])
+                body = entry.body
+                if isinstance(body, Items | Table) and body.parts is not None:
+                    if not entry.changed and not body.parts.whole:
+                        self._copies.lend(body, held.step.read[body.parts.head].revision)
+        return self._apply(held.view, calls)
 
     def _apply(self, view: View, calls: list[Call]) -> list[Any]:
         return [
@@ -260,7 +343,9 @@ class RecordStore:
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
-        changed since watched raises WatchError."""
+        changed since watched raises WatchError. In a joined step they are read once, from that step."""
+        if (held := self._joined()) is not None:
+            return self._within(held, calls)
         together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
         for attempt in range(TRIES):
             step = self.step()
@@ -293,6 +378,12 @@ class RecordStore:
         return False
 
     def transact(self, calls: list[Call], watched: Step | None = None) -> list[Any]:
+        if (held := self._joined()) is not None:
+            try:
+                return self._within(held, calls)
+            except Exception as error:
+                held.failed = error
+                raise
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:

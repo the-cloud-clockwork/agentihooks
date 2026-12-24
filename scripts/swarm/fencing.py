@@ -13,6 +13,7 @@ from typing import Any, TypeVar, cast
 from scripts.events import state
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import RedisStateStore
+from scripts.inbox.record_step import apart
 from scripts.tick.adapters.records_redis import LAYOUT, META, RedisRecords, fence_key
 from scripts.tick.ports.records import (
     BLIND,
@@ -587,6 +588,7 @@ def count(store: Any, slug: str, part: str) -> int:
     return int(store.redis.get(store.key(slug, part)) or 0) if entry is None else int(entry.value)
 
 
+@apart()
 def bump(store: Any, slug: str, part: str) -> None:
     """Counts a refused write outside the document, so a refusal leaves every fenced row untouched."""
     from scripts.swarm.store import SwarmError
