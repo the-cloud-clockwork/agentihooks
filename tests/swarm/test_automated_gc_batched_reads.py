@@ -155,6 +155,29 @@ def test_an_agent_that_begins_work_after_the_reads_is_not_ended() -> None:
     assert [a.name for a in store.agents(SLUG)] == [agent.name]
 
 
+@pytest.mark.feature("automated-cleanup-batched-reads")
+@pytest.mark.parametrize("change", ["work", "outage"])
+def test_an_agent_that_changes_after_the_reads_is_not_asked(change: str) -> None:
+    store = opened()
+    for number in (3, 4):
+        started(store, number)
+    first, later = store.agents(SLUG)
+    runtime = runtime_of()
+
+    def observe(observed: AgentRecord) -> SimpleNamespace:
+        if observed.name == first.name and change == "work":
+            idle.beat(store.redis, SLUG, later.name, idle.WORKING, ASKED_AT)
+        if observed.name == first.name and change == "outage":
+            store.redis.set(store.key(SLUG, outage.PANE, later.name), "provider down")
+        return SimpleNamespace(state="idle", typed="", prompt_title="", provider_error="")
+
+    runtime.observe.side_effect = observe
+    asked = automated_gc.run(SLUG, store, Mock(), runtime, ASKED_AT)
+    assert asked == [f"asked automated agent {first.name} what it is doing"]
+    assert question(store, later) == (None, None)
+    assert automated_gc.state(store, SLUG, later)["request"] == ""
+
+
 def requests(store: RedisStore, monkeypatch: pytest.MonkeyPatch, at: int) -> int:
     """How often one sweep goes to the store: each command alone, each one on a watching pipeline, each execute."""
     from redis.client import Pipeline
