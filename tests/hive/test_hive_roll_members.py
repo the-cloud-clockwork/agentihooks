@@ -355,6 +355,114 @@ def test_a_member_leaving_a_hive_that_never_recorded_members_drains_the_whole_hi
     assert record["members"] == {OLD: {"heartbeat_at": NOW, "draining": "yes"}}
 
 
+STOPPING, REMOVING = "the hive is stopping", "hive remove"
+
+
+def _reasons(client: Any) -> list[str]:
+    return [entry["reason"] for entry in _shown(client)["drains"]]
+
+
+def _drain(client: Any, reason: str) -> None:
+    registry.update(client, HIVE, ["draining=yes"], drain=registry.Drain("someone", reason))
+
+
+def _start(client: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: client)
+    arguments = ["set", "--keep", "--started", "--reason", "the worker started", HIVE, "ui=no", "ephemeral=yes"]
+    assert cli.main(arguments) == 0
+    return _shown(client)
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_start_after_the_pods_own_stop_opens_the_hive_again(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.join(client, HIVE, OLD, NOW - 5_000)
+    assert registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING)) is False
+
+    record = _start(client, monkeypatch)
+
+    assert (record["draining"], record["ephemeral"]) == ("no", "yes")
+    assert _reasons(client) == [STOPPING, "the worker started"]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_start_opens_a_hive_the_sweep_drained_while_it_was_quiet(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import sweep
+
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, sweep.REASON)
+
+    assert _start(client, monkeypatch)["draining"] == "no"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+@pytest.mark.parametrize("reason", [REMOVING, "hive set", "release roll"])
+def test_a_start_keeps_a_drain_set_by_hive_remove_or_a_person(
+    client: Any, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, reason)
+
+    record = _start(client, monkeypatch)
+
+    assert (record["draining"], record["ephemeral"]) == ("yes", "yes")
+    assert _reasons(client) == [reason]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_drain_set_while_a_pod_was_stopping_is_recorded_and_kept_by_the_next_start(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+    _drain(client, REMOVING)
+    _drain(client, REMOVING)
+
+    assert _reasons(client) == [STOPPING, REMOVING]
+    assert _start(client, monkeypatch)["draining"] == "yes"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_pod_that_stops_during_a_set_drain_leaves_its_reason_in_place(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, REMOVING)
+    store = cast(RedisStore, SimpleNamespace(redis=client, slugs=lambda: []))
+    host = remove.Host(wall=lambda: NOW / 1000, clock=lambda: 0.0, sleep=lambda s: None, namespace=lambda: "boot/old")
+
+    remove.settle(store, HIVE, 0, host, OLD)
+
+    assert _reasons(client) == [REMOVING]
+    assert _start(client, monkeypatch)["draining"] == "yes"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_setting_other_than_the_drain_records_nothing_on_a_draining_hive(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    registry.update(client, HIVE, ["max-agents=4"], drain=registry.Drain(OLD, "the chart sets the agent cap"))
+
+    assert _reasons(client) == [STOPPING]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_second_drain_adds_no_entry_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    _drain(client, REMOVING)
+
+    assert _reasons(client) == [STOPPING]
+
+
 def _names(remaining: list[tuple[str, AgentRecord]]) -> list[str]:
     return [agent.name for _, agent in remaining]
 

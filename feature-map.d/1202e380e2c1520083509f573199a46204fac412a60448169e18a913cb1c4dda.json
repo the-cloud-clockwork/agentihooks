@@ -1,0 +1,17 @@
+{
+  "id": "hive-start-keeps-drain",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-07-start-keeps-drain",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a starting worker hive lifts a hive wide drain only when a stopping pod of the hive or the tick's sweep of quiet hives set it, and keeps one set by a person, a release or hive remove. A drain asked for while a stopping pod already drains the hive records its own reason, and a pod that stops during a set drain leaves that reason in place. Off, the default, every start sets draining=no and a second drain adds no entry.",
+  "seam": "deploy/worker/start.sh, hive set --started and scripts.hive.registry.update",
+  "tests": [
+    "tests/hive/test_hive_roll_members.py::test_a_start_after_the_pods_own_stop_opens_the_hive_again",
+    "tests/hive/test_hive_roll_members.py::test_a_start_opens_a_hive_the_sweep_drained_while_it_was_quiet",
+    "tests/hive/test_hive_roll_members.py::test_a_start_keeps_a_drain_set_by_hive_remove_or_a_person",
+    "tests/hive/test_hive_roll_members.py::test_a_drain_set_while_a_pod_was_stopping_is_recorded_and_kept_by_the_next_start",
+    "tests/hive/test_hive_roll_members.py::test_a_pod_that_stops_during_a_set_drain_leaves_its_reason_in_place",
+    "tests/hive/test_hive_roll_members.py::test_a_setting_other_than_the_drain_records_nothing_on_a_draining_hive",
+    "tests/hive/test_hive_roll_members.py::test_a_second_drain_adds_no_entry_while_the_switch_is_off",
+    "tests/deployment/test_worker_hive.py::test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods"
+  ]
+}
