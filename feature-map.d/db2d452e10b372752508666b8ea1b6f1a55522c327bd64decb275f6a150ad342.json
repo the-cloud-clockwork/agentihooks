@@ -1,0 +1,11 @@
+{
+  "id": "mcp-http-caller-identity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "One agentihooks MCP server answers each caller from the identity its own request headers carry. A request that carries none, an empty one or an unexpanded variable is refused where a tool needs to know who calls, and the identity of the shell that started the server never answers for it.",
+  "seam": "hooks.mcp._session.caller_environ over a streamable HTTP request",
+  "tests": [
+    "tests/test_mcp_http.py::test_two_callers_on_one_server_read_their_own_homes",
+    "tests/test_mcp_http.py::test_a_call_without_identity_is_refused_and_never_answered_from_the_servers_shell"
+  ]
+}

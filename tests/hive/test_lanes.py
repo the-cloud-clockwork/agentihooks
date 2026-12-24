@@ -365,6 +365,34 @@ def test_a_lane_spoke_ensures_the_serena_router_before_it_spawns_the_admitted_ag
     assert calls == ["router", "spawn"]
 
 
+@pytest.mark.feature("mcp-daemon-launch-kick")
+@pytest.mark.parametrize("up", [True, False])
+def test_a_lane_spoke_kicks_the_tool_server_before_it_spawns_and_spawns_without_it(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, up: bool
+) -> None:
+    from scripts import mcp_daemon
+
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 32, "load5": 0})
+    calls: list[str] = []
+
+    def ensure() -> bool:
+        calls.append("tools")
+        return up
+
+    def spawn(request: object) -> Outcome:
+        calls.append("spawn")
+        return Outcome("spawn", Status.UNAVAILABLE, "local")
+
+    monkeypatch.setattr(mcp_daemon, "ensure", ensure)
+    runtime = Mock()
+    runtime.spawn.side_effect = spawn
+    hub.bus.queue("swarm.rig.ready.eng", QueuePolicy()).offer(offer())
+
+    lanes.run_once(configs({"rig": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {})
+
+    assert calls == ["tools", "spawn"]
+
+
 def test_an_admitted_task_with_no_work_folder_is_spawned_unchanged(hub):
     from scripts.swarm.store import SwarmConfig
 

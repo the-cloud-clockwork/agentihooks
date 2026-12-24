@@ -354,6 +354,72 @@ async def _listed_over_http(router, path: str, monkeypatch) -> set[str]:
     return {tool["name"] for tool in json.loads(data[-1])["result"]["tools"]}
 
 
+def _reply(response) -> dict:
+    import json
+
+    data = [line.removeprefix("data:") for line in response.text.splitlines() if line.startswith("data:")]
+    return json.loads(data[-1] if data else response.text)
+
+
+@pytest.fixture
+async def http(router, monkeypatch):
+    """A client of the router's one HTTP app, and an opener of sessions on it."""
+    import httpx
+
+    from hooks.serena_router import app as router_app
+
+    async def wait(_delay):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(router_app, "scheduled_wait", wait)
+    app = router_app.build_app(*router)
+    accept = {"Accept": "application/json, text/event-stream"}
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://router", headers=accept) as client,
+    ):
+
+        async def opened():
+            client_info = {"name": "t", "version": "0"}
+            params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client_info}
+            init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}
+            session = {"mcp-session-id": (await client.post("/mcp", json=init)).headers["mcp-session-id"]}
+            await client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=session)
+
+            async def call(name, **arguments):
+                params = {"name": name, "arguments": arguments}
+                body = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params}
+                return _reply(await client.post("/mcp", json=body, headers=session))["result"]
+
+            return call
+
+        yield client, opened
+
+
+@pytest.mark.feature("serena-router-session-worktree")
+async def test_two_sessions_of_one_router_edit_only_their_own_worktrees(http, repo):
+    _, opened = http
+    first, second, unbound = await opened(), await opened(), await opened()
+    await first("activate_project", project=str(repo["a"]))
+    await second("activate_project", project=str(repo["b"]))
+    await first("replace_content", relative_path="f.txt", repl="from-a")
+    await second("replace_content", relative_path="f.txt", repl="from-b")
+    assert (repo["a"] / "f.txt").read_text() == "from-a"
+    assert (repo["b"] / "f.txt").read_text() == "from-b"
+    refused = await unbound("replace_content", relative_path="f.txt", repl="from-nobody")
+    assert refused["isError"] is True
+    assert "No project is active" in refused["content"][0]["text"]
+
+
+@pytest.mark.feature("serena-router-session-worktree")
+async def test_the_router_refuses_the_protocol_revision_that_has_no_sessions(http):
+    client, _ = http
+    body = {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {}}
+    response = await client.post("/mcp", json=body, headers={"mcp-protocol-version": "2026-07-28"})
+    assert response.status_code == 400
+    assert "2025-11-25" in _reply(response)["error"]["message"]
+
+
 async def test_default_listing_hides_the_opt_in_tools(router):
     async with connect(router) as session:
         names = {tool.name for tool in (await session.list_tools()).tools}
