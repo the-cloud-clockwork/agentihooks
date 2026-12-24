@@ -144,7 +144,7 @@ def test_a_second_move_order_replaces_the_first(swarm: RedisStore, world: str) -
 def test_an_order_its_reader_already_closed_is_withdrawn_without_a_refusal(swarm: RedisStore, world: str) -> None:
     _, receiving = _seated(swarm, world)
     swarm.update(SLUG, lanes={MASTER: {"agent": "codex"}})
-    orders = [affinity.order(swarm, SLUG, NOW), _move(swarm, "spare")]
+    orders: list[Any] = [affinity.order(swarm, SLUG, NOW), _move(swarm, "spare")]
     for found in orders:
         receiving.close(found["item"], FRONT, "done", "handled")
     swarm.update(SLUG, lanes={MASTER: {"agent": "claude"}})
