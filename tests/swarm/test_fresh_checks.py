@@ -1816,3 +1816,21 @@ def test_the_warm_writer_check_needs_a_writer_that_loads_before_it_answers(
     elif fault == "never answers":
         monkeypatch.setattr(warm_writer, "bound", lambda where, taking: None)
     assert fresh_proof._observe("warm-writer-loads-first") is not bool(fault)
+
+
+@pytest.mark.feature("seat-launch-lines-kept")
+@pytest.mark.parametrize("fault", ["", "removed before the work", "never removed"])
+def test_the_launch_lines_check_needs_a_line_kept_until_its_step_returned_and_reported_once(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import seat_launch
+
+    def faulty(store: Any, slug: str, lane: str, work: Callable[[], list[str]]) -> list[str]:
+        entries = store.redis.lrange(seat_launch.results_key(store, slug, lane), 0, -1)
+        if fault == "removed before the work":
+            store.redis.ltrim(seat_launch.results_key(store, slug, lane), len(entries), -1)
+        return [*(line for entry in entries for line in json.loads(entry)), *work()]
+
+    if fault:
+        monkeypatch.setattr(seat_launch, "reporting", faulty)
+    assert fresh_proof._observe("seat-launch-lines-kept") is not bool(fault)
