@@ -1040,6 +1040,38 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
         assert found == ["job untrusted has no shared hosted lane concurrency group"]
 
 
+@pytest.mark.feature("lane-grader-admits-tests-without-pull-requests")
+@pytest.mark.parametrize(
+    "change", [None, "name", "added-event", "dropped-queue", "changed-dispatch", "only-filtered", "untrusted", "job"]
+)
+def test_the_tests_workflow_may_drop_its_pull_request_trigger_alone(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["pull_request"] = {"branches": ["dev"]}
+    updated = copy.deepcopy(baseline)
+    del updated[trigger]["pull_request"]
+    if change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "added-event":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "dropped-queue":
+        del updated[trigger]["merge_group"]
+    elif change == "changed-dispatch":
+        updated[trigger]["workflow_dispatch"] = {"inputs": {"other": {"required": False}}}
+    elif change == "only-filtered":
+        updated[trigger]["pull_request"] = {"branches": ["dev"], "paths": ["docs/**"]}
+    elif change == "untrusted":
+        baseline = None
+    elif change == "job":
+        updated["jobs"]["untrusted"] = copy.deepcopy(updated["jobs"]["admission"])
+    found = lanes.problems(updated, baseline)
+    assert bool(found) == (change is not None)
+    if change == "job":
+        assert found == ["job untrusted has no shared hosted lane concurrency group"]
+
+
 @pytest.mark.feature("lane-grader-admits-the-graded-head-input")
 @pytest.mark.parametrize(
     "change", [None, "name", "required", "default", "other-input", "base", "schedule", "removed", "untrusted"]

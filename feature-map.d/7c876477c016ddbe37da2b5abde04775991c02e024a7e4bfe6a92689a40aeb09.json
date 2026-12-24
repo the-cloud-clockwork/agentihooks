@@ -1,0 +1,11 @@
+{
+  "id": "protected-gate-without-a-pull-request-tests-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier",
+  "behaviour": "When the Tests workflow of the checked out branch does not start on pull requests, the start check of Gate Protected waits for no pull request run and the Gate Required status follows the protected grade. While that branch has the trigger, a missing run still holds both, and a pull request run that exists on the head always counts.",
+  "seam": "scripts.ci_tests_start.main and scripts.gate_required_status.main",
+  "tests": [
+    "tests/test_ci_tests_start.py::test_the_start_check_waits_only_for_a_run_the_checked_out_branch_can_start",
+    "tests/test_gate_required_status.py::test_the_protected_grade_decides_alone_only_when_no_pull_request_run_can_exist"
+  ]
+}

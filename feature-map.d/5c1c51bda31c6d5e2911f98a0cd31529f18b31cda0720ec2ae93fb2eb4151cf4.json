@@ -1,0 +1,10 @@
+{
+  "id": "lane-grader-admits-tests-without-pull-requests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier",
+  "behaviour": "The branch lane grader keeps trusting the Tests workflow when its only event change is dropping the pull request trigger. Any other event change with it, the loss of the merge queue trigger, another workflow name, an untrusted baseline or a new job is refused.",
+  "seam": "scripts.ci_branch_lanes.problems",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_drop_its_pull_request_trigger_alone"
+  ]
+}
