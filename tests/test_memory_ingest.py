@@ -175,7 +175,7 @@ def test_unattributed_and_every_granted_project_are_accepted(catalog):
 @pytest.mark.parametrize(
     ("sequence", "project", "generation"),
     [(3, "project-b", "gen-1"), (3, None, "gen-1"), (1, "project-b", "gen-1"), (1, "project-b", "gen-2")],
-    ids=["own-project", "no-project", "occupied-sequence", "other-generation"],
+    ids=["event-of-writers-project", "event-without-project", "occupied-sequence", "other-generation"],
 )
 def test_a_session_of_another_project_is_refused_without_a_trace_of_what_it_holds(
     catalog: Catalog, sequence: int, project: str | None, generation: str
