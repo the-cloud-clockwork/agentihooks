@@ -2352,6 +2352,19 @@ itself. `continuation`, `seeds`, `primed` and `transfer` time the work after the
 left untimed. A line whose marks sum to far less than `finished after` waited in the hub's serve queue; see
 [How the hub serves requests](../reference/swarm-bus-scope.md#how-the-hub-serves-requests).
 
+After the timings the line says `requests` and then `<mark>=<all>/<in a row>/<ms>` for each step that asked the
+record store:
+
+| Part | Meaning |
+|---|---|
+| `all` | The record store requests that ended during the step, those of the reads running beside it included |
+| `in a row` | Those the admission's own thread made, each of which waits for the one before |
+| `ms` | The milliseconds that thread waited on them |
+
+`full=980 ... requests full=62/47/910` is a step of 980 ms that waited 910 ms on 47 requests in a row, while 15 more
+ran beside it. `rest` names those made after the last mark. The ledger's own requests count too, because the hub runs
+the ledger code in its process. One request can send more than one message to the message servers.
+
 #### Checking admission reads on a live swarm
 
 ```bash

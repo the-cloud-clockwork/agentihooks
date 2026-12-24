@@ -22,6 +22,7 @@ from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease, release
+from scripts.inbox import store_calls
 from scripts.routing import master_account
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.capacity import Account
@@ -80,19 +81,35 @@ def release_key(text: str) -> Version | None:
 
 class _StepTimer:
     """Milliseconds since the previous mark, one instance per admit call so concurrent calls on one Admission
-    never share timing state."""
+    never share timing state, and the record store requests of the open count since that mark."""
 
     def __init__(self, clock: lease.Clock, started: int) -> None:
         self._clock, self._last = clock, started
+        self._count = store_calls.CURRENT.get() or store_calls.Count()
+        self._seen = (0, 0, 0.0)
         self.marks: dict[str, int] = {}
+        self._requests: dict[str, str] = {}
 
     def mark(self, step: str) -> None:
         now = self._clock()
         self.marks[step] = now - self._last
         self._last = now
+        self._ask(step)
+
+    def _ask(self, step: str) -> None:
+        seen = (self._count.calls, self._count.in_row, self._count.in_row_s)
+        calls, in_row, waited = (new - old for new, old in zip(seen, self._seen))
+        self._seen = seen
+        if calls:
+            self._requests[step] = f"{calls}/{in_row}/{round(1000 * waited)}"
 
     def line(self) -> str:
-        return " ".join(f"{step}={ms}" for step, ms in self.marks.items())
+        """Each step's milliseconds, then for each step that asked the record store its requests, those its own thread
+        made one after another and the milliseconds it waited on these; rest names those since the last mark."""
+        self._ask("rest")
+        marks = " ".join(f"{step}={ms}" for step, ms in self.marks.items())
+        asked = "".join(f" {step}={counts}" for step, counts in self._requests.items())
+        return f"{marks} requests{asked}" if asked else marks
 
 
 def refused(slug: str, request: dict[str, Any], reason: str) -> None:
@@ -205,6 +222,7 @@ class Admission:
     def _key(self, slug: str, request: dict) -> str:
         return self.store.key(slug, ADMITTED, request["task"], str(request["generation"]))
 
+    @store_calls.counted
     def admit(self, slug: str, request: dict[str, Any]) -> dict[str, Any] | None:
         begun = self.clock()
         queued_ms = SERVE_WAITED_MS.get()

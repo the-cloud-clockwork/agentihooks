@@ -1,23 +1,29 @@
 """Counts the record store requests made in a context, those of the threads that run in a copy of it included."""
 
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from threading import Lock
+from functools import wraps
+from threading import Lock, get_ident
 
 
 class Count:
-    """The requests made and the seconds waited on them since it was opened; each also counts in the one around it."""
+    """The requests made and the seconds waited on them since it was opened; each also counts in the one around it.
+    in_row and in_row_s are those of the thread that opened it, where each request waits for the one before."""
 
     def __init__(self, around: "Count | None" = None) -> None:
         self.calls, self.seconds = 0, 0.0
-        self._around, self._lock = around, Lock()
+        self.in_row, self.in_row_s = 0, 0.0
+        self._around, self._lock, self._thread = around, Lock(), get_ident()
 
     def add(self, seconds: float) -> None:
         with self._lock:
             self.calls += 1
             self.seconds += seconds
+            if get_ident() == self._thread:
+                self.in_row += 1
+                self.in_row_s += seconds
         if self._around is not None:
             self._around.add(seconds)
 
@@ -32,6 +38,17 @@ def into(count: Count) -> Generator[None, None, None]:
         yield
     finally:
         CURRENT.reset(token)
+
+
+def counted[**P, T](run: Callable[P, T]) -> Callable[P, T]:
+    """run with a count of its own open, inside the one open around it."""
+
+    @wraps(run)
+    def counting(*args: P.args, **kwargs: P.kwargs) -> T:
+        with into(Count(CURRENT.get())):
+            return run(*args, **kwargs)
+
+    return counting
 
 
 @contextmanager
