@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from hooks.lifecycle.reinstall import NOTIFY_ENV, repo_set, run_sweep
+from scripts import claude_slot_smoke
 
 
 def main() -> int:
@@ -20,6 +21,7 @@ def main() -> int:
             return 0
         root = Path(__file__).resolve().parents[1]
         run_sweep(sys.executable, root, repo_set(root, rendered_root()), os.environ.get(NOTIFY_ENV, ""))
+        claude_slot_smoke.watch(root, config.AGENTIHOOKS_HOME / "slot-smoke.json")
     return 0
 
 

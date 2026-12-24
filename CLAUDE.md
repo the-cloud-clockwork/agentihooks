@@ -162,6 +162,6 @@ Tests mock Redis via `patch("hooks._redis.get_redis", return_value=None)`. Run t
 any target's config home still resolves under the real `$HOME` — add a new
 target's resolver there or its tests will write into the operator's live
 install. Live-CLI smoke tests (`scripts/codex_smoke.sh`,
-`scripts/copilot_smoke.sh`) are not part of the pytest suite; they need the
+`scripts/copilot_smoke.sh`, `scripts/claude_slot_smoke.sh`) are not part of the pytest suite; they need the
 respective CLI installed and authenticated, and assert only hook-attributable,
 session-scoped evidence.

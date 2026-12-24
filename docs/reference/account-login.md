@@ -245,6 +245,7 @@ agentihooks claude login --master --list
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | Week left at or under which the first login in the order is skipped |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of slots read for stored logins |
 | `OPENBAO_URL`, `OPENBAO_TOKEN` | unset | When both are set, a slot whose home holds no login is offered from its OpenBao record |
+| `AGENTIHOOKS_SLOT_SMOKE_NOTIFY` | unset | Address that gets one inbox item when the live smoke test goes red. Set it and the reinstall sweep runs that test after each new commit on the launch files and each new Claude Code version; unset, it never runs by itself |
 
 The five hour and week usage comes from the same source as `--list`: the
 router cache and the quota snapshots of sessions on that login.
@@ -322,6 +323,19 @@ are in the main folder; the login stays in its slot. Inside such a session
 `python -m scripts.routing.login_folder_check` names every entry that is not
 the one of the main folder, or of the launch's profile render, and exits 1; the
 fresh session check `login-folder-current` reads the same.
+
+```bash
+./scripts/claude_slot_smoke.sh                    # live, real sessions in a throwaway home
+./scripts/claude_slot_smoke.sh --code ~/checkout  # the same against another checkout
+```
+
+The smoke test needs one stored login, two for the account step, and takes about
+twenty seconds of the smallest model. It checks that a slot session reads the
+main folder, that a restart from inside the slot and a quick engineer of a slot
+master do too, that settings saved in a slot land in the main folder, and that an
+old copied folder is set aside with its conversation resumable. It reaches the
+login through a link and never writes to `~/.claude`. Exit 0 is green, 1 red, 2
+could not run.
 
 ## Codex login
 

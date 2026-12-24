@@ -549,7 +549,10 @@ def test_the_detached_cli_sweeps_the_compiled_repo_set_with_the_notify_env(tmp_p
     own = Path(reinstall_cli.__file__).resolve().parents[1]
     _manifest(tmp_path / "profiles", "engineer", "current", [tmp_path / "bundle"])
     monkeypatch.setenv(reinstall_cli.NOTIFY_ENV, "master@rig-grade-swarm")
+    watched = Mock()
+    monkeypatch.setattr(reinstall_cli.claude_slot_smoke, "watch", watched)
     assert reinstall_cli.main() == 0
+    watched.assert_called_once_with(own, home / "slot-smoke.json")
     ran.assert_called_once_with(sys.executable, own, [own, (tmp_path / "bundle").resolve()], "master@rig-grade-swarm")
 
 
