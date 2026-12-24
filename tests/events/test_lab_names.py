@@ -63,10 +63,15 @@ def test_the_events_bus_scheduler_and_relay_declare_no_lab_durable_or_subject_of
         for alias in node.names
     }
     assigned = {
-        target.id: ast.unparse(node.value)
+        target.id: ast.unparse(value)
         for node in tree.body
         if isinstance(node, ast.Assign)
-        for target in node.targets
+        for targets in node.targets
+        for target, value in (
+            zip(targets.elts, node.value.elts, strict=True)
+            if isinstance(targets, ast.Tuple) and isinstance(node.value, ast.Tuple)
+            else [(targets, node.value)]
+        )
         if isinstance(target, ast.Name) and target.id in names
     }
     assert assigned == bound
