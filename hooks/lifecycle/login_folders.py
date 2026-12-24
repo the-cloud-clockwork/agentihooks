@@ -39,11 +39,12 @@ def _links(folder: str, names: list[str]) -> list[str]:
 
 
 def _share(directory: Path, shared: Path) -> None:
+    """Bring the conversations into ``shared``, and from a linked folder also the files its session made in it; an older
+    copy only holds the main folder's own files again."""
     for name in sorted(KEPT):
         held = directory / name
         if held.is_dir() and not held.is_symlink():
             shutil.copytree(held, shared / name, ignore=_links, dirs_exist_ok=True, copy_function=_keep)
-    # Only a linked folder's own files were made in it; an older copy holds the main folder's.
     if (directory / "CLAUDE.md").is_symlink():
         for made in list(directory.iterdir()):
             if not (made.is_symlink() or slot_links._own(made.name) or os.path.lexists(shared / made.name)):  # pyright: ignore[reportPrivateUsage]
@@ -55,7 +56,8 @@ def _live(directory: Path, proc: Path) -> bool:
 
 
 def _remove(directory: Path, shared: Path, proc: Path, now: float) -> bool:
-    # A launch can wait on this lock or rebuild the folder before its process shows, so the agent's folder stays.
+    """Remove the folder unless a launch took it since; the agent's folder stays with its lock, which a launch may be
+    waiting on."""
     with login._locked(directory.parent):  # pyright: ignore[reportPrivateUsage]
         if _live(directory, proc) or now - walk_stats(directory)[0] < SETTLE_S:
             return False
