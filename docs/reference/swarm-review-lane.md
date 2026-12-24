@@ -23,8 +23,9 @@ see [Reviewer bundle overlay](reviewer-bundle-overlay.md).
 
 Work that lands straight on the development branch has no pull request and no
 reviewer task. One sub agent of the author reads it; see
-[The reader of a direct landing](#the-reader-of-a-direct-landing). For proof
-that both flows ran, see [Evidence from live runs](#evidence-from-live-runs).
+[The reader of a direct landing](#the-reader-of-a-direct-landing). What live
+runs proved, and what they did not, is under
+[Evidence from live runs](#evidence-from-live-runs).
 
 ## Names and seats
 
@@ -546,11 +547,12 @@ the rules.
 1. **The task appears.** The tick's review pass reads `pull.opened`,
    `merge_group.requested` and `release.published` events from the shared bus
    and adds one review task for each change. The task id comes from the change,
-   so a repeated event adds nothing. The pass needs a running or drained swarm
-   and a review cap above zero. The description links the change and names the
+   so a repeated event adds nothing. The pass needs a running or drained
+   swarm, a review cap above zero and a shared event bus; the default memory
+   bus creates no task. The description links the change and names the
    author's task when one records that pull request.
-2. **A reviewer takes it.** The reviewer claims the task under its own name and
-   seat; see [Where reviewers launch](#where-reviewers-launch).
+2. **A reviewer takes it.** The swarm launches a reviewer on the task when the
+   review lane has room; see [Where reviewers launch](#where-reviewers-launch).
 3. **The reviewer posts.** `agentihooks review post` stores each finding on the
    head commit the change has at that moment; see [Post findings](#post-findings).
 4. **The author reads or answers.** `agentihooks review read` marks the findings
@@ -652,8 +654,8 @@ so a future change that imports the record store into it has to update this
 page. (The intent check the queue admits through is wired separately from
 `scripts/swarm/cli.py` into `scripts.review.gate`, a different module that
 runs the intent check and the fresh last group run and never reads the record
-store either.) The reviewer's own `swarm done` is the only step that reads the
-record, through the post count of its task; `scripts/tick/steps/review.py` also
+store either.) No close reads the findings: the reviewer's own `swarm done`
+reads only the post count of its task; `scripts/tick/steps/review.py` also
 reads and writes a merge group's own record, separately from a reviewer's
 findings.
 
@@ -669,7 +671,7 @@ that proof with these rules:
 
 | What the record shows | What it proves |
 |---|---|
-| A row in `observe`, the default mode | The check refused the head, logged the refusal and let the pull request into the queue. The head had no independent review, or its author had not read every finding. |
+| A row in `observe`, the default mode | The check refused the head, logged the refusal and let the pull request into the queue. The head had no recorded author, no independent review, or findings its author had not read. |
 | A refusal in `enforce` | The check refused the head and kept the pull request out of the queue. |
 | No row | Nothing by itself. A satisfied check wrote no row, and neither did a check that never ran. Look for the finding and the author read on the queued head. |
 | An author read on an earlier head | A read of that earlier head only. |
@@ -696,8 +698,9 @@ the landed diff once, and the landing never waits for it.
 2. The author launches one sub agent named `standards-reader` or
    `spec-reader` and gives it the landed commit, for example
    `git show <commit>`.
-3. The reader answers in the author's session. It changes no file and posts
-   nothing on the forge.
+3. The reader answers in the author's session. Its instructions are to report
+   and change nothing; no gate enforces that on a sub agent, so say it in the
+   brief.
 4. The author fixes a finding in a new commit that names the same task, or
    keeps the code and writes the reason in the task's proof. Nobody reads the
    fix a second time.
@@ -713,9 +716,10 @@ agentihooks ledger --slug <slug> get tasks/<task>
 | `review_readers` | Names of the readers launched for the task. Each name appears once, however many times it was launched. |
 | `review_rounds` | One stamp per round. A task with no pull request counts them under `rounds-before-pr`. |
 
-The launch is recorded when the session is pinned to a task and the launch is
-allowed. Besides the two names above, the gate records `code-reviewer` and any
-name or type that contains `reader` or `critic`. Any other name leaves no
+The launch is recorded when the session is pinned to a task and the gate lets
+the launch through. Besides the two names above, the gate records
+`code-reviewer` and any name or type that contains `reader` or `critic`, one
+for each launch. Any other name leaves no
 reader on the task, and a failed ledger write is reported on stderr while the
 launch goes on.
 
@@ -750,8 +754,9 @@ The author then queued pull request #14027 on head
 `f103544fe4f2ab64a997e63dbbd7d27de223462c`. That head had no independent
 review, so the check of that time logged an `observe` refusal and the pull
 request entered the queue. This proves the check ran. It proves no author read
-on that head. No single pull request was found with a finding, its author's
-read and the queue admission all on one head, and that chain stays unproved.
+on that head. Pull requests #15050, #15072 and #15121 were checked later for a
+finding, its author's read and the queue admission on one head. None had all
+three, so that chain stays unproved.
 
 ### Direct landings
 
@@ -760,7 +765,7 @@ through the author and reader sessions:
 
 | Landed commit | What the reader found | Answer |
 |---|---|---|
-| [`ec4b93683`](https://github.com/the-cloud-clockwork/agentihooks/commit/ec4b936838aa3710204a0f26c4ae3c6f306f94b2) | A drill marked as failing although a workflow runs it | [`75e197187`](https://github.com/the-cloud-clockwork/agentihooks/commit/75e19718783969807b18a6fd6dffb9559556e38c) corrects the marks |
+| [`ec4b93683`](https://github.com/the-cloud-clockwork/agentihooks/commit/ec4b936838aa3710204a0f26c4ae3c6f306f94b2) | A drill marked as failing although a workflow runs it, with more notes | [`75e197187`](https://github.com/the-cloud-clockwork/agentihooks/commit/75e19718783969807b18a6fd6dffb9559556e38c) corrects the marks |
 | [`2ab23fd77`](https://github.com/the-cloud-clockwork/agentihooks/commit/2ab23fd77c8005d66ba5708eca04c429f60b7a99) | A count that is not a number escapes as an error, with three more findings | [`810cb5490`](https://github.com/the-cloud-clockwork/agentihooks/commit/810cb549036aec3ff1a79c8d673a2df8bf592405) records that week as incomplete; two findings were kept with a written reason |
 | [`1ee69d5ff`](https://github.com/the-cloud-clockwork/agentihooks/commit/1ee69d5ffe9d50d76a5e912c8d3edd47bb71fffd) | A sentence in the docs reads badly, and a test bypasses the command | [`c17cd0137`](https://github.com/the-cloud-clockwork/agentihooks/commit/c17cd0137b3fec85dc9a6ba744f9b1bfd09bf668) rewrites the sentence; the test was kept with a written reason |
 
@@ -768,12 +773,13 @@ The third reader read the branch diff two minutes before the push, and the
 other two read after it.
 
 The trace also found a landing whose reader was missing from its task, because
-the gate recorded only `standards-reader` and `spec-reader` and this one ran as
+the gate recorded only the two names listed above and this one ran as
 `code-reviewer`. Commit
 [`c486b4e32`](https://github.com/the-cloud-clockwork/agentihooks/commit/c486b4e32d81dea86e0d84ccdc5ef500bc5e4888)
-records the other names. Its test
+records the other names. On the task's branch its test
 [failed before the repair](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51484850711)
-and [passed with it](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51503889587).
+and [passed with it](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51503889587),
+at branch commit `4282285fd`.
 
 A landing after the repair,
 [`49fb5ba9d`](https://github.com/the-cloud-clockwork/agentihooks/commit/49fb5ba9d2bf1fe432aedb5f472fd362e295b518),
