@@ -161,6 +161,19 @@ class TestToolFilters:
         set_env_fallback_allowed(True)
         assert "ZERO tools" in capsys.readouterr().err
 
+    def test_a_server_that_fails_early_gives_the_caller_its_identity_back(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.mcp import serve
+        from hooks.mcp._session import resolve_session_id
+
+        monkeypatch.setattr("hooks.mcp._current.serve_state", mock.Mock(side_effect=RuntimeError("no state")))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "own-session")
+        with pytest.raises(RuntimeError, match="no state"), mock.patch.dict(os.environ):
+            serve()
+
+        assert resolve_session_id() == "own-session"
+
 
 class TestServerNetworkSettings:
     """Where the server listens, per transport."""
