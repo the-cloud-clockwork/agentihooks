@@ -1,8 +1,14 @@
 import base64
+import io
+import json
 import subprocess
+import urllib.error
+from email.message import Message
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from scripts import gws_credentials, openbao_kv
 
@@ -146,6 +152,39 @@ def test_install_reports_an_openbao_refusal_and_writes_nothing(tmp_path: Path, m
         == "gws: reading the OpenBao record gws failed: OpenBao HTTP 403: permission denied"
     )
     assert not (tmp_path / ".config").exists()
+
+
+def _sealed(**changed: str) -> dict[str, str]:
+    key, nonce = bytes(32), bytes(12)
+    plain = {"client_id": "id-1", "client_secret": "hush-1", "refresh_token": "hush-2", **changed}
+    sealed = nonce + AESGCM(key).encrypt(nonce, json.dumps(plain).encode(), None)
+    encoded = base64.b64encode(sealed).decode()
+    return {"client_secret": "{}", "encryption_key": base64.b64encode(key).decode(), "credentials_enc_b64": encoded}
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize("wrong", [base64.b64encode(bytes(range(32))).decode(), "hush-not-base64", "aHVzaA=="])
+def test_a_record_its_key_does_not_open_is_refused_without_a_value(wrong: str) -> None:
+    with pytest.raises(ValueError, match="^gws: the OpenBao record gws holds no sign in its key opens$"):
+        gws_credentials.access_token({**_sealed(), "encryption_key": wrong})
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (urllib.error.HTTPError("url", 400, "hush-2", Message(), None), "Google refused the sign in with HTTP 400"),
+        (urllib.error.URLError("hush-2"), "Google gave no access token (URLError)"),
+        (io.BytesIO(b'{"hush-2": 1}'), "Google gave no access token (KeyError)"),
+    ],
+)
+def test_a_refusal_of_google_is_named_without_a_value(
+    monkeypatch: pytest.MonkeyPatch, answer: Exception | io.BytesIO, said: str
+) -> None:
+    monkeypatch.setattr(gws_credentials.urllib.request, "urlopen", Mock(side_effect=[answer]))
+    with pytest.raises(ValueError, match="^gws: ") as refused:
+        gws_credentials.access_token(_sealed())
+    assert str(refused.value) == f"gws: {said}"
 
 
 @pytest.mark.feature("gws-hive-signed-in")

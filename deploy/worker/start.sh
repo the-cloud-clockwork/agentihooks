@@ -208,10 +208,6 @@ place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \
   || echo "worker-hive: agentihooks deps ensure failed; each launch retries the bundle dependencies" >&2
-agentihooks gws install \
-  || echo "worker-hive: agentihooks gws install failed; gws keeps the credentials it has" >&2
-agentihooks gws check \
-  || echo "worker-hive: gws is not signed in; agents cannot read Google documents" >&2
 read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
 services_retry=()
 if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then

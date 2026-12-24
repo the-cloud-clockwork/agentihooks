@@ -17,7 +17,7 @@ from scripts.scheduler.process_timer import wait
 
 OPENBAO, GWS, LOGIN = "openbao", "gws", "claude-login"
 INPUTS = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-KEYRING_ENV = "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"
+SERVICES_ENV = "HIVE_MASTER_SERVICES"
 LANE_ENV = "AGENTIHOOKS_SWARM_LANE"
 MASTER_LANE = "master"
 RETRY_SECONDS = 60.0
@@ -50,6 +50,18 @@ def source_line(environ: Mapping[str, str]) -> str:
     return f"if [ -r {path} ]; then set -a; . {path}; set +a; fi\n"
 
 
+def asks_hub(environ: Mapping[str, str]) -> bool:
+    """Whether this hive declares gws, so its masters ask the hub for the Google sign in and nobody else has one."""
+    return GWS in environ.get(SERVICES_ENV, "").split()
+
+
+def holder(environ: Mapping[str, str]) -> list[str]:
+    """The command a master's session runs under where masters ask the hub; empty for every other launch."""
+    if environ.get(LANE_ENV) != MASTER_LANE or not asks_hub(environ):
+        return []
+    return [sys.executable, "-P", "-m", "scripts.hive.master_google", "session", "--"]
+
+
 def _openbao_problem(environ: Mapping[str, str]) -> str:
     absent = [name for name in INPUTS if not environ.get(name)]
     if absent:
@@ -64,11 +76,10 @@ def _openbao_problem(environ: Mapping[str, str]) -> str:
     return f"OpenBao is {answer} with the given {' and '.join(INPUTS)}"
 
 
-def _gws_problem(environ: Mapping[str, str], home: Path, openbao: str) -> str:
-    if not gws_credentials.check(gws_credentials.status):
-        return ""
-    problem = openbao or gws_credentials.install(environ, home) or gws_credentials.check(gws_credentials.status)
-    return problem.removeprefix("gws: ")
+def _gws_problem(environ: Mapping[str, str], home: Path) -> str:
+    """Delete the shared sign in; each master asks the hub for its own, which needs only the OpenBao address here."""
+    gws_credentials.remove(home)
+    return "" if environ.get(openbao_kv.URL_ENV) else f"{openbao_kv.URL_ENV} is missing"
 
 
 def _login_problem(environ: Mapping[str, str], openbao: str) -> str:
@@ -82,7 +93,7 @@ def _login_problem(environ: Mapping[str, str], openbao: str) -> str:
 
 
 def _write_access(services: Sequence[str], environ: Mapping[str, str], openbao: str) -> str:
-    names = (*(INPUTS if OPENBAO in services and not openbao else ()), *((KEYRING_ENV,) if GWS in services else ()))
+    names = INPUTS if OPENBAO in services and not openbao else INPUTS[:1] if GWS in services else ()
     lines = [f"{name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name)]
     _folder(environ).chmod(0o700)
     aicode_tokens.atomic_write(access_file(environ), "".join(lines).encode(), 0o600)
@@ -108,7 +119,7 @@ def restore(services: Sequence[str], environ: Mapping[str, str], home: Path) -> 
     openbao = _openbao_problem(environ)
     steps: dict[str, Callable[[], str]] = {
         OPENBAO: lambda: openbao,
-        GWS: lambda: _gws_problem(environ, home, openbao),
+        GWS: lambda: _gws_problem(environ, home),
         LOGIN: lambda: _login_problem(environ, openbao),
     }
     found = {

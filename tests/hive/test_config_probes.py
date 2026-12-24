@@ -88,6 +88,14 @@ def test_gws_reads_whether_its_login_is_signed_in(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.feature("hive-config-parity-sections")
+def test_gws_reads_per_master_where_masters_ask_the_hub(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes.shutil, "which", lambda name: f"/opt/bin/{name}")
+    assert config_probes.gws({"HIVE_MASTER_SERVICES": "openbao gws"}) == ["installed=yes", "login=per master"]
+
+
+@pytest.mark.feature("hive-config-parity-sections")
 def test_run_captures_text_output_under_the_given_environment_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 

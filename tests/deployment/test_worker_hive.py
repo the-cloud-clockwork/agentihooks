@@ -101,7 +101,6 @@ def startup(
         '  [[ ! -f "$AGENTIHOOKS_HOME/ledger-ca.pem" ]] || cp "$AGENTIHOOKS_HOME/ledger-ca.pem" "$AGENTIHOOKS_HOME/hive-join-ca-file"\n'
         '  [[ "$REFUSE" != join ]] || exit 9\nfi\n'
         'if [[ "$*" == "deps ensure" ]]; then [[ "$REFUSE" != deps ]] || exit 4; fi\n'
-        'if [[ "$1" == gws ]]; then [[ "$REFUSE" != gws ]] || exit 1; fi\n'
         'if [[ "$*" == "hive run" ]]; then printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-run-ca-pem"; fi\n'
         'if [[ "$*" == "hive run" && "${GH_TOKEN:-}" == "$GITHUB_PERSONAL_ACCESS_TOKEN" ]]; then\n'
         '  touch "$AGENTIHOOKS_HOME/gh-token-matches"\nfi\n'
@@ -252,8 +251,6 @@ RUN = [
     "herdr configure",
     "herdr check",
     "deps ensure",
-    "gws install",
-    "gws check",
     "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
     "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
     "hive run",
@@ -924,20 +921,22 @@ def test_failed_deps_ensure_still_runs_the_hive(tmp_path):
 
 
 @pytest.mark.feature("gws-hive-signed-in")
-def test_every_start_delivers_and_checks_gws_after_deps_ensure(tmp_path: Path) -> None:
-    result, commands, _, _ = startup(tmp_path, bundle=True)
+@pytest.mark.parametrize("declared", ["", "gws"])
+def test_a_start_writes_no_shared_gws_sign_in_and_deletes_an_earlier_one_where_masters_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: str
+) -> None:
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", declared)
+    monkeypatch.setenv("OPENBAO_URL", "https://bao.example.test")
+    shared = tmp_path / "home" / ".config" / "gws"
+    shared.mkdir(parents=True)
+    names = [".encryption_key", "client_secret.json", "credentials.enc", "sa_token_cache.json", "token_cache.json"]
+    for name in names:
+        (shared / name).write_text("fixture")
+    result, commands, home, _ = startup(tmp_path, bundle=True)
     assert result.returncode == 0, result.stderr
-    lines = commands.splitlines()
-    assert lines[lines.index("deps ensure") + 1 : lines.index("deps ensure") + 3] == ["gws install", "gws check"]
-    assert "worker-hive: gws" not in result.stderr
-
-
-@pytest.mark.feature("gws-hive-signed-in")
-def test_a_failed_gws_delivery_and_check_still_run_the_hive(tmp_path: Path) -> None:
-    result, commands, _, _ = startup(tmp_path, bundle=True, refuse="gws")
-    assert result.returncode == 0, result.stderr
-    assert "worker-hive: agentihooks gws install failed; gws keeps the credentials it has\n" in result.stderr
-    assert "worker-hive: gws is not signed in; agents cannot read Google documents\n" in result.stderr
+    assert not any(line.startswith("gws") for line in commands.splitlines())
+    assert sorted(path.name for path in shared.iterdir()) == ([] if declared else names)
+    assert not (home / "master-services" / "pending").exists()
     assert commands.endswith("hive run\n")
 
 

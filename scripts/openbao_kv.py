@@ -163,5 +163,15 @@ def revoke_accessor(bao: OpenBao, accessor: str) -> None:
     _call(bao, "revoke-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT)
 
 
+def renew_self(bao: OpenBao) -> None:
+    """Extend the life of the client's own token."""
+    _call(bao, "renew-self", {}, area="token", mount=AUTH_MOUNT)
+
+
+def revoke_self(bao: OpenBao) -> None:
+    """End the client's own token, with every token it created."""
+    _call(bao, "revoke-self", {}, area="token", mount=AUTH_MOUNT)
+
+
 def summary(path: str, names: Iterable[str], total: int) -> str:
     return f"OpenBao {MOUNT}/{path}: wrote {', '.join(sorted(names))} ({total} keys total)"

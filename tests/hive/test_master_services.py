@@ -23,26 +23,17 @@ def _environ(tmp_path: Path, **extra: str) -> dict[str, str]:
 
 
 def _trusted(tmp_path: Path) -> dict[str, str]:
-    return _environ(
-        tmp_path, OPENBAO_URL=URL, OPENBAO_TOKEN=TOKEN, GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="file", UNRELATED="no"
-    )
+    return _environ(tmp_path, OPENBAO_URL=URL, OPENBAO_TOKEN=TOKEN, UNRELATED="no")
 
 
 @pytest.fixture
 def services(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    state: dict[str, object] = {"lookup": "ok", "signed_in": False, "record": {}, "grant": "{}", "installs": 0}
+    state: dict[str, object] = {"lookup": "ok", "grant": "{}"}
 
     def openbao(environ: dict[str, str]) -> list[str]:
         return ["address=set", f"lookup={state['lookup']}", "token=present"]
 
-    def install(environ: dict[str, str], home: Path) -> str:
-        state["installs"] = int(str(state["installs"])) + 1
-        state["signed_in"] = not state["record"]
-        return str(state["record"] or "")
-
     monkeypatch.setattr(config_probes, "openbao", openbao)
-    monkeypatch.setattr(gws_credentials, "install", install)
-    monkeypatch.setattr(gws_credentials, "check", lambda run: "" if state["signed_in"] else "gws: not signed in")
     monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(
         master_claude_login, "stored", lambda bao, number: {"grant": state["grant"]} if number == 2 else {}
@@ -69,10 +60,9 @@ def test_a_restore_writes_the_access_file_owner_only_and_clears_the_wait(
 def test_missing_inputs_are_named_and_hold_the_wait(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _environ(tmp_path, OPENBAO_URL=URL)
     problems = master_services.restore(ALL, environ, tmp_path)
-    assert [line.partition(":")[0] for line in problems] == list(ALL)
+    assert [line.partition(":")[0] for line in problems] == ["openbao", "claude-login"]
     assert all("OPENBAO_TOKEN" in line and "OPENBAO_URL" not in line for line in problems)
     assert URL not in "".join(problems)
-    assert services["installs"] == 0
     assert master_services.pending(environ)
 
 
@@ -112,18 +102,22 @@ def test_a_later_try_recovers_after_an_outage(tmp_path: Path, services: dict[str
 
 
 @pytest.mark.feature("hive-master-services-restored")
-def test_a_signed_in_gws_is_kept_without_openbao(tmp_path: Path, services: dict[str, object]) -> None:
-    services["signed_in"] = True
-    assert master_services.restore(("gws",), _environ(tmp_path), tmp_path) == []
-    assert services["installs"] == 0
+def test_a_declared_gws_deletes_the_shared_sign_in_and_its_token_caches(tmp_path: Path) -> None:
+    shared = gws_credentials.folder(tmp_path)
+    (shared / "cache").mkdir(parents=True)
+    for name in (*gws_credentials.SHARED, "credentials.enc.next", "account_timezone"):
+        (shared / name).write_text("fixture")
+    assert master_services.restore(("gws",), _environ(tmp_path, OPENBAO_URL=URL), tmp_path) == []
+    assert sorted(path.name for path in shared.iterdir()) == ["account_timezone", "cache"]
 
 
 @pytest.mark.feature("hive-master-services-restored")
-def test_a_refused_gws_record_is_reported(tmp_path: Path, services: dict[str, object]) -> None:
-    services["record"] = "gws: the OpenBao record gws lacks encryption_key"
-    environ = _trusted(tmp_path)
-    assert master_services.restore(("gws",), environ, tmp_path) == ["gws: the OpenBao record gws lacks encryption_key"]
-    assert "OPENBAO" not in master_services.access_file(environ).read_text()
+def test_a_declared_gws_needs_the_address_and_deletes_the_shared_sign_in_without_it(tmp_path: Path) -> None:
+    environ = _environ(tmp_path, OPENBAO_TOKEN=TOKEN)
+    gws_credentials.write(gws_credentials.folder(tmp_path), {"credentials.enc": b"fixture"})
+    assert master_services.restore(("gws",), environ, tmp_path) == ["gws: OPENBAO_URL is missing"]
+    assert not list(gws_credentials.folder(tmp_path).iterdir())
+    assert master_services.pending(environ)
 
 
 @pytest.mark.feature("hive-master-services-restored")
@@ -204,7 +198,7 @@ def test_the_retry_waits_between_tries_and_reports_a_problem_once(
 @pytest.mark.feature("hive-master-services-restored")
 @pytest.mark.parametrize(
     ("module", "step", "name"),
-    [(gws_credentials, "install", "gws"), (master_services.aicode_tokens, "atomic_write", "access file")],
+    [(gws_credentials, "remove", "gws"), (master_services.aicode_tokens, "atomic_write", "access file")],
 )
 def test_a_file_error_is_a_problem_and_the_retry_goes_on(
     tmp_path: Path,
@@ -246,18 +240,20 @@ def test_the_access_file_holds_only_what_the_declared_services_need(
 ) -> None:
     environ = _trusted(tmp_path)
     assert master_services.restore(("openbao",), environ, tmp_path) == []
-    assert master_services.KEYRING_ENV not in master_services.access_file(environ).read_text()
+    assert "OPENBAO_TOKEN" in master_services.access_file(environ).read_text()
     assert master_services.restore(("gws",), environ, tmp_path) == []
-    assert master_services.access_file(environ).read_text() == f"{master_services.KEYRING_ENV}=file\n"
+    assert master_services.access_file(environ).read_text() == f"OPENBAO_URL={URL}\n"
+    assert master_services.restore(("claude-login",), environ, tmp_path) == []
+    assert master_services.access_file(environ).read_text() == ""
 
 
 def _seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str) -> dict[str, str | None]:
-    names = ["OPENBAO_URL", "OPENBAO_TOKEN", "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"]
+    names = ["OPENBAO_URL", "OPENBAO_TOKEN"]
     receipt = tmp_path / f"{lane}.json"
     child = f"import json, os; open({str(receipt)!r}, 'w').write(json.dumps({{n: os.environ.get(n) for n in {names}}}))"
     monkeypatch.setattr(init_agent, "_agent_command", lambda *args: ([sys.executable, "-c", child], ""))
     monkeypatch.setattr(init_agent, "LAUNCH_GRACE_S", 0)
-    dropped = {*names, "HIVE_GITHUB_AUTH_MODE", "AGENTIHOOKS_QUICK_SWARM"}
+    dropped = {*names, "HIVE_GITHUB_AUTH_MODE", "AGENTIHOOKS_QUICK_SWARM", "HIVE_MASTER_SERVICES"}
     env = {
         **{key: value for key, value in os.environ.items() if key not in dropped},
         **_environ(tmp_path),
@@ -278,15 +274,9 @@ def _seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str) -> dict[st
 def test_only_a_spawned_master_gets_the_restored_access(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _seen(tmp_path, monkeypatch, "master") == dict.fromkeys(
-        ["OPENBAO_URL", "OPENBAO_TOKEN", "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"]
-    )
+    assert _seen(tmp_path, monkeypatch, "master") == dict.fromkeys(["OPENBAO_URL", "OPENBAO_TOKEN"])
     assert master_services.restore(ALL, _trusted(tmp_path), tmp_path) == []
-    assert _seen(tmp_path, monkeypatch, "master") == {
-        "OPENBAO_URL": URL,
-        "OPENBAO_TOKEN": TOKEN,
-        "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND": "file",
-    }
+    assert _seen(tmp_path, monkeypatch, "master") == {"OPENBAO_URL": URL, "OPENBAO_TOKEN": TOKEN}
     assert set(_seen(tmp_path, monkeypatch, "eng").values()) == {None}
 
 
