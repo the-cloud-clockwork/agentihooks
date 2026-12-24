@@ -145,6 +145,14 @@ def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, comm
     return pull or recorded, ""
 
 
+def evidenced(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
+    """The proof a close writes: a commit is its evidence, beside what an ops task's proof already holds."""
+    if not commit:
+        return proof
+    kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) == "ops" else proof
+    return {**kept, "evidence": proof.get("evidence", commit)}
+
+
 def refuse(
     task: dict[str, Any],
     proven: dict[str, Any],

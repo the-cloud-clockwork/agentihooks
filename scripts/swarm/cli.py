@@ -2264,10 +2264,10 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
     print(json.dumps(result))
 
 
-def _require_shown(task: dict[str, Any]) -> None:
+def _require_shown(task: dict[str, Any], *links: str) -> None:
     """Refuse to close an unmarked landing an agent or the operator sees. The ledger write refuses a marked one and
     registers its check, since a hive worker may not write that record."""
-    if refused := fresh_proof.unmarked(task):
+    if refused := fresh_proof.unmarked_landing(task, *links):
         raise SwarmError(refused)
 
 
@@ -2289,9 +2289,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     if missing:
         raise SwarmError(_unproven(ledger_kinds.kind(row), missing))
     url, commit = done_gate.landing(row, proven, args.pr, args.commit)
-    if commit:
-        kept = proven["proof"] if ledger_kinds.kind(row) == "ops" else proof
-        proof = {**kept, "evidence": proof.get("evidence", commit)}
+    proof = done_gate.evidenced(proven, proof, commit)
     pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
     if pull is not None and pull.state == "OPEN" and pull.queued:
         at = now_ms()
@@ -2308,8 +2306,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     refused = done_gate.refuse(row, proven, url, commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
-    for shown in filter(None, (commit, url)):
-        _require_shown({**row, "pr_url": shown})
+    _require_shown(row, commit, url)
     link = args.pr or (commit if fresh_proof.marked(row) else "")
     fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
     closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)

@@ -526,6 +526,11 @@ def unmarked(task: dict[str, Any]) -> str:
     )
 
 
+def unmarked_landing(task: dict[str, Any], *links: str) -> str:
+    """As ``unmarked``, for the first of the task's landing links that refuses."""
+    return next(filter(None, (unmarked({**task, "pr_url": link}) for link in links if link)), "")
+
+
 def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
     """As ``require``, and also why an unmarked task may not close, judged by what it landed."""
     return unmarked(task) or require(redis, slug, task)
