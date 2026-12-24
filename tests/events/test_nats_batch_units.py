@@ -2,6 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from nats.errors import ConnectionClosedError
@@ -160,6 +161,25 @@ def test_a_read_removes_its_reader_only_with_a_login_that_may(
 
 
 @pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("login", [b"no claims", OSError("the credentials file is gone")], ids=["no claims", "gone"])
+def test_a_login_that_cannot_be_read_does_not_fail_the_read(
+    monkeypatch: pytest.MonkeyPatch, login: bytes | OSError
+) -> None:
+    client = _one_message()
+    monkeypatch.setattr(client, "_user_jwt_cb", Mock(side_effect=[login]), raising=False)
+    assert list(asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a"]))) == ["s.a"]
+    assert client.published == []
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_page_that_fails_removes_its_reader() -> None:
+    client = _Client({"num_pending": 1, "delivered": {"consumer_seq": 0}}, [])
+    with pytest.raises(BusTimeout):
+        asyncio.run(nats_batch.page_from(_js(client), "S", "s.>", 1, 5))
+    assert client.published == ["$JS.API.CONSUMER.DELETE.S.reader"]
+
+
+@pytest.mark.feature("bus-state-batch")
 def test_headers_up_to_a_mark_are_the_last_ones_sent_before_it() -> None:
     sent = [_msg("s.a", None, None, 1), _msg("s.b", None, None, 2), _msg("s.a", None, {"h": "new"}, 3)]
     client = _Client({}, [*sent, _msg("mark", None, None, 4), _msg("s.c", None, None, 5)])
@@ -185,6 +205,7 @@ def test_last_per_subject_fails_when_a_message_went_lost() -> None:
     with pytest.raises(BusTimeout):
         asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a", "s.b"]))
     assert client.sub.unsubscribed
+    assert client.published == ["$JS.API.CONSUMER.DELETE.S.reader"]
 
 
 @pytest.mark.feature("bus-state-batch")

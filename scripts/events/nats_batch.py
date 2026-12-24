@@ -150,26 +150,25 @@ async def _consumer(
     return sub, info
 
 
-def _may_remove(js: JetStreamContext, stream: str) -> bool:
-    """Whether the login may remove consumers of stream. One that asks without the right gets a violation that names the
-    stream, which reads as a refused write of it."""
-    nc = js._nc  # pyright: ignore[reportPrivateUsage]
+def _may_remove(nc: Any, stream: str, remove: str) -> bool:
+    """Whether the login may publish remove, a removal of a consumer of stream. One that asks without the right gets a
+    violation that names the stream, which reads as a refused write of it."""
     known = _REMOVES.setdefault(nc, {})
     if stream not in known:
         jwt = getattr(nc, "_user_jwt_cb", None)
-        subject = f"{js._prefix}.CONSUMER.DELETE.{stream}.any"  # pyright: ignore[reportPrivateUsage]
-        known[stream] = jwt is None or permits(bytes(jwt()).decode(), subject)
+        known[stream] = jwt is None or permits(bytes(jwt()).decode(), remove)
     return known[stream]
 
 
 async def _end(js: JetStreamContext, stream: str, sub: Subscription, info: dict[str, Any]) -> None:
     """Ends a read and has the server remove its consumer, which it otherwise keeps for INACTIVE_NS. The read does not
-    wait for the removal and does not fail with it."""
+    wait for the removal and does not fail with it, nor with a login that cannot be read."""
     await sub.unsubscribe()
-    if _may_remove(js, stream):
-        remove = f"{js._prefix}.CONSUMER.DELETE.{stream}.{info['name']}"  # pyright: ignore[reportPrivateUsage]
-        with suppress(NatsError):
-            await js._nc.publish(remove, b"")  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    nc = js._nc  # pyright: ignore[reportPrivateUsage]
+    remove = f"{js._prefix}.CONSUMER.DELETE.{stream}.{info['name']}"  # pyright: ignore[reportPrivateUsage]
+    with suppress(NatsError, OSError, ValueError, KeyError):
+        if _may_remove(nc, stream, remove):
+            await nc.publish(remove, b"")  # pyright: ignore[reportUnknownMemberType]
 
 
 def _read(msg: Msg) -> Last:
