@@ -792,3 +792,37 @@ def live_agents_sampled() -> bool:
     two = AgentRecord("two", "ci", "", harness="codex", account="b")
     counted = [("eng", "claude", "a", 2), ("ci", "codex", "b", 1)]
     return written(one, two, one) == counted and written() == [("", "", "", 0)]
+
+
+def promotion_red_quoting_outage() -> bool:
+    """Whether a red shard whose annotations quote an outage files its two failed tests, and a lost one the outage."""
+    from scripts.swarm import github_reads
+    from scripts.swarm import promotion_watch as watch
+
+    shard, role = "unit (3.12, 9)", "tests/test_package_role_skills.py::test_every_role_skill_command_parses"
+    quoted = "The runner has lost communication with the server.\\nAssertionError: wrong] "
+    lines = (
+        f"##[error]{quoted}",
+        "tests/swarm/test_queue_exit.py::test_quoted[FAILED tests/test_rule.py::test_rule-failure] ",
+        f"FAILED {role}[engineer] - SystemExit: 2",
+        f"FAILED {role}[cicd] - SystemExit: 2",
+    )
+    log = "\n".join(f"2026-12-23T15:10:26.5405981Z {line}" for line in lines)
+    steps = [{"name": watch.TEST_STEP, "conclusion": "failure"}]
+    job: dict[str, Any] = {"id": 9, "name": shard, "check_run_url": "check-runs/9", "steps": steps}
+
+    def rest(caller: str, args: list[str], *_: Any, **options: Any) -> SimpleNamespace:
+        annotation = json.dumps({"annotation_level": "failure", "message": quoted})
+        return SimpleNamespace(stdout=log if args[1].endswith("/logs") else annotation)
+
+    with patch.object(github_reads, "rest", side_effect=rest):
+        causes = [(shard, watch.cause("/repo", job))]
+        tests = watch.failing_tests("/repo", job, Mock())
+
+    def reported(read: set[str] | None) -> list[str]:
+        logs = {shard: read}
+        return [name for name, _ in watch.test_causes(watch.outages(causes, {shard: job}, logs), {shard: job}, logs)]
+
+    return reported(tests) == [f"unit test {role}[cicd]", f"unit test {role}[engineer]"] and reported(None) == [
+        watch.OUTAGE
+    ]

@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.promotion_watch.refresh over the jobs, annotations and job log GitHub returns for a red gate run",
   "tests": [
     "tests/swarm/test_promotion_watch.py::test_a_red_shard_whose_annotations_quote_an_outage_files_a_fixer_for_each_failed_test_only",
-    "tests/swarm/test_promotion_watch.py::test_a_lost_runner_with_no_failed_test_stays_an_outage"
+    "tests/swarm/test_promotion_watch.py::test_a_lost_runner_with_no_failed_test_stays_an_outage",
+    "tests/swarm/test_fresh_checks.py::test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage"
   ]
 }

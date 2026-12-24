@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -472,4 +473,25 @@ def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(l
     check = fresh_proof.CHECKS["live-agents-sampled"]
     assert check()
     with patch.object(metrics_swarm, "live_rows", wrong):
+        assert not check()
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize("undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red"])
+def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage(undone: str) -> None:
+    from scripts.swarm import promotion_watch
+
+    outages = promotion_watch.outages
+
+    def unread(causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: Any) -> list[tuple[str, str]]:
+        return outages(causes, named, {})
+
+    name, wrong = {
+        "quoted sign decides": ("outages", unread),
+        "quoted test id counts": ("FAILED_TEST", re.compile(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |\s*$)", re.M)),
+        "lost runner is a code red": ("runner_lost", lambda job, why: False),
+    }[undone]
+    check = fresh_proof.CHECKS["promotion-red-quoting-outage"]
+    assert check()
+    with patch.object(promotion_watch, name, wrong):
         assert not check()
