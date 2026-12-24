@@ -14,6 +14,8 @@
     "tests/events/test_legacy_inbox.py::test_a_failed_read_of_the_shared_bucket_refuses_and_the_next_call_reads_again",
     "tests/events/test_legacy_inbox.py::test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes",
     "tests/events/test_nats_listing.py::test_every_owner_of_the_old_inbox_is_named_while_its_messages_are_written_again",
-    "tests/swarm/test_fresh_checks.py::test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused"
+    "tests/swarm/test_fresh_checks.py::test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused",
+    "tests/events/test_legacy_inbox.py::test_a_controller_round_of_a_new_swarm_makes_its_inbox_and_meets_no_refusal",
+    "tests/events/test_legacy_inbox.py::test_a_controller_round_of_a_swarm_with_a_message_in_the_shared_bucket_meets_the_refusal"
   ]
 }
