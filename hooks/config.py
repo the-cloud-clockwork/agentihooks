@@ -289,6 +289,9 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
     blocked = set(_BRAIN_KEYS_FROM_KERNEL) | {"SWARM_SECRET"}
     if _own_ledger_folder():
         blocked.add("AGENTIHOOKS_SWARM_DATABASE_URL")
+        if "AGENTIHOOKS_SWARM_DATABASE_URL" in _FILE_OWNED_KEYS:
+            _FILE_OWNED_KEYS.remove("AGENTIHOOKS_SWARM_DATABASE_URL")
+            os.environ.pop("AGENTIHOOKS_SWARM_DATABASE_URL", None)
     multiline = _parse_env_file(
         _home / ".env",
         override_file_owned=override_file_owned,

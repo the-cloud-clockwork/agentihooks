@@ -2,11 +2,13 @@
   "id": "scratch-ledger-home-settings-skip-shared-database",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-scratch-ledger-shared-store",
-  "behaviour": "A process that sets LEDGER_DIR itself to a folder other than the shared ledger folder does not get the shared database's address back from the home settings files, so the ledger command and a script that creates a ledger directly write only to that folder. The address stays for a process given it in its own environment, as services and swarm sessions are, for the shared folder, for a folder the home settings files name, and when AGENTIHOOKS_SCRATCH_SHARED_DATABASE is 1.",
+  "behaviour": "A process that sets LEDGER_DIR itself to a folder other than the shared ledger folder does not get the shared database's address back from the home settings files, so the ledger command and a script that creates a ledger directly write only to that folder. A reload drops an address the files gave before the folder was set. The address stays for a process given it in its own environment, as services and swarm sessions are, for the shared folder, for a folder the home settings files name, and when AGENTIHOOKS_SCRATCH_SHARED_DATABASE is 1.",
   "seam": "hooks.config._load_user_env, through agentihooks ledger new and scripts.swarm_ledger.storage.default",
   "tests": [
     "tests/swarm_ledger/test_scratch_home_settings.py::test_the_ledger_command_with_the_address_removed_writes_only_to_its_folder",
     "tests/swarm_ledger/test_scratch_home_settings.py::test_a_script_of_a_swarm_session_with_the_address_removed_creates_only_in_its_folder",
-    "tests/swarm_ledger/test_scratch_home_settings.py::test_only_a_folder_the_process_chose_leaves_the_filed_address_out"
+    "tests/swarm_ledger/test_scratch_home_settings.py::test_only_a_folder_the_process_chose_leaves_the_filed_address_out",
+    "tests/swarm_ledger/test_scratch_home_settings.py::test_a_reload_drops_the_filed_address_once_the_process_chose_a_folder",
+    "tests/swarm_ledger/test_scratch_home_settings.py::test_a_script_given_the_address_itself_reaches_the_shared_database"
   ]
 }

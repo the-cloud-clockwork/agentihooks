@@ -117,12 +117,13 @@ def test_a_script_of_a_swarm_session_with_the_address_removed_creates_only_in_it
         ({}, {"LEDGER_DIR": "/data"}, False),
         ({}, {"LEDGER_DIR": "/data", postgres.SCRATCH_SHARED: "1"}, True),
         ({}, {"LEDGER_DIR": "/data", postgres.URL: "ADDRESS"}, True),
+        ({}, {"LEDGER_DIR": "/data", postgres.URL: "ADDRESS", "AGENTIHOOKS_SWARM": "sw"}, True),
         ({}, {"LEDGER_DIR": "~/development-ledger"}, True),
         ({}, {"LEDGER_DIR": ""}, True),
         ({}, {"AGENTIHOOKS_SWARM": "sw"}, True),
         ({"LEDGER_DIR": "/data"}, {}, True),
     ],
-    ids=["chosen", "asked", "service", "shared-folder", "empty-folder", "session", "filed-folder"],
+    ids=["chosen", "asked", "service", "given-session", "shared-folder", "empty-folder", "session", "filed-folder"],
 )
 def test_only_a_folder_the_process_chose_leaves_the_filed_address_out(
     home: Path, database: SharedDatabase, filed: dict[str, str], exported: dict[str, str], kept: bool
@@ -132,3 +133,22 @@ def test_only_a_folder_the_process_chose_leaves_the_filed_address_out(
     run = child(home, "-c", CHOSEN, **given)
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout.splitlines()[-1]) == [database.address if kept else None] * 2
+
+
+@pytest.mark.feature("scratch-ledger-home-settings-skip-shared-database")
+def test_a_reload_drops_the_filed_address_once_the_process_chose_a_folder(home: Path, database: SharedDatabase) -> None:
+    settings(home, **{postgres.URL: database.address})
+    script = CHOSEN.replace("config.reload", 'config.os.environ["LEDGER_DIR"] = "/data"\nconfig.reload')
+    run = child(home, "-c", script)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout.splitlines()[-1]) == [database.address, None]
+
+
+@pytest.mark.feature("scratch-ledger-home-settings-skip-shared-database")
+def test_a_script_given_the_address_itself_reaches_the_shared_database(
+    home: Path, tmp_path: Path, database: SharedDatabase
+) -> None:
+    run = child(home, "-c", DIRECT, LEDGER_DIR=str(tmp_path), **{postgres.URL: database.address})
+    assert run.returncode != 0
+    assert database.connections > 0, run.stderr
+    assert storage.read_slugs(tmp_path) == []
