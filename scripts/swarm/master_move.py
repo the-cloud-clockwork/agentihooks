@@ -272,13 +272,14 @@ def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int)
     kept = dict(held)
     working = {agent.name: agent for agent in store.agents(slug) if agent.lane == MASTER and agent.state == "working"}
     for name in sorted(held.keys() - working.keys()):
-        inbox.settle(kept.pop(name), handoff_order.SENDER, "done", f"{name} left its hive")
+        inbox.settle_everywhere(kept.pop(name), handoff_order.SENDER, "done", f"{name} left its hive")
     for name, master in working.items():
         record = registry.show(store.redis, master.hive) if master.hive else None
         draining = (record or {}).get("draining") == placement.YES
         if name in held and not draining:
-            inbox.settle(kept.pop(name), handoff_order.SENDER, "cancel", LIFTED.format(hive=master.hive))
-            actions.append(f"withdrew the drain order of master {name}: {LIFTED.format(hive=master.hive)}")
+            lifted = LIFTED.format(hive=master.hive)
+            inbox.settle_everywhere(kept.pop(name), handoff_order.SENDER, "cancel", lifted)
+            actions.append(f"withdrew the drain order of master {name}: {lifted}")
         if name in held or not draining or _leaving(store, slug, inbox, name):
             continue
         if refuge(store, config, master, now_ms):
@@ -293,7 +294,9 @@ def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int)
 def _leaving(store: RedisStore, slug: str, inbox: InboxStore, name: str) -> bool:
     """Whether the master already holds an order to leave its hive, from the operator, a hive stop or a removal."""
     moved = pending(store, slug) or {}
-    return moved.get("master") == name or any(handoff_order.is_order(item) for item in inbox.open_mail(name))
+    return moved.get("master") == name or any(
+        handoff_order.is_order(item) for world in inbox.worlds() for item in world.open_mail(name)
+    )
 
 
 def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
@@ -324,7 +327,7 @@ def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
 def _withdraw(store, slug):
     found = pending(store, slug)
     if found and found.get("item"):
-        InboxStore(store.redis).close(found["item"], "operator", "cancel", "the master move was replaced")
+        InboxStore(store.redis).settle_everywhere(found["item"], "operator", "cancel", "the master move was replaced")
 
 
 def pinned(store: RedisStore, slug: str, task: dict[str, Any], transfer: dict[str, Any] | None) -> dict[str, Any]:
@@ -343,7 +346,7 @@ def placed(store, slug):
     found, inbox = pending(store, slug), InboxStore(store.redis)
     item = inbox.find(found["item"], "master-move") if found and found.get("item") else None
     if item:
-        inbox.settle(item.id, item.address, "done", "the master moved to its hive")
+        inbox.settle_everywhere(item.id, item.address, "done", "the master moved to its hive")
     store.redis.delete(_key(store, slug))
 
 

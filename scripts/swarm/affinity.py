@@ -37,7 +37,8 @@ def live_master(store, slug):
 def _withdraw(store, slug):
     found = pending(store, slug)
     if found and found["state"] == "ordered":
-        InboxStore(store.redis).close(found["item"], "operator", "cancel", "the master affinity was set back")
+        detail = "the master affinity was set back"
+        InboxStore(store.redis).settle_everywhere(found["item"], "operator", "cancel", detail)
     store.redis.delete(_key(store, slug))
 
 
@@ -72,7 +73,7 @@ def handed_off(store, slug):
     found, inbox = pending(store, slug), InboxStore(store.redis)
     item = inbox.find(found["item"], "master-affinity") if found else None
     if item:
-        inbox.settle(item.id, item.address, "done", "the master handed off its seat")
+        inbox.settle_everywhere(item.id, item.address, "done", "the master handed off its seat")
 
 
 def placed(store, slug, harness):

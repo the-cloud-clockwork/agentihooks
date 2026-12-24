@@ -1,0 +1,36 @@
+rules:
+  - id: swarm-reads-one-inbox-world
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Swarm code reads messages from one inbox only. On the controller that inbox holds no mail of an agent on a hive,
+      so an open message there reads as gone or answered: on 23 December a stall alert to a master on another hive
+      never reached the operator, and on 24 December five more modules were found with the same read. Read one message
+      with InboxStore.receiving or find, list messages with each inbox of InboxStore.worlds(), and close one with
+      settle_everywhere.
+    paths:
+      include:
+        - /scripts/swarm/
+        - /scripts/tick/
+        - swarm-reads-one-inbox-world.py
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $INBOX.$READ(...)
+              - metavariable-regex:
+                  metavariable: $INBOX
+                  regex: (?s)^(?:.*[._])?(?:inbox|InboxStore\((?!.*\bworld=).*\))$
+          - patterns:
+              - pattern-inside: |
+                  $INBOX = InboxStore(...)
+                  ...
+              - pattern: $INBOX.$READ(...)
+      - metavariable-regex:
+          metavariable: $READ
+          regex: ^(get|inbox|open_items|open_mail|pending_items|pending_mail|mailbox|unsettled)$
+      - pattern-not-inside: |
+          for $INBOX in $WORLDS:
+              ...
+      - pattern-not-inside: |
+          $INBOX = InboxStore(..., world=$WORLD, ...)
+          ...

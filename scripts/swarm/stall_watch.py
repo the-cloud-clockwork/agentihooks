@@ -388,8 +388,7 @@ def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
         moot = _unclaimed_moot(watch, rows, row, task, decision) if row["case"] == UNCLAIMED else ""
         is_open = _open(inbox, row["item"])
         if moot and is_open:
-            for world in inbox.worlds():
-                world.settle(row["item"], SENDER, DONE, moot)
+            inbox.settle_everywhere(row["item"], SENDER, DONE, moot)
         if moot or not is_open:
             watch.store.redis.hdel(key, tid)
             if row["case"] != UNCLAIMED:

@@ -399,13 +399,14 @@ class InboxStore:
                 return item
         raise Gone(f"no message {item_id}")
 
-    def find(self, item_id, by):
-        """The item a tick pass stored the id of, or None once its record is gone; by names the pass in the log."""
-        raw = self.redis.hgetall(self.key("item", item_id))
-        if not raw:
+    def find(self, item_id: str, by: str) -> Item | None:
+        """The item a tick pass stored the id of, read with ``receiving``, or None once its record is gone from every
+        world; by names the pass in the log."""
+        try:
+            return self.receiving(item_id)
+        except Gone:
             print(f"agentihooks inbox: {by} holds message {item_id} whose record is gone; skipped it", file=sys.stderr)
             return None
-        return _parsed(raw)
 
     def inbox(self, address: str) -> list[Item]:
         item_ids = []
@@ -845,6 +846,11 @@ class InboxStore:
             return self.close(item_id, closer, kind, detail, OPEN)
         except Gone:
             return None
+
+    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> None:
+        """``settle`` the item in whichever of worlds() holds it."""
+        for world in self.worlds():
+            world.settle(item_id, closer, kind, detail)
 
     def withdraw(
         self, item_id: str, by: str, reason: str, expected_address: str = "", expected_receiver: str | None = ""

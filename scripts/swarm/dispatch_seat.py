@@ -137,8 +137,8 @@ def line(trigger: dict) -> str:
 
 
 def inbox_work(store: RedisStore, slug: str) -> list[dict]:
-    inbox = inbox_store.InboxStore(store.redis)
-    items = {item.id: item for address in _addresses(store, slug) for item in inbox.open_mail(address)}
+    worlds, addresses = inbox_store.InboxStore(store.redis).worlds(), _addresses(store, slug)
+    items = {item.id: item for world in worlds for address in addresses for item in world.open_mail(address)}
     return [
         {"id": f"inbox:{item.id}", "kind": "inbox", "item": item.id}
         for item in items.values()
@@ -213,7 +213,7 @@ def _launch_triggers(store: RedisStore, slug: str, found: list[dict[str, Any]]) 
     for trigger in found:
         if trigger.get("kind") == "inbox":
             try:
-                item = inbox.get(trigger["item"])
+                item = inbox.receiving(trigger["item"])
             except InboxError:
                 continue
             if item.state not in WAITING or inbox.names.resolve(item.address) not in owners:
