@@ -37,6 +37,11 @@ Every read checks the current session state, so a consumer that is behind still 
 - `Propagator.pack` withholds a pack that cites any session that is not retained, with one detail for every refusal.
 - `Propagator.lesson` returns only retained support and reports the lesson redacted when none remains.
 
+A pack and a lesson are stored with the owners of the sessions they were made from. Both reads need a grant that
+holds every one of those owners; any other reader gets the detail of a pack or lesson that does not exist, and so
+does every reader of one that names no session. A lesson keeps its first owners when a revocation narrows its
+support or redacts it.
+
 `Propagator.exposures(domain, session_uid)` counts every surface that still holds the session. A propagation
 that deleted only the vector rows leaves the search chunk previews and the cached pack, and fails this check.
 

@@ -57,8 +57,12 @@ def stored_identity(owner: str, sent: str) -> str:
     return f"{quote(owner)}:{sent}"
 
 
+def owner_of(session_uid: str) -> str:
+    return unquote(session_uid.partition(":")[0])
+
+
 def owned(session_uid: str, projects: Container[str]) -> bool:
-    return unquote(session_uid.partition(":")[0]) in projects
+    return owner_of(session_uid) in projects
 
 
 def event_identity(session_uid: str, source_generation: str, event: dict) -> str:

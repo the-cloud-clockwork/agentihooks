@@ -6,8 +6,9 @@ tombstones still refuses revoked evidence.
 """
 
 import json
+from collections.abc import Iterable
 
-from hooks.memory.api.ingest import Grant
+from hooks.memory.api.ingest import Grant, owner_of
 from hooks.memory.catalog import Catalog
 from hooks.memory.index_worker import IndexWorker
 
@@ -20,10 +21,10 @@ SCHEMA = (
         lag_seconds REAL NOT NULL, PRIMARY KEY (access_domain, consumer, sequence))""",
     """CREATE TABLE IF NOT EXISTS context_pack (
         access_domain TEXT NOT NULL, pack_id TEXT NOT NULL, body TEXT NOT NULL, sessions TEXT NOT NULL,
-        PRIMARY KEY (access_domain, pack_id))""",
+        owners TEXT NOT NULL, PRIMARY KEY (access_domain, pack_id))""",
     """CREATE TABLE IF NOT EXISTS derived_lesson (
         access_domain TEXT NOT NULL, lesson_id TEXT NOT NULL, text TEXT, support TEXT NOT NULL, state TEXT NOT NULL,
-        PRIMARY KEY (access_domain, lesson_id))""",
+        owners TEXT NOT NULL, PRIMARY KEY (access_domain, lesson_id))""",
 )
 CONSUMERS = ("search", "packs", "lessons")
 METRIC = "revocation_propagation_lag_seconds"
@@ -37,10 +38,10 @@ LESSONS_CITING = (
 )
 DROP_PACK = "DELETE FROM context_pack WHERE access_domain = ? AND pack_id = ?"
 SET_LESSON = "UPDATE derived_lesson SET text = ?, support = ?, state = ? WHERE access_domain = ? AND lesson_id = ?"
-PUT_PACK = "INSERT OR REPLACE INTO context_pack VALUES (?, ?, ?, ?)"
-PUT_LESSON = "INSERT OR REPLACE INTO derived_lesson VALUES (?, ?, ?, ?, 'inferred')"
-PACK = "SELECT body, sessions FROM context_pack WHERE access_domain = ? AND pack_id = ?"
-LESSON = "SELECT text, support, state FROM derived_lesson WHERE access_domain = ? AND lesson_id = ?"
+PUT_PACK = "INSERT OR REPLACE INTO context_pack VALUES (?, ?, ?, ?, ?)"
+PUT_LESSON = "INSERT OR REPLACE INTO derived_lesson VALUES (?, ?, ?, ?, 'inferred', ?)"
+PACK = "SELECT body, sessions, owners FROM context_pack WHERE access_domain = ? AND pack_id = ?"
+LESSON = "SELECT text, support, state, owners FROM derived_lesson WHERE access_domain = ? AND lesson_id = ?"
 CURSOR = "SELECT through FROM revocation_cursor WHERE access_domain = ? AND consumer = ?"
 ADVANCE = (
     "INSERT INTO revocation_cursor VALUES (?, ?, ?) "
@@ -65,6 +66,14 @@ REVALIDATED, REDACTED = "revalidated", "redacted"
 
 class Withheld(Exception):
     pass
+
+
+def _listed(names: Iterable[str]) -> str:
+    return json.dumps(sorted(set(names)))
+
+
+def _owners(sessions: list[str]) -> str:
+    return _listed(owner_of(uid) for uid in sessions)
 
 
 class Propagator:
@@ -139,25 +148,31 @@ class Propagator:
         }
         return {name: count for name, count in counts.items() if count}
 
+    def _held(self, query: str, grant: Grant, domain: str, key: str) -> list[str]:
+        row = self.catalog.db.execute(query, (domain, key)).fetchone()
+        if domain != grant.corpus or row is None:
+            raise Withheld(WITHHELD)
+        *held, owners = row
+        named = set(json.loads(owners))
+        if not named or not named <= grant.projects:
+            raise Withheld(WITHHELD)
+        return held
+
     def put_pack(self, domain: str, pack_id: str, body: dict, sessions: list[str]) -> None:
-        self.catalog.db.execute(PUT_PACK, (domain, pack_id, json.dumps(body), json.dumps(sorted(set(sessions)))))
+        self.catalog.db.execute(PUT_PACK, (domain, pack_id, json.dumps(body), _listed(sessions), _owners(sessions)))
 
     def pack(self, grant: Grant, domain: str, pack_id: str) -> dict:
-        row = self.catalog.db.execute(PACK, (domain, pack_id)).fetchone()
-        if domain != grant.corpus or row is None:
+        body, sessions = self._held(PACK, grant, domain, pack_id)
+        if not all(self._retained(domain, uid) for uid in json.loads(sessions)):
             raise Withheld(WITHHELD)
-        if not all(self._retained(domain, uid) for uid in json.loads(row[1])):
-            raise Withheld(WITHHELD)
-        return json.loads(row[0])
+        return json.loads(body)
 
     def put_lesson(self, domain: str, lesson_id: str, text: str, support: list[str]) -> None:
-        self.catalog.db.execute(PUT_LESSON, (domain, lesson_id, text, json.dumps(sorted(set(support)))))
+        self.catalog.db.execute(PUT_LESSON, (domain, lesson_id, text, _listed(support), _owners(support)))
 
     def lesson(self, grant: Grant, domain: str, lesson_id: str) -> dict:
-        row = self.catalog.db.execute(LESSON, (domain, lesson_id)).fetchone()
-        if domain != grant.corpus or row is None:
-            raise Withheld(WITHHELD)
-        permitted = [uid for uid in json.loads(row[1]) if self._retained(domain, uid)]
+        text, support, state = self._held(LESSON, grant, domain, lesson_id)
+        permitted = [uid for uid in json.loads(support) if self._retained(domain, uid)]
         if not permitted:
             return {"lesson_id": lesson_id, "state": REDACTED, "text": None, "support": []}
-        return {"lesson_id": lesson_id, "state": row[2], "text": row[0], "support": permitted}
+        return {"lesson_id": lesson_id, "state": state, "text": text, "support": permitted}
