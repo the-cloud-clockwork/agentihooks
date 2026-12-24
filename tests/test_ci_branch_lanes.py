@@ -1065,7 +1065,7 @@ def test_the_tests_workflow_may_drop_its_pull_request_trigger_alone(change: str 
     elif change == "untrusted":
         baseline = None
     elif change == "job":
-        updated["jobs"]["untrusted"] = copy.deepcopy(updated["jobs"]["admission"])
+        updated["jobs"]["untrusted"] = {**updated["jobs"]["admission"], "concurrency": {"group": "own"}}
     found = lanes.problems(updated, baseline)
     assert bool(found) == (change is not None)
     if change == "job":
