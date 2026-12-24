@@ -352,6 +352,47 @@ def test_a_leased_tree_is_read_only_and_leaves_symlink_targets_alone(tmp_path: P
     assert (tmp_path / "elsewhere" / "file").stat().st_mode & stat.S_IWUSR
 
 
+@pytest.mark.feature("lab-test-units-normal-modes")
+def test_an_open_lease_keeps_git_s_modes_in_its_own_tree_beside_the_sealed_one(tmp_path: Path, origin: Path) -> None:
+    (origin / "sub").mkdir()
+    (origin / "sub" / "run.sh").write_text("run")
+    (origin / "sub" / "run.sh").chmod(0o755)
+    _git(origin, "add", "sub/run.sh")
+    head = _commit(origin, "a", "a")
+    trees = worktrees.Worktrees(mirror=_mirror(tmp_path, origin, head), root=tmp_path / "trees", capacity=2)
+    umask = os.umask(0o022)
+    try:
+        sealed, _ = trees.lease(head)
+        opened, _ = trees.lease(head, sealed=False)
+    finally:
+        os.umask(umask)
+
+    modes = {name: stat.S_IMODE((opened / name).stat().st_mode) for name in ("", "sub", "sub/run.sh", "a")}
+    assert modes == {"": 0o755, "sub": 0o755, "sub/run.sh": 0o755, "a": 0o644}
+    assert _writable(sealed) == []
+    assert sealed != opened
+    assert _registered(trees.mirror.store) == sorted([str(sealed), str(opened)])
+    assert _git(opened, "rev-parse", "HEAD").strip() == head
+    assert _git(opened, "status", "--porcelain") == ""
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+def test_an_open_tree_is_shared_counted_and_evicted_apart_from_the_sealed_one(tmp_path: Path, origin: Path) -> None:
+    head = _commit(origin, "a", "a")
+    trees = worktrees.Worktrees(mirror=_mirror(tmp_path, origin, head), root=tmp_path / "trees", capacity=1)
+    sealed, _ = trees.lease(head)
+    opened, _ = trees.lease(head, sealed=False)
+    assert trees.lease(head, sealed=False) == (opened, False)
+
+    trees.release(head, sealed=False)
+    assert opened.is_dir()
+    trees.release(head, sealed=False)
+
+    assert not opened.exists()
+    assert sealed.is_dir()
+    assert trees.live == OrderedDict({head: 1})
+
+
 def test_idle_trees_within_capacity_stay(tmp_path: Path, origin: Path) -> None:
     first = _commit(origin, "a", "a")
     second = _commit(origin, "b", "b")
