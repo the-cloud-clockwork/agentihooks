@@ -177,13 +177,14 @@ def _inline_neighbour(target: str, folder: Path) -> bool:
     """Whether another harness links its skills into the same folder."""
     from scripts.profiles import doctrine
 
+    if target not in SHARING:
+        return False
     _i = _installer()
-    state = _i._load_state()
-    for other in SHARING if target in SHARING else ():
-        chain = str(_i._global_record(state, other).get("profile") or "")
-        if other != target and chain and _skills_home(other) == folder:
-            return doctrine.declared(_i._resolve_profile_chain(chain)) is None
-    return False
+    other = next(name for name in SHARING if name != target)
+    chain = str(_i._global_record(_i._load_state(), other).get("profile") or "")
+    if not chain or _skills_home(other) != folder:
+        return False
+    return doctrine.declared(_i._resolve_profile_chain(chain)) is None
 
 
 @contextmanager
@@ -336,7 +337,8 @@ def refresh(adapter: TargetAdapter) -> bool:
     found = standing(adapter, dirs)
     if not isinstance(found, Disclosed):
         return False
-    found.install_persona(dirs, [name for name, _ in dirs], None)
+    with _i._sync_lock():
+        found.install_persona(dirs, [name for name, _ in dirs], None)
     return True
 
 
