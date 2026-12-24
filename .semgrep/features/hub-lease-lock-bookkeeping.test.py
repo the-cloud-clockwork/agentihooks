@@ -14,6 +14,11 @@ class Stalling:
                 # ruleid: feature-hub-lease-lock-bookkeeping
                 self._hold(name)
 
+    def renew_one(self, name):
+        with self._lock:
+            # ruleid: feature-hub-lease-lock-bookkeeping
+            self._acquire(name)
+
     def stop(self):
         with self._lock:
             self.stopped.set()

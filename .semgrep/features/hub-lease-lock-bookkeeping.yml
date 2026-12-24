@@ -16,6 +16,7 @@ rules:
           - pattern: $STORE.create(...)
           - pattern: $STORE.update(...)
           - pattern: self._hold(...)
+          - pattern: self._acquire(...)
     paths:
       include:
         - /scripts/hub/runner.py
