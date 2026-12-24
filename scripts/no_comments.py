@@ -47,6 +47,8 @@ _TREE_DIRECTIVES = {
 _DOCUMENTED = {"function_declaration", "generator_function_declaration", "class_declaration", "method_definition"}
 _FUNCTIONS = {"function_expression", "arrow_function", "generator_function", "class"}
 HEADER_LINES = 20
+ORDER_PREFIX = "Important operator order. Do not change."
+ORDER_WORD_LIMIT = 50
 
 
 def _tracked(root: Path) -> list[str]:
@@ -70,6 +72,36 @@ def _annotation(name: str, text: str) -> bool:
     return fixture and re.fullmatch(rf"(?:ruleid|ok|todoruleid|todook):\s*{_NAMES}", text) is not None
 
 
+def _order(texts: Iterator[str]) -> bool:
+    """Accept one comment block whose joined text opens with the operator order phrase within the word limit."""
+    body = " ".join(text for text in texts if text)
+    return body.startswith(ORDER_PREFIX) and len(body.split()) <= ORDER_WORD_LIMIT
+
+
+def _token_runs(tokens: list[tokenize.TokenInfo]) -> Iterator[list[tokenize.TokenInfo]]:
+    """Group comment tokens whose line follows the previous one's by exactly one into adjacent runs."""
+    run: list[tokenize.TokenInfo] = []
+    for token in tokens:
+        if run and token.start[0] != run[-1].end[0] + 1:
+            yield run
+            run = []
+        run.append(token)
+    if run:
+        yield run
+
+
+def _node_runs(nodes: list[Any]) -> Iterator[list[Any]]:
+    """Group comment nodes whose line follows the previous one's by exactly one into adjacent runs."""
+    run: list[Any] = []
+    for node in nodes:
+        if run and node.start_point[0] != run[-1].end_point[0] + 1:
+            yield run
+            run = []
+        run.append(node)
+    if run:
+        yield run
+
+
 def violations(source: str, name: str) -> list[tuple[int, int, str]]:
     tree = ast.parse(source, filename=name)
     allowed = set()
@@ -90,9 +122,15 @@ def violations(source: str, name: str) -> list[tuple[int, int, str]]:
                 and isinstance(node.value.value, str)
             ):
                 found.append((node.lineno, node.end_lineno, "forbidden string statement"))
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type == tokenize.COMMENT and not _directive(token, name):
-            found.append((token.start[0], token.end[0], "forbidden comment"))
+    comments = [
+        token
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT and not _directive(token, name)
+    ]
+    for run in _token_runs(comments):
+        if _order(token.string[1:].strip() for token in run):
+            continue
+        found.extend((token.start[0], token.end[0], "forbidden comment") for token in run)
     return sorted(found)
 
 
@@ -132,6 +170,13 @@ def _text(node: Any) -> str:
     if text.startswith("/*"):
         text = text[2:-2].removeprefix("*")
     return text.removeprefix("//").removeprefix("#").strip()
+
+
+def _order_lines(node: Any) -> list[str]:
+    text = node.text.decode(errors="replace")
+    if text.startswith("/*"):
+        return [line.strip().removeprefix("*").strip() for line in text[2:-2].splitlines()]
+    return [text.removeprefix("//").removeprefix("#").strip()]
 
 
 def _shebang(node: Any) -> bool:
@@ -179,6 +224,7 @@ def tree_violations(source: bytes, kind: str, name: str) -> list[tuple[int, int,
             (header[0].start_point[0] + 1, header[-1].end_point[0] + 1, f"file header exceeds {HEADER_LINES} lines")
         )
     heading = {node.start_byte for node in header}
+    candidates: list[Any] = []
     for node in comments:
         text = _text(node)
         if node.start_byte in heading or _shebang(node) or _TREE_DIRECTIVES[kind].fullmatch(text):
@@ -187,7 +233,11 @@ def tree_violations(source: bytes, kind: str, name: str) -> list[tuple[int, int,
             continue
         if kind == "javascript" and _documents(node, source):
             continue
-        found.append((node.start_point[0] + 1, node.end_point[0] + 1, "forbidden comment"))
+        candidates.append(node)
+    for run in _node_runs(candidates):
+        if _order(line for node in run for line in _order_lines(node)):
+            continue
+        found.extend((node.start_point[0] + 1, node.end_point[0] + 1, "forbidden comment") for node in run)
     return sorted(found)
 
 

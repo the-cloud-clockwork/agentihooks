@@ -547,3 +547,57 @@ def test_ledger_front_end_is_comment_free() -> None:
         for start, _, reason in no_comments.tree_violations((root / name).read_bytes(), kind, name)
     ]
     assert found == []
+
+
+ORDER = no_comments.ORDER_PREFIX
+
+
+def test_order_comment_is_green(tmp_path: Path) -> None:
+    assert _grade(tmp_path, "", f"# {ORDER} Detail about the hive.\nvalue = 1\n") == 0
+
+
+def test_order_comment_over_the_word_limit_is_red(tmp_path: Path) -> None:
+    words = " ".join(f"word{index}" for index in range(45))
+    assert len((ORDER + " " + words).split()) == 51
+    assert _grade(tmp_path, "", f"# {ORDER} {words}\nvalue = 1\n") == 1
+
+
+def test_order_comment_with_the_wrong_opening_is_red(tmp_path: Path) -> None:
+    assert _grade(tmp_path, "", "# Important operator order, do not change. Detail.\nvalue = 1\n") == 1
+
+
+def test_ordinary_comment_right_after_an_order_block_is_red(tmp_path: Path) -> None:
+    words = " ".join(f"word{index}" for index in range(44))
+    assert len((ORDER + " " + words).split()) == 50
+    source = f"# {ORDER} {words}\n# an ordinary trailing comment\nvalue = 1\n"
+    assert _grade(tmp_path, "", source) == 1
+
+
+def test_order_comment_keeps_a_comment_free_file_listed(tmp_path: Path) -> None:
+    files = {"subject.py": "pass\n", "tests/COMMENT_FREE_PATHS.json": '["subject.py"]'}
+    base = _tree(tmp_path / "base", files)
+    head = _tree(tmp_path / "head", {**files, "subject.py": f"# {ORDER} Detail about the hive.\npass\n"})
+    assert no_comments.grade(base, head, False) == []
+
+
+def test_order_comment_is_green_in_javascript(tmp_path: Path) -> None:
+    assert _grade(tmp_path, "f();\n", f"f();\n// {ORDER} Detail about the hive.\n", SCRIPT_JS) == 0
+
+
+def test_order_block_comment_is_green_in_javascript(tmp_path: Path) -> None:
+    assert _grade(tmp_path, "f();\n", f"f();\n/* {ORDER} Detail about the hive. */\n", SCRIPT_JS) == 0
+
+
+def test_order_comment_over_the_word_limit_is_red_in_javascript(tmp_path: Path) -> None:
+    words = " ".join(f"word{index}" for index in range(45))
+    assert _grade(tmp_path, "f();\n", f"f();\n// {ORDER} {words}\n", SCRIPT_JS) == 1
+
+
+def test_order_comment_with_the_wrong_opening_is_red_in_javascript(tmp_path: Path) -> None:
+    assert _grade(tmp_path, "f();\n", "f();\n// Important operator order, do not change. Detail.\n", SCRIPT_JS) == 1
+
+
+def test_ordinary_comment_right_after_an_order_block_is_red_in_javascript(tmp_path: Path) -> None:
+    words = " ".join(f"word{index}" for index in range(44))
+    source = f"f();\n// {ORDER} {words}\n// an ordinary trailing comment\n"
+    assert _grade(tmp_path, "f();\n", source, SCRIPT_JS) == 1
