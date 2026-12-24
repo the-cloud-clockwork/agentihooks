@@ -1526,3 +1526,24 @@ def hand_started_master_record() -> bool:
     if found is None or (found.state, found.pane_id, found.launched_at) != ("working", "pane", bare.started_at):
         return False
     return paired(found) and not paired(bare) and completed(None) is None and completed(beat, "held") is None
+
+
+def openbao_header_refusal() -> bool:
+    """Whether the gws install and the accounts command name the variable of an OpenBao token that holds a line break
+    and show none of its content, while the client takes a valid token as is."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+
+    from scripts import account_env, gws_credentials, openbao_kv
+
+    environ = {
+        openbao_kv.URL_ENV: "http://127.0.0.1:9",
+        openbao_kv.TOKEN_ENV: "madeupalpha\nmadeupomega",
+        "AGENTIHOOKS_HOME": "/nonexistent",
+    }
+    with redirect_stderr(StringIO()) as said:
+        account_env.load(environ, account_env.CLAUDE)
+    texts = [gws_credentials.install(environ, Path("/nonexistent")), said.getvalue()]
+    named = all(openbao_kv.TOKEN_ENV in text and "madeup" not in text for text in texts)
+    return named and openbao_kv.header_token("fixture") == "fixture"
