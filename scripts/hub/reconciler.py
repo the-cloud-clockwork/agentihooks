@@ -310,8 +310,7 @@ class Reconciler:
         try:
             self._pass(self._store, entry, now, guard)
         finally:
-            if guard():
-                self._grants.sweep(self._store, guard)
+            self._grants.sweep(self._store, guard)
 
     def _pass(self, store: RedisStore, entry: StateEntry | None, now: int, guard: Callable[[], bool]) -> None:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
