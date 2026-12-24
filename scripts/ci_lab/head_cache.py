@@ -114,7 +114,7 @@ def _loaded(cache: Path, wanted: Mapping[str, str], environ: Mapping[str, str]) 
     """Load one head's packages and return whether they are there, saying why not and leaving no unfinished folder."""
     try:
         _load(cache, wanted, environ)
-    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         said = error.stderr if isinstance(error, subprocess.CalledProcessError) else str(error)
         print(f"load {wanted['load']} failed: {' '.join(str(said).split())[-SHOWN:]}", file=sys.stderr)
         if re.fullmatch("[0-9a-f]{64}", wanted["digest"]) and not (cache / HEADS / wanted["digest"] / MARKER).is_file():

@@ -152,6 +152,14 @@ def test_a_dependency_that_names_a_place_is_refused_before_uv_runs(node: Node, d
 
 
 @pytest.mark.feature("lab-head-packages-loaded")
+@pytest.mark.parametrize("project", [{**PROJECT, "name": 5}, {**PROJECT, "extras": []}, {"name": "p"}, []])
+def test_a_malformed_project_fails_its_load_and_not_the_warmer(node: Node, project: Any) -> None:
+    node.ask(project=project)
+    assert node.warm() == 0
+    assert (node.answers(), node.calls()) == (["failed"], [])
+
+
+@pytest.mark.feature("lab-head-packages-loaded")
 def test_a_digest_that_is_not_the_locks_own_is_refused(node: Node) -> None:
     before = node.own()
     node.ask(key="../archive")
