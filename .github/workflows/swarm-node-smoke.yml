@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
       - name: Pull the locked worker base with bounded rate limit retries
         run: bash docker/swarm-node/pull-base.sh
       - uses: actions/cache/restore@v4
@@ -80,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
       - name: Require every independent worker proof
         env:
           PROOF_STATUS: ${{ needs.worker-image.result }}
@@ -98,7 +98,9 @@ jobs:
           name: swarm-worker-image-profiles
           path: ${{ runner.temp }}/worker-image-evidence/profiles
       - name: Compare independent startup and rebuild inventories
-        run: bash docker/swarm-node/smoke.sh "$RUNNER_TEMP/worker-image-evidence" compare "$GITHUB_SHA"
+        env:
+          GRADED: ${{ github.event.inputs.head || github.sha }}
+        run: bash docker/swarm-node/smoke.sh "$RUNNER_TEMP/worker-image-evidence" compare "$GRADED"
       - uses: ./.github/actions/retry-upload
         if: always()
         with:
