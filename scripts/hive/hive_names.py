@@ -26,14 +26,14 @@ def called(client: Any, record: Mapping[str, Any]) -> str:
 
 
 def by_id(client: Any) -> dict[str, str]:
-    """Every registered hive's name by its id; a hive whose record cannot be read is UNNAMED."""
+    """Every registered hive's name by its id; one whose record cannot be read has its member label or none."""
+    records: Any = hive_state
     names: dict[str, str] = {}
-    for hive_id in hive_state.index(client):
+    for hive_id in records.index(client):
         try:
             record = registry.show(client, hive_id)
         except HiveError:
-            names[hive_id] = UNNAMED
-            continue
+            record = {"id": hive_id}
         if record:
             names[hive_id] = called(client, record)
     return names

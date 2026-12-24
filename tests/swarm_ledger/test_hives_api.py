@@ -289,7 +289,7 @@ def test_an_unreadable_hive_record_answers_storage_error(store, method, path, pa
     from scripts.hive import registry
 
     store.redis.hset(registry.key("pod"), "max_agents", "many")
-    expected = (503, "storage_error", "hive pod holds an unreadable max_agents: 'many'")
+    expected = (503, "storage_error", "unnamed hive holds an unreadable max_agents: 'many'")
     assert refusal(request(method, path, payload), store) == expected
 
 
