@@ -225,7 +225,7 @@ def test_a_failed_sync_keeps_the_lease_only_when_the_hive_it_found_serving_is_lo
     hive = module.Hive("hive", None, "hive-worker-hive")
     module.acquire(cluster, "default", "shared", "first", timeout=0, hive=hive)
     cluster.healthy = serves_after
-    module.abandon(cluster, "default", "shared", "first", "hive", "hive-worker-hive")
+    module.abandon(cluster, "default", "shared", "first", hive)
     assert cluster.lease["spec"]["holderIdentity"] == holder
     if holder:
         with pytest.raises(TimeoutError):
