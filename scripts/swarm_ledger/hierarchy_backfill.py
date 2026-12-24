@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import PurePosixPath
+from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.swarm_ledger import ledger_plans, storage
@@ -115,7 +116,7 @@ def task_slice(doc: dict, phase: dict, task: dict, conflicts: list) -> None:
     task["slice"] = target
 
 
-def assign_tasks(doc: dict, conflicts: list) -> None:
+def assign_tasks(doc: dict[str, Any], conflicts: list[dict[str, Any]]) -> None:
     phases = {row["id"]: row for row in doc["phases"]}
     plans = {f"plans/{row['id']}": row for row in doc["plans"]}
     for task in doc.get("tasks", []):
