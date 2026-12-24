@@ -104,14 +104,18 @@ def _number(data: dict[str, object], name: str) -> int:
     return value
 
 
-def _texts(data: dict[str, object], name: str) -> frozenset[str]:
+def _listed(data: dict[str, object], name: str) -> list[str]:
     value = data.get(name)
     if not _is_list(value):
         raise BadRequest
     texts = [item for item in value if isinstance(item, str)]
     if len(texts) != len(value):
         raise BadRequest
-    return frozenset(texts)
+    return texts
+
+
+def _texts(data: dict[str, object], name: str) -> frozenset[str]:
+    return frozenset(_listed(data, name))
 
 
 def _grant(grant: Grant) -> dict[str, Any]:
@@ -165,9 +169,10 @@ def _complete(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> R
 def _crash(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
     data = _body(raw)
     reason = _text(data, "reason")
+    missing = _listed(data, "missing") if "missing" in data else []
     if not reason:
         raise BadRequest
-    if not leases.crash(_text(data, "job"), _text(data, "token"), reason):
+    if not leases.crash(_text(data, "job"), _text(data, "token"), reason, missing):
         return _refused()
     return 200, {"recorded": True}
 

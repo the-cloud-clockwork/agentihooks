@@ -16,7 +16,7 @@ from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
 from scripts.ci_lab.contract import METRICS_PORT
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
-from scripts.ci_lab.outcomes import LOST, PASSED, UNGRADED, UNSTORED
+from scripts.ci_lab.outcomes import LOST, PASSED, UNBUILT, UNGRADED, UNSTORED
 from scripts.ci_lab.queue import Job
 
 __all__ = ["address", "keep", "loss", "read", "report"]
@@ -78,6 +78,7 @@ def keep(objects: Objects, grade: Graded, unit: Final, job: Job | None, uploaded
             "worker": job.worker,
             "report_uploaded": uploaded is not None,
             "lease_history": list(job.lease_history),
+            **({"missing": job.crash} if job.outcome == UNBUILT else {}),
         }
     _replace(objects, f"{_records(grade.run)}{unit.key}.json", json.dumps(record, indent=2).encode())
 
@@ -110,9 +111,11 @@ def loss(objects: Objects, run: str, key: str) -> str:
 
 
 def _line(unit: Final, path: str, base: str) -> str:
+    """Return the line of a failed, lost or refused unit, with no link for one that has no path."""
     state = f"lost ({unit.outcome})" if unit.outcome in UNGRADED else "failed"
+    state = f"refused ({UNBUILT})" if unit.outcome == UNBUILT else state
     link = f"[report]({base}/{path})" if base else f"`{path}`"
-    return f"- {state} {unit.kind} `{unit.key}`: {link}\n"
+    return f"- {state} {unit.kind} `{unit.key}`{f': {link}' if path else ''}\n"
 
 
 def report(objects: Objects, grade: Graded, check: str, units: Sequence[Final], base: str) -> UnitReport | None:
@@ -131,7 +134,8 @@ def report(objects: Objects, grade: Graded, check: str, units: Sequence[Final], 
     lines: list[str] = []
     for unit in [*failed, *lost]:
         record = f"{_records(run)}{unit.key}.json"
-        lines.append(_line(unit, record if record in kept else unit_path(unit.kind, unit.key, "report"), base))
+        stored = "" if unit.outcome == UNBUILT else unit_path(unit.kind, unit.key, "report")
+        lines.append(_line(unit, record if record in kept else stored, base))
     page = f"{grade_prefix(run)}checks/{re.sub('[^a-z0-9]+', '-', check.lower()).strip('-')}.txt"
     _replace(objects, page, f"Run: {run}\n{counts}\n{''.join(lines)}".encode())
     return UnitReport(counts, tuple(lines), f"{base}/{page}" if base else page)

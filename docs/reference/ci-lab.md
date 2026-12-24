@@ -108,6 +108,10 @@ for any other, and the reaped attempt carries it as `crash` in `lease_history`. 
 `crash of <job>: <json string>`. An attempt with no `crash` ended with no reason posted: its pod was killed, or the
 scheduler did not answer.
 
+A worker whose offline venv build missed packages adds their names to that post as `missing`, a list of strings. The
+scheduler keeps the names as the job's `crash`, ends the lease at once with the outcome `unbuilt` and refuses the
+[whole head](#a-head-whose-packages-the-cache-lacks).
+
 The mounted file loader and validation command discard a legacy `budget` block before checking
 the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
 `delivery.runtime(document)` schema accepts only the new configuration. Historical daily Redis
@@ -1232,8 +1236,8 @@ or from trees they already hold.
   leaves the unit's lease for the scheduler to reap.
 - A head whose lock and excludes digest differs from the image's baked venv builds
   its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
-  needs a package dev's lock lacks fails with a named uv cache miss. See
-  [Head venv builds](#head-venv-builds).
+  needs a package dev's lock lacks is refused by name after its first unit. See
+  [A head whose packages the cache lacks](#a-head-whose-packages-the-cache-lacks).
 - Seccomp is `Unconfined` for the whole pod; a `Localhost` profile that adds only the namespace
   calls bubblewrap needs is not written.
 
@@ -3334,6 +3338,24 @@ unit keys and counts the rest, so a grade of thousands of units stays under GitH
 summary limit. The poster cuts any longer summary, adds a note that it did, and keeps the run, grader,
 details and unit key lines after it.
 
+#### A head whose packages the cache lacks
+
+Every unit of a head runs on the environment its lock names, so one unit that misses a package answers for all of
+them. When a worker names missing packages, the scheduler's next pass drops the head's pending units and ends every
+open unit of each live grade of the head as `unbuilt`. No unit is tried again, whatever `lab.retry` says, and a unit
+that already ended keeps its verdict. Each check that holds such a unit says so once:
+
+```
+The lab refused this head: its environment needs packages the lab's package cache does not hold: tree-sitter, mcp==2.0.
+```
+
+The names are the ones uv printed, at most 50, so a resolve that stops at its first miss names one. The checks
+conclude `neutral` unless a unit already failed, since the head did nothing wrong. The pass prints
+`refused <run>: the package cache lacks <packages>`, and the grade carries them as `refusal`. The node cache holds
+the packages once dev's lock carries them and the node warmed again; then `agentihooks ci lab rerequest`
+or a new push grades the head. A node that never finished warming names no package, so its units still crash and run
+once more. `tests/ci_lab/test_unbuilt_head.py` covers this as `lab-unbuilt-head-refused`.
+
 #### How a completed check run names its failed and lost units
 
 The summary of every completed check run with units, the required check included, carries a line
@@ -3341,7 +3363,8 @@ The summary of every completed check run with units, the required check included
 key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
 log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
 dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
-lease history, or that its job record was gone. When the lines pass GitHub's summary limit, the ones
+lease history, or that its job record was gone. An `unbuilt` unit counts as lost and its line reads `refused`; only
+the unit that was tried has a record, and the others show no link. When the lines pass GitHub's summary limit, the ones
 that fit end with a link to `lab/grades/<run>/checks/<check>.txt`, which holds all of them.
 
 The links name port `9108` on the host of `CI_LAB_URL`, and the path is the object's own path in the
@@ -4030,6 +4053,7 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
 | `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
+| `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
 
 A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
 per head and class: a second failure replaces its error. It shows beside any earlier grade of the head, is
@@ -5081,6 +5105,7 @@ covers the lease and crash paths.
 | `passed` | The unit passed | pass | none; always final and green |
 | `lost` | The unit's lease expired | loss | `lost` |
 | `crash` | The worker running the unit crashed | loss | `lost` |
+| `unbuilt` | The lab's package cache lacks packages of the unit's head | refusal | none; always final |
 | `failed` | A test failed | failure | `failed` |
 | `gate_failed` | A static gate failed | failure | `failed` |
 | `survived` | A mutant survived | failure | `failed` |
@@ -5093,7 +5118,7 @@ under the default counts.
 
 `decide(result, rules=retry.DEFAULT)`:
 
-1. `passed` is `final`.
+1. `passed` and `unbuilt` are `final`.
 2. A loss may run again `rules.lost` times; any other outcome `rules.failed` times.
 3. It returns `retry` while `result.attempts` is below that number, else `final`.
 
@@ -5101,13 +5126,13 @@ Under the default counts, `lost: 1` and `failed: 0`:
 
 | Outcome | `attempts` 0 | `attempts` 1 | `attempts` 2 |
 |---|---|---|---|
-| `passed` | `final` | `final` | `final` |
+| `passed`, `unbuilt` | `final` | `final` | `final` |
 | `lost`, `crash` | `retry` | `final` | `final` |
 | `failed`, `gate_failed`, `survived`, any other | `final` | `final` | `final` |
 
 `red(result)` is `True` for a failure, `failed`, `gate_failed`, `survived` or an outcome unknown to
 the policy, and `False` for `passed` and for an outcome that ends without a verdict, `lost`,
-`crash` or `cannot_run`, which leaves the grade neutral instead. It does not check that the result
+`crash`, `cannot_run` or `unbuilt`, which leaves the grade neutral instead. It does not check that the result
 is final, so call it only after `decide` returned `final`. A unit lost on its first run and lost
 again on its rerun is `final` and leaves the grade neutral:
 
@@ -5992,7 +6017,8 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 On the worker, a kept log stays at `/work/venvs/builds/<run folder>/log.txt` until the container
 restarts and the entry point empties `/work`. The executors do not catch `CannotRun`: the worker
 prints `ci-lab worker: unit <job> crashed: CannotRun(...)` with its traceback, delivers nothing
-and leaves the lease to reap, and the [retry policy](#retry-policy) requeues the unit once. Find
+and leaves the lease to reap, and the [retry policy](#retry-policy) requeues the unit once. The one
+exception is `uv cache miss for <tree>`, which [refuses the head](#a-head-whose-packages-the-cache-lacks). Find
 the failure and read its log, with `pod` set as in [Verify the venv keying](#verify-the-venv-keying):
 
 ```bash

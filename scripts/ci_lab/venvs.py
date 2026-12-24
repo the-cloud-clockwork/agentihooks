@@ -73,7 +73,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
     other runs with network.
 
     Raises CannotRun when uv is not installed, when the node cache cannot serve the build, or when a step ends with a
-    nonzero code or its time limit, keeping its log.
+    nonzero code or its time limit, keeping its log; the error names the packages the cache lacks as its missing.
     """
     uv = shutil.which("uv")
     if uv is None:
@@ -94,7 +94,9 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
             if outcome.code != 0:
                 misses = [] if networked or outcome.code is None else _misses(outcome.log)
                 if misses:
-                    raise CannotRun(f"uv cache miss for {tree}: {', '.join(misses)}; its log is {outcome.log}")
+                    miss = CannotRun(f"uv cache miss for {tree}: {', '.join(misses)}; its log is {outcome.log}")
+                    miss.missing = tuple(misses)
+                    raise miss
                 raise CannotRun(f"uv {step} for {tree} ended with code {outcome.code}; its log is {outcome.log}")
             shutil.rmtree(outcome.log.parent)
 

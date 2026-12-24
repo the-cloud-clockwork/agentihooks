@@ -6,7 +6,9 @@ without a verdict: the store keeps none for them, a gate never fails on them and
 MISSING_MANIFEST fails a test or mutant unit whose stored manifest was gone at lease; UNSTORED names the outcomes
 the store keeps no verdict for and the queue starts again, UNGRADED and it. UNSERVED ends a unit whose commit the
 remote no longer serves: it fails its gate closed and the store keeps no verdict for it; the scheduler retires it
-only when no ref GitHub serves reaches its head, and the queue never restarts a retired one.
+only when no ref GitHub serves reaches its head, and the queue never restarts a retired one. UNBUILT ends every open
+unit of a head whose environment the lab's package cache cannot build; the leases set it on the unit whose worker
+named the missing packages and the scheduler on the rest, so no worker completes with it, and no policy retries it.
 """
 
 from collections.abc import Sequence
@@ -25,6 +27,7 @@ __all__ = [
     "MISSING_MANIFEST",
     "PASSED",
     "SURVIVED",
+    "UNBUILT",
     "UNGRADED",
     "UNSERVED",
     "UNSTORED",
@@ -44,9 +47,10 @@ LOST = "lost"
 DROPPED = "dropped"
 MISSING_MANIFEST = "missing_manifest"
 UNSERVED = "unserved"
+UNBUILT = "unbuilt"
 LOSSES = frozenset({LOST, CRASH})
 COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN, MISSING_MANIFEST, UNSERVED})
-UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED})
+UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED, UNBUILT})
 UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST, UNSERVED})
 KEYS_NAMED = 50
 CRASH_CHARS = 2_000

@@ -67,6 +67,7 @@ from scripts.ci_lab import (
     shadow_report,
     stale_heads,
     static_exclusions,
+    unbuilt,
     unexpanded,
     unit_reports,
     verdict_bus,
@@ -89,7 +90,6 @@ from scripts.ci_lab.outcomes import (
     PASSED,
     UNGRADED,
     UNSTORED,
-    lost_units,
     missing_manifests,
     unmerged,
 )
@@ -533,7 +533,8 @@ class State:
     was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
     instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
     required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
-    promotion to main carries, whether its required check posts as `Gate — Required`, and its failed expansion."""
+    promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
+    and the packages the lab's cache lacks when it was refused for them."""
 
     run: str
     repo: str
@@ -566,6 +567,7 @@ class State:
     promotion: str = ""
     posts_gate: bool = False
     error: str = ""
+    refusal: str = ""
 
 
 StoredGrade = str | bytes | Mapping[str, str]
@@ -910,6 +912,7 @@ def summary(state: State) -> dict[str, Any]:
         **({"graded_commit": state.graded_commit} if state.graded_commit else {}),
         **({"merge_fallback": True} if state.merge_fallback else {}),
         **({"error": state.error} if state.error else {}),
+        **({"refusal": state.refusal} if state.refusal else {}),
     }
 
 
@@ -1912,7 +1915,7 @@ class Scheduler:
                 gate=state.ref == DEV_REF,
             )
             return self._regrade(state, request, now_ms)
-        actions = self._post(state, now_ms)
+        actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
             self._drop(run)
             state.conclusion = str(state.posted[REQUIRED][1])
@@ -2053,8 +2056,7 @@ class Scheduler:
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
         title = f"{CLASSES[state.tier]} grade {status}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
-        if _checks(state)[check][1] == NEUTRAL:
-            summary += lost_units([slot.key for slot in slots if slot.outcome in UNGRADED])
+        summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
