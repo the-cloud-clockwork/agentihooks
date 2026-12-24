@@ -230,6 +230,19 @@ def test_only_one_of_finishing_and_reaping_a_job_at_once_wins(client: Any) -> No
     assert finisher.members("head", "pending") == set(finisher.pending()) == set(names) - ended
 
 
+@pytest.mark.feature("lab-tally-outside-writer-turn")
+def test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn(client: Any) -> None:
+    """Two queues, so the records and not the turn of one queue decide who counts."""
+    first, second = queue.Queue(client), queue.Queue(client)
+    [name] = first.enqueue([unit("a")], "head", {})
+    assert first.claim(found(first, name), "w", "tok", 100, 50)
+    assert first.finish(found(first, name), "tok", "passed")
+    job = found(first, name)
+    with ThreadPoolExecutor(2) as pool, first.turn, second.turn:
+        counts = [pool.submit(jobs.tally, job) for jobs in (first, second)]
+        assert sorted(count.result(timeout=20) for count in counts) == [False, True]
+
+
 @pytest.mark.feature("lab-queue-on-records")
 def test_the_queue_works_on_plain_redis_where_nats_is_not_installed() -> None:
     environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
