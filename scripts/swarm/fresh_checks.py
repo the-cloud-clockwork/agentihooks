@@ -229,3 +229,39 @@ def hive_store_outage() -> bool:
     except ValueError:
         return writes.active["probe"]["count"] == 3
     return False
+
+
+def worker_question_route() -> bool:
+    """Whether a worker's question to an absent operator goes to the master once, and a routed or answered one passes."""
+    import os
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks import config, hook_manager
+    from hooks.context import conditions, operator_mode
+
+    manager, presence = cast(Any, hook_manager), cast(Any, operator_mode)
+
+    def stopped(session: str, text: str) -> str:
+        return manager._stop_block_for({"session_id": session, "last_assistant_message": text}) or ""
+
+    with TemporaryDirectory() as folder:
+        worker = {
+            "AGENTIHOOKS_HOME": folder,
+            "LEDGER_DIR": folder,
+            "AGENTIHOOKS_SWARM": "probe",
+            "AGENTIHOOKS_AGENT_NAME": "engineer@probe",
+            "AGENTIHOOKS_SWARM_TASK": "probe",
+        }
+        with (
+            patch.dict(os.environ, worker),
+            patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+            patch.object(conditions, "stop_block", return_value=None),
+        ):
+            presence.observe("present", "operator on", True)
+            passed = [
+                stopped("routed", "Sent to master@probe: should I continue?"),
+                stopped("present", "Should I continue?"),
+            ]
+            first, second = (stopped("waiting", "Please type yes in this pane to continue.") for _ in range(2))
+    return "agentihooks msg send master@probe" in first and not second and not any(passed)
