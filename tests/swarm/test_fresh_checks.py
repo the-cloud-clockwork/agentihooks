@@ -300,6 +300,16 @@ def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt
         assert not check()
 
 
+@pytest.mark.feature("lab-missing-inputs-named-refusal")
+def test_the_missing_lab_inputs_check_fails_once_the_expander_reads_an_input_unchecked() -> None:
+    from scripts.ci_lab import lab_inputs
+
+    check = fresh_proof.CHECKS["lab-missing-inputs-named"]
+    assert check()
+    with patch.object(lab_inputs, "require"):
+        assert not check()
+
+
 @pytest.mark.feature("handoff-transfer-write-retries")
 def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_write() -> None:
     from scripts.handoff import transfers

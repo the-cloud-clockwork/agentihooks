@@ -351,6 +351,30 @@ def lab_count_outside_turn() -> bool:
     return counted == [True, False] and (waited, turn.__enter__.call_count) == (0, 1)
 
 
+def lab_missing_inputs_named() -> bool:
+    """Whether the lab refuses a repository without its inputs before it reads one, naming each missing file."""
+    from pathlib import Path
+
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.intake import GradeRequest
+    from scripts.ci_lab.units import Priority
+
+    expander = scheduler.MirrorExpander(Path("node"), Path("stores"), Mock(), Mock(), Mock())
+    request = GradeRequest("probe", "head", "base", Priority.PULL_REQUEST, "probe", False)
+    with (
+        patch.object(expander, "_mirror"),
+        patch.object(expander, "_files", return_value={}),
+        patch.object(expander, "_diffed", return_value=("", {})),
+        patch.object(expander, "_git", side_effect=ValueError("read an input first")),
+    ):
+        try:
+            expander.expand(request)
+        except ValueError as refusal:
+            paths = ".github/workflows/test.yml, .github/input-keys.json, delivery.yaml"
+            return str(refusal) == f"probe lacks lab inputs at base: {paths}"
+    return False
+
+
 def transfer_write_retries() -> bool:
     """Whether a handoff transfer is written when one write came between and refused once every try conflicts."""
     from scripts.handoff import transfers
