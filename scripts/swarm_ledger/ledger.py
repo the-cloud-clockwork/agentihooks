@@ -68,7 +68,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       which clears it from Priorities; members other than a master seat cannot answer
   time-left DURATION                 record remaining time, e.g. "3h 20m"
   claim ITEM                          take ownership of an item's operator events
-  task add ID TITLE --lane eng|ci [--phase P] [--description D] [--depends-on IDS] [--territory AREAS] [--gain N] [--profile NAME]
+  task add ID TITLE --lane eng|ci|slave [--phase P] [--description D] [--depends-on IDS] [--territory AREAS] [--gain N] [--profile NAME]
            [--kind K] [--must M --check C --judge J] [--push] [--scaffold] [--artifact] [--workstation] [--rank R]
            [--difficulty D]
                                       add a swarm task; IDS and AREAS are comma separated; K is code (default), ci,
