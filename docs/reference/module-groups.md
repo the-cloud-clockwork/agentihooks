@@ -221,7 +221,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Agent retirement and resume
 
-- `scripts/swarm`: `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
+- `scripts/swarm`: `agent_reads`, `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
 - `scripts/swarm_v2`: `restore_decisions`, `retention`
 - `scripts/tick/steps`: `agents`
 
