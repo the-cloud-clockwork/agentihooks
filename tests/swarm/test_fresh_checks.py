@@ -334,6 +334,18 @@ def test_the_missing_lab_inputs_check_fails_once_the_expander_reads_an_input_unc
         assert not check()
 
 
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_counts() -> None:
+    from scripts.ci_lab import reconciliation
+
+    check = fresh_proof.CHECKS["lab-plant-without-delivery"]
+    assert check()
+    with patch.object(reconciliation.PlantPushes, "run", return_value=([], [])):
+        assert not check()
+    with patch.object(reconciliation, "fresh", return_value=True):
+        assert not check()
+
+
 @pytest.mark.feature("handoff-transfer-write-retries")
 def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_write() -> None:
     from scripts.handoff import transfers

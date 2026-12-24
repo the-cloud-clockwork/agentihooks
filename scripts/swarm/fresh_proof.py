@@ -391,6 +391,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
+    "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "login-quota-account": fresh_checks.login_quota_account,

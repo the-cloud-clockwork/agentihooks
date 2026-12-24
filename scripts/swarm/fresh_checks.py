@@ -476,6 +476,29 @@ def lab_missing_inputs_named() -> bool:
     return False
 
 
+def lab_plant_without_delivery() -> bool:
+    """Whether the lab takes in a plant branch head it never received, by the time and actor of its push, and leaves
+    alone one it knows and one pushed more than a day ago."""
+    from datetime import UTC, datetime
+
+    from scripts.ci_lab import reconciliation
+
+    now_ms = 2 * reconciliation.FRESH_MS
+    pushes = {"lost": now_ms - 1000, "graded": now_ms - 1000, "old": now_ms - reconciliation.FRESH_MS - 1}
+
+    def pushed(repo: str, ref: str, head: str) -> tuple[datetime, str]:
+        return datetime.fromtimestamp(pushes[head] / 1000, UTC), "pusher"
+
+    def known(repo: str, head: str) -> bool:
+        return head == "graded"
+
+    reader = Mock(return_value=[], pushed=pushed)
+    reader.plants.return_value = {f"refs/{head}": head for head in pushes}
+    taken, lines = reconciliation.Reconciliation().run(reader, now_ms, frozenset({"probe/lab"}), known)
+    found = [(event.event, event.repo, event.head, event.actor) for event in taken]
+    return not lines and found == [("plant", "https://github.com/probe/lab", "lost", "pusher")]
+
+
 def transfer_write_retries() -> bool:
     """Whether a handoff transfer is written when one write came between and refused once every try conflicts."""
     from scripts.handoff import transfers
