@@ -9,7 +9,7 @@ from referencing import Registry, Resource
 
 from hooks.memory import archive, chunking
 from hooks.memory import catalog as catalog_module
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest, stored_identity
 from hooks.memory.catalog import Catalog, Conflict
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-chunks.json"
@@ -56,9 +56,20 @@ def line(record):
     return json.dumps(record, ensure_ascii=False).encode() + b"\n"
 
 
+def own(item: dict, owner: str) -> str:
+    """Give a fixture session, once, the identity the catalog holds it under; return the one its writer sends."""
+    sent = item.get("sent_uid")
+    if sent is None or item["session_uid"] != stored_identity(owner, sent):
+        sent = item["sent_uid"] = item["session_uid"]
+        item["session_uid"] = stored_identity(owner, sent)
+    return sent
+
+
 class Session:
     def __init__(self, inputs, root):
         self.inputs, self.path = inputs, root / "central/catalog.sqlite3"
+        self.owner = inputs.get("owner", inputs["grant"]["projects"][0])
+        self.sent = own(inputs, self.owner)
         self.store = archive.ObjectStore(root / "central/objects")
         self.open()
         self.catalog.register(
@@ -99,7 +110,8 @@ class Session:
             "schema_version": SCHEMA_VERSION,
             "batch_id": f"capture:{self.batches}",
             "access_domain": domain,
-            "session_uid": uid,
+            "owner_project": self.owner,
+            "session_uid": self.sent,
             "source_generation": generation,
             "events": events,
         }

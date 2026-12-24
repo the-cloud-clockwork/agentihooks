@@ -15,7 +15,7 @@
     },
     "cursor_page_after_restart_identical": true,
     "cursor_page_before_restart": [
-      "kernel"
+      "lock"
     ],
     "cursor_replay_identical": true,
     "cursor_rows": {

@@ -203,7 +203,7 @@
         "archive_lag_seconds": 1.0,
         "central": "available",
         "embedding_backlog_age_seconds": 2.0,
-        "embedding_pending_chunks": 58,
+        "embedding_pending_chunks": 60,
         "embeddings": "bounded",
         "spool_pending_batches": 2,
         "tick": 14
@@ -212,7 +212,7 @@
         "archive_lag_seconds": 2.0,
         "central": "available",
         "embedding_backlog_age_seconds": 3.0,
-        "embedding_pending_chunks": 46,
+        "embedding_pending_chunks": 48,
         "embeddings": "bounded",
         "spool_pending_batches": 11,
         "tick": 15
@@ -221,7 +221,7 @@
         "archive_lag_seconds": 1.0,
         "central": "available",
         "embedding_backlog_age_seconds": 4.0,
-        "embedding_pending_chunks": 52,
+        "embedding_pending_chunks": 54,
         "embeddings": "bounded",
         "spool_pending_batches": 2,
         "tick": 16
@@ -230,7 +230,7 @@
         "archive_lag_seconds": 0.0,
         "central": "available",
         "embedding_backlog_age_seconds": 5.0,
-        "embedding_pending_chunks": 42,
+        "embedding_pending_chunks": 44,
         "embeddings": "bounded",
         "spool_pending_batches": 0,
         "tick": 17
@@ -239,7 +239,7 @@
         "archive_lag_seconds": 0.0,
         "central": "available",
         "embedding_backlog_age_seconds": 4.0,
-        "embedding_pending_chunks": 30,
+        "embedding_pending_chunks": 32,
         "embeddings": "bounded",
         "spool_pending_batches": 0,
         "tick": 18
@@ -248,7 +248,7 @@
         "archive_lag_seconds": 0.0,
         "central": "available",
         "embedding_backlog_age_seconds": 3.0,
-        "embedding_pending_chunks": 18,
+        "embedding_pending_chunks": 20,
         "embeddings": "bounded",
         "spool_pending_batches": 0,
         "tick": 19
@@ -257,7 +257,7 @@
         "archive_lag_seconds": 0.0,
         "central": "available",
         "embedding_backlog_age_seconds": 4.0,
-        "embedding_pending_chunks": 6,
+        "embedding_pending_chunks": 8,
         "embeddings": "bounded",
         "spool_pending_batches": 0,
         "tick": 20
@@ -289,7 +289,7 @@
       "authoritative_events": 378,
       "complete": true,
       "duplicate_events_total": 6,
-      "embedded_texts": 195,
+      "embedded_texts": 197,
       "failures": [],
       "re_embedded_texts": 0,
       "sessions": 36,

@@ -2,7 +2,7 @@
   "id": "memory-ingest-refuses-foreign-session",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-session-write-scope",
-  "behaviour": "Session memory ingestion refuses a batch for a session that holds an event of a project outside the writer's grant, writes nothing and answers as the archive does for an unknown session, with no count, sequence or project, while a writer still appends to its own session.",
+  "behaviour": "Session memory ingestion refuses a batch for a session of the writer's own owner that holds an event of a project outside the writer's grant, writes nothing and answers as the archive does for an unknown session, with no count, sequence or project, while a writer still appends to its own session.",
   "seam": "ingest, POST /v2/sessions/ingest",
   "tests": [
     "tests/test_memory_ingest.py::test_a_session_of_another_project_is_refused_without_a_trace_of_what_it_holds",

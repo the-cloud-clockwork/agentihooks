@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hooks.memory import embeddings
-from hooks.memory.api.ingest import Grant
+from hooks.memory.api.ingest import Grant, owned
 from hooks.memory.catalog import COUNT, COUNTER, Catalog, Conflict
 from hooks.memory.chunking import locator
 from hooks.memory.embeddings import Embedder, TransientEmbeddingError
@@ -184,10 +184,11 @@ class SessionSearch:
             raise ScopeRefused(SCOPE_REFUSED)
         return sorted(query.projects or grant.projects)
 
-    def _scoped(self, domain: str, projects: list[str]) -> list[dict[str, Any]]:
+    def _scoped(self, grant: Grant, projects: list[str]) -> list[dict[str, Any]]:
         allowed = json.dumps(projects)
-        rows = self.catalog.db.execute(SCOPED, (domain, allowed, allowed)).fetchall()
-        return [json.loads(row[0]) for row in rows]
+        rows = self.catalog.db.execute(SCOPED, (grant.corpus, allowed, allowed)).fetchall()
+        chunks = [json.loads(row[0]) for row in rows]
+        return [chunk for chunk in chunks if owned(chunk["session_uid"], grant.projects)]
 
     def _query_vector(self, domain: str, text: str, embedder: Embedder | None) -> tuple[dict, list[float]]:
         generation = self.worker.active(domain)["index_generation"]
@@ -226,7 +227,7 @@ class SessionSearch:
         allowed = self._allowed(grant, query)
         if not (1 <= query.limit <= MAX_LIMIT and 0 <= query.context <= MAX_CONTEXT):
             raise ValueError(BAD_BOUNDS)
-        chunks = self._scoped(query.access_domain, allowed)
+        chunks = self._scoped(grant, allowed)
         phrases, terms = parse(query.text)
         lexical_ranked = lexical(chunks, phrases, terms)[: query.limit * CANDIDATE_FACTOR]
         vector_ranked, label = self._vector(query, embedder, chunks)

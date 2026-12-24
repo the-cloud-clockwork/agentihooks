@@ -81,12 +81,13 @@ def summary(report: dict) -> dict:
 
 
 def earlier_import(catalog: Catalog, doc: dict) -> str:
-    item = next(item for item in backfill._work(plan()) if item["session_uid"] == "engineering:claude:desktop:s-shared")
+    item = next(item for item in backfill._work(plan()) if item["sent_uid"] == "engineering:claude:desktop:s-shared")
     request = {
         "schema_version": backfill.SCHEMA_VERSION,
         "batch_id": item["generation"],
         "access_domain": doc["corpus"],
-        "session_uid": item["session_uid"],
+        "owner_project": item["owner"],
+        "session_uid": item["sent_uid"],
         "source_generation": item["generation"],
         "events": item["events"],
     }
@@ -129,7 +130,8 @@ def conflicting_catalog(root: Path, doc: dict) -> Catalog:
         "schema_version": backfill.SCHEMA_VERSION,
         "batch_id": "an-earlier-writer",
         "access_domain": doc["corpus"],
-        "session_uid": item["session_uid"],
+        "owner_project": item["owner"],
+        "session_uid": item["sent_uid"],
         "source_generation": item["generation"],
         "events": [forged],
     }
@@ -151,18 +153,17 @@ def rejection(root: Path) -> dict:
     catalog = conflicting_catalog(root, doc)
     ledger = backfill.BackfillLedger(root / "backfill.db")
     report = backfill.backfill(catalog, ledger, grant(doc), plan(), RUN)
-    preview_uid = "engineering:claude:laptop:s-preview"
+    preview_uid = f"{doc['owner']}:engineering:claude:laptop:s-preview"
     protected = catalog.events(doc["corpus"], preview_uid, generation_of(preview_uid))
     catalog.close()
     ledger.close()
     wide = Grant("operator", doc["corpus"], frozenset())
     other = Grant("operator", "another-corpus", frozenset(doc["grant"]["projects"]))
+    shorter = backfill.BackfillPlan(doc["corpus"], doc["owner"], plan().sources[:-1], doc["aliases"], 2)
     refusals = {
         "alias_outside_grant": refusal(root, doc, wide, plan(), "migration-3"),
         "corpus_outside_grant": refusal(root, doc, other, plan(), "migration-3"),
-        "changed_sources_under_one_run": refusal(
-            root, doc, grant(doc), backfill.BackfillPlan(doc["corpus"], plan().sources[:-1], doc["aliases"], 2), RUN
-        ),
+        "changed_sources_under_one_run": refusal(root, doc, grant(doc), shorter, RUN),
     }
     return {
         "case": "B",

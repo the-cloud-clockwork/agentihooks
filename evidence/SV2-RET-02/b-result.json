@@ -22,8 +22,8 @@
         "lesson_id": "lesson-shared",
         "state": "inferred",
         "support": [
-          "symbol",
-          "kernel"
+          "kernel",
+          "symbol"
         ],
         "text": "Retry a locked catalog write instead of failing the ingest."
       }

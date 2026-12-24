@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, NoReturn, TypeGuard
 
 from hooks.memory import archive, embeddings
-from hooks.memory.api.ingest import Grant
+from hooks.memory.api.ingest import Grant, owned
 from hooks.memory.catalog import Catalog
 from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker, Limits, Target
@@ -198,9 +198,11 @@ class ScopedProvider:
         if [chunk["preview"] for chunk in batch] != texts:
             raise archive.EvidenceRefused("embedding batch changed before authorization")
         for chunk in batch:
-            session = self.worker.catalog.session(grant.corpus, chunk["session_uid"])
+            session_uid: str = chunk["session_uid"]
+            session = self.worker.catalog.session(grant.corpus, session_uid)
             if (
                 chunk["access_domain"] != grant.corpus
+                or not owned(session_uid, grant.projects)
                 or not set(chunk["project_ids"]).issubset(grant.projects)
                 or session is None
                 or session["state"] != "retained"

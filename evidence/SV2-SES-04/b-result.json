@@ -8,7 +8,7 @@
     "corrected_request": {
       "accepted": {
         "event_ids": [
-          "d505e906f67fcf6de3fda0ccef380196ec205a4eb98dcd36c5f6d56dc347e291"
+          "2f9bd2851549f3d94060bede3e4f82789959b74c49938d9ecb2ce34071c2d70b"
         ],
         "first_sequence": 4,
         "last_sequence": 4
@@ -19,7 +19,8 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "committed"
+      "state": "committed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "metrics": {
       "access_domain": "swarm-fixture",
@@ -31,7 +32,7 @@
         "detail": "events [1] are outside the grant; the batch was not committed",
         "retry": "never"
       },
-      "operation_id": "ingest:2ffc34149bdc615f",
+      "operation_id": "ingest:41d34868ee2b7d4e",
       "schema_version": "2.0",
       "state": "rejected"
     },
@@ -41,7 +42,7 @@
         "detail": "events [1] are outside the grant; the batch was not committed",
         "retry": "never"
       },
-      "operation_id": "ingest:2ffc34149bdc615f",
+      "operation_id": "ingest:41d34868ee2b7d4e",
       "schema_version": "2.0",
       "state": "rejected"
     },
@@ -51,7 +52,7 @@
         "detail": "the grant does not cover the requested corpus",
         "retry": "never"
       },
-      "operation_id": "ingest:a54b7f14ca0ae767",
+      "operation_id": "ingest:598ab9182a5c4422",
       "schema_version": "2.0",
       "state": "rejected"
     },
@@ -62,7 +63,7 @@
         "detail": "this batch_id was committed with different content",
         "retry": "never"
       },
-      "operation_id": "ingest:7ef99946fa96fa26",
+      "operation_id": "ingest:7858b24dd7be4490",
       "schema_version": "2.0",
       "state": "rejected"
     },
@@ -72,7 +73,7 @@
         "detail": "an event at this sequence was committed with different content",
         "retry": "never"
       },
-      "operation_id": "ingest:518934792f4bbb22",
+      "operation_id": "ingest:2e7e23b8d580c4c7",
       "schema_version": "2.0",
       "state": "rejected"
     },

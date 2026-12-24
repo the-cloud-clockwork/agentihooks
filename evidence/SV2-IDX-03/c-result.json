@@ -68,14 +68,23 @@
     "stale_attempt": {
       "late_attempt_written": [],
       "rival_written": [
-        "chunk-b7ca93d4c2c36c01e18454fef542010fbf8c26fd",
-        "chunk-d3298d2bea9fef039b531a60ec8003c5f2845de9"
+        "chunk-ae8405697633b36305c69330259f3b55f9c63187",
+        "chunk-ce6f4b35a33ce162438182f697eaf1b831af0498"
       ]
     },
     "work_after_outage": [
       [
-        "chunk-55563073d00a8cd5da7cfeb6c7e7cd39636e1b9b",
-        "swarm-fixture:claude:worker-b:session-embeddings",
+        "chunk-5a48aba64757dffd4cb3ba5be7c270c46a574420",
+        "github.com/the-cloud-clockwork/agentihooks:swarm-fixture:claude:worker-b:session-embeddings",
+        "turn-v1",
+        "c80ba57ee326c088b83f5adbe41b8f97dd31a36a7dadefdb36554ae405986ba7",
+        1000.0,
+        1,
+        "TransientEmbeddingError"
+      ],
+      [
+        "chunk-712d4fbdc91e1b9b7797b40d6cea5f933f7c88f3",
+        "github.com/the-cloud-clockwork/agentihooks:swarm-fixture:claude:worker-b:session-embeddings",
         "turn-v1",
         "9eab9467b3d067945b289491008d9469811e6557bdc4ddc510dbccc32ddf596d",
         1000.0,
@@ -83,28 +92,19 @@
         "TransientEmbeddingError"
       ],
       [
-        "chunk-6eb2f09da5d0a6428955bca30c9e7250fc071afd",
-        "swarm-fixture:claude:worker-b:session-embeddings",
+        "chunk-9fd833d0c490dd76a9163337195af7c8c4219807",
+        "github.com/the-cloud-clockwork/agentihooks:swarm-fixture:claude:worker-b:session-embeddings",
         "turn-v1",
-        "ee4c681e4bee9a01f49702680d6dbd1ec4d359245b03ac4fac83e0369561a02b",
-        1000.0,
-        1,
-        "TransientEmbeddingError"
-      ],
-      [
-        "chunk-9b713e6bac987f87524d4d2fbb6695a1b1484169",
-        "swarm-fixture:claude:worker-b:session-embeddings",
-        "turn-v1",
-        "1c13b6eb066f1c085879ba58f3a5cf8cf81aabd7ee0e201c17ba9f0e0a667eff",
+        "e9b26181a28a1a4ea05c0976041a37bd59f3c0ca6f7de90096284385f1fcfaba",
         1000.0,
         0,
         null
       ],
       [
-        "chunk-cd0623188cc1c83a86fdd91209b93f978de66bb8",
-        "swarm-fixture:claude:worker-b:session-embeddings",
+        "chunk-e43fdfc567b1d55b19ef69129b8e8050d6213747",
+        "github.com/the-cloud-clockwork/agentihooks:swarm-fixture:claude:worker-b:session-embeddings",
         "turn-v1",
-        "27465850c9b3960db5ff0075a1d4562ec2849562e7c05920fc0f947e35c704d7",
+        "1c13b6eb066f1c085879ba58f3a5cf8cf81aabd7ee0e201c17ba9f0e0a667eff",
         1000.0,
         0,
         null

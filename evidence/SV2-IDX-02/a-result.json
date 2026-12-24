@@ -14,7 +14,7 @@
     "appended_build_inserted": 2,
     "chunks": [
       {
-        "chunk_id": "chunk-5bb9e0b17bc9d368291564a1c34b76874e7a27d0",
+        "chunk_id": "chunk-29d99fc3c056009628e4af022c2dec57e693673b",
         "content_hash": "c435c9ba359256ab5fd1ea1ae8b3af75b1134033b887cb4dcac7aeab27b4ba47",
         "kind": "turn",
         "omitted_chars": 0,
@@ -26,10 +26,10 @@
         ],
         "tool": null,
         "truncated": false,
-        "turn_id": "turn-9074c81b1360645f628e6c26aa4095e3135e153d"
+        "turn_id": "turn-49415b4a2fa433ab2db0c846f354a5c72b5fa6b1"
       },
       {
-        "chunk_id": "chunk-266e702fb5d9688f1fc045dad2f9fb35b3327bd1",
+        "chunk_id": "chunk-f6845c421606e56b58b00aa030afd872c595dd1e",
         "content_hash": "88280ab3fa3c1a9284ba2335f093597c252218e2702f5b6bb2b83b88fec27c82",
         "kind": "tool",
         "omitted_chars": 0,
@@ -39,17 +39,17 @@
           5
         ],
         "tool": {
-          "call_event_id": "416875836b088957e3401bf24e3f3c732c84b6220a1b063605f60aebaad28f66",
+          "call_event_id": "cd12336a9d033ace1ec8bedd8de78f0aa6eb89204e8667f43f58a06a9d36075c",
           "is_error": false,
-          "result_event_id": "e61dc3608c8da3a1a151a6b5bb8f99e034d2a92477daaf91e8ffc45203ee21fd",
+          "result_event_id": "162efa7d668a1353b8dc4d03aa20c4cee180eb144eba99efdce45b10243fc581",
           "tool_name": "Bash",
           "tool_use_id": "toolu_ls"
         },
         "truncated": false,
-        "turn_id": "turn-9074c81b1360645f628e6c26aa4095e3135e153d"
+        "turn_id": "turn-49415b4a2fa433ab2db0c846f354a5c72b5fa6b1"
       },
       {
-        "chunk_id": "chunk-5771d745301e23e8337e4d6782a359541e7a90ef",
+        "chunk_id": "chunk-598418d9be195c252ffe2dad99709c540d773c4b",
         "content_hash": "ee4c681e4bee9a01f49702680d6dbd1ec4d359245b03ac4fac83e0369561a02b",
         "kind": "tool",
         "omitted_chars": 0,
@@ -59,17 +59,17 @@
           6
         ],
         "tool": {
-          "call_event_id": "8b9c75a4fa111f779537d686d96ab2ceff6a929162a0e0f62baa86e809480cf6",
+          "call_event_id": "263dc66e0666f62fdc76343d7dd332312575ed9955741dc4c5c52f2f98d39f93",
           "is_error": false,
-          "result_event_id": "f01f5d3448e34a1c0f6019070fc4cb8def94206f61ca8dea5c679ba91785b565",
+          "result_event_id": "14952c515a4f362bc3a5e7117b48a5bbe2078f358cab22720f652ac177cdf3e6",
           "tool_name": "Read",
           "tool_use_id": "toolu_read"
         },
         "truncated": false,
-        "turn_id": "turn-9074c81b1360645f628e6c26aa4095e3135e153d"
+        "turn_id": "turn-49415b4a2fa433ab2db0c846f354a5c72b5fa6b1"
       },
       {
-        "chunk_id": "chunk-113e0abeb7a2317a8202c444f4526e3f6994db20",
+        "chunk_id": "chunk-9f82e47fe885621575804aa3effaff2e53cac1d6",
         "content_hash": "1aa35b71b292fc31358f00a36d10906d8058aab8e2713ea987e49c63203e794f",
         "kind": "turn",
         "omitted_chars": 0,
@@ -80,10 +80,10 @@
         ],
         "tool": null,
         "truncated": false,
-        "turn_id": "turn-b5c224856ba89d49c08228706ae77c57856a3051"
+        "turn_id": "turn-5558354feacf961a1f18a06a19ea1c8535500c6f"
       },
       {
-        "chunk_id": "chunk-1a12dbfdb1e6c24ec4ae59ae208b86a5109274b9",
+        "chunk_id": "chunk-388f993689a76da6f4e9ec97e53dc654f02a51d0",
         "content_hash": "a1842cc78eed0545f57cf2bc8f2e6b558f724cc26a1022524989c02de2e1e80a",
         "kind": "tool",
         "omitted_chars": 5970,
@@ -93,17 +93,17 @@
           11
         ],
         "tool": {
-          "call_event_id": "9b4ce8ac2d878ff1e1ea45e823ba152488be8e4eea6c6f72c98481157ec485fa",
+          "call_event_id": "e3013038be466abc634fb3463abb2b7793514fd3df54a590ac962891cdefc6be",
           "is_error": true,
-          "result_event_id": "c1720d60c0491a05a28669a3884de96b9c221d15b1af7ba3edfcac491c853911",
+          "result_event_id": "d6b0ef70263118ed06d8f105f0f1f543b936b69886375d800d57e0d146b93bce",
           "tool_name": "Bash",
           "tool_use_id": "toolu_build"
         },
         "truncated": true,
-        "turn_id": "turn-b5c224856ba89d49c08228706ae77c57856a3051"
+        "turn_id": "turn-5558354feacf961a1f18a06a19ea1c8535500c6f"
       },
       {
-        "chunk_id": "chunk-a608f31ccb9ed864224c62eb926947af35108fc4",
+        "chunk_id": "chunk-b98d20e60c860907f53e6c4913060646a4c8d3cc",
         "content_hash": "3c0ce9d8fcd45d414cefc7cef91f9e148757add80138fac0b0b1fd2c9c93d4c1",
         "kind": "turn",
         "omitted_chars": 0,
@@ -114,10 +114,10 @@
         ],
         "tool": null,
         "truncated": false,
-        "turn_id": "turn-f0af4196425f5c01d1a5a552ad245a4c7984cdcb"
+        "turn_id": "turn-16ac2ae6930006c4fcb0117e9a568983bf504cad"
       },
       {
-        "chunk_id": "chunk-9c77e68df36192238b0bf3190ca72fe13f83c26f",
+        "chunk_id": "chunk-14f885dce85b897a8921c6f67569d69d376db843",
         "content_hash": "1b56d93d2ec8aeffb3564f26ccd59364bcd5c80c0c3fd890872eda32a8c67aae",
         "kind": "tool",
         "omitted_chars": 0,
@@ -127,14 +127,14 @@
           15
         ],
         "tool": {
-          "call_event_id": "0f31a5c14abd92486716311268d1cea726fb7188e61321bf5d3106802d5fe867",
+          "call_event_id": "8f64e22c53fd5b56803ed3fd1e55d46395ac14024f9fb24823aea992459b83d6",
           "is_error": false,
-          "result_event_id": "43b42976b5923c37e6a44e753db7dd66f280313fef14bc7b4b0c005a5c2fb0e5",
+          "result_event_id": "e1e009d0a84455ed3ab4cd6f76cd37d079fa59bfe2f792d67d368ebdf51c6000",
           "tool_name": "Bash",
           "tool_use_id": "toolu_status"
         },
         "truncated": false,
-        "turn_id": "turn-f0af4196425f5c01d1a5a552ad245a4c7984cdcb"
+        "turn_id": "turn-16ac2ae6930006c4fcb0117e9a568983bf504cad"
       }
     ],
     "earlier_chunks_unchanged": true,
@@ -152,16 +152,16 @@
     },
     "multi_tool_turn": [
       {
-        "call_event_id": "416875836b088957e3401bf24e3f3c732c84b6220a1b063605f60aebaad28f66",
+        "call_event_id": "cd12336a9d033ace1ec8bedd8de78f0aa6eb89204e8667f43f58a06a9d36075c",
         "is_error": false,
-        "result_event_id": "e61dc3608c8da3a1a151a6b5bb8f99e034d2a92477daaf91e8ffc45203ee21fd",
+        "result_event_id": "162efa7d668a1353b8dc4d03aa20c4cee180eb144eba99efdce45b10243fc581",
         "tool_name": "Bash",
         "tool_use_id": "toolu_ls"
       },
       {
-        "call_event_id": "8b9c75a4fa111f779537d686d96ab2ceff6a929162a0e0f62baa86e809480cf6",
+        "call_event_id": "263dc66e0666f62fdc76343d7dd332312575ed9955741dc4c5c52f2f98d39f93",
         "is_error": false,
-        "result_event_id": "f01f5d3448e34a1c0f6019070fc4cb8def94206f61ca8dea5c679ba91785b565",
+        "result_event_id": "14952c515a4f362bc3a5e7117b48a5bbe2078f358cab22720f652ac177cdf3e6",
         "tool_name": "Read",
         "tool_use_id": "toolu_read"
       }

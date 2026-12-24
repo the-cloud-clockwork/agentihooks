@@ -140,7 +140,7 @@ def test_a_missing_or_partial_citation_is_refused():
 def test_list_pages_every_visible_session_once(inputs, bank):
     first = bank.ask("session_list", body(inputs, limit=2))
     assert first["state"] == "answered" and first["tool"] == "session_list" and first["total"] == 3
-    assert sv2_idx05_cases.listed(bank, first) == ["lock", "kernel"] and first["next_cursor"].startswith("cursor-")
+    assert sv2_idx05_cases.listed(bank, first) == ["kernel", "lock"] and first["next_cursor"].startswith("cursor-")
     second = bank.ask("session_list", body(inputs, limit=2, cursor=first["next_cursor"]))
     assert sv2_idx05_cases.listed(bank, second) == ["readme"] and second["next_cursor"] is None
     assert first["operation_id"] == f"session_list:{digest(body(inputs, limit=2))[:16]}"
@@ -174,7 +174,7 @@ def test_a_session_with_two_sources_sums_both(inputs, bank):
 
 def test_list_hides_sessions_that_are_not_retained(inputs, bank):
     bank.revoke("readme", "restricted")
-    assert sv2_idx05_cases.listed(bank, bank.ask("session_list", body(inputs))) == ["lock", "kernel"]
+    assert sv2_idx05_cases.listed(bank, bank.ask("session_list", body(inputs))) == ["kernel", "lock"]
 
 
 def test_summary_reports_harness_projects_tasks_timestamps_and_sources(inputs, bank):
@@ -206,9 +206,10 @@ def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_gr
 ) -> None:
     [granted] = inputs["narrow_grant"]["projects"]
     [owner] = set(inputs["grant"]["projects"]) - {granted}
-    item = {**inputs["sessions"][2], "session_uid": "swarm-fixture:claude:worker-c:owned-elsewhere"}
+    sent = "swarm-fixture:claude:worker-c:owned-elsewhere"
+    item = {**inputs["sessions"][2], "session_uid": sent}
     projects = {**inputs["grant"], "projects": [granted, owner]}
-    fields = {**session_inputs(inputs, item), "owner": owner, "grant": projects}
+    fields = {**session_inputs(inputs, item), "session_uid": sent, "owner": owner, "grant": projects}
     session = Session(fields, bank.corpus.root)
     session.batches = 900
     assert session.append(item["turns"])["state"] == "committed"
@@ -515,7 +516,7 @@ def test_listed_sessions_carry_the_same_summary_as_get(inputs, bank):
     for session in listed:
         got = bank.ask("session_get", body(inputs, session_uid=session["session_uid"]))["session"]
         assert session == got and session["events"] > 0
-    assert [session["task_ids"] for session in listed] == [["fixture-lock"], [], ["fixture-readme"]]
+    assert [session["task_ids"] for session in listed] == [[], ["fixture-lock"], ["fixture-readme"]]
 
 
 def test_list_and_records_defaults_page_at_their_constants(inputs, bank, monkeypatch):

@@ -30,17 +30,28 @@ token is answered 401 before any catalog read.
 ## HTTP ingestion
 
 `POST /v2/sessions/ingest` accepts the existing version two ingestion envelope:
-`schema_version`, `batch_id`, `access_domain`, `session_uid`, `source_generation` and `events`.
+`schema_version`, `batch_id`, `access_domain`, `owner_project`, `session_uid`, `source_generation` and `events`.
 Each event carries `sequence`, `byte_start`, `byte_end`, optional `project_id` and a normalized `record`.
 The ingestion API owns record validation, quarantine, contiguous watermarks and batch identity.
 The server uses the same bearer token grants and one MiB JSON object limit as search.
 Missing or unknown tokens receive 401 before body parsing or catalog access; malformed JSON receives 400.
 A valid envelope returns 200 with the ingestion result, including `state` and any structured `error.class`.
-A refused corpus or project writes nothing. A session that already holds an event of a project outside the
-grant is refused as `evidence_unavailable`, the answer the archive gives for an unknown session, with no
-watermark, count or project; this holds for a repeated batch too. Ingestion creates a session it does not
-know, so this refusal still tells a writer that the session identity is taken. A session whose events name
-no project stays writable. Otherwise, repeating an identical batch returns `state: replayed`;
+A refused corpus, owner or project writes nothing.
+
+`owner_project` names the project that owns the session. A batch without one is refused as `invalid_request`, and
+one outside the grant as `forbidden_scope`. Sessions and batch identities are stored per owner: two writers that
+send the same `session_uid` or `batch_id` under different owners get two separate sessions, and neither answer shows
+that the other exists. The answer echoes the identities as sent and adds `stored_session_uid`, the percent quoted
+owner, a colon and the `session_uid`. Register, archive, index and read a session under `stored_session_uid`.
+
+Events may name no project. A reader whose grant lacks the owner is answered as for an unknown session, whatever
+the events name. A session that holds an event of a project outside the grant is refused as `evidence_unavailable`
+with no watermark, count or project, also for a repeated batch; this concerns only writers that share its owner.
+
+A catalog written before `owner_project` is not supported: its identities carry no owner, so their first part would
+be read as one. Import its history again into a new catalog.
+
+Repeating an identical batch returns `state: replayed`;
 reusing its identity for different content returns a revision conflict. Catalog outages return a
 retryable dependency refusal. Successful persistence reports `indexed: false`: it does not acknowledge embeddings.
 

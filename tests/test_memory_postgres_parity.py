@@ -48,12 +48,13 @@ def on_postgres(monkeypatch):
     admin.close()
 
 
-def append(bank: Bank, name: str) -> dict[str, Any]:
+def append(bank: Bank, name: str, **changes: str) -> dict[str, Any]:
     narrow = grant(bank.inputs, narrow=True)
     [project] = narrow.projects
+    sent = next(item["sent_uid"] for item in bank.inputs["sessions"] if item["name"] == name)
     added = {"sequence": 1, "byte_start": 0, "byte_end": 1, "project_id": project, "record": {"kind": "meta"}}
-    fields = {"batch_id": f"append-{name}", "session_uid": bank.uid(name), "source_generation": "appended"}
-    return ingest(bank.corpus.catalog, narrow, body(bank.inputs, **fields, events=[added]))
+    fields = {"batch_id": "append", "session_uid": sent, "source_generation": "appended", "owner_project": project}
+    return ingest(bank.corpus.catalog, narrow, body(bank.inputs, **{**fields, **changes}, events=[added]))
 
 
 def tools_script(bank):
@@ -71,7 +72,9 @@ def tools_script(bank):
         bank.ask("session_get", body(inputs, session_uid=cited["session_uid"])),
         bank.ask("session_list", body(inputs), granted=grant(inputs, narrow=True)),
         bank.ask("session_list", {**body(inputs), "access_domain": inputs["foreign_corpus"]}),
-        *(append(bank, name) for name in ("lock", "kernel")),
+        append(bank, "lock", owner_project=""),
+        append(bank, "lock", batch_id="beside"),
+        append(bank, "kernel"),
     ]
     bank.revoke("readme")
     bank.restart()
@@ -87,8 +90,9 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     assert isinstance(bank.corpus.catalog.db, postgres.Connection)
     assert tools_script(bank) == on_sqlite
     assert on_sqlite[0][1]["total"] == 3 and on_sqlite[2] >= 1
-    foreign, own = on_sqlite[0][-3:-1]
-    assert foreign["error"]["class"] == "evidence_unavailable" and own["state"] == "committed"
+    unowned, beside, own = on_sqlite[0][-4:-1]
+    assert unowned["error"]["class"] == "invalid_request" and beside["state"] == own["state"] == "committed"
+    assert beside["stored_session_uid"] != bank.uid("lock") and own["stored_session_uid"] == bank.uid("kernel")
 
 
 def normalized(rows):
