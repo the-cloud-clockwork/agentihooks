@@ -666,19 +666,17 @@ class InboxStore:
             with self.redis.pipeline() as pipe:
                 try:
                     before = self.names.revisions(*asked)
-                    pipe.watch(*self._watched_names(asked))
+                    reader = self._watching(pipe, asked)
                     current = self.names.resolve_many(names)
                     owners = list(dict.fromkeys(current.values()))
                     owned = [("aliases-of", owner) for owner in owners]
                     before += self.names.revisions(*owned)
-                    pipe.watch(*self._watched_names(owned))
+                    self._watching(pipe, owned)
                     aliases = self.names.aliases_each(owners)
                     seats = self.seats.kept_by(owners)
                     if self.names.revisions(*asked, *owned) != before:
                         continue
-                    pipe.multi()
-                    pipe.ping()
-                    pipe.execute()
+                    self._unmoved(reader)
                     break
                 except Changed:
                     continue
@@ -686,8 +684,22 @@ class InboxStore:
             raise InboxError(f"aliases for {len(names)} names changed meanwhile")
         return {name: [me, *aliases[me], *filter(None, [seats[me]])] for name, me in current.items()}
 
-    def _watched_names(self, pairs: list[tuple[str, str]]) -> list[str]:
-        return list(dict.fromkeys(key for pair in pairs for key in self.names.watched(*pair)))
+    def _watching(self, pipe: Any, pairs: list[tuple[str, str]]) -> Any:
+        """``pipe``, watching the keys of ``pairs`` of the name registry; None on the bus, where it has none and their
+        store revisions tell that they moved."""
+        watched = list(dict.fromkeys(key for pair in pairs for key in self.names.watched(*pair)))
+        if not watched:
+            return None
+        pipe.watch(*watched)
+        return pipe
+
+    @staticmethod
+    def _unmoved(reader: Any) -> None:
+        """Raise Changed when a key ``reader`` watches moved since; nothing without one."""
+        if reader is not None:
+            reader.multi()
+            reader.ping()
+            reader.execute()
 
     def pending_mail_of(self, reached: dict[str, list[str]]) -> dict[str, list[Item]]:
         """``pending_mail`` of each name in this world, read together from the addresses ``reached`` gives it."""
@@ -710,17 +722,15 @@ class InboxStore:
             with self.redis.pipeline() as pipe:
                 try:
                     before = self.names.revisions(("alias", original))
-                    pipe.watch(*self.names.watched("alias", original))
-                    me = self.names.resolve(original, pipe)
-                    before += self.names.revisions(("aliases-of", me))
-                    pipe.watch(*self.names.watched("aliases-of", me))
-                    addresses = [me, *self.names.aliases(me, pipe)]
-                    seat = self.seats.seat_of(me, pipe)
-                    if self.names.revisions(("alias", original), ("aliases-of", me)) != before:
+                    reader = self._watching(pipe, [("alias", original)])
+                    me = self.names.resolve(original, reader)
+                    self._watching(pipe, [("aliases-of", me)])
+                    aliases, listed = self.names.aliases_at(me, reader)
+                    addresses = [me, *aliases]
+                    seat = self.seats.seat_of(me, reader)
+                    if self.names.revisions(("alias", original), ("aliases-of", me)) != before + listed:
                         continue
-                    pipe.multi()
-                    pipe.ping()
-                    pipe.execute()
+                    self._unmoved(reader)
                     break
                 except Changed:
                     continue
@@ -1369,10 +1379,12 @@ class InboxStore:
     def pending_items(self, address):
         return sorted(self._listed(self._pending_ids(address), address), key=_order)
 
-    def _pending_ids(self, address):
-        if self.redis.sismember(self.key("indexed"), address):
-            return self.redis.zrange(self.key("pending", address), 0, -1)
-        return self._back_fill(address)
+    def _pending_ids(self, address: str) -> list[str]:
+        with self.redis.pipeline(transaction=False) as pipe:
+            pipe.sismember(self.key("indexed"), address)
+            pipe.zrange(self.key("pending", address), 0, -1)
+            indexed, ids = pipe.execute()
+        return ids if indexed else self._back_fill(address)
 
     def _build_waiting(self):
         prefix = self.key("address", "")

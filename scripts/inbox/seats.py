@@ -240,7 +240,11 @@ class SeatRegistry:
 
     def left(self, name: str, seat: str) -> bool:
         """name exited while holding seat's current occupancy, so it takes no more of its mail."""
-        return self.exit_of(name).get("generation") == self.occupant(seat).generation
+        with self.redis.pipeline(transaction=False) as pipe:
+            pipe.get(f"{PREFIX}-of:{name}:exit")
+            pipe.hgetall(self.key(seat))
+            left, held = pipe.execute()
+        return json.loads(left or "{}").get("generation") == _occupancy(held).generation
 
     def kept_by(self, names: list[str]) -> dict[str, str]:
         """The seat each of ``names``, all of them current names, holds and has not left, '' for one with none."""

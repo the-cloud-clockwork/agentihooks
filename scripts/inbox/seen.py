@@ -40,7 +40,8 @@ class SeenMarks:
             with self.redis.pipeline() as pipe:
                 try:
                     before = names.revisions(("alias", name))
-                    pipe.watch(*names.watched("alias", name))
+                    if watched := names.watched("alias", name):
+                        pipe.watch(*watched)
                     resolved = NameRegistry(pipe).resolve(name)
                     pipe.watch(owner_key(resolved))
                     added = 0

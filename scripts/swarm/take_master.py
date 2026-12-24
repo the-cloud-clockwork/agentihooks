@@ -149,7 +149,7 @@ def take(
     before, after = (others, []) if hive else ([], others)
     retired(store, slug, runtime, before)
     record = admitted(store, slug, master_record(slug, name, pid, now_ms), admit, pid, hive)
-    if not seated and carried and not store.names.entry(carried):
+    if not seated and carried and not naming.unaliased(carried) and not store.names.entry(carried):
         store.names.alias(carried, name)
     retired(store, slug, runtime, after)
     for agent in masters:
