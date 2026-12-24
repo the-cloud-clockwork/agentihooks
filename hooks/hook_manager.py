@@ -1191,6 +1191,15 @@ def _fresh_receipt(payload: dict) -> None:
         log("fresh session receipt failed", {"error": type(exc).__name__})
 
 
+def _fresh_receipt_retry(payload: dict[str, Any]) -> None:
+    try:
+        from hooks.context.fresh_receipt import retry
+
+        retry(payload)
+    except (ImportError, OSError, ValueError) as exc:
+        log("fresh session receipt retry failed", {"error": type(exc).__name__})
+
+
 def _swarm_ledger(payload: dict) -> None:
     if sys.platform == "win32":
         return
@@ -2029,6 +2038,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
     _operator_words(payload)
     _scheduled_prompt(payload)
     _swarm_after_tool(payload)
+    _fresh_receipt_retry(payload)
     _conditions = None
     try:
         from hooks.context.conditions import post_effect

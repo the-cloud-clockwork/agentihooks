@@ -461,6 +461,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
+    "late-store-receipt": fresh_checks.late_store_receipt,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "landing-tries-again": fresh_checks.landing_tries_again,

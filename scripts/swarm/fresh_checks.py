@@ -2931,3 +2931,34 @@ def hive_image_release() -> bool:
     live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
     found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
     return bool(found) and max(found) > Version("2.17.1581") and min(found) > Version("0.0.0")
+
+
+def late_store_receipt() -> bool:
+    """Whether a start the store did not answer is kept, and a later tool call hands its receipts, with that start, to
+    a process of its own."""
+    from tempfile import TemporaryDirectory
+
+    from hooks import _async, config
+    from hooks.context import fresh_receipt
+    from scripts.swarm import fresh_proof
+    from scripts.swarm import store as stores
+
+    clock = Mock(return_value=1000.5)
+    answers = [stores.Unreachable("probe"), SimpleNamespace(redis=None)]
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(fresh_receipt, "time", SimpleNamespace(time=clock)),
+        patch.object(stores, "connect", side_effect=answers) as connect,
+        patch.object(_async, "fork_and_call") as fork,
+        patch.object(fresh_proof, "record", return_value=[]) as record,
+    ):
+        try:
+            fresh_receipt.run({"session_id": "probe", "source": "startup"})
+        except stores.Unreachable:
+            clock.return_value += fresh_receipt.GAPS_S[0]
+        fresh_receipt.retry({"session_id": "probe"})
+        waited = connect.call_count == 1
+        later, *values = fork.call_args.args
+        later(*values)
+        return waited and record.call_args == call(None, "probe", "startup", 1_000_000)
