@@ -782,6 +782,8 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
         )
     elif action == "release":
         expected = ((*defaults, "", ""), {"start_probe_seconds": module.DEFAULT_START_PROBE_SECONDS})
+    elif action == "abandon":
+        expected = ((*defaults, module.Hive()), {})
     else:
         expected = (defaults, {})
     assert calls == [expected]
@@ -814,6 +816,8 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
         expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers", workers="one,two")})
     elif action == "release":
         expected = ((*override, "workers", "one,two"), {"start_probe_seconds": 30})
+    elif action == "abandon":
+        expected = ((*override, module.Hive("workers", workers="one,two")), {})
     else:
         expected = (override, {})
     assert calls == [expected]

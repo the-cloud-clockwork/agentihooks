@@ -55,6 +55,6 @@ def test_the_rollout_hooks_run_the_hive_worker_tag_the_chart_release_stamps() ->
     assert 'ne (toString .Chart.AppVersion) "dev"' in template
     assert '"$image:$version"' in publish
     assert 'merge (dict "tag" (toString .Chart.AppVersion)) $workers.image' in template
-    assert '(dict "image" $hookImage)' in template
-    assert '(dict "image" $workers.image)' not in template
+    assert '"swarm.hiveImage" (dict "root" $ "image" $hookImage)' in template
+    assert '"image" $workers.image)' not in template
     assert "sha256" not in template
