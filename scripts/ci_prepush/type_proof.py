@@ -35,7 +35,7 @@ def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
         for job in suite["checkRuns"]["nodes"]:
             green = job["conclusion"] == "SUCCESS"
             if suite["commit"]["tree"]["oid"] != push.tree:
-                if green and not earlier[0] and (suite["branch"] or {}).get("name") == push.branch:
+                if green and not earlier[0] and suite["branch"] == {"name": push.branch}:
                     earlier = ("earlier", link)
             elif job["status"] != "COMPLETED":
                 unfinished = unfinished if unfinished[0] else ("unfinished", link)

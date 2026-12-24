@@ -1950,7 +1950,7 @@ def prepush_type_proof() -> bool:
                 patch.object(log, "append"),
                 redirect_stdout(said),
             ):
-                if ci_prepush.run(root, "base"):
+                if cast(Any, ci_prepush).run(root, "base"):
                     return False
             told.append([line for line in said.getvalue().splitlines() if line.startswith(ci_prepush.WARNED)])
     without, green = told
