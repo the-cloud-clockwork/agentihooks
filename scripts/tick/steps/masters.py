@@ -740,7 +740,7 @@ registry.register(
         needs=RESUMED,
         reads=CONFIG,
         writes=frozenset(),
-        lane=Lane("tick"),
+        lane=Lane("slow"),
         effects=frozenset({"coordination", "inbox"}),
         feature="seat-crons-swarm-document",
     )

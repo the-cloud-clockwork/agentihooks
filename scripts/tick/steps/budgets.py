@@ -54,7 +54,7 @@ FLOORS: dict[str, Timing] = {
     "execution reconcile": Timing(LIGHT_S, CRITICAL_S),
     "master move fail over": Timing(LIGHT_S, CRITICAL_S),
     "recover master": Timing(LIGHT_S, CRITICAL_S),
-    "ledger state": Timing(_LEDGER_READ_S, CRITICAL_S),
+    "ledger state": Timing(10.0, CRITICAL_S),
     "automated cleanup": Timing(LIGHT_S, CRITICAL_S),
     "exits sweep": Timing(10.0, CRITICAL_S),
     "master start watch": Timing(LIGHT_S, CRITICAL_S),
