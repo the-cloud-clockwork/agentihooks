@@ -294,10 +294,9 @@ def test_closing_a_fix_without_a_receipt_registers_it_pending() -> None:
 
 def report(store: Any, hive: str, *bundles: str) -> None:
     from scripts.hive import config, registry
-    from scripts.swarm.store import now_ms
 
     registry.register(store, hive, hive, [])
-    registry.beat(store, hive, {"heartbeat_at": now_ms()})
+    registry.beat(store, hive, {"heartbeat_at": registry.wall_ms()})
     store.set(f"{registry.key(hive)}:config", json.dumps({"bundle": [f"github.com/{name}" for name in bundles]}))
     assert config.read(store, hive) is not None
 
