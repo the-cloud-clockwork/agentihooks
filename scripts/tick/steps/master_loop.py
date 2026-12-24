@@ -10,7 +10,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains, pass_domains
-from scripts.tick.steps.host import Get, held, viewed
+from scripts.tick.steps.host import Get, held, resumed, viewed
 
 
 def _hget(tools: Tools, deadline: Deadline, name: str, key: str) -> Any:
@@ -48,7 +48,7 @@ registry.register(
     CallStep(
         "master loop",
         "wrapper events",
-        held(viewed("master loop", _master_loop)),
+        held(resumed("master loop", viewed("master loop", _master_loop))),
         needs=frozenset({"tick view", "live agents"}),
         reads=pass_domains("agents", "live", "view") | hook_domains("doc"),
         writes=frozenset(),
