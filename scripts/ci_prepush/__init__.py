@@ -29,6 +29,7 @@ PULL_READ_TIMEOUT = 3
 RELEASED = "origin/main"
 EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
+REACHED_GRADER = "scripts/ci_prepush/reached.py"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -303,6 +304,18 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
+def _reached_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a changed module no test names or imports, or none when the push changes no module
+    or the repository holds no such grader."""
+    names = _git(root, "diff", "--name-only", f"{base}...HEAD").splitlines()
+    if not (root / REACHED_GRADER).is_file() or not any(
+        name.endswith(".py") and not name.startswith("tests/") for name in names
+    ):
+        return []
+    command = [sys.executable, "-m", "scripts.ci_prepush.reached", "--root", str(root), "--base", base]
+    return [("module tests", command)]
+
+
 def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
@@ -312,6 +325,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
+    steps.extend(_reached_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():

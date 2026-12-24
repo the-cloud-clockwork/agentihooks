@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from scripts import ci_changelog_fragments, ci_prepush
-from scripts.ci_prepush import gate_lint
+from scripts.ci_mutation.plan import estimate
+from scripts.ci_mutation.scope import changes_since
+from scripts.ci_prepush import gate_lint, reached
 from scripts.swarm import merge_queue, publish_queue
 from scripts.swarm.store import SwarmError
 
@@ -1412,6 +1414,33 @@ def test_the_gate_lint_is_left_out_silently_for_a_push_without_python_or_a_repos
     _git(released, "commit", "-q", "-m", "no grader")
     assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "graders"))
     assert "gate lint" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-module-tests")
+def test_a_pushed_module_no_test_names_or_imports_is_refused_as_the_mutation_plan_refuses_it(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    function = "def work() -> int:\n    return 1\n"
+    _commit(repo, {"scripts/lost.py": function, "scripts/alpha.py": f"A = 1\n\n\n{function}"}, "modules")
+    assert "module tests" not in dict(ci_prepush.plan(repo, "base", tmp_path / "without"))
+    _commit(repo, {ci_prepush.REACHED_GRADER: "G = 1\n", "scripts/names.py": "NAME = 1\n"}, "grader and constants")
+    command = dict(ci_prepush.plan(repo, "base", tmp_path / "with"))["module tests"]
+    assert command[:3] == [sys.executable, "-m", "scripts.ci_prepush.reached"]
+
+    assert reached.main(command[3:]) == 1
+
+    refusal = "scripts/lost.py: not mutated, no matching or importing test modules"
+    assert capsys.readouterr().out == f"module tests: 1 errors in 4 changed modules\n::error::{refusal}\n"
+    with pytest.raises(SystemExit) as refused:
+        estimate(repo, changes_since(repo, "base", "HEAD"))
+    assert str(refused.value) == refusal
+
+    _commit(repo, {"tests/test_lost.py": "from scripts import lost\n"}, "its test")
+    assert reached.main(command[3:]) == 0
+    assert capsys.readouterr().out == "module tests: 0 errors in 4 changed modules\n"
+    _git(repo, "branch", "-f", "base")
+    _commit(repo, {"tests/test_lost.py": "from scripts import lost as found\n", "docs/a.md": "a\n"}, "no module")
+    assert "module tests" not in dict(ci_prepush.plan(repo, "base", tmp_path / "tests"))
 
 
 @pytest.mark.feature("prepush-gate-lint")

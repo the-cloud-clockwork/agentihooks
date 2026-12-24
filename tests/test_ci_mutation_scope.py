@@ -1084,3 +1084,45 @@ def test_a_held_tests_folder_is_read_once_and_each_selection_is_made_once(
     (tests / "test_late.py").write_text("from hooks.context import first_sample\n")
     assert select_tests(tmp_path, first) == ["tests/test_first.py", "tests/test_late.py"]
     assert scope.held_text(tests / "test_late.py") == "from hooks.context import first_sample\n"
+
+
+@pytest.mark.feature("prepush-module-tests")
+def test_the_whole_tests_folder_is_parsed_only_for_a_module_no_near_test_reaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation import scope
+
+    texts = {
+        "test_words.py": 'NAME = "scripts.pkg.named"\n',
+        "test_import.py": "from scripts.pkg import imported\n",
+        "conftest.py": 'NAME = "scripts.pkg.held"\n',
+        "helper.py": "from scripts.pkg import helped\n",
+        "test_helper.py": "from tests import helper\n",
+    }
+    (tmp_path / "tests").mkdir()
+    for name, text in texts.items():
+        (tmp_path / "tests" / name).write_text(text)
+    modules = [f"scripts/pkg/{name}.py" for name in ("named", "imported", "helped", "held", "lost", "constants")]
+    (tmp_path / "scripts/pkg").mkdir(parents=True)
+    for module in modules:
+        (tmp_path / module).write_text("def work() -> int:\n    return 1\n")
+    (tmp_path / modules[-1]).write_text("A = 1\n")
+    asked: list[tuple[str, bool, list[str]]] = []
+    reaching = scope.reaching_tests
+
+    def spy(root: Path, source: Path, helpers: bool, read: dict[Path, str]) -> list[str]:
+        asked.append((source.stem, helpers, sorted(path.name for path in read)))
+        return reaching(root, source, helpers, read)
+
+    monkeypatch.setattr(scope, "reaching_tests", spy)
+
+    assert scope.unreached(tmp_path, modules) == ["scripts/pkg/held.py", "scripts/pkg/lost.py"]
+    assert asked == [
+        ("imported", False, ["test_import.py"]),
+        ("helped", False, ["helper.py"]),
+        ("helped", True, sorted(texts)),
+        ("held", False, ["conftest.py"]),
+        ("held", True, sorted(texts)),
+        ("lost", False, []),
+        ("lost", True, sorted(texts)),
+    ]

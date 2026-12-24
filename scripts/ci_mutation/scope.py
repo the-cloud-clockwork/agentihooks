@@ -23,6 +23,9 @@ SHARDS = (
 )
 
 
+UNREACHED = "{path}: not mutated, no matching or importing test modules"
+
+
 def changed_lines(diff: str) -> set[int]:
     lines = set()
     for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.MULTILINE):
@@ -343,6 +346,29 @@ def select_tests(root: Path, source: Path, helpers: bool = True) -> list[str]:
     return list(chosen[source, helpers])
 
 
+def defines_functions(path: Path) -> bool:
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(ast.parse(path.read_text()))
+    )
+
+
+def unreached(root: Path, names: Iterable[str]) -> list[str]:
+    """Name the modules with functions that no test module names or imports, which the mutation plan refuses. The whole
+    tests folder is parsed, which takes seconds, only for a module no file holding its last name reaches."""
+    texts = read_tests(root)
+
+    def reached(source: Path) -> bool:
+        word = module_name(source).rpartition(".")[2]
+        near = {path: text for path, text in texts.items() if word in text}
+        return (
+            any(path.name.startswith("test_") for path in naming(source, texts))
+            or bool(reaching_tests(root, source, False, near))
+            or bool(reaching_tests(root, source, True, texts))
+        )
+
+    return [name for name in names if defines_functions(root / name) and not reached(Path(name))]
+
+
 def read_tests(root: Path) -> dict[Path, str]:
     """Return the text of every Python file under root's tests folder in path order."""
     return {path: path.read_text() for path in sorted((root / "tests").rglob("*.py")) if path.is_file()}
@@ -366,10 +392,24 @@ def held_text(path: Path) -> str:
     return path.read_text()
 
 
-def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, str]) -> list[str]:
-    """Name the test modules among texts that name or import source, through helper modules when helpers is set."""
+def naming(source: Path, texts: dict[Path, str]) -> set[Path]:
+    """Return the files among texts that hold source's full module name or path, or are its test file by name."""
     module = module_name(source)
     named = re.compile(rf"(?<![\w.]){re.escape(module)}(?!\w)")
+    return {
+        path
+        for path, text in texts.items()
+        if (module in text and named.search(text))
+        or source.as_posix().startswith(".github/coverage/")
+        and source.as_posix() in text
+        or path.name == f"test_{source.stem}.py"
+        or source.suffix == ".js"
+        and source.name in text
+    }
+
+
+def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, str]) -> list[str]:
+    """Name the test modules among texts that name or import source, through helper modules when helpers is set."""
 
     def importing(modules: set[str]) -> set[Path]:
         words = [frozenset(name.split(".")) for name in modules]
@@ -379,16 +419,7 @@ def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, st
             if mentioned(text, words) and imported_names(text, path.relative_to(root).parent.parts) & modules
         }
 
-    reaching = {
-        path
-        for path, text in texts.items()
-        if (module in text and named.search(text))
-        or source.as_posix().startswith(".github/coverage/")
-        and source.as_posix() in text
-        or path.name == f"test_{source.stem}.py"
-        or source.suffix == ".js"
-        and source.name in text
-    } | importing({module})
+    reaching = naming(source, texts) | importing({module_name(source)})
     added: set[Path] = set() if helpers is False else reaching
     while added:
         added = importing({module_name(path.relative_to(root)) for path in added}) - reaching
