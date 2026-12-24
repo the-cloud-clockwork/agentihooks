@@ -6,17 +6,19 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from scripts.events import memory
 from scripts.events.config import BusConfig
-from scripts.hive import auth, scope
+from scripts.events.envelope import Envelope
+from scripts.hive import auth, execution_events, reports, scope
 from scripts.hub import owned_leases, reconciler
-from scripts.swarm import agent_reads, automated_gc, fencing, idle, naming, resume, tick
+from scripts.swarm import agent_reads, automated_gc, fencing, idle, naming, outage, resume, tick
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.pane import PaneObservation
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import agents
 
 pytestmark = pytest.mark.unit
@@ -194,6 +196,53 @@ def _idle_kill_seams(monkeypatch: pytest.MonkeyPatch, retired: list[str]) -> Non
     monkeypatch.setattr(tick, "_stop_hive", lambda slug, store, agent, why, dropped: dropped)
 
 
+def _land(store: RedisStore, agent: AgentRecord, late: str) -> None:
+    """Write the ``late`` value that keeps ``agent``, or nothing when it is empty."""
+    if late == "wait":
+        checks = {"kind": "checks", "target": "https://github.com/o/r/pull/7"}
+        idle.declare_wait(store.redis, SLUG, agent.name, NOW + 3_600_000, "checks", NOW, on=checks)
+    if late == "beat":
+        idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+    if late == "prompt":
+        idle.prompted(store.redis, SLUG, agent.name, NOW)
+    if late == "report":
+        store.redis.set(reports.key(agent.hive), json.dumps({"names": [agent.name], "observed_at": NOW}))
+    if late == "recovery":
+        identity = resume._recovery_identity(store, SLUG, agent)
+        record = {"state": "pending", "attempts": 0, "identity": identity}
+        store.redis.hset(store.key(SLUG, resume.RECOVERY), agent.name, json.dumps(record))
+
+
+def _land_after_load(monkeypatch: pytest.MonkeyPatch, store: RedisStore, agent: AgentRecord, late: str) -> None:
+    """Make the pass's load land ``late`` right after it read its snapshot."""
+    read = agent_reads.load
+
+    def load(of: Any, slug: str) -> None:
+        read(of, slug)
+        _land(store, agent, late)
+
+    monkeypatch.setattr(agent_reads, "load", load)
+
+
+def _start(bus: Any, agent: AgentRecord) -> None:
+    """Record on ``bus`` that a hive started ``agent``."""
+    data = {"name": agent.name, "task": agent.task, "hive": "m1", "claim_key": "claim", "claim_revision": 1}
+    execution_events.started(
+        bus,
+        Envelope(
+            id=f"started-{agent.name}",
+            type="execution.started",
+            swarm=SLUG,
+            entity="execution",
+            key=agent.execution_id,
+            version=agent.generation,
+            time=NOW,
+            author="m1",
+            data=data,
+        ),
+    )
+
+
 @pytest.mark.feature("swarm-tick-agents-reap")
 @pytest.mark.parametrize("placement", ["unjoined", "projected", "missing", "disabled", "member"])
 def test_the_pass_snapshot_answers_what_the_single_reads_answer(
@@ -261,7 +310,9 @@ def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.
 def test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(BusConfig, "from_environ", lambda: SimpleNamespace(backend="nats"))
     listed = [AgentRecord("legacy", "eng", "t1"), AgentRecord("owned", "eng", "t2")]
-    fake = SimpleNamespace(agents=Mock(return_value=listed), refresh=Mock())
+    redis = MagicMock()
+    redis.pipeline.return_value.__enter__.return_value.execute.return_value = ["owned", 1]
+    fake = SimpleNamespace(agents=Mock(return_value=listed), refresh=Mock(), redis=redis, key=lambda *parts: parts)
     with agent_reads.one_pass(fake, SLUG):
         owned_leases.renew(fake, SLUG, listed[:1], 5)
         assert reconciler.admitted_agents(fake, SLUG, listed[:1]) == listed[1:]
@@ -288,24 +339,104 @@ def test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait(
 
 
 @pytest.mark.feature("swarm-tick-agents-reap")
-@pytest.mark.parametrize("late", ["", "wait", "beat"])
-def test_a_wait_or_beat_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold(
+@pytest.mark.parametrize("late", ["", "wait", "beat", "prompt", "recovery"])
+def test_a_value_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: str
 ) -> None:
     agent = replace(_agent(store), idle_ticks=3)
     retired: list[str] = []
     _idle_kill_seams(monkeypatch, retired)
+    monkeypatch.setattr(outage, "read", lambda slug: {"open": {"ended_at": None}})
     with scope.one_pass(), agent_reads.one_pass(store, SLUG):
         scope.joined(store.redis)
         agent_reads.listed(store, SLUG)
         agent_reads.load(store, SLUG)
-        if late == "wait":
-            checks = {"kind": "checks", "target": "https://github.com/o/r/pull/7"}
-            idle.declare_wait(store.redis, SLUG, agent.name, NOW + 3_600_000, "checks", NOW, on=checks)
-        if late == "beat":
-            idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+        _land(store, agent, late)
         said = agents._watch_idle(SLUG, store, _Ledger(), _Idle([agent.name]), {}, agent, NOW + 1_000)
     assert retired == ([] if late else [agent.name])
     assert said == ([] if late else [f"stalled {agent.name}, task reopened"])
-    if late:
+    if late in {"wait", "beat"}:
         assert [kept.idle_ticks for kept in store.agents(SLUG)] == [0]
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("late", ["", "recovery"])
+def test_a_recovery_landed_after_the_load_keeps_a_lost_process(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    agent = _agent(store)
+    monkeypatch.setattr(tick, "_lost", lambda *a: [f"lost {agent.name}"])
+    _land_after_load(monkeypatch, store, agent, late)
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name}}
+    with scope.one_pass():
+        said = agents._reap(SLUG, store, _Ledger(), _Absent(), rows, NOW + tick.STARTUP_GRACE_MS + 1)
+    assert said == ([] if late else [f"lost {agent.name}"])
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("late", ["", "beat", "report"])
+def test_a_report_or_beat_landed_after_the_load_keeps_an_agent_its_hive_did_not_list(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    _join(store.redis, "m1")
+    agent = _agent(store, "m1")
+    store.redis.set(reports.key("m1"), json.dumps({"names": ["other"], "observed_at": NOW}))
+    monkeypatch.setattr(tick, "_drop_remote", lambda *a: f"dropped {agent.name}")
+    monkeypatch.setattr(tick, "_watch_remote", lambda *a: [])
+    _land_after_load(monkeypatch, store, agent, late)
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name}}
+    with scope.one_pass():
+        said = agents._reap(SLUG, store, _Ledger(), _Absent(), rows, NOW + reports.STARTUP_MS)
+    assert said == ([] if late else [f"dropped {agent.name}"])
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("late", ["", "prompt"])
+def test_a_prompt_landed_after_the_load_keeps_an_agent_that_refused_content_or_is_stuck_or_handed_off(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    agent = _agent(store)
+    master = replace(agent, lane=MASTER, state="finished")
+    failing = PaneObservation("idle", content_refusal=True, provider_error="API Error: 529")
+    monkeypatch.setattr(tick, "content_refusal", SimpleNamespace(repeated=lambda *a: True))
+    judging = agents._Reaping(SLUG, store, _Ledger(), _Absent(), {}, {agent.name}, NOW + 1_000)
+    rows = {agent.task: {"claimed_by": agent.name}}
+    with scope.one_pass(), agent_reads.one_pass(store, SLUG):
+        agent_reads.listed(store, SLUG)
+        agent_reads.load(store, SLUG)
+        _land(store, agent, late)
+        assert agents._refusal_due(SLUG, store, rows, agent, failing, NOW + 1_000) is (not late)
+        assert agents._stuck_on_provider(SLUG, store, agent, failing, True, NOW + 1_000) is (not late)
+        assert agents._grace_held(judging, master) is bool(late)
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("population", [1, 64])
+def test_a_pass_on_a_real_bus_reads_hub_owned_agents_in_as_many_requests_whatever_their_number(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int
+) -> None:
+    listed = [_agent(store) for _ in range(population)]
+    bus = memory.open_bus(BusConfig())
+    for agent in listed[1:] or listed:
+        _start(bus, agent)
+        store.redis.set(store.key(SLUG, "claim", agent.task), agent.name, px=tick.LEASE_MS)
+    reads: list[int] = []
+    states = bus.for_swarm(SLUG).state(execution_events.STARTS)
+    answers = states.get_many
+    monkeypatch.setattr(states, "get_many", lambda keys: reads.append(len(keys)) or answers(keys))
+    monkeypatch.setattr(states, "get", Mock(side_effect=AssertionError("a start was read alone")))
+    opened = SimpleNamespace(for_swarm=lambda slug: SimpleNamespace(state=lambda name: states), close=lambda: None)
+    real = SimpleNamespace(from_environ=lambda: SimpleNamespace(backend="nats"))
+    monkeypatch.setattr(reconciler, "BusConfig", real)
+    monkeypatch.setattr(owned_leases, "BusConfig", real)
+    monkeypatch.setattr(reconciler, "open_bus", lambda config: opened)
+    assert reconciler.hub_started(SLUG, listed) == {agent.name for agent in listed[1:] or listed}
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
+    reads.clear()
+    with scope.one_pass():
+        scope.joined(store.redis)
+        with monkeypatch.context() as counted:
+            issued = _count(store.redis, counted)
+            assert agents._reap(SLUG, store, _Ledger(), _Absent(), rows, NOW + 1_000) == []
+    assert reads == [population]
+    assert len(issued) <= 12, issued

@@ -1,8 +1,11 @@
-"""One reap pass's agent reads: the swarm's agents listed once, then every listed agent's outage
-recovery record, heartbeat and declared wait read in a few batched round trips before the pass judges any agent.
+"""One reap pass's agent reads: the swarm's agents listed once, then every listed agent's outage recovery record,
+heartbeat, declared wait and last operator prompt, and the report of each hive they name, read in a few batched
+round trips before the pass judges any agent.
 
 Inside ``one_pass`` the single reads of those values answer from the batch for the pass's Redis client and swarm,
-pool workers under copied context included; outside a pass, or for a key the batch did not read, they read Redis.
+pool workers under copied context included; outside a pass, inside ``live``, or for a key the batch did not read,
+they read Redis. The batch may keep an agent; a branch that ends one decides again inside ``live``, because a beat,
+wait, prompt, recovery or report can land after the load.
 """
 
 from collections.abc import Generator
@@ -43,7 +46,7 @@ def one_pass(store: Any, slug: str) -> Generator[None]:
 
 @contextmanager
 def live() -> Generator[None]:
-    """Read heartbeat and wait values from Redis inside, keeping the pass's listing, records and name resolutions."""
+    """Answer every single read made inside from Redis, past the pass's batch."""
     token = LIVE.set(True)
     try:
         yield
@@ -61,16 +64,22 @@ def listed(store: Any, slug: str) -> list[Any]:
     return list(agents)
 
 
+def relist() -> None:
+    """Drop the pass's listing, so the next ``listed`` reads the agents again."""
+    if (found := PASS.get()) is not None:
+        found.agents = None
+
+
 def load(store: Any, slug: str) -> None:
-    """Read the values of every agent the pass listed: recovery records, then names, readings prefix,
-    heartbeat and wait; nothing when the pass listed no agent."""
+    """Read the values of every agent the pass listed: recovery records, then names, readings prefix, and last the
+    session values and hive reports; nothing when the pass listed no agent."""
     found = PASS.get()
     if found is None or found.store is not store or found.slug != slug or not found.agents:
         return
     names = [agent.name for agent in found.agents]
     found.fields = _records(store, slug, names)
     found.names = resolutions(store.redis, slug, names)
-    found.values = _sessions(store.redis, slug, found.names)
+    found.values = _strings(store.redis, _session_keys(slug, found.names) + _report_keys(found.agents))
     found.redis = store.redis
 
 
@@ -82,12 +91,25 @@ def _records(store: Any, slug: str, names: list[str]) -> dict[tuple[str, str], A
     return {(hashed, name): value for name, value in zip(names, store.redis.hmget(hashed, names), strict=True)}
 
 
-def _sessions(redis: Any, slug: str, resolved: dict[str, tuple[str, str]]) -> dict[str, Any]:
-    """The heartbeat and wait value of each resolved name, by key, from one MGET."""
+def _session_keys(slug: str, resolved: dict[str, tuple[str, str]]) -> list[str]:
+    """The heartbeat, wait and operator prompt key of each resolved name."""
     from scripts.swarm import idle
 
-    keys = [idle.key(slug, kind, name, prefix) for name, prefix in resolved.values() for kind in ("heartbeat", "wait")]
-    return dict(zip(keys, redis.mget(keys)))
+    kinds = ("heartbeat", "wait", "prompt")
+    return [idle.key(slug, kind, name, prefix) for name, prefix in resolved.values() for kind in kinds]
+
+
+def _report_keys(agents: list[Any]) -> list[str]:
+    """The report key of each other hive ``agents`` run on or were admitted to."""
+    from scripts.hive import reports
+
+    hives = {hive for agent in agents for hive in (reports.host(agent), agent.hive) if hive}
+    return [reports.key(hive) for hive in sorted(hives)]
+
+
+def _strings(redis: Any, keys: list[str]) -> dict[str, Any]:
+    """The value of each of ``keys``, from one MGET."""
+    return dict(zip(keys, redis.mget(keys), strict=True))
 
 
 def resolutions(redis: Any, slug: str, names: list[str]) -> dict[str, tuple[str, str]]:
@@ -108,8 +130,8 @@ def hget(redis: Any, key: str, name: str) -> Any:
 
 
 def get(redis: Any, key: str) -> Any:
-    """String ``key``: from this pass's batch when it read that key on ``redis`` outside ``live``, else Redis."""
-    found = None if LIVE.get() else _loaded(redis)
+    """String ``key``: from this pass's batch when it read that key on ``redis``, else Redis."""
+    found = _loaded(redis)
     value = found.values.get(key, MISSING) if found else MISSING
     return redis.get(key) if value is MISSING else value
 
@@ -121,5 +143,5 @@ def resolution(redis: Any, slug: str, name: str) -> tuple[str, str] | None:
 
 
 def _loaded(redis: Any) -> _Pass | None:
-    found = PASS.get()
+    found = None if LIVE.get() else PASS.get()
     return found if found is not None and found.redis is redis else None

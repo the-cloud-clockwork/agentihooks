@@ -270,6 +270,25 @@ def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_a
         assert not check()
 
 
+@pytest.mark.feature("swarm-tick-agents-reap")
+def test_the_reap_reads_check_fails_once_the_starts_or_the_session_values_of_each_agent_are_read_alone() -> None:
+    from scripts.hub import reconciler
+    from scripts.swarm import agent_reads
+
+    def starts_alone(states: Any, keys: list[str]) -> list[Any]:
+        return [states.get(key) for key in keys]
+
+    def load_nothing(store: Any, slug: str) -> None:
+        return None
+
+    check = fresh_proof.CHECKS["reap-batched-reads"]
+    assert check()
+    with patch.object(reconciler.name_state, "read_many", starts_alone):
+        assert not check()
+    with patch.object(agent_reads, "load", load_nothing):
+        assert not check()
+
+
 @pytest.mark.feature("storage-own-errors")
 @pytest.mark.parametrize("name", ["StoreGone", "BadValue"])
 def test_the_storage_errors_check_fails_once_either_store_raises_another_class(name: str) -> None:

@@ -5199,6 +5199,7 @@
       "seam": "scripts.hub.owned_leases.renew, called by the tick reap step",
       "tests": [
         "tests/hub/test_owned_leases.py::test_the_agent_the_legacy_list_leaves_out_gets_a_full_claim_lease",
+        "tests/hub/test_owned_leases.py::test_a_claim_with_over_half_its_lease_left_is_not_written",
         "tests/hub/test_owned_leases.py::test_a_claim_another_agent_holds_is_left_alone",
         "tests/hub/test_owned_leases.py::test_a_lapsed_claim_is_never_taken_back",
         "tests/hub/test_owned_leases.py::test_the_memory_backend_owns_no_agent_and_reads_nothing",
@@ -5240,7 +5241,7 @@
       "id": "swarm-tick-agents-reap",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/tc-h10",
-      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane. Each reap pass lists the agents once and reads every listed agent's recovery, heartbeat and wait values in one batched snapshot that the single reads answer from, so the step's round trips stay fixed as the agent count grows and its decisions match the single reads.",
+      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane. Each reap pass lists the agents once and reads every listed agent's recorded start, recovery, heartbeat, wait, operator prompt and hive report in a few batched reads that the single reads answer from, so the step's round trips stay fixed as the agent count grows, and every branch that ends an agent reads its values again first.",
       "seam": "scripts.tick.steps.agents, re-exported by scripts.swarm.tick",
       "tests": [
         "tests/tick/test_agents.py::test_the_reap_cluster_lives_in_the_agents_step_module_and_tick_reexports_it",
@@ -5283,7 +5284,12 @@
         "tests/tick/steps/test_reap_batch_reads.py::test_reap_judges_the_same_with_and_without_the_snapshot",
         "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission",
         "tests/tick/steps/test_reap_batch_reads.py::test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait",
-        "tests/tick/steps/test_reap_batch_reads.py::test_a_wait_or_beat_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold"
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_value_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_recovery_landed_after_the_load_keeps_a_lost_process",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_report_or_beat_landed_after_the_load_keeps_an_agent_its_hive_did_not_list",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_prompt_landed_after_the_load_keeps_an_agent_that_refused_content_or_is_stuck_or_handed_off",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_on_a_real_bus_reads_hub_owned_agents_in_as_many_requests_whatever_their_number",
+        "tests/swarm/test_fresh_checks.py::test_the_reap_reads_check_fails_once_the_starts_or_the_session_values_of_each_agent_are_read_alone"
       ]
     },
     {
