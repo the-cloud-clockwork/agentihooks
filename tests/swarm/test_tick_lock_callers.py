@@ -150,7 +150,7 @@ def test_release_tick_lock_returns_at_once_despite_a_stuck_renewal(
     real_agents = store.agents
 
     def slow_agents(slug: str) -> list[AgentRecord]:
-        gate.wait(5)
+        gate.wait(10)
         return real_agents(slug)
 
     monkeypatch.setattr(store, "agents", slow_agents)

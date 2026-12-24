@@ -2682,13 +2682,6 @@ def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
     learned_cli.demote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
-def cmd_renew(store: RedisStore, args: argparse.Namespace) -> None:
-    from scripts.swarm import learned_cli
-
-    name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_RENEW, MASTER_LANES)
-    learned_cli.renew(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
-
-
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 

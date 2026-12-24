@@ -137,7 +137,7 @@ def test_starting_the_renewal_does_not_wait_on_a_slow_first_call(monkeypatch: py
     real_agents = store.agents
 
     def slow_agents(slug: str) -> list[AgentRecord]:
-        gate.wait(5)
+        gate.wait(10)
         return real_agents(slug)
 
     monkeypatch.setattr(store, "agents", slow_agents)
@@ -145,7 +145,10 @@ def test_starting_the_renewal_does_not_wait_on_a_slow_first_call(monkeypatch: py
     running = owned_leases.start(store, "sw", LEASE_MS)
     try:
         assert time.monotonic() - began < 1.0
-    finally:
         gate.set()
+        deadline = time.monotonic() + 10.0
+        while store.redis.pttl(store.key("sw", "claim", "t2")) <= SHORT_MS and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
         running.stop()
     assert LEASE_MS - SHORT_MS < store.redis.pttl(store.key("sw", "claim", "t2")) <= LEASE_MS

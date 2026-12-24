@@ -128,6 +128,13 @@ def renew(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: i
     print(json.dumps({"seat": seat, "number": args.number, "ends": ttl.iso(ttl.standing_end(entry))}))
 
 
+def cmd_renew(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm.cli import MASTER_LANES, _master_or_operator, now_ms
+
+    name = _master_or_operator(store, args, ONLY_MASTER_RENEW, MASTER_LANES)
+    renew(store, address(args.slug, args.seat), name, args, now_ms())
+
+
 def row(note: dict[str, Any], now: int) -> str:
     """One listing line of a note: its seat, number, maturity, age, text and warrant, tab separated."""
     fields = (note["seat"], note["number"], note["maturity"], note_age.age(note, now), note["text"], warrant.held(note))
