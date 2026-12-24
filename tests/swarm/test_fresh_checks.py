@@ -1756,6 +1756,8 @@ def test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missi
     ("versions", "quiet", "shown"),
     [
         (("2.17.1582", "2.17.1581", "2.17.1.dev9766+g377961d70"), "", True),
+        (("2.17.1582.dev808", "2.17.1581"), "", True),
+        (("2.17.1582.dev807", "2.17.1582.dev757"), "", False),
         (("2.17.1581",), "", False),
         (("2.17.1582", "0.0.0"), "", False),
         (("2.17.1582", "2.17.1581"), "2.17.1582", False),
