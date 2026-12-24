@@ -13,7 +13,7 @@ from datetime import datetime
 from hooks.memory import archive
 from hooks.memory import search as core
 from hooks.memory.api import search as search_api
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, owned
 from hooks.memory.catalog import COUNT, COUNTER, Catalog
 from hooks.memory.embeddings import Embedder
 
@@ -161,11 +161,10 @@ class SessionTools:
             raise Rejected("forbidden_scope", core.SCOPE_REFUSED)
         return sorted(projects or grant.projects)
 
-    def _visible(self, domain: str, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
+    def _visible(self, grant: Grant, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
         allowed = json.dumps(projects)
-        return [
-            tuple(row) for row in self.catalog.db.execute(VISIBLE, (domain, session_uid, session_uid, allowed, allowed))
-        ]
+        rows = self.catalog.db.execute(VISIBLE, (grant.corpus, session_uid, session_uid, allowed, allowed))
+        return [tuple(row) for row in rows if owned(row[0], grant.projects)]
 
     def _summary(self, domain: str, session_uid: str, provider: str) -> dict:
         found = {
@@ -225,13 +224,13 @@ class SessionTools:
         _envelope(request, LIST_FIELDS)
         projects = self._allowed(grant, request)
         limit = _bounded(request, "limit", LIST_DEFAULT, 1, MAX_LIST)
-        visible = self._visible(grant.corpus, projects)
+        visible = self._visible(grant, projects)
         page, cursor = self._paged(grant, request, [list(item) for item in visible], limit, now)
         sessions = [self._summary(grant.corpus, uid, provider) for uid, provider in page]
         return {"total": len(visible), "sessions": sessions, "next_cursor": cursor}
 
     def _resolve(self, grant: Grant, projects: list[str], session_uid: str) -> dict:
-        found = self._visible(grant.corpus, projects, session_uid)
+        found = self._visible(grant, projects, session_uid)
         if not found:
             raise Unresolved(UNAVAILABLE)
         return self._summary(grant.corpus, *found[0])

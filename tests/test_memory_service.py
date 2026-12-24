@@ -101,7 +101,7 @@ def test_a_valid_token_lists_with_the_grant_from_the_token_file(inputs, bank, se
     status, headers, answer = call(served, service.TOOLS_PREFIX + "session_list", body(inputs, limit=2), TOKEN)
     expected = records.call(bank.tools, "session_list", grant(inputs), body(inputs, limit=2), time.time())
     assert status == 200 and headers["Content-Type"] == "application/json" and answer == expected
-    assert [bank.short(item["session_uid"]) for item in answer["sessions"]] == ["lock", "kernel"]
+    assert [bank.short(item["session_uid"]) for item in answer["sessions"]] == ["kernel", "lock"]
 
 
 def test_search_answers_as_the_search_call(inputs, bank, served):
@@ -116,6 +116,7 @@ def ingest_body(inputs):
         "schema_version": SCHEMA_VERSION,
         "batch_id": "http-ingest",
         "access_domain": inputs["grant"]["corpus"],
+        "owner_project": inputs["grant"]["projects"][0],
         "session_uid": "http-session",
         "source_generation": "http-source",
         "events": [
@@ -137,7 +138,8 @@ def test_http_ingest_persists_and_replays_without_claiming_indexing(served, bank
     assert result["state"] == "committed"
     assert result["durable_through"] == 1
     assert result["indexed"] is False
-    events = bank.tools.catalog.events(payload["access_domain"], payload["session_uid"], payload["source_generation"])
+    assert result["stored_session_uid"] == f"{payload['owner_project']}:http-session"
+    events = bank.tools.catalog.events(payload["access_domain"], result["stored_session_uid"], "http-source")
     assert len(events) == 1
     assert events[0]["record"]["text"] == "persisted over HTTP"
     status, _, replay = call(served, "/v2/sessions/ingest", payload, TOKEN)
@@ -208,7 +210,7 @@ def test_http_ingest_appends_only_to_a_session_of_the_writers_project(
     served: str, bank: Bank, inputs: dict[str, Any], own: bool
 ) -> None:
     foreign, narrow = inputs["grant"]["projects"][0], inputs["narrow_grant"]["projects"][0]
-    first, second = ingest_body(inputs), ingest_body(inputs)
+    first, second = ({**ingest_body(inputs), "owner_project": narrow} for _ in range(2))
     first["events"][0]["project_id"] = narrow if own else foreign
     second["batch_id"] = "http-ingest-2"
     second["events"][0].update(sequence=2, byte_start=10, byte_end=20, project_id=narrow)

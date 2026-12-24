@@ -140,7 +140,7 @@ def positive(inputs, root):
     expanded = bank.ask("session_records", body(inputs, citation=cited, after=1))
     got = bank.ask("session_get", body(inputs, session_uid=cited["session_uid"]))
     resume_keys = sorted(key for item in searched["results"] for key in item if "resume" in key)
-    assert pages == [["lock", "kernel"], ["readme"]] and bank.short(top["session_uid"]) == "lock"
+    assert pages == [["kernel", "lock"], ["readme"]] and bank.short(top["session_uid"]) == "lock"
     assert (
         expanded["complete"]
         and [item["event_id"] for item in expanded["records"] if item["cited"]] == cited["event_ids"]

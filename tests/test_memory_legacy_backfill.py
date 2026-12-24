@@ -42,7 +42,7 @@ def source(native: str = "s1", installation: str = "laptop", location: str = "a/
 
 
 def make_plan(*sources: dict, batch_size: int = 2) -> backfill.BackfillPlan:
-    return backfill.BackfillPlan("corpus", tuple(sources), ALIASES, batch_size)
+    return backfill.BackfillPlan("corpus", "proj", tuple(sources), ALIASES, batch_size)
 
 
 def stores(tmp_path: Path) -> tuple[Catalog, backfill.BackfillLedger]:
@@ -88,22 +88,22 @@ def run(tmp_path: Path, plan: backfill.BackfillPlan, run_id: str = "r1", limit: 
         ),
         (
             "r",
-            backfill.BackfillPlan("corpus", (), {"work/proj": "proj"}),
+            backfill.BackfillPlan("corpus", "proj", (), {"work/proj": "proj"}),
             ("invalid_plan", "alias folders must be absolute paths"),
         ),
         (
             "r",
-            backfill.BackfillPlan("corpus", (), {"/work/../proj": "proj"}),
+            backfill.BackfillPlan("corpus", "proj", (), {"/work/../proj": "proj"}),
             ("invalid_plan", "alias folders must be absolute paths"),
         ),
         (
             "r",
-            backfill.BackfillPlan("corpus", (), {"/work/x": "other"}),
+            backfill.BackfillPlan("corpus", "proj", (), {"/work/x": "other"}),
             ("forbidden_scope", "an alias names a project outside the grant"),
         ),
         (
             "r",
-            backfill.BackfillPlan("elsewhere", (), ALIASES),
+            backfill.BackfillPlan("elsewhere", "proj", (), ALIASES),
             ("forbidden_scope", "the plan is not approved for the granted corpus; nothing was imported"),
         ),
     ],
@@ -117,7 +117,7 @@ def test_bad_plans_are_refused_before_any_write(tmp_path, run_id, plan, error):
 
 
 def test_codex_sources_and_an_empty_plan_are_accepted(tmp_path):
-    result = run(tmp_path, backfill.BackfillPlan("corpus", (), ALIASES, 1))
+    result = run(tmp_path, backfill.BackfillPlan("corpus", "proj", (), ALIASES, 1))
     assert result["state"] == "completed"
     assert result["batches"] == {"done": 0, "total": 0}
     assert backfill._source_error(0, {**source(), "provider": "codex"}) == ""
@@ -132,14 +132,14 @@ def test_duplicate_copies_import_once_with_every_reference_and_the_highest_fidel
         source(location="legacy/s1", preview=preview),
     )
     result = run(tmp_path, plan)
-    assert result["sessions"] == [{"session_uid": "corpus:claude:laptop:s1", "outcome": "committed"}]
+    assert result["sessions"] == [{"session_uid": "proj:corpus:claude:laptop:s1", "outcome": "committed"}]
     assert result["verified_alias_events"] == 2
     assert result["unknown_attribution_events"] == 0
     ledger = backfill.BackfillLedger(tmp_path / "nested" / "backfill.db")
     [held] = ledger.sessions("r1")
     sha = hashlib.sha256(data).hexdigest()
     assert held == {
-        "session_uid": "corpus:claude:laptop:s1",
+        "session_uid": "proj:corpus:claude:laptop:s1",
         "source_generation": f"import:{sha}",
         "run_id": "r1",
         "records": 2,
@@ -169,8 +169,8 @@ def test_equal_native_ids_on_two_machines_stay_two_sessions(tmp_path):
     )
     result = run(tmp_path, plan)
     assert [item["session_uid"] for item in result["sessions"]] == [
-        "corpus:claude:desktop:s1",
-        "corpus:claude:laptop:s1",
+        "proj:corpus:claude:desktop:s1",
+        "proj:corpus:claude:laptop:s1",
     ]
     assert result["verified_alias_events"] == 1
     assert result["unknown_attribution_events"] == 1
@@ -190,15 +190,15 @@ def test_conflicting_copies_and_forged_digests_are_quarantined(tmp_path):
     result = run(tmp_path, plan)
     digests = sorted(hashlib.sha256(data).hexdigest() for data in (first, second))
     assert result["quarantined"] == [
-        {"session_uid": "corpus:claude:laptop:s1", "reason": backfill.CONFLICT, "detail": digests[0]},
-        {"session_uid": "corpus:claude:laptop:s1", "reason": backfill.CONFLICT, "detail": digests[1]},
-        {"session_uid": "corpus:claude:laptop:s2", "reason": backfill.REFUSED, "detail": "d: raw_hash_mismatch"},
-        {"session_uid": "corpus:claude:laptop:s3", "reason": backfill.REFUSED, "detail": "e: raw_hash_mismatch"},
+        {"session_uid": "proj:corpus:claude:laptop:s1", "reason": backfill.CONFLICT, "detail": digests[0]},
+        {"session_uid": "proj:corpus:claude:laptop:s1", "reason": backfill.CONFLICT, "detail": digests[1]},
+        {"session_uid": "proj:corpus:claude:laptop:s2", "reason": backfill.REFUSED, "detail": "d: raw_hash_mismatch"},
+        {"session_uid": "proj:corpus:claude:laptop:s3", "reason": backfill.REFUSED, "detail": "e: raw_hash_mismatch"},
     ]
     assert [item["outcome"] for item in result["sessions"]] == ["quarantined", "committed", "quarantined", "missing"]
-    assert result["missing"] == ["corpus:claude:laptop:s4"]
+    assert result["missing"] == ["proj:corpus:claude:laptop:s4"]
     catalog = Catalog(tmp_path / "catalog.db")
-    assert catalog.events("corpus", "corpus:claude:laptop:s1", f"import:{digests[0]}") == []
+    assert catalog.events("corpus", "proj:corpus:claude:laptop:s1", f"import:{digests[0]}") == []
 
 
 def test_preview_and_vector_sources_import_with_their_timestamps_and_unknown_projects():
@@ -268,7 +268,7 @@ def test_a_session_without_times_reports_none_and_a_raw_without_records_imports_
     assert backfill.provenance(item, "r")["first_event_time"] is None
     assert backfill.provenance(item, "r")["last_event_time"] is None
     result = run(tmp_path, make_plan(source(raw=b"\n")))
-    assert result["sessions"] == [{"session_uid": "corpus:claude:laptop:s1", "outcome": "no_records"}]
+    assert result["sessions"] == [{"session_uid": "proj:corpus:claude:laptop:s1", "outcome": "no_records"}]
     assert result[backfill.METRIC] == 0
     assert result["remaining_sessions"] == []
 
@@ -280,7 +280,7 @@ def test_a_limit_stops_mid_batch_and_the_rerun_resumes_at_the_checkpoint(tmp_pat
     assert stopped["batches"] == {"done": 1, "total": 3}
     assert [item["session_uid"][-2:] for item in stopped["sessions"]] == ["s0", "s1", "s2"]
     assert stopped[backfill.METRIC] == 4
-    assert stopped["remaining_sessions"] == ["corpus:claude:laptop:s3", "corpus:claude:laptop:s4"]
+    assert stopped["remaining_sessions"] == ["proj:corpus:claude:laptop:s3", "proj:corpus:claude:laptop:s4"]
     nothing = run(tmp_path, plan, limit=0)
     assert (nothing["state"], nothing["sessions"]) == ("partial", [])
     resumed = run(tmp_path, plan)
@@ -297,7 +297,7 @@ def test_another_run_id_imports_nothing_again(tmp_path):
     plan = make_plan(source(raw=raw("s1", "/work/proj", "a")))
     run(tmp_path, plan)
     second = run(tmp_path, plan, "r2")
-    assert second["sessions"] == [{"session_uid": "corpus:claude:laptop:s1", "outcome": "already_imported"}]
+    assert second["sessions"] == [{"session_uid": "proj:corpus:claude:laptop:s1", "outcome": "already_imported"}]
     ledger = backfill.BackfillLedger(tmp_path / "nested" / "backfill.db")
     assert ledger.sessions("r2") == []
     assert [row["run_id"] for row in ledger.sessions("r1")] == ["r1"]
@@ -312,7 +312,7 @@ def test_a_session_committed_before_its_mark_replays_without_a_second_copy(tmp_p
     assert request["schema_version"] == backfill.SCHEMA_VERSION
     backfill.ingest(catalog, GRANT, request)
     result = backfill.backfill(catalog, ledger, GRANT, plan, "r1")
-    assert result["sessions"] == [{"session_uid": "corpus:claude:laptop:s1", "outcome": "replayed"}]
+    assert result["sessions"] == [{"session_uid": "proj:corpus:claude:laptop:s1", "outcome": "replayed"}]
     assert len(catalog.events("corpus", item["session_uid"], item["generation"])) == 1
     assert ledger.imported(item["session_uid"], item["generation"])
 
@@ -378,17 +378,17 @@ def test_deactivate_hides_only_the_run_projection(tmp_path):
     catalog = Catalog(tmp_path / "catalog.db")
     assert catalog.db.execute("SELECT COUNT(*) FROM session_event").fetchone()[0] == 2
     [shown] = ledger.projection(catalog, "corpus")
-    assert shown["session_uid"] == "corpus:claude:laptop:s2"
+    assert shown["session_uid"] == "proj:corpus:claude:laptop:s2"
     assert [event["record"]["text"] for event in shown["events"]] == ["b"]
     assert ledger.projection(catalog, "corp") == []
 
 
 def test_the_ledger_creates_missing_parent_folders_and_projects_its_generation(tmp_path):
     ledger = backfill.BackfillLedger(tmp_path / "a" / "b" / "c.db")
-    ledger.mark("r", "corpus:claude:laptop:s1", "g1", 0, {"x": 1})
+    ledger.mark("r", "proj:corpus:claude:laptop:s1", "g1", 0, {"x": 1})
     catalog = Catalog(tmp_path / "catalog.db")
     assert ledger.projection(catalog, "corpus") == [
-        {"session_uid": "corpus:claude:laptop:s1", "source_generation": "g1", "events": []}
+        {"session_uid": "proj:corpus:claude:laptop:s1", "source_generation": "g1", "events": []}
     ]
 
 
@@ -420,21 +420,31 @@ def test_the_command_line_requires_a_command_and_a_corpus(tmp_path, capsys):
 def test_the_command_line_grants_no_project_by_default_and_passes_its_limit(tmp_path, capsys):
     (tmp_path / "s1.jsonl").write_bytes(raw("s1", "/elsewhere", "a"))
     plan_file = tmp_path / "plan.json"
-    plan_file.write_text(json.dumps({"corpus": "corpus", "sources": [source(location="s1.jsonl", raw="s1.jsonl")]}))
+    named = {"corpus": "corpus", "owner": "proj"}
+    plan_file.write_text(json.dumps({**named, "sources": [source(location="s1.jsonl", raw="s1.jsonl")]}))
     assert backfill.load_plan(plan_file).aliases == {}
-    base = ["run", tmp_path / "c.db", tmp_path / "l.db", plan_file]
-    code, stopped = cli(capsys, *base, "r1", "--corpus", "corpus", "--limit", "0")
+    base, granted = (
+        ["run", tmp_path / "c.db", tmp_path / "l.db", plan_file],
+        ["--corpus", "corpus", "--project", "proj"],
+    )
+    code, refused = cli(capsys, *base, "r1", "--corpus", "corpus")
+    assert (code, refused["error"]["class"]) == (1, "forbidden_scope")
+    code, stopped = cli(capsys, *base, "r1", *granted, "--limit", "0")
     assert (code, stopped["state"], stopped[backfill.METRIC]) == (0, "partial", 1)
-    code, done = cli(capsys, *base, "r1", "--corpus", "corpus")
+    code, done = cli(capsys, *base, "r1", *granted)
     assert (code, done["state"], done["unknown_attribution_events"]) == (0, "completed", 1)
     bad = tmp_path / "bad.json"
     forged = source("s2", location="s1.jsonl", raw="s1.jsonl", raw_sha256="0" * 64)
-    bad.write_text(json.dumps({"corpus": "corpus", "sources": [forged]}))
-    cli(capsys, "run", tmp_path / "c.db", tmp_path / "l.db", bad, "r2", "--corpus", "corpus")
+    bad.write_text(json.dumps({**named, "sources": [forged]}))
+    cli(capsys, "run", tmp_path / "c.db", tmp_path / "l.db", bad, "r2", *granted)
     code, report = cli(capsys, "report", tmp_path / "l.db", "r2")
     assert (code, report["run_id"]) == (0, "r2")
     assert report["quarantined"] == [
-        {"session_uid": "corpus:claude:laptop:s2", "reason": backfill.REFUSED, "detail": "s1.jsonl: raw_hash_mismatch"}
+        {
+            "session_uid": "proj:corpus:claude:laptop:s2",
+            "reason": backfill.REFUSED,
+            "detail": "s1.jsonl: raw_hash_mismatch",
+        }
     ]
 
 
@@ -476,7 +486,8 @@ def test_the_command_line_runs_reports_and_deactivates(tmp_path, capsys):
     folder = tmp_path / "plan"
     folder.mkdir()
     (folder / "s1.jsonl").write_bytes(raw("s1", "/work/proj", "a"))
-    doc = {"corpus": "corpus", "aliases": ALIASES, "sources": [source(location="s1.jsonl", raw="s1.jsonl"), "bad"]}
+    doc = {"corpus": "corpus", "owner": "proj", "aliases": ALIASES}
+    doc["sources"] = [source(location="s1.jsonl", raw="s1.jsonl"), "bad"]
     (folder / "plan.json").write_text(json.dumps(doc))
     catalog, ledger, plan_file = tmp_path / "c.db", tmp_path / "l.db", folder / "plan.json"
     code, refused = cli(capsys, "run", catalog, ledger, plan_file, "r1", "--corpus", "corpus", "--project", "proj")

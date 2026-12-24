@@ -10,6 +10,7 @@ from hooks.memory import archive
 from hooks.memory import catalog as catalog_module
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest
 from hooks.memory.catalog import Catalog, Conflict
+from tests.sv2_idx02_cases import own
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-archive.json"
 EVIDENCE_CLASS = (
@@ -63,7 +64,8 @@ def request(inputs, generation):
         "schema_version": SCHEMA_VERSION,
         "batch_id": f"capture:{generation['source_generation']}",
         "access_domain": inputs["grant"]["corpus"],
-        "session_uid": inputs["session_uid"],
+        "owner_project": inputs["grant"]["projects"][0],
+        "session_uid": inputs["sent_uid"],
         "source_generation": generation["source_generation"],
         "events": events(inputs),
     }
@@ -255,6 +257,7 @@ CASES = {"a": positive, "b": rejection, "c": recovery}
 
 def run_case(case):
     inputs = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    own(inputs, inputs["grant"]["projects"][0])
     with tempfile.TemporaryDirectory() as folder:
         observed = CASES[case](inputs, Path(folder))
     return {

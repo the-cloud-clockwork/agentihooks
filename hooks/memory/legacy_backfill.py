@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from hooks.memory import source_audit as audit
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, ingest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, ingest, stored_identity
 from hooks.memory.catalog import Catalog
 from hooks.memory.importer import PROVIDERS, read_source
 from hooks.memory.migrations import OPERATOR
@@ -58,6 +58,7 @@ ACTIVE = (
 @dataclass(frozen=True)
 class BackfillPlan:
     corpus: str
+    owner: str
     sources: tuple[dict, ...]
     aliases: Mapping[str, str]
     batch_size: int = 50
@@ -113,7 +114,7 @@ class BackfillLedger:
         return [
             {"session_uid": uid, "source_generation": generation, "events": catalog.events(domain, uid, generation)}
             for uid, generation in self.db.execute(ACTIVE).fetchall()
-            if uid.startswith(f"{domain}:")
+            if uid.partition(":")[2].startswith(f"{domain}:")
         ]
 
 
@@ -134,6 +135,8 @@ def _plan_error(grant: Grant, plan: BackfillPlan, run_id: object) -> tuple[str, 
         return "invalid_plan", "a run id must be a non-empty string"
     if not isinstance(plan.batch_size, int) or isinstance(plan.batch_size, bool) or plan.batch_size < 1:
         return "invalid_plan", "batch_size must be a positive integer"
+    if not _text(plan.owner):
+        return "invalid_plan", "the plan must name the project that owns the imported sessions"
     errors = [error for index, source in enumerate(plan.sources) if (error := _source_error(index, source))]
     if errors:
         return "invalid_plan", errors[0]
@@ -145,6 +148,8 @@ def _plan_error(grant: Grant, plan: BackfillPlan, run_id: object) -> tuple[str, 
         return "forbidden_scope", "an alias names a project outside the grant"
     if plan.corpus != grant.corpus:
         return "forbidden_scope", "the plan is not approved for the granted corpus; nothing was imported"
+    if plan.owner not in grant.projects:
+        return "forbidden_scope", "the plan names an owner outside the grant"
     return None
 
 
@@ -226,7 +231,9 @@ def _work(plan: BackfillPlan) -> list[dict]:
         groups.setdefault(tuple(source[name] for name in IDENTITY), []).append(source)
     items = []
     for key, sources in groups.items():
-        item = {"key": dict(zip(IDENTITY, key)), "session_uid": ":".join((plan.corpus, *key)), **_select(sources)}
+        sent = ":".join((plan.corpus, *key))
+        uids = {"sent_uid": sent, "session_uid": stored_identity(plan.owner, sent)}
+        item = {"key": dict(zip(IDENTITY, key)), "owner": plan.owner, **uids, **_select(sources)}
         if item["outcome"] == "import":
             raw = item["found"]["class"] == audit.FULL_RAW
             item["generation"] = f"{'import' if raw else 'legacy'}:{item['digest']}"
@@ -278,7 +285,8 @@ def _request(run: _Run, item: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "batch_id": item["generation"],
         "access_domain": run.grant.corpus,
-        "session_uid": item["session_uid"],
+        "owner_project": item["owner"],
+        "session_uid": item["sent_uid"],
         "source_generation": item["generation"],
         "events": item["events"],
     }
@@ -378,7 +386,7 @@ def load_plan(path: Path) -> BackfillPlan:
         else source
         for source in doc["sources"]
     )
-    return BackfillPlan(doc["corpus"], sources, doc.get("aliases", {}), doc.get("batch_size", 50))
+    return BackfillPlan(doc["corpus"], doc.get("owner", ""), sources, doc.get("aliases", {}), doc.get("batch_size", 50))
 
 
 def main(argv: list[str] | None = None) -> int:

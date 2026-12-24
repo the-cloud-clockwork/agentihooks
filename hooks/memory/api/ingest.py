@@ -3,12 +3,17 @@
 Atomicity rule: one event outside the grant, a malformed event envelope or a conflicting event rejects the whole
 batch and changes nothing; an authorized event whose record is not a supported normalized record is quarantined
 with its sequence and reason while the rest of the batch commits.
+
+Every batch names the project that owns it. The catalog holds the session and the batch under that owner, so what
+another owner sent under the same identity neither changes the answer nor is reached by it.
 """
 
 import hashlib
 import json
 import sqlite3
+from collections.abc import Container
 from dataclasses import dataclass
+from urllib.parse import quote, unquote
 
 from hooks.memory.catalog import BatchCommit, Catalog, Conflict, ForeignSession, StoredEvent
 
@@ -16,7 +21,7 @@ SCHEMA_VERSION = "2.0"
 RECORD_KINDS = frozenset(
     {"user_text", "assistant_text", "system_text", "tool_call", "tool_result", "token_usage", "turn_complete", "meta"}
 )
-TEXT_FIELDS = ("batch_id", "access_domain", "session_uid", "source_generation")
+TEXT_FIELDS = ("batch_id", "access_domain", "owner_project", "session_uid", "source_generation")
 REQUEST_FIELDS = frozenset({"schema_version", "events", *TEXT_FIELDS})
 EVENT_FIELDS = frozenset({"sequence", "byte_start", "byte_end", "project_id", "record"})
 SQLITE_MAX_INT = 2**63 - 1
@@ -44,6 +49,15 @@ def canonical(value: object) -> bytes:
 
 def digest(value: object) -> str:
     return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def stored_identity(owner: str, sent: str) -> str:
+    """The catalog's name for what an owner's writer sent; a quoted owner holds no colon, so no two owners share one."""
+    return f"{quote(owner)}:{sent}"
+
+
+def owned(session_uid: str, projects: Container[str]) -> bool:
+    return unquote(session_uid.partition(":")[0]) in projects
 
 
 def event_identity(session_uid: str, source_generation: str, event: dict) -> str:
@@ -96,6 +110,8 @@ def _check_events(events: list) -> None:
 def _authorize(grant: Grant, request: dict) -> None:
     if request["access_domain"] != grant.corpus:
         raise Rejected("forbidden_scope", "the grant does not cover the requested corpus")
+    if request["owner_project"] not in grant.projects:
+        raise Rejected("forbidden_scope", "the grant does not cover the owning project")
     outside = [
         index
         for index, event in enumerate(request["events"])
@@ -116,8 +132,9 @@ def _record_error(record: object) -> str:
 
 def _prepare(grant: Grant, request: dict) -> BatchCommit:
     events, rejected = [], []
+    session_uid = stored_identity(request["owner_project"], request["session_uid"])
     for event in request["events"]:
-        identity = event_identity(request["session_uid"], request["source_generation"], event)
+        identity = event_identity(session_uid, request["source_generation"], event)
         error = _record_error(event.get("record"))
         if error:
             rejected.append({"sequence": event["sequence"], "event_id": identity, "reason": error})
@@ -136,9 +153,9 @@ def _prepare(grant: Grant, request: dict) -> BatchCommit:
         )
     return BatchCommit(
         request["access_domain"],
-        request["batch_id"],
+        stored_identity(request["owner_project"], request["batch_id"]),
         digest(request),
-        request["session_uid"],
+        session_uid,
         request["source_generation"],
         events,
         rejected,
@@ -174,6 +191,7 @@ def ingest(catalog: Catalog, grant: Grant, request: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "batch_id": request["batch_id"],
         "session_uid": request["session_uid"],
+        "stored_session_uid": stored_identity(request["owner_project"], request["session_uid"]),
         "source_generation": request["source_generation"],
         **result,
         "indexed": False,

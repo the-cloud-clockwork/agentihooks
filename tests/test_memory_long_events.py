@@ -13,11 +13,11 @@ from hooks.memory.embeddings import EmbeddingModel
 from hooks.memory.index_worker import IndexWorker, Target
 from tests.sv2_idx02_cases import schema_validator
 from tests.sv2_idx04_cases import ConceptEmbedder
-from tests.test_memory_chunking import GRANT, REPLY, SCOPE, USER, Writer, event
+from tests.test_memory_chunking import GRANT, REPLY, SCOPE, UID, USER, Writer, event
 
 pytestmark = pytest.mark.unit
 
-DOMAIN, SESSION, GENERATION = "corpus-a", "s1", "vectors-1"
+DOMAIN, SESSION, GENERATION = "corpus-a", UID, "vectors-1"
 EMBEDDER = ConceptEmbedder(EmbeddingModel("concepts", 2), [{"needle", "thimble"}, {"log", "diary"}])
 FILLER = "log line " * 1200
 

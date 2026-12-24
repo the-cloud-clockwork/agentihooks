@@ -16,8 +16,9 @@ from tests import sv2_idx02_cases
 pytestmark = pytest.mark.unit
 
 EVIDENCE = Path(__file__).parent.parent / "evidence" / "SV2-IDX-02"
+UID = "project-a:s1"
 GRANT = Grant("reader", "corpus-a", frozenset({"project-a"}))
-SCOPE = chunking.ChunkScope("corpus-a", "s1", "parent-1")
+SCOPE = chunking.ChunkScope("corpus-a", UID, "parent-1")
 POLICY = chunking.Policy("v1", 40)
 
 
@@ -55,11 +56,11 @@ def digest(value):
 
 
 def chunk_id(sequences, kind, version="v1", generation="g1"):
-    return "chunk-" + digest([version, "corpus-a", "s1", generation, kind, sequences])[:40]
+    return "chunk-" + digest([version, "corpus-a", UID, generation, kind, sequences])[:40]
 
 
 def turn_id(first, version="v1", generation="g1"):
-    return "turn-" + digest([version, "corpus-a", "s1", generation, first])[:40]
+    return "turn-" + digest([version, "corpus-a", UID, generation, first])[:40]
 
 
 def evidence_of(*sequences):
@@ -150,7 +151,7 @@ def test_a_multi_tool_turn_yields_turn_parts_and_linked_tool_chunks():
         "chunk_id": chunk_id([1, 2, 8], "turn"),
         "chunker_version": "v1",
         "access_domain": "corpus-a",
-        "session_uid": "s1",
+        "session_uid": UID,
         "parent_session_uid": "parent-1",
         "source_generation": "g1",
         "turn_id": first,
@@ -178,7 +179,7 @@ def test_long_tool_output_is_bounded_for_embedding_with_its_full_locator():
     assert chunks[0]["truncated"] is True and chunks[0]["omitted_chars"] == len(text) - 40
     assert chunks[0]["content_hash"] == sha(text[:40])
     assert chunking.locator(chunks[0]) == [
-        {"access_domain": "corpus-a", "session_uid": "s1", "source_generation": "g1", "byte_start": 10, "byte_end": 20}
+        {"access_domain": "corpus-a", "session_uid": UID, "source_generation": "g1", "byte_start": 10, "byte_end": 20}
     ]
     exact = chunking.chunk_events(
         chunking.Policy("v1", len(text)), SCOPE, "g1", [event(1, "tool_result", tool_result=long)]
@@ -200,7 +201,7 @@ def test_ids_change_with_version_generation_and_scope():
     assert base == chunk_id([1, 2], "turn")
     assert chunking.chunk_events(chunking.Policy("v2", 40), SCOPE, "g1", events)[0]["chunk_id"] != base
     assert chunking.chunk_events(POLICY, SCOPE, "g2", events)[0]["chunk_id"] != base
-    other = chunking.ChunkScope("corpus-b", "s1")
+    other = chunking.ChunkScope("corpus-b", UID)
     assert chunking.chunk_events(POLICY, other, "g1", events)[0]["chunk_id"] != base
     assert chunking.chunk_events(POLICY, chunking.ChunkScope("corpus-a", "s2"), "g1", events)[0]["chunk_id"] != base
 
@@ -218,7 +219,7 @@ def test_a_one_character_bound_is_a_valid_policy():
 
 def test_chunk_records_match_the_schema():
     validator = sv2_idx02_cases.schema_validator()
-    scope = chunking.ChunkScope("corpus-a", "s1", None)
+    scope = chunking.ChunkScope("corpus-a", UID, None)
     events = [{**item, "project_id": "local:a" if item["project_id"] else None} for item in turn_events()]
     for chunk in chunking.chunk_events(POLICY, scope, "g1", events):
         validator.validate(chunk)
@@ -246,7 +247,7 @@ class Writer:
     def __init__(self, catalog, store):
         self.catalog, self.store, self.sequence, self.cursor, self.batch = catalog, store, 0, 0, 0
         source = catalog_module.SessionSource(
-            "corpus-a", "s1", "g1", "claude", "worker:s1.jsonl", "retain-until-deleted"
+            "corpus-a", UID, "g1", "claude", "worker:s1.jsonl", "retain-until-deleted"
         )
         catalog.register(source)
 
@@ -266,13 +267,14 @@ class Writer:
             )
             data, self.cursor = data + encoded, self.cursor + len(encoded)
         self.catalog.archive(
-            catalog_module.ArchiveEntry("corpus-a", "s1", "g1", start, self.cursor, self.store.put(data))
+            catalog_module.ArchiveEntry("corpus-a", UID, "g1", start, self.cursor, self.store.put(data))
         )
         self.batch += 1
         body = {
             "schema_version": SCHEMA_VERSION,
             "batch_id": f"b{self.batch}",
             "access_domain": "corpus-a",
+            "owner_project": "project-a",
             "session_uid": "s1",
             "source_generation": "g1",
             "events": events,
@@ -300,7 +302,7 @@ def test_the_index_adds_its_tables_to_the_catalog_database(catalog, index):
     assert set(index.snapshot()) == set(chunking.CHUNK_TABLES)
     assert all(rows == [] for rows in index.snapshot().values())
     chunking.ChunkIndex(catalog)
-    assert index.cutover("corpus-a", "s1") == {"chunker_version": None, "revision": 0}
+    assert index.cutover("corpus-a", UID) == {"chunker_version": None, "revision": 0}
     assert index.rebuilt_total("corpus-a") == 0
 
 
@@ -313,7 +315,7 @@ def test_stored_chunk_records_keep_text_unescaped(writer, index):
 def test_build_stores_a_generation_and_reports_what_changed(writer, index):
     writer.append(USER, CALL, RESULT, REPLY)
     built = index.build(GRANT, SCOPE, POLICY)
-    stored = index.chunks(GRANT, "corpus-a", "s1", "v1")
+    stored = index.chunks(GRANT, "corpus-a", UID, "v1")
     assert built == {
         "state": "committed",
         "generation_state": "built",
@@ -325,17 +327,15 @@ def test_build_stores_a_generation_and_reports_what_changed(writer, index):
         "built_through": {"g1": 4},
     }
     assert [chunk["kind"] for chunk in stored] == ["turn", "tool"]
-    assert stored == chunking.chunk_events(POLICY, SCOPE, "g1", writer.catalog.events("corpus-a", "s1", "g1"))
+    assert stored == chunking.chunk_events(POLICY, SCOPE, "g1", writer.catalog.events("corpus-a", UID, "g1"))
     generation = index.snapshot()["chunk_generation"]
-    assert generation == [
-        ("corpus-a", "s1", "v1", json.dumps({"version": "v1", "max_chars": 40}), "built", '{"g1": 4}')
-    ]
+    assert generation == [("corpus-a", UID, "v1", json.dumps({"version": "v1", "max_chars": 40}), "built", '{"g1": 4}')]
 
 
 def test_a_repeated_build_is_a_replay_with_no_effect(writer, index):
     writer.append(USER, REPLY)
     index.build(GRANT, SCOPE, POLICY)
-    index.validate(writer.store, GRANT, "corpus-a", "s1", "v1")
+    index.validate(writer.store, GRANT, "corpus-a", UID, "v1")
     before = index.snapshot()
     again = index.build(GRANT, SCOPE, POLICY)
     assert again["inserted"] == [] and again["superseded"] == [] and again["unchanged"] == 1
@@ -346,7 +346,7 @@ def test_a_repeated_build_is_a_replay_with_no_effect(writer, index):
 def test_appending_a_turn_inserts_only_new_chunks_and_resets_validation(writer, index):
     writer.append(USER, CALL, RESULT, REPLY)
     first = index.build(GRANT, SCOPE, POLICY)
-    index.validate(writer.store, GRANT, "corpus-a", "s1", "v1")
+    index.validate(writer.store, GRANT, "corpus-a", UID, "v1")
     rows = {row[3]: row for row in index.snapshot()["search_chunk"]}
     writer.append(USER, REPLY)
     grown = index.build(GRANT, SCOPE, POLICY)
@@ -394,13 +394,13 @@ def test_a_changed_parent_cannot_rewrite_a_stored_chunk(writer, index):
     index.build(GRANT, SCOPE, POLICY)
     before = index.snapshot()
     with pytest.raises(Conflict, match=chunking.CHUNK_CONFLICT):
-        index.build(GRANT, chunking.ChunkScope("corpus-a", "s1", "other"), POLICY)
+        index.build(GRANT, chunking.ChunkScope("corpus-a", UID, "other"), POLICY)
     assert index.snapshot() == before
 
 
 def test_a_build_that_read_fewer_events_cannot_overwrite_a_newer_one(writer, index, monkeypatch):
     writer.append(USER)
-    stale = archive._readable(writer.catalog, GRANT, "corpus-a", "s1")
+    stale = archive._readable(writer.catalog, GRANT, "corpus-a", UID)
     writer.append(REPLY)
     index.build(GRANT, SCOPE, POLICY)
     before = index.snapshot()
@@ -426,37 +426,37 @@ def test_reads_and_builds_obey_the_archive_grant(writer, index):
     foreign = Grant("reader", "corpus-b", frozenset({"project-a"}))
     before = index.snapshot()
     with pytest.raises(archive.EvidenceRefused):
-        index.build(foreign, chunking.ChunkScope("corpus-b", "s1"), POLICY)
+        index.build(foreign, chunking.ChunkScope("corpus-b", UID), POLICY)
     with pytest.raises(archive.EvidenceRefused):
-        index.chunks(foreign, "corpus-a", "s1", "v1")
+        index.chunks(foreign, "corpus-a", UID, "v1")
     with pytest.raises(archive.EvidenceRefused):
-        index.active(foreign, "corpus-a", "s1")
+        index.active(foreign, "corpus-a", UID)
     assert index.snapshot() == before
 
 
 def test_unknown_generations_are_refused(writer, index):
     writer.append(USER)
     with pytest.raises(Conflict, match=chunking.UNKNOWN_GENERATION):
-        index.chunks(GRANT, "corpus-a", "s1", "v1")
+        index.chunks(GRANT, "corpus-a", UID, "v1")
     with pytest.raises(Conflict, match=chunking.NOT_VALIDATED):
-        index.activate("corpus-a", "s1", "v1", 0)
+        index.activate("corpus-a", UID, "v1", 0)
 
 
 def test_validation_reads_the_archive_before_cutover(writer, index, store):
     writer.append(USER, CALL, RESULT)
     index.build(GRANT, SCOPE, POLICY)
     with pytest.raises(Conflict, match=chunking.NOT_VALIDATED):
-        index.activate("corpus-a", "s1", "v1", 0)
-    digest = writer.catalog.manifest("corpus-a", "s1", "g1")[0]["object_digest"]
+        index.activate("corpus-a", UID, "v1", 0)
+    digest = writer.catalog.manifest("corpus-a", UID, "g1")[0]["object_digest"]
     path = store.root / digest[:2] / digest
     kept = path.read_bytes()
     path.unlink()
     before = index.snapshot()
     with pytest.raises(archive.EvidenceIntegrityError, match=archive.MISSING):
-        index.validate(store, GRANT, "corpus-a", "s1", "v1")
+        index.validate(store, GRANT, "corpus-a", UID, "v1")
     assert index.snapshot() == before
     store.put(kept)
-    assert index.validate(store, GRANT, "corpus-a", "s1", "v1") == {
+    assert index.validate(store, GRANT, "corpus-a", UID, "v1") == {
         "chunker_version": "v1",
         "state": "validated",
         "chunks": 2,
@@ -471,7 +471,7 @@ def test_a_chunk_naming_a_range_the_catalog_lacks_fails_validation(writer, index
     value = '"e-other"' if field == "event_id" else "999"
     catalog.db.execute(f"UPDATE search_chunk SET record = json_set(record, '$.evidence[0].{field}', json('{value}'))")
     with pytest.raises(archive.EvidenceIntegrityError, match=chunking.UNSUPPORTED):
-        index.validate(writer.store, GRANT, "corpus-a", "s1", "v1")
+        index.validate(writer.store, GRANT, "corpus-a", UID, "v1")
     assert index.snapshot()["chunk_generation"][0][4] == "built"
 
 
@@ -480,7 +480,7 @@ def test_a_chunk_from_another_source_generation_fails_validation(writer, index, 
     index.build(GRANT, SCOPE, POLICY)
     catalog.db.execute("UPDATE search_chunk SET record = json_set(record, '$.source_generation', 'g9')")
     with pytest.raises(archive.EvidenceIntegrityError, match=chunking.UNSUPPORTED):
-        index.validate(writer.store, GRANT, "corpus-a", "s1", "v1")
+        index.validate(writer.store, GRANT, "corpus-a", UID, "v1")
 
 
 def test_cutover_is_compare_and_set_and_rollback_restores_the_prior_generation(writer, index, store):
@@ -488,31 +488,31 @@ def test_cutover_is_compare_and_set_and_rollback_restores_the_prior_generation(w
     index.build(GRANT, SCOPE, POLICY)
     index.build(GRANT, SCOPE, chunking.Policy("v2", 5))
     for version in ("v1", "v2"):
-        index.validate(store, GRANT, "corpus-a", "s1", version)
-    assert index.active(GRANT, "corpus-a", "s1") == {"chunker_version": None, "revision": 0, "chunks": []}
-    assert index.activate("corpus-a", "s1", "v1", 0) == 1
-    old = index.active(GRANT, "corpus-a", "s1")
-    assert old == {"chunker_version": "v1", "revision": 1, "chunks": index.chunks(GRANT, "corpus-a", "s1", "v1")}
-    assert index.activate("corpus-a", "s1", "v2", 1) == 2
-    assert index.active(GRANT, "corpus-a", "s1")["chunks"] == index.chunks(GRANT, "corpus-a", "s1", "v2")
+        index.validate(store, GRANT, "corpus-a", UID, version)
+    assert index.active(GRANT, "corpus-a", UID) == {"chunker_version": None, "revision": 0, "chunks": []}
+    assert index.activate("corpus-a", UID, "v1", 0) == 1
+    old = index.active(GRANT, "corpus-a", UID)
+    assert old == {"chunker_version": "v1", "revision": 1, "chunks": index.chunks(GRANT, "corpus-a", UID, "v1")}
+    assert index.activate("corpus-a", UID, "v2", 1) == 2
+    assert index.active(GRANT, "corpus-a", UID)["chunks"] == index.chunks(GRANT, "corpus-a", UID, "v2")
     before = index.snapshot()
     with pytest.raises(Conflict, match=chunking.STALE_CUTOVER):
-        index.activate("corpus-a", "s1", "v1", 1)
+        index.activate("corpus-a", UID, "v1", 1)
     assert index.snapshot() == before
-    assert index.activate("corpus-a", "s1", "v1", 2) == 3
-    assert index.active(GRANT, "corpus-a", "s1") == {**old, "revision": 3}
-    assert index.cutover("corpus-a", "s1") == {"chunker_version": "v1", "revision": 3}
+    assert index.activate("corpus-a", UID, "v1", 2) == 3
+    assert index.active(GRANT, "corpus-a", UID) == {**old, "revision": 3}
+    assert index.cutover("corpus-a", UID) == {"chunker_version": "v1", "revision": 3}
 
 
 def test_the_cutover_survives_a_restart(tmp_path, store):
     first = Catalog(tmp_path / "c.sqlite3")
     Writer(first, store).append(USER)
     chunking.ChunkIndex(first).build(GRANT, SCOPE, POLICY)
-    chunking.ChunkIndex(first).validate(store, GRANT, "corpus-a", "s1", "v1")
-    chunking.ChunkIndex(first).activate("corpus-a", "s1", "v1", 0)
+    chunking.ChunkIndex(first).validate(store, GRANT, "corpus-a", UID, "v1")
+    chunking.ChunkIndex(first).activate("corpus-a", UID, "v1", 0)
     first.close()
     reopened = Catalog(tmp_path / "c.sqlite3")
-    assert chunking.ChunkIndex(reopened).cutover("corpus-a", "s1") == {"chunker_version": "v1", "revision": 1}
+    assert chunking.ChunkIndex(reopened).cutover("corpus-a", UID) == {"chunker_version": "v1", "revision": 1}
     reopened.close()
 
 
@@ -544,20 +544,20 @@ def test_a_build_during_validation_leaves_the_generation_unvalidated(writer, ind
     with monkeypatch.context() as patch:
         patch.setattr(archive, "evidence", racing)
         with pytest.raises(Conflict, match=chunking.REBUILT_DURING_VALIDATION):
-            index.validate(store, GRANT, "corpus-a", "s1", "v1")
+            index.validate(store, GRANT, "corpus-a", UID, "v1")
     assert index.snapshot()["chunk_generation"][0][4] == "built"
-    assert index.validate(store, GRANT, "corpus-a", "s1", "v1")["state"] == "validated"
+    assert index.validate(store, GRANT, "corpus-a", UID, "v1")["state"] == "validated"
 
 
 def test_a_deleted_session_disappears_from_chunk_reads(writer, index, store, catalog):
     writer.append(USER)
     index.build(GRANT, SCOPE, POLICY)
-    index.validate(store, GRANT, "corpus-a", "s1", "v1")
-    index.activate("corpus-a", "s1", "v1", 0)
-    catalog.set_state("corpus-a", "s1", "deleted", 1)
+    index.validate(store, GRANT, "corpus-a", UID, "v1")
+    index.activate("corpus-a", UID, "v1", 0)
+    catalog.set_state("corpus-a", UID, "deleted", 1)
     for read in (
-        lambda: index.active(GRANT, "corpus-a", "s1"),
-        lambda: index.chunks(GRANT, "corpus-a", "s1", "v1"),
+        lambda: index.active(GRANT, "corpus-a", UID),
+        lambda: index.chunks(GRANT, "corpus-a", UID, "v1"),
         lambda: index.build(GRANT, SCOPE, POLICY),
     ):
         with pytest.raises(archive.EvidenceRefused, match=archive.UNAVAILABLE):
@@ -568,12 +568,13 @@ def test_a_session_holding_a_project_outside_the_grant_is_refused(catalog, store
     Writer(catalog, store)
     collector = Grant("collector", "corpus-a", frozenset({"project-a", "project-b"}))
     data = line(USER)
-    catalog.archive(catalog_module.ArchiveEntry("corpus-a", "s1", "g1", 0, len(data), store.put(data)))
+    catalog.archive(catalog_module.ArchiveEntry("corpus-a", UID, "g1", 0, len(data), store.put(data)))
     event = {"sequence": 1, "byte_start": 0, "byte_end": len(data), "project_id": "project-b", "record": USER}
     body = {
         "schema_version": SCHEMA_VERSION,
         "batch_id": "b1",
         "access_domain": "corpus-a",
+        "owner_project": "project-a",
         "session_uid": "s1",
         "source_generation": "g1",
         "events": [event],
