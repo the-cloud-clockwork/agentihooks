@@ -185,9 +185,11 @@ def called() -> None:
 
 
 def _write(counts: RequestCounts, path: Path) -> None:
+    from scripts.scheduler.process_timer import wait as scheduled_wait
+
     started = since = time.time()
     while True:
-        time.sleep(EVERY_S)
+        scheduled_wait(EVERY_S)
         since = write(counts, path, started, since)
 
 

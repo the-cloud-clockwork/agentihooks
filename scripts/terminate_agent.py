@@ -87,8 +87,8 @@ def sessions(
     table = processes(proc)
     records = _registry() if registry is None else registry
     here = local_namespace() if namespace is None else namespace
-    result = []
-    registered_pids = set()
+    result: list[Session] = []
+    registered_pids: set[int] = set()
     for session_id, info in records.items():
         if info.get("status") not in {"alive", "handed_off"}:
             continue
