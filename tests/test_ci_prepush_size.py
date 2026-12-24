@@ -44,6 +44,7 @@ def _graded(root: Path, grade: Path) -> tuple[int, str]:
     return result.returncode, result.stdout
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_a_changed_file_over_a_limit_is_refused(sized: Path, tmp_path: Path) -> None:
     _commit(sized, {"mod.py": EIGHT_PARAMETERS}, "grow")
 
@@ -53,6 +54,7 @@ def test_a_changed_file_over_a_limit_is_refused(sized: Path, tmp_path: Path) -> 
     assert "mod.py::planted breaks PLR0913 at 8; it is not on the base allowlist" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_an_added_file_over_the_line_limit_is_refused(sized: Path, tmp_path: Path) -> None:
     _commit(sized, {"long.py": "X = 1\n" * 3001}, "long")
 
@@ -62,6 +64,7 @@ def test_an_added_file_over_the_line_limit_is_refused(sized: Path, tmp_path: Pat
     assert "long.py breaks file-lines at 3001; it is not on the base allowlist" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_a_listed_unit_that_grows_is_refused_with_its_entry_raised(sized: Path, tmp_path: Path) -> None:
     _commit(sized, {"far.py": NINE_PARAMETERS, **_listed({"far.py::planted": NINE})}, "grow")
 
@@ -71,6 +74,7 @@ def test_a_listed_unit_that_grows_is_refused_with_its_entry_raised(sized: Path, 
     assert "far.py::planted grew on PLR0913 from 8 to 9" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_a_deleted_file_that_leaves_its_entry_behind_is_refused(sized: Path, tmp_path: Path) -> None:
     _git(sized, "rm", "-q", "far.py")
     _git(sized, "commit", "-qm", "drop")
@@ -81,6 +85,7 @@ def test_a_deleted_file_that_leaves_its_entry_behind_is_refused(sized: Path, tmp
     assert "differs from the head's measurement" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 @pytest.mark.parametrize(
     "units",
     [
@@ -102,6 +107,7 @@ def test_an_entry_edited_for_a_file_the_branch_leaves_alone_is_refused(
     assert "differs from the head's measurement" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_an_unreadable_or_missing_allowlist_is_refused_by_the_grader(sized: Path, tmp_path: Path) -> None:
     _commit(sized, {ci_prepush.ALLOWLIST: "{\n"}, "break the list")
     code, out = _graded(sized, tmp_path / "broken")
@@ -115,6 +121,7 @@ def test_an_unreadable_or_missing_allowlist_is_refused_by_the_grader(sized: Path
     assert "differs from the head's measurement" in out
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_a_unit_moved_to_another_file_keeps_its_allowance(sized: Path, tmp_path: Path) -> None:
     _git(sized, "mv", "far.py", "near.py")
     _commit(sized, {"near.py": EIGHT_PARAMETERS, **_listed({"near.py::planted": EIGHT})}, "move")
@@ -122,6 +129,7 @@ def test_a_unit_moved_to_another_file_keeps_its_allowance(sized: Path, tmp_path:
     assert _graded(sized, tmp_path / "grade") == (0, "1 units over a limit, 1 on the base allowlist, 0 errors\n")
 
 
+@pytest.mark.feature("prepush-size-step-changed-files")
 def test_a_file_the_branch_leaves_alone_is_not_read(sized: Path, tmp_path: Path) -> None:
     _git(sized, "checkout", "-q", "base")
     _commit(sized, {"unread.py": "def broken(:\n"}, "a file no parser reads")
