@@ -74,7 +74,7 @@ def _agent(row: dict[str, Any]) -> dict[str, Any]:
     if "profile_decision" in row:
         decision = row["profile_decision"]
         if decision:
-            validation = decision.get("validation") or {}
+            validation: dict[str, Any] = decision.get("validation") or {}
             decision = _fields(decision, ("master_placement",))
             if decision.get("master_placement"):
                 decision["master_placement"] = _fields(decision["master_placement"], ("headless", "hive"))

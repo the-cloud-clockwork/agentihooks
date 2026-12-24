@@ -2,11 +2,13 @@
 
 import argparse
 import os
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
+from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.profiles import doctrine, sidecar
+from scripts.profiles.doctrine_check import Slot
 
 
 def _shipped(roots: list[Path], dirs: list[tuple[str, Path]]) -> set[str]:
@@ -17,12 +19,12 @@ def _shipped(roots: list[Path], dirs: list[tuple[str, Path]]) -> set[str]:
 
 def refusals(deleted: Collection[str]) -> Iterator[str]:
     """One line per linked profile and deleted skill its own front door list still names."""
-    state = profile_chain.read_state()
-    bundle = profile_chain.bundle_path(state, os.environ)
-    shared = profile_chain.shared_bundle_path(state, os.environ)
-    user = profile_chain.user_bundle_path(state, os.environ)
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
+    shared = cast(Slot, profile_chain.shared_bundle_path)(state, os.environ)
+    user = cast(Slot, profile_chain.user_bundle_path)(state, os.environ)
     roots = [root for root in (bundle, shared, user) if root is not None]
-    linked = profile_chain.linked_profiles(state)
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
     held = {(path.name, path) for root in roots for path in (root / profile_chain.BUNDLE_PROFILES).glob("*/")}
     for name, path in sorted(held | set(linked.items())):
         own = doctrine.declared([(name, path)])
