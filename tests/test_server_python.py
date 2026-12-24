@@ -160,7 +160,10 @@ def test_a_repair_of_a_shared_environment_leaves_the_server_packages_out(
 def test_every_documented_install_leaves_the_server_packages_out() -> None:
     pages = [ROOT / "CLAUDE.md", ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]
     installs = [
-        line for page in pages for line in page.read_text().splitlines() if "uv pip install" in line and '-e ".[' in line
+        line
+        for page in pages
+        for line in page.read_text().splitlines()
+        if "uv pip install" in line and '-e ".[' in line
     ]
     assert len(installs) >= 6
     assert [line for line in installs if f"--excludes {tool_deps.SERVER_PACKAGES}" not in line] == []
