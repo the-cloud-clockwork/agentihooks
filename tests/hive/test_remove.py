@@ -1112,7 +1112,9 @@ def test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_nev
     assert remove.settle(store, member, wait_s, _host(clock, Run(), tmp_path)) == f"recovered after {recovery_at}"
 
     assert clock.now == recovery_at
-    [entry] = registry.show(store.redis, member)["drains"]
+    record = registry.show(store.redis, member)
+    assert record is not None
+    [entry] = record["drains"]
     assert entry["deadline_at"] == 1_793_500 + wait_s * 1000
 
 
