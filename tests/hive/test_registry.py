@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from scripts.hive import cli, hive_state, registry
+from scripts.hive import cli, hive_state, names, registry
 from scripts.hive.auth import HiveError
 from scripts.swarm import commands, lease
 from scripts.swarm.store import RedisStore
@@ -33,7 +33,13 @@ DEFAULT = {
     "heartbeat_at": 0,
     "version": "",
 }
-HEADED = {**DEFAULT, "name": registry.MASTER_NAME, "ui": "yes", "excluded": []}
+CODE = "hive-jr63"
+HEADED = {**DEFAULT, "name": CODE, "ui": "yes", "excluded": []}
+
+
+@pytest.fixture(autouse=True)
+def one_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(names, "fresh", lambda held: CODE)
 
 
 @pytest.fixture
@@ -112,10 +118,10 @@ def test_hive_set_refused_the_index_write_still_settles_the_record(redis, monkey
 def test_settings_merge_onto_the_stored_record_and_keep_reported_fields(redis):
     registry.update(redis, "box", ["ui=yes", "excluded=qa", "prefer=master:1,eng:2"])
     registry.beat(redis, "box", {"heartbeat_at": 500, "slots": ["a"], "version": "2.4"})
-    record = registry.update(redis, "box", ["name=Laptop", "ephemeral=yes", "max-agents=4"])
+    record = registry.update(redis, "box", [f"name={CODE}", "ephemeral=yes", "max-agents=4"])
     expected = {
         **DEFAULT,
-        "name": registry.MASTER_NAME,
+        "name": CODE,
         "ui": "yes",
         "ephemeral": "yes",
         "excluded": ["qa"],
@@ -129,133 +135,10 @@ def test_settings_merge_onto_the_stored_record_and_keep_reported_fields(redis):
     assert registry.show(redis, "box") == expected
 
 
-def test_the_interface_hive_is_named_swarm_master_whatever_name_it_was_given(redis):
-    registry.update(redis, "root", ["name=Laptop"])
-    assert registry.show(redis, "root")["name"] == "Laptop"
-    registry.update(redis, "root", ["ui=yes"])
-    assert registry.show(redis, "root")["name"] == "swarm-master"
-    assert registry.update(redis, "root", ["name=Desk"])["name"] == "swarm-master"
-    assert [hive["name"] for hive in registry.hives(redis)] == ["swarm-master"]
-    registry.update(redis, "root", ["ui=no"])
-    assert registry.show(redis, "root")["name"] == "Desk"
-
-
-def test_a_heartbeat_seeded_interface_hive_reads_as_swarm_master(redis):
-    redis.hset(registry.key("root"), mapping={"ui": "yes", "heartbeat_at": "1"})
-    assert registry.show(redis, "root")["name"] == "swarm-master"
-
-
-@pytest.mark.feature("hive-registry-unique-name-suffix")
-def test_two_headed_hives_joining_take_unique_names(redis):
-    registry.update(redis, "root", ["ui=yes"])
-    _live(redis, "root")
-    joined = registry.update(redis, "vm", ["ui=yes", "name=swarm-master"])
-    assert joined["name"] == "swarm-master-2"
-    assert sorted(hive["name"] for hive in registry.hives(redis)) == ["swarm-master", "swarm-master-2"]
-    assert registry.update(redis, "vm", ["max-agents=2"])["name"] == "swarm-master-2"
-    assert registry.update(redis, "root", ["max-agents=3"])["name"] == "swarm-master"
-
-
-@pytest.mark.feature("hive-registry-unique-name-suffix")
-def test_a_restarted_headed_hive_keeps_its_derived_name(redis):
-    registry.update(redis, "root", ["ui=yes"])
-    _live(redis, "root")
-    assert registry.update(redis, "vm", ["ui=yes"])["name"] == "swarm-master-2"
-    assert registry.update(redis, "vm", ["ui=yes", "name=vm"], keep=True)["name"] == "swarm-master-2"
-    assert registry.update(redis, "vm", ["name=Desk"])["name"] == "swarm-master-2"
-
-
-@pytest.mark.feature("hive-registry-unique-name-suffix")
-def test_a_headless_hive_renamed_to_a_held_name_takes_the_next_free_suffix(redis):
-    registry.update(redis, "a", ["name=box"])
-    registry.update(redis, "b", ["name=box-2"])
-    _live(redis, "a", "b")
-    assert registry.update(redis, "c", ["name=box"])["name"] == "box-3"
-    assert registry.update(redis, "a", ["name=box"])["name"] == "box"
-    assert sorted(hive["name"] for hive in registry.hives(redis)) == ["box", "box-2", "box-3"]
-
-
-@pytest.mark.feature("hive-registry-unique-name-suffix")
-def test_a_second_seeded_headed_hive_gets_a_unique_name_on_its_next_named_set(redis):
-    registry.update(redis, "root", ["ui=yes"])
-    _live(redis, "root")
-    registry.beat(redis, "vm", {"ui": "yes", "heartbeat_at": 1})
-    hive_state.indexed(redis, "vm", True)
-    assert [hive["name"] for hive in registry.hives(redis)] == ["swarm-master", "swarm-master"]
-    assert registry.update(redis, "vm", ["draining=yes"])["name"] == "swarm-master"
-    assert registry.update(redis, "vm", ["name=swarm-master"])["name"] == "swarm-master-2"
-    assert sorted(hive["name"] for hive in registry.hives(redis)) == ["swarm-master", "swarm-master-2"]
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_a_suffixed_master_name_returns_to_its_base_once_no_other_live_hive_holds_it(redis: "StoreDouble") -> None:
-    registry.update(redis, "root", ["ui=yes"])
-    _live(redis, "root")
-    assert registry.update(redis, "vm", ["ui=yes"])["name"] == "swarm-master-2"
-    _live(redis, "root", at=registry.wall_ms() - registry.LIVE_MS - 1)
-    _live(redis, "vm")
-    assert _shown(redis, "vm")["name"] == "swarm-master"
-    assert "base" not in _shown(redis, "vm")
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_a_suffixed_headless_name_returns_to_its_base_once_its_holder_goes_stale(redis: "StoreDouble") -> None:
-    registry.update(redis, "a", ["name=swarm-hive-003"])
-    _live(redis, "a")
-    assert registry.update(redis, "b", ["name=swarm-hive-003"])["name"] == "swarm-hive-003-2"
-    _live(redis, "b")
-    assert _shown(redis, "b")["name"] == "swarm-hive-003-2"
-    _live(redis, "a", at=registry.wall_ms() - registry.LIVE_MS - 1)
-    _live(redis, "b")
-    assert _shown(redis, "b")["name"] == "swarm-hive-003"
-    assert "base" not in _shown(redis, "b")
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_a_never_beaten_settings_record_holds_no_name(redis: "StoreDouble") -> None:
-    registry.update(redis, "swarm-hive-003", ["draining=yes"])
-    assert registry.update(redis, "pod", ["name=swarm-hive-003"])["name"] == "swarm-hive-003"
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_a_stored_master_suffix_with_no_live_holder_returns_on_the_next_heartbeat(redis: "StoreDouble") -> None:
-    redis.hset(registry.key("root"), mapping={"ui": "yes", "name": "swarm-master-2", "heartbeat_at": "1"})
-    hive_state.indexed(redis, "root", True)
-    assert _shown(redis, "root")["name"] == "swarm-master-2"
-    _live(redis, "root")
-    assert _shown(redis, "root")["name"] == "swarm-master"
-    assert [hive["name"] for hive in registry.hives(redis)] == ["swarm-master"]
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_an_interface_hive_turned_headless_keeps_its_name_and_chases_no_master_name(redis: "StoreDouble") -> None:
-    registry.update(redis, "root", ["ui=yes"])
-    _live(redis, "root")
-    assert registry.update(redis, "vm", ["ui=yes"])["name"] == "swarm-master-2"
-    assert "base" not in _shown(redis, "vm")
-    assert registry.update(redis, "vm", ["ui=no"])["name"] == "swarm-master-2"
-    _live(redis, "root", at=registry.wall_ms() - registry.LIVE_MS - 1)
-    _live(redis, "vm")
-    assert _shown(redis, "vm")["name"] == "swarm-master-2"
-
-
-@pytest.mark.feature("hive-registry-name-returns-to-base")
-def test_a_derived_name_stays_while_its_base_is_held_and_a_rename_drops_its_base(redis: "StoreDouble") -> None:
-    stale = registry.wall_ms() - registry.LIVE_MS - 1
-    registry.update(redis, "a", ["name=box"])
-    _live(redis, "a")
-    registry.update(redis, "b", ["name=box"])
-    _live(redis, "b")
-    assert registry.update(redis, "c", ["name=box"])["name"] == "box-3"
-    _live(redis, "b", at=stale)
-    _live(redis, "c")
-    assert _shown(redis, "c")["name"] == "box-3"
-    assert registry.update(redis, "c", ["max-agents=2"])["name"] == "box-3"
-    _live(redis, "a", at=stale)
-    assert registry.update(redis, "c", ["ui=no"])["name"] == "box"
-    assert "base" not in _shown(redis, "c")
-    assert registry.update(redis, "b", ["name=crate"])["name"] == "crate"
-    assert "base" not in _shown(redis, "b")
+@pytest.mark.feature("hive-code-names")
+def test_a_heartbeat_seeded_interface_hive_reads_by_its_own_name(redis: "StoreDouble") -> None:
+    redis.hset(registry.key("root"), mapping={"ui": "yes", "name": "hive-kt42", "heartbeat_at": "1"})
+    assert (_shown(redis, "root")["ui"], _shown(redis, "root")["name"]) == ("yes", "hive-kt42")
 
 
 def test_a_restarted_registration_keeps_the_stored_settings(redis):
@@ -263,8 +146,8 @@ def test_a_restarted_registration_keeps_the_stored_settings(redis):
     first = registry.update(redis, "box", pod, keep=True)
     assert first == {**DEFAULT, "ephemeral": "yes", "max_agents": 9}
     registry.update(redis, "box", ["max-agents=3", "excluded=qa"])
-    restarted = registry.update(redis, "box", [*pod, "name=Pod"], keep=True)
-    expected = {**DEFAULT, "name": "Pod", "ephemeral": "yes", "excluded": ["qa"], "max_agents": 3}
+    restarted = registry.update(redis, "box", [*pod, "name=hive-kt42"], keep=True)
+    expected = {**DEFAULT, "name": "hive-kt42", "ephemeral": "yes", "excluded": ["qa"], "max_agents": 3}
     assert restarted == expected
     assert registry.show(redis, "box") == expected
     assert _record(redis, "box")["max_agents"] == 3
@@ -272,10 +155,10 @@ def test_a_restarted_registration_keeps_the_stored_settings(redis):
 
 def test_a_restarted_registration_keeps_a_stored_ui_and_ephemeral(redis):
     registry.update(redis, "box", ["ui=yes", "ephemeral=no"])
-    restarted = registry.update(redis, "box", ["ui=no", "ephemeral=yes", "name=Pod"], keep=True)
+    restarted = registry.update(redis, "box", ["ui=no", "ephemeral=yes", "name=hive-kt42"], keep=True)
     assert restarted == HEADED
     stored = _record(redis, "box")
-    assert (stored["ui"], stored["ephemeral"], stored["name"]) == ("yes", "no", "Pod")
+    assert (stored["ui"], stored["ephemeral"], stored["name"]) == ("yes", "no", CODE)
 
 
 def test_a_registration_after_a_heartbeat_seed_takes_the_advertised_ui_and_ephemeral(redis):
@@ -307,17 +190,14 @@ def test_a_restarted_worker_adopts_the_charted_agent_cap(redis: "StoreDouble") -
     assert _record(redis, "box") == restarted
 
 
-def test_a_declared_name_lands_on_a_new_record_and_survives_reregistration(redis):
-    first = registry.update(redis, "box", ["name=swarm-hive-002", "max-agents=9"], keep=True)
-    assert first["name"] == "swarm-hive-002"
-    restarted = registry.update(redis, "box", ["name=swarm-hive-002", "max-agents=9"], keep=True)
-    assert restarted["name"] == "swarm-hive-002"
-    registry.update(redis, "box", ["name=CustomDesk"])
-    kept = registry.update(redis, "box", ["name=swarm-hive-002", "max-agents=9"], keep=True)
-    assert kept["name"] == "CustomDesk"
+def test_a_declared_name_lands_on_a_new_record_and_survives_reregistration(redis: "StoreDouble") -> None:
+    first = registry.update(redis, "box", ["name=hive-kt42", "max-agents=9"], keep=True)
+    assert first["name"] == "hive-kt42"
+    restarted = registry.update(redis, "box", ["name=hive-ab23", "max-agents=9"], keep=True)
+    assert restarted["name"] == "hive-kt42"
     registry.update(redis, "pod", ["max-agents=9"])
-    renamed = registry.update(redis, "pod", ["name=swarm-hive-003"], keep=True)
-    assert renamed["name"] == "swarm-hive-003"
+    named = registry.update(redis, "pod", ["name=hive-ab23"], keep=True)
+    assert named["name"] == "hive-ab23"
 
 
 def test_empty_excluded_and_prefer_clear_them(redis):
@@ -354,9 +234,9 @@ def _race_once(monkeypatch, field, value):
 def test_a_setting_keeps_a_heartbeat_written_while_it_was_checked(redis, monkeypatch):
     registry.update(redis, "box", ["ui=yes"])
     _race_once(monkeypatch, "heartbeat_at", 900)
-    registry.update(redis, "box", ["name=Laptop"])
+    registry.update(redis, "box", ["made-as=laptop"])
     assert _record(redis, "box")["heartbeat_at"] == 900
-    assert _record(redis, "box")["name"] == "Laptop"
+    assert _record(redis, "box")["made_as"] == "laptop"
 
 
 def test_a_new_hive_keeps_a_heartbeat_written_while_it_was_checked(redis, monkeypatch):
@@ -429,7 +309,7 @@ def test_an_unreadable_stored_field_is_refused_by_name(redis, field, value):
 
 
 def test_a_value_may_hold_an_equals_sign(redis):
-    assert registry.update(redis, "box", ["name=a=b"])["name"] == "a=b"
+    assert registry.update(redis, "box", ["made-as=a=b"])["made_as"] == "a=b"
 
 
 def test_repeated_excluded_names_are_kept_once(redis):
@@ -448,16 +328,17 @@ def test_a_record_written_by_another_writer_shows_with_defaults(redis):
         ([], "hive set needs at least one setting"),
         (
             ["colour=red"],
-            "unknown setting 'colour=red'; settings are name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities",
+            "unknown setting 'colour=red'; settings are name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities, made-as",
         ),
         (
             ["ui"],
-            "unknown setting 'ui'; settings are name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities",
+            "unknown setting 'ui'; settings are name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities, made-as",
         ),
         (["ui=maybe"], "ui must be yes or no, not 'maybe'"),
         (["ephemeral=true"], "ephemeral must be yes or no, not 'true'"),
         (["pinned=true"], "pinned must be yes or no, not 'true'"),
-        (["name="], "name must not be empty"),
+        (["name="], f"'' is not a hive name: {names.RULE}"),
+        (["made-as="], "made-as must not be empty"),
         (["excluded=eng,a:b"], "excluded takes lane roles or profiles, not 'a:b'"),
         (["max-agents="], "max-agents must be a whole number, not ''"),
         (["max-agents=two"], "max-agents must be a whole number, not 'two'"),
@@ -566,7 +447,7 @@ def test_cli_set_show_and_list(redis, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["heartbeat_at"] == 50_000
     assert cli.main(["list"]) == 0
     assert capsys.readouterr().out == (
-        "box\tname=swarm-master\tlive\tui=yes\tworkers=0 of 3 (cap 3)\texcluded=qa\theadroom=missing\trelease=unknown\n"
+        "box\tname=hive-jr63\tlive\tui=yes\tworkers=0 of 3 (cap 3)\texcluded=qa\theadroom=missing\trelease=unknown\n"
         "pod\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=eng\theadroom=missing\trelease=unknown\n"
     )
 
@@ -574,10 +455,10 @@ def test_cli_set_show_and_list(redis, monkeypatch, capsys):
 def test_cli_set_keep_leaves_stored_settings(redis, monkeypatch, capsys):
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     registry.update(redis, "box", ["max-agents=3"])
-    assert cli.main(["set", "--keep", "box", "max-agents=9", "name=Pod"]) == 0
-    assert json.loads(capsys.readouterr().out) == {**DEFAULT, "max_agents": 3, "name": "Pod"}
+    assert cli.main(["set", "--keep", "box", "max-agents=9", "name=hive-kt42"]) == 0
+    assert json.loads(capsys.readouterr().out) == {**DEFAULT, "max_agents": 3, "name": "hive-kt42"}
     assert cli.main(["set", "box", "max-agents=9"]) == 0
-    assert json.loads(capsys.readouterr().out) == {**DEFAULT, "max_agents": 9, "name": "Pod"}
+    assert json.loads(capsys.readouterr().out) == {**DEFAULT, "max_agents": 9, "name": "hive-kt42"}
 
 
 def test_cli_refusals_exit_one_with_the_reason(redis, monkeypatch, capsys):
@@ -674,19 +555,19 @@ def test_a_heartbeat_keeps_the_registered_repos_beside_the_reported_ones() -> No
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    registry.register(redis, "member-1", "swarm-hive-007", ["o/antoncore"])
+    registry.register(redis, "member-1", "hive-kt42", ["o/antoncore"])
     registered = registry.show(redis, "member-1")
     assert registered is not None
     assert (registered["id"], registered["name"], registered["repos"]) == (
         "member-1",
-        "swarm-hive-007",
+        "hive-kt42",
         ["o/antoncore"],
     )
     registry.beat(redis, "member-1", {"repos": ["/home/worker/dev/x", "o/x"], "heartbeat_at": 5})
 
     record = registry.show(redis, "member-1")
     assert record is not None
-    assert (record["name"], record["repos"]) == ("swarm-hive-007", ["/home/worker/dev/x", "o/antoncore", "o/x"])
+    assert (record["name"], record["repos"]) == ("hive-kt42", ["/home/worker/dev/x", "o/antoncore", "o/x"])
     assert [found["id"] for found in registry.hives(redis)] == ["member-1"]
 
 

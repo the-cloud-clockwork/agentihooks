@@ -243,7 +243,7 @@ def test_a_daemon_beat_polls_run_orders_only_on_a_hive_neither_fenced_nor_draini
     monkeypatch.setattr(registry, "member_draining", lambda client, hive_id, member: draining)
     monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polls.append(self.hive) or 0)
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     daemon.beat(redis, "machine")
     assert polls == ["machine"] * polled
 

@@ -9,6 +9,15 @@ def _tool_servers_up(monkeypatch):
     monkeypatch.setattr(mcp_daemon, "ensure", lambda: True, raising=False)
 
 
+@pytest.fixture
+def codes_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hands out the first free code of a fixed list instead of a random one."""
+    from scripts.hive import names
+
+    order = ("hive-ab23", "hive-cd45", "hive-ef67", "hive-gh78")
+    monkeypatch.setattr(names, "fresh", lambda held: next(name for name in order if name not in held))
+
+
 @pytest.fixture(autouse=True)
 def _no_headroom_thread(monkeypatch):
     from scripts.hive import daemon

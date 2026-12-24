@@ -39,12 +39,12 @@ def _members(admin):
 
 
 def _add(admin, run):
-    return machine.add(admin, "root", TARGET, "anton-hive", machine.Delivery(URL, PUBLIC), run)
+    return machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC), run)
 
 
 def _herdr_call():
     return (
-        ["herdr", "machine", "add", "--label", "anton-hive", "--remote-session", "default", TARGET],
+        ["herdr", "machine", "add", "--label", "hive-ab23", "--remote-session", "default", TARGET],
         {"input": None, "capture_output": True, "text": True, "timeout": 300, "check": False},
     )
 
@@ -77,14 +77,14 @@ def test_a_ui_hive_saves_the_machine_then_delivers_a_minted_member(admin):
         ),
     ]
     assert run.listed == [{"input": None, "capture_output": True, "text": True, "timeout": 300, "check": False}]
-    assert grant["name"] == "anton-hive"
+    assert grant["name"] == "hive-ab23"
     assert auth.ledger_member(admin, grant["ledger_credential"]) == grant["id"]
     assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
 
 
 def test_an_already_saved_machine_is_not_added_again_and_still_gets_a_member(admin):
     registry.update(admin, "root", ["ui=yes"])
-    saved = '[{"id": "fc2e", "label": "anton-hive", "target": "' + TARGET + '"}, {"target": "ssh://other"}]'
+    saved = '[{"id": "fc2e", "label": "hive-ab23", "target": "' + TARGET + '"}, {"target": "ssh://other"}]'
     run = Runner((0, ""), saved=saved)
 
     grant = _add(admin, run)
@@ -118,7 +118,7 @@ def test_a_trusted_ledger_ca_is_delivered_after_the_env_file(admin):
     registry.update(admin, "root", ["ui=yes"])
     run = Runner((0, ""), (0, ""), (0, ""))
 
-    grant = machine.add(admin, "root", TARGET, "anton-hive", machine.Delivery(URL, PUBLIC, "PEM"), run)
+    grant = machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC, "PEM"), run)
 
     delivered = {"capture_output": True, "text": True, "timeout": 60, "check": False}
     assert run.calls[1:] == [
@@ -136,7 +136,7 @@ def test_a_failed_ledger_ca_delivery_revokes_the_minted_member(admin):
     run = Runner((0, ""), (0, ""), (1, "disk full"))
 
     with pytest.raises(auth.HiveError) as refused:
-        machine.add(admin, "root", TARGET, "anton-hive", machine.Delivery(URL, PUBLIC, "PEM"), run)
+        machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC, "PEM"), run)
 
     assert str(refused.value) == "ssh exited 1: disk full"
     assert _members(admin) == []
@@ -212,10 +212,10 @@ def test_cli_add_passes_its_settings_and_names_the_member(admin, monkeypatch, ca
 
 def test_cli_add_refuses_a_typed_label(capsys):
     with pytest.raises(SystemExit) as refused:
-        cli.main(["add", TARGET, "--label", "anton-hive", "--url", URL])
+        cli.main(["add", TARGET, "--label", "hive-ab23", "--url", URL])
 
     assert refused.value.code == 2
-    assert "unrecognized arguments: --label anton-hive" in capsys.readouterr().err
+    assert "unrecognized arguments: --label hive-ab23" in capsys.readouterr().err
 
 
 def test_cli_add_reports_a_refusal(admin, monkeypatch, capsys):

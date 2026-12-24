@@ -16,7 +16,7 @@ from tests import sv2_hdr03_cases as cases
 pytestmark = pytest.mark.unit
 NOW = 2_000_000
 LIMIT = hive_lifecycle.UNREACHABLE_MS
-LABEL = "swarm-hive-003"
+LABEL = "hive-jr63"
 TARGET = "ssh://worker@10.10.30.207:2225"
 KEY = "[10.10.30.207]:2225 ssh-ed25519 fixture"
 
@@ -186,7 +186,7 @@ def test_readding_a_removed_name_clears_its_removal_record(tmp_path: Path, monke
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
-@pytest.mark.parametrize("label", ["devbox", "swarm-hive-tools", "my-swarm-hive-003"])
+@pytest.mark.parametrize("label", ["devbox", "swarm-hive-tools", "my-swarm-hive-003", "hive-tools"])
 def test_unrelated_manual_machine_names_are_never_removed(tmp_path: Path, label: str) -> None:
     service, client, _ = setup(tmp_path, None)
     client.machines[0]["label"] = label
@@ -360,7 +360,8 @@ def test_an_unreachable_disable_drops_its_outage_state(tmp_path: Path) -> None:
 def test_an_unregistered_custom_label_drops_its_outage_state(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, 0)
     client.machines[0]["label"] = "custom-hive"
-    registry.update(store.redis, "hive-three", ["name=custom-hive"])
+    registry.forget(store.redis, "hive-three")
+    registry.register(store.redis, "hive-three", "custom-hive", [])
     service.run_pass()
     assert "custom-hive" in service.saved()["hive_outages"]
     registry.forget(store.redis, "hive-three")

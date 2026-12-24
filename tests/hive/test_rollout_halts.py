@@ -62,11 +62,15 @@ def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
 
 
 @pytest.mark.feature("hive-rollout-halt-by-name")
-def test_a_lease_held_by_a_hive_whose_id_is_hex_is_listed_under_its_name(
+def test_a_lease_held_by_a_hive_shown_under_a_code_is_found_by_what_it_was_made_under(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore
 ) -> None:
-    registry.update(store.redis, "06db8fa06259f56a", ["name=swarm-hive-003", f"master-swarms={SLUG}"])
-    registry.update(store.redis, "0e6c139894bc3d24", ["name=swarm-hive-005", f"master-swarms={OTHER_SLUG}"])
+    registry.update(
+        store.redis, "06db8fa06259f56a", ["name=hive-jr63", "made-as=swarm-hive-003", f"master-swarms={SLUG}"]
+    )
+    registry.update(
+        store.redis, "0e6c139894bc3d24", ["name=hive-kt42", "made-as=swarm-hive-005", f"master-swarms={OTHER_SLUG}"]
+    )
     _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
 
@@ -80,7 +84,7 @@ def test_a_lease_held_by_a_hive_whose_id_is_hex_is_listed_under_its_name(
 def test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore
 ) -> None:
-    registry.update(store.redis, "06db8fa06259f56a", ["name=hives", f"master-swarms={SLUG}"])
+    registry.update(store.redis, "06db8fa06259f56a", ["made-as=hives", f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
 
@@ -92,7 +96,7 @@ def test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease(
 def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore, name: str, listed: bool
 ) -> None:
-    registry.update(store.redis, "06db8fa06259f56a", [f"name={name}", f"master-swarms={SLUG}"])
+    registry.update(store.redis, "06db8fa06259f56a", [f"made-as={name}", f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("hives/fleet", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
 

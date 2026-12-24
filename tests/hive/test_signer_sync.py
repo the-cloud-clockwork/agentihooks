@@ -65,7 +65,9 @@ def _mounted(mount: Path, trusted: str) -> Callable[[], nats_grant.Signer | None
 
 
 def _scoped(target: str | None = TARGET) -> invite.Request:
-    return invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",), sync=target)
+    return invite.Request(
+        "hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",), sync=target
+    )
 
 
 def _ledger_credential(fake: Bao) -> str:
@@ -268,7 +270,7 @@ def test_the_invite_command_passes_the_signer_sync_target(
     monkeypatch.setattr(
         invite, "invite", lambda redis, bao, request, local_redis_url: seen.append(request) or "invited"
     )
-    assert cli.main(["invite", "lab", "--url", URL, "--swarm", "rig"]) == 0
+    assert cli.main(["invite", "hive-ab23", "--url", URL, "--swarm", "rig"]) == 0
     assert [request.sync for request in seen] == [TARGET]
 
 

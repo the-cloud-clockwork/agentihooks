@@ -151,7 +151,7 @@ def test_a_hive_named_by_its_id_shows_its_member_name_and_a_set_name_wins(store)
     store.redis.hset(f"{auth.PREFIX}:member:desk", mapping={"name": "workstation"})
     store.redis.hset(f"{auth.PREFIX}:member:pod", mapping={"name": "anton pod"})
     reply = dispatch(request("GET", token=None, slug=None), store)
-    assert [(hive["id"], hive["name"]) for hive in reply["data"]] == [("desk", "swarm-master"), ("pod", "anton pod")]
+    assert [(hive["id"], hive["name"]) for hive in reply["data"]] == [("desk", "workstation"), ("pod", "anton pod")]
     store.redis.hset(registry.key("pod"), "name", "Pod one")
     assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "Pod one"
     store.redis.delete(f"{auth.PREFIX}:member:pod")
@@ -224,18 +224,21 @@ def test_a_finished_master_or_one_without_a_hive_is_not_shown(store):
 def test_the_operator_writes_settings_through_the_hive_registry(store):
     from scripts.hive import registry
 
-    body = {"name": "Desk", "excluded": ["qa"], "prefer": {"eng": 2, "ci": 1}, "max_agents": 6}
+    body = {"name": "hive-jr63", "excluded": ["qa"], "prefer": {"eng": 2, "ci": 1}, "max_agents": 6}
     reply = dispatch(request("PATCH", "/api/v1/hives/desk", body), store)
     stored = registry.show(store.redis, "desk")
     assert (stored["name"], stored["excluded"], stored["prefer"], stored["max_agents"]) == (
-        registry.MASTER_NAME,
+        "hive-jr63",
         ["qa"],
         {"eng": 2, "ci": 1},
         6,
     )
-    assert reply["data"]["name"] == registry.MASTER_NAME
-    dispatch(request("PATCH", "/api/v1/hives/pod", {"name": "Pod one"}), store)
-    assert registry.show(store.redis, "pod")["name"] == "Pod one"
+    assert reply["data"]["name"] == "hive-jr63"
+    dispatch(request("PATCH", "/api/v1/hives/pod", {"name": "hive-kt42"}), store)
+    assert registry.show(store.redis, "pod")["name"] == "hive-kt42"
+    status, code, message = refusal(request("PATCH", "/api/v1/hives/pod", {"name": "swarm-hive-009"}), store)
+    assert (status, code) == (400, "schema_invalid")
+    assert "'swarm-hive-009' is not a hive name" in message
     assert reply["data"]["master"] == {"slug": "sw", "name": store.agents("sw")[0].name}
 
 

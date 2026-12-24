@@ -79,7 +79,7 @@ def publish_host(
         target = home / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.update(redis, hive_id, [f"made-as={hive_id}"])
     registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
     with monkeypatch.context() as patch:
         patch.setattr(

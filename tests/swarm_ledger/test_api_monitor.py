@@ -549,8 +549,8 @@ def test_two_interface_hives_sharing_a_name_show_a_row_each_from_their_seats(ord
     }
     data = viewed(Store({"one": "running"}, registered), *ports_for(hives, {}))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 2, "starting": 0},
         {"name": "automation-vm", "agents": 9, "starting": 0},
+        {"name": "swarm-master", "agents": 2, "starting": 0},
         {"name": "swarm-hive-001", "agents": 1, "starting": 0},
     ]
     assert data["agents"] == {"total": 12, "of": 3, "starting": 0, "claude": 11, "codex": 1}
@@ -571,10 +571,14 @@ def test_only_a_hive_whose_name_another_shares_is_shown_by_its_sorted_member_nam
 @pytest.mark.feature("monitor-hive-names-match-registry")
 def test_each_live_hive_row_reads_the_registry_name_hive_list_prints() -> None:
     live = [
-        {"id": "root", "name": "swarm-master", "ui": "yes"},
-        {"id": "vm", "name": "swarm-master-2", "ui": "yes"},
-        {"id": "pod", "name": "swarm-hive-003", "ui": "no"},
+        {"id": "root", "name": "hive-zt42", "ui": "yes"},
+        {"id": "vm", "name": "hive-jr63", "ui": "yes"},
+        {"id": "pod", "name": "hive-ab23", "ui": "no"},
     ]
-    assert monitor.labels(live) == {"root": "swarm-master", "vm": "swarm-master-2", "pod": "swarm-hive-003"}
+    assert monitor.labels(live) == {"root": "hive-zt42", "vm": "hive-jr63", "pod": "hive-ab23"}
     machines = [(hive["id"], name, {}) for hive, name in zip(live, monitor.labels(live).values(), strict=True)]
-    assert [row["name"] for row in monitor.tally(machines)[1]] == ["swarm-master", "swarm-hive-003", "swarm-master-2"]
+    assert [row["name"] for row in monitor.tally(machines, monitor.headed(live))[1]] == [
+        "hive-jr63",
+        "hive-zt42",
+        "hive-ab23",
+    ]

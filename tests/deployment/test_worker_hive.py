@@ -327,13 +327,16 @@ def test_a_pod_from_a_chart_without_the_pin_setting_writes_no_pin(
     assert not any("pinned=" in line for line in commands.splitlines())
 
 
-def test_the_charted_release_name_is_registered_on_every_start(tmp_path, monkeypatch):
+@pytest.mark.feature("hive-code-names")
+def test_the_charted_release_is_registered_as_what_the_hive_was_made_under(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("HIVE_NAME", "swarm-hive-002")
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
         "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
-        "prefer= name=swarm-hive-002"
+        "prefer= made-as=swarm-hive-002"
     ) in commands.splitlines()
 
 
