@@ -171,10 +171,11 @@ def test_parameter_names_with_spaces_keep_their_identity():
 
 
 @pytest.mark.feature("test-line-blanks-linear")
-def test_a_test_line_full_of_blanks_is_read_in_time_that_grows_with_its_length() -> None:
+@pytest.mark.parametrize("line", ["[gw1] [ 45%] PASSED {} ", "{} PASSED [ 45%]"], ids=["status-first", "id-first"])
+def test_a_test_line_full_of_blanks_is_read_in_time_that_grows_with_its_length(line: str) -> None:
     nodeid = f"tests/test_example.py::test_body[[{' ' * 64_000}]]"
     started = time.thread_time()
-    found = ci_read.test_results(f"2026-12-24T11:54:31Z [gw1] [ 45%] PASSED {nodeid} \n", "unit")
+    found = ci_read.test_results(f"2026-12-24T11:54:31Z {line.format(nodeid)}\n", "unit")
     spent = time.thread_time() - started
     assert found == [{"job": "unit", "nodeid": nodeid, "outcome": "PASSED"}]
     assert spent < 2

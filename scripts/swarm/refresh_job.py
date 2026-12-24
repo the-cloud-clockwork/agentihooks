@@ -57,9 +57,7 @@ def start(store, slug):
     return True
 
 
-def _named(slug: str, name: str, refresh: Callable[[], list[str]]) -> Callable[[], list[str]]:
-    """Return ``refresh`` writing its step ``name`` to the job's log as it starts, so a job that hangs names its step."""
-
+def _logged_step(slug: str, name: str, refresh: Callable[[], list[str]]) -> Callable[[], list[str]]:
     def step() -> list[str]:
         print(f"{slug}: step {name} started", file=sys.stderr, flush=True)
         return refresh()
@@ -85,7 +83,7 @@ def refreshes(store: RedisStore, slug: str, ledger: "LedgerClient", now_ms: int)
     ]
     if config.template == "doctor":
         steps.insert(0, ("doctor", lambda: timing.call(doctor.timer, store, slug, now_ms, True)))
-    return [_named(slug, name, refresh) for name, refresh in steps]
+    return [_logged_step(slug, name, refresh) for name, refresh in steps]
 
 
 def run(store, slug, ledger, now_ms):

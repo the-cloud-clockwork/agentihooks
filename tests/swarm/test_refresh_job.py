@@ -290,4 +290,4 @@ def test_main_arms_its_end_inside_the_lock_time_before_it_connects_and_disarms_i
     with pytest.raises(RuntimeError, match="^the store is gone$"):
         refresh_job.main(["sw"])
     assert calls == [("arm", ((840,), {"exit": True, "file": 2})), ("connect", None), ("disarm", None)]
-    assert refresh_job.LOCK_MS == 900_000
+    assert refresh_job.LIMIT_S * 1000 < refresh_job.LOCK_MS
