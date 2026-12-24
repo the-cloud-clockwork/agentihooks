@@ -33,9 +33,7 @@ def key(hive: str) -> str:
     return f"{registry.key(hive)}:headroom"
 
 
-def measure(
-    pending: int, now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | None = None
-) -> dict[str, Any] | None:
+def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | None = None) -> dict[str, Any] | None:
     try:
         load1, load5 = (float(load) for load in (proc / "loadavg").read_text().split()[:2])
         available_mb, swap_used_mb, swap_total_mb = host_budget._memory_mb(proc)
@@ -60,7 +58,6 @@ def measure(
         **pod,
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
-        "pending": pending,
         "agents": {harness: len(pids) for harness, pids in account_sessions.local_processes().items()},
         "measured_at": now_ms,
     }
@@ -156,9 +153,7 @@ def _limit(path: Path) -> list[str] | None:
 
 
 def publish(redis: "Redis", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
-    from scripts.hive.orders import Orders
-
-    measured = measure(redis.xlen(Orders(redis).stream(hive)), now_ms, proc, earlier(redis, hive, now_ms))
+    measured = measure(now_ms, proc, earlier(redis, hive, now_ms))
     if measured is not None:
         redis.set(key(hive), json.dumps(shared(redis, hive, measured, now_ms, keep=True)), px=STALE_MS)
 
@@ -227,7 +222,4 @@ def summary(measured: dict | None) -> str:
     if "pod_available_mb" in measured and "pod_total_mb" in measured:
         available = min(available, measured["pod_available_mb"])
         pod = f"\tpod-limit-mb={measured['pod_total_mb']}"
-    return (
-        f"cpus={measured['cpus']}\tload5={measured['load5']:.2f}\t"
-        f"available-mb={available}{pod}\tpending={measured['pending']}"
-    )
+    return f"cpus={measured['cpus']}\tload5={measured['load5']:.2f}\tavailable-mb={available}{pod}"

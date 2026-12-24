@@ -71,7 +71,7 @@ def hive(monkeypatch, tmp_path):
 
 
 def _order(hive, number, reason, slot="admitted"):
-    from scripts.hive.orders import LaunchOrder, carried
+    from scripts.hive.orders import Start, carried
     from scripts.swarm import lease
     from scripts.swarm.store import AgentRecord
 
@@ -99,7 +99,7 @@ def _order(hive, number, reason, slot="admitted"):
     }
     prompt = f"prompt-{number}"
     hive.redis.set(prompt, json.dumps(carried("fixture", carried_task, "opening")))
-    return LaunchOrder(
+    return Start(
         "fixture",
         agent.execution_id,
         agent.generation,
@@ -123,8 +123,7 @@ def _order(hive, number, reason, slot="admitted"):
 def test_an_admitted_quota_successor_launches_on_exactly_its_admitted_account(hive, reasons):
     orders = [_order(hive, number, reason) for number, reason in enumerate(reasons)]
     for order in orders:
-        hive.orders.send("host", order)
-    hive.consumer.poll()
+        hive.consumer.begin(order)
 
     acks = [hive.orders.ack(order) for order in orders]
     assert [(ack.status, ack.failure) for ack in acks] == [("live", "")] * len(orders)
@@ -141,8 +140,7 @@ def test_an_admitted_quota_successor_launches_on_exactly_its_admitted_account(hi
 def test_a_stale_hive_view_never_refuses_the_account_the_controller_admitted(hive, stale):
     hive.rows[1:2] = stale
     order = _order(hive, 0, "quota")
-    hive.orders.send("host", order)
-    hive.consumer.poll()
+    hive.consumer.begin(order)
 
     ack = hive.orders.ack(order)
     assert (ack.status, ack.failure) == ("live", "")

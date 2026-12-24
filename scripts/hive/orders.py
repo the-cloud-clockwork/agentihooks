@@ -50,11 +50,6 @@ class Start:
 
 
 @dataclass(frozen=True)
-class LaunchOrder(Start):
-    """A start sent over the hive's order stream."""
-
-
-@dataclass(frozen=True)
 class Ack:
     status: str
     target: dict
@@ -137,9 +132,6 @@ class Orders:
         self.store = RedisStore(redis)
         self.redis = redis
 
-    def stream(self, hive: str) -> str:
-        return f"{registry.key(hive)}:orders"
-
     def receipt(self, order: Start) -> str:
         return self.launch_receipt(order.hive, order.slug, order.execution_id, order.generation)
 
@@ -148,9 +140,6 @@ class Orders:
 
     def pod(self, hive: str, pod: str) -> str:
         return f"{registry.key(hive)}:pod:{pod}"
-
-    def send(self, hive: str, order: Start) -> str:
-        return self.redis.xadd(self.stream(hive), {"order": json.dumps(asdict(order))})
 
     def ack(self, order: Start) -> Ack | None:
         raw = self.redis.hget(self.receipt(order), "ack")
@@ -162,9 +151,9 @@ class Orders:
             return False
         return pod_room.sibling_takes(self.redis, order.hive, order)
 
-    def finish(self, hive: str, item: str, order: Start, ack: Ack) -> None:
-        self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
-        self.redis.xdel(self.stream(hive), item)
+    def finish(self, start: Start, ack: Ack) -> None:
+        redis: Any = self.redis
+        redis.hsetnx(self.receipt(start), "ack", ack.encode())
 
     def commands(self, hive: str) -> str:
         return f"{registry.key(hive)}:commands"
@@ -228,36 +217,6 @@ class Consumer:
         from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
         return cls(redis, hive, LocalHerdrRuntime(worker_runtime()))
-
-    def poll(self) -> int:
-        entries = self.store.redis.xrange(self.orders.stream(self.hive), count=32)
-        for item, fields in entries:
-            self.consume(item, fields)
-        return len(entries)
-
-    def consume(self, item: str, fields: dict) -> None:
-        from scripts.storage.errors import NotPermitted
-
-        try:
-            order = LaunchOrder(**json.loads(fields["order"]))
-            if order.hive != self.hive:
-                self._drop(item, "identity")
-                return
-            ack = self.orders.ack(order)
-            if ack is None and self.orders.left(order, lease.now_ms(self.store)):
-                return
-            if ack is None:
-                ack = self.apply(order)
-            if ack is not None:
-                self.orders.finish(self.hive, item, order, ack)
-        except (KeyError, TypeError, ValueError):
-            self._drop(item, "invalid_order")
-        except NotPermitted:
-            self._drop(item, "refused")
-
-    def _drop(self, item: str, failure: str) -> None:
-        print(f"hive {self.hive} dropped launch order {item}: {failure}", file=sys.stderr)
-        self.store.redis.xdel(self.orders.stream(self.hive), item)
 
     def poll_commands(self) -> int:
         stream = self.orders.commands(self.hive)
@@ -576,8 +535,7 @@ class Consumer:
         """Launch a claimed start and keep its first answer; one still under way or left to clean up gets none yet."""
         ack = self.orders.ack(start) or self.apply(start)
         if ack is not None:
-            redis: Any = self.store.redis
-            redis.hsetnx(self.orders.receipt(start), "ack", ack.encode())
+            self.orders.finish(start, ack)
 
     def apply(self, order: Start) -> Ack | None:
         cleanup = self.store.redis.hget(self.orders.receipt(order), "cleanup")
@@ -650,10 +608,10 @@ class Consumer:
             or agent.runtime_target != {"host_id": self.hive}
             or agent.state != "launching"
         ):
-            raise SwarmError("launch order does not match the admitted execution")
+            raise SwarmError("start does not match the admitted execution")
         current = self.store.execution_registry.occupants(order.slug).get(agent.seat)
         if current is None or current.execution_id != agent.execution_id:
-            raise SwarmError("launch order names a replaced execution")
+            raise SwarmError("start names a replaced execution")
 
     def front_door_refusal(self, order: Start, agent: AgentRecord) -> str:
         from scripts import master_claude_login

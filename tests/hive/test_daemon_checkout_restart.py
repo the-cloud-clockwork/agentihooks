@@ -100,29 +100,16 @@ def test_a_checkout_unread_at_start_restarts_the_hive_once_it_reads(
 
 
 @pytest.mark.feature("hive-restart-on-checkout-move")
-def test_a_moved_checkout_waits_for_running_order_workers(
+def test_a_moved_checkout_waits_for_running_resume_orders(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    wait = Mock(side_effect=[None, AssertionError("waited after the order workers finished")])
+    wait = Mock(side_effect=[None, AssertionError("waited after the resume orders finished")])
     roots, beats = _hive(monkeypatch, ["loaded", "moved"], wait, busy=[True, False])
     daemon.run(_connect())
     assert beats == ["root", "root"]
     assert wait.call_count == 1
     assert roots == [CHECKOUT, CHECKOUT]
     assert capsys.readouterr().err.count("restarts on the new code") == 1
-
-
-@pytest.mark.feature("hive-restart-on-checkout-move")
-def test_busy_counts_only_order_workers_still_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    running, finished = Mock(), Mock()
-    running.poll.return_value = None
-    finished.poll.return_value = 0
-    monkeypatch.setattr(dispatch, "_workers", {("root", "1-0"): finished})
-    assert dispatch.busy() is False
-    monkeypatch.setattr(dispatch, "_workers", {("root", "1-0"): finished, ("root", "2-0"): running})
-    assert dispatch.busy() is True
-    monkeypatch.setattr(dispatch, "_workers", {})
-    assert dispatch.busy() is False
 
 
 @pytest.mark.feature("hive-restart-waits-resume-processes")
@@ -141,7 +128,6 @@ def test_a_moved_checkout_waits_for_a_running_resume_process(
         resume.poll.return_value = 0
 
     busy = dispatch.busy
-    monkeypatch.setattr(dispatch, "_workers", {})
     monkeypatch.setattr(dispatch, "_resumes", [])
     with monkeypatch.context() as spawn:
         spawn.setattr(orders.subprocess, "Popen", Mock(return_value=resume))
@@ -162,7 +148,6 @@ def test_busy_holds_while_a_tracked_resume_process_runs(monkeypatch: pytest.Monk
     ended.poll.return_value = 0
     running.poll.return_value = None
     later.poll.return_value = None
-    monkeypatch.setattr(dispatch, "_workers", {})
     monkeypatch.setattr(dispatch, "_resumes", [])
     dispatch.track(ended)
     assert dispatch.busy() is False
