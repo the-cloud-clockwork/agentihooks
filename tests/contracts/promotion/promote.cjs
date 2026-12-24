@@ -836,6 +836,7 @@ function cleanupFixture(open, options = {}) {
   const ancestry = { ['a'.repeat(40)]: 'ahead', ['b'.repeat(40)]: 'ahead', ['c'.repeat(40)]: 'behind', ['d'.repeat(40)]: 'diverged' };
   const pulls = open.map(pull => ({ ...pull, state: 'open' }));
   const github = { rest: {
+    actions: { listWorkflowRuns: () => {}, listJobsForWorkflowRun: () => {} },
     pulls: {
       list: () => {},
       update: async args => {
@@ -1153,9 +1154,11 @@ for (const [short, expected] of [['success', newer], ['failure', 'graded']]) {
   });
 }
 
-test('the cleanup compares abandoned attempts with the sent head', async () => {
-  const f = cleanupFixture(census(), { context: { sha: 'f'.repeat(40),
-    payload: { repository: { full_name: 'owner/repo' }, inputs: { head: current } } } });
-  await promote.closeAbandoned(f);
-  assert.deepEqual(f.pulls.filter(pull => pull.state === 'closed').map(pull => pull.number), [3, 4]);
-});
+for (const [short, closed] of [['success', [3, 4]], ['failure', []]]) {
+  test(`the cleanup closes abandoned attempts for a sent head only when it is accepted: ${short}`, async () => {
+    const f = graded(cleanupFixture(census(), { context: { sha: 'f'.repeat(40),
+      payload: { repository: { full_name: 'owner/repo' }, inputs: { head: current } } } }), { head: current, short });
+    await promote.closeAbandoned(f);
+    assert.deepEqual(f.pulls.filter(pull => pull.state === 'closed').map(pull => pull.number), closed);
+  });
+}
