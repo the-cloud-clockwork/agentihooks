@@ -1,0 +1,10 @@
+{
+  "id": "ci-select-dependency-files-run-the-whole-suite",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-warmer-excludes-key",
+  "behaviour": "A change of the test excludes file or the test constraints file selects the whole suite, because the hosted unit jobs install their dependencies with both.",
+  "seam": "scripts.ci_select.HARNESS through scripts.ci_select.decide",
+  "tests": [
+    "tests/test_ci_select.py::test_a_change_to_the_test_harness_runs_the_full_suite"
+  ]
+}

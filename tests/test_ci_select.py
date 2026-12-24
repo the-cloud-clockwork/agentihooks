@@ -74,6 +74,7 @@ def decide(root, changed, durations=None, limit=3):
         ["conftest.py"],
         ["scripts/pkg/conftest.py"],
         ["tests/swarm/conftest.py", "tests/conftest.py"],
+        [".github/test-constraints.txt"],
     ],
 )
 def test_a_change_to_the_test_harness_runs_the_full_suite(repo, changed):
