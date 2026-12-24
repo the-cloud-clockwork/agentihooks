@@ -1849,7 +1849,7 @@ def join_reports_open_only() -> bool:
     from scripts.swarm.commands import hive_id
 
     store: Any = cast(Any, stores).connect()
-    rows = join_report.listing(store.redis, hive_id())
+    rows: list[dict[str, Any]] = cast(Any, join_report).listing(store.redis, hive_id())
     cleared = int(time.time() * 1000) - 60_000
     return bool(rows) and all(row.get("ended_at", cleared) >= cleared for row in rows)
 
