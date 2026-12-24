@@ -73,18 +73,25 @@ TICK_ONLY = ("SWARM_SECRET", "AGENTIHOOKS_LEDGER_AGENT_TOKEN")
 REPO_VARIABLE = "AGENTIHOOKS_SWARM_REPO"
 
 
+def _outbox_folder(environ: Mapping[str, str]) -> Path:
+    from scripts.inbox import outbox
+
+    return Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / outbox.FOLDER
+
+
 def codex_plan_mode(environ: Mapping[str, str], checkout: str) -> list[str]:
     from scripts.hive import daemon
 
     home = Path(environ.get("HOME") or Path.home())
     ledger = Path(environ.get("LEDGER_DIR") or home / "development-ledger").expanduser()
-    exports = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / "ledger-exports"
+    outbox = _outbox_folder(environ)
     worktrees = Path(environ.get("WORKTREE_ROOT") or home / "dev" / "worktrees")
     roots = (
         ledger,
         home / ".agentihooks" / "swarm",
         home / "scratchpad",
-        exports,
+        outbox.with_name("ledger-exports"),
+        outbox,
         daemon.common_gitdir(Path(checkout)).resolve(),
         worktrees,
         Path(tempfile.gettempdir()),
@@ -96,6 +103,12 @@ def codex_plan_mode(environ: Mapping[str, str], checkout: str) -> list[str]:
         "-c",
         'default_permissions="planner"',
     ]
+
+
+def _codex_planner(environ: Mapping[str, str], checkout: str) -> list[str]:
+    """The planner profile, with the outbox folder it grants created first: the planner cannot create it itself."""
+    _outbox_folder(environ).mkdir(parents=True, exist_ok=True)
+    return codex_plan_mode(environ, checkout)
 
 
 def _bin():
@@ -976,7 +989,7 @@ class HerdrRuntime:
             if lane != "plan"
             else PLAN_MODE
             if agent == "claude"
-            else codex_plan_mode(environ, daemon.local_checkout(config.repo))
+            else _codex_planner(environ, daemon.local_checkout(config.repo))
         )
         front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)

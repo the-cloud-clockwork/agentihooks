@@ -12,7 +12,7 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +20,7 @@ from typing import Any
 
 from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, new_item_id
 
+FOLDER = "inbox-outbox"
 NAME = "inbox-outbox.jsonl"
 SKIPPED = "inbox-outbox.skipped.jsonl"
 ATTEMPTS = "inbox-outbox.attempts.json"
@@ -70,7 +71,21 @@ class Report:
 def home() -> Path:
     from hooks import config
 
-    return Path(config.AGENTIHOOKS_HOME)
+    return Path(config.AGENTIHOOKS_HOME) / FOLDER
+
+
+def _older(name: str) -> Path:
+    """The file an older release keeps in the AgentiHooks home root."""
+    return home().parent / name
+
+
+def _lines(target: Path) -> list[str]:
+    return target.read_text().splitlines(keepends=True) if target.exists() else []
+
+
+def _left() -> bool:
+    """Whether an older release left records in the home root that this process may move; a sandboxed planner may not."""
+    return any(_older(name).exists() for name in (NAME, SKIPPED)) and os.access(home().parent, os.W_OK)
 
 
 def path() -> Path:
@@ -91,9 +106,8 @@ def max_attempts(environ=None) -> int:
 
 
 def status() -> dict:
-    queued = path().read_text().splitlines() if path().exists() else []
-    skipped = skipped_path().read_text().splitlines() if skipped_path().exists() else []
-    return {"queued": len(queued), "retrying": len(_attempts()), "set_aside": len(skipped)}
+    queued, skipped = (len(_lines(_older(name)) + _lines(home() / name)) for name in (NAME, SKIPPED))
+    return {"queued": queued, "retrying": len(_attempts()), "set_aside": skipped}
 
 
 def status_lines() -> list[str]:
@@ -143,16 +157,17 @@ def lane(entry: dict) -> str:
 
 
 def waiting(destination: str = "") -> bool:
-    if not path().exists():
-        return False
-    lines = path().read_text().splitlines() if destination else []
-    return not destination or any((entry := parse(line)) and lane(entry) == destination for line in lines)
+    lines = [*(_lines(_older(NAME)) if _left() else []), *_lines(path())]
+    if not destination:
+        return bool(lines)
+    return any((entry := parse(line)) and lane(entry) == destination for line in lines)
 
 
 @contextmanager
-def locked(blocking=True):
-    home().mkdir(parents=True, exist_ok=True)
-    with (home() / LOCK).open("a") as handle:
+def locked(blocking: bool = True, folder: Path | None = None) -> Iterator[bool]:
+    folder = folder or home()
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / LOCK).open("a") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -164,10 +179,31 @@ def locked(blocking=True):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def _adopt() -> bool:
+    """Move an older release's records ahead of the ones queued here; False while that release holds its own lock."""
+    if not _left():
+        return True
+    with locked(blocking=False, folder=home().parent) as held:
+        if held:
+            for name in (NAME, SKIPPED):
+                _move(_older(name), home() / name)
+            _older(ATTEMPTS).unlink(missing_ok=True)
+    return held
+
+
+def _move(source: Path, target: Path) -> None:
+    """Put the lines of source ahead of target's, each once, so a move cut short before the unlink can run again."""
+    moved = [line if line.endswith("\n") else line + "\n" for line in _lines(source)]
+    if moved:
+        seen = set(moved)
+        _replace(target, "".join([*moved, *(line for line in _lines(target) if line not in seen)]))
+    source.unlink(missing_ok=True)
+    _sync_folder(source.parent)
+
+
 def holds(item: str) -> bool:
-    if not path().exists():
-        return False
-    return any((entry := parse(line)) and entry["item"] == item for line in path().read_text().splitlines())
+    lines = _lines(_older(NAME)) + _lines(path())
+    return any((entry := parse(line)) and entry["item"] == item for line in lines)
 
 
 def append(entry: dict) -> None:
@@ -184,7 +220,7 @@ def append(entry: dict) -> None:
         with path().open("a") as handle:
             handle.write(line)
             _sync(handle)
-        _sync_home()
+        _sync_folder(home())
     if grown >= warn:
         print(
             f"agentihooks msg: warning: the local inbox outbox holds {grown} bytes of its {limit} byte limit",
@@ -226,10 +262,10 @@ def flush(store) -> Report:
     """Replay every queued record in order; a failing destination keeps that record and its later ones for later, and a
     resource still in revision conflict keeps only the later records that write it or a resource a kept record writes."""
     report = Report()
-    if not waiting():
+    if not waiting() and not _left():
         return report
     with locked(blocking=False) as held:
-        if held:
+        if held and _adopt():
             _replay(store, report)
     _tell(report)
     return report
@@ -240,7 +276,7 @@ def _replay(store: Any, report: Report) -> None:
 
     kept, down, held = [], {"redis"} if store is None else set(), set()
     tracked, cap = _attempts(), max_attempts()
-    for line in path().read_text().splitlines(keepends=True):
+    for line in _lines(path()):
         entry = parse(line)
         if entry is None:
             _set_aside(line, "corrupt")
@@ -331,8 +367,8 @@ def _set_aside(line: str, reason: str) -> None:
 
 
 def _clear() -> None:
-    path().unlink()
-    _sync_home()
+    path().unlink(missing_ok=True)
+    _sync_folder(home())
 
 
 def _rewrite(lines: list[str]) -> None:
@@ -345,11 +381,11 @@ def _replace(target: Path, text: str) -> None:
         handle.write(text)
         _sync(handle)
     os.replace(staged, target)
-    _sync_home()
+    _sync_folder(home())
 
 
-def _sync_home() -> None:
-    directory = os.open(home(), os.O_RDONLY)
+def _sync_folder(folder: Path) -> None:
+    directory = os.open(folder, os.O_RDONLY)
     try:
         os.fsync(directory)
     finally:

@@ -10166,7 +10166,10 @@ information only skip still covers the `unread delivery` and `delivered backlog`
 
 ### Local outbox and limits
 
-When Redis is unavailable, inbox operations queue in `inbox-outbox.jsonl` under the AgentiHooks home. Records
+When Redis is unavailable, inbox operations queue in `inbox-outbox/inbox-outbox.jsonl` under the AgentiHooks home.
+The queue, its lock and its other files share that folder, the one part of the outbox a read only Codex planner is
+granted. What an older release left in the home root is moved in by the next replay that can write the root, ahead of
+the newer records and each once. Records
 are checksummed and fsynced before the sender reports them queued. A queued result means accepted locally;
 the receiver sees it after replay. While records wait, new operations queue behind them to preserve order.
 Each inbox connection and swarm tick attempts replay. Replay stops on a Redis failure and retains that
@@ -10179,9 +10182,9 @@ response was lost.
 | `AGENTIHOOKS_INBOX_OUTBOX_WARN_BYTES` | 786432 bytes (768 KiB) | Warn when the queued bytes reach this threshold. |
 | `AGENTIHOOKS_INBOX_OUTBOX_MAX_ATTEMPTS` | 3 | Set aside a record after this many replays that fail with an unexpected error. |
 
-Corrupt records and operations refused during replay are preserved in `inbox-outbox.skipped.jsonl`, with
+Corrupt records and operations refused during replay are preserved in `inbox-outbox/inbox-outbox.skipped.jsonl`, with
 the reason reported; later valid records can continue. A record whose replay fails with an unexpected error
-stops its lane and is retried on the next replay; its failures are counted in `inbox-outbox.attempts.json`,
+stops its lane and is retried on the next replay; its failures are counted in `inbox-outbox/inbox-outbox.attempts.json`,
 and at the attempt limit it is set aside the same way so the records behind it replay.
 `agentihooks swarm <id> status` prints the queued, retrying and set aside counts while any is nonzero, and
 `status --json` carries them under `outbox`. Inspect and resolve those refusals rather than
@@ -10201,7 +10204,7 @@ revision range for the operator; the watcher and tick also report trimmed histor
 
 The swarm tick queues its ledger writes in the same outbox while its pass runs from its last good view because
 the ledger database stopped answering. `LedgerClient` first refuses each write as the route would refuse it
-against that view, then queues the rest as `ledger` records in `inbox-outbox.jsonl` and prints
+against that view, then queues the rest as `ledger` records in `inbox-outbox/inbox-outbox.jsonl` and prints
 `the ledger database is not answering: queued locally, it replays when it answers`. A full outbox ends the write
 as unreachable. Agent ledger commands never queue: they write in process and fail when the database does not
 answer.
@@ -10233,7 +10236,7 @@ keep replaying behind it.
 |---|---|---|
 | `AGENTIHOOKS_LEDGER_OUTBOX_BUSY_MAX_AGE_S` | 3600 seconds | Set aside a ledger record still busy or in conflict this long after it was queued. |
 
-A set aside record goes to `inbox-outbox.skipped.jsonl` with its reason, and the replay prints it:
+A set aside record goes to `inbox-outbox/inbox-outbox.skipped.jsonl` with its reason, and the replay prints it:
 
 ```text
 agentihooks msg: queued message <id> was refused on replay (the ledger server answered 409 revision conflict
