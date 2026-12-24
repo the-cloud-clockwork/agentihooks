@@ -18,7 +18,7 @@ SHORT_RUN = "dev-push.yml"
 SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
-CANDIDATES = 20
+CANDIDATES = 100
 TIMEOUT_S = 60
 
 
