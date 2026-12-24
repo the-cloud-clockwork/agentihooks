@@ -41,7 +41,7 @@ WARNING: profile master: unknown front door skill fold-tasks; nearest: fold-note
 The home's `.profile-binding.json` keeps the names under `missing_skills`. While an agent runs from such a home,
 swarm status shows a [`missing skill` finding](../pillars/swarm.md#missing-skill-findings), and
 `agentihooks doctrine check` fails on the home. Take the name out of the profile, or ship the skill again: the next
-launch then renders the home anew. The [pre push gate](prepush-gate.md#deleted-skills-stage) refuses a push that
+launch then renders the home anew. The [pre push gate](prepush-gate.md#deleted-skills-stage) warns of a push that
 deletes a skill a linked profile still names.
 
 ## What loads at startup

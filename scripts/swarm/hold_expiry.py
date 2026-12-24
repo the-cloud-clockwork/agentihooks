@@ -3,7 +3,10 @@
 Each hold is registered here with its metric, the direction it should move and the reader that measures it. The first
 evaluation records when the hold went live and measures the metric over the 48 hours before. At 48 hours the same
 metric is measured over the 48 hours after: a move in its direction keeps the hold, no move retires it. A missing
-measurement at 48 hours retires the hold and records why.
+measurement at 48 hours retires the hold and records why. Each record names its metric; one of another metric, or of
+none, is dropped and the watch starts again.
+
+``red_runs_per_landing`` counts red dev push runs, which can be red for any cause, not only the one a hold prevents.
 """
 
 import argparse
@@ -29,7 +32,8 @@ GITHUB = "github"
 WATCHING = "watching"
 KEPT = "kept"
 RETIRED = "retired"
-METRICS = ("merged", "median_hours_open", "median_runs_per_merge")
+RED_PER_LANDING = "red_runs_per_landing"
+METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING)
 MEDIANS = ("median_hours_open", "median_runs_per_merge")
 
 
@@ -42,8 +46,7 @@ class HoldSpec:
 
 
 HOLDS: dict[str, HoldSpec] = {
-    "_deleted_skill_step": HoldSpec("_deleted_skill_step", "merged", UP, GITHUB),
-    "_untested_step": HoldSpec("_untested_step", "median_runs_per_merge", DOWN, GITHUB),
+    "_untested_step": HoldSpec("_untested_step", RED_PER_LANDING, DOWN, GITHUB),
 }
 Measure = Callable[[str, int, int], float | None]
 
@@ -52,6 +55,12 @@ def state(redis: Any, name: str) -> dict[str, Any]:
     """The kept evaluation of the hold, empty before its first evaluation."""
     raw = redis.get(f"{KEY}:{name}")
     return json.loads(raw) if raw else {}
+
+
+def watched(redis: Any, spec: HoldSpec) -> dict[str, Any]:
+    """The kept evaluation of the hold's present metric, empty when the record is of another metric or names none."""
+    kept = state(redis, spec.name)
+    return kept if kept.get("metric") == spec.metric else {}
 
 
 def _save(redis: Any, name: str, kept: dict[str, Any]) -> None:
@@ -91,12 +100,13 @@ def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpe
     """Evaluate every due hold and return one line per change, verifying each retirement by reading it back."""
     actions: list[str] = []
     for name, spec in (HOLDS if holds is None else holds).items():
-        kept = state(redis, name)
+        kept = watched(redis, spec)
         if not due(kept, now_ms):
             continue
         if not kept:
             baseline = measured(spec.metric, measure(spec.metric, now_ms - WINDOW_MS, now_ms))
-            _save(redis, name, {"activated_ms": now_ms, "baseline": baseline, "status": WATCHING})
+            watch = {"metric": spec.metric, "activated_ms": now_ms, "baseline": baseline, "status": WATCHING}
+            _save(redis, name, watch)
             actions.append(f"hold {name} watched: {spec.metric} {baseline} over the 48 hours before")
             continue
         activated = kept["activated_ms"]
@@ -123,9 +133,10 @@ def github_measure(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> M
     from scripts.swarm import delivery_week
 
     def read(metric: str, since_ms: int, until_ms: int) -> float | None:
-        found = delivery_week.measure(
-            repo_dir, datetime.fromtimestamp(since_ms / 1000, UTC), datetime.fromtimestamp(until_ms / 1000, UTC), run
-        )
+        since, until = (datetime.fromtimestamp(at / 1000, UTC) for at in (since_ms, until_ms))
+        if metric == RED_PER_LANDING:
+            return delivery_week.red_per_landing(repo_dir, since, until, run)
+        found = delivery_week.measure(repo_dir, since, until, run)
         value = None if found is None else found.get(metric)
         return None if value is None else float(value)
 
@@ -146,7 +157,7 @@ def evaluate_registered(redis: Any, now_ms: int, repo_dir: str) -> list[str]:
 
 def start(redis: Any, now_ms: int, spawn: Callable[[], None] | None = None, repo: str = "") -> bool:
     """Start the detached evaluation when a hold is due, at most once per start window."""
-    if not any(due(state(redis, name), now_ms) for name in HOLDS):
+    if not any(due(watched(redis, spec), now_ms) for spec in HOLDS.values()):
         return False
     if not redis.set(STARTED, now_ms, nx=True, ex=START_EVERY_S):
         return False

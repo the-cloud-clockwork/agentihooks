@@ -142,6 +142,7 @@ def _check(root: Path, python: str, head: str) -> None:
         raise SwarmError(
             f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n{reason}"
         )
+    ci_prepush.show_warnings(done.stdout)
     if not ci_prepush.passed(root) or publish.git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
 
