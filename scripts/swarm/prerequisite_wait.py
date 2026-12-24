@@ -1,9 +1,14 @@
 import json
+import re
 import subprocess
 from argparse import ArgumentParser
+from typing import Any
 
 from scripts.swarm import hash_pages, idle, ledger_events, merge_queue, waits
 from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmError
+
+MERGED = "The queued prerequisite merged. Resume the published stack and next step from the block notes."
+UNBLOCKED = "Every task this one was blocked behind is done, so the swarm reopened it. Continue from the block notes."
 
 
 def key(slug: str) -> str:
@@ -62,8 +67,37 @@ def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str) -> None:
     store.redis.hset(key(slug), agent.task, json.dumps(record))
 
 
-def reopen_pass(slug: str, store: RedisStore, ledger, rows: dict) -> list[str]:
-    actions = []
+def hold_dependencies(
+    store: RedisStore, slug: str, agent: AgentRecord, note: str, ledger: Any, task: dict[str, Any]
+) -> None:
+    """Record the open dependencies a block note names, by id or by title, for the pass that finds them done."""
+    generation = task.get("claim_generation", 0)
+    held = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
+    if held.get("blocked") and held["generation"] == generation:
+        return
+    rows = [ledger.task(slug, dependency) or {} for dependency in task.get("depends_on") or []]
+    tasks = [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
+    if tasks:
+        record = {"agent": agent.name, "generation": generation, "target": ", ".join(tasks), "tasks": tasks}
+        store.redis.hset(key(slug), agent.task, json.dumps({**record, "blocked": True}))
+
+
+def _names(note: str, row: dict[str, Any]) -> bool:
+    title = (row.get("title") or "").casefold()
+    if title and title in note.casefold():
+        return True
+    return re.search(rf"(?<![\w-]){re.escape(row['id'])}(?![\w-])", note) is not None
+
+
+def _finished(record: dict[str, Any], rows: dict[str, dict[str, Any]]) -> bool:
+    if "tasks" in record:
+        return all(rows.get(task_id, {}).get("state") == "done" for task_id in record["tasks"])
+    pull = ledger_events.view(record["target"])
+    return pull is not None and pull.state == "MERGED"
+
+
+def reopen_pass(slug: str, store: RedisStore, ledger: Any, rows: dict[str, dict[str, Any]]) -> list[str]:
+    actions: list[str] = []
     for task_id, raw in hash_pages.fields(store.redis, key(slug)).items():
         record = json.loads(raw)
         if not record.get("blocked"):
@@ -73,8 +107,7 @@ def reopen_pass(slug: str, store: RedisStore, ledger, rows: dict) -> list[str]:
         if task.get("state") != "blocked" or any(task.get(field, 0) != value for field, value in expected.items()):
             store.redis.hdel(key(slug), task_id)
             continue
-        pull = ledger_events.view(record["target"])
-        if pull is None or pull.state != "MERGED":
+        if not _finished(record, rows):
             continue
         live = ledger.update_task(
             slug, task_id, {"state": "open", "claimed_by": ""}, if_state=("blocked",), if_match=expected
@@ -82,11 +115,7 @@ def reopen_pass(slug: str, store: RedisStore, ledger, rows: dict) -> list[str]:
         rows[task_id].update(live)
         store.redis.hdel(key(slug), task_id)
         if live.get("state") == "open":
-            ledger.comment(
-                slug,
-                task_id,
-                "The queued prerequisite merged. Resume the published stack and next step from the block notes.",
-                by="swarm",
-            )
-            actions.append(f"task {task_id} reopened after prerequisite {record['target']} merged")
+            told, ended = (UNBLOCKED, "done") if "tasks" in record else (MERGED, "merged")
+            ledger.comment(slug, task_id, told, by="swarm")
+            actions.append(f"task {task_id} reopened after prerequisite {record['target']} {ended}")
     return actions

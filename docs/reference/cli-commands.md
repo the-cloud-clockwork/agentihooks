@@ -1963,3 +1963,7 @@ tick reopens the matching blocked task after the prerequisite merges. An open,
 closed unmerged or unreadable prerequisite leaves it blocked. A subsequent
 checked wait invalidates the earlier continuation offer; unrelated block notes
 do not consume it.
+
+To block behind another task, name it in the note by its task id or its full
+title. It must be a dependency of the blocked task that is not done. The tick
+reopens the task in the pass after every dependency the note names is done.

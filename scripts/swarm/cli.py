@@ -2382,6 +2382,8 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
     block_agent(store, args.slug, agent, args.note, ledger, red_run)
+    if red_run is None:
+        prerequisite_wait.hold_dependencies(store, args.slug, agent, args.note, ledger, row)
     cause: dict[str, Any] = {"dev_red_run": red_run} if red_run is not None else {}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
