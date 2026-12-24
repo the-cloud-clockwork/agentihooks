@@ -1929,7 +1929,7 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests runs
 
 ### Size of one gate
 
-`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The statistics parts are full at 24 parts whose buckets hold `STATS_BUCKET_SECONDS` each.
+`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard; the slowest early job of run 51409572628 took 202 seconds. The statistics parts are full at 24 parts whose buckets hold `STATS_BUCKET_SECONDS` each.
 
 ### Troubleshooting
 
