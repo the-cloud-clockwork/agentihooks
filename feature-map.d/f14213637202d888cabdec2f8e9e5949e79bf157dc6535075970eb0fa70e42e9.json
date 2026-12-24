@@ -1,0 +1,15 @@
+{
+  "id": "profile-doctrine-sidecar",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "A layer's doctrine.yaml adds triggers, digests, enforcement names and assets to the sections of a disclosed home, a later layer replaces a section, a faulty sidecar refuses the render naming the fault, and a home without one keeps its record and persona.",
+  "seam": "scripts.profiles.sidecar.load and scripts.profiles.doctrine.plan",
+  "tests": [
+    "tests/profiles/test_doctrine_sidecar.py::test_a_sidecar_adds_its_triggers_to_the_persona_and_its_assets_to_the_home",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_home_without_a_sidecar_keeps_its_record_and_persona",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_later_layer_replaces_a_section_and_two_renders_agree",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_section_the_role_does_not_receive_is_skipped",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_faulty_sidecar_refuses_the_render_naming_the_fault",
+    "tests/profiles/test_doctrine_sidecar.py::test_an_asset_linked_outside_its_layer_refuses_the_render"
+  ]
+}

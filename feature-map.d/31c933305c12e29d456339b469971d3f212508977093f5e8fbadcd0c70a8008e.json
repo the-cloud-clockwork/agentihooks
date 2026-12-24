@@ -1,0 +1,18 @@
+{
+  "id": "profile-doctrine-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "agentihooks doctrine check reports the kernel, role, trigger index, digest and instructions sizes against their budgets without failing on them, and exits 1 on a guard, enforcement, asset, skill link or citation that does not resolve.",
+  "seam": "scripts.profiles.doctrine_check.faults and measured over a rendered home",
+  "tests": [
+    "tests/profiles/test_doctrine_check.py::test_a_clean_home_passes_and_reports_every_budget",
+    "tests/profiles/test_doctrine_check.py::test_a_home_over_its_budgets_is_reported_and_still_passes",
+    "tests/profiles/test_doctrine_check.py::test_role_size_counts_characters_not_bytes",
+    "tests/profiles/test_doctrine_check.py::test_a_guard_a_doc_names_must_exist",
+    "tests/profiles/test_doctrine_check.py::test_a_file_a_skill_links_must_exist_inside_it",
+    "tests/profiles/test_doctrine_check.py::test_an_ambiguous_citation_in_a_doc_is_a_fault",
+    "tests/profiles/test_doctrine_check.py::test_a_sidecar_enforcement_or_asset_gone_after_the_render_is_a_fault",
+    "tests/profiles/test_doctrine_check.py::test_an_inline_home_is_checked_too",
+    "tests/profiles/test_doctrine_check.py::test_a_folder_that_is_no_profile_home_is_refused"
+  ]
+}

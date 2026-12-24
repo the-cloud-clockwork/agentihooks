@@ -1,0 +1,11 @@
+{
+  "id": "profile-doctrine-ambiguous-citation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "A manifesto citation or alias that two documents answer is refused with every candidate id, while an exact id and a number only one document holds still resolve.",
+  "seam": "scripts.profiles.doctrine.resolve",
+  "tests": [
+    "tests/profiles/test_doctrine_sidecar.py::test_a_citation_two_documents_answer_is_refused_naming_both",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_section_number_used_twice_makes_its_citation_ambiguous"
+  ]
+}
