@@ -4875,6 +4875,8 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
 4. Runs `agentihooks init` with the bundle linked, then `agentihooks deps ensure`. The role is rendered at spawn.
    Init imports from the image's locked venv; see
    [Python dependencies in the worker image](#python-dependencies-in-the-worker-image).
+   Next it installs and checks the gws sign in, then restores the services named in `workers.masterServices`; see
+   [Master services on a worker hive](#master-services-on-a-worker-hive).
 5. Sets itself `ui=no ephemeral=yes draining=no excluded=<workers.excluded> master-swarms=<workers.masterSwarms>
    prefer=<workers.prefer>`, by default `excluded=master master-swarms= prefer=`, keeping a stored excluded list, ui and ephemeral.
    `workers.prefer` takes `role:rank` pairs, such as `eng:1,ci:1,plan:1`: placement gives a role's agents to the
@@ -4988,6 +4990,31 @@ and rolls out by Recreate. A pre-install and pre-upgrade Job makes both folders 
 system drive. `hiveStorage.homeFolders.hives` lists hives whose `homeVolume` is set by hand under `default.homes`; one
 DaemonSet makes their folders on every node `homeFolders.nodeSelector` selects, except the nodes `hiveStorage.nodes`
 lists. [Worker hive home volume](#worker-hive-home-volume) gives examples, checks and refusals.
+
+### Master services on a worker hive
+
+A hive that takes masters declares what a master needs in its chart; the default is none:
+
+```yaml
+workers:
+  masterServices: [openbao, gws, claude-login]
+```
+
+| Service | Restored when | Inputs |
+|---|---|---|
+| `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
+| `gws` | `gws auth status` reads `token_valid` true; a signed in gws is left alone, otherwise the OpenBao record `gws` is installed | the same two, and a token that may read `secret/gws` |
+| `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | the same two, and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
+
+The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,
+`OPENBAO_TOKEN` and the gws keyring setting to `master-services/access.env` under the agentihooks home, mode 600 in a
+folder of mode 700. Only the launcher of a master reads that file, so a master opened from an SSH session has the same
+access as one the hive opened. Agents of one pod run as one user, so the file keeps the values out of worker
+environments and is no wall between agents.
+
+A service that is not restored prints one `<service>: <reason>` line in the pod log, naming missing inputs and never a
+value. The hive runs meanwhile and tries again every minute. With `workers.rollout.enabled` the pod is not ready until
+every declared service is back, so declare a service only after its Secret and its OpenBao policy are in place.
 
 ### Python dependencies in the worker image
 

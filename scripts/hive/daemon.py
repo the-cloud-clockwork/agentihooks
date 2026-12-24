@@ -17,7 +17,7 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
 from scripts.events.bus import StateConflict
-from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
+from scripts.hive import bundle_refresh, dispatch, master_login_recovery, master_services, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
@@ -442,7 +442,8 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
-                if beaten and (marker := os.environ.get("HIVE_READY_FILE")):
+                marker = os.environ.get("HIVE_READY_FILE")
+                if beaten and marker and not master_services.pending(os.environ):
                     Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))

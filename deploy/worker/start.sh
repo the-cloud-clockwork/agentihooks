@@ -212,6 +212,13 @@ agentihooks gws install \
   || echo "worker-hive: agentihooks gws install failed; gws keeps the credentials it has" >&2
 agentihooks gws check \
   || echo "worker-hive: gws is not signed in; agents cannot read Google documents" >&2
+read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
+services_retry=()
+if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
+  echo "worker-hive: a declared master service is not restored; the hive is not ready until a retry restores it" >&2
+  python3 -m scripts.hive.master_services --retry "${master_services[@]}" &
+  services_retry=("$!")
+fi
 member="$(python3 -c 'import hooks.config; from scripts.swarm.commands import hive_id; print(hive_id())')"
 set_args=(ui=no ephemeral=yes draining=no "excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARMS-}" \
   "prefer=${HIVE_PREFER-}")
@@ -235,8 +242,8 @@ writer_supervisor=$!
 agentihooks hive run &
 hive_pid=$!
 stop_children() {
-  kill "$writer_supervisor" "$hive_pid" 2>/dev/null || true
-  wait "$writer_supervisor" "$hive_pid" 2>/dev/null || true
+  kill "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
+  wait "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
 }
 trap stop_children EXIT
 trap 'exit 143' TERM

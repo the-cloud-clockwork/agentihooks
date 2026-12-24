@@ -19,6 +19,11 @@
 {{- fail "each workers.masterSwarms entry must be a swarm slug: letters, digits, dots, dashes or underscores" }}
 {{- end }}
 {{- end }}
+{{- range $service := ($workers.masterServices | default list) }}
+{{- if not (has $service (list "openbao" "gws" "claude-login")) }}
+{{- fail "each workers.masterServices entry must be openbao, gws or claude-login" }}
+{{- end }}
+{{- end }}
 {{- range $capability := ($workers.capabilities | default list) }}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]*$" (toString $capability)) }}
 {{- fail "each workers.capabilities entry must be a capability name: letters, digits, dots, dashes or underscores" }}
@@ -197,6 +202,10 @@ spec:
               value: {{ join "," $workers.excluded | quote }}
             - name: HIVE_MASTER_SWARMS
               value: {{ join "," ($workers.masterSwarms | default list) | quote }}
+            {{- with $workers.masterServices }}
+            - name: HIVE_MASTER_SERVICES
+              value: {{ join " " . | quote }}
+            {{- end }}
             - name: HIVE_MAX_AGENTS
               value: {{ $workers.maxAgents | quote }}
             - name: HIVE_PREFER

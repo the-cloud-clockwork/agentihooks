@@ -584,6 +584,7 @@ def _write_launcher(
     command, before = _agent_command(spec, _route_report(launcher), name, claude_args, environ, directory, opening)
     identity = environ.get("AGENTIHOOKS_AGENT_NAME", name) if environ.get("AGENTIHOOKS_SWARM") else name
     from scripts import session_exit
+    from scripts.hive import master_services
 
     exit_record = session_exit.path_for(launcher, environ)
     viewer = ["--viewer"] if app_server else []
@@ -612,6 +613,7 @@ def _write_launcher(
         f"cd {shlex.quote(str(directory))} || exit 1\n"
         f'echo "$$" > {shlex.quote(str(_started_marker(launcher)))}\n'
         f"{operator_env.source_line(environ)}"
+        f"{master_services.source_line(environ)}"
         f"{_access_export()}"
         f"{_predecessor_export(environ)}"
         f"{gh_config.SHELL_PIN}"
