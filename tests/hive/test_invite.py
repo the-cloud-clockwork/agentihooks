@@ -599,11 +599,11 @@ def test_a_refused_mint_without_openbao_access_calls_no_token_api(
     assert fake.revoked == []
 
 
-def test_the_cli_passes_its_flags_and_prints_the_outcome(monkeypatch, capsys):
+def test_the_cli_passes_its_flags_and_prints_the_outcome(admin, monkeypatch, capsys):
     seen = []
     monkeypatch.setenv("OPENBAO_URL", BAO_URL)
     monkeypatch.setenv("OPENBAO_TOKEN", BAO_TOKEN)
-    monkeypatch.setattr(cli, "redis_client", lambda: "redis")
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: "served-ca")
     monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: LOCAL if environ is os.environ else None)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
@@ -631,7 +631,7 @@ def test_the_cli_passes_its_flags_and_prints_the_outcome(monkeypatch, capsys):
 
     assert capsys.readouterr().out == "invited\ninvited\n"
     [(redis, bao, first, local), (_, _, second, _)] = seen
-    assert (redis, local) == ("redis", LOCAL)
+    assert (redis, local) == (admin, LOCAL)
     assert (bao.url, bao.token) == (BAO_URL, BAO_TOKEN)
     assert first == invite.Request(
         "hive-ab23",

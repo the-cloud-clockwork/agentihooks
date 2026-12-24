@@ -39,9 +39,9 @@ agentihooks hive install          # user service that runs agentihooks hive run
 ```
 
 - `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host and SSH
-  port, where a missing port and port 22 are the same machine: the first add of a machine gives it the lowest free
-  name `swarm-hive-001`, `swarm-hive-002` and so on, kept in the Redis hash `agentihooks-hive:machines`, and every
-  later add of that machine reuses the name. A typed label is refused. It
+  port, where a missing port and port 22 are the same machine: the first add of a machine gives it a random code such as
+  `hive-jr63` (see [Hive names](../reference/reproducible-hive.md#hive-names)), kept in the Redis hash
+  `agentihooks-hive:machines`, and every later add of that machine reuses the name. A typed label is refused. It
   refuses unless the local hive record has `ui=yes`, with
   `hive add refused: hive <id> is headless; only a UI hive adds machines`. One machine runs one hive: a herdr machine
   already saved on the same host and SSH port under another label refuses the add with
@@ -137,9 +137,9 @@ A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver it
 the add printed. On the UI hive, with the label from the `added <target> to herdr as <label>` line:
 
 ```bash
-herdr machine list                                    # swarm-hive-001 is listed and enabled
-herdr --machine swarm-hive-001 pane list              # panes on the machine; pick one pane id
-herdr --machine swarm-hive-001 pane run <pane id> hostname
+herdr machine list                                    # hive-jr63 is listed and enabled
+herdr --machine hive-jr63 pane list                   # panes on the machine; pick one pane id
+herdr --machine hive-jr63 pane run <pane id> hostname
 ssh <target> 'stat -c %a "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/hive.env"'   # 600
 ssh <target> 'grep -c "^AGENTIHOOKS_HIVE_" "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/hive.env"'   # 4
 agentihooks hive list                                 # the hive shows live once hive run beats
@@ -948,7 +948,8 @@ Set them with `agentihooks hive set <id> key=value ...`, or on the ledger page's
 
 | Setting | Values | Default | Meaning |
 |---|---|---|---|
-| `name` | text | the hive id | Display name. A hive with `ui=yes`, where the masters run, is always named `swarm-master`. |
+| `name` | `hive-` and four random characters | the name in the hive's `hive.env`; a new `ui=yes` hive gets a fresh code | The hive's name for life, on the page and in herdr. A name outside the rule, one another hive holds, or a second name is refused; see [Hive names](../reference/reproducible-hive.md#hive-names). Which hive is headed is its `ui` setting, never its name. |
+| `made-as` | text | none | The name the hive was made under: its release, namespace, home folder and OpenBao record. The worker pod sets it from its release on every start, and the rollout halt alarm and `hive remove` find the hive by it. |
 | `ui` | `yes`, `no` | `no` | The machine has a screen and a person at it. Agents on a `ui=yes` hive are also graded on kubectl and a global git identity; see [Headed hive checks](#headed-hive-checks-kubectl-and-git-identity). |
 | `ephemeral` | `yes`, `no` | `no` | The machine can disappear, such as a pod. Placement prefers lasting hives on a tie. |
 | `pinned` | `yes`, `no` | `no` | The hive stays on one release. The hub release floor skips it, so the hub keeps admitting it after the hub moves to a newer release. A worker hive's chart sets it from `workers.pinned` on every start. |
@@ -1298,7 +1299,7 @@ UI roles, `master`, `qa` and `frontend`:
 - While a live UI hive takes the role, placement chooses only among UI hives, even when a headless hive also takes
   it.
 - When headless hives take a `qa` or `frontend` role and no live UI hive does, the launch waits with
-  `no live swarm-master takes qa` (or `frontend`). It never runs on the headless hive.
+  `no live UI hive takes qa` (or `frontend`). It never runs on the headless hive.
 - These roles never overflow to the local machine, and round robin placement leaves them under `anton-first`.
 
 Worker roles, `eng`, `ci`, `review`, `plan` and `dispatch`, place on every live hive that does not exclude them, UI or
@@ -1366,7 +1367,7 @@ follows [Workstation fallback](#workstation-fallback).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A frontend or qa task waits with `no live swarm-master takes frontend` | No live UI hive takes the role: none is live, or each live one is draining or excludes it, while a headless hive takes it. | Start the UI hive, end its drain, or remove the role from its `excluded` list; `agentihooks hive list` shows heartbeat and exclusions. |
+| A frontend or qa task waits with `no live UI hive takes frontend` | No live UI hive takes the role: none is live, or each live one is draining or excludes it, while a headless hive takes it. | Start the UI hive, end its drain, or remove the role from its `excluded` list; `agentihooks hive list` shows heartbeat and exclusions. |
 | An engineer or planner runs on the workstation while pods have room | The workstation does not exclude the role and has the smaller share of its ceiling in use. | `agentihooks hive set <workstation> excluded=eng,ci,plan,dispatch`, or rank the pods first in `prefer`. |
 | A worker task waits with `no live hive takes eng` | No hive is live, or every live hive excludes `eng` or is draining. | Check `agentihooks hive list` for heartbeats, remove `eng` from a hive's `excluded` list, or wait for the drain to end. |
 | An expert lineage waits with `no live hive takes expert` | No hive has a fresh heartbeat, or every live hive is draining, excludes `expert`, or reports a release older than 2.17.1181, the first release that hosts an expert. | Read `live` or `stale`, `excluded=` and `release=` in `agentihooks hive list`. For an old release, bring a hive to 2.17.1181 or newer; a pinned hive needs its pin raised. |
@@ -4243,7 +4244,7 @@ shown aligned here.
 
 ```bash
 agentihooks hive list
-# <id>  name=swarm-master  live  ui=yes  workers=1 of 6  ...
+# <id>  name=hive-jr63  live  ui=yes  workers=1 of 6  ...
 #   engineer@<code>-<n>  failed  misses=kubectl (required), git_identity (required)  heartbeat=<ms>
 
 agentihooks swarm <slug> status
@@ -5887,9 +5888,9 @@ release that share a credential Secret.
 To run more hives, mint one member per hive and give each its own Secret:
 
 ```bash
-agentihooks hive invite hive-a   # writes the member credential into secret/k8s/agentihooks-hive-hive-a
-agentihooks hive invite hive-b
-agentihooks hive invite hive-c
+agentihooks hive invite hive-ab23   # writes the member credential into secret/k8s/agentihooks-hive-hive-ab23
+agentihooks hive invite hive-cd45
+agentihooks hive invite             # makes the code itself and prints it
 ```
 
 Each `hive invite` mints a new member with its own hive id. Sync each record into its own Kubernetes Secret through

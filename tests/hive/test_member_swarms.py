@@ -461,12 +461,12 @@ def test_the_cli_invite_names_the_signer_record_and_its_swarms(monkeypatch, admi
     assert [(args[2].signer_path, args[2].swarms) for args in seen] == [(SIGNER, ("rig",)), (SIGNER, ("named",))]
 
 
-def test_the_cli_invite_with_a_file_signer_stays_unscoped(monkeypatch):
+def test_the_cli_invite_with_a_file_signer_stays_unscoped(admin, monkeypatch):
     seen = []
     monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
     monkeypatch.setenv(nats_grant.SIGNER_ENV, "file:/run/signer")
-    monkeypatch.setattr(cli, "redis_client", lambda: "redis")
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
     monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: PUBLIC)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")

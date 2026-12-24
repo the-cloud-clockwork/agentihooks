@@ -7,7 +7,7 @@ from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
-from scripts.hive.registry import LIVE_MS, MASTER_NAME, UI_ROLES, live
+from scripts.hive.registry import LIVE_MS, UI_ROLES, live
 from scripts.master_claude_login import ROUTE as MASTER_LOGIN
 from scripts.routing.slots import account_key
 from scripts.swarm.probe import ROOT
@@ -19,7 +19,7 @@ YES = "yes"
 NO_UI_HIVE = "no UI hive live"
 HIVE = "hive"
 HEADLESS = "headless hive"
-UI_HIVE = MASTER_NAME
+UI_HIVE = "UI hive"
 LOCAL_MACHINE = "local machine"
 LOCAL_FULL = ", and the local machine runs "
 HAS_ROOM = "has room"

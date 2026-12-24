@@ -21,7 +21,6 @@ HARNESSES = ("claude", "codex")
 STARTING = ("starting", "launching")
 NOT_UP = "not up"
 GONE = ("finished", "ended", "awaiting-decision", "fenced")
-LOCAL = "swarm-master"
 EVERY_S = 5.0
 FIRST_S = 1.5
 FIRST = "The first reading of the swarm store is still being taken"
@@ -73,15 +72,22 @@ def sessions(counts: dict[str, int]) -> int:
     return sum(count for kind, count in counts.items() if kind != NOT_UP)
 
 
-def tally(machines: list[tuple[str, str, dict[str, int]]]) -> tuple[dict, list[dict]]:
-    """Agent totals and one row per machine under its name, swarm-master first. Totals and rows count the seats that
+def headed(hives: list[dict[str, Any]]) -> frozenset[str]:
+    """The ids of the hives that host the operator's interface, by their records."""
+    return frozenset(hive["id"] for hive in hives if hive.get("ui") == "yes")
+
+
+def tally(
+    machines: list[tuple[str, str, dict[str, int]]], first: frozenset[str] = frozenset()
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Agent totals and one row per machine under its name, the ids in first on top. Totals and rows count the seats that
     run, whatever their harness, with those still starting beside them; the split names claude and codex only."""
     summed: Counter[str] = Counter()
     for _, _, counts in machines:
         summed.update(counts)
     split = {harness: summed[harness] for harness in HARNESSES}
     agents = {"total": sessions(summed), "of": len(machines), "starting": summed[NOT_UP], **split}
-    ordered = sorted(machines, key=lambda machine: (machine[1] != LOCAL, machine[1], machine[0]))
+    ordered = sorted(machines, key=lambda machine: (machine[0] not in first, machine[1], machine[0]))
     return agents, [
         {"name": name, "agents": sessions(counts), "starting": counts.get(NOT_UP, 0)} for _, name, counts in ordered
     ]
@@ -94,7 +100,7 @@ def view(store: object, now_ms: int) -> dict:
     live = [hive for hive in hives if registry.live(hive, now_ms)]
     readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in live}
     measured = [reading for reading in readings.values() if reading is not None]
-    agents, rows = tally(seats(store, hives, live))
+    agents, rows = tally(seats(store, hives, live), headed(hives))
     used, cores, used_mb, total_mb = (
         (sum(column) for column in zip(*map(capacity, measured))) if measured else (0, 0, 0, 0)
     )

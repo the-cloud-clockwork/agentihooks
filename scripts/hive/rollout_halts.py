@@ -42,8 +42,8 @@ def _lease(namespace: str, name: str) -> dict[str, Any] | None:
 def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
     """List each rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES held past its duration with no confirmed
     healthy release, or marked release-failed by something other than an in-progress check before that duration is
-    up, whose holder, a release namespace and name, runs a hive that serves ``slug``, each named as the release or as
-    the release, a dash and its own name; an unset AGENTIHOOKS_HIVE_ROLLOUT_LEASES reads no lease and calls no live
+    up, whose holder, a release namespace and name, runs a hive that serves ``slug``, each made under the release or
+    under the release, a dash and its own name, which its shown name no longer tells; an unset AGENTIHOOKS_HIVE_ROLLOUT_LEASES reads no lease and calls no live
     command."""
     configured = environ.get(ENV)
     if not configured:
@@ -66,7 +66,11 @@ def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[d
         if not holder or not (expired(spec, time.time()) or genuine_failure):
             continue
         release = holder.partition("/")[2]
-        held = [hive for hive in registry.hives(client) if f"{hive['name']}-".startswith(f"{release}-")]
+        held = [
+            hive
+            for hive in registry.hives(client)
+            if f"{hive.get('made_as') or hive['name']}-".startswith(f"{release}-")
+        ]
         if not any(slug in (hive.get("master_swarms") or []) for hive in held):
             continue
         found.append({"namespace": namespace, "name": name, "holder": holder})

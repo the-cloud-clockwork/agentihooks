@@ -2249,3 +2249,18 @@ def missing_skill_home() -> bool:
         text = persona.read_text() if persona.is_file() else ""
     warned = any(line.startswith("WARNING") and skill in line for line in done.stderr.splitlines())
     return done.returncode == 0 and warned and "/swarm-master" in text and skill not in text
+
+
+def hive_code_names() -> bool:
+    """Whether every live hive, its page row and every hive saved in this host's herdr carries its random code."""
+    import shutil
+
+    from scripts.hive import code_names
+    from scripts.swarm import store as stores
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if shutil.which(argv[0]) is None:
+            return subprocess.CompletedProcess(argv, 0, "[]", "")
+        return subprocess.run(argv, **kwargs)
+
+    return not code_names.outside(stores.redis_client(), run)

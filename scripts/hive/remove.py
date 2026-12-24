@@ -90,6 +90,12 @@ class Plan:
     dry_run: bool = False
     signer_path: str | None = None
     sync: str | None = None
+    made_as: str = ""
+
+    @property
+    def release(self) -> str:
+        """The name the hive's manifests and create state carry, which its label no longer tells once it has a code."""
+        return self.made_as or self.label
 
 
 class TaskLedger(Protocol):
@@ -157,7 +163,8 @@ def resolve(redis: "Redis", given: str) -> tuple[str, str]:
     if name := (auth.member(redis, given) or {}).get("name"):
         return _sole(redis, given, name), name
     if member := machine.named_member(redis, given):
-        return _sole(redis, member, given), given
+        name = str((auth.member(redis, member) or {}).get("name") or given)
+        return _sole(redis, member, name), name
     if unsent := bus_revocations.unsent(redis, given):
         return unsent[0], bus_revocations.name_of(redis, unsent[0]) or given
     if registry.show(redis, given) is not None or MEMBER_ID.fullmatch(given):
@@ -472,7 +479,7 @@ def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Pla
 def unregister(redis: "Redis", plan: Plan, home: Path) -> list[str]:
     nodes = sorted(node for node, name in redis.hgetall(machine.MACHINES).items() if name == plan.label)
     state = home / create.STATE_FILE
-    created = _created(state) == plan.label
+    created = _created(state) == plan.release
     if plan.dry_run:
         held = redis.exists(*_keys(redis, plan.hive)) + _recorded(redis, plan.hive)
         lines = [f"would delete {held} registry records of {plan.hive}"]
@@ -514,8 +521,8 @@ def unmanifest(
     clock: Callable[[], float] = time.monotonic,
 ) -> list[str]:
     template = create_github.read(run, plan.repo, create_render.TEMPLATE_PATH, plan.base)
-    written = create_render.paths(template, plan.label)
-    prefixed = [pattern.format(release=PREFIXED.format(label=plan.label)) for pattern in MANIFESTS]
+    written = create_render.paths(template, plan.release)
+    prefixed = [pattern.format(release=PREFIXED.format(label=plan.release)) for pattern in MANIFESTS]
     tree = create_github.gh(run, ["api", f"repos/{plan.repo}/git/trees/{plan.base}?recursive=1", "--jq", TREE])
     paths = [
         path
@@ -530,7 +537,7 @@ def unmanifest(
             f"would open a pull request into {plan.repo} {plan.base} deleting {listed} and merge it once its checks pass"
         ]
     message = f"Remove worker hive {plan.label}\n\nOpened by agentihooks hive remove."
-    url = create_github.open_pr(run, plan.repo, plan.base, f"remove-{plan.label}", dict.fromkeys(paths), message)
+    url = create_github.open_pr(run, plan.repo, plan.base, f"remove-{plan.release}", dict.fromkeys(paths), message)
     if create_github.merge(run, url):
         return [f"opened pull request {url} deleting {listed}; it merges once its checks pass"]
     required = create_github.required_checks(run, plan.repo, plan.base)
