@@ -10,8 +10,7 @@ nav_order: 44
 before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage and, for a push that adds a Python file, the
-[untested modules stage](#untested-modules-stage), and for a push that touches a test module the
-[store double imports stage](#store-double-imports-stage). The strict type gate and the touched tests run only with
+[untested modules stage](#untested-modules-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
@@ -176,10 +175,10 @@ deleted skills: 1 linked profiles still list one of fold-tasks
 Take the name out of each profile it lists, then run the gate again. The stage reads the linked checkouts as they
 stand on this host, so it passes where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
-This stage, the untested modules stage and the store double imports stage are holds with a number: the merged pull
-requests must rise for this one, and the median runs per merge must fall for the other two. The tick judges each 48 hours after it first saw it, and a stage whose
-number did not move is left out from then on. `python -m scripts.swarm.hold_expiry show` prints all three. Where no Redis
-answers, all three stages run.
+This stage and the untested modules stage are holds with a number: the merged pull requests must rise for this one, and
+the median runs per merge must fall for the other. The tick judges each 48 hours after it first saw it, and a stage whose
+number did not move is left out from then on. `python -m scripts.swarm.hold_expiry show` prints both. Where no Redis
+answers, both stages run.
 
 ## How the size stage picks its base
 
@@ -341,23 +340,6 @@ untested modules: 1 errors in 1 added files
 
 It compares names and imports and runs no test. A file without functions, a changed or renamed old module and a file
 outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
-
-## Store double imports stage
-
-The suite speed test of the short checks on `dev` refuses a test module that loads `redis` when it is imported, and the
-store double and the Redis fake both load it. This stage finds such an import in the test modules the branch touches:
-
-```bash
-python -m scripts.ci_prepush.store_double <touched test modules>
-```
-
-```text
-store double imports: 1 errors in 1 touched test files
-::error::tests/hive/test_new.py:2 loads redis when the module is imported; import the double inside the function using it
-```
-
-It reads the syntax and runs no test, about two milliseconds a file. An import inside a function, a type only import and
-one inside a quoted script pass. A helper that is no `test_` file is not read.
 
 ## Troubleshooting
 
