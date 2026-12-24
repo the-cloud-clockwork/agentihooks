@@ -452,6 +452,26 @@ def test_a_scope_ruling_does_not_clear_missing_work(scope: Scope, missing: dict[
 
 
 @pytest.mark.feature("intent-check-scope-ruling")
+def test_a_scope_ruling_does_not_clear_a_weakened_gate(scope: Scope) -> None:
+    scope.answers["weakens"] = 0.5
+    assert scope.check() == "fail"
+    scope.answers["weakens"] = 0.1
+    assert scope.check(ruling()) == "fail"
+    assert not scope.done().allowed
+    assert scope.calls == 1
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+def test_a_scope_ruling_does_not_clear_plan_lines_left_out() -> None:
+    state = {**PLAN, **CHUNK}
+    answers = {"weakens": 0.1, "overdelivers": 0.1}
+    left_out = intent.judged(state, decide=answered(underdelivers=0.5, **answers))
+    assert (left_out["verdict"], left_out["beyond_ruling"]) == ("fail", True)
+    added = intent.judged(state, decide=answered(underdelivers=0.1, **{**answers, "overdelivers": 0.5}))
+    assert (added["verdict"], "beyond_ruling" in added) == ("fail", False)
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
 def test_a_missing_work_fail_is_judged_again_once_a_ruling_brings_a_cut_piece_back(scope: Scope) -> None:
     first, second, _ = TRACED["pieces"]
     cut = {**TRACED, "pieces": [first, {**second, "kept": False}]}

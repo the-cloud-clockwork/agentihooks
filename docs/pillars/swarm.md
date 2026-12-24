@@ -1722,10 +1722,10 @@ an answer onto the task through one of the recognized records.
 
 A ruling also reaches the intent check of the plan. The next `trace-plan` run
 judges a failed plan again with the rulings, so a scope finding the ruling
-settles no longer refuses `done`. A fail about missing work stands until the
-plan or its kept pieces change, a finding that the work weakens the phase is
-still judged, and a pass is kept. When the classifier does not answer, the fail
-stays until a later run.
+settles no longer refuses `done`. A fail about missing work, or about work that
+weakens what the phase builds, stands until the plan or its kept pieces change,
+and a pass is kept. When the classifier does not answer, the fail stays until a
+later run.
 
 For example, a master authorizes removal of a size allowance while the task
 description only mentions fixing the size gate. Run this as the task's master,

@@ -741,12 +741,14 @@ def _plan_verdict(state, answers, thresholds):
     return FAIL, "; ".join([*(text for _, text in faults), "What would meet intent: " + " ".join(steps)]), faults[0][0]
 
 
-def _misses_work(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> bool:
-    """Return whether a plan leaves out work its task text or its plan lines ask for."""
+def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> bool:
+    """Return whether a plan fails on more than its scope, which no scope ruling clears: it leaves out work its task
+    text or plan lines ask for, or it weakens what the phase builds."""
     if _stage(state) != "plan":
         return False
     left_out = bool(_rows(state)) and answers["underdelivers"].noul >= thresholds["chunk"]
-    return left_out or answers["covers"].noul < thresholds["fail"]
+    weakens = answers["weakens"].noul >= thresholds["weaken"]
+    return left_out or weakens or answers["covers"].noul < thresholds["fail"]
 
 
 def _verdicts(
@@ -755,8 +757,8 @@ def _verdicts(
     thresholds = definition.thresholds if definition.name == PURPOSE else definitions.load(PURPOSE).thresholds
     verdict, reason, criterion = _verdict(state, answers, thresholds)
     shared = f"; {state['shared_slice']}" if state.get("shared_slice") else ""
-    missing = {"missing_work": True} if _misses_work(state, answers, thresholds) else {}
-    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion, **missing}
+    beyond = {"beyond_ruling": True} if _beyond_ruling(state, answers, thresholds) else {}
+    return {"verdict": verdict, "reason": reason + _judged_on(state) + shared, "criterion": criterion, **beyond}
 
 
 RULE = code_rules.CodeRule(_questions, _verdicts, {"verdict": (PASS, FAIL, UNCHECKED)}, {"verdict": FAIL})
@@ -835,8 +837,8 @@ def _ruled(task: dict[str, Any]) -> int | None:
 
 def _stands(record: dict[str, Any], ruled: int | None, pieces: list[str]) -> bool:
     """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, and so
-    does a fail about work missing from the same kept ``pieces``."""
-    return record["verdict"] == PASS or record.get("ruled") == ruled or record.get("missing_work") == pieces
+    does a fail on more than scope for the same kept ``pieces``."""
+    return record["verdict"] == PASS or record.get("ruled") == ruled or record.get("beyond_ruling") == pieces
 
 
 def plan_check(
@@ -882,7 +884,7 @@ def plan_check(
         "inputs": inputs,
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
-        **({"missing_work": pieces} if answer.get("missing_work") else {}),
+        **({"beyond_ruling": pieces} if answer.get("beyond_ruling") else {}),
     }
     verdicts.write(task_id, verdict, reason, now_ms, **fields)
     return {"verdict": verdict, "reason": reason}
