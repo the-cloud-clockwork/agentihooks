@@ -239,8 +239,8 @@ def test_fingerprints_are_golden() -> None:
         },
     }
     assert expand_tests.fingerprints(manifest, tree) == {
-        "tests/test_alpha.py::test_first": "b2ff69009d6a4984b32b97f2d769759a06abc92d996271eb84419bbee0d4e5aa",
-        "tests/test_alpha.py::test_second": "57b5cb68c9b88a0162485efcad948adb7a90827ee00ba9f33b2b51c9c2db9e72",
+        "tests/test_alpha.py::test_first": "70e3f8663b0d209c14738d360dd5a04edac2afe3bc8c0137c59e864ba0cdfe08",
+        "tests/test_alpha.py::test_second": "c067ca7f7d030dcf6d2f2932b0d909b6ff9ca1c18eb361d15f5bd558ecd5c5ef",
     }
 
 

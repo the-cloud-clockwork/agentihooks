@@ -175,19 +175,19 @@ def run(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> V
     a failure. A batch that ended before any test ran is run again on its whole modules, since one name the tree no
     longer holds ends pytest before its first test; when they lack such a name, that run counts as the first attempt."""
     attempts = [_attempt(batch, tree, venv, slots, lab)]
-    chosen = batch
+    named = chosen = batch
     if attempts[0].code and not _durations(attempts[0]):
         chosen = tuple(dict.fromkeys(map(module_of, batch)))
     if not _green(attempts[0], batch):
         attempts.append(_attempt(chosen, tree, venv, slots, lab))
     if chosen != batch and _stale(batch, attempts[-1]):
-        attempts = attempts[1:]
+        named, attempts = chosen, attempts[1:]
         if not _green(attempts[0], chosen):
             attempts.append(_attempt(chosen, tree, venv, slots, lab))
     final = attempts[-1]
     passed = _green(final, chosen)
     flaky = passed and len(attempts) == 2
-    rows = flake_rows(attempts[0], chosen) if flaky else []
+    rows = flake_rows(attempts[0], named) if flaky else []
     if flaky:
         with lab.flakes.open("a") as ledger:
             ledger.writelines(json.dumps(row) + "\n" for row in rows)
