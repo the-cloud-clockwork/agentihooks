@@ -360,16 +360,21 @@ class PushStop:
 
     def unrecorded(self, store: Any, doc: Any, who: Any, tree: Tree, task: Any) -> bool:
         """Whether no line of the agent follows the worktree's last push, dated by the clone's own record of it, else
-        by the push mark. An outcome of another kind recorded after the push answers for the line."""
+        by the push mark. That record holds whole seconds, so the push counts from the mark in its second, else from
+        the second's end. An outcome of another kind recorded after the push answers for the line."""
         from scripts.gates.progress import Progress
 
         mark = Progress(store.redis, who.swarm).read(who.name)
         marked = mark.outcome == PUSHED
         pushes = [pushed_at(tree.path, branch) for branch in {tree.branch, target(tree, task)}]
-        newest = max((at for at in pushes if at is not None), default=mark.outcome_at if marked else None)
-        if newest is None or (not marked and mark.outcome_at > newest):
+        newest = max((at for at in pushes if at is not None), default=None)
+        if not marked and (newest is None or mark.outcome_at > newest):
             return False
-        return not spoke_since(doc.get("_meta", {}).get("events", []), who.name, newest)
+        if newest is None or (marked and mark.outcome_at // 1000 == newest // 1000):
+            at = mark.outcome_at
+        else:
+            at = newest + 999
+        return not spoke_since(doc.get("_meta", {}).get("events", []), who.name, at)
 
     def record(self, store, ledger, who, tree, branch):
         from scripts.gates.progress import Progress

@@ -1451,7 +1451,7 @@ def push_stop_late_push_mark() -> bool:
             gate = push_stop.PushStop(connect=Mock, ledger=lambda: ledger)
             return gate.decide(Call(""), who, None).allowed
 
-    return allowed(2_500, marked) and not allowed(1_500, marked) and not allowed(1_500, progress.Mark())
+    return allowed(3_000, marked) and not any(allowed(2_500, mark) for mark in (marked, progress.Mark()))
 
 
 def intent_own_text() -> bool:
