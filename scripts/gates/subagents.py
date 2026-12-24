@@ -24,6 +24,7 @@ CONTINUATIONS = 8
 REVIEW_READERS = 2
 REVIEWS = "reviews"
 REVIEWER = re.compile(r"reader|critic")
+CODE_REVIEWER = "code-reviewer"
 
 
 def refusal(slug: str, task: str, counter: str, cap: int) -> str:
@@ -69,6 +70,15 @@ def reviewing(call: Call) -> bool:
     """Whether a launch names a reader or critic sub agent by its type or its name."""
     named = (call.tool_input.get("subagent_type"), call.tool_input.get("name"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return call.tool in LAUNCH_TOOLS and any(isinstance(n, str) and REVIEWER.search(n) for n in named)
+
+
+def other_reader(call: Call) -> list[str]:
+    """The name a launch gives a reader or critic outside READERS, its launch name ahead of its type, or none."""
+    if call.tool not in LAUNCH_TOOLS:
+        return []
+    arguments = cast("dict[str, object]", call.tool_input)
+    named = (arguments.get("name"), arguments.get("subagent_type"))
+    return [name for name in named if isinstance(name, str) and (name == CODE_REVIEWER or REVIEWER.search(name))][:1]
 
 
 def _count(environ: Mapping[str, str], name: str, default: int) -> int:
@@ -128,10 +138,11 @@ class SubagentBudget:
         )
         allowed, spent = budget.spend(who.task, counter, cap)
         owed: list[str] = [] if allowed else owed_readers(who, budget, readers)
-        if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
+        recorded = readers or other_reader(call)
+        if recorded and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:
                 budget.spend(who.task, reader, 1)
-            record_on_ledger(who, readers)
+            record_on_ledger(who, recorded)
         if not (allowed or owed):
             return Decision.deny(refusal(who.swarm, who.task, counter, cap))
         if reviewed:
