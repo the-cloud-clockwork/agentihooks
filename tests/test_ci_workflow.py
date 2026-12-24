@@ -21,6 +21,7 @@ from tests.carried_jobs import carried
 from tests.helpers.workflow_yaml import load_yaml
 from tests.records_limit import on_records
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = pytest.mark.unit
 
@@ -893,7 +894,7 @@ def test_equivalence_plants_each_fault_in_a_file_that_exists():
     planted = [(ast.literal_eval(entry.elts[0].args[0]), ast.literal_eval(entry.elts[1])) for entry in loop.iter.elts]
     assert [path.split("/", 1)[0] for path, _ in planted] == ["fault-store", "fault-chat"]
     for path, needle in planted:
-        assert (_ROOT / path.split("/", 1)[1]).read_text().count(needle) == 1
+        assert tracked(_ROOT / path.split("/", 1)[1], _ROOT).read_text().count(needle) == 1
 
 
 def test_equivalence_grades_with_the_base_copy():

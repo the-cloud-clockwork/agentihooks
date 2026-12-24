@@ -144,6 +144,67 @@ def test_the_install_walk_reads_the_tracked_module_beside_a_mutants_copy(tmp_pat
     assert walk._floating_ci_installs(mutants) == walk._floating_ci_installs(tmp_path) == []
 
 
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_a_repository_link_stays_a_link_in_the_workspace_and_in_the_mutants_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation import runner, selection
+
+    root, work = tmp_path / "repo", tmp_path / "work"
+    for name, text in {
+        "scripts/packaging/policy.json": "{}\n",
+        "docker/swarm-node/health.py": "VALUE = 1\n",
+        "tests/test_plain.py": "def test_kept():\n    assert True\n",
+        "pyproject.toml": '[tool.pytest.ini_options]\nasyncio_mode = "auto"\n',
+    }.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    policy = Path("docker/swarm-node/policy.json")
+    target = Path("../../scripts/packaging/policy.json")
+    (root / policy).symlink_to(target)
+    work.mkdir()
+    runner.prepare_workspace(root, work, ["hooks/sample.py"], ["tests/test_plain.py"])
+    assert (work / policy).readlink() == target
+    (work / "mutants").mkdir()
+    (work / "root.txt").write_text("kept\n")
+    monkeypatch.chdir(work)
+    config = SimpleNamespace(also_copy=["scripts/", "docker/", "docker/swarm-node/", "root.txt", "absent/"])
+    selection.copy_sandbox_files(SimpleNamespace(Config=SimpleNamespace(get=lambda: config)))
+    copied = work / "mutants" / policy
+    assert copied.readlink() == target
+    assert copied.read_text() == "{}\n"
+    assert (work / "mutants" / "docker/swarm-node/health.py").read_text() == "VALUE = 1\n"
+    assert (work / "mutants" / "root.txt").read_text() == "kept\n"
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_the_planted_fault_test_counts_its_text_in_the_tracked_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests import test_ci_workflow
+
+    for name in ("scripts/swarm_ledger/repository/mutation.py", "scripts/swarm_ledger/static/js/chat.js"):
+        text = test_ci_workflow.tracked(ROOT / name, ROOT).read_text()
+        for root, copies in ((tmp_path, 1), (tmp_path / "mutants", 8)):
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_text(text * copies)
+    monkeypatch.setattr(test_ci_workflow, "_ROOT", tmp_path / "mutants")
+    test_ci_workflow.test_equivalence_plants_each_fault_in_a_file_that_exists()
+
+
+@pytest.mark.feature("mutation-stats-round-runs-to-the-end")
+def test_the_artifact_checker_walk_reads_the_imports_of_the_tracked_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests import test_ci_artifact_sanity_step as step
+
+    for root, text in ((tmp_path, "import yaml\n"), (tmp_path / "mutants", "import mutmut\nimport yaml\n")):
+        (root / step.CHECKER).parent.mkdir(parents=True)
+        (root / step.CHECKER).write_text(text)
+    monkeypatch.setattr(step, "ROOT", tmp_path / "mutants")
+    assert step._checker_packages() == {"yaml"}
+
+
 @pytest.mark.feature("mutation-stats-round-fits-its-budget")
 def test_several_workers_collect_the_ids_one_worker_collects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.ci_mutation.selection import collect_test_ids

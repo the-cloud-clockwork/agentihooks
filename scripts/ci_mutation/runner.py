@@ -285,6 +285,7 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
                 work / name,
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc", work.name),
                 copy_function=link_or_copy,
+                symlinks=True,
             )
     root_files = sorted(
         path.name
