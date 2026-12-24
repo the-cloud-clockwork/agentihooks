@@ -62,17 +62,17 @@ def test_the_events_bus_scheduler_and_relay_declare_no_lab_durable_or_subject_of
         if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("lab_names")
         for alias in node.names
     }
-    assigned = {
-        target.id: ast.unparse(value)
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        for targets in node.targets
+    assigned = sorted(
+        (target.id, ast.unparse(value))
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None
+        for targets in (node.targets if isinstance(node, ast.Assign) else [node.target])
         for target, value in (
             zip(targets.elts, node.value.elts, strict=True)
             if isinstance(targets, ast.Tuple) and isinstance(node.value, ast.Tuple)
             else [(targets, node.value)]
         )
         if isinstance(target, ast.Name) and target.id in names
-    }
-    assert assigned == bound
+    )
+    assert assigned == sorted(bound.items())
     assert imported >= (set(bound.values()) or names)
