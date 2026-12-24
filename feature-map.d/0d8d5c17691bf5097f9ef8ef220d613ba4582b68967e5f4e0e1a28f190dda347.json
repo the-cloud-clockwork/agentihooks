@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_claude_ai_route.py::test_a_quick_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login",
     "tests/routing/test_interactive.py::test_an_interactive_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login",
-    "tests/test_quota_usage.py::test_a_routed_session_from_a_shell_naming_another_account_stores_its_reading_under_its_route"
+    "tests/test_quota_usage.py::test_a_routed_session_from_a_shell_naming_another_account_stores_its_reading_under_its_route",
+    "tests/swarm/test_fresh_checks.py::test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_its_shell_carried"
   ]
 }

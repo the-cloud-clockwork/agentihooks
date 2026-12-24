@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -125,4 +125,22 @@ def test_launch_store_error_check_rejects_lost_details(field: str) -> None:
         return reason
 
     with patch.object(join_checks, "timed_failure", side_effect=lose_detail):
+        assert not check()
+
+
+@pytest.mark.feature("login-session-quota-reading-account")
+def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_its_shell_carried() -> None:
+    from scripts import master_claude_login
+    from scripts.routing import envs
+
+    def keep_the_name(environ: Mapping[str, str], slug: str) -> dict[str, str]:
+        return {**interactive_child(environ, slug), "AGENTIHOOKS_ROUTE_ACCOUNT": environ["AGENTIHOOKS_ROUTE_ACCOUNT"]}
+
+    check = fresh_proof.CHECKS["login-quota-account"]
+    interactive_child = envs.claude_interactive_child
+    dropped = tuple(name for name in master_claude_login.DROPPED if name != "AGENTIHOOKS_ROUTE_ACCOUNT")
+    assert check()
+    with patch.object(master_claude_login, "DROPPED", dropped):
+        assert not check()
+    with patch.object(envs, "claude_interactive_child", side_effect=keep_the_name):
         assert not check()
