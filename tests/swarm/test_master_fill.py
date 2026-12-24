@@ -181,17 +181,30 @@ class Recording(FakeRuntime):
         return super().spawn(config, lane, name, task)
 
 
+@pytest.mark.feature("finished-seat-session-ended-before-start")
 @pytest.mark.parametrize(
-    ("state", "live", "launched"), [("finished", False, 1), ("finished", True, 0), ("working", False, 0)]
+    ("state", "live", "stuck", "launched"),
+    [
+        ("finished", False, False, 1),
+        ("finished", True, False, 1),
+        ("finished", True, True, 0),
+        ("working", False, False, 0),
+        ("working", True, False, 0),
+    ],
 )
-def test_a_seat_is_free_only_once_its_master_finished_and_left(store, state, live, launched):
+def test_a_seat_is_free_only_once_its_master_finished_and_left(
+    store: RedisStore, state: str, live: bool, stuck: bool, launched: int
+) -> None:
     MasterSeats(store.redis).set_count("sw", 2)
     store.put_agent("sw", AgentRecord("old", MASTER, "master-2", state=state, seat="master-2@sw"))
     runtime = Recording()
     if live:
         runtime.live.add("old")
+    if stuck:
+        runtime.stuck.add("old")
     master_fill.run("sw", store.config("sw"), store, runtime, {}, 1)
     assert len(runtime.masters) == launched
+    assert runtime.killed == (["old"] if live and launched else [])
 
 
 def test_a_seat_launch_gets_the_swarm_config_and_the_phases_and_hives_its_seat_owns(store):
