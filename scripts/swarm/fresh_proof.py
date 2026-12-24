@@ -689,7 +689,7 @@ def _doctor_dev_workflow_no_checkout() -> bool:
         return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, rows)), "")
 
     def read(run: Runner) -> tuple[list[str], list[str]]:
-        with patch.object(ci_read, "dev_pushes", partial(ci_read.dev_pushes, run=run)):
+        with patch.object(ci_read, "dev_pushes", partial(cast(Any, ci_read).dev_pushes, run=run)):
             reader = detect.readers(store, None, "probe", 1, environ={})["dev workflow"]
             found, failed = cast(Any, detect).collect({"dev workflow": reader})
         return [finding.id for finding in found], [line.split(": ")[1] for line in failed]
