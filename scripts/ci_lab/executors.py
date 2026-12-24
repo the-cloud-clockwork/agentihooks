@@ -86,16 +86,16 @@ class Trees:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @contextlib.contextmanager
-    def shared(self, *heads: str) -> Generator[tuple[list[Path], list[bool]]]:
-        """Lease the read only tree of each revision for the block, with whether the store fetched each, and release
-        every one it leased."""
+    def shared(self, *heads: str, sealed: bool = True) -> Generator[tuple[list[Path], list[bool]]]:
+        """Lease the sealed tree of each revision for the block, or its tree with git's file modes, with whether the
+        store fetched each, and release every one it leased."""
         leased: list[str] = []
         try:
             trees: list[Path] = []
             fetched: list[bool] = []
             for head in heads:
                 with self.lock:
-                    tree, cut = self.worktrees.lease(head)
+                    tree, cut = self.worktrees.lease(head, sealed)
                 trees.append(tree)
                 fetched.append(cut)
                 leased.append(head)
@@ -103,7 +103,7 @@ class Trees:
         finally:
             for head in leased:
                 with self.lock:
-                    self.worktrees.release(head)
+                    self.worktrees.release(head, sealed)
 
     @contextlib.contextmanager
     def owned(self, head: str, base: str) -> Generator[tuple[Path, bool]]:
@@ -341,8 +341,9 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     """Run the lease's test batch on its head with the venv of the head's lockfile digest, the manifest and the flake
     ledger, on as many workers as its slots, cutting every attempt and report folder inside root; the report counts
     the git and uv cache lookups it made and carries the flake ledger rows of a batch its retry passed, with the unit
-    key as run and the attempt count as run_attempt. A lease that names a graded commit runs its batch on that test
-    merge instead of the bare head."""
+    key as run and the attempt count as run_attempt. The batch runs from the head's tree with git's file modes, which
+    its sandbox binds read only, and the venv builds from the sealed one. A lease that names a graded commit runs its
+    batch on that test merge instead of the bare head."""
     if not lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: missing manifest digest")
     if not lease.unit.manifest:
@@ -354,8 +355,11 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
-    with pod.trees.shared(reading) as ((tree,), fetched):
-        venv, built = venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)
+    with (
+        pod.trees.shared(reading) as ((locked,), fetched),
+        pod.trees.shared(reading, sealed=False) as ((tree,), _),
+    ):
+        venv, built = venvs.venv_for(lockfile_digest(locked), locked, pod.venvs, pod.build)
         lab = run_tests.Lab(root, pod.ports, pod.whitelist, manifest, suite.flakes, pod.timeout, False)
         started = pod.clock()
         verdict = run_tests.run(lease.unit.members, tree, venv, lease.slots, lab)

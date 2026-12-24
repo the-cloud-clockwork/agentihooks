@@ -4212,7 +4212,7 @@ as before.
 | Kind | Trees | Executor inputs |
 |---|---|---|
 | `static` | head, base and grader, read only, shared by the pod's units; a gate whose step passes `--baseline-commit` runs in a private writable tree of the head | the gate the unit names from the grader tree's workflow, input registry and reusable workflows (see [The worker reads the same workflows](#the-worker-reads-the-same-workflows)), the venv of the head's `.github/test-requirements.lock` digest and the lease fields and secrets its steps read (see [What a gate's steps read](#what-a-gates-steps-read)) |
-| `test` | head, read only | the batch and its selected manifest records, read from the object store into its lease, the venv of the head's lockfile digest, `CI_LAB_FLAKES` and one pytest worker per slot |
+| `test` | the head's open tree, a second worktree that keeps git's file modes, bound read only by the unit's sandbox and shared by the head's test units; the venv builds from the sealed head | the batch and its selected manifest records, read from the object store into its lease, the venv of the head's lockfile digest, `CI_LAB_FLAKES` and one pytest worker per slot |
 | `stats` | a private copy of the head with the functions the head changes against the lease's base behind their trampolines, the base present in the pod's store, and the grader bound read only |  the tree as root, `CI_LAB_MUTATION_CACHE` and the venv of the copy's `.github/test-requirements.lock` digest |
 | `mutant` | the same private trampolined copy and read only grader | the same venv, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET`, `CI_LAB_MUTATION_CAP` and the tests that the stats records of the test files its manifest names show reaching the mutant's function, with their seconds |
 
@@ -5679,7 +5679,7 @@ verdict.
 | Runner | Runs from | Read only trees | Network |
 |---|---|---|---|
 | `run_static.run(gate, head_tree, base_tree, grader_tree, settings)` | The head tree | The grader tree and the base tree | Never |
-| `run_tests.run(batch, tree, venv, slots, lab)` | The tree the batch runs from | None | `lab.net` |
+| `run_tests.run(batch, tree, venv, slots, lab)` | The tree the batch runs from | That tree | `lab.net` |
 | `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT` | The grader tree; its pytest sessions run in the request's `tree` | The grader tree | Never |
 
 `run_static.run` prepares the step the way the workflow runs it:
@@ -5708,8 +5708,8 @@ It can still write into the head tree, its step summary and its private folders.
 
 Limitations:
 
-- Test units hold no read only trees: `run_tests` builds its `Sandbox` without `readonly` and
-  receives no grader or base tree.
+- A test unit's sandbox binds only the tree its batch runs from. The open trees of other heads keep
+  their write bits, so only the unit's own source is protected by the bind.
 - `RUNNER_TEMP` is writable, so a step can delete or replace its own `grader` or `base` symlink.
   That changes only what its own run reads; the trees stay unchanged.
 - The worker service runs both runners through `scripts.ci_lab.executors` (see
@@ -6026,19 +6026,21 @@ These tests prove the read only trees:
 
 | Test | Proves |
 |---|---|
+| `test_run_tests.py::test_a_batch_runs_with_its_source_tree_bound_read_only` | The exact bubblewrap arguments of a test batch, with and without network |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write` | Under real bubblewrap, a fixture copied from an open tree is editable, while a new file, a rewrite and `chmod` in the source fail with `EROFS` |
 | `test_run_static.py::test_the_step_runs_with_the_grader_and_base_trees_bound_read_only` | The exact bubblewrap arguments of a gate step: the root bind, the grader bind, the base bind, `--unshare-net`, `--die-with-parent` |
 | `test_run_static.py::test_a_step_cannot_write_into_the_grader_or_base_tree` | Under real bubblewrap, a step's writes through `$RUNNER_TEMP/grader` and `$RUNNER_TEMP/base` are refused, both trees stay empty and its write into `$GITHUB_WORKSPACE` lands |
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree` | With and without network, `chmod`, a rewrite and a new file under each tree fail with `EROFS` |
 
 In `feature-map.json`, `lab-static-read-only-trees` maps the bubblewrap arguments test of
 `test_run_static.py`. `lab-sandbox-read-only-trees` maps the `test_sandbox.py` tests that check
-the `--ro-bind` arguments and the `CannotRun` refusal without `bwrap`. The two write refusal tests
+the `--ro-bind` arguments and the `CannotRun` refusal without `bwrap`. The three write refusal tests
 above carry no feature entry; the job that runs them unskipped is mapped as
 `lab-sandbox-bwrap-pull-request-tier`, below.
 
 ### Pull request job under real bubblewrap
 
-The four tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
+The six tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
 on self hosted runners where bubblewrap cannot isolate. Each one first probes
 `bwrap --dev-bind / / --unshare-net true` and skips when `bwrap` is missing or the probe fails.
 The `lab-sandbox` job of the `Writer lock` workflow (`.github/workflows/writer-lock.yml`) runs
@@ -6050,6 +6052,7 @@ them on a GitHub hosted runner, where a skip turns the job red:
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[False]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[True]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_run_static.py::test_a_step_cannot_write_into_the_grader_or_base_tree` | `bubblewrap cannot create namespaces on this runner` |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write`, with and without network | `bubblewrap cannot create namespaces on this runner` |
 
 The job runs every test of the three files, so the argument and refusal tests that need no real
 bubblewrap run there too.
@@ -6238,7 +6241,7 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the four real bubblewrap tests. This job is the only place they run
+- The unit shards still skip the six real bubblewrap tests. This job is the only place they run
   in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
@@ -6279,10 +6282,10 @@ job:
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `CannotRun: bwrap is not installed, so a unit with read only trees cannot run` | The worker has no `bwrap` on `PATH`. Every static gate run needs it | `command -v bwrap` on the worker; install the `bubblewrap` package in the worker image |
+| `CannotRun: bwrap is not installed, so a unit with read only trees cannot run` | The worker has no `bwrap` on `PATH`. Every static gate and test unit run needs it | `command -v bwrap` on the worker; install the `bubblewrap` package in the worker image |
 | The unit log reads `bwrap: No permissions to create a new namespace` and the gate is red | The host blocks unprivileged user namespaces, as Ubuntu's AppArmor restriction does | `sysctl -n kernel.apparmor_restrict_unprivileged_userns` prints `1`; `bwrap --dev-bind / / --unshare-net true` fails |
 | A gate step that passes in Actions fails in the lab with `Read-only file system` | The step writes under `$RUNNER_TEMP/grader`, `$RUNNER_TEMP/base` or a path inside either tree, such as a tool cache | Find the path in the unit's `log.txt`; write outputs to `$RUNNER_TEMP`, the head tree or the private `HOME` instead |
-| A test unit wrote into the grader tree | Test units get no read only trees | See [Which units get read only trees](#which-units-get-read-only-trees) |
+| A test that passes in Actions fails in the lab with `Read-only file system` | The test writes into the checkout, which its sandbox binds read only | Copy the file to `tmp_path` and write there; the copy keeps git's file modes |
 | `CannotRun: no free port range` | Every range of the allocator is in use | The allocator holds `(last - first + 1) // width` ranges; run fewer units at once or widen the span |
 | The `lab-sandbox` job fails with `A lab sandbox test skipped, so bubblewrap did not isolate it on this runner.` | A real bubblewrap test skipped because the runner could not create namespaces | The skip reason in the job's `-rs` summary, such as `bubblewrap cannot create namespaces on this runner` |
 | `lab-sandbox` fails in `Let bubblewrap create user and network namespaces` on the probe, after the sysctl ran | The runner cannot create user or network namespaces even with the AppArmor restriction lifted | The `bwrap` error in the step log; `runs-on` must be `ubuntu-latest` and the job's class `hosted` |
