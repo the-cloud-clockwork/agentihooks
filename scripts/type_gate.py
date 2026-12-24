@@ -147,8 +147,11 @@ def _cgroup_number(path: Path) -> int | None:
     return int(text) if text.isdigit() else None
 
 
-def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
-    """Count the type errors of the given sources, every source when None, each in its run of the head's sources.
+def measure(
+    head: Path, files: list[str] | None = None, found: dict[str, list[dict[str, Any]]] | None = None
+) -> dict[str, int]:
+    """Count the type errors of the given sources, every source when None, each in its run of the head's sources, and
+    keep each file's errors in `found` when it is given.
 
     basedpyright keeps the types it infers across the files of one process, so the files it checks before a source
     can change what it counts there, while the files after it cannot. A source is therefore counted in its run of the
@@ -182,6 +185,8 @@ def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
                 path = Path(diagnostic["file"]).resolve().relative_to(root).as_posix()
                 if path in wanted:
                     counts[path] = counts.get(path, 0) + 1
+                    if found is not None:
+                        found.setdefault(path, []).append(diagnostic)
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     if peak >= _PEAK_KIB:
         raise GradeError(
@@ -481,14 +486,20 @@ def _report(head: dict[str, int], base: dict[str, int], errors: list[str]) -> in
 
 
 def _grade_tree(head: Path) -> int:
-    """Measure every graded source of the whole tree and grade it against its own committed baseline.
+    """Measure every graded source of the whole tree, grade it against its own committed baseline and print each error
+    of a file above it.
 
     A tree with no committed baseline allows no error in any file: every path defaults to zero allowed, so any
     measured error is growth.
     """
     base = load(head) or {}
     _validate_baseline(head, base)
-    counts = measure(head)
+    found: dict[str, list[dict[str, Any]]] = {}
+    counts = measure(head, found=found)
+    for path, errors in sorted(found.items()):
+        if counts[path] > base.get(path, 0):
+            for error in errors:
+                print(f"{path}:{error['range']['start']['line'] + 1}: {error['message']}")
     return _report(counts, base, _growth(base, counts, None))
 
 
