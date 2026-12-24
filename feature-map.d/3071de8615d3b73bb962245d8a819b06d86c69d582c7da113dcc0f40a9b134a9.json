@@ -1,0 +1,10 @@
+{
+  "id": "master-retire-moves-mail-of-every-inbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-retire-inbox",
+  "behaviour": "When the swarm shrinks and a backend master seat retires, the master scale step reads the seat's messages from every inbox that can hold them, the controller's and each joined hive's, moves each open one to the lead master seat once and withdraws the retire ask where it sits.",
+  "seam": "scripts.swarm_v2.master_scale.run",
+  "tests": [
+    "tests/test_swarm_v2_master_scale.py::test_a_retiring_master_hands_its_open_message_to_the_lead_once_from_the_inbox_that_holds_it"
+  ]
+}
