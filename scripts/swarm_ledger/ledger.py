@@ -4,7 +4,6 @@
 import argparse
 import collections
 import functools
-import importlib
 import itertools
 import json
 import os
@@ -133,9 +132,10 @@ from scripts.swarm_ledger import (
     storage,
     task_branches,
 )
+from scripts.swarm_ledger.adapters import hooks
 from scripts.swarm_ledger.repository import postgres
 
-importlib.import_module("hooks.config")
+_ = hooks.Hooks().config
 repository = storage.default()
 
 BASE = "" if ledger_link.remote() else ledger_link.base()
