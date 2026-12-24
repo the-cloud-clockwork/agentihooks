@@ -33,6 +33,7 @@ def _answers(
     monkeypatch: pytest.MonkeyPatch,
     *,
     runs: list[str] | None = None,
+    succeeded: list[str] | None = None,
     green: set[str] | None = None,
     message: str = "",
     tip: str = "",
@@ -47,6 +48,8 @@ def _answers(
         if "/check-runs?" in path:
             commit = path.split("/commits/")[1].split("/")[0]
             return {"check_runs": [{"conclusion": "success" if commit in (green or set()) else "failure"}]}
+        if path.endswith("&status=success"):
+            return {"workflow_runs": [{"head_sha": sha} for sha in succeeded or []]}
         if "/dev-push.yml/" in path:
             return {
                 "workflow_runs": [
@@ -71,6 +74,14 @@ def test_the_selection_covers_a_push_whose_short_set_was_not_green(
     assert sorted(asked[1:]) == sorted(
         f"repos/o/r/commits/{commit}/check-runs?check_name=Short%20set" for commit in commits[:3]
     )
+
+
+@pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
+def test_the_selection_finds_a_green_push_older_than_the_newest_runs(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answers(monkeypatch, runs=[commits[3], commits[2]], succeeded=[commits[0]], green={commits[0]})
+    assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[0]
 
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")

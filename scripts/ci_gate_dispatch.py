@@ -39,9 +39,9 @@ def contains(head: str, commit: str) -> bool:
     return found.returncode == 0
 
 
-def short_runs(repository: str) -> list[dict[str, Any]]:
-    """The newest runs of the short set, newest first."""
-    query = f"branch={BRANCH}&event=push&per_page={CANDIDATES}"
+def short_runs(repository: str, status: str = "") -> list[dict[str, Any]]:
+    """The newest runs of the short set, newest first, of one status when it is given."""
+    query = f"branch={BRANCH}&event=push&per_page={CANDIDATES}" + (f"&status={status}" if status else "")
     return _api(f"repos/{repository}/actions/workflows/{SHORT_RUN}/runs?{query}")["workflow_runs"]
 
 
@@ -52,15 +52,17 @@ def graded(repository: str, commit: str) -> bool:
 
 
 def selection_base(repository: str, before: str, head: str) -> str:
-    """The newest commit in the head's history whose short set was green, else the commit before the push."""
-    heads = dict.fromkeys(str(run["head_sha"]) for run in short_runs(repository))
-    held = [commit for commit in heads if commit != head and contains(head, commit)]
-    with ThreadPoolExecutor(READERS) as pool:
-        for start_at in range(0, len(held), READERS):
-            batch = held[start_at : start_at + READERS]
-            for commit, green in zip(batch, pool.map(partial(graded, repository), batch), strict=True):
-                if green:
-                    return commit
+    """The newest commit in the head's history whose short set was green, else the commit before the push. The newest
+    successful runs are read as well, since a long red stretch pushes the last green one out of the newest runs."""
+    for status in ("", "success"):
+        heads = dict.fromkeys(str(run["head_sha"]) for run in short_runs(repository, status))
+        held = [commit for commit in heads if commit != head and contains(head, commit)]
+        with ThreadPoolExecutor(READERS) as pool:
+            for start_at in range(0, len(held), READERS):
+                batch = held[start_at : start_at + READERS]
+                for commit, green in zip(batch, pool.map(partial(graded, repository), batch), strict=True):
+                    if green:
+                        return commit
     return before if contains(head, before) else f"{head}^"
 
 
