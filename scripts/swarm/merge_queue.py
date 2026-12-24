@@ -43,7 +43,7 @@ MERGE = """mutation($id: ID!, $head: GitObjectID!) {
 POLL = 15
 TIMEOUT = 20
 ATTEMPTS = 40
-LISTED = 300
+COMPARE_FILE_LIMIT = 300
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")
 
 
@@ -226,14 +226,14 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any, run: Callabl
 
 
 def current_files(raw: dict[str, Any], run: Callable[..., Any]) -> int:
-    """The files the head changes against the current tip of its base branch. A comparison lists at most ``LISTED``
-    files, so a full list never lowers the count GitHub reported."""
+    """The files the head changes against the current tip of its base branch. A comparison lists at most
+    ``COMPARE_FILE_LIMIT`` files, so a full list never lowers the count GitHub reported."""
     path = f"repos/{raw['repository']['nameWithOwner']}/compare/{raw['baseRefName']}...{raw['headRefOid']}"
     compared = rest(path, run)
     files = compared.get("files") if isinstance(compared, dict) else None
     if not isinstance(files, list) or not files:
         raise SwarmError("delivery size against current dev is unverified; GitHub listed no files for the comparison")
-    return len(files) if len(files) < LISTED else max(len(files), raw["changedFiles"])
+    return len(files) if len(files) < COMPARE_FILE_LIMIT else max(len(files), raw["changedFiles"])
 
 
 def size_admission(url: str, raw: dict[str, Any], journal: Any, run: Callable[..., Any]) -> dict[str, Any]:
