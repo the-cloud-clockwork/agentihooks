@@ -28,16 +28,23 @@ def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms
     return {"prepared": found, "numeric": numeric, "details": details}
 
 
+def owner(runtime: Any) -> Any:
+    return getattr(runtime.quota_snapshot, "__self__", runtime)
+
+
+def seated(store: Any, slug: str) -> set[tuple[str, str, str]]:
+    return {(agent.name, agent.harness, agent.account) for agent in store.agents(slug)}
+
+
 def gather_by(
     deadline: Deadline, slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int
 ) -> dict[str, Any]:
-    """The quota inputs read by ``deadline``. The reading runs on a copy of the runtime, whose changes reach the shared
-    one only when it ends in time; a reading still running then is left to end alone, so the caller lets go of the
-    placement lock at once."""
+    """The quota inputs read by ``deadline``, with the runtime fields the reading set. It runs on a copy of the runtime,
+    so the shared one keeps its fields until the decision is stored; a reading still running at the deadline is left to
+    end alone, so the caller lets go of the placement lock at once."""
     if deadline.expired:
         raise cpu_worker.Expired("quota snapshot deadline ended")
-    shared = getattr(runtime.quota_snapshot, "__self__", runtime)
-    own = copy(shared)
+    own = copy(owner(runtime))
     fields: dict[str, Any] = own.__dict__
     before = dict(fields)
     reader = ThreadPoolExecutor(1, thread_name_prefix="tick-quota-read")
@@ -47,8 +54,8 @@ def gather_by(
     if not reading.done():
         raise cpu_worker.Expired("quota snapshot deadline ended")
     found = reading.result()
-    shared.__dict__.update({name: value for name, value in fields.items() if before.get(name, own) is not value})
-    return found
+    changed = {name: value for name, value in fields.items() if before.get(name, own) is not value}
+    return {**found, "fields": changed, "seated": seated(store, slug)}
 
 
 def refresh(
@@ -68,17 +75,23 @@ def refresh(
     authority = tick.panic.state(store, slug)
     with tick.PLACING:
         found = gather_by(deadline, slug, config, store, ledger, runtime, now_ms)
-        if store.config(slug) != config or tick.panic.state(store, slug) != authority:
-            raise RevisionConflict("quota placement authority changed")
+    while True:
         with timing.step("quota worker") as record:
             reply = cpu_worker.WORKER.run(quota_compute.JOB, found["numeric"], deadline)
             if record is not None:
                 record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
-        if deadline.expired:
-            raise cpu_worker.Expired("quota application deadline ended")
-        timing.keep()
-        prepared = found["prepared"]
-        prepared["decision"] = runtime.quota_accept(reply.value, found["details"])
-        return capacity.apply(slug, config, store, ledger, runtime, now_ms, prepared) + quota_notice.notices(
-            slug, store, now_ms
-        )
+        with tick.PLACING:
+            if deadline.expired:
+                raise cpu_worker.Expired("quota application deadline ended")
+            if store.config(slug) != config or tick.panic.state(store, slug) != authority:
+                raise RevisionConflict("quota placement authority changed")
+            if seated(store, slug) - found["seated"]:
+                found = gather_by(deadline, slug, config, store, ledger, runtime, now_ms)
+                continue
+            timing.keep()
+            owner(runtime).__dict__.update(found["fields"])
+            prepared = found["prepared"]
+            prepared["decision"] = runtime.quota_accept(reply.value, found["details"])
+            return capacity.apply(slug, config, store, ledger, runtime, now_ms, prepared) + quota_notice.notices(
+                slug, store, now_ms
+            )

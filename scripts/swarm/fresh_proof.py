@@ -253,7 +253,7 @@ def _quota_pass_recovery() -> bool:
         patch.object(capacity, "apply", Mock(return_value=["stored"])),
         patch.object(quota_notice, "notices", Mock(return_value=[])),
     ):
-        store = SimpleNamespace(config=Mock(return_value=None))
+        store = SimpleNamespace(config=Mock(return_value=None), agents=Mock(return_value=[]))
         stored = quota_path.refresh("probe", None, store, None, runtime, 0, Deadline.after(60))
     return stored == ["stored"] and readings == [reset]
 

@@ -14,7 +14,7 @@
     "tests/tick/test_quota_worker.py::test_quota_snapshot_contains_only_declared_plain_fields",
     "tests/tick/test_quota_off_placer.py::test_quota_wait_frees_placement_but_keeps_dispatch_after_apply",
     "tests/tick/steps/test_quota_notice.py::test_quota_notice",
-    "tests/tick/test_quota_parent_path.py::test_quota_reads_once_computes_and_applies_under_the_parent_lock",
+    "tests/tick/test_quota_parent_path.py::test_quota_reads_once_and_applies_under_the_parent_lock_after_an_unlocked_worker_wait",
     "tests/tick/test_quota_parent_path.py::test_failed_quota_worker_has_no_inline_fallback_or_parent_writes",
     "tests/tick/test_quota_parent_path.py::test_closed_parent_pass_rejects_an_early_worker_reply",
     "tests/tick/test_quota_integration.py::test_quota_child_matches_independent_base_with_declared_master_and_warning",

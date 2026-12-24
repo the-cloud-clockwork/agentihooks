@@ -24,10 +24,19 @@ class Owner:
         return decision
 
 
+def seat(name: str, account: str = "pool") -> SimpleNamespace:
+    return SimpleNamespace(name=name, harness="claude", account=account)
+
+
 @pytest.fixture
 def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     lock = Lock()
-    state: dict[str, Any] = {"config": "same", "panic": None, "numeric": {"demand": {"eng": 1}}}
+    state: dict[str, Any] = {
+        "config": "same",
+        "panic": None,
+        "numeric": {"demand": {"eng": 1}},
+        "agents": [seat("one"), seat("two")],
+    }
     during: list[Any] = []
     readings: list[dict[str, Any]] = []
 
@@ -52,7 +61,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         readings=readings,
         applied=applied,
         runtime=Owner(),
-        store=SimpleNamespace(config=lambda slug: state["config"]),
+        store=SimpleNamespace(config=lambda slug: state["config"], agents=lambda slug: list(state["agents"])),
     )
 
 
@@ -67,8 +76,11 @@ def test_inputs_that_move_while_quota_computes_still_store_the_decision_of_the_o
     computed: list[Any] = []
 
     def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        assert not parent.lock.locked()
+        assert parent.runtime.rows == ["earlier pass"]
         computed.append(numeric)
         parent.state["numeric"] = {"demand": {"eng": 2}}
+        parent.state["agents"].pop()
         return SimpleNamespace(value={"attempt": len(computed)}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
@@ -77,6 +89,28 @@ def test_inputs_that_move_while_quota_computes_still_store_the_decision_of_the_o
     assert computed == parent.readings == [{"demand": {"eng": 1}}]
     assert parent.applied.call_args.args[6] == {"decision": {"attempt": 1}}
     assert not parent.lock.locked()
+
+
+@pytest.mark.feature("quota-single-bounded-reading")
+@pytest.mark.parametrize("placed", [seat("three"), seat("two", "other")], ids=["new seat", "seat on another account"])
+def test_a_seat_placed_while_quota_computes_is_read_and_computed_before_the_decision_is_stored(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, placed: SimpleNamespace
+) -> None:
+    computed: list[Any] = []
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        computed.append(numeric)
+        if len(computed) == 1:
+            parent.state["agents"].append(placed)
+            parent.state["numeric"] = {"demand": {"eng": 0}}
+        return SimpleNamespace(value={"attempt": len(computed)}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+
+    assert refresh(parent, Deadline.after(10)) == ["stored", "notice"]
+    assert computed == parent.readings == [{"demand": {"eng": 1}}, {"demand": {"eng": 0}}]
+    parent.applied.assert_called_once()
+    assert parent.applied.call_args.args[6] == {"decision": {"attempt": 2}}
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
@@ -141,11 +175,9 @@ def test_settings_or_panic_that_change_during_the_quota_reading_store_nothing(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
     parent.during.append(lambda: parent.state.update({changed: "changed"}))
-    worker = Mock()
-    monkeypatch.setattr(cpu_worker.WORKER, "run", worker)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={}, pid=1, cpu_s=0.1)))
     with pytest.raises(RevisionConflict, match="^quota placement authority changed$"):
         refresh(parent, Deadline.after(10))
-    worker.assert_not_called()
     parent.applied.assert_not_called()
     assert not parent.lock.locked()
 

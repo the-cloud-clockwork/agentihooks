@@ -98,7 +98,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         assert slug == "quota"
         return state["config"]
 
-    store = SimpleNamespace(config=configured)
+    store = SimpleNamespace(config=configured, agents=lambda slug: [])
     runtime = SimpleNamespace(
         quota_capacity=Mock(side_effect=AssertionError("inline computation")),
         quota_snapshot=snapshot,
@@ -111,7 +111,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("active_panic", [False, True])
-def test_quota_reads_once_computes_and_applies_under_the_parent_lock(
+def test_quota_reads_once_and_applies_under_the_parent_lock_after_an_unlocked_worker_wait(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, active_panic: bool
 ) -> None:
     parent.state["panic"] = tick.panic.Panic(1, "quota repair", False, ()) if active_panic else None
@@ -123,7 +123,7 @@ def test_quota_reads_once_computes_and_applies_under_the_parent_lock(
     monkeypatch.setattr(timing, "keep", kept)
 
     def run(job: str, payload: Any, deadline: Deadline) -> Any:
-        assert parent.lock.locked()
+        assert not parent.lock.locked()
         assert job == quota_compute.JOB
         assert deadline is budget
         assert payload == parent.state["numeric"]
