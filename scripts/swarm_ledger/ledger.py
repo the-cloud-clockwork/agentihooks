@@ -1064,11 +1064,17 @@ def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict
 
 def refuse_unmarked_landing(args: argparse.Namespace, fields: dict[str, Any]) -> None:
     """Exit when the write closes an unmarked task whose landing needs a fresh session check. GitHub is read here,
-    before the write is sent, so the ledger never waits for it while it writes."""
+    before the write is sent, so the ledger never waits for it while it writes. The write refuses an unknown task."""
     if fields.get("state") != "done":
         return
     swarm = ports.swarm()
-    task = {**cast("dict[str, Any]", resource(args.slug, f"tasks/{args.id}")), **fields}
+    try:
+        row = cast("dict[str, Any]", resource(args.slug, f"tasks/{args.id}"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return
+        raise
+    task = {**row, **fields}
     try:
         refused = swarm.fresh_proof.unmarked(task)
     except swarm.store.SwarmError as exc:
