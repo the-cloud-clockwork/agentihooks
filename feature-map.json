@@ -10207,7 +10207,7 @@
       "id": "brain-task-recall",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/dk3",
-      "behaviour": "A session bound to a swarm task receives at session start the brain's vault search hits for the significant words of its task title, framed as recalled context and capped by the brain payload limit; no block without a bound task, a readable task, a reachable search or a hit matching half the query words.",
+      "behaviour": "A session bound to a swarm task receives at session start the brain's vault search hits for the significant words of its task title, framed as recalled context and capped by the brain payload limit; no block without a bound task, a readable task, a reachable search or a hit matching half the query words. The search asks for the projects of the repositories the task declares, else for the project the session start resolved, so text of another project stays out and text that names no project stays in; a project that cannot be named sends no filter.",
       "seam": "hooks.context.brain_adapter.task_recall and inject_on_session_start",
       "tests": [
         "tests/context/test_task_recall.py::test_a_bound_task_recalls_brain_hits_for_its_title",
@@ -10220,7 +10220,11 @@
         "tests/context/test_task_recall.py::test_an_unbound_session_reads_no_ledger",
         "tests/context/test_task_recall.py::test_a_task_without_a_title_searches_nothing",
         "tests/context/test_task_recall.py::test_a_hit_matching_exactly_half_the_words_is_kept",
-        "tests/context/test_task_recall.py::test_the_payload_cap_trims_trailing_space_before_the_ellipsis"
+        "tests/context/test_task_recall.py::test_the_payload_cap_trims_trailing_space_before_the_ellipsis",
+        "tests/context/test_task_recall.py::test_recall_shows_the_session_project_and_text_without_a_project",
+        "tests/context/test_task_recall.py::test_the_repositories_a_task_declares_replace_the_session_project",
+        "tests/context/test_task_recall.py::test_a_project_that_cannot_be_named_filters_nothing",
+        "tests/context/test_task_recall.py::test_session_start_recalls_for_the_project_it_resolved"
       ]
     },
     {
