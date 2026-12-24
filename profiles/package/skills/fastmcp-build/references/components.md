@@ -106,10 +106,12 @@ mcp.add_middleware(ResponseLimitingMiddleware(max_size=80_000))
 
 ```python
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any
 
 from fastmcp import Context, FastMCP
 from fastmcp.server.lifespan import lifespan
+from mcp.types import ToolAnnotations
+from pydantic import Field
 
 
 @lifespan
@@ -120,8 +122,8 @@ async def store(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
 mcp = FastMCP("orders", lifespan=store)
 
 
-@mcp.tool
-async def state(number: int, ctx: Context) -> str:
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+async def state(number: Annotated[int, Field(description="Order number")], ctx: Context) -> str:
     """Return the state of one order."""
     return ctx.lifespan_context["orders"][number]
 ```

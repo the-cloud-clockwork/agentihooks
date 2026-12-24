@@ -5,15 +5,19 @@ Contents: in memory, over HTTP without a port, connecting to a real server, what
 ## In memory
 
 ```python
+from typing import Annotated
+
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
 
 mcp = FastMCP("orders", mask_error_details=True)
 
 
-@mcp.tool
-def state(number: int) -> str:
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+def state(number: Annotated[int, Field(description="Order number")]) -> str:
     """Return the state of one order."""
     if number != 1:
         raise ToolError(f"no order {number}")
@@ -41,11 +45,12 @@ import asyncio
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_headers
 from fastmcp.utilities.tests import asgi_client
+from mcp.types import ToolAnnotations
 
 mcp = FastMCP("who")
 
 
-@mcp.tool
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 def caller() -> str:
     """Return the caller the request names."""
     return get_http_headers().get("x-notes-caller", "")

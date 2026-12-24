@@ -1,12 +1,12 @@
 version: 1
 instructions: |
   agentihooks keeps this session's rules and skills on demand. Before the first change a rule covers, call
-  doctrine_read with its id or a citation; doctrine_index lists every id with one line on what it holds. Both answer
-  from the calling session's own profile home and refuse a call that names none.
+  doctrine_read with its id or a citation; doctrine_index lists the ids kept on demand with one line on what each holds.
+  Both answer from the calling session's profile home, or from the one passed as home, and refuse when neither is known.
 
   Read one document at a time and only the one the next step needs. A document changed on disk is served from the home
   it was rendered into, so read it again after the profile renders. The other tools of this server act for the calling
-  session: pass the session id they ask for and never another session's.
+  session: where one takes a session id, pass your own and never another session's.
 sections:
   skill/fastmcp-build:
     digest: >

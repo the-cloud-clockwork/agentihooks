@@ -1,7 +1,7 @@
 # Moving to FastMCP 4 and SDK 2
 
-Pin `fastmcp>=4.2,<5` and `mcp>=2.4,<3` together: FastMCP 4 needs SDK 2, and code on the SDK's old server module stops
-importing the moment SDK 2 is installed. Move every user of either package in the same landing.
+Pin `fastmcp>=4.2.11,<5` and `mcp>=2.4.1,<3` together: FastMCP 4 needs SDK 2, and code on the SDK's old server module
+stops importing the moment SDK 2 is installed. Move every user of either package in the same landing.
 
 ## Names that are gone
 

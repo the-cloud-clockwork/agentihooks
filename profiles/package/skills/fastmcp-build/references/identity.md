@@ -11,11 +11,12 @@ started it. The caller is in the request.
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_headers
+from mcp.types import ToolAnnotations
 
 mcp = FastMCP("notes")
 
 
-@mcp.tool
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 def my_notes() -> list[str]:
     """List the notes of the calling session."""
     caller = get_http_headers().get("x-notes-caller", "")
@@ -41,19 +42,27 @@ def my_notes() -> list[str]:
 ## Tokens
 
 ```python
+from typing import Annotated
+
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import JWTVerifier, require_scopes
 from fastmcp.server.dependencies import get_access_token
+from mcp.types import ToolAnnotations
+from pydantic import Field
 
 verifier = JWTVerifier(jwks_uri="https://issuer.example/keys", issuer="https://issuer.example", audience="notes")
 mcp = FastMCP("notes", auth=verifier)
+NOTES = {("client-1", "first"): "# First"}
 
 
-@mcp.tool(auth=require_scopes("notes:write"))
-def delete_note(name: str) -> str:
+@mcp.tool(auth=require_scopes("notes:write"), annotations=ToolAnnotations(destructive_hint=True))
+def delete_note(name: Annotated[str, Field(description="Name of the note")]) -> str:
     """Delete one note of the token's owner."""
     token = get_access_token()
-    return f"{name} deleted for {token.client_id if token else 'nobody'}"
+    if token is None or NOTES.pop((token.client_id, name), None) is None:
+        raise ToolError(f"no note {name} of this caller")
+    return f"{name} deleted"
 ```
 
 - `auth` on a component hides it from a caller without the scope and refuses the call.

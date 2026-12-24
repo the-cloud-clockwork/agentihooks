@@ -20,6 +20,26 @@ TEXTS = [PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md", *sorted(SKILL.rglob("*
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.M | re.S)
 CODE = re.compile(r"`([^`\n]+)`")
 DOTTED = re.compile(r"(?:fastmcp|mcp|FastMCP|Client|Context|client|ctx)(?:\.\w+)+")
+BARE = re.compile(r"(?<![\w./\"'{])(?:[a-z]+(?:_[a-z]+)+(?![\w./])|[a-z]+(?==))")
+OWNERS = [
+    "FastMCP",
+    "FastMCP.enable",
+    "FastMCP.mount",
+    "FastMCP.tool",
+    "Client",
+    "fastmcp.FastMCP.run_http_async",
+    "fastmcp.client.transports.StreamableHttpTransport",
+    "fastmcp.server.dependencies",
+    "fastmcp.server.dependencies.get_http_headers",
+    "fastmcp.server.middleware.Middleware",
+    "fastmcp.server.middleware.Middleware.on_call_tool",
+    "fastmcp.server.middleware.rate_limiting.RateLimitingMiddleware",
+    "fastmcp.server.middleware.response_limiting.ResponseLimitingMiddleware",
+    "mcp.types.CallToolResult",
+    "mcp.types.ResourceTemplate",
+    "mcp.types.Tool",
+    "mcp.types.ToolAnnotations",
+]
 ROW = re.compile(r"^\| (`[^|]*`) \| (.*) \|$", re.M)
 OBJECTS = {"mcp": "FastMCP", "client": "Client", "ctx": "Context"}
 FORWARDS = {"FastMCP.run": "fastmcp.FastMCP.run_http_async", "fastmcp.utilities.tests.asgi_client": "fastmcp.Client"}
@@ -52,6 +72,21 @@ def _prose_names(text: str) -> Iterator[str]:
             head, _, rest = name.partition(".")
             module = head == "mcp" and rest.split(".")[0] in ("types", "server", "client", "shared")
             yield name if module else f"{OBJECTS.get(head, head)}.{rest}"
+
+
+def _bare_names(text: str) -> set[str]:
+    """The arguments and fields that inline code names without their owner."""
+    return {name for code in CODE.findall(BLOCK.sub("", text)) for name in BARE.findall(code)}
+
+
+def _known_words() -> set[str]:
+    """Every parameter, attribute and field of the things the texts write arguments and fields for."""
+    known: set[str] = set()
+    for owner in map(_resolve, OWNERS):
+        known |= {*dir(owner), *getattr(owner, "model_fields", {})}
+        if callable(owner):
+            known |= set(inspect.signature(owner).parameters)
+    return known
 
 
 def _parameters(name: str, target: Callable[..., Any]) -> set[str]:
@@ -123,6 +158,23 @@ def test_every_name_in_the_prose_exists(path: Path) -> None:
     assert faults == []
 
 
+@pytest.mark.parametrize("path", TEXTS, ids=lambda path: path.name)
+@pytest.mark.feature("fastmcp-text-names-exist")
+def test_every_bare_argument_and_field_in_the_prose_exists(path: Path) -> None:
+    text = path.read_text()
+    gone = set(_gone(text)) if path == MIGRATION else set()
+
+    assert _bare_names(text) - gone - _known_words() == set()
+
+
+@pytest.mark.feature("fastmcp-text-names-exist")
+def test_a_planted_false_argument_is_found() -> None:
+    assert _bare_names("Set `stateless_htp=True` and `list_page_sizes`.") - _known_words() == {
+        "stateless_htp",
+        "list_page_sizes",
+    }
+
+
 @pytest.mark.parametrize("path", [*TEXTS, SERVER], ids=lambda path: path.name)
 @pytest.mark.feature("fastmcp-text-names-exist")
 def test_every_import_call_and_keyword_in_the_examples_exists(path: Path) -> None:
@@ -168,6 +220,35 @@ def test_a_planted_false_name_is_found(planted: str, fault: str) -> None:
 def test_every_example_runs(path: Path) -> None:
     for source in BLOCK.findall(path.read_text()):
         exec(compile(source, str(path), "exec"), {"__name__": "example"})
+
+
+@pytest.mark.parametrize("path", [SERVER, *sorted((SKILL / "references").glob("*.md"))], ids=lambda path: path.name)
+@pytest.mark.feature("fastmcp-text-names-exist")
+async def test_every_example_tool_carries_annotations_and_describes_its_arguments(path: Path, tmp_path: Path) -> None:
+    from fastmcp import FastMCP
+
+    text = path.read_text()
+    sources = [text] if path == SERVER else BLOCK.findall(text)
+    tools: list[Any] = []
+    for source in sources:
+        space: dict[str, Any] = {"__name__": "example"}
+        exec(compile(source, str(path), "exec"), space)
+        server = space["build_server"](tmp_path) if path == SERVER else space.get("mcp")
+        for provider in server.providers if isinstance(server, FastMCP) else []:
+            tools += await provider.list_tools()
+
+    assert len(tools) == sum(len(re.findall(r"^ *@mcp\.tool\b", source, re.M)) for source in sources)
+    assert [tool.name for tool in tools if tool.annotations is None] == []
+    properties = [(tool.name, name, row) for tool in tools for name, row in tool.parameters["properties"].items()]
+    assert [(tool, name) for tool, name, row in properties if not row.get("description")] == []
+
+
+@pytest.mark.feature("fastmcp-text-names-exist")
+def test_the_migration_page_pins_what_the_package_pins() -> None:
+    pins = re.findall(r'^    "((?:fastmcp|mcp)[<>=][^"]*)"', (PACKAGE.parents[1] / "pyproject.toml").read_text(), re.M)
+
+    assert len(pins) == 2
+    assert all(f"`{pin}`" in MIGRATION.read_text() for pin in pins)
 
 
 @pytest.mark.feature("fastmcp-text-names-exist")
