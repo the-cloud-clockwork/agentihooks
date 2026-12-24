@@ -1,0 +1,11 @@
+{
+  "id": "mcp-http-registration",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "agentihooks init registers the shared MCP server by its url in the Claude, Codex and Copilot settings, each entry naming its harness. The Claude and Codex entries carry the caller's variables as references the harness fills per session, and never the values of the shell that ran init.",
+  "seam": "scripts.install._build_mcp_config and scripts.targets.codex_target.codex_mcp_entry",
+  "tests": [
+    "tests/test_install_validation.py::TestMcpTransportModes::test_the_entry_names_its_harness_and_carries_the_caller_as_references",
+    "tests/test_codex_target.py::TestHooksUtilsTransport::test_the_caller_headers_reach_codex_as_variables_it_reads_itself"
+  ]
+}
