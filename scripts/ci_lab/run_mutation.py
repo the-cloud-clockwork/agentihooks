@@ -108,6 +108,15 @@ def run_items(session: pytest.Session, items: Sequence[pytest.Item]) -> int:
     return 0
 
 
+@dataclass(frozen=True, eq=False)
+class TracePlugin:
+    """The two pytest hooks of a trace, hashed by identity: pytest puts a hook's plugins in a set for a test that sits
+    outside the folder of a loaded conftest."""
+
+    pytest_runtest_logstart: Callable[[], None]
+    pytest_runtest_logreport: Callable[[pytest.TestReport], None]
+
+
 class Recorder:
     """Credits each trampolined function a test reaches to that test and sums the test's seconds."""
 
@@ -115,9 +124,9 @@ class Recorder:
         self.tests: dict[str, set[str]] = {}
         self.durations: dict[str, float] = {}
 
-    def plugin(self) -> SimpleNamespace:
+    def plugin(self) -> TracePlugin:
         """Return the pytest plugin that starts each test afresh and records each of its reports."""
-        return SimpleNamespace(pytest_runtest_logstart=self.start, pytest_runtest_logreport=self.record)
+        return TracePlugin(self.start, self.record)
 
     def start(self) -> None:
         """Forget the hits of the test before."""
