@@ -10,6 +10,7 @@
     "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_ruleset_or_branch_protection_request_sent_with_curl",
     "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_deleting_a_repository",
     "tests/test_master_coding.py::test_the_shell_guard_leaves_a_master_curl_reads_and_other_calls",
-    "tests/test_master_coding.py::test_the_curl_and_repository_deletion_refusal_binds_the_master_alone"
+    "tests/test_master_coding.py::test_the_curl_and_repository_deletion_refusal_binds_the_master_alone",
+    "tests/swarm/test_fresh_checks.py::test_the_graphql_protection_check_fails_once_a_curl_change_passes_or_a_curl_read_is_refused"
   ]
 }

@@ -2139,24 +2139,32 @@ def blocked_task_reopens() -> bool:
 
 def graphql_protection_refused() -> bool:
     """Whether the master is refused a ruleset or branch protection change sent through GraphQL inline, from a query
-    file and through a pipe, while a read passes."""
+    file and through a pipe, the same change sent with curl and the deletion of a repository, while reads pass."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
     from hooks.context import master_coding
 
     change = "mutation { updateRepositoryRuleset(input: {}) { clientMutationId } }"
-    commands = (
+    api = "https://api.github.com"
+    refused = (
         f"gh api graphql -f query='{change}'",
         "gh api graphql -F query=@change.graphql",
         "cat change.graphql | gh api graphql -F query=@-",
+        f"curl {api}/graphql -d '{change}'",
+        f"curl -X PUT {api}/repos/o/r/rulesets/1",
+        f"curl -X DELETE {api}/repos/o/r",
+        "gh api -X DELETE repos/o/r",
+    )
+    reads = (
         "gh api graphql -f query='{ repository { branchProtectionRules { nodes { id } } } }'",
+        f"curl {api}/repos/o/r/rulesets/1",
     )
     with TemporaryDirectory() as folder, patch.object(master_coding, "is_master", return_value=True):
         (Path(folder) / "change.graphql").write_text(change)
-        payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in commands]
+        payloads = [{"cwd": folder, "tool_input": {"command": command}} for command in (*refused, *reads)]
         answers = [master_coding.protection_refusal(payload) for payload in payloads]
-    return answers == [master_coding.PROTECTION_REFUSAL] * 3 + [""]
+    return answers == [master_coding.PROTECTION_REFUSAL] * len(refused) + [""] * len(reads)
 
 
 def hand_started_master_record() -> bool:

@@ -1222,6 +1222,22 @@ def test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_
         assert not check()
 
 
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    ("name", "pattern"),
+    [("PROTECTION_PATH", "(?!)"), ("REPOSITORY_PATH", "(?!)"), ("GITHUB_ADDRESS", "(?!)()"), ("BODY", "")],
+)
+def test_the_graphql_protection_check_fails_once_a_curl_change_passes_or_a_curl_read_is_refused(
+    name: str, pattern: str
+) -> None:
+    from hooks.context import master_coding
+
+    check = fresh_proof.CHECKS["graphql-protection-refused"]
+    assert check()
+    with patch.object(master_coding, name, re.compile(pattern)):
+        assert not check()
+
+
 @pytest.mark.feature("openbao-header-refusal")
 def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content() -> None:
     from scripts import openbao_kv
