@@ -44,11 +44,11 @@ roles: [engineer, expert, master, planner, qa, reviewer]
 
 - No comments: only a docstring (function/method/class) + one ≤20-line file header (module docstring in Python).
 - Tool directives survive, no trailing prose: `noqa`, `type: ignore`, `pragma`, `pyright:`, `ruff:`, `fmt:`, `isort:`, `nosec`, `NOSONAR`, `nosemgrep`, `shellcheck`, `eslint-disable`, `@ts-`, shebang, encoding cookie.
-- No multi-line prose outside docstring/header, incl. a bare string used as a comment.
+- No multi-line prose outside docstring/header, incl. a bare string comment.
 - Needs a comment → better name/smaller unit.
-- Why → commit message; must-hold rule → test/lint rule — neither lives as prose in code.
+- Why → commit message; must-hold rule → test/lint rule — neither as prose in code.
 - Every function fully annotated (params except `self`/`cls`, `*args`/`**kwargs`, + return type); gates hold new/changed, sweeps the rest.
-- Strict checker passes once a package's baseline is empty; till then error count shrinks only, new files start at zero.
+- Strict checker passes once a package's baseline is empty; till then errors only shrink, new files start at zero.
 - Gates grade changed lines first, then whole tree (§8); comment-free list only grows.
 
 ## 4. The Cycle — How a Change Is Made
@@ -90,10 +90,10 @@ Classified by what consumes it, not file name.
 
 ### 4.4 Review — Readers Critique, Authors Fix
 
-- One reader (not the author) reads the landed commit once, never blocking the landing (CI §3); cites a rule/line per finding.
+- One reader (not the author) reads the landed commit once, never blocking (CI §3); checks each docstring sentence from a removed comment against the code, reports a false one; cites a rule/line per finding.
 - **Reader launches per swarm task are capped in code** by `AGENTIHOOKS_REVIEW_READERS` (default 2) for an agent pinned to that task; a replacement for a gone reader counts against the cap.
 - Reader never edits/codes; author fixes next push, no second round.
-- Dispute settled by evidence, never argument.
+- Evidence settles disputes, not argument.
 - Recurring pattern → a rule: lint, Semgrep (`.semgrep-incidents`/`.semgrep/features`, red+clean fixtures), or test in the delivery — never a comment.
 - **Review closes** after that one reading, once each finding is fixed or answered. An open Spec finding becomes a follow-up (an issue, or a swarm follow-up where the repo has none) that the master or operator turns into a task (§9); the spec stays open until it closes.
 
@@ -121,7 +121,7 @@ Ops/troubleshooting behaviour change → code via §4.2 (CI §2); ops task recor
 ## 5. Changing Structure Safely — Refactors
 
 - One kind per landing: 1) move/extract verbatim; 2) rename with a map; 3) comments+annotations only (§3 sweep); 4) simplify; only kind 4 changes shape.
-- Equivalence proven, never argued: same inputs → same outputs byte-for-byte; CI compares base/head on recorded inputs.
+- Equivalence proven: same inputs → same outputs byte-for-byte; CI compares base/head on recorded inputs.
 - Refactor carries a sanity proof: a planted change in the moved code must fail equivalence, run id in the commit.
 - Glue is gate-computed, never self-declared; fully tested and mutated.
 - Tests keep assertions; a refactor changes call sites/imports only.
@@ -157,9 +157,9 @@ Ops/troubleshooting behaviour change → code via §4.2 (CI §2); ops task recor
 
 ### 6.2 What makes a gate
 
-- Not a gate till a planted fault turns it red: new/changed gates ship a both-ways proof (green/red on a named plant).
-- Gates grade by walking the source tree; a hand-kept list lets moved code escape — uncovered = red.
-- A gate reports its full count; a capped/sampled summary is false.
+- Not a gate till a planted fault reds it: new/changed gates ship a both-ways proof (green/red on a named plant).
+- Gates grade by walking the source tree, never a hand-kept list; uncovered = red.
+- A gate reports its full count, never a capped/sampled summary.
 - A surviving mutant: killed by a test, or cleared by the Standards reader (no change).
 
 ### 6.3 Size and complexity by language
@@ -172,7 +172,7 @@ Ops/troubleshooting behaviour change → code via §4.2 (CI §2); ops task recor
 | TypeScript / Node.js | ESLint `max-lines`, `max-lines-per-function`, `max-params`, `complexity` |
 | C++ | `clang-tidy` `readability-function-size`, `lizard` for complexity and length |
 
-Each repo's linter enforces the §2 limits; a line-count gate alone proves neither responsibility nor cohesion.
+Each repo's linter enforces §2; a line count alone proves neither responsibility nor cohesion.
 
 ## 7. Code Intelligence
 
