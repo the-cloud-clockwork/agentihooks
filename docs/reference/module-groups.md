@@ -98,7 +98,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Weekly delivery report | Computes the week's delivery numbers from GitHub | 2 | 367 | `scripts/swarm/change_class.py`, `scripts/swarm/fresh_proof.py`, `scripts/swarm/hold_expiry.py` and 2 more | The `delivery week` step ran 16 times, but no written report was seen | unknown |
 | Swarm chat and ledger events to the inbox | Turns ledger writes and chat into inbox items for the agents they concern | 7 | 1891 | `scripts/swarm/cli.py`, `scripts/swarm/grouping.py`, `scripts/swarm_ledger/adapters/swarm.py` and 50 more | The `ledger event pass` ran 68 times and the page relay 85, but no item it made was seen | unknown |
 | Master seat, launch and fallback | Keeps one live master: launch, wake, stall, move and take over | 26 | 5041 | `scripts/swarm/cli.py`, `scripts/swarm/tick.py`, `scripts/swarm/status.py` and 44 more | `swarm launches`, 23 December: a master seat live since 12:18 UTC; `tick_master.run` 83 runs | works |
-| Extra master seats and slave seats | Scales master seats two and up and keeps a slave seat beside each master | 7 | 1884 | `scripts/tick/steps/masters.py`, `scripts/swarm/cli.py`, `scripts/inbox/store.py` and 33 more | `hive list`, 23 December: a slave seat joined complete; `slave_seats.run` 83 runs, `master_scale.run` 83 | works |
+| Extra master seats and slave seats | Scales master seats two and up and keeps a slave seat beside each master | 8 | 1912 | `scripts/tick/steps/masters.py`, `scripts/swarm/cli.py`, `scripts/inbox/store.py` and 33 more | `hive list`, 23 December: a slave seat joined complete; `slave_seats.run` 83 runs, `master_scale.run` 83 | works |
 | Night watch and panic mode | Guards the front door, the spawn path and the error rate | 8 | 1918 | `scripts/swarm/cli.py`, `scripts/swarm/health/spawn_stall.py`, `hooks/context/blocker_window.py` and 30 more | `swarm panic status`, 23 December: off, 2 errors in the last hour of 60 allowed; `masters._night_watch` 67 runs | works |
 | Swarm health findings | Finds stalls, starved steps, quiet hives and unclaimed focus work | 29 | 3388 | `scripts/swarm/status.py`, `scripts/swarm/cli.py`, `scripts/swarm/health/panic_call.py` and 65 more | `swarm blockers` lists its finding of 23 December 01:22 UTC: no agent has launched for ten minutes. Only its tests use `corpus`, `tests/swarm/test_health_corpus.py` and `tests/swarm/test_status_talk_wiring.py`: it replays recorded histories through the findings | works |
 | Stage timing and bottleneck remedies | Times every task stage and runs a remedy for a standing bottleneck | 8 | 1741 | `scripts/swarm/cli.py`, `scripts/swarm/metrics.py`, `scripts/swarm/status.py` and 38 more | The `bottleneck remedy` step ran 83 times and `time left` 67, but no remedy or changed estimate was seen | unknown |
@@ -293,7 +293,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Extra master seats and slave seats
 
-- `scripts/swarm_v2`: `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
+- `scripts/swarm_v2`: `finished_seats`, `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
 
 ### Night watch and panic mode
 
