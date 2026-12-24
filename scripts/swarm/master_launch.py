@@ -217,7 +217,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         affinity.handed_off(store, slug)
         capacity.feed_spent(runtime, store, at)
         if reader := getattr(runtime, "quota_capacity", None):
-            reader(config, store.agents(slug), at / 1000, store=store)
+            reader(config, store.agents(slug), at / 1000)
         placed = runtime.spawn(config, MASTER, name, task)
     except Exception as exc:
         transfers.failed(store, slug, record)

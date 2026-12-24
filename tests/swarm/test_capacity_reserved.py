@@ -41,7 +41,8 @@ def test_quota_capacity_reads_the_reservation_into_the_ceilings(monkeypatch: pyt
     monkeypatch.setattr(capacity, "accounts", lambda env, now, refresh=True: [account(cap=3, sessions=1)])
     runtime = HerdrRuntime()
     agents = [AgentRecord("engineer@x-0001", "eng", "held", state="working")]
-    decision = runtime.quota_capacity(config, agents, 1.0, {"eng": 0, "ci": 0, "plan": 1}, store=store)
+    capacity.feed_spent(runtime, store, 1_000)
+    decision = runtime.quota_capacity(config, agents, 1.0, {"eng": 0, "ci": 0, "plan": 1})
     assert decision["autoscale"]["ceilings"] == {"plan": 0, "ci": 0, "eng": 1}
 
 

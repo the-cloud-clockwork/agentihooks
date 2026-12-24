@@ -37,7 +37,6 @@ from scripts.swarm import (
     model_pick,
     naming,
     overlays,
-    preempt,
     priming_trace,
     profile_choice,
     prompt,
@@ -55,7 +54,7 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2 import front_door, masters, slave_seats
 
@@ -419,6 +418,7 @@ class HerdrRuntime:
             self._quota_accounts = accounts
         self._host_spent = capacity.no_spawns
         self._quota_pace: Callable[[list[capacity.Account]], capacity.Pace] = capacity.no_pace
+        self._quota_reserved: Callable[[str, int], frozenset[str]] = capacity.no_reserved
         self._reserving = threading.Lock()
 
     def launch_room(self, config):
@@ -474,7 +474,6 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
-        store: RedisStore | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         from scripts.tick import quota_compute
 
@@ -488,7 +487,6 @@ class HerdrRuntime:
         warned = self._quota_warned()
         previous = self._quota_previous
         now_ms = int(now * 1000)
-        reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
             self._quota_accounts,
             agents,
@@ -498,7 +496,7 @@ class HerdrRuntime:
             warned,
             self._host_spent,
             now_ms,
-            reserved,
+            self._quota_reserved(config.slug, now_ms),
             functools.partial(self._quota_pace, self._quota_accounts),
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
@@ -548,11 +546,10 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
-        store: RedisStore | None = None,
     ) -> dict:
         from scripts.tick import quota_compute
 
-        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh, store)
+        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh)
         return self.quota_accept(quota_compute.compute(numeric), details)
 
     def host(self) -> host_budget.HostSample | host_budget.Room | None:
@@ -566,6 +563,9 @@ class HerdrRuntime:
 
     def quota_paced(self, reader: Callable[[list[capacity.Account]], capacity.Pace]) -> None:
         self._quota_pace = reader
+
+    def quota_reserved(self, reader: Callable[[str, int], frozenset[str]]) -> None:
+        self._quota_reserved = reader
 
     def quota_requirements(self, config: SwarmConfig, ready: dict) -> dict:
         from scripts.swarm.capacity import _harnesses

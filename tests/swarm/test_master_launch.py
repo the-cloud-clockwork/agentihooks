@@ -1325,9 +1325,8 @@ def test_a_new_master_reads_quota_before_it_is_placed(up, monkeypatch):
     store, _, rt = up
     order = []
 
-    def capture(config, agents, now, store=None):
+    def capture(config, agents, now):
         assert [a.lane for a in agents] == [MASTER]
-        assert store is not None
         order.append(("quota", config.slug, now))
 
     monkeypatch.setattr(rt, "quota_capacity", capture, raising=False)
