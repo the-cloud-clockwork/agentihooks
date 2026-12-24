@@ -1,5 +1,6 @@
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -113,6 +114,44 @@ def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
         _run([str(home / ".local" / "bin" / "agentihooks"), "--version"], env=env).strip()
         == f"agentihooks {WHEEL_VERSION}"
     )
+
+
+ROUND_TRIP = """
+import asyncio, sys, time
+from fastmcp import Client
+from hooks import mcp
+from scripts import mcp_daemon
+
+async def names():
+    async with Client(f"http://127.0.0.1:{sys.argv[1]}/mcp") as client:
+        return [tool.name for tool in await client.list_tools()]
+
+deadline = time.monotonic() + 60
+while not mcp_daemon.port_open("127.0.0.1", int(sys.argv[1])) and time.monotonic() < deadline:
+    time.sleep(0.05)
+print(mcp.__file__)
+print(len(asyncio.run(names())))
+"""
+
+
+@pytest.mark.feature("mcp-wheel-http-round-trip")
+@pytest.mark.network
+def test_the_server_of_a_clean_wheel_install_answers_over_http(tmp_path: Path) -> None:
+    bin_dir = _venv_with(tmp_path, _tagged_wheel(tmp_path))
+    home = tmp_path / "home"
+    home.mkdir()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = str(probe.getsockname()[1])
+    env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin", "MCP_HOST": "127.0.0.1", "MCP_PORT": port}
+    server = subprocess.Popen([str(bin_dir / "python"), "-m", "hooks.mcp"], cwd=home, env=env)
+    try:
+        module, count = _run([str(bin_dir / "python"), "-c", ROUND_TRIP, port], cwd=home, env=env).split()
+    finally:
+        server.terminate()
+        server.wait(timeout=15)
+    assert Path(module).is_relative_to(tmp_path / "venv")
+    assert int(count) == 37
 
 
 @pytest.mark.network

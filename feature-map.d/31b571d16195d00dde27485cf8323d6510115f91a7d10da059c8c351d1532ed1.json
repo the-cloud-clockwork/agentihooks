@@ -1,0 +1,10 @@
+{
+  "id": "inbox-channel-handshake-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "The inbox channel server serves only the handshake protocol revisions, so a client that probes the newer revision first falls back on the same connection and still receives its inbox pushes.",
+  "seam": "scripts.inbox.channel.run",
+  "tests": [
+    "tests/inbox/test_channel_server.py::test_a_client_that_probes_the_newer_protocol_first_still_gets_its_pushes"
+  ]
+}

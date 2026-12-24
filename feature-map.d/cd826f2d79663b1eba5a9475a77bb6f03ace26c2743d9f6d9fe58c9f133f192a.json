@@ -1,0 +1,11 @@
+{
+  "id": "mcp-http-condition-authorization",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "The shared agentihooks MCP server writes or removes a condition only when the process that opened the connection holds a master seat. A header that claims a master changes nothing, nor does a master identity in the shell that started the server.",
+  "seam": "hooks.context.conditions.require_master for a network caller",
+  "tests": [
+    "tests/test_mcp_http.py::test_a_forged_master_header_writes_no_condition",
+    "tests/test_mcp_http.py::test_a_process_that_holds_a_master_seat_writes_a_condition"
+  ]
+}

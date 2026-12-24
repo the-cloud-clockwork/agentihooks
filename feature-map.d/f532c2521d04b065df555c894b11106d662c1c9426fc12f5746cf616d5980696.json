@@ -1,0 +1,10 @@
+{
+  "id": "mcp-client-declines-questions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "Every headless MCP client of agentihooks declines a question from an upstream server at once, since no operator sits behind it.",
+  "seam": "scripts.mcp_client.connect",
+  "tests": [
+    "tests/test_mcp_client.py::test_a_question_from_an_upstream_server_is_declined_at_once"
+  ]
+}

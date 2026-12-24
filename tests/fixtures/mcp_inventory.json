@@ -1,0 +1,674 @@
+{
+ "prompts": {
+  "swarm_culture": [
+   "engine",
+   "seat",
+   "swarm"
+  ]
+ },
+ "resource_templates": {
+  "swarm://{slug}/culture": {
+   "mime_type": "text/markdown",
+   "name": "swarm_culture"
+  },
+  "swarm://{slug}/seats/{seat}": {
+   "mime_type": "text/markdown",
+   "name": "swarm_seat"
+  }
+ },
+ "tools": {
+  "agents": {
+   "agent_list": {
+    "properties": {
+     "capability": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Every agent profile card: name, description and capabilities."
+   },
+   "agent_run": {
+    "properties": {
+     "input": {
+      "type": "string"
+     },
+     "profile": {
+      "type": "string"
+     },
+     "wait": {
+      "default": true,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "input",
+     "profile"
+    ],
+    "summary": "Run one agent profile on an input as a one-stage workflow; refused inside a worker run."
+   },
+   "agent_show": {
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "summary": "One agent profile card."
+   }
+  },
+  "channels": {
+   "brain_refresh": {
+    "properties": {},
+    "required": [],
+    "summary": "Force the brain adapter to re-read its source and republish to the brain channel."
+   },
+   "brain_status": {
+    "properties": {},
+    "required": [],
+    "summary": "Return current brain adapter state: source type, path, entry count, channel."
+   },
+   "channel_acknowledge": {
+    "properties": {
+     "message_id": {
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "summary": "Acknowledge a broadcast message \u2014 stops it from re-injecting for this session."
+   },
+   "channel_clear": {
+    "properties": {
+     "channel": {
+      "default": "",
+      "type": "string"
+     },
+     "message_id": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Clear broadcast messages."
+   },
+   "channel_list": {
+    "properties": {},
+    "required": [],
+    "summary": "List all channels with active (non-expired) messages."
+   },
+   "channel_publish": {
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "severity": {
+      "default": "info",
+      "type": "string"
+     },
+     "ttl_seconds": {
+      "default": 3600,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "channel",
+     "message"
+    ],
+    "summary": "Publish a message to a named broadcast channel."
+   }
+  },
+  "conditions": {
+   "condition_clear": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "file": {
+      "type": "string"
+     },
+     "scope": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "summary": "Delete a condition file. Only a master changes conditions (condition_set, condition_clear)."
+   },
+   "condition_list": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "List condition layers (bundle, profiles, runtime, directory), the active conditions in execution order, and files whose names do not parse."
+   },
+   "condition_set": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "language": {
+      "default": "bash",
+      "type": "string"
+     },
+     "matcher": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "profile": {
+      "default": "",
+      "type": "string"
+     },
+     "replace": {
+      "default": false,
+      "type": "boolean"
+     },
+     "run_async": {
+      "default": false,
+      "type": "boolean"
+     },
+     "scope": {
+      "default": "global",
+      "type": "string"
+     },
+     "script": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "matcher",
+     "name",
+     "script",
+     "step"
+    ],
+    "summary": "Create a condition: a script agentihooks runs on every matching tool call."
+   },
+   "condition_show": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "file": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "summary": "Return the script of an active condition by file name (see condition_list)."
+   }
+  },
+  "culture": {},
+  "doctrine": {
+   "doctrine_index": {
+    "properties": {
+     "home": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "List the rules, manifesto sections, profile sections and skills a profile home keeps on demand."
+   },
+   "doctrine_read": {
+    "properties": {
+     "home": {
+      "default": "",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "summary": "Read one doc whole: an index id, a group such as a manifesto, or a citation such as CI Manifesto \u00a72.1."
+   }
+  },
+  "enforcement": {
+   "enforcement_clear": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "enforcement_id": {
+      "default": "",
+      "type": "string"
+     },
+     "local": {
+      "default": false,
+      "type": "boolean"
+     },
+     "tag": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Clear enforcement messages."
+   },
+   "enforcement_list": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "local": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [],
+    "summary": "List active enforcements with their tag and their ignored compatibility cadence."
+   },
+   "enforcement_set": {
+    "properties": {
+     "cadence": {
+      "default": 5,
+      "type": "integer"
+     },
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "local": {
+      "default": false,
+      "type": "boolean"
+     },
+     "matcher": {
+      "default": "",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "type": "string"
+     },
+     "path": {
+      "default": "",
+      "type": "string"
+     },
+     "tag": {
+      "default": "",
+      "type": "string"
+     },
+     "type": {
+      "default": "message",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Register an enforcement told once at session start and once after each compaction."
+   }
+  },
+  "plans": {
+   "plan_ingest": {
+    "properties": {
+     "dry_run": {
+      "default": false,
+      "type": "boolean"
+     },
+     "ledger": {
+      "type": "string"
+     },
+     "path": {
+      "default": "",
+      "type": "string"
+     },
+     "text": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ledger"
+    ],
+    "summary": "Put a plan into a ledger as linked phases and slices in one atomic batch; a rerun reports already ingested."
+   }
+  },
+  "recall": {
+   "recall_get": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "scope": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref"
+    ],
+    "summary": "Return one recall item in full: its whole text, parent chain and comments."
+   },
+   "recall_search": {
+    "properties": {
+     "author": {
+      "default": "",
+      "type": "string"
+     },
+     "kinds": {
+      "default": "",
+      "type": "string"
+     },
+     "limit": {
+      "default": 10,
+      "type": "integer"
+     },
+     "period": {
+      "default": "",
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "scope": {
+      "default": "",
+      "type": "string"
+     },
+     "seat": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "summary": "Search tasks, phases, comments, chat, handoffs and learned notes of earlier ledgers and swarms. Use when the operator says remember, yesterday, or names earlier work. A task id, ref or pull request number in the query comes first."
+   },
+   "recall_sources": {
+    "properties": {},
+    "required": [],
+    "summary": "List the indexed ledgers and swarms with record and item counts, last indexed time (epoch milliseconds) and whether the ledger sits in the bin."
+   },
+   "recall_timeline": {
+    "properties": {
+     "kinds": {
+      "default": "",
+      "type": "string"
+     },
+     "limit": {
+      "default": 200,
+      "type": "integer"
+     },
+     "period": {
+      "default": "",
+      "type": "string"
+     },
+     "scope": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "List recall items in time order, oldest first."
+   }
+  },
+  "scheduler": {
+   "cron_add": {
+    "properties": {
+     "agent_name": {
+      "default": "",
+      "type": "string"
+     },
+     "expression": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     },
+     "target": {
+      "default": "fleet",
+      "type": "string"
+     },
+     "timezone": {
+      "default": "UTC",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expression",
+     "message"
+    ],
+    "summary": "Deliver message to a target on every match of a five field cron expression."
+   },
+   "cron_list": {
+    "properties": {},
+    "required": [],
+    "summary": "List cron schedules on this machine, next firing first."
+   },
+   "cron_remove": {
+    "properties": {
+     "cron_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "cron_id"
+    ],
+    "summary": "Remove a cron schedule."
+   },
+   "stopwatch_show": {
+    "properties": {
+     "stopwatch_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "stopwatch_id"
+    ],
+    "summary": "Show a stopwatch with its state and elapsed seconds."
+   },
+   "stopwatch_start": {
+    "properties": {
+     "agent_name": {
+      "default": "",
+      "type": "string"
+     },
+     "limit": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     },
+     "target": {
+      "default": "fleet",
+      "type": "string"
+     }
+    },
+    "required": [
+     "limit",
+     "message"
+    ],
+    "summary": "Start a stopwatch that delivers message to a target when its elapsed time crosses limit."
+   },
+   "stopwatch_stop": {
+    "properties": {
+     "stopwatch_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "stopwatch_id"
+    ],
+    "summary": "Stop a running stopwatch and report its elapsed seconds."
+   },
+   "timer_add": {
+    "properties": {
+     "agent_name": {
+      "default": "",
+      "type": "string"
+     },
+     "at": {
+      "default": "",
+      "type": "string"
+     },
+     "delay": {
+      "default": "",
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     },
+     "target": {
+      "default": "fleet",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message"
+    ],
+    "summary": "Fire message once at a target, after delay or at a time."
+   },
+   "timer_cancel": {
+    "properties": {
+     "timer_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "timer_id"
+    ],
+    "summary": "Cancel a timer that has not fired."
+   },
+   "timer_list": {
+    "properties": {},
+    "required": [],
+    "summary": "List timers still waiting to fire on this machine, soonest first."
+   }
+  },
+  "sessions": {},
+  "workflows": {
+   "workflow_list": {
+    "properties": {},
+    "required": [],
+    "summary": "Every workflow loaded from the package, bundle, profile and project layers, with its layer and file."
+   },
+   "workflow_run": {
+    "properties": {
+     "case": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "wait": {
+      "default": true,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "case",
+     "name"
+    ],
+    "summary": "Run one workflow on a case; refused inside a worker run."
+   },
+   "workflow_schedule": {
+    "properties": {
+     "agent_name": {
+      "default": "",
+      "type": "string"
+     },
+     "case": {
+      "type": "string"
+     },
+     "expression": {
+      "default": "",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     },
+     "timezone": {
+      "default": "UTC",
+      "type": "string"
+     },
+     "when": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "case",
+     "name"
+    ],
+    "summary": "Start a workflow on a case file on every match of a cron expression, or once at a delay or time."
+   },
+   "workflow_status": {
+    "properties": {
+     "run": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "run"
+    ],
+    "summary": "The saved state of a workflow run."
+   },
+   "workflow_unschedule": {
+    "properties": {
+     "schedule_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schedule_id"
+    ],
+    "summary": "Cancel a workflow schedule that has not ended."
+   }
+  }
+ }
+}

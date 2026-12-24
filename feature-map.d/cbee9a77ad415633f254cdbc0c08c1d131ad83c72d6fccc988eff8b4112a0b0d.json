@@ -1,0 +1,10 @@
+{
+  "id": "mcp-wheel-http-round-trip",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "A clean install of the agentihooks wheel starts the MCP server over HTTP with no transport setting and lists every tool to a client.",
+  "seam": "python -m hooks.mcp from an installed wheel",
+  "tests": [
+    "tests/test_clean_install_version.py::test_the_server_of_a_clean_wheel_install_answers_over_http"
+  ]
+}

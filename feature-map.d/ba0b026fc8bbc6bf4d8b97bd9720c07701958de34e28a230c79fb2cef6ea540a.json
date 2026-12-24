@@ -1,0 +1,10 @@
+{
+  "id": "mcp-daemon-launch-kick",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "A hive lane starts the shared MCP server when it is down before it spawns an agent, and spawns the agent even when that server does not come up.",
+  "seam": "scripts.hive.lanes.LaneTasks.request",
+  "tests": [
+    "tests/hive/test_lanes.py::test_a_lane_spoke_kicks_the_tool_server_before_it_spawns_and_spawns_without_it"
+  ]
+}
