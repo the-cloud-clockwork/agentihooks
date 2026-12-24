@@ -43,7 +43,10 @@ def test_scan_runs_inline_without_private_organization_workflow_calls():
 
 def test_scan_keeps_the_reusable_workflow_steps() -> None:
     steps = _jobs()["scan"]["steps"]
-    assert steps[0] == {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "fetch-depth": 0}}
+    assert steps[0] == {
+        "uses": "actions/checkout@v4",
+        "with": {"ref": "${{ github.event.inputs.head || github.sha }}", "fetch-depth": 0},
+    }
     assert steps[1] == {"name": "Set up Python", "uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}}
     assert [step.get("name") for step in steps[2:]] == [
         "Install Semgrep",
