@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -144,10 +145,7 @@ def session(store, scenario, active=None, feed=None):
             return _dumped(got)
 
         async with anyio.create_task_group() as group:
-            options = () if active is None else (active,)
-            if feed is not None:
-                options = (True if active is None else active, feed)
-            group.start_soon(channel.run, store, "bob", server_in, server_out, *options)
+            group.start_soon(partial(channel.run, store, "bob", server_in, server_out, active is not False, feed))
             await to_server.send(_message(id=1, method="initialize", params=INITIALIZE))
             opened = await receive()
             await to_server.send(_message(method="notifications/initialized"))
@@ -188,7 +186,7 @@ def test_a_client_that_probes_the_newer_protocol_first_still_gets_its_pushes(sto
             return _dumped(await from_server.receive())
 
         async with anyio.create_task_group() as group:
-            group.start_soon(channel.run, store, "bob", server_in, server_out)
+            group.start_soon(partial(channel.run, store, "bob", server_in, server_out))
             await to_server.send(_message(id=1, method="server/discover", params=probe))
             refused = await receive()
             await to_server.send(_message(id=2, method="initialize", params=INITIALIZE))

@@ -172,7 +172,7 @@ def test_the_server_serves_the_templates_and_the_prompt(monkeypatch: pytest.Monk
     _correct(f"culture:{SLUG}#2", f"- {BAD}", {"swarm": SLUG, "line": 2})
     server = build_server(["culture"])
 
-    async def served() -> tuple[list[tuple[str, str, str | None]], list[tuple[str, list[str]]], object, object, object]:
+    async def served() -> tuple[list[tuple[str, str, str]], list[tuple[str, list[str]]], object, object, object]:
         templates = [(t.name, t.uri_template, t.mime_type) for t in await server.list_resource_templates()]
         prompts = [(p.name, [a.name for a in p.arguments or []]) for p in await server.list_prompts()]
         culture_read = (await server.read_resource("swarm://sw/culture")).contents

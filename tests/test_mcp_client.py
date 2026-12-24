@@ -18,4 +18,4 @@ async def test_a_question_from_an_upstream_server_is_declined_at_once() -> None:
         return (await ctx.elicit("Delete the branch?", bool)).action
 
     async with mcp_client.connect(server, mode="legacy") as client:
-        assert (await client.call_tool("ask")).content[0].text == "decline"
+        assert mcp_client.texts(await client.call_tool_mcp("ask", {})) == ["decline"]
