@@ -1,0 +1,12 @@
+{
+  "id": "ledger-host-copy-in-pieces",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-snapshot-in-pieces",
+  "behaviour": "The ledger server writes this host's copy of a ledger piece by piece from the stored parts, so a save never holds the text of the whole ledger in memory. The file keeps its form, the generation line and then the compact JSON, so copies written before and after the change read alike. A save cut by any error keeps the earlier copy and leaves no staged file.",
+  "seam": "scripts.swarm_ledger.repository.host_entries.write, read and Copies.keep, scripts.swarm_ledger.repository.entry.Entry.pieces, scripts.swarm_ledger.repository.fragments.pieces",
+  "tests": [
+    "tests/swarm_ledger/test_host_entries.py::test_a_written_copy_holds_the_whole_ledger_text_and_reads_back_equal",
+    "tests/swarm_ledger/test_host_entries.py::test_saving_a_large_ledger_peaks_at_a_small_part_of_its_text",
+    "tests/swarm_ledger/test_host_entries.py::test_a_save_cut_midway_keeps_the_earlier_copy_and_leaves_no_staged_file"
+  ]
+}
