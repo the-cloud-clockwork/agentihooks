@@ -36,7 +36,7 @@ from hooks.config import (
     ENFORCEMENT_FILE,
     ENFORCEMENT_INJECTION_ENABLED,
 )
-from hooks.context import injection_trace, quarantine, tool_matcher
+from hooks.context import doctrine_triggers, injection_trace, quarantine, tool_matcher
 from hooks.targets import codex_home, copilot_home, current_target
 from scripts import ttl
 from scripts.claude_config import claude_home
@@ -503,6 +503,8 @@ def _enforcement_message(msg: dict) -> str:
 
 def format_enforcement_banner(msg: dict) -> str:
     message = _enforcement_message(msg)
+    if msg.get("type") == doctrine_triggers.TYPE:
+        return message
     tag = msg.get("tag") or ""
     enforcement_id = msg.get("id", "")
 
@@ -591,6 +593,11 @@ def get_user_prompt_enforcements(session_id: str, cwd: str | Path | None = None)
         return None
 
 
+def _tool_entries(cwd: str | Path | None) -> list[dict[str, Any]]:
+    """What a tool call can be told: the enforcements, and the digests of the home's doctrine."""
+    return [*load_all_enforcements(cwd), *doctrine_triggers.entries()]
+
+
 def get_pretool_enforcements(
     session_id: str,
     cwd: str | Path | None = None,
@@ -604,7 +611,7 @@ def get_pretool_enforcements(
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
+        plain, matched = _split_by_matcher(_tool_entries(cwd), tool_name, tool_input)
         unseen = _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched, claim=claim_unseen)
         return _deliver(session_id, unseen, record=claim_unseen)
     except Exception:
@@ -622,7 +629,7 @@ def get_posttool_enforcements(
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
+        plain, matched = _split_by_matcher(_tool_entries(cwd), tool_name, tool_input)
         return _deliver(session_id, _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched))
     except Exception:
         return None
@@ -634,7 +641,7 @@ def claim_told(payload: dict[str, Any], session_id: str, tool_name: str, context
         return
     try:
         plain, matched = _split_by_matcher(
-            load_all_enforcements(payload.get("cwd", "")), tool_name, payload.get("tool_input") or {}
+            _tool_entries(payload.get("cwd", "")), tool_name, payload.get("tool_input") or {}
         )
         key = _state_key(session_id, payload.get("agent_id", ""))
         unseen = _claim_unseen_enforcements(key, plain + matched, claim=False)

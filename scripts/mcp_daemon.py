@@ -65,6 +65,7 @@ def _lockfile() -> Path:
 ROOT = Path(__file__).resolve().parents[1]
 UNIT_NAME = "agentihooks-mcp.service"
 STATE_PATH = "/agentihooks/state"
+RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
 
 NETWORK_TRANSPORTS = ("sse", "streamable-http")
@@ -531,6 +532,20 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
     except (OSError, ValueError, http.client.HTTPException):
         return False
     return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
+
+
+def reload() -> bool:
+    """Ask the running server to read changed profile homes now, not at its next look; False when none answers so."""
+    host, port = configured_host(), configured_port()
+    if not port_open(host, port):
+        return False
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    asked = urllib.request.Request(f"http://{host}:{port}{RELOAD_PATH}", data=b"", method="POST")
+    try:
+        with direct.open(asked, timeout=10):
+            return True
+    except (OSError, http.client.HTTPException):
+        return False
 
 
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:

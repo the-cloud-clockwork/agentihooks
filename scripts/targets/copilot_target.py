@@ -190,6 +190,7 @@ class CopilotAdapter:
     """
 
     name = "copilot"
+    markers = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """
@@ -683,17 +684,20 @@ class CopilotAdapter:
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
-        _i = _install_module()
         managed_text = build_persona(
             profile_dirs,
             profile_chain,
             bundle_dir,
             self._pending_rules,
-            (_MANAGED_HEADER, _MANAGED_FOOTER),
+            self.markers,
             {"shared bundle": shared_dir, "user bundle": user_dir},
         )
+        self.write_instructions(managed_text, profile_chain)
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
+        _i = _install_module()
         dst = self.home() / "copilot-instructions.md"
-        text = write_persona(dst, managed_text, _MANAGED_HEADER, _MANAGED_FOOTER)
+        text = write_persona(dst, text, *self.markers)
         _i._cprint(
             f"[OK] Wrote {dst} ({len(text.encode())} bytes; {len(profile_chain)} profile(s), "
             f"{len(self._pending_rules)} rule(s))"

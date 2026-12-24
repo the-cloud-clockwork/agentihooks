@@ -152,14 +152,33 @@ LABELS = {
 }
 
 
-def _load_row(label: str, size: int, lines: int) -> str:
-    return f"{label:<14}{size:>8} bytes {lines:>6} lines"
+PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md", "copilot": "copilot-instructions.md"}
 
 
-def _render_scratch(name: str, scratch: Path) -> Path:
+class Size(NamedTuple):
+    bytes: int = 0
+    characters: int = 0
+    lines: int = 0
+
+    def plus(self, other: Size) -> Size:
+        return Size(*(mine + more for mine, more in zip(self, other)))
+
+    def less(self, other: Size) -> Size:
+        return Size(*(mine - more for mine, more in zip(self, other)))
+
+
+def _size(body: bytes) -> Size:
+    return Size(len(body), len(body.decode()), len(body.splitlines()))
+
+
+def _load_row(label: str, size: Size) -> str:
+    return f"{label:<14}{size.bytes:>8} bytes {size.characters:>8} characters {size.lines:>6} lines"
+
+
+def _render_scratch(name: str, agent: str, scratch: Path) -> Path:
     if not name or name in {".", ".."} or Path(name).name != name:
         raise MeasureError(f"invalid profile name: {name!r}")
-    home = scratch / "profiles" / name / "claude"
+    home = scratch / "profiles" / name / agent
     if not home.resolve().is_relative_to(scratch.resolve()):
         raise MeasureError("profile home escapes the scratch directory")
     argv = [
@@ -169,7 +188,7 @@ def _render_scratch(name: str, scratch: Path) -> Path:
         "render",
         name,
         "--target",
-        "claude",
+        agent,
         "--out",
         str(scratch),
     ]
@@ -202,60 +221,69 @@ def _inline_load(persona: bytes) -> list[str]:
         else:
             label = "other"
         parts[label].extend(section)
-    return [_load_row(f"  {label}", len(body), len(body.splitlines())) for label, body in parts.items()]
+    return [_load_row(f"  {label}", _size(bytes(body))) for label, body in parts.items()]
+
+
+def _persona(home: Path) -> bytes:
+    path = next((home / name for name in PERSONAS.values() if (home / name).is_file()), None)
+    if path is None:
+        raise MeasureError(f"{home} holds no rendered persona")
+    return path.read_bytes()
 
 
 def static(home: Path) -> list[str]:
     from scripts.profiles import doctrine
 
-    persona = (home / "CLAUDE.md").read_bytes()
-    size, count = len(persona), len(persona.splitlines())
-    lines = [_load_row("persona", size, count)]
-    held = held_lines = documents = 0
+    persona = _persona(home)
+    whole = _size(persona)
+    lines = [_load_row("persona", whole)]
+    held, documents = Size(), 0
     if (home / doctrine.DIR / doctrine.INDEX).is_file():
         found = doctrine.record(home)
         load = cast(dict[str, list[int]], found["load"])
         parts = [*doctrine.CLASSES, *([doctrine.TRIGGER] if doctrine.TRIGGER in load else [])]
-        lines += [_load_row(f"  {LABELS[part]}", load[part][0], load[part][1]) for part in parts]
-        used = [sum(load[part][column] for part in parts) for column in (0, 1)]
-        lines.append(_load_row("  other", size - used[0], count - used[1]))
+        sizes = {part: Size(load[part][0], load[part][2], load[part][1]) for part in parts}
+        lines += [_load_row(f"  {LABELS[part]}", size) for part, size in sizes.items()]
+        other = whole
+        for size in sizes.values():
+            other = other.less(size)
+        lines.append(_load_row("  other", other))
         demand = [row for row in cast(list[dict[str, str]], found["docs"]) if row["place"] == "demand"]
         documents = len(demand)
         for row in demand:
-            body = (home / row["file"]).read_bytes()
-            held += len(body)
-            held_lines += len(body.splitlines())
+            held = held.plus(_size((home / row["file"]).read_bytes()))
     else:
         lines.append("  inline: no disclosure key")
         lines.extend(_inline_load(persona))
-    lines.append(f"{_load_row('on demand', held, held_lines)} {documents} docs")
+    lines.append(f"{_load_row('on demand', held)} {documents} docs")
     skills = sorted((home / "skills").glob("*/SKILL.md"))
-    described = sum(len(doctrine.describe(path.read_text()).encode()) for path in skills)
-    lines.append(f"{_load_row('skills listed', described, len(skills))} {len(skills)} skills")
+    described = "".join(doctrine.describe(path.read_text()) for path in skills)
+    listed = Size(len(described.encode()), len(described), len(skills))
+    lines.append(f"{_load_row('skills listed', listed)} {len(skills)} skills")
     return lines
 
 
-def static_load(name: str) -> list[str]:
+def static_load(name: str, agent: str) -> list[str]:
     with tempfile.TemporaryDirectory() as scratch:
-        return [f"{name} (claude) static start load", *static(_render_scratch(name, Path(scratch)))]
+        return [f"{name} ({agent}) static start load", *static(_render_scratch(name, agent, Path(scratch)))]
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("name")
-    parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
+    parser.add_argument("--agent", choices=tuple(PERSONAS), default="claude")
     parser.add_argument("--without", action="append", choices=LAYERS, default=[])
     parser.add_argument("--breakdown", action="store_true")
-    parser.add_argument(
-        "--static", action="store_true", help="Measure rendered Claude files without starting a harness"
-    )
+    parser.add_argument("--static", action="store_true", help="Measure the rendered files without starting a harness")
 
 
 def main(args: argparse.Namespace) -> int:
     try:
         if args.static:
-            if args.breakdown or args.without or args.agent != "claude":
-                raise MeasureError("--static requires Claude and cannot be combined with --breakdown or --without")
-            lines = static_load(args.name)
+            if args.breakdown or args.without:
+                raise MeasureError("--static cannot be combined with --breakdown or --without")
+            lines = static_load(args.name, args.agent)
+        elif args.agent == "copilot":
+            raise MeasureError("copilot has only a static measure; add --static")
         elif args.breakdown:
             lines = _breakdown(args.name, args.agent)
         else:

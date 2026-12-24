@@ -444,7 +444,7 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
 
 def _measure(parts: Sequence[str]) -> list[int]:
     text = "\n\n---\n\n".join(parts)
-    return [len(text.encode()), text.count("\n") + 1 if text else 0]
+    return [len(text.encode()), text.count("\n") + 1 if text else 0, len(text)]
 
 
 def codex_alias(command: Path, occupied: bool) -> bool:
@@ -509,7 +509,8 @@ def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
     return {"instructions": merged.instructions, "sections": sections}
 
 
-def write(home: Path, compiled: Plan) -> None:
+def write(home: Path, compiled: Plan, named: Path | None = None) -> None:
+    """Write the plan's doctrine folder into *home*; its record names *named* when the folder moves there after."""
     from hooks.context import quarantine
 
     root = home / DIR
@@ -525,7 +526,7 @@ def write(home: Path, compiled: Plan) -> None:
         rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placement})
         rows[-1]["file"] = file
     aliases = {alias: stems[0] if len(stems) == 1 else stems for alias, stems in compiled.aliases.items()}
-    record: dict[str, object] = {"home": str(home), "aliases": aliases, "load": compiled.load, "docs": rows}
+    record: dict[str, object] = {"home": str(named or home), "aliases": aliases, "load": compiled.load, "docs": rows}
     if compiled.sidecars is not None:
         record["sidecar"] = _write_sidecars(home, compiled.sidecars)
     (root / INDEX).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
@@ -591,6 +592,15 @@ def session_home(environ: Mapping[str, str]) -> Path | None:
     return None
 
 
+def installed_home() -> Path | None:
+    """The first harness home of this user that an install left doctrine in."""
+    from hooks.targets import codex_home, copilot_home
+    from scripts.claude_config import claude_home
+
+    homes = (claude_home(), codex_home(), copilot_home())
+    return next((home for home in homes if (home / DIR / INDEX).is_file()), None)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks doctrine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -604,7 +614,7 @@ def main(argv: list[str] | None = None) -> int:
     for command in (reading, listing, checking, looking):
         command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
     args = parser.parse_args(argv)
-    home: Path | None = args.home or session_home(os.environ)
+    home: Path | None = args.home or session_home(os.environ) or installed_home()
     if home is None:
         print(f"ERROR: no profile home with doctrine; pass --home or set one of {', '.join(HOMES)}", file=sys.stderr)
         return 1

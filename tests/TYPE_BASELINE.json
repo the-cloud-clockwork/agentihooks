@@ -449,7 +449,6 @@
   "scripts/profiles/render.py": 3,
   "scripts/profiles/scaffold.py": 2,
   "scripts/quota_freshness.py": 1,
-  "scripts/read_docs.py": 42,
   "scripts/recall/__init__.py": 2,
   "scripts/recall/chunker.py": 9,
   "scripts/recall/cli.py": 16,

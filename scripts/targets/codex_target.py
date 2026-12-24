@@ -456,6 +456,7 @@ class CodexAdapter:
     """
 
     name = "codex"
+    markers = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """
@@ -762,23 +763,26 @@ class CodexAdapter:
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
+        managed_text = build_persona(
+            profile_dirs,
+            profile_chain,
+            bundle_dir,
+            self._pending_rules,
+            self.markers,
+            {"shared bundle": shared_dir, "user bundle": user_dir},
+            native=(".codex", "AGENTS.md"),
+        )
+        self.write_instructions(managed_text, profile_chain)
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
         Codex caps the combined instruction doc (project_doc_max_bytes, default 32 KiB). The ceiling is raised so
         the global AGENTS.md always loads whole — a silently truncated persona is the worst
         failure mode this file can have.
         """
         _i = _install_module()
-        managed_text = build_persona(
-            profile_dirs,
-            profile_chain,
-            bundle_dir,
-            self._pending_rules,
-            (_MANAGED_HEADER, _MANAGED_FOOTER),
-            {"shared bundle": shared_dir, "user bundle": user_dir},
-            native=(".codex", "AGENTS.md"),
-        )
         dst = self.home() / "AGENTS.md"
-        text = write_persona(dst, managed_text, _MANAGED_HEADER, _MANAGED_FOOTER)
+        text = write_persona(dst, text, *self.markers)
 
         size = len(text.encode())
         ceiling = max(65536, int(size * 1.25))

@@ -33,6 +33,7 @@ from scripts.profiles import (
     manifestos,
     plugins,
     shipped,
+    skill_folders,
     sources,
 )
 from scripts.swarm import brain_binding
@@ -391,6 +392,12 @@ def _relink(dst: Path, items: dict[str, Path]) -> None:
         (dst / name).symlink_to(src)
 
 
+def _front_folders(dst: Path, front: dict[str, Path]) -> None:
+    dst.mkdir(exist_ok=True)
+    for name, source in front.items():
+        skill_folders.copy(source, dst / name)
+
+
 def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
     """A folder per deferred skill that links every entry of its doctrine copy but SKILL.md: a path through the
     home's skills folder still resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
@@ -444,6 +451,53 @@ def _absent(
     return missing
 
 
+def _plan(
+    disclosure: doctrine.Disclosure,
+    bundle: Path | None,
+    dirs: list[tuple[str, Path]],
+    skills: dict[str, Path],
+    home: Path,
+) -> doctrine.Plan:
+    user, shared = _user(), _shared()
+    layers = doctrine.Layers(
+        {"bundle": bundle, "shared bundle": shared, "user bundle": user},
+        dirs,
+        {
+            name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
+            for name, path in _features("rules", _is_doc, bundle, dirs).items()
+        },
+        manifestos.paths(bundle, dirs, user, shared),
+        skills,
+        list(_features("commands", _is_doc, bundle, dirs).values()),
+        [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
+    )
+    return doctrine.plan(disclosure, layers, home)
+
+
+def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
+    """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
+    nobody ships is warned of and left out, as in a live render."""
+    disclosure = doctrine.declared(dirs)
+    if disclosure is None:
+        return None
+    bundle = _bundle()
+    chain = [name for name, _ in dirs]
+    enabled = _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {})
+    current = {doctrine.KEY: list(disclosure.skills), "enabled_plugins": enabled}
+    missing = _absent(",".join(chain), bundle, dirs, current, strict=False)
+    front = tuple(skill for skill in disclosure.skills if skill not in missing)
+    compiled = _plan(replace(disclosure, skills=front), bundle, dirs, _disclosure_skills(bundle, dirs, current), home)
+    lapsed = operator_rules.lapsed(bundle)
+    return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
+
+
+def native_persona(compiled: doctrine.Plan, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
+    """The start persona of a compiled chain for a harness's own home, between that harness's markers."""
+    bundle = _bundle()
+    text = build_persona(dirs, [name for name, _ in dirs], bundle, compiled, markers)
+    return operator_rules.lapsed(bundle).drop(quarantine.passages(text))
+
+
 def _persona(
     root: Path,
     target: str,
@@ -465,19 +519,8 @@ def _persona(
     else:
         if skills is not None:
             disclosure = replace(disclosure, skills=tuple(skill for skill in disclosure.skills if skill in skills))
-        layers = doctrine.Layers(
-            {"bundle": bundle, **later},
-            dirs,
-            {
-                name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
-                for name, path in items.items()
-            },
-            manifestos.paths(bundle, dirs, user, shared),
-            skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
-            list(_features("commands", _is_doc, bundle, dirs).values()),
-            [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
-        )
-        rules = doctrine.plan(disclosure, layers, preview_home or root / target)
+        found = skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs))
+        rules = _plan(disclosure, bundle, dirs, found, preview_home or root / target)
         if preview_home is None:
             live = [replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs]
             doctrine.write(root / target, replace(rules, docs=live))
@@ -556,17 +599,8 @@ def _drop_login_links(key: str) -> None:
 def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
     if doctrine.KEY not in stamp:
         return stamp
-    root = out / doctrine.DIR
-    digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            value = f"link:{path.readlink()}"
-        elif path.is_file():
-            value = f"{path.stat().st_mode & 0o111}:{_file_digest(path)}"
-        else:
-            continue
-        digest.update(f"{path.relative_to(root)}\0{value}\0".encode())
-    return {**stamp, "doctrine_digest": digest.hexdigest()}
+    front = {name: skill_folders.digest(out / "skills" / name) for name in stamp[doctrine.KEY]}
+    return {**stamp, "doctrine_digest": skill_folders.digest(out / doctrine.DIR), "skill_digests": front}
 
 
 def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
@@ -639,13 +673,11 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
     skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
-        if subdir == "skills" and skills is not None:
-            items = {name: path for name, path in skills.items() if name in current[doctrine.KEY]}
-        else:
-            items = _features(subdir, keep, bundle, dirs)
-        _relink(out / subdir, items)
+        if subdir != "skills" or skills is None:
+            _relink(out / subdir, _features(subdir, keep, bundle, dirs))
     if skills is not None:
         front = current[doctrine.KEY]
+        _front_folders(out / "skills", {name: path for name, path in skills.items() if name in front})
         _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)

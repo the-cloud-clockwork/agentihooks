@@ -60,12 +60,18 @@ def watch(transport: str) -> Callable[[], dict[str, Any]]:
 
 
 def serve_state(mcp: "FastMCP[Any]", transport: str) -> None:
-    """Answer the state question beside the MCP endpoint."""
+    """Answer the state question and the reload request beside the MCP endpoint."""
     from starlette.responses import JSONResponse
+
+    from hooks.mcp._watch import refresh
 
     report = watch(transport)
 
     async def state(_request: "Request") -> "JSONResponse":
         return JSONResponse(report())
 
+    async def reload(_request: "Request") -> "JSONResponse":
+        return JSONResponse({"changed": await refresh(mcp)})
+
     mcp.custom_route(mcp_daemon.STATE_PATH, methods=["GET"])(state)
+    mcp.custom_route(mcp_daemon.RELOAD_PATH, methods=["POST"])(reload)

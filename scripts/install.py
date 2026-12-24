@@ -31,7 +31,7 @@ from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
-from scripts.profiles import binding, bundles
+from scripts.profiles import binding, bundles, native
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
@@ -2821,7 +2821,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     rendered = native_settings(install_target, profile_dirs, settings_profile)
     last_profile = profile_chain[-1]
 
-    # --- 2 + 3. Personal-key merge, backup, and settings write (target-specific) ---
+    content = native.installer(adapter, profile_dirs)
     existing_settings_path = adapter.write_settings(rendered)
 
     # --- 4. Symlink skills/agents/commands/rules (layers: agentihooks → bundle → user bundle → each profile in chain) ---
@@ -2844,10 +2844,10 @@ def _install_global_inner(args: argparse.Namespace) -> None:
                 chain_label = f"profile({pname}) {label}" if len(profile_chain) > 1 else f"profile {label}"
                 layers.append((chain_label, pdir / _CLAUDE_SUBDIR / subdir))
         layers.extend(_codex_native_skill_layers(subdir, install_target, content_dirs, len(profile_chain)))
-        adapter.install_features(subdir, layers, filter_fn)
+        content.install_features(subdir, layers, filter_fn)
 
     # --- 5 + 5a + 5b. Persona install (target-specific writer) ---
-    adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+    content.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
 
     # --- 6. Install MCP servers (target-specific registration) ---
     # Layer 1: the agentihooks MCP server
@@ -4723,8 +4723,8 @@ def uninstall_global(args: argparse.Namespace) -> None:
         )
     _remove_systemd_user_unit()
 
-    # --- 4. Remove symlinks in skills, agents, commands ---
     print()
+    native.withdraw()
     for dst_dir, label in [
         (skills_dir, "skill"),
         (agents_dir, "agent"),

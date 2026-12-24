@@ -361,14 +361,14 @@ agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home>]
-agentihooks profile measure --static <name>
+agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
 size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
 not change the exit code.
 
-`measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
+`measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
 ---
 

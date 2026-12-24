@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -329,7 +330,8 @@ def _install_rule_files(dst: Path, sources: list[Path], filter_fn) -> None:
 
 
 def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: bool) -> str:
-    from hooks.context.rules_refresh import collect_profile_rules
+    from hooks.context.rules_refresh import collect_profile_rules, disclosed, reload_notice
+    from scripts.profiles import native
     from scripts.profiles.render import owner, render_claude, split_key
 
     if not dry_run:
@@ -337,26 +339,32 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
         if name:
             profile, overlays = split_key(name)
             claude_md = render_claude(profile, force=True, overlays=overlays, strict=False) / "CLAUDE.md"
-        else:
-            _i = _install_module()
-            layers = next(
-                (
-                    entry["rule_sources"]
-                    for link, entry in _i._state_links().items()
-                    if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
-                ),
-                None,
-            )
-            if layers:
-                _install_rule_files(
-                    rules_dir,
-                    [Path(src) for src in layers],
-                    lambda path: path.suffix == ".md" and path.name != "README.md",
-                )
+        elif not native.refresh(ClaudeAdapter()):
+            _refresh_rule_files(rules_dir)
+    if disclosed(claude_md.parent):
+        return reload_notice(claude_md.parent)
     return collect_profile_rules(rules_dir, claude_md, local_md)
 
 
+def _refresh_rule_files(rules_dir: Path) -> None:
+    layers = next(
+        (
+            entry["rule_sources"]
+            for link, entry in _install_module()._state_links().items()
+            if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
+        ),
+        None,
+    )
+    if layers:
+        _install_rule_files(
+            rules_dir,
+            [Path(src) for src in layers],
+            lambda path: path.suffix == ".md" and path.name != "README.md",
+        )
+
+
 def refresh_every_home(caller: str) -> None:
+    from scripts import mcp_daemon
     from scripts.profiles import render
     from scripts.targets import SUPPORTED_TARGETS
 
@@ -364,6 +372,8 @@ def refresh_every_home(caller: str) -> None:
         keys = render.rerender(target, skip=[caller] if target == "claude" else [])
         if target == "claude":
             _mark_homes(render.rendered_root(), keys)
+    if mcp_daemon.reload():
+        _install_module()._cprint("  [OK] The MCP server read the changed profile homes again")
 
 
 def _mark_homes(root: Path, keys: list[str]) -> None:
@@ -379,6 +389,7 @@ def _mark_homes(root: Path, keys: list[str]) -> None:
 
 class ClaudeAdapter:
     name = "claude"
+    markers = ("<!-- agentihooks compiled profile -->", "<!-- end agentihooks compiled profile -->")
 
     def home(self) -> Path:
         return _install_module().CLAUDE_HOME
@@ -441,6 +452,14 @@ class ClaudeAdapter:
         shared_dir: Path | None = None,
     ) -> None:
         _install_module()._install_claude_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
+        """The install's own CLAUDE.md writer, which keeps the operator's original and the blocks of other tools."""
+        _i = _install_module()
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "CLAUDE.md").write_text(text)
+            _i._install_system_prompt(Path(folder), profile_chain[-1])
+        _i._claim_claude_md_ownership(self.home() / "CLAUDE.md")
 
     def register_hooks_utils(self, profile_name: str) -> None:
         _install_module()._install_user_mcp(profile_name)

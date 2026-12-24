@@ -88,6 +88,7 @@ class TargetAdapter(Protocol):
     """Target-specific write surface consumed by ``_install_global_inner``."""
 
     name: str
+    markers: tuple[str, str]
 
     def home(self) -> Path:
         """Config root this target reads (``~/.claude`` / ``~/.codex`` / ``~/.copilot``)."""
@@ -124,6 +125,11 @@ class TargetAdapter(Protocol):
         shared_dir: Path | None = None,
     ) -> None:
         """Assemble and write the persona/system-prompt file for this target."""
+        ...
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
+        """Write *text*, opened and closed by ``markers``, as this target's instruction file, keeping what the
+        operator or another tool put there."""
         ...
 
     def register_hooks_utils(self, profile_name: str) -> None:

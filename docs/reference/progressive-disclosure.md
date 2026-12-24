@@ -52,8 +52,10 @@ The index states the read command and home once at the top. Each row gives the I
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
 
-The renderer links the skills named in `skills` and copies the remaining skill folders, including their scripts,
-to `doctrine/skills/`. Each deferred skill keeps a folder `skills/<name>/` in the home that links every entry of
+The renderer copies each skill named in `skills` whole into `skills/<name>/`, with its scripts, inner links and
+execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
+folder: a changed, missing or extra file makes the next launch render the home anew. A `__pycache__` folder does not
+count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that links every entry of
 its copy except `SKILL.md`: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
 skill by its `SKILL.md`, does not list it. A home rendered before these folders existed is rendered again.
@@ -63,6 +65,33 @@ A skill text that names `~/.claude/skills/<name>` does not go through the render
 where that skill is also installed globally. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
 `doctrine/` folder. Codex retains its master wait instructions and raises `project_doc_max_bytes` only when
 the final `AGENTS.md` exceeds 32 KiB.
+
+## Installing into the harness's own home
+
+`agentihooks init` of a chain that declares `disclosure` writes the same compiled output into `~/.claude`, `~/.codex`
+or `~/.copilot`: the start persona, the `doctrine/` folder and the skill folders. It copies no rule files and appends
+no manifestos. A chain without the key installs whole instructions and linked skills.
+
+| What is there already | What the install does |
+|---|---|
+| A skill link agentihooks recorded | Replaces it with a folder |
+| A skill folder agentihooks wrote | Keeps it when its digest matches, else writes it again and keeps the changed copy under `~/.agentihooks/set-aside/` |
+| Any other skill folder or link of the same name | Leaves it and says so |
+| A `doctrine/` folder agentihooks did not write | Refuses before it writes anything |
+
+The chain is compiled before the first write, so a chain that does not compile leaves the home as it was. Each launch
+also checks the installed folders and writes a damaged one again from its source. Codex and Copilot share
+`~/.agents/skills`: a folder stays until neither needs it, and when only one of the two chains declares `disclosure`,
+the other keeps its linked skills.
+
+Taking the key out and running `init` returns to the inline install. `agentihooks uninstall` removes the compiled
+output and leaves everything agentihooks did not write.
+
+## Refreshing running sessions
+
+`agentihooks refresh-rules` renders the homes again. A session of a disclosed home gets a short notice at its next
+prompt that names the newest home and the read command; a session of an inline home gets the whole text. The command
+also asks the MCP server to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
 
 ## Reading instructions
 
@@ -86,7 +115,8 @@ or a group such as `profile/team-base` for the whole file. An unknown ID returns
 An introduction before the first section has the suffix `/preamble` or `#preamble`. Headings inside code fences
 do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1` select the same section.
 
-Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. The [MCP tools](../mcp-tools/index.md)
+Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`, then for doctrine
+installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP tools](../mcp-tools/index.md)
 `doctrine_index(home)` and `doctrine_read(id, home)` read the home from the headers of the
 caller's request. Pass `home` where the harness sends none, such as Copilot. The server never uses its own environment.
 The same server also serves the home's documents, skills and templates
@@ -126,6 +156,11 @@ A section key is a document ID or a citation. When two layers describe the same 
 the whole entry. A section of the layer's own manifesto that a role does not receive is skipped, and there the key
 must be the ID. Sections with triggers add a `Doctrine triggers` list to the persona.
 
+On the first tool call that matches one of its triggers, the session gets the section's digest and its read command.
+It is told once per session and per sub agent, and once more after a compaction. Codex accepts no context before a
+tool call, so there it arrives after the call. `ENFORCEMENT_INJECTION_ENABLED=false` turns the digests off together
+with the enforcements.
+
 The render refuses a sidecar with an unknown field, another version, an unknown section, a broken trigger, an
 enforcement no layer has, or an asset that is missing or outside its layer. A home with no sidecar renders the same
 bytes as before.
@@ -157,7 +192,7 @@ does not receive is not reported. A home without disclosure needs `--home`, and 
 
 ## Measuring the start load
 
-`agentihooks profile measure --static engineer` renders a scratch Claude home without starting a harness. It reports
-bytes and lines by source class, including the number of documents on demand. Each listed skill contributes
+`agentihooks profile measure --static engineer` renders a scratch Claude home without starting a harness; add
+`--agent codex` or `--agent copilot` for those homes. It reports bytes, characters and lines by source class, including the number of documents on demand. Each listed skill contributes
 one line and its description bytes. Without a disclosure key, the report breaks down the inline shared directives,
 profiles, rules, path rules and manifestos instead. These are file sizes, not first-turn token counts.
