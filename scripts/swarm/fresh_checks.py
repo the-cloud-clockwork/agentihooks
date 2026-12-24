@@ -601,6 +601,55 @@ def planner_outbox_folder() -> bool:
     return granted and [call.args[2] for call in store.send.call_args_list] == ["old", "new"]
 
 
+def message_kept_nats_timeout() -> bool:
+    """Whether a send that meets a NATS timeout waits in the outbox with the send behind it, and both arrive once and in
+    order when NATS answers, also when the first was stored before the timeout."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from nats.errors import TimeoutError as Unanswered
+
+    from hooks import config
+    from scripts.inbox import outbox
+    from scripts.inbox.store import DuplicateItem
+
+    box = cast(Any, outbox)
+
+    def arrives_once(landed: bool) -> bool:
+        stored: list[tuple[str, str]] = []
+        silent = [True]
+
+        def send(by: str, address: str, text: str, item_id: str, **rest: Any) -> str:
+            if silent:
+                if landed and not stored:
+                    stored.append((item_id, text))
+                raise Unanswered
+            if item_id in dict(stored):
+                raise DuplicateItem(item_id)
+            stored.append((item_id, text))
+            return item_id
+
+        store = SimpleNamespace(send=send)
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+            redirect_stderr(StringIO()),
+        ):
+            for text in ("first", "second"):
+                box.post(store, outbox.Post("engineer@probe", "probe", text))
+            box.flush(store)
+            waiting = box.status()["queued"]
+            silent.clear()
+            box.flush(store)
+            box.flush(store)
+            left = box.status()
+        return waiting == 2 and [text for _, text in stored] == ["first", "second"] and not any(left.values())
+
+    return arrives_once(landed=False) and arrives_once(landed=True)
+
+
 def _counting_store(count: int) -> tuple[Any, Any, list[Any]]:
     """A store that holds no value, the shared name records and ``count`` agents; both mocks record each request."""
     from scripts.swarm.store import AgentRecord
