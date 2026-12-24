@@ -44,10 +44,9 @@ def test_setup_reads_no_key_another_fake_client_writes(setup: Any, own_server: b
     store, _, _ = setup
     other = StoreDouble(StoreServer() if own_server else None)
     other.set("stray", "1")
-    try:
-        assert store.redis.get("stray") is None
-    finally:
-        other.delete("stray")
+    assert store.redis.get("stray") is None
+    StoreDouble(store.redis.server).set("stray", "1")
+    assert store.redis.get("stray") == "1"
 
 
 @pytest.mark.parametrize("action", ["stop", "close"])

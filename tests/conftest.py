@@ -194,7 +194,6 @@ def _shard_files(config: Any) -> frozenset[str]:
 def pytest_configure(config):
     # A cold import that a request thread interrupts drops redis.asyncio but keeps its submodules, breaking fakeredis.
     importlib.import_module("redis.asyncio")
-    importlib.import_module("fakeredis")
     importlib.import_module("scripts.storage.redis_backend")
     _reused(config)
     config.args.sort(key=lambda arg: (Path(arg.split("::", 1)[0]).parent.parts, arg))

@@ -42,7 +42,7 @@ IDLE = Mock(live_names=Mock(return_value=set[str]()))
 
 @pytest.fixture(params=["redis", "records"])
 def bindings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[BindingStore]:
-    from tests.store_double import StoreDouble
+    import fakeredis
 
     def made(client: Any) -> BindingStore:
         saved = RedisStore(client)
@@ -50,7 +50,7 @@ def bindings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
         return BindingStore(saved)
 
     if request.param == "redis":
-        yield made(StoreDouble())
+        yield made(fakeredis.FakeRedis(decode_responses=True))
         return
     with running(tmp_path_factory.mktemp("rows") / "nats") as url, opened(url, "rows") as records:
         yield made(records)
