@@ -3397,7 +3397,7 @@ def _build_mcp_config(target: str = "claude") -> dict:
 _SYSTEMD_UNIT_NAME = "agentihooks-mcp.service"
 
 
-def _mcp_daemon_module():
+def _mcp_daemon_module() -> ModuleType:
     """Lazy import of the daemon lifecycle module.
 
     Same shape as the ``scripts.mcp_reporter`` / ``scripts.status_checker`` imports

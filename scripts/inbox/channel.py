@@ -24,6 +24,7 @@ from scripts.inbox.store import NOTIFY, InboxError, InboxStore, connect
 
 if TYPE_CHECKING:
     import anyio
+    import mcp.types as types
 
     from scripts.inbox.store import InboxStore
 
@@ -118,7 +119,7 @@ def _instructions(me):
     )
 
 
-def _tool():
+def _tool() -> "types.Tool":
     import mcp.types as types
 
     return types.Tool(
@@ -275,7 +276,9 @@ async def _pull(feed):
         pass
 
 
-async def run(store, me, read, write, active=True, feed=None):
+async def run(
+    store: "InboxStore | None", me: str, read: Any, write: Any, active: bool = True, feed: SeatFeed | None = None
+) -> None:
     import anyio
     import mcp.types as types
     from mcp.server.lowlevel import Server

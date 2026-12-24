@@ -200,9 +200,6 @@
  "hooks/logfile.py": {
   "S110": 1
  },
- "hooks/mcp/__init__.py": {
-  "BLE001": 1
- },
  "hooks/mcp/channels.py": {
   "BLE001": 6
  },
@@ -223,9 +220,6 @@
  },
  "hooks/memory/collector.py": {
   "S112": 1
- },
- "hooks/memory/server.py": {
-  "BLE001": 7
  },
  "hooks/memory/spool.py": {
   "BLE001": 1
