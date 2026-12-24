@@ -882,7 +882,7 @@ class CostedProcess:
 
 
 def charge(
-    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float, second_push: float = 0.0
+    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float, second_push: float
 ) -> tuple[list[float], list[float]]:
     """The clock the stop gate reads, moved only by these costs, and the time each process was given."""
     clock: list[float] = [0.0]
@@ -890,7 +890,9 @@ def charge(
     comment = rig.ledger.comment
 
     def start(argv: list[str], **options: Any) -> CostedProcess:
-        cost = gate if "push" not in argv else second_push if f"{BRANCH}-2" in argv[-1] else push
+        cost = gate
+        if "push" in argv:
+            cost = second_push if f"{BRANCH}-2" in argv[-1] else push
         return CostedProcess(subprocess.Popen(argv, **options), cost, clock, waits)
 
     def slow_comment(*args: Any, **fields: Any) -> None:
@@ -916,7 +918,7 @@ def test_a_passing_gate_followed_by_a_slow_push_and_ledger_write_ends_inside_the
     log = install_gate(rig, 0)
     timeout = RESERVE_S + 3
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    clock, waits = charge(monkeypatch, rig, gate=1.5, push=2.3, write=0.52)
+    clock, waits = charge(monkeypatch, rig, gate=1.5, push=2.3, write=0.52, second_push=0)
     assert rig.stop(started=0.0).allowed
     assert log.exists()
     assert rig.remote_head() == git(rig.tree, "rev-parse", "HEAD")
@@ -934,7 +936,7 @@ def test_a_push_past_the_time_a_full_length_gate_leaves_is_cut_off_inside_the_st
     slow_origin(rig, 8)
     timeout = RESERVE_S + 3
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    clock, waits = charge(monkeypatch, rig, gate=3, push=8, write=0.52)
+    clock, waits = charge(monkeypatch, rig, gate=3, push=8, write=0.52, second_push=0)
     decision = rig.stop(started=0.0)
     assert (decision.allowed, decision.reason) == (False, TEMPLATE)
     assert log.exists()
@@ -1027,7 +1029,7 @@ def test_a_push_slower_than_the_budget_is_cut_off_inside_the_stop_condition(
     slow_origin(rig, 30)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    clock, waits = charge(monkeypatch, rig, gate=1, push=8, write=0.5)
+    clock, waits = charge(monkeypatch, rig, gate=1, push=8, write=0.5, second_push=0)
     decision = rig.stop(started=0.0)
     assert (decision.allowed, decision.reason) == (False, TEMPLATE)
     assert rig.remote_head() == ""
