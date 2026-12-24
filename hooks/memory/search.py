@@ -81,6 +81,10 @@ def _event(chunk: dict[str, Any]) -> tuple[str, ...]:
     return chunk["session_uid"], chunk["source_generation"], *(item["event_id"] for item in chunk["evidence"])
 
 
+def _events(chunks: list[dict[str, Any]]) -> dict[str, tuple[str, ...]]:
+    return {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+
+
 def lexical(chunks: list[dict[str, Any]], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
     units = [(phrase, True) for phrase in phrases] + [(term, False) for term in terms]
     events: dict[tuple[str, ...], list[tuple[str, list[str]]]] = {}
@@ -212,7 +216,7 @@ class SessionSearch:
         scored = [
             (row[0], round(cosine(wanted, json.loads(row[2])), 6)) for row in rows if current.get(row[0]) == row[1]
         ]
-        events = {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+        events = _events(chunks)
         ranked: dict[tuple[str, ...], tuple[str, float]] = {}
         for item in sorted((item for item in scored if item[1] > 0), key=lambda item: -item[1]):
             ranked.setdefault(events[item[0]], item)
@@ -226,7 +230,7 @@ class SessionSearch:
         phrases, terms = parse(query.text)
         lexical_ranked = lexical(chunks, phrases, terms)[: query.limit * CANDIDATE_FACTOR]
         vector_ranked, label = self._vector(query, embedder, chunks)
-        events = {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+        events = _events(chunks)
         shown = {events[chunk_id]: chunk_id for chunk_id, _, _ in lexical_ranked}
         vector_ranked = [(shown.get(events[chunk_id], chunk_id), score) for chunk_id, score in vector_ranked]
         results = _results(chunks, fuse(lexical_ranked, vector_ranked)[: query.limit], query.context)

@@ -33,8 +33,8 @@ An event longer than one chunk is indexed whole, in pieces. The bounds are the `
 | Most characters indexed of one event | 200,000, at most 111 pieces |
 
 Above 200,000 characters the start and the end of the event are indexed, half each, and the middle is not. A tool
-call and its result share their chunks, and each has its own 200,000. The archive keeps every event whole;
-`session_records` reads it through the citation of a result.
+call and its result share their chunks, and each has its own 200,000, so the pair has at most 223 pieces. The archive
+keeps every event whole; `session_records` reads it through the citation of a result.
 
 Every piece names the same events and carries its number in `piece`. Search matches, counts and ranks events, not
 pieces: phrases and terms may sit in different pieces, the answer names the event once and shows its best piece, and
