@@ -218,40 +218,34 @@ def _ledger_life_leftovers() -> bool:
 
 
 def _quota_pass_recovery() -> bool:
-    from scripts.tick import quota_path
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
 
-    def snapshot(week: float, state: str, demand: int, reset: int = 1798329599) -> dict[str, Any]:
-        row = {"harness": "codex", "name": "probe", "state": state, "week_left": week, "week_resets_at": reset}
-        return {
-            "numeric": {
-                "observations": [row],
-                "seats": [{"harness": "codex", "account": "probe", "spend_before": reset}],
-                "demand": {"eng": demand},
-            },
-            "details": {},
-            "heads": None,
-            "reservations": [],
-        }
+    from scripts.swarm import capacity, quota_notice, tick
+    from scripts.tick import cpu_worker, quota_path
+    from scripts.tick.deadline import Deadline
 
-    first = snapshot(43.00000000000001, "OPEN", 1)
-    rounded = snapshot(43.0, "OPEN", 1)
-    moved = snapshot(42.0, "OPEN", 2)
-    closed = snapshot(42.0, "CLOSED", 2)
-    jittered = quota_path.snapshot_authority(snapshot(43.0, "OPEN", 1, 1798329600))
-    new_week = snapshot(43.0, "OPEN", 1, 1798329599 + 7 * 24 * 3600)
-    reserved = snapshot(42.0, "CLOSED", 2)
-    reserved["numeric"]["observations"][0]["reserved"] = "probe"
-    return (
-        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
-        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
-        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
-        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
-        and not quota_path.differing(quota_path.snapshot_authority(rounded), jittered)
-        and bool(quota_path.differing(quota_path.snapshot_authority(rounded), quota_path.snapshot_authority(new_week)))
-        and quota_path.placement_authority(rounded) == quota_path.placement_authority(new_week)
-        and not quota_path.placement_change(moved, reserved)
-        and bool(quota_path.placement_change(moved, closed))
-    )
+    reset = 1798329599
+    readings: list[int] = []
+
+    def moving(*args: Any) -> dict[str, Any]:
+        readings.append(reset + len(readings) * 7 * 24 * 3600)
+        return {"prepared": {}, "numeric": {"week_resets_at": readings[-1]}, "details": {}}
+
+    runtime = SimpleNamespace(quota_snapshot=None, quota_accept=lambda decision, details: decision)
+    reply = SimpleNamespace(value={}, pid=0, cpu_s=0.0)
+    with (
+        patch.object(tick, "PLACING", nullcontext()),
+        patch.object(tick.panic, "state", Mock(return_value=None)),
+        patch.object(quota_path, "gather", moving),
+        patch.object(cpu_worker.WORKER, "run", Mock(return_value=reply)),
+        patch.object(capacity, "apply", Mock(return_value=["stored"])),
+        patch.object(quota_notice, "notices", Mock(return_value=[])),
+    ):
+        store = SimpleNamespace(config=lambda slug: None)
+        stored = quota_path.refresh("probe", None, store, None, runtime, 0, Deadline.after(60))
+    return stored == ["stored"] and readings == [reset]
 
 
 def _slave_reply_route() -> bool:
