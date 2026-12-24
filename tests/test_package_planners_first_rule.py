@@ -99,7 +99,8 @@ def test_task_writers_mark_a_fix_with_the_task_add_flags_and_a_registered_check(
     assert (args.change, args.repairs, args.fresh_check) == ("fix", "cause", "check")
     assert '`--change fix --repairs "<proven cause>" --fresh-check <check>` to `task add`' in text
     assert "`--change feature`" in text and "`--change diagnostic`" in text
-    assert [name for name in fresh_proof.CHECKS if f"`{name}`" not in text] == []
+    assert "`agentihooks api --slug <slug> --as <name> fresh-checks`" in text
+    assert [name for name in fresh_proof.CHECKS if f"`{name}`" in text] == []
 
 
 @pytest.mark.feature("planners-first-rule")

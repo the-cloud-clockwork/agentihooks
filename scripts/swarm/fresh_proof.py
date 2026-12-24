@@ -383,6 +383,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
+    "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hand-started-master-record": fresh_checks.hand_started_master_record,
