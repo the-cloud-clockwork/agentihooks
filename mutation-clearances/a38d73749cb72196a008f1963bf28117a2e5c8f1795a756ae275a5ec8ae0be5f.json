@@ -1,0 +1,6 @@
+{
+  "scripts/hub/runner.py:scripts.hub.runner.x\u01c1HubRunner\u01c1renew:fe4b22a36f6c1d9331af8652f64402047b1ad1b6a56f1fd6a257c32eb4906092": {
+    "reader": "Standards reader",
+    "reason": "threading.Lock.acquire takes the truth value of blocking, so None is the same non blocking call as False: a free turn is taken and a taken one returns False at once. No test can tell them apart. Independently cleared against CI run 51563472631."
+  }
+}
