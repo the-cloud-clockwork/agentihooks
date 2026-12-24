@@ -4,21 +4,23 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from typing import Any, cast
 from weakref import WeakKeyDictionary
 
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import JetStreamContext
 from nats.js.errors import APIError, NotFoundError
 
 from . import nats_payload, nkey
 from .bus import StateEntry
+from .nats_names import permits
 
-INACTIVE_NS = 5_000_000_000
+INACTIVE_NS = 1_000_000_000
 TIMEOUT_S = 5.0
 PAGE_S = 2.0
 WIDE = 256
@@ -31,6 +33,7 @@ SENT, PASSED = "Nats-Last-Consumer", "Nats-Last-Stream"
 
 
 _ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
+_REMOVES: WeakKeyDictionary[Any, dict[str, bool]] = WeakKeyDictionary()
 
 
 def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
@@ -147,6 +150,28 @@ async def _consumer(
     return sub, info
 
 
+def _may_remove(js: JetStreamContext, stream: str) -> bool:
+    """Whether the login may remove consumers of stream. One that asks without the right gets a violation that names the
+    stream, which reads as a refused write of it."""
+    nc = js._nc  # pyright: ignore[reportPrivateUsage]
+    known = _REMOVES.setdefault(nc, {})
+    if stream not in known:
+        jwt = getattr(nc, "_user_jwt_cb", None)
+        subject = f"{js._prefix}.CONSUMER.DELETE.{stream}.any"  # pyright: ignore[reportPrivateUsage]
+        known[stream] = jwt is None or permits(bytes(jwt()).decode(), subject)
+    return known[stream]
+
+
+async def _end(js: JetStreamContext, stream: str, sub: Subscription, info: dict[str, Any]) -> None:
+    """Ends a read and has the server remove its consumer, which it otherwise keeps for INACTIVE_NS. The read does not
+    wait for the removal and does not fail with it."""
+    await sub.unsubscribe()
+    if _may_remove(js, stream):
+        remove = f"{js._prefix}.CONSUMER.DELETE.{stream}.{info['name']}"  # pyright: ignore[reportPrivateUsage]
+        with suppress(NatsError):
+            await js._nc.publish(remove, b"")  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+
+
 def _read(msg: Msg) -> Last:
     return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
 
@@ -186,7 +211,7 @@ async def _last(
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
         finally:
-            await sub.unsubscribe()
+            await _end(js, stream, sub, info)
     return found
 
 
@@ -199,7 +224,7 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
     replaced leaves that count at once, and the one that replaces it joins it later.
     """
     async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
-        sub, _ = await _consumer(js, stream, [*subjects, mark], True, True)
+        sub, info = await _consumer(js, stream, [*subjects, mark], True, True)
         found: dict[str, Last] = {}
         number = 1
         try:
@@ -207,7 +232,7 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
                 found[msg.subject] = _read(msg)
                 number += 1
         finally:
-            await sub.unsubscribe()
+            await _end(js, stream, sub, info)
     return found
 
 
@@ -231,7 +256,7 @@ async def page_from(
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
         finally:
-            await sub.unsubscribe()
+            await _end(js, stream, sub, info)
     return found, after + 1 if total > number else 0
 
 

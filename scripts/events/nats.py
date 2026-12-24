@@ -51,9 +51,8 @@ from .lab_names import LAB_CONSUMER as LAB_CONSUMER
 from .lab_names import LAB_DURABLES, LAB_STREAM, LAB_SUBJECT
 from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
 from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
-from .memory import subject_matches
 from .nats_legacy import legacy_filters, legacy_target, provision_events
-from .nats_names import existing_consumer, existing_stream, queue_binding, root_stream
+from .nats_names import existing_consumer, existing_stream, permits, queue_binding, root_stream
 from .resource_names import legacy_queue_stream, legacy_stream_name
 from .resource_names import queue_stream as resource_queue_stream
 from .scope import RoutedLog, queue_lane, require_owner
@@ -139,12 +138,7 @@ class Refusals:
 
 def publishes(credentials: str | None, subject: str) -> bool:
     """Whether the credential's own claims let it publish the subject; no credential means no claims restrict it."""
-    if credentials is None:
-        return True
-    permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
-    allow, deny = permissions.get("allow", []), permissions.get("deny", [])
-    allowed = not allow or any(subject_matches(pattern, subject) for pattern in allow)
-    return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
+    return credentials is None or permits(nkey.parse_creds(credentials)[0], subject)
 
 
 def purges(credentials: str | None, bucket: str) -> bool:
