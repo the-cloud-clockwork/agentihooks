@@ -3495,7 +3495,8 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
-The lab has no Chromium, so a test that needs it would skip there and its batch would still pass.
+A unit runs with an environment that names no browser path, so Playwright finds no Chromium there: a
+test that needs it would skip and its batch would still pass.
 Such a test carries `@pytest.mark.browser` itself, never through its module or class.
 `expand_tests.without_browser_tests` reads the marker from the head's test sources and leaves those tests out of the
 batches and out of the merge group choice, while the plain tests of the same module stay.

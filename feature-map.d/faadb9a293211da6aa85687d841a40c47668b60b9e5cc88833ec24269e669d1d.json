@@ -2,7 +2,7 @@
   "id": "lab-leaves-browser-tests-out",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-browser-marker-per-test",
-  "behaviour": "The CI lab has no Chromium, so it leaves every test that carries the browser marker out of its test units, keeps the plain tests of the same module, and makes no unit for a module that holds only marked tests. The merge group rule reads the same list of tests, so a left out test never counts as uncached. A test that skips for a missing Chromium, or holds a browser fixture, without its own mark fails.",
+  "behaviour": "A CI lab unit finds no Chromium, so the lab leaves every test that carries the browser marker out of its test units, keeps the plain tests of the same module, and makes no unit for a module that holds only marked tests. The merge group rule reads the same list of tests, so a left out test never counts as uncached. A test that skips for a missing Chromium, or holds a browser fixture, without its own mark fails.",
   "seam": "scripts.ci_lab.expand_tests.units, unlisted_units and PYTEST_INVOCATION, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and tests.browser_marker in a child pytest run",
   "tests": [
     "tests/ci_lab/test_expand_tests.py::test_browser_marked_tests_leave_the_units_and_plain_tests_of_the_same_module_stay",

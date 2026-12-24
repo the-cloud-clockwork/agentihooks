@@ -198,7 +198,7 @@ def _module_marks(tree: Mapping[str, bytes], path: str) -> Marks:
 
 
 def without_browser_tests(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
-    """Return the manifest without the tests that carry the browser marker in the tree: the lab has no Chromium."""
+    """Return the manifest without the tests that carry the browser marker in the tree: a unit finds no Chromium."""
     marked = {
         path: _module_marks(tree, path).browser for path in {test.partition("::")[0] for test in manifest["tests"]}
     }

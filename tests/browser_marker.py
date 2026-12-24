@@ -6,12 +6,13 @@ from collections.abc import Generator
 import pytest
 
 RULE = "This test needs Chromium: put @pytest.mark.browser on the test itself, so the CI lab leaves it out."
+API = "playwright.sync_api"
 MISSING = ("no chromium", "could not import 'playwright")
 
 
 def holds_browser(item: pytest.Item) -> bool:
     """Whether a fixture the test uses, directly or through another, is an open browser."""
-    kind = getattr(sys.modules.get("playwright.sync_api"), "Browser", None)
+    kind = getattr(sys.modules.get(API), "Browser", None)
     fixtures = getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
     if not isinstance(kind, type):
         return False
