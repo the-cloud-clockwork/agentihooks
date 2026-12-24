@@ -16,10 +16,10 @@ def unclaim(store: Any, slug: str, task_id: str, name: str, at: int) -> bool:
     """Retires the agent, then gives its claim on the task back. A store that refuses the retire keeps the claim and
     leaves the agent under a hub launch check, which tries again; False only then."""
     try:
-        refusal = "" if store.drop_agent(slug, name) else REFUSED
+        refusal = None if store.drop_agent(slug, name) else REFUSED
     except SwarmError as exc:
         refusal = str(exc)
-    if not refusal:
+    if refusal is None:
         store.release(slug, task_id, name)
         return True
     print(
@@ -27,7 +27,7 @@ def unclaim(store: Any, slug: str, task_id: str, name: str, at: int) -> bool:
         f"the store refused to retire the agent, {refusal}",
         file=sys.stderr,
     )
-    if not store.redis.hexists(store.key(slug, "launch-checks"), name):
+    if name not in launch_check.pending(store, slug):
         launch_check.begin(store, slug, AgentRecord(name, "", task_id), at, owner=launch_check.HUB)
     return False
 

@@ -25,9 +25,14 @@ def contended(*_: object, **__: object) -> bool:
     raise SwarmError("agent registry kept changing")
 
 
+def unexplained(*_: object, **__: object) -> bool:
+    raise SwarmError
+
+
 REFUSALS = [
     pytest.param(answered, "its seat changed hands during the retire", id="answered"),
     pytest.param(contended, "agent registry kept changing", id="contended"),
+    pytest.param(unexplained, "the store refused to retire the agent", id="unexplained"),
 ]
 
 
