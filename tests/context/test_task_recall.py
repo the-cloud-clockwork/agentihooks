@@ -138,7 +138,7 @@ def test_the_ledger_folder_defaults_under_home(monkeypatch: pytest.MonkeyPatch, 
 )
 def test_an_unbound_session_reads_no_ledger(env: dict) -> None:
     with patch("scripts.swarm_ledger.storage.read_ledger") as read:
-        assert brain_adapter._bound_task_title(env) == ("", "")
+        assert brain_adapter._bound_task(env) == {}
     read.assert_not_called()
 
 

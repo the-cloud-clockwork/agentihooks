@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.common import log
+from hooks.context.project_identity import ProjectIdentity
 
 _content_hash: str = ""
 from hooks.config import AGENTIHOOKS_HOME
@@ -531,30 +532,43 @@ RECALL_HITS = 5
 RECALL_MIN_WORD = 4
 
 
-def _bound_task_title(env: Mapping[str, str]) -> tuple[str, str]:
-    """Return the bound swarm task's id and title, or empty strings when unbound or unreadable."""
+def _bound_task(env: Mapping[str, str]) -> dict[str, Any]:
+    """Return the bound swarm task's row, or an empty one when unbound or unreadable."""
     from scripts.swarm_ledger.storage import read_ledger  # pyright: ignore[reportUnknownVariableType]
 
     slug, task_id = env.get("AGENTIHOOKS_SWARM"), env.get("AGENTIHOOKS_SWARM_TASK")
     if not (slug and task_id):
-        return "", ""
+        return {}
     folder = Path(env.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
     ledger: dict[str, Any] | None = read_ledger(folder, slug, f"tasks/{task_id}")  # pyright: ignore[reportUnknownVariableType]
     tasks: list[dict[str, Any]] = (ledger or {}).get("tasks", [])
-    title = next((str(t.get("title", "")) for t in tasks if t.get("id") == task_id), "")
-    return task_id, title
+    return next((t for t in tasks if t.get("id") == task_id), {})
 
 
-def task_recall(environ: Mapping[str, str] | None = None) -> str | None:
-    """Render the brain's vault search hits for the bound swarm task's title as recalled context."""
+def _task_projects(task: dict[str, Any], session: ProjectIdentity | None) -> str:
+    """Return the comma separated projects of the task's repositories, or an empty string when one has no name."""
+    from hooks.context.project_identity import resolve_project
+
+    declared: list[str] = task.get("repositories") or []
+    found = [resolve_project(path, {}) for path in declared] if declared else [session]
+    names = [identity.project_id if identity else "unknown" for identity in found]
+    return "" if "unknown" in names else ",".join(dict.fromkeys(names))
+
+
+def task_recall(environ: Mapping[str, str] | None = None, session: ProjectIdentity | None = None) -> str | None:
+    """Render the brain's hits for the bound swarm task's title, in the projects of its repositories."""
     from hooks._brain_http import get
     from hooks.config import BRAIN_PAYLOAD_MAX_BYTES
 
-    task_id, title = _bound_task_title(os.environ if environ is None else environ)
+    task = _bound_task(os.environ if environ is None else environ)
+    task_id, title = task.get("id", ""), str(task.get("title", ""))
     words = [w for w in "".join(c if c.isalnum() else " " for c in title.lower()).split() if len(w) >= RECALL_MIN_WORD]
     if not words:
         return None
-    found = get("/vault/search", params={"q": " ".join(words), "limit": RECALL_HITS * 2, "context_lines": 0})
+    params: dict[str, Any] = {"q": " ".join(words), "limit": RECALL_HITS * 2, "context_lines": 0}
+    if projects := _task_projects(task, session):
+        params["project"] = projects
+    found = get("/vault/search", params=params)
     results = (found or {}).get("results", [])
     hits = [h for h in results if 2 * int(h.get("tokens_matched") or 0) >= len(words)][:RECALL_HITS]
     if not hits:
@@ -589,12 +603,13 @@ def inject_on_session_start(session_id: str = "", cwd: str = "") -> bool:
         from hooks.context.project_sessions import record_session
         from hooks.context.task_context import offer, restart
 
-        record_session(session_id, resolve_project(cwd))
+        identity = resolve_project(cwd)
+        record_session(session_id, identity)
         restart(session_id)
         context = offer(session_id, "SessionStart", project_context(session_id, cwd))
         if context:
             inject_context(context, skip_compression=True, kind="brain")
-        recall = task_recall()
+        recall = task_recall(session=identity)
         if recall:
             inject_context(recall, skip_compression=True, kind="brain")
     return refreshed
