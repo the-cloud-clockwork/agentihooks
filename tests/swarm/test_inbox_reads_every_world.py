@@ -226,8 +226,8 @@ def test_a_dispatcher_with_open_mail_keeps_its_seat_until_the_mail_closes(swarm:
     assert item.id in dispatch_seat.refusal(SLUG, swarm.config(SLUG), swarm, doc, NOW)
     triggers = dispatch_seat.inbox_work(swarm, SLUG)
     assert [trigger["item"] for trigger in triggers] == [item.id]
-    assert dispatch_seat._launch_triggers(swarm, SLUG, triggers) == triggers
+    assert dispatch_seat._launch_triggers(swarm, SLUG, triggers) == triggers  # pyright: ignore[reportPrivateUsage]
 
     receiving.close(item.id, seat.name, "done", "ranked")
-    assert dispatch_seat._launch_triggers(swarm, SLUG, triggers) == []
+    assert dispatch_seat._launch_triggers(swarm, SLUG, triggers) == []  # pyright: ignore[reportPrivateUsage]
     assert run(NOW + 1) == [f"ended dispatcher {seat.name}: {dispatch_seat.CLOSED}"]
