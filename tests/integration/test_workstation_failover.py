@@ -478,6 +478,7 @@ def test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute(mon
     assert spec is not None and spec.loader is not None
     host = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(host)
+    host.shorten_lease()
     now = [1000.0]
     clock = SimpleNamespace(time=lambda: now[0], sleep=lambda seconds: now.append(now.pop() + seconds))
     monkeypatch.setattr(host, "time", clock)

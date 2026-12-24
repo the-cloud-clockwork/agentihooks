@@ -24,7 +24,9 @@ from scripts.swarm import master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
 
-lease.LEASE_SECONDS = 30
+
+def shorten_lease() -> None:
+    lease.LEASE_SECONDS = 30
 
 
 def live_names() -> set[str]:
@@ -267,6 +269,7 @@ def current(store: RedisStore, config: SwarmConfig) -> list[dict[str, Any]]:
 def main() -> None:
     from .services import services
 
+    shorten_lease()
     action = sys.argv[1]
     client, store, scheduler, config = context()
     beat(client)
