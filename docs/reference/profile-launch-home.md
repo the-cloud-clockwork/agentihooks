@@ -77,10 +77,10 @@ waits each run their full 120 seconds leaves the canary 30 seconds.
 `--launch-until <epoch milliseconds>` shortens the deadline so the launch
 returns by that wall clock time. A hive passes its start's expiry less
 30 seconds (`ACK_MARGIN_MS`), counted on its own clock, so a launch that started
-late in the order's 300 second lifetime still acknowledges before the order
+late in the start's 300 second lifetime still acknowledges before the start
 expires instead of being stopped as `expired`. The margin holds the herdr
-commands that run outside the deadline and the hive's own acknowledgement. An
-order with no more than the margin left fails `expired` before any pane opens.
+commands that run outside the deadline and the hive's own acknowledgement. A
+start with no more than the margin left fails `expired` before any pane opens.
 The route report wait also ends with the launch deadline.
 
 ### Timeout output
@@ -121,8 +121,8 @@ days, so read older days from the swarm store history instead.
 deadline, a canary reported at 150 seconds passing, `--launch-until`, the
 `--canary-timeout` override, the flags' help text and the timeout message.
 `tests/test_launch_deadline.py` pins the shared launch deadline and its message.
-`tests/hive/test_orders.py` pins queued orders whose launches run to their
-deadline all acknowledging live inside the order lifetime.
+`tests/hive/test_orders.py` pins starts whose launches run to their
+deadline all acknowledging live inside the start's lifetime.
 
 ## Deferred master canary
 

@@ -15,7 +15,7 @@ def _hive(
     monkeypatch: pytest.MonkeyPatch, revisions: list[str], wait: Mock, busy: list[bool] | None = None
 ) -> tuple[list[Path], list[str]]:
     """Run the beat loop on stubs: each revision read takes the next of revisions, each beat records the hive id and
-    each order worker check after a beat takes the next of busy, idle when busy is not given."""
+    each resume worker check after a beat takes the next of busy, idle when busy is not given."""
     roots: list[Path] = []
     beats: list[str] = []
     readings = iter(revisions)
