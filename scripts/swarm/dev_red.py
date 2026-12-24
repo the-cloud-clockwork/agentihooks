@@ -19,7 +19,10 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore, SwarmConfig
 
 ENDPOINT = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
-JQ = ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"
+GRADED_JQ = (
+    'head_sha: (((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)'
+)
+JQ = f".workflow_runs[] | {{id, conclusion, {GRADED_JQ}, html_url}} | @json"
 REOPENED = "Dev Tests passed again after the red run that blocked this task, so the swarm reopened it."
 BESIDE = (
     "mutation-stats-seed",
