@@ -361,6 +361,11 @@ INTENTIONAL_SMOKES = {
     "scripts/packaging/swarm-init-smoke.sh: uv pip install --quiet --python '$work/venv/bin/python' .": (
         "installs the checkout into a fresh venv with its natural resolution to prove a new user's first swarm init"
     ),
+    "scripts/ci_lab/head_cache.py: uv pip install --quiet --no-config --no-sources --python venv "
+    "--constraint requirements.lock --excludes excludes.txt --only-binary :all: '*project'": (
+        "loads into the node cache the wheels a refused head's own lock pins, which dev's checked in lock lacks by "
+        "definition; it installs no CI tool and runs none of the packages"
+    ),
 }
 FLOATING_INSTALLS: tuple[str, ...] = (
     ".github/workflows/test.yml: pip install 'pyyaml>=6.0'",
