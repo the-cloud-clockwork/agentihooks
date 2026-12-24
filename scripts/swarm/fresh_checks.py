@@ -2813,8 +2813,8 @@ def warm_writer_loads_first() -> bool:
     import threading
     from tempfile import TemporaryDirectory
 
-    from scripts.swarm_ledger import ledger_server, warm_writer
-    from scripts.swarm_ledger.repository import host_entries, sqlite
+    from scripts.swarm_ledger import ledger_server, storage, warm_writer
+    from scripts.swarm_ledger.repository import host_entries
     from scripts.tick.adapters import database_ledger
 
     answers: list[bool] = []
@@ -2822,7 +2822,7 @@ def warm_writer_loads_first() -> bool:
     load = warm_writer.load_saved
     with TemporaryDirectory() as folder:
         where = Path(folder) / "w.sock"
-        repository = sqlite.SQLiteLedgerRepository(Path(folder) / "store" / sqlite.DATABASE)
+        repository: Any = storage.build(Path(folder) / "store" / storage.DATABASE)
         repository.copies = host_entries.Copies(Path(folder) / "entries", "probe")
 
         def loading(held: Any) -> None:
