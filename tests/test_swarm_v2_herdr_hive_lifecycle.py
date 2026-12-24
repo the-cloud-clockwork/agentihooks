@@ -411,7 +411,7 @@ def relabeled(store: RedisStore, client: Client) -> None:
 
 
 def moved(store: RedisStore, client: Client) -> None:
-    client.machines[0].update(label="spare", target="worker@10.10.30.207:2226")
+    client.machines[0].update(label="spare", target="spare@10.10.30.207:2225")
 
 
 def retired(store: RedisStore, client: Client) -> None:
@@ -690,3 +690,110 @@ def test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine(
 
     assert LABEL not in [entry["label"] for entry in client.machines]
     assert client.adds(LABEL) == 0
+
+
+PODS = {f"{LABEL}-0": "ssh://worker@10.10.30.207:2230", f"{LABEL}-1": "ssh://worker@10.10.30.207:2231"}
+
+
+def two_pods(tmp_path: Path, beat: int) -> tuple[Service, Client, RedisStore]:
+    service, client, store = setup(tmp_path, beat)
+    client.machines[:1] = [
+        {"id": label, "label": label, "target": target, "session": "default", "enabled": True}
+        for label, target in PODS.items()
+    ]
+    client.ready.update(PODS.values())
+    return service, client, store
+
+
+def labels(client: Client) -> list[str]:
+    return sorted(entry["label"] for entry in client.machines)
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_neither_pod_terminal_of_a_live_hive_is_disabled(tmp_path: Path) -> None:
+    service, client, store = two_pods(tmp_path, NOW)
+    service.run_pass()
+    alive(store, service, LIMIT + 1)
+
+    service.run_pass()
+
+    assert disabled(client) == []
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_both_pod_terminals_of_a_live_hive_are_restored_on_their_shared_address(tmp_path: Path) -> None:
+    service, client, _ = two_pods(tmp_path, NOW)
+    service.run_pass()
+    del client.machines[:2]
+
+    service.run_pass()
+    service.run_pass()
+
+    assert labels(client) == ["devbox", *PODS]
+    assert {entry["label"]: entry["target"] for entry in client.machines if entry["label"] in PODS} == PODS
+    assert [client.adds(label) for label in PODS] == [1, 1]
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_both_pod_terminals_are_disabled_with_their_dead_hive_and_enabled_once_it_lives(tmp_path: Path) -> None:
+    service, client, store = two_pods(tmp_path, 0)
+    service.run_pass()
+    advance(service, LIMIT)
+    service.run_pass()
+    assert disabled(client) == list(PODS)
+
+    alive(store, service, LIMIT + 1)
+    service.run_pass()
+
+    assert disabled(client) == []
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_a_pod_terminal_whose_hive_no_store_knows_is_disabled(tmp_path: Path) -> None:
+    service, client, _ = two_pods(tmp_path, NOW)
+    client.machines[0].update(label="hive-zz99-0")
+    service.run_pass()
+    advance(service, LIMIT)
+
+    service.run_pass()
+
+    assert "hive-zz99-0" in disabled(client)
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_removing_a_hive_removes_both_pod_terminals_and_restores_neither(tmp_path: Path) -> None:
+    service, client, store = two_pods(tmp_path, NOW)
+    service.run_pass()
+    machine.removal(store.redis, LABEL, "hive removed")
+
+    service.run_pass()
+    service.run_pass()
+
+    assert labels(client) == ["devbox"]
+    assert [client.adds(label) for label in PODS] == [0, 0]
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_a_hive_named_like_a_pod_outlives_the_removal_of_the_hive_it_resembles(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, None)
+    registry.update(store.redis, "hive-old", ["name=swarm-hive-003-1"])
+    registry.beat(store.redis, "hive-old", {"heartbeat_at": NOW})
+    client.machines[0]["label"] = "swarm-hive-003-1"
+    machine.removal(store.redis, "swarm-hive-003", "hive removed")
+
+    service.run_pass()
+
+    assert labels(client) == ["devbox", "swarm-hive-003-1"]
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_the_single_terminal_a_hive_had_does_not_come_back_beside_its_pod_terminals(tmp_path: Path) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    client.ready.add(TARGET)
+    service.run_pass()
+    client.machines[0].update(label=f"{LABEL}-0", target=PODS[f"{LABEL}-0"])
+
+    service.run_pass()
+    service.run_pass()
+
+    assert labels(client) == ["devbox", f"{LABEL}-0"]

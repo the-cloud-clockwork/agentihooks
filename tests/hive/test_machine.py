@@ -265,3 +265,50 @@ def test_join_refuses_the_removed_url_and_code_arguments(capsys):
 
     assert refused.value.code == 2
     assert "unrecognized arguments: code" in capsys.readouterr().err
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+@pytest.mark.parametrize(
+    ("label", "hive"),
+    [
+        ("hive-jr63-0", "hive-jr63"),
+        ("hive-jr63-1", "hive-jr63"),
+        ("swarm-hive-003-0", "swarm-hive-003"),
+        ("swarm-hive-003-1", "swarm-hive-003"),
+        ("hive-jr63", None),
+        ("hive-jr63-2", None),
+        ("swarm-hive-1", None),
+        ("swarm-hive-001-b", None),
+        ("swarm-master-1", None),
+        ("devbox-0", None),
+    ],
+)
+def test_a_herdr_label_names_the_hive_whose_pod_it_is(label, hive):
+    assert machine.pod_hive(label) == hive
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_both_pod_labels_belong_to_the_one_member_and_an_exact_name_wins(admin):
+    old = auth.mint(admin, "swarm-hive-003", PUBLIC)["id"]
+    assert [machine.label_member(admin, f"swarm-hive-003-{pod}") for pod in (0, 1)] == [old, old]
+    assert machine.named_member(admin, "swarm-hive-003-1") is None
+
+    own = auth.mint(admin, "swarm-hive-003-1", PUBLIC)["id"]
+
+    assert [machine.label_member(admin, f"swarm-hive-003-{pod}") for pod in (0, 1)] == [old, own]
+    assert machine.label_member(admin, "devbox-0") is None
+
+
+@pytest.mark.feature("herdr-hive-pod-terminals")
+def test_forgetting_a_hive_forgets_both_its_pod_terminals(tmp_path):
+    saved = (
+        '[{"id": "a", "label": "hive-ab23-0", "target": "ssh://worker@h:2230"},'
+        ' {"id": "b", "label": "hive-ab23-1", "target": "ssh://worker@h:2231"},'
+        ' {"id": "c", "label": "hive-cd45-0", "target": "ssh://worker@h:2250"}]'
+    )
+    run = Runner((0, ""), (0, ""), saved=saved)
+
+    lines = machine.forget("hive-ab23", tmp_path / "known_hosts", run, False)
+
+    assert [call[0] for call in run.calls] == [["herdr", "machine", "remove", saved_id] for saved_id in "ab"]
+    assert lines == [f"removed herdr machine hive-ab23-{pod}: hive removed" for pod in (0, 1)]

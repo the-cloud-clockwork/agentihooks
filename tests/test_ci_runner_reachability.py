@@ -195,6 +195,9 @@ def test_swarm_redis_minio_and_every_hive_must_refuse_every_pool() -> None:
         (reach.MINIO_SERVICE, 9000),
         *((reach.SWARM, port) for port in (4222, 6379, 2224, 2225, 2227)),
         *((f"swarm-hive-{n}-ssh-lan.swarm-hive-{n}.svc.cluster.local", p) for n, p in reach.HIVES.items()),
+        *((reach.SWARM, port) for port in (2230, 2231, 2250, 2251)),
+        ("swarm-hive-003-1-ssh-lan.swarm-hive-003.svc.cluster.local", 2231),
+        ("swarm-hive-005-0-ssh-lan.swarm-hive-005.svc.cluster.local", 2250),
     } <= blocked
     assert not blocked & {(t.host, t.port) for t in reach.TARGETS if t.expect != BLOCKED}
     assert ("minio.homeofanton.com", 443, WALL) in {(t.host, t.port, t.expect) for t in reach.TARGETS}
