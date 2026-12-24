@@ -1835,7 +1835,7 @@ def mutation_kept_results() -> bool:
     from scripts.ci_mutation import kept
 
     changes: dict[str, set[int]] = {name: {1} for name in ("held.py", "open.py", "over.py")}
-    row = {"name": "held.x_f__mutmut_1", "status": "killed", "lines": [], "fingerprint": ""}
+    row: dict[str, Any] = {"name": "held.x_f__mutmut_1", "status": "killed", "lines": [], "fingerprint": ""}
     with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
         root = Path(folder)
         kept.write_plan(root, dict.fromkeys(changes, "key"), {"held.py": [row]}, ["open.py"])

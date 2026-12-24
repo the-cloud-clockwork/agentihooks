@@ -375,7 +375,6 @@ def test_a_store_that_cannot_be_reached_keeps_nothing(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_store_lost_between_two_records_keeps_nothing_of_the_first(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -391,6 +390,7 @@ def test_a_store_lost_between_two_records_keeps_nothing_of_the_first(
     assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "data",
     [
