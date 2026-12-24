@@ -4108,8 +4108,10 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 The controller stores these fields on the execution record when it collects the acknowledgement, and the agent
 record the tick reads carries them. A field the acknowledgement omits keeps the value the controller already holds.
 
-The hub judges the launch check of every worker it admits, and the tick that of any other agent. The tick's launch
-check reads:
+The hub judges the launch check of every worker it admits, and the tick that of any other agent. When an admission
+ends before it writes the check, the hub takes the session on six minutes after its admission: a session no hive
+started is ended, its hive place is free and its task opens again. A session its hive is still preparing gets six
+minutes more, and one that started or that its hive lists as running is left alone. The tick's launch check reads:
 
 - **Start time**: the later of `launched_at` (or the spawn time when `launched_at` is zero) and `harness_at`, taken
   from the launch timings when present, else the time the profile canary validated. A miss is judged only once the

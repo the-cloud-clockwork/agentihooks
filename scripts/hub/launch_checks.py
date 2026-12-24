@@ -2,7 +2,8 @@
 runs from the poll that first reads the execution's started record, and a spawn the hive never started fails one spawn
 timeout and one deadline after the hive began it. A failed worker is stopped on its hive and its check is kept until
 its exit drops it, unless it already works and only store checks failed; a worker no hive started is freed and its
-task reopened, unless its hive's live report names it."""
+task reopened, unless its hive's live report names it. A worker its admission left without a check is taken on once
+that spawn window has passed."""
 
 import json
 import sys
@@ -102,13 +103,16 @@ class LaunchChecks:
         self._due = now + INTERVAL_MS
 
     def check(self, slug: str, now: int) -> list[str]:
-        """Judges every hub owned launch check in the swarm and returns what it did."""
+        """Judges every hub owned launch check in the swarm, and every session its admission left without one, and
+        returns what it did."""
         store = self._connected()
         pending = cast(dict[str, dict[str, Any]], launch_check.pending(store, slug))
         waiting = {name: entry for name, entry in pending.items() if entry.get("owner") == launch_check.HUB}
-        if not waiting:
-            return []
         listed: list[AgentRecord] = cast(Any, store).agents(slug)
+        for agent in listed:
+            if agent.name not in pending and self._unchecked(slug, agent, now):
+                entry = {"task": agent.task, "at": agent.started_at, "relaunch": True, "owner": launch_check.HUB}
+                waiting[agent.name] = self._save(slug, agent.name, entry)
         agents = {agent.name: agent for agent in listed}
         actions: list[str] = []
         for name, entry in waiting.items():
@@ -121,6 +125,19 @@ class LaunchChecks:
             elif (verdict := self._verdict(slug, agent, entry, now)) is not None:
                 actions.append(self._judge(slug, agent, entry, verdict, now))
         return actions
+
+    def _unchecked(self, slug: str, agent: AgentRecord, now: int) -> bool:
+        """True for a session the hub admitted one hung window ago that never launched: its pending life still names its
+        execution, and neither a started record nor its hive's live report shows it running."""
+        if agent.state != "starting" or agent.launched_at or now - agent.started_at < HUNG_MS:
+            return False
+        store = self._connected()
+        life = cast(Any, store).redis.hget(store.key(slug, "pending-lives"), agent.task)
+        return (
+            life == json.dumps([agent.execution_id, agent.generation])
+            and execution_stop.started(self._bus, slug, agent.name, agent.generation) is None
+            and not live(store, agent)
+        )
 
     def _save(self, slug: str, name: str, entry: dict[str, Any]) -> dict[str, Any]:
         store: Any = self._connected()
