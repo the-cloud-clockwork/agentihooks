@@ -36,7 +36,9 @@ def get_redis() -> Any:
     try:
         import redis as redis_lib
 
-        from scripts.storage import redis_backend  # noqa: F401
+        from scripts.storage import redis_backend
+
+        redis_backend.adopt()
 
         timeout = float(os.getenv("REDIS_SOCKET_TIMEOUT", "5.0"))
         _redis_client = redis_lib.Redis.from_url(

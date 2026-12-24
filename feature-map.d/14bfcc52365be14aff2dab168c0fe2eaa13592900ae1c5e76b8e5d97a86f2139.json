@@ -37,6 +37,7 @@
     "tests/integration/test_failover_drill.py::test_docker_refuses_new_work_once_halted",
     "tests/integration/test_failover_drill.py::test_a_host_call_runs_one_isolated_container",
     "tests/integration/test_failover_drill.py::test_a_failed_host_call_reports_the_end_of_its_error",
+    "tests/integration/test_failover_drill.py::test_a_host_that_cannot_be_killed_is_reported_with_its_last_output",
     "tests/integration/test_failover_drill.py::test_started_hosts_are_remembered_and_stopped_off_the_network",
     "tests/integration/test_failover_drill.py::test_the_original_container_returns_to_the_network",
     "tests/integration/test_failover_drill.py::test_isolation_is_read_from_the_containers",

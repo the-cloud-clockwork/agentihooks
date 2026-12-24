@@ -148,7 +148,18 @@ def test_started_hosts_are_remembered_and_stopped_off_the_network(docker: Docker
         ("kill", "one"),
         ("network", "disconnect", "net", "one"),
     ]
-    assert docker.options == [options(True)] * 4
+    assert docker.options == [options(True), options(True), options(False), options(True)]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_host_that_cannot_be_killed_is_reported_with_its_last_output(docker: Docker) -> None:
+    answers = {"kill": (1, "", "is not running\n"), "logs": (0, "", LONG)}
+    docker.answer = lambda args: answers[args[0]]
+    with pytest.raises(RuntimeError) as failed:
+        drill.Drill("net", "image", 3).stop("one")
+    assert str(failed.value) == "cannot kill one: is not running; it said: " + "b" * 3000
+    assert docker.calls == [("kill", "one"), ("logs", "--tail", "50", "one")]
+    assert docker.options == [options(False)] * 2
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
