@@ -1,0 +1,17 @@
+{
+  "id": "redis-fake-only-listed",
+  "origin": "inventory",
+  "behaviour": "Only the files a list names may load the Redis fake, each with its reason; the list never grows, and every module that runs Lua keeps a proof on it.",
+  "seam": "tests/test_redis_double_gate.py over the files under tests and tests/redis_double_allowed.txt",
+  "tests": [
+    "tests/test_redis_double_gate.py::test_only_listed_files_load_the_redis_fake",
+    "tests/test_redis_double_gate.py::test_the_list_is_no_longer_than_on_the_base_revision",
+    "tests/test_redis_double_gate.py::test_every_module_that_runs_lua_is_named_by_a_listed_proof",
+    "tests/test_redis_double_gate.py::test_a_file_that_is_not_listed_is_named",
+    "tests/test_redis_double_gate.py::test_a_file_that_only_names_the_fake_is_left_alone",
+    "tests/test_redis_double_gate.py::test_a_listed_file_that_stopped_loading_the_fake_is_named",
+    "tests/test_redis_double_gate.py::test_a_longer_list_is_refused_and_a_renamed_entry_is_not",
+    "tests/test_redis_double_gate.py::test_an_entry_without_a_reason_is_refused",
+    "tests/test_ci_select.py::test_a_changed_python_file_under_tests_selects_the_redis_fake_gate"
+  ]
+}

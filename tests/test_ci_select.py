@@ -508,6 +508,26 @@ def test_a_source_a_fakeredis_test_imports_selects_the_suite_speed_checks(repo):
     assert set().union(*map(set, legs)) == {SUITE_SPEED, "tests/test_sample.py", "tests/test_store.py"}
 
 
+@pytest.mark.feature("store-test-double")
+def test_a_source_a_test_of_the_store_double_imports_selects_the_suite_speed_checks(repo: Path) -> None:
+    source = "from hooks import sample\n\ndef test_it():\n    from tests.store_double import StoreDouble\n"
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": source})
+    scope, legs = decide(repo, ["hooks/sample.py"])
+    assert scope == "selected"
+    assert set().union(*map(set, legs)) == {SUITE_SPEED, "tests/test_sample.py", "tests/test_store.py"}
+
+
+@pytest.mark.feature("redis-fake-only-listed")
+@pytest.mark.parametrize("changed", ["tests/test_other.py", "tests/helpers.py"])
+def test_a_changed_python_file_under_tests_selects_the_redis_fake_gate(repo: Path, changed: str) -> None:
+    gate = "tests/test_redis_double_gate.py"
+    write(repo, {gate: "import os\n", "tests/helpers.py": "VALUE = 1\n"})
+    write(repo, {"tests/test_helped.py": "from tests import helpers\n"})
+    scope, legs = decide(repo, [changed])
+    assert scope == "selected"
+    assert gate in set().union(*map(set, legs))
+
+
 def test_a_source_no_fakeredis_test_imports_leaves_the_suite_speed_checks_out(repo):
     write(repo, {SUITE_SPEED: "import os\n"})
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
