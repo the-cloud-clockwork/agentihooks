@@ -834,6 +834,8 @@ def _route_reported(environ: dict[str, str], timeout: float, route: dict) -> Non
 
 def _binding_export(environ: dict[str, str]) -> str:
     names = (
+        account_slots.UNTIL_ENV,
+        session_bands.HIVE_CEILING_ENV,
         "AGENTIHOOKS_PROFILE_REPORT",
         "AGENTIHOOKS_HOME",
         "AGENTIHOOKS_PROFILE",
@@ -841,8 +843,6 @@ def _binding_export(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_RUN_MODEL",
         "AGENTIHOOKS_RUN_EFFORT",
         effort_range.VARIABLE,
-        account_slots.UNTIL_ENV,
-        session_bands.HIVE_CEILING_ENV,
     )
     exported = "".join(f"export {key}={shlex.quote(environ[key])}\n" for key in names if environ.get(key))
     worn = environ.get("AGENTIHOOKS_OVERLAYS", "") if environ.get("AGENTIHOOKS_PROFILE") else None
