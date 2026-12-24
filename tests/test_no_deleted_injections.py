@@ -1,0 +1,111 @@
+"""A session start, a prompt and twenty tool calls carry no text of a hook module that was deleted for only injecting."""
+
+import ast
+import importlib.util
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+DELETED_TEXT = (
+    "TOOL MEMORY",
+    "DEPENDENCY INSTALL",
+    "SEAT NOTES:",
+    "Default effort:",
+    "Consider using sonnet for this agent type",
+    "TOKEN CONTROL ACTIVE",
+    "MCP overhead",
+)
+DELETED_MODULES = (
+    "hooks.tool_memory",
+    "hooks.context.dep_banner",
+    "hooks.context.seat_notes",
+    "hooks.context.thinking_policy",
+    "hooks.context.pane_guard",
+)
+CALLS = [
+    ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
+    ("Agent", {"subagent_type": "Explore", "model": "opus", "prompt": "look"}, {"content": "done"}),
+    ("Bash", {"command": "npm install left-pad"}, {"stdout": "added 1 package", "stderr": "", "exitCode": 0}),
+    ("Glob", {"pattern": "*.md"}, {"filenames": []}),
+]
+
+
+@pytest.fixture
+def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
+    """A seated Claude session whose swarm, store and background steps are replaced, so only hook text is left."""
+    from hooks import config, hook_manager
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo-swarm")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-4958")
+    monkeypatch.setattr("hooks._redis.get_redis", Mock(return_value=None))
+    for flag in (
+        "BRAIN_ENABLED",
+        "BROADCAST_ENABLED",
+        "QUOTA_POLICY_ENABLED",
+        "QUOTA_USAGE_INJECTION_ENABLED",
+        "RETRY_BREAKER_ENABLED",
+    ):
+        monkeypatch.setattr(config, flag, False)
+    for step in (
+        "_fresh_receipt",
+        "_herdr_resume",
+        "_hive_join",
+        "_inject_after_tool",
+        "_inject_ledger_decision",
+        "_inject_refocus",
+        "_request_trace_flush",
+        "_start_documentation_session",
+        "_swarm_after_tool",
+        "_swarm_heartbeat",
+        "_swarm_ledger",
+    ):
+        monkeypatch.setattr(hook_manager, step, Mock())
+    for step in ("_refocus_blocks", "_seat_inbox_blocks", "_wait_nudge_blocks"):
+        monkeypatch.setattr(hook_manager, step, Mock(return_value=[]))
+    monkeypatch.setattr("hooks.context.swarm_gates.pretool", Mock(return_value=None))
+    monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
+    monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
+    monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
+    monkeypatch.setattr("hooks.lifecycle.deps_kick.kick", Mock())
+    monkeypatch.setattr("hooks.lifecycle.start_kicks.kick", Mock())
+    monkeypatch.setattr("scripts.swarm.health.activity.record", Mock())
+    servers = {f"server{n}": {"command": "true"} for n in range(50)}
+    (Path.home() / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    return {"session_id": "no-deleted-text", "cwd": str(tmp_path)}
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
+    session: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    emitter.drain()
+    EVENT_HANDLERS["SessionStart"]({**session, "hook_event_name": "SessionStart", "source": "startup"})
+    EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "go"})
+    for number in range(20):
+        name, given, result = CALLS[number % len(CALLS)]
+        call = {**session, "tool_name": name, "tool_input": given, "tool_use_id": f"call-{number}"}
+        EVENT_HANDLERS["PreToolUse"]({**call, "hook_event_name": "PreToolUse"})
+        EVENT_HANDLERS["PostToolUse"]({**call, "hook_event_name": "PostToolUse", "tool_response": result})
+
+    told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert "Delivery requirements:" in told, "the kept start text is missing, so this run proves nothing"
+    assert [text for text in DELETED_TEXT if text in told] == []
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("module", DELETED_MODULES)
+def test_a_deleted_hook_module_is_gone(module: str) -> None:
+    """The comment gate still lists three of them, so those stay as files that hold a docstring and no code."""
+    spec = importlib.util.find_spec(module)
+    if spec is not None and spec.origin is not None:
+        tree = ast.parse(Path(spec.origin).read_text(encoding="utf-8"))
+        assert [type(node).__name__ for node in tree.body] == ["Expr"]
+        assert ast.get_docstring(tree)

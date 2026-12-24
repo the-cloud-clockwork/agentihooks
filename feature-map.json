@@ -19209,6 +19209,11 @@
       "id": "swarm-enhancement-done-target",
       "reason": "On 14 December the operator kept four holds on a claim (points E3 and E54 of his doc); a settled enhancement target no longer holds its plan task; covered by swarm-claim-four-holds.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "dependency-banner-installs-without-asking",
+      "reason": "The operator's reply of 14 December keeps the hooks that block harm and deletes the ones that inject text; the banner only injected text, so its module and its test are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3048"
     }
   ]
 }

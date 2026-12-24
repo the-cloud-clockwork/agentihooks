@@ -38,8 +38,6 @@ def handoff_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(f"hooks.context.conditions.{name}", Mock(return_value=None))
     monkeypatch.setattr("hooks.context.swarm_gates.pretool", Mock(return_value=None))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", Mock())
-    monkeypatch.setattr("hooks.tool_memory.record_error", Mock())
     monkeypatch.setattr(emitter, "_buffer", [])
     monkeypatch.setattr(emitter, "_forced", True)
     monkeypatch.setattr(emitter, "_plain", False)

@@ -96,7 +96,6 @@ def brain_dispatch(monkeypatch):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(hook_manager, "_request_trace_flush", Mock())
     monkeypatch.setattr(hook_manager, "parse_transcript_metrics", Mock(return_value={}))
-    monkeypatch.setattr("hooks.tool_memory.scan_transcript", Mock())
     monkeypatch.setattr("hooks.lifecycle.refresh.on_stop", Mock(return_value=False))
     monkeypatch.setattr("hooks.lifecycle.handoff_close.on_stop", Mock(return_value=False))
     monkeypatch.setattr(hook_manager.otel, "get_tracer", Mock(return_value=None))
@@ -181,8 +180,6 @@ def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatc
     for flag in (
         "PROJECT_BRIDGE_ENABLED",
         "MCP_SESSION_ID_BANNER_ENABLED",
-        "MCP_HYGIENE_ENABLED",
-        "EFFORT_POLICY_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
         "BROADCAST_ENABLED",
@@ -232,8 +229,6 @@ def quiet_session_start(monkeypatch):
     for flag in (
         "PROJECT_BRIDGE_ENABLED",
         "MCP_SESSION_ID_BANNER_ENABLED",
-        "MCP_HYGIENE_ENABLED",
-        "EFFORT_POLICY_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
         "BROADCAST_ENABLED",
@@ -488,7 +483,6 @@ def test_brain_reader_pretool_dispatch(enabled, count, claim, monkeypatch):
     monkeypatch.setattr("hooks.targets.capabilities.can_inject_context", Mock(return_value=claim))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", Mock())
     for name in ("_inbox_blocks", "_refocus_blocks", "_wait_nudge_blocks"):
         monkeypatch.setattr(hook_manager, name, Mock(return_value=[]))
     refresh = Mock(return_value="brain refresh")

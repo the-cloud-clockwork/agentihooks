@@ -110,7 +110,6 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", Mock())
     monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", Mock(return_value=BRAIN))
     monkeypatch.setattr("hooks.context.broadcast.get_pretool_context", Mock(return_value="  - [CRITICAL] (id:b1) CAST"))
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value="RULES"))
@@ -265,20 +264,6 @@ def test_the_manifesto_is_never_reinjected_on_prompts() -> None:
     assert not hasattr(config, "CI_MANIFESTO_REFRESH_EVERY")
 
 
-def test_tool_memory_header_and_exact_length_entry(monkeypatch, tmp_path):
-    from hooks import tool_memory
-
-    error = "e" * (tool_memory.ENTRY_CHARS - len("- [2026-10-15 17:10] Bash: "))
-    memory = tmp_path / "memory.ndjson"
-    memory.write_text(json.dumps({"ts": "2026-10-15T17:10:00Z", "tool": "Bash", "error": error}) + "\n")
-    monkeypatch.setattr(tool_memory, "MEMORY_PATH", memory)
-    calls = _record(monkeypatch)
-
-    tool_memory.inject_memory()
-
-    assert calls[0][0][0] == f"TOOL MEMORY: lessons from past sessions\n- [2026-10-15 17:10] Bash: {error}"
-
-
 def test_shorten_keeps_whole_lines_then_whole_characters():
     from hooks.context.injection_budget import _shorten
 
@@ -340,9 +325,9 @@ def test_notice_lists_dropped_and_every_shortened_kind():
 
     first = "x" * 500 + "\n" + "x" * 500
     second = "\n".join("y" * 20 for _ in range(20))
-    out = fit([("alert", first), ("brain", second), ("tool_memory", "t" * 400)], 1000)
+    out = fit([("alert", first), ("other", second), ("brain", "t" * 400)], 1000)
     assert out.endswith(
-        "\n[context budget: left out tool memory; shortened alerts, brain feed and broadcasts"
+        "\n[context budget: left out brain feed and broadcasts; shortened alerts, notices"
         " to stay under 1000 characters]"
     )
     assert out.startswith("x" * 500 + "\n" + "y" * 20)

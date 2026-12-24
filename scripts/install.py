@@ -2211,7 +2211,6 @@ def _discover_user_env_defaults() -> dict[str, str]:
         {
             "CLAUDE_HOOK_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "hooks.log"),
             "AGENT_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "agent.log"),
-            "AGENTICORE_TOOL_MEMORY_PATH": str(Path.home() / ".agenticore_tool_memory.ndjson"),
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
             "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),

@@ -414,7 +414,6 @@ fleet. Never acknowledge merely to suppress reinjection.
 
 ## Other injected context
 
-- Tool memory: change the next attempt when prior evidence matches the failure.
 - Rule refresh: after changing installed Claude rules, run
   `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
   load current rules at startup.
