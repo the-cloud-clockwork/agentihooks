@@ -61,21 +61,55 @@ def _sleeping(seconds: float) -> Callable[[Context], Result]:
 
 
 @pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
-def test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_and_dispatch_seat_are_kept() -> None:
+def test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_are_kept() -> None:
     declared = (*place.STEPS, *masters.STEPS)
     placing = {step.name for step in declared if getattr(step, "placing", False)}
     kept = {step.name for step in declared if getattr(step, "kept", False)}
 
-    assert kept - {"rank pass"} == placing - {"quota notice", "dispatch seat"}
+    assert kept - {"rank pass"} == placing - {"quota notice"}
     assert "rank pass" not in placing
     assert kept == {
         "master down",
         "tick master",
         "master scale",
         "seat alarm",
+        "dispatch seat",
         "codex hook order",
         "rank pass",
     }
+
+
+@pytest.mark.feature("swarm-tick-spawn-reserve")
+@pytest.mark.parametrize("quota_ends", [True, False], ids=["quota step ended", "quota step cut"])
+def test_dispatch_seat_runs_when_another_step_holds_the_placement_worker_past_the_lane(
+    monkeypatch: pytest.MonkeyPatch, quota_ends: bool
+) -> None:
+    named = {step.name: step for step in registry.steps()}
+    quota, expert, dispatch = (named[name] for name in ("quota notice", "expert seats", "dispatch seat"))
+    release, placing = Event(), Event()
+
+    def reads(ctx: Context) -> Result:
+        assert placing.wait(5.0)
+        if not quota_ends:
+            release.wait(5.0)
+        return Result()
+
+    def holds(ctx: Context) -> Result:
+        placing.set()
+        sleep(1.0)
+        return Result()
+
+    monkeypatch.setitem(quota.__dict__, "run", reads)
+    monkeypatch.setitem(expert.__dict__, "run", holds)
+    monkeypatch.setitem(dispatch.__dict__, "run", lambda ctx: Result())
+    try:
+        with pool.running(workers=3, critical_s=0.5, slow_s=1.0):
+            rows = engine.run_graph((quota, expert, dispatch), Context(View(), Deadline.after(10.0)))
+    finally:
+        release.set()
+    records = {row.name: row for row in rows}
+    assert records["quota notice"].cut is not quota_ends
+    assert records["dispatch seat"].outcome == engine.OK
 
 
 def test_a_kept_step_runs_after_its_lane_expired_and_a_step_it_needs_was_dropped() -> None:

@@ -5606,7 +5606,7 @@
       "id": "swarm-tick-spawn-reserve",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room",
-      "behaviour": "A parallel pass holds back the end of a lane for each reserved step: every step a reserved step needs, directly or through another, runs against its lane less the reserve, and one cut there is abandoned without dropping the reserved step, so it still starts with its reserve when the steps before it are slow; steps it does not need keep the whole lane, and one of them that needs a cut step is dropped. The live pass reserves the last three seconds of the critical lane for dispatch seat, so it runs when the quota notice uses up the lane.",
+      "behaviour": "A parallel pass holds back the end of a lane for each reserved step: every step a reserved step needs, directly or through another, runs against its lane less the reserve, and one cut there is abandoned without dropping the reserved step, so it still starts with its reserve when the steps before it are slow; steps it does not need keep the whole lane, and one of them that needs a cut step is dropped. The live pass reserves the last three seconds of the critical lane for dispatch seat, so it runs when the quota notice uses up the lane. Dispatch seat is a kept step as well, so it also runs, on the last stored quota decision, when another placing step holds the one placement worker until after the lane ended.",
       "seam": "scripts.tick.pool.Pass reserves, scripts.tick.engine.run_graph",
       "tests": [
         "tests/tick/test_spawn_room.py::test_spawn_still_runs_with_its_reserve_when_the_steps_it_needs_are_slow",
@@ -5622,7 +5622,8 @@
         "tests/tick/test_spawn_room.py::test_dispatch_seat_runs_in_its_reserve_after_a_quota_notice_that_uses_up_its_lane",
         "tests/tick/test_spawn_room.py::test_a_lane_less_its_reserve_keeps_the_lane_clock",
         "tests/tick/test_spawn_room.py::test_a_step_whose_whole_lane_ran_out_drops_its_dependents_with_its_needs_intact",
-        "tests/tick/test_spawn_room.py::test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve"
+        "tests/tick/test_spawn_room.py::test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve",
+        "tests/tick/test_master_steps_kept.py::test_dispatch_seat_runs_when_another_step_holds_the_placement_worker_past_the_lane"
       ]
     },
     {
@@ -11604,13 +11605,13 @@
       "rules": [
         "kept-step-queues-behind-ready-sibling"
       ],
-      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm and codex hook order) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
+      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm and codex hook order) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat is kept too and needs quota notice, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice ended or was cut.",
       "seam": "engine._eager submission order through engine._kept_first, pool.Pass.placer; the kept declaration of CallStep and WriteStep",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_kept_lock_taking_step_ready_beside_a_slower_one_ahead_of_it_runs_first_on_the_placement_worker",
         "tests/tick/test_placement_worker.py::test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker_ahead_of_quota_notice",
         "tests/tick/test_placement_worker.py::test_a_write_step_is_kept_only_when_it_declares_kept",
-        "tests/tick/test_master_steps_kept.py::test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_and_dispatch_seat_are_kept"
+        "tests/tick/test_master_steps_kept.py::test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_are_kept"
       ]
     },
     {
