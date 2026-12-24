@@ -406,6 +406,45 @@ def _fable_swarm_launch() -> bool:
                 return launched == args and not output.getvalue()
 
 
+def _seat_launch_lines_kept() -> bool:
+    """Whether the result line of a seat launch stays stored when the step that read it fails and until the pass takes
+    the return of the step that reports it, and is reported no more after that."""
+    from contextlib import suppress
+    from types import SimpleNamespace
+
+    from scripts.swarm import launch_lines
+    from scripts.tick.step import Write
+
+    told = ["probe launch failed"]
+    rows = [json.dumps(told)]
+    removals: list[Write] = []
+
+    def key(*parts: str) -> str:
+        return ":".join(parts)
+
+    def lrange(name: str, start: int, end: int) -> list[str]:
+        return list(rows)
+
+    def ltrim(name: str, start: int, end: int) -> None:
+        del rows[:start]
+
+    def failing() -> list[str]:
+        raise TimeoutError
+
+    store = SimpleNamespace(key=key, redis=SimpleNamespace(lrange=lrange, ltrim=ltrim))
+    token = launch_lines.REMOVALS.set(removals)
+    try:
+        with suppress(TimeoutError):
+            launch_lines.reporting(store, "probe", "slave", failing)
+        reported = launch_lines.reporting(store, "probe", "slave", list)
+        kept = len(rows)
+        for removal in removals:
+            launch_lines.remove(store, removal)
+        return (reported, kept, launch_lines.reporting(store, "probe", "slave", list)) == (told, 1, [])
+    finally:
+        launch_lines.REMOVALS.reset(token)
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
@@ -505,7 +544,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "recorded-launch-kept": fresh_checks.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
-    "seat-launch-lines-kept": fresh_checks.seat_launch_lines_kept,
+    "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
     "status-batched-reads": fresh_checks.status_batched_reads,
