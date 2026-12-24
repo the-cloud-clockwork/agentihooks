@@ -1831,6 +1831,20 @@ both of these hold:
 | Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
 | Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
 
+The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
+[shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
+Actions among them as a gate head: a gate run on `dev` asks for a grade of its own head, and the
+check's sender is the actor the trust list judges. The check names no base, so the scheduler takes
+the dev revision `main` names as promoted.
+
+A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
+promoted revision lists, against the same base the gate run compares with. It builds no mutation
+unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
+revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`.
+The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
+only when its summary names the gate run's base, so the shadow grade of the same push never stands in
+for it.
+
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push

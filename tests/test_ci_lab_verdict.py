@@ -13,6 +13,7 @@ import yaml
 
 from scripts import ci_lab_verdict as verdict
 from scripts import ci_reuse
+from scripts.dep_manifest import _git
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = {"on": "push", "jobs": {"lint": {}, "type-gate": {}, "unit": {}}}
@@ -496,19 +497,24 @@ def test_gate_required_grades_the_lab_verdict() -> None:
 
 @pytest.mark.feature("lab-gate-head-grade")
 @pytest.mark.parametrize(
-    ("summary", "expected"),
+    ("event", "against", "expected"),
     [
-        (f"14 units of lint on {'a' * 40} against {'b' * 40}\n\nRun: r", "success"),
-        (f"14 units of lint on {'a' * 40} against {'c' * 40}\n\nRun: r", "failure"),
-        ("14 units of lint", "failure"),
-        (None, "failure"),
+        ("workflow_dispatch", "grader", "success"),
+        ("workflow_dispatch", "c" * 40, "failure"),
+        ("workflow_dispatch", "", "failure"),
+        ("workflow_dispatch", None, "failure"),
+        ("pull_request", "c" * 40, "success"),
     ],
-    ids=["same-base", "another-base", "no-base", "no-summary"],
+    ids=["same-base", "another-base", "no-base", "no-summary", "pull-request"],
 )
-def test_a_gate_run_counts_only_a_check_graded_against_its_base(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, summary: str | None, expected: str
+def test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str, against: str | None, expected: str
 ) -> None:
     grader = tree(tmp_path / "grader", ["lint"])
+    _git(grader, "init", "-q")
+    _git(grader, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+    base = _git(grader, "rev-parse", "HEAD").strip() if against == "grader" else against
+    summary = None if base is None else f"14 units of lint on {'a' * 40} against {base}\n\nRun: r"
     output = tmp_path / "output"
     graded = {**run(1, "completed", "success"), "output": {"summary": summary}}
 
@@ -518,15 +524,19 @@ def test_a_gate_run_counts_only_a_check_graded_against_its_base(
     monkeypatch.setattr(verdict, "fetcher", fetcher)
     monkeypatch.setattr(verdict, "WAIT_S", 0.0)
     args = ["verdict", str(grader), '{"lint": true}', "org/repo", "abc", LAB]
-    assert verdict.main(args, {"GITHUB_OUTPUT": str(output), "GATE_BASE": "b" * 40}) == 0
+    assert verdict.main(args, {"GITHUB_OUTPUT": str(output), "GITHUB_EVENT_NAME": event}) == 0
     assert output.read_text() == f"lab_lint={expected}\n"
 
 
 @pytest.mark.feature("lab-gate-head-grade")
-def test_the_gate_run_names_its_base_in_its_title_and_to_the_verdict_step() -> None:
+def test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     assert workflow["run-name"] == (
         "${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}"
     )
-    [step] = [step for step in workflow["jobs"]["lab-verdict"]["steps"] if step.get("id") == "verdict"]
-    assert step["env"]["GATE_BASE"] == "${{ inputs.base }}"
+    steps = workflow["jobs"]["lab-verdict"]["steps"]
+    assert steps[0]["with"]["path"] == "grader"
+    assert steps[0]["with"]["ref"].endswith("|| inputs.base }}")
+    [step] = [step for step in steps if step.get("id") == "verdict"]
+    assert step["working-directory"].endswith("/grader")
+    assert step["run"].startswith("python -m scripts.ci_lab_verdict verdict . ")

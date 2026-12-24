@@ -6,13 +6,16 @@ the gate with the head's lab-shadow/<gate> check run from the lab App, named by 
 whose jobs of the gate were cancelled, still run or never graded leaves the window; a unit job the workflow reran after
 a lost runner counts by its rerun. It prints one row per head and the counts, and exits 0 only when the window holds N
 heads with no mismatch, a lab verdict on 48 and a lab verdict completed first on 45 of every 50, rounded up, and 1
-otherwise. For the pull request event it also asks for a lab verdict on 48 of every 50 inside the wait of the head's
+otherwise. With --event workflow_dispatch it reads the gate runs of dev, and a lab check under either name counts only
+when it was graded against the base the run's title names; another base or none is no lab verdict. For the pull request
+and gate events it also asks for a lab verdict on 48 of every 50 inside the wait of the head's
 lab-verdict job, counted from the start of that job, and a row that holds both ends with the seconds between them.
 """
 
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -24,8 +27,8 @@ from typing import Any, cast
 import scripts.ci_budget.rate_limit
 from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
-from scripts.ci_lab.webhooks import CHECK_PREFIX
-from scripts.ci_lab_verdict import WAIT_S
+from scripts.ci_lab.webhooks import CHECK_PREFIX, DEV
+from scripts.ci_lab_verdict import GATE, WAIT_S, graded_base
 
 __all__ = [
     "Head",
@@ -72,6 +75,7 @@ HEADS = 50
 PRESENT = 48
 FIRST = 45
 INSIDE = 48
+SINCE = re.compile("Tests since ([0-9a-f]{40})")
 
 Fetch = Callable[[str], Mapping[str, Any]]
 
@@ -123,8 +127,8 @@ class Tally:
 
 def rule(heads: int, event: str) -> Rule:
     """Return the rule for a window of heads: lab verdicts present on 48 and first on 45 of every 50, rounded up, and
-    for the pull request event, whose lab-verdict job waits for the lab, also inside that wait on 48."""
-    inside = math.ceil(heads * INSIDE / HEADS) if event == PULL_REQUEST else None
+    for the pull request and gate events, whose lab-verdict job waits for the lab, also inside that wait on 48."""
+    inside = math.ceil(heads * INSIDE / HEADS) if event in (PULL_REQUEST, GATE) else None
     return Rule(heads, math.ceil(heads * PRESENT / HEADS), math.ceil(heads * FIRST / HEADS), inside)
 
 
@@ -290,6 +294,8 @@ def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iter
 def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
+    if event == GATE:
+        runs += f"&branch={DEV}"
     for run in pages(fetch, runs, "workflow_runs"):
         sha = str(run["head_sha"])
         if sha not in seen:
@@ -306,22 +312,26 @@ def check_runs(fetch: Fetch, repository: str, sha: str, all_attempts: bool = Fal
     return list(pages(fetch, f"repos/{repository}/commits/{sha}/check-runs?filter={attempts}", "check_runs"))
 
 
-def queue_head(
-    fetch: Fetch, repository: str, run: Mapping[str, Any], gate: str, sources: shadow.Sources
+def run_head(
+    fetch: Fetch,
+    repository: str,
+    run: Mapping[str, Any],
+    gate: str,
+    sources: shadow.Sources,
+    counts: Callable[[Mapping[str, Any]], bool],
+    listed: bool = False,
 ) -> Head | None:
+    """Return the head of one Actions run: its verdict from the run's own jobs and the lab's from the newest check on
+    the head that counts for the run."""
     sha = str(run["head_sha"])
     run_id, attempt = int(run["id"]), int(run["run_attempt"])
     path = f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs"
     jobs = [{**job, "app": {"slug": shadow.ACTIONS}} for job in pages(fetch, path, "jobs", per_page=JOB_PAGE)]
-    checks = [
-        check
-        for check in check_runs(fetch, repository, sha, all_attempts=True)
-        if str(check.get("output", {}).get("title")).startswith("queue grade ")
-    ]
-    graded = head(sha, [*jobs, *checks], gate, sources)
+    checks = [check for check in check_runs(fetch, repository, sha, all_attempts=True) if counts(check)]
+    graded = head(sha, [*jobs, *checks], gate, sources, listed)
     if graded is None:
         return None
-    newest = lab_check(checks, gate, sources.lab_app)
+    newest = lab_check(checks, gate, sources.lab_app, listed)
     return replace(
         graded,
         run_id=run_id,
@@ -331,15 +341,28 @@ def queue_head(
     )
 
 
+def queued(check: Mapping[str, Any]) -> bool:
+    """Whether a check run belongs to a merge group grade."""
+    return str(check.get("output", {}).get("title")).startswith("queue grade ")
+
+
+def gate_checks(run: Mapping[str, Any]) -> Callable[[Mapping[str, Any]], bool]:
+    """Return whether a check run was graded against the base the gate run's title names; a run whose title names none
+    counts no check."""
+    named = SINCE.fullmatch(str(run.get("display_title")))
+    return lambda check: named is not None and graded_base(check) == named[1]
+
+
 def collect(fetch: Fetch, repository: str, event: str, gate: str, sources: shadow.Sources, count: int) -> list[Head]:
     found: list[Head] = []
     for run in runs_of(fetch, repository, event):
-        sha = str(run["head_sha"])
-        graded = (
-            queue_head(fetch, repository, run, gate, sources)
-            if event == MERGE_GROUP
-            else head(sha, check_runs(fetch, repository, sha), gate, sources)
-        )
+        if event == MERGE_GROUP:
+            graded = run_head(fetch, repository, run, gate, sources, queued)
+        elif event == GATE:
+            graded = run_head(fetch, repository, run, gate, sources, gate_checks(run), listed=True)
+        else:
+            sha = str(run["head_sha"])
+            graded = head(sha, check_runs(fetch, repository, sha), gate, sources)
         if graded is not None:
             found.append(graded)
         if len(found) == count:
@@ -362,7 +385,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], fetch: Fetch = api) ->
     parser = argparse.ArgumentParser(prog="python -m scripts.ci_lab shadow report")
     parser.add_argument("--gate", required=True)
     parser.add_argument("--heads", type=int, default=HEADS)
-    parser.add_argument("--event", choices=(PULL_REQUEST, MERGE_GROUP), default=PULL_REQUEST)
+    parser.add_argument("--event", choices=(PULL_REQUEST, MERGE_GROUP, GATE), default=PULL_REQUEST)
     parser.add_argument("--app", default=environ.get(LAB_APP))
     arguments = parser.parse_args(argv)
     if arguments.heads < 1:

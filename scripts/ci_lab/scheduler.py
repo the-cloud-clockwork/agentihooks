@@ -50,6 +50,7 @@ from scripts.ci_lab import (
     failure_logs,
     git_auth,
     grade_expiry,
+    head_bases,
     head_index,
     interaction,
     lease_api,
@@ -96,7 +97,7 @@ from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, HEAD_SUBJECT, PLANT, HeadEvent
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
@@ -421,16 +422,12 @@ class Inbox(Protocol):
         ...
 
 
-class Expander(Protocol):
-    """What expands a grade request into units, bases a plant head on dev and says whether a node mirror can hold a
+class Expander(head_bases.Bases, Protocol):
+    """What expands a grade request into units, bases a plant or gate head and says whether a node mirror can hold a
     head."""
 
     def expand(self, request: GradeRequest) -> Plan:
         """Return the plan of one grade request."""
-        ...
-
-    def merge_base(self, repo: str, head: str) -> str:
-        """Return the merge base of a head with the repository's dev branch head."""
         ...
 
     def reachable(self, repo: str, head: str) -> bool:
@@ -710,6 +707,7 @@ def _request(data: Mapping[str, Any]) -> GradeRequest:
         plant=bool(data.get("plant", False)),
         pull_number=int(data.get("pull_number", 0)),
         promotion=str(data.get("promotion", "")),
+        gate=bool(data.get("gate", False)),
     )
 
 
@@ -1134,16 +1132,15 @@ class Scheduler:
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
-            if head.event.event == PLANT:
-                request = self._plant(request, actions)
-                if request is None:
-                    continue
+            request = head_bases.resolved(request, self.ports.expander, actions)
+            if request is None:
+                continue
             if head.lane in fixes or head.event.head in fixes:
                 request = replace(request, tier=Priority.HOTFIX)
             if stale_heads.branchless(request.tier, head.lane, request.head, head.ref):
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
-            actions.append(self._hold(request, head.lane, head.ref, now_ms))
+            actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms))
         self._reconciled(reconciled, now_ms)
         return actions
 
@@ -1176,15 +1173,6 @@ class Scheduler:
             if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
                 return True
         return bool(self.grades_of(head))
-
-    def _plant(self, request: GradeRequest, actions: list[str]) -> GradeRequest | None:
-        """Return a plant head's request based on the head's merge base with dev, resolved before the head is held or
-        keyed, or none after naming in the actions why git could not resolve one."""
-        try:
-            return replace(request, base=self.ports.expander.merge_base(request.repo, request.head))
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            actions.append(f"cannot resolve the dev merge base of plant head {request.head}: {git_auth.failure(error)}")
-            return None
 
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
@@ -1227,7 +1215,7 @@ class Scheduler:
         a resolved merge; empty when the request itself cannot yield or neither covers it."""
         if request.pull_number or request.plant or request.bypass_negative or request.tier not in YIELDING_TIERS:
             return ""
-        if ref.startswith(GRADE_REFS):
+        if request.gate or ref.startswith(GRADE_REFS):
             return ""
         for name, raw in self.client.hgetall(WAITING).items():
             if request.head not in raw:
@@ -1920,6 +1908,7 @@ class Scheduler:
                 plant=scope == "full",
                 pull_number=state.pull_number,
                 promotion=state.promotion,
+                gate=state.ref == DEV_REF,
             )
             return self._regrade(state, request, now_ms)
         actions = self._post(state, now_ms)
@@ -2104,7 +2093,9 @@ class BusInbox:
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
-                    self._observe(delivery, data)
+                    if gates := self._observe(delivery, data):
+                        heads += gates
+                        read.append(delivery)
                     continue
                 missing = [name for name in HEAD_FIELDS if name not in data]
                 if missing:
@@ -2125,18 +2116,21 @@ class BusInbox:
             delivery.ack()
         return heads
 
-    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> None:
-        """Hand one completed check to the observer and acknowledge it; terminate one it cannot read with a logged
-        reason."""
+    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
+        """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
+        none; terminate one it cannot read with a logged reason."""
         try:
             self.observe(check)
+            gates = [Head(event, f"{event.event}/{event.head}") for event in gate_heads(check, delivery.event.author)]
         except (KeyError, TypeError) as error:
             logging.getLogger(__name__).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
             )
             delivery.term()
-            return
-        delivery.ack()
+            return []
+        if not gates:
+            delivery.ack()
+        return gates
 
 
 def _within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
@@ -2344,11 +2338,11 @@ class MirrorExpander:
         }
         return {name: yaml.safe_load(text) or {} for name, text in self._contents(mirror, files).items()}
 
-    def _dev_head(self, repo: str, mirror: Mirror) -> str:
-        """Return the repository's dev branch head as the remote lists it, fetched into the mirror; git fails when the
-        remote lists no dev branch."""
+    def _dev_head(self, repo: str, mirror: Mirror, branch: str = DEV) -> str:
+        """Return the head of the repository's dev branch, or of the branch named, as the remote lists it, fetched into
+        the mirror; git fails when the remote lists no such branch."""
         listing = subprocess.run(
-            ["git", "ls-remote", "--exit-code", repo, f"refs/heads/{DEV}"],
+            ["git", "ls-remote", "--exit-code", repo, f"refs/heads/{branch}"],
             env=mirror.environ,
             capture_output=True,
             text=True,
@@ -2371,6 +2365,15 @@ class MirrorExpander:
         dev = self._dev_head(repo, mirror)
         mirror.fetch(head)
         return self._git(mirror, "merge-base", head, dev).strip()
+
+    def gate_base(self, repo: str, head: str) -> str:
+        """Return the dev revision main names as promoted, refusing a head that is no later dev commit."""
+        mirror = self._mirror(repo)
+        base = head_bases.promoted(self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main")))
+        mirror.fetch(base)
+        if head == base or not (self.dev_reaches(repo, head) and self.descends(repo, base, head)):
+            raise ValueError(f"{head} is no dev head after the promoted revision {base}")
+        return base
 
     def reachable(self, repo: str, head: str) -> bool:
         """Return whether a ref every node mirror fetches reaches the head: a branch or pull request head ref of the
@@ -2461,8 +2464,8 @@ class MirrorExpander:
         request head, with the dev commit of the manifest its test units are keyed on. The wanted worker image is read
         once. The plan names the merge base when it is not the base itself. A request with a resolved test merge reads
         files, tree and unit keys from it, not the bare head, and diffs static units against its first parent, not the
-        merge base of head and base. A promotion to main builds no mutation unit, since the gate run on dev grades
-        mutation for that tree, and its plan says whether it posts the gate of main."""
+        merge base of head and base. A promotion to main or a gate run's head builds no mutation unit, and a
+        promotion's plan says whether it posts the gate of main."""
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base
         reading = request.graded_commit or request.head
@@ -2500,7 +2503,7 @@ class MirrorExpander:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
-        elif request.tier < Priority.QUEUE and not request.promotion:
+        elif request.tier < Priority.QUEUE and not (request.promotion or request.gate):
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
         if request.tier < Priority.PROMOTION:
