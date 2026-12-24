@@ -885,12 +885,16 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
 def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> dict:
     from dataclasses import asdict
 
-    from scripts.swarm import live_binding
+    from scripts.swarm import live_binding, master_start
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()
-    records = [(slug, agent) for slug in slugs for agent in store.agents(slug) if agent.execution_id]
+    listed = {slug: store.agents(slug) for slug in slugs}
+    for slug in slugs:
+        if master_start.complete(store, slug, listed[slug], herdr, local_id):
+            listed[slug] = store.agents(slug)
+    records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
     hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 

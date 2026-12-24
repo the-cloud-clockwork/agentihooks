@@ -23,7 +23,7 @@ FACTS = {
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    fakeredis: Any = import_module("fakeredis")
+    double: Any = import_module("tests.store_double")
     process: Any = import_module("hooks.proc")
     terminate_agent: Any = import_module("scripts.terminate_agent")
     live_binding: Any = import_module("scripts.swarm.live_binding")
@@ -32,7 +32,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     swarm: Any = import_module("scripts.swarm.store")
 
     monkeypatch.setenv("SWARM_HIVE_ID", HIVE)
-    store = swarm.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = swarm.RedisStore(double.StoreDouble())
     store.create(swarm.SwarmConfig("fixture", "agentihooks", 1, 0))
     name = store.next_name("fixture", "master")
     master = swarm.AgentRecord(name, "master", "master", started_at=STARTED, state="starting", seat="master@fixture")
