@@ -104,7 +104,7 @@ A change to the split, like any change to the gate, grades from the next pull re
 
 A pull request can reuse the base suite collected on protected `dev` instead of collecting that same base again. The record contains the collected test ids, preserving both the count and the lost-test admission rules. It never substitutes a dev result for the head collection or changes the floor.
 
-The **Dev test count records** workflow runs on pushes to `dev`, independently of the Tests workflow. Its `count-record` job collects a clean detached checkout of the pushed commit and uploads `record.json` as `count-record-3.12`, retained for seven days. Separate production ensures that reusing an earlier Tests result does not skip recording the new dev commit. The job is best effort, with a six minute job timeout and a two minute recording step timeout; an absent record leaves later grading to collection.
+The **Dev test count records** workflow runs on pushes to `dev`, independently of the Tests workflow. Its `count-record` job collects a clean detached checkout of the pushed commit and uploads `record.json` as `count-record-3.12`, retained for seven days. Its concurrency group holds one running and one waiting record. A newer push replaces the waiting one, whose run ends as cancelled, because GitHub fails every push past a hundred waiting runs. The full Tests run on `dev` also uploads the record of the head it grades, so a promoted head has a record even when the line skipped it. A head that was neither the newest waiting one nor graded has none. The job is best effort, with a six minute job timeout and a two minute recording step timeout; an absent record leaves later grading to collection.
 
 ### Which record is trusted
 
@@ -168,7 +168,7 @@ Replace `RUN_ID` with the selected run's id. Compare the artifact run's `head_sh
 | Output or symptom | Meaning and action |
 |---|---|
 | `base count read from the dev record` | Provenance and identity matched; only the head needs collection, subject to its own collection cache. |
-| `No dev run recorded the suite count for <sha>.` | No eligible artifact appeared in the lookup. Check the producer for that exact commit, artifact expiry and the hundred-artifact lookup limit. Base collection continues. |
+| `No dev run recorded the suite count for <sha>.` | No eligible artifact appeared in the lookup. A newer push may have replaced the record of that commit while it waited. Otherwise check the producer for that exact commit, artifact expiry and the hundred-artifact lookup limit. Base collection continues. |
 | `no dev record matches the base, so it is collected` | The configured file is missing, invalid or has a different identity. Check environment differences and the downloaded artifact. |
 | Artifact listing, download or extraction failed | The fetch step leaves no usable record and grading falls back. Inspect that step's error before treating a slower job as a grading failure. |
 | `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure with a normal push to `dev`; later grading still collects the base. |
