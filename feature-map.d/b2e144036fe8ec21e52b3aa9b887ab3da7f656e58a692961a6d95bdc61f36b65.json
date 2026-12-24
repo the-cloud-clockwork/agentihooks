@@ -1,0 +1,16 @@
+{
+  "id": "dev-push-red-round-tells-its-landers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-short-set-red",
+  "behaviour": "While a Dev push round runs and once it ends red, the swarm reads the logs of its failed jobs and sends each error the last finished round did not hold, once, to the live agents whose landings of the round changed the file it names, else to every live lander of the round. The master hears of an error when a landing that can have caused it has no live agent. A job whose log stays unreadable for three passes is told by its name.",
+  "seam": "scripts.swarm.dev_push_watch.refresh, called by the promotion refresh step of the tick",
+  "tests": [
+    "tests/swarm/test_dev_push_watch.py::test_the_lander_of_the_file_hears_of_a_type_error_while_the_round_still_runs",
+    "tests/swarm/test_dev_push_watch.py::test_every_lander_of_the_round_hears_of_an_error_no_landing_changed_the_file_of",
+    "tests/swarm/test_dev_push_watch.py::test_an_error_the_last_finished_round_held_is_not_told_again_until_it_was_repaired",
+    "tests/swarm/test_dev_push_watch.py::test_the_master_hears_of_an_error_whose_lander_has_left",
+    "tests/swarm/test_dev_push_watch.py::test_a_log_unreadable_three_times_is_told_by_job_name",
+    "tests/swarm/test_dev_push_watch.py::test_a_round_with_many_failed_jobs_is_read_over_several_passes",
+    "tests/swarm/test_fresh_checks.py::test_the_red_round_check_fails_once_the_watch_reads_no_type_error"
+  ]
+}
