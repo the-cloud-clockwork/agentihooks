@@ -1,4 +1,5 @@
 import json
+import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from scripts.ci_lab import checks, scheduler, webhooks
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
+from scripts.github_app import GitAuthRefused
 from tests.ci_lab.test_promotion_gate import APP, Engine, Origin
 from tests.ci_lab.test_promotion_gate import engine as engine
 from tests.ci_lab.test_scheduler import DELIVERY, HEAD_A, Consumer, Delivery, _commit
@@ -197,3 +199,27 @@ def test_a_main_that_names_no_graded_revision_or_is_missing_grades_no_gate_head(
     inbox.pending.append(gate(repo, head))
     assert [line for line in lab.tick(2000) if line.startswith(f"{refused}Command ")]
     assert engine.runs() == []
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    "error",
+    [GitAuthRefused("no token"), subprocess.TimeoutExpired("git fetch", 60)],
+    ids=["refused-token", "git-timeout"],
+)
+def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    repo, base, _ = origin
+    _, head = released(repo)
+
+    def refuse(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+        raise error
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", refuse)
+    lab, inbox = engine.start()
+    pull = HeadEvent("pull_request", f"file://{repo}", head, base, APP, "pushed", pull_number=7)
+    inbox.pending += [gate(repo, head), scheduler.Head(pull, "lane")]
+    actions = lab.tick(1000)
+    assert f"cannot resolve the promoted base of gate head {head}: {error}" in actions
+    assert f"received {head} on lane" in actions
