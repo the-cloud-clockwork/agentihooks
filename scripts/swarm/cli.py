@@ -80,6 +80,7 @@ from scripts.swarm import (
     expert_launch,
     failed_panes,
     focus_push,
+    fresh_proof,
     git_https,
     handoff_commands,
     hive_release,
@@ -2299,9 +2300,12 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
-    fields = {**done_gate.DONE, **({"pr_url": args.pr} if args.pr else {}), **({"proof": proof} if proof else {})}
+    if waiting := fresh_proof.require_landed(store.redis, args.slug, {**row, "pr_url": args.commit or url or ""}):
+        raise SwarmError(waiting)
+    link = args.pr or (args.commit if fresh_proof.marked(row) else "")
+    fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
     closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
-    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": args.pr or row.get("pr_url")})
+    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
     waits.settle_notices(InboxStore(store.redis), agent, "done")
     _retire(store, args.slug, agent, "finished its task and exited")
     doc_report.report(

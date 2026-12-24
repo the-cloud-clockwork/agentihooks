@@ -333,3 +333,17 @@ def test_the_unstarted_session_check_fails_once_such_a_session_is_skipped_or_a_l
         assert not check()
     with patch.object(launch_checks, "live", never):
         assert not check()
+
+
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts(answer: bool) -> None:
+    from scripts.swarm import done_gate
+
+    def always(path: str) -> bool:
+        return answer
+
+    check = fresh_proof.CHECKS["unmarked-landing-judged"]
+    assert check()
+    with patch.object(done_gate, "visible", always):
+        assert not check()

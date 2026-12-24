@@ -23,6 +23,14 @@ READY = (
     "release the seat with swarm ready <handoff doc> so the swarm merges it, or at manual or assist autonomy run "
     "swarm done again once the operator merges it; give --filed when the fix is proposed instead of made"
 )
+UNSEEN = ("tests/", "docs/", "changelog.d/", "feature-map.d/", ".github/")
+FEATURES = "feature-map.json"
+PROSE = (".md", ".rst")
+INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
+README = "README.md"
+SHA_LENGTH = 40
+PER_PAGE = 100
+PAGES = 30
 RECHECK_MS = 24 * 60 * 60_000
 SEEN_TTL_S = 2 * 24 * 3600
 REOPENED = (
@@ -48,6 +56,50 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
     return _unmerged(url, github)
 
 
+def names_task(task: dict[str, Any], message: str) -> bool:
+    """Whether a commit message names the task or the task's issue."""
+    issue = str(task.get("issue_url") or "").rpartition("/")[2]
+    names = [re.escape(task["id"]), *([f"#{issue}"] if issue.isdigit() else [])]
+    return bool(re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", message))
+
+
+def visible(path: str) -> bool:
+    """Whether a change to the file can change behaviour an agent or the operator sees: everything but tests, docs,
+    release notes, feature records, GitHub workflows and prose that is no agent instruction."""
+    folder, _, name = path.rpartition("/")
+    if path.startswith(UNSEEN) or path == FEATURES or "/tests/" in path:
+        return False
+    prose = name.endswith(PROSE) and name not in INSTRUCTIONS
+    return not (prose and (not folder or name == README))
+
+
+def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> str:
+    """The first file of the task's landing that an agent or the operator sees, or '' when it changed none.
+
+    ``ref`` is a pull request number or a commit on dev; a commit is judged with the commits before it that name the
+    task, since a direct landing may take several. ``read`` answers one GitHub REST path.
+    """
+    if ref.isdigit() and len(ref) < SHA_LENGTH:
+        return _first_visible(f"repos/{repo}/pulls/{ref}/files?", read)
+    history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}")
+    earlier = [row["sha"] for row in history if row["sha"] != ref and names_task(task, row["commit"]["message"])]
+    found = (_first_visible(f"repos/{repo}/commits/{sha}?", read) for sha in [ref, *earlier])
+    return next(filter(None, found), "")
+
+
+def _first_visible(resource: str, read: Callable[[str], Any]) -> str:
+    for page in range(1, PAGES + 1):
+        answer = read(f"{resource}per_page={PER_PAGE}&page={page}")
+        rows: list[dict[str, Any]] = answer["files"] if "/commits/" in resource else answer
+        for row in rows:
+            for path in (row["filename"], row.get("previous_filename") or ""):
+                if path and visible(path):
+                    return path
+        if len(rows) < PER_PAGE:
+            break
+    return ""
+
+
 def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | None]) -> str:
     """Why a direct landing's commit link is no proof for this task, or '' when dev contains the commit and its message
     names the task or the task's issue. ``landed`` returns the message, '' off dev and None without an answer."""
@@ -62,9 +114,7 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
             f"commit {commit} is not on dev or cannot be read; land it, then run swarm done again with its full link, "
             "https://github.com/<owner>/<repo>/commit/<40 character sha>"
         )
-    issue = str(task.get("issue_url") or "").rpartition("/")[2]
-    names = [re.escape(task["id"]), *([f"#{issue}"] if issue.isdigit() else [])]
-    if not re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", message):
+    if not names_task(task, message):
         return (
             f"commit {commit} names neither task {task['id']} nor its issue in its message, so it proves another change"
         )

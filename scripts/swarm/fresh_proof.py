@@ -20,8 +20,9 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.swarm import fresh_checks, hash_pages
-from scripts.swarm.store import ROOT
+from scripts.swarm.store import ROOT, SwarmError
 
+PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
 RECEIPTS = f"{ROOT}:fresh-proof:receipts"
@@ -400,6 +401,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "storage-own-errors": fresh_checks.storage_own_errors,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
+    "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "worker-question-route": fresh_checks.worker_question_route,
 }
@@ -465,11 +467,58 @@ def passed(redis: Any, slug: str, task: dict[str, Any]) -> bool:
     )
 
 
-def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
-    """Why the fix may not close yet, registering it as pending; empty when it is not a fix or its receipt passed."""
+def marked(task: dict[str, Any]) -> bool:
+    """Whether the task itself says it needs a receipt: a fix, a task naming a check or one already waiting for it."""
     from scripts.swarm import change_class
 
-    if change_class.classify(task) != change_class.FIX:
+    return change_class.classify(task) == change_class.FIX or bool(task.get(FIELD)) or task.get("awaiting") == FRESH
+
+
+def _loaded(repo: str) -> bool:
+    """Whether sessions load the repository: agentihooks itself or a bundle of this machine."""
+    if repo == PACKAGE:
+        return True
+    roots = profile_chain.bundle_roots(cast(Any, profile_chain).read_state())
+    return any(found.repo == repo for _, root in roots if (found := runtime(root)) is not None)
+
+
+def _read(path: str) -> Any:
+    from scripts.swarm import github_reads, merge_queue
+
+    with github_reads.calling("swarm.fresh_proof"):
+        return merge_queue.rest(path, subprocess.run)
+
+
+def unmarked(task: dict[str, Any]) -> str:
+    """Why a task nobody marked may not close: its landing, the link in pr_url, changed what an agent or the operator
+    sees and no check is named. Empty when it is marked, landed nothing or landed where no session loads it."""
+    from scripts.swarm import done_gate
+
+    url = task.get("pr_url") or ""
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    if marked(task) or link is None or not _loaded(link.group(1).lower()):
+        return ""
+    try:
+        path = done_gate.visible_change(task, link.group(1), link.group(2), _read)
+    except (SwarmError, KeyError, TypeError) as exc:
+        raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
+    if not path:
+        return ""
+    return (
+        f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
+        f"sees, so it closes only on a registered fresh session check: send the front door master {url} to set "
+        f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
+    )
+
+
+def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """As ``require``, and also why an unmarked task may not close, judged by what it landed."""
+    return unmarked(task) or require(redis, slug, task)
+
+
+def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """Why a marked task may not close yet, registering it as pending; empty when unmarked or its receipt passed."""
+    if not marked(task):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:

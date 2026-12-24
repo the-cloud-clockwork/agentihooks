@@ -109,7 +109,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -1062,6 +1062,21 @@ def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict
     return {**fields, "repository_branches": branches}
 
 
+def refuse_unmarked_landing(args: argparse.Namespace, fields: dict[str, Any]) -> None:
+    """Exit when the write closes an unmarked task whose landing needs a fresh session check. GitHub is read here,
+    before the write is sent, so the ledger never waits for it while it writes."""
+    if fields.get("state") != "done":
+        return
+    swarm = ports.swarm()
+    task = {**cast("dict[str, Any]", resource(args.slug, f"tasks/{args.id}")), **fields}
+    try:
+        refused = swarm.fresh_proof.unmarked(task)
+    except swarm.store.SwarmError as exc:
+        refused = str(exc)
+    if refused:
+        sys.exit(f"task {args.id} was not changed: {refused}")
+
+
 def cmd_task(args: Any) -> None:
     refuse_unset_quote(args)
     if args.action == "add":
@@ -1080,6 +1095,7 @@ def cmd_task(args: Any) -> None:
     fields = _task_set_fields(args.values)
     refuse_plain_objects(fields)
     fields = task_branch_fields(args, fields)
+    refuse_unmarked_landing(args, fields)
     quote = vars(args).get("quote")
     send(args, "task_update", item=f"tasks/{args.id}", fields=fields, **({"quote": quote} if quote else {}))
     print(json.dumps({"task": args.id, **fields}))

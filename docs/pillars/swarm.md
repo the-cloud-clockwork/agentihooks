@@ -4832,6 +4832,7 @@ Red checks, a closed pull request or a queue ejection reopen a task of any kind 
 #### Current limits
 
 - The opening prompt for ops, tune, troubleshoot and research tasks does not name `swarm ready`; those steps end with `done` and its proof. An engineer of those kinds that holds a queued pull request runs `ready` as shown above.
+- A task closes only on a registered fresh session check when it is marked as a fix, names a check, or landed a file an agent or the operator sees in agentihooks or a loaded bundle. `swarm done`, the merge pass and `task set state=done` read the landed files; tests, docs, release notes, feature records and GitHub workflows alone need no check. The refusal names the file and lists the checks. Only a master, planner or dispatcher sets `fresh_check`, so the engineer sends the link to the front door master.
 - `swarm done` checks the pull request only on code and ci tasks. A task of another kind closes with its proof even while its recorded pull request is still open, and the merge pass then has nothing left to track.
 
 #### Troubleshooting

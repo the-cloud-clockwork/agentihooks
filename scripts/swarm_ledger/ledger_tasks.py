@@ -882,7 +882,7 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
     from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
-    if swarm.change_class.classify(task) != swarm.change_class.FIX:
+    if not swarm.fresh_proof.marked(task):
         return ""
     try:
         return swarm.fresh_proof.require(swarm.store.connect().redis, slug, task)

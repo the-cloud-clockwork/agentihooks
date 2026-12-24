@@ -594,3 +594,18 @@ def unstarted_session_freed() -> bool:
 
     due = agent.started_at + HUNG_MS
     return freed(due) and not (freed(due - 1) or freed(due, start=object()) or freed(due, listed=(agent.name,)))
+
+
+def unmarked_landing_judged() -> bool:
+    """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests."""
+    from scripts.swarm import done_gate
+
+    pulls = {"1": ["docs/probe.md", "tests/test_probe.py"], "2": ["docs/probe.md", "hooks/probe.py"]}
+
+    def seen(number: str) -> str:
+        def read(path: str) -> list[dict[str, str]]:
+            return [{"filename": name} for name in pulls[number]]
+
+        return done_gate.visible_change({"id": "probe"}, "o/r", number, read)
+
+    return (seen("1"), seen("2")) == ("", "hooks/probe.py")
