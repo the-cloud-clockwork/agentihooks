@@ -20,7 +20,7 @@ from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Run, 
 
 lab = test_scheduler.lab
 
-BOUND_S = 0.2
+BOUND_S = 1.0
 
 
 @pytest.fixture

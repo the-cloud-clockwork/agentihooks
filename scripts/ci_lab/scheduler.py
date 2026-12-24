@@ -150,6 +150,7 @@ ORIGINS = f"{PREFIX}origins"
 RECONCILED = f"{PREFIX}reconciled:"
 MERGE_GROUPS = "refs/heads/gh-readonly-queue/*"
 GROUPS_TIMEOUT_S = 30.0
+FETCH_TIMEOUT_S = 60.0
 NEUTRAL = "neutral"
 FINISHED = frozenset({"done", "lost"})
 REAPED = {"pending": contract.UNITS_REDELIVERED_TOTAL, "lost": contract.UNITS_LOST_TOTAL}
@@ -184,6 +185,7 @@ PULL_MUTATION = ("mutation-plan", STATS_JOB, MUTANT_JOB)
 MUTATION_KINDS = frozenset({"stats", "mutant"})
 MANIFEST_KINDS = (expand_tests.KIND, "mutant")
 MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError)
+HOLD_ERRORS = (FetchUnanswered, subprocess.TimeoutExpired)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
@@ -1180,7 +1182,7 @@ class Scheduler:
         keyed, or none after naming in the actions why git could not resolve one."""
         try:
             return replace(request, base=self.ports.expander.merge_base(request.repo, request.head))
-        except subprocess.CalledProcessError as error:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             actions.append(f"cannot resolve the dev merge base of plant head {request.head}: {git_auth.failure(error)}")
             return None
 
@@ -1406,7 +1408,7 @@ class Scheduler:
                     actions.append(f"holding {request.head}: {error}")
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
-                except FetchUnanswered as error:
+                except HOLD_ERRORS as error:
                     fetches = held.get("unanswered", 0) + 1
                     if fetches < UNANSWERED_FETCHES:
                         self.client.hset(WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches}))
@@ -1641,12 +1643,11 @@ class Scheduler:
         return replace(request, graded_commit=resolved[0]), False
 
     def _regrade(self, state: State, request: GradeRequest, now_ms: int) -> list[str]:
-        """Start a required-frame regrade of state's head, holding it on a manifest fetch or merge resolution still
-        pending; any other failed merge resolution also counts as one of its tries, kept on the grade document
-        across passes and restarts."""
+        """Start a required-frame regrade of state's head, holding it on an unanswered fetch or a pending merge; any
+        other failed merge resolution also counts as one of its tries, kept on the grade document across restarts."""
         try:
             return [self._start(request, state.lane, state.ref, now_ms, name="", tries=state.unmerged)]
-        except (FetchPending, FetchUnanswered, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
+        except (*HOLD_ERRORS, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
             return [f"holding the required-frame regrade of {state.head}: {error}"]
         except (Unmerged, merges.MergeRefused) as error:
             state.unmerged += 1
@@ -2316,9 +2317,8 @@ class MirrorExpander:
 
     def _mirror(self, repo: str) -> Mirror:
         self.root.mkdir(parents=True, exist_ok=True)
-        return Mirror(
-            self.node, self.root / _slug(repo).replace("/", "--"), repo, self.lab, environ=self._environment(repo)
-        )
+        store = self.root / _slug(repo).replace("/", "--")
+        return Mirror(self.node, store, repo, self.lab, environ=self._environment(repo), timeout_s=FETCH_TIMEOUT_S)
 
     def mirror(self, repo: str) -> Mirror:
         """Return the repository's git mirror, the public port a merge resolver reads it through."""

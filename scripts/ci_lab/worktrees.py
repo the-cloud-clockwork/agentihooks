@@ -117,11 +117,14 @@ class Mirror:
     lab: Lab | None = None
     repository: str | None = None  # pragma: no mutate
     environ: Mapping[str, str] | None = field(default=None, repr=False)
+    timeout_s: float | None = None
 
     def fetch(self, sha: str, timeout: float | None = None) -> bool:
         """Make sha present in the store, fetching only its missing objects from the remote, else from the lab remote
         when it serves the repository, or the remote's repository when the repository is None; True when anything was
-        fetched. A caller bounding the network fetch in time passes timeout; every other caller leaves it unbound."""
+        fetched. The network fetch is bound in time by timeout, else by the mirror's timeout_s, and unbound with
+        neither."""
+        timeout = self.timeout_s if timeout is None else timeout
         if not self.store.exists():
             _git(self.store.parent, "init", "--quiet", "--bare", str(self.store))
             if (self.node / "objects").is_dir():
