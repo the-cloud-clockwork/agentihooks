@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -122,17 +123,17 @@ def test_an_early_probe_runs_the_identity_group_alone_when_only_it_owns_split_mu
         ("", [], 0, ValueError, "early mutation did not grade its assigned mutants: 3 without a result"),
         (
             "",
-            ["no tests", "killed", "survived"],
+            ["segfault", "killed", "survived"],
             0,
             ValueError,
-            "early mutation did not grade its assigned mutants: 1 no tests",
+            "early mutation did not grade its assigned mutants: 1 segfault",
         ),
         (
             "",
-            ["no tests", "timeout", "no tests"],
+            ["segfault", "timeout", "segfault"],
             1080,
             ValueError,
-            "early mutation did not grade its assigned mutants: 2 no tests, 1 timeout",
+            "early mutation did not grade its assigned mutants: 2 segfault, 1 timeout",
         ),
         (
             "",
@@ -143,18 +144,18 @@ def test_an_early_probe_runs_the_identity_group_alone_when_only_it_owns_split_mu
         ),
         (
             "",
-            ["killed", "no tests"],
+            ["killed", "segfault"],
             1080.5,
             ValueError,
-            "early mutation did not grade its assigned mutants: 1 no tests; 1 without a result; "
+            "early mutation did not grade its assigned mutants: 1 segfault; 1 without a result; "
             "ran 1080.5 s, over its 1080.0 s budget",
         ),
         (
             "",
-            ["killed", "killed", "killed", "no tests"],
+            ["killed", "killed", "killed", "segfault"],
             0,
             ValueError,
-            "early mutation did not grade its assigned mutants: 1 no tests; 1 not assigned to this shard",
+            "early mutation did not grade its assigned mutants: 1 segfault; 1 not assigned to this shard",
         ),
     ],
 )
@@ -183,15 +184,28 @@ def test_a_refused_early_probe_prints_each_ungraded_mutant(tmp_path, monkeypatch
     rows = [
         {"name": "scripts.a.x_g__mutmut_1", "status": "timeout"},
         {"name": "scripts.a.x_f__mutmut_1", "status": "killed"},
-        {"name": "scripts.a.x_f__mutmut_2", "status": "no tests"},
+        {"name": "scripts.a.x_f__mutmut_2", "status": "segfault"},
         {"name": "scripts.a.x_f__mutmut_3", "status": "survived"},
     ]
     monkeypatch.setattr(runner, "mutate_files", lambda *args: ({"scripts/a.py": rows}, ""))
     with pytest.raises(ValueError):
         probe.run_probe(tmp_path, {"scripts/a.py": ({2}, ["tests/a.py"])}, stats, (0, 1), 1080)
     assert capsys.readouterr().out == (
-        "::error::scripts.a.x_f__mutmut_2 no tests\n::error::scripts.a.x_g__mutmut_1 timeout\n"
+        "::error::scripts.a.x_f__mutmut_2 segfault\n::error::scripts.a.x_g__mutmut_1 timeout\n"
     )
+
+
+@pytest.mark.feature("mutation-early-stage-untested-mutants")
+def test_an_early_probe_passes_on_a_mutant_no_selected_test_covers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan()
+    stats = _shared(tmp_path, plan)
+    monkeypatch.setattr(probe.time, "monotonic", lambda: 100)
+    rows = [{"name": "scripts.a.x_f__mutmut_1", "status": "no tests"}]
+    monkeypatch.setattr(runner, "mutate_files", lambda *args: ({"scripts/a.py": rows}, ""))
+    record = probe.run_probe(tmp_path, {"scripts/a.py": ({2}, ["tests/a.py"])}, stats, (0, 2), 1080)
+    assert record["results"] == {"scripts.a.x_f__mutmut_1": "no tests"}
 
 
 def test_the_remaining_worker_keeps_the_whole_budget_after_a_shared_early_probe(tmp_path, monkeypatch):
