@@ -233,6 +233,30 @@ def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads
     assert f"received {head} on lane" in actions
 
 
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_plant_head_refused_its_token_holds_no_other_head_and_is_taken_in_later(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, planted = origin
+    _, head = released(repo)
+    engine.quiet_ms = 10_000
+
+    def refuse(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+        raise GitAuthRefused("no token")
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "merge_base", refuse)
+    lab, inbox = engine.start()
+    plant = scheduler.Head(HeadEvent(webhooks.PLANT, f"file://{repo}", planted, "", APP, "pushed"), "plant-lane")
+    pull = HeadEvent("pull_request", f"file://{repo}", head, base, APP, "pushed", pull_number=7)
+    inbox.pending += [plant, scheduler.Head(pull, "lane")]
+    actions = lab.tick(1000)
+    assert f"cannot resolve the dev merge base of plant head {planted}: no token" in actions
+    assert f"received {head} on lane" in actions
+    monkeypatch.setattr(scheduler.MirrorExpander, "merge_base", lambda self, repo, head: base)
+    inbox.pending.append(plant)
+    assert f"received {planted} on plant-lane" in lab.tick(2000)
+
+
 NAMED, MERGE_BASE, GATE_BASE = "b" * 40, "c" * 40, "d" * 40
 GIT = ["git", "show", "main"]
 REQUEST = GradeRequest(REPO, HEAD_A, NAMED, Priority.PULL_REQUEST, APP, False)
@@ -293,6 +317,11 @@ def test_each_head_takes_the_base_of_its_own_kind(
             f"cannot resolve the dev merge base of plant head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
         ),
         (
+            "plant",
+            GitAuthRefused("no token"),
+            f"cannot resolve the dev merge base of plant head {HEAD_A}: no token",
+        ),
+        (
             "gate",
             subprocess.TimeoutExpired(GIT, 60),
             f"cannot resolve the promoted base of gate head {HEAD_A}: Command '{GIT}' timed out after 60 seconds",
@@ -303,7 +332,7 @@ def test_each_head_takes_the_base_of_its_own_kind(
             f"cannot resolve the promoted base of gate head {HEAD_A}: main names no graded dev revision",
         ),
     ],
-    ids=["plant-git-failed", "plant-timed-out", "gate-timed-out", "gate-unnamed"],
+    ids=["plant-git-failed", "plant-timed-out", "plant-refused-token", "gate-timed-out", "gate-unnamed"],
 )
 def test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing(kind: str, error: Exception, action: str) -> None:
     actions = ["earlier"]
