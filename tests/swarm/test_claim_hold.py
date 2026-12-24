@@ -17,8 +17,8 @@ def lab(wait_s, at=None, name="pull_request"):
     return {"url": "http://lab", "at": read, "capacity": capacity, "error": "", "error_at": 0}
 
 
-@pytest.mark.feature("swarm-lab-behind-hold")
-def test_a_stale_failed_missing_or_unpredicted_lab_reading_never_holds():
+@pytest.mark.feature("doctor-lab-health")
+def test_a_stale_failed_missing_or_unpredicted_lab_reading_reads_no_minutes_behind():
     assert lab_capacity.behind(lab(35 * 60, LAB_NOW - 600_000), LAB_NOW) == 35
     assert lab_capacity.behind(lab(35 * 60, LAB_NOW - 600_001), LAB_NOW) == 0
     assert lab_capacity.behind(None, LAB_NOW) == 0
@@ -36,7 +36,7 @@ def test_a_stale_failed_missing_or_unpredicted_lab_reading_never_holds():
     ]
 
 
-@pytest.mark.feature("swarm-lab-behind-hold")
+@pytest.mark.feature("doctor-lab-health")
 def test_the_lab_threshold_reads_its_environment_variable():
     from scripts.swarm.health.findings import ENV, ci_behind_minutes
 

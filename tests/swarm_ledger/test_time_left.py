@@ -279,6 +279,7 @@ class TestFrozenSplit:
         result = ledger_stats.calculate(d, [], NOW, {"slots": 1, "ci_minutes": 5})
         assert (result["remaining"], result["work"], result["frozen"]) == (1, 15, 0)
 
+
 class TestOutageHour:
     """The tick was down for the last hour: no claims or pull requests were recorded inside it."""
 
