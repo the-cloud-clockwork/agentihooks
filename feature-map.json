@@ -4173,10 +4173,11 @@
       "id": "hub-admission-step-timing",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-admission-step-timing",
-      "behaviour": "A late hub admission's printed line also names the elapsed milliseconds of each step from the release check through the ledger claim write.",
+      "behaviour": "A late hub admission's printed line also names the elapsed milliseconds of each step from the release check through the ledger claim write, and a claim granted in time prints one line on standard output with its milliseconds and the same steps.",
       "seam": "Admission.admit on the hub",
       "tests": [
-        "tests/hub/test_admission.py::test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step"
+        "tests/hub/test_admission.py::test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step",
+        "tests/hub/test_admission_waits.py::test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps"
       ]
     },
     {

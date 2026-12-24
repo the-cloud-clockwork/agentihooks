@@ -14,6 +14,8 @@
     "tests/routing/test_live_master_reservation.py::test_quota_policy_worker_handoff_follows_the_live_master_account",
     "tests/routing/test_live_master_reservation.py::test_only_a_stopped_swarms_orphan_master_seat_is_ignored",
     "tests/routing/test_live_master_reservation.py::test_a_master_with_a_record_still_reserves_its_account_in_a_stopped_swarm",
-    "tests/routing/test_live_master_reservation.py::test_unreadable_bus_master_state_retains_the_wider_hold"
+    "tests/routing/test_live_master_reservation.py::test_unreadable_bus_master_state_retains_the_wider_hold",
+    "tests/routing/test_live_master_reservation.py::test_a_new_check_looks_up_the_live_masters_again",
+    "tests/routing/test_live_master_reservation.py::test_a_failed_lookup_is_not_kept_for_the_rest_of_a_check"
   ]
 }
