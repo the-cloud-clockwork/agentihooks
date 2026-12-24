@@ -141,6 +141,43 @@ def blob(root: Path, rev: str, name: str) -> bytes | None:
     return shown.stdout if shown.returncode == 0 else None
 
 
+def test_units(source: bytes | None) -> dict[str, str]:
+    """Map each collectable test function in a test module to the text of its syntax tree."""
+    found: dict[str, str] = {}
+    if source is None:
+        return found
+
+    def visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef) and child.name.startswith("Test"):
+                visit(child, f"{prefix}{child.name}::")
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef) and child.name.startswith("test"):
+                found[prefix + child.name] = ast.dump(child)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
+    """Name every test function the branch adds or changes since it left base, as pytest node ids.
+
+    A CI checkout leaves old contents on the server. The line counts make git fetch them all at once, where reading
+    each file would fetch it alone.
+    """
+    fork = subprocess.check_output(["git", "merge-base", base, head], cwd=root).decode().strip()
+    command = ["git", "diff", "--numstat", "--no-renames", "-z", fork, head, "--", "tests"]
+    found: set[str] = set()
+    for row in subprocess.check_output(command, cwd=root).decode().split("\0"):
+        name = row.rpartition("\t")[2]
+        if not is_test_file(name):
+            continue
+        before = test_units(blob(root, fork, name))
+        found.update(
+            f"{name}::{unit}" for unit, tree in test_units(blob(root, head, name)).items() if before.get(unit) != tree
+        )
+    return tuple(sorted(found))
+
+
 def is_test(node: ast.stmt) -> bool:
     if isinstance(node, ast.Import | ast.ImportFrom):
         return True

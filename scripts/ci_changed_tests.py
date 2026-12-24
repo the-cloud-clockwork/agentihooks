@@ -3,7 +3,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from scripts.ci_mutation.__main__ import branch_tests
+from scripts.ci_mutation.scope import branch_tests
 
 
 def main() -> None:

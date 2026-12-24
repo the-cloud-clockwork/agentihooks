@@ -1850,3 +1850,24 @@ def test_the_memory_packs_check_fails_once_an_owner_is_forgotten_or_nobody_can_r
     if kept is not None:
         monkeypatch.setattr(revocation, "_owners", lambda sessions: kept)
     assert fresh_proof.CHECKS["memory-packs-by-owner"]() is (kept is None)
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+@pytest.mark.parametrize("fault", ["", "one file at a time", "a test left out"])
+def test_the_changed_tests_check_needs_the_whole_list_from_one_fetch(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.ci_mutation import scope
+
+    listed = scope.branch_tests
+
+    def alone(root: Path, base: str, head: str) -> tuple[str, ...]:
+        for number in range(3):
+            scope.blob(root, base, f"tests/test_{number}.py")
+        return listed(root, base, head)
+
+    if fault == "one file at a time":
+        monkeypatch.setattr(scope, "branch_tests", alone)
+    elif fault == "a test left out":
+        monkeypatch.setattr(scope, "branch_tests", lambda *args: listed(*args)[1:])
+    assert fresh_proof._observe("changed-tests-one-fetch") is not bool(fault)

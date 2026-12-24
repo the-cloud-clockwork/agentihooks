@@ -279,6 +279,39 @@ def _branch_lanes_checkout() -> bool:
     return not ci_checkout_imports.absent(SOURCE)
 
 
+def _changed_tests_one_fetch() -> bool:
+    """Whether the list of changed tests, made in a clone that left old contents behind, is right and took one fetch."""
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from scripts.ci_mutation import scope
+
+    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
+    options = [part for setting in plain for part in ("-c", setting)]
+    names = [f"tests/test_{number}.py" for number in range(3)]
+    with TemporaryDirectory() as folder:
+        source, clone, trace = (Path(folder) / name for name in ("source", "clone", "trace"))
+        (source / "tests").mkdir(parents=True)
+
+        def git(*words: str) -> None:
+            subprocess.run(["git", *options, "-C", str(source), *words], check=True, capture_output=True, timeout=30)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "uploadpack.allowFilter", "true")
+        git("config", "uploadpack.allowAnySHA1InWant", "true")
+        for value in range(2):
+            for name in names:
+                (source / name).write_text(f"def test_it():\n    assert {value}, {name!r}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "probe")
+        git("clone", "-q", "--filter=blob:none", source.as_uri(), str(clone))
+        with patch.dict(os.environ, {"GIT_TRACE2_EVENT": str(trace)}):
+            found = scope.branch_tests(clone, "HEAD~1", "HEAD")
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+    fetches = [event for event in events if event["event"] == "child_start" and "fetch" in event["argv"]]
+    return found == tuple(f"{name}::test_it" for name in names) and len(fetches) == 1
+
+
 def _load_shard_median_ratio() -> bool:
     from scripts import ci_load_ratio
 
@@ -532,6 +565,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
+    "changed-tests-one-fetch": _changed_tests_one_fetch,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-ended-rows": fresh_checks.codex_ended_rows,
     "commit-close-outcome": fresh_checks.commit_close_outcome,

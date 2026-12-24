@@ -13,7 +13,8 @@
     "tests/test_ci_changed_tests.py::test_both_legs_list_changed_tests_before_running_them",
     "tests/test_ci_changed_tests.py::test_the_command_writes_and_prints_the_tests_changed_since_its_base",
     "tests/test_ci_changed_tests.py::test_the_command_names_why_it_keeps_every_retry",
-    "tests/test_ci_changed_tests.py::test_the_command_needs_its_base_and_its_file"
+    "tests/test_ci_changed_tests.py::test_the_command_needs_its_base_and_its_file",
+    "tests/swarm/test_fresh_checks.py::test_the_changed_tests_check_needs_the_whole_list_from_one_fetch"
   ],
   "semgrep_rule": "feature-crash-retry-reads-per-test-reruns"
 }
