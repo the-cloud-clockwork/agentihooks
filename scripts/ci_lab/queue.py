@@ -170,6 +170,7 @@ return 1
 
 REAP = (
     SCORE
+    + f"local front = {FRONT}"
     + """
 local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
@@ -188,7 +189,7 @@ redis.call('ZREM', KEYS[2], ARGV[1])
 if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  local placed = score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]) - tonumber(ARGV[6])
+  local placed = score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]) - front
   redis.call('ZADD', KEYS[3], placed, ARGV[1])
   redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
   redis.call('PERSIST', KEYS[1])
@@ -599,7 +600,7 @@ class Queue:
             _head(job.head, "pending"),
             _head(job.head, "done"),
         ]
-        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, FRONT]))
+        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms]))
 
     def retry(self, job: Job) -> bool:
         """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
