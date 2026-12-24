@@ -660,6 +660,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.context import keep_going
 
     run = budget.run
+    _keep_typed_time(payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -1067,7 +1068,23 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
         if payload is not None:
             follow_limit(payload.get("session_id", ""))
     except Exception as e:
-        log("swarm heartbeat failed", {"error": str(e)})
+        session = {
+            "agent": os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
+            "session_id": (payload or {}).get("session_id", ""),
+        }
+        log("swarm heartbeat failed", {**session, "error": str(e)})
+
+
+def _keep_typed_time(payload: dict[str, Any]) -> None:
+    """Keep the time the operator typed on this machine before any step that can fail, stall or be cut."""
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.context.swarm_heartbeat import keep_typed
+
+        keep_typed(payload.get("prompt", ""))
+    except OSError as e:
+        log("typed time not kept", {"session_id": payload.get("session_id", ""), "error": str(e)})
 
 
 def _swarm_outcome(payload: dict) -> None:

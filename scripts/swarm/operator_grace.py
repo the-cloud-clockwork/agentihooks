@@ -12,7 +12,7 @@ from typing import Any
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import idle
+from scripts.swarm import idle, typed_time
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 
 GRACE_MS = 300_000
@@ -27,10 +27,21 @@ HELD = (
 
 
 def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
-    """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running."""
+    """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running.
+    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds."""
+    from scripts.storage.errors import StoreError
+
+    try:
+        return _talking(redis, slug, name, now_ms)
+    except StoreError:
+        return True
+
+
+def _talking(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     from scripts.swarm.health import findings
 
-    last = idle.last_prompt(redis, slug, name)
+    times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
+    last = max((at for at in times if at is not None), default=None)
     if last is None:
         return False
     if now_ms - last < GRACE_MS:

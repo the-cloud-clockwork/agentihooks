@@ -56,8 +56,10 @@ def beat(redis: "Redis", local_id: str) -> None:
     from scripts.hive import reports
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
+    from scripts.swarm import typed_time
 
     alive(redis, local_id)
+    typed_time.resend(redis)
     consumer = Consumer.local(redis, local_id)
     fenced = fence(redis, local_id, consumer.runtime)
     processes = account_sessions.local_processes()

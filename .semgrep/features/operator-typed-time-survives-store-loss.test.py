@@ -1,6 +1,6 @@
 # ok: feature-operator-typed-time-survives-store-loss
 def heard(prompt, redis, slug, name, at):
-    typed_time.keep(slug, name, at)
+    typed = keep_typed(prompt, None, at)
     idle.begin_turn(redis, slug, name, at)
     typed_time.send(redis, slug, name)
     return True

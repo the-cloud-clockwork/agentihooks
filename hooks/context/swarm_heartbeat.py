@@ -4,7 +4,7 @@ import os
 import time
 from typing import Any
 
-from scripts.swarm import idle, session_model
+from scripts.swarm import idle, session_model, typed_time
 
 NOTIFICATION = "<task-notification>"
 CHANNEL = "<channel source="
@@ -21,6 +21,7 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
 
         redis = client(env)
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    typed_time.send(redis, slug, name)
     idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
         idle.answered(redis, slug, name, at)
@@ -43,21 +44,32 @@ def is_operator_prompt(prompt: str, slug: str) -> bool:
     )
 
 
+def keep_typed(prompt: str, environ: Any = None, now_ms: int | None = None) -> bool:
+    """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other."""
+    env = os.environ if environ is None else environ
+    slug, name = env.get("AGENTIHOOKS_SWARM", ""), env.get("AGENTIHOOKS_AGENT_NAME", "")
+    if not (slug and name and is_operator_prompt(prompt, slug)):
+        return False
+    typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    return True
+
+
 def heard(prompt: str, environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
     """Record a prompt the operator sent, so the inbox wake pass leaves the pane alone for its quiet window."""
     env = os.environ if environ is None else environ
     slug, name = env.get("AGENTIHOOKS_SWARM"), env.get("AGENTIHOOKS_AGENT_NAME")
     if not (slug and name):
         return False
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    typed = keep_typed(prompt, env, at)
     if redis is None:
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     idle.begin_turn(redis, slug, name, at)
-    if not is_operator_prompt(prompt, slug):
+    if not typed:
         return False
-    idle.prompted(redis, slug, name, at)
+    typed_time.send(redis, slug, name)
     return True
 
 
