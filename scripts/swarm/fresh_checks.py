@@ -1103,6 +1103,30 @@ def ops_commit_close() -> bool:
     return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")
 
 
+def done_recheck_dev_commit() -> bool:
+    """Whether the done recheck leaves a task with its own commit on dev alone beside an old closed pull request, and
+    reopens one with no commit proof or a commit dev lacks."""
+    from scripts.swarm import done_gate, ledger_events
+
+    closed = {"kind": "task done", "target": "tasks/probe", "by": "engineer@a1b2c3-0001", "at": 1}
+    landing = {"evidence": f"https://github.com/o/r/commit/{'a' * 40}"}
+
+    def reopened(proof: dict[str, str], message: str) -> bool:
+        pull = "https://github.com/o/r/pull/9"
+        task = {"id": "probe", "kind": "code", "state": "done", "pr_url": pull, "proof": proof}
+        store = cast(Any, MagicMock())
+        store.redis.exists.return_value = 0
+        doc: dict[str, Any] = {"tasks": [task], "_meta": {"events": [closed]}}
+        with patch.object(ledger_events, "landed", return_value=message):
+            actions = done_gate.recheck_pass(
+                store, "probe", doc, MagicMock(), 1, lambda _: SimpleNamespace(state="CLOSED")
+            )
+        return bool(actions)
+
+    stays = not reopened(landing, "task probe")
+    return stays and reopened({}, "task probe") and reopened(landing, "")
+
+
 def host_copy_in_pieces() -> bool:
     """Whether the saved copy of a ledger reads back equal and its save never holds half of its text in memory."""
     import tracemalloc

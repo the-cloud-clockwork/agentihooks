@@ -4599,7 +4599,9 @@ way. When an `ops` task records a pull request, that pull request must be merged
 `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view` and refuses unless
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`
 agent marked done in the last day whose pull request is not merged is reopened, with a task comment naming the pull
-request's state. A done from the master or the operator stands, and a pull request seen merged is not read again.
+request's state. A task closed by its commit stays done beside an older pull request that never merged: the tick reads
+the commit link from the stored proof and accepts it when `dev` contains the commit and its message names the task or
+its issue. A done from the master or the operator stands, and a pull request seen merged is not read again.
 
 `--must`, `--check` and `--judge` on `task add` store a proof contract (what must be true, how it is
 checked, who judges it) that the agent's prompt carries.

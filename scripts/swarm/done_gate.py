@@ -2,8 +2,8 @@
 request merged, or on an ops task its recorded commit on dev, unless the proof files the fix instead.
 
 `swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
-the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
-master or operator stands.
+the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged, unless its stored
+proof holds its own commit on dev; a done from the master or operator stands.
 """
 
 import re
@@ -11,6 +11,7 @@ from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any
 
+from scripts.swarm import ledger_events
 from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.naming import is_worktree, lane_of
 from scripts.swarm_ledger import ledger_kinds
@@ -146,11 +147,13 @@ def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, comm
 
 
 def evidenced(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
-    """The proof a close writes: a commit is its evidence, beside what an ops task's proof already holds."""
+    """The proof a close writes: a commit is its evidence, beside the evidence text given and what an ops task's proof
+    already holds."""
     if not commit:
         return proof
     kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) == "ops" else proof
-    return {**kept, "evidence": proof.get("evidence", commit)}
+    given = proof.get("evidence", "")
+    return {**kept, "evidence": given if commit in given else f"{given} {commit}".strip()}
 
 
 def refuse(
@@ -233,12 +236,30 @@ def recheck_pass(store: Any, slug: str, doc: dict, ledger: Any, now_ms: int, git
             continue
         for url in _pulls(task):
             state = _unmerged_state(store, slug, url, github)
-            if state:
+            if state and not _landed(store, slug, task):
                 ledger.update_task(slug, task_id, {"state": "open", "claimed_by": "", "pr_url": task["pr_url"]})
                 ledger.comment(slug, task_id, REOPENED.format(url=url, state=state), by="swarm")
                 actions.append(f"task {task_id} reopened, its pull request is {state}")
                 break
     return actions
+
+
+def _landed(store: Any, slug: str, task: dict[str, Any]) -> bool:
+    """Whether the task's stored proof holds its own commit on dev, so no older pull request reopens it. A GitHub that
+    does not answer counts as yes for this pass; a commit seen on dev is not read again."""
+    if task.get("split"):
+        return False
+    for link in COMMIT_LINK.finditer((task.get("proof") or {}).get("evidence", "")):
+        seen = store.key(slug, "done-landed", task["id"], link[0])
+        if store.redis.exists(seen):
+            return True
+        message = ledger_events.landed(link[0])
+        if message is None:
+            return True
+        if message and names_task(task, message):
+            store.redis.set(seen, 1, ex=SEEN_TTL_S)
+            return True
+    return False
 
 
 def _pulls(task, url=None):
