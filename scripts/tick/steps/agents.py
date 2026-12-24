@@ -20,6 +20,7 @@ from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_
 Get = Callable[[str], Any]
 _IDENTITY_CONFLICT = "stale or changed execution identity"
 ENDED = "ended"
+_LEFT: dict[str, set[str]] = {}
 
 
 def _reap(
@@ -31,29 +32,53 @@ def _reap(
     now_ms: int,
     deadline: Deadline | None = None,
 ) -> list[str]:
-    """Judge every agent of the swarm, legacy and hub admitted, one task per pass worker, returning actions in agent
-    order.
+    """Judge every agent of the swarm once, legacy and hub admitted.
 
-    The running masters and slaves whose record is finished come first, before the reads that take most of a slow pass,
-    because each keeps its seat closed. Past ``deadline`` no further agent is judged: the rest are left for the next
-    pass, named in one closing action.
+    Agents whose record is finished while their session still runs come first, before the reads that take most of a
+    slow pass: masters and slaves, whose seats they keep closed, then every other lane. Past ``deadline`` no further
+    agent is judged: the rest come first in the next pass, counted in one closing action.
     """
     from scripts.hub import owned_leases
-    from scripts.hub.reconciler import admitted_agents, legacy_agents, retry_stops
+    from scripts.hub.reconciler import admitted_agents, hub_started, legacy_agents, retry_stops
 
     retried = tick.timing.timed(retry_stops, store, slug)
     live, rows = tick.timing.timed(tick._live_names, runtime), dict(rows)
 
     judging = tick._Reaping(slug, store, ledger, runtime, rows, live, now_ms)
-    first: dict[str, list[str]] = {}
-    for agent in _finished_seats(store, slug, live):
-        if deadline is None or not deadline.expired:
-            first[agent.name] = _judged(judging, agent, tick._reap_agent)
+    left = _LEFT.setdefault(slug, set())
+    finished = _still_running(store, slug, live)
+    seated = [agent for agent in finished if agent.lane in (tick.MASTER, SLAVE)]
+    others = [agent for agent in finished if agent.lane not in (tick.MASTER, SLAVE)]
+    actions = retried + _judge_all(judging, seated, frozenset(), deadline)
+    if others:
+        actions += _judge_all(judging, others, tick.timing.timed(hub_started, slug, others), deadline)
+    judged = {agent.name for agent in finished} - left
     legacy = list(tick.timing.timed(legacy_agents, store, slug))
     tick.timing.timed(owned_leases.renew, store, slug, legacy, tick.LEASE_MS)
     admitted = list(tick.timing.timed(admitted_agents, store, slug, legacy))
-    hub_owned = {agent.name for agent in admitted}
-    agents = [agent for agent in legacy + admitted if agent.name not in first]
+    agents = [agent for agent in legacy + admitted if agent.name not in judged]
+    left.intersection_update(agent.name for agent in agents)
+    actions += _judge_all(judging, agents, frozenset(agent.name for agent in admitted), deadline)
+    if left:
+        actions.append(f"reap stopped at the pass deadline, {len(left)} of {len(agents)} agents left for the next pass")
+    return actions
+
+
+def _still_running(store: Any, slug: str, live: Any) -> list[AgentRecord]:
+    """The agents whose record is finished while their session still runs."""
+    if not live:
+        return []
+    return [agent for agent in store.agents(slug) if agent.state == "finished" and agent.name in live]
+
+
+def _judge_all(
+    judging: Any, agents: list[AgentRecord], hub_owned: frozenset[str], deadline: Deadline | None
+) -> list[str]:
+    """Judge ``agents``, one task per pass worker, the tasks of those an earlier pass left over first, until the
+    deadline passes; return the actions in agent order and keep the names not judged in ``_LEFT``."""
+    left = _LEFT[judging.slug]
+    earlier = frozenset(left)
+    left.update(agent.name for agent in agents)
     by_task: dict[str, list[int]] = {}
     for index, agent in enumerate(agents):
         by_task.setdefault(agent.task or agent.name, []).append(index)
@@ -67,24 +92,13 @@ def _reap(
             agent = agents[index]
             judge = _reap_admitted if agent.name in hub_owned else tick._reap_agent
             judged.append((index, _judged(judging, agent, judge)))
+            left.discard(agent.name)
         return judged
 
+    tasks = sorted(by_task.values(), key=lambda indexes: earlier.isdisjoint(agents[index].name for index in indexes))
     with tick.ledger_probe.read_once():
-        found = dict(pair for pairs in tick.pool.fan_out(one, by_task.values()) for pair in pairs)
-    actions = retried + [action for taken in first.values() for action in taken]
-    actions += [action for index in sorted(found) for action in found[index]]
-    left = len(agents) - len(found)
-    if left:
-        actions.append(f"reap stopped at the pass deadline, {left} of {len(agents)} agents left for the next pass")
-    return actions
-
-
-def _finished_seats(store: Any, slug: str, live: Any) -> list[AgentRecord]:
-    """The masters and slaves whose record is finished while their session still runs."""
-    if not live:
-        return []
-    seated = (agent for agent in store.agents(slug) if agent.lane in (tick.MASTER, SLAVE))
-    return [agent for agent in seated if agent.state == "finished" and agent.name in live]
+        found = dict(pair for pairs in tick.pool.fan_out(one, tasks) for pair in pairs)
+    return [action for index in sorted(found) for action in found[index]]
 
 
 def _judged(judging: Any, agent: AgentRecord, judge: Callable[[Any, AgentRecord], list[str]]) -> list[str]:
