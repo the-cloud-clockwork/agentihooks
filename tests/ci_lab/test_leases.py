@@ -578,7 +578,29 @@ def staled(jobs: queue.Queue, clock: Clock, image: str, images: dict[str, pods.I
     def reader(worker: str) -> pods.Images | None:
         return images.get(worker)
 
-    return leases.Leases(jobs, ttl_ms=500, clock=clock, sleep=clock.sleep, poll_ms=50, image=image, images=reader)
+    return leases.Leases(
+        jobs, ttl_ms=500, clock=clock, sleep=clock.sleep, poll_ms=50, image=lambda: image, images=reader
+    )
+
+
+@pytest.mark.feature("lab-worker-image-read-live")
+def test_a_long_poll_grants_nothing_once_the_wanted_image_changed_under_it(jobs: queue.Queue, clock: Clock) -> None:
+    wanted = ["repo/lab-worker@sha256:running"]
+    lab = staled(jobs, clock, "", {"w1": pods.Images("repo/lab-worker:dev", "repo/lab-worker@sha256:running")})
+    lab.image = lambda: wanted[-1]
+
+    def released(ms: int) -> None:
+        clock.sleep(ms)
+        if len(wanted) == 1:
+            wanted.append("repo/lab-worker@sha256:released")
+            jobs.enqueue([unit("keyed-on-the-new-image")], "h1", {})
+
+    lab.sleep = released
+    assert lab.stale("w1") is False
+    assert lab.lease("w1", 1, frozenset(), 5000) == []
+    assert found(jobs, "h1:test:keyed-on-the-new-image").state == "pending"
+    assert clock.sleeps == [50]
+    assert lab.stale("w1") is True
 
 
 @pytest.mark.feature("lab-worker-seat-keeping-restart")

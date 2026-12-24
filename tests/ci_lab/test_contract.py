@@ -63,7 +63,13 @@ SCHEDULER_DESCRIPTION = {
     "ports": [8800, 8801, 9108],
     "environment": {
         "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_", "GITHUB_APP_"],
-        "names": ["CI_LAB_REDIS_URL", "CI_LAB_RECORDS", "CI_LAB_RUNTIME_CONFIG", "CI_LAB_URL"],
+        "names": [
+            "CI_LAB_REDIS_URL",
+            "CI_LAB_RECORDS",
+            "CI_LAB_RUNTIME_CONFIG",
+            "CI_LAB_URL",
+            "CI_LAB_IMAGE_FILE",
+        ],
     },
     "metrics": sorted(EXPECTED_METRICS),
 }
@@ -104,6 +110,7 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_RECORDS",
     "CI_LAB_RUNTIME_CONFIG",
     "CI_LAB_URL",
+    "CI_LAB_IMAGE_FILE",
     "CI_LAB_SCHEDULER_URL",
     "CI_LAB_SLOTS",
     "CI_LAB_GIT_MIRROR",
