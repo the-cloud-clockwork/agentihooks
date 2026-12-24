@@ -1,10 +1,11 @@
-import importlib
+import sys
 from pathlib import Path
 
 import pytest
 
 from scripts import ci_prepush
 from scripts.ci_mutation import plan, scope
+from scripts.ci_prepush import untested
 from tests.test_ci_prepush import _commit, _git, repo
 
 __all__ = ["repo"]
@@ -26,8 +27,9 @@ def _grade(repo: Path, grade: Path, monkeypatch: pytest.MonkeyPatch) -> int:
     command = dict(ci_prepush.plan(repo, "base", grade)).get(STEP)
     if command is None:
         return 0
+    assert command[:3] == [sys.executable, "-m", "scripts.ci_prepush.untested"]
     monkeypatch.chdir(repo)
-    return importlib.import_module(command[2]).main(command[3:])
+    return untested.main(command[3:])
 
 
 @pytest.mark.feature("prepush-untested-module")
