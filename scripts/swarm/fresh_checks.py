@@ -609,3 +609,42 @@ def unmarked_landing_judged() -> bool:
         return done_gate.visible_change({"id": "probe"}, "o/r", number, read)
 
     return (seen("1"), seen("2")) == ("", "hooks/probe.py")
+
+
+def quick_master_grace() -> bool:
+    """Whether a quick master's handoff is held and its stop refused right after a typed message, and neither is once
+    the operator's 300 seconds are over."""
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.handoff import check
+    from scripts.quick import cli, grace, layout, member, paths, recovery, registry, tick
+    from scripts.swarm import operator_grace
+
+    document = "\n".join([check.TITLE, *(f"## {name}\n{check.NONE}" for name in check.HEADINGS), check.MARKER])
+
+    def answers(age_ms: int) -> tuple[bool, int]:
+        clock, said = Mock(return_value=1), StringIO()
+        with (
+            TemporaryDirectory() as home,
+            patch.object(grace, "_now_ms", clock),
+            patch.object(recovery, "refusal", return_value=""),
+            patch.object(tick, "LiveHerdr", return_value=Mock(**{"bare.return_value": False})),
+            redirect_stdout(said),
+            redirect_stderr(StringIO()),
+        ):
+            folder = Path(home) / "probe"
+            seat = registry.Seat(1, layout.MASTER, "probe", "claude", "probe")
+            registry.save(folder, registry.Swarm("probe", home, (seat,)))
+            paths.create(folder, [seat.seat])
+            paths.handoff(folder, seat.seat).write_text(document)
+            environ = {"HOME": home, "AGENTIHOOKS_HOME": home, member.DIR_ENV: str(folder), member.SEAT_ENV: seat.seat}
+            grace.keep(folder, grace.TYPED)
+            grace.keep(folder, grace.ANSWERED)
+            clock.return_value += age_ms
+            handed = cli.main(["handoff"], environ) == 0 and operator_grace.HELD[1] in said.getvalue()
+            return handed, cli.main(["stop"], environ)
+
+    return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)

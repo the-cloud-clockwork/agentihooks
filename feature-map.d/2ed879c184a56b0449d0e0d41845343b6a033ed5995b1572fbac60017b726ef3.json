@@ -27,6 +27,7 @@
     "tests/quick/test_master_grace.py::test_an_engineers_handoff_is_never_held",
     "tests/quick/test_master_grace.py::test_past_the_context_limit_only_a_held_master_that_handed_off_keeps_its_tools",
     "tests/quick/test_master_grace.py::test_the_close_after_a_quota_handoff_waits_for_the_operator",
-    "tests/quick/test_master_grace.py::test_the_grace_is_the_one_of_a_ledger_swarm"
+    "tests/quick/test_master_grace.py::test_the_grace_is_the_one_of_a_ledger_swarm",
+    "tests/swarm/test_fresh_checks.py::test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts"
   ]
 }

@@ -347,3 +347,17 @@ def test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts(answ
     assert check()
     with patch.object(done_gate, "visible", always):
         assert not check()
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts(answer: bool) -> None:
+    from scripts.quick import grace
+
+    def always(folder: Path) -> bool:
+        return answer
+
+    check = fresh_proof.CHECKS["quick-master-grace"]
+    assert check()
+    with patch.object(grace, "held", always):
+        assert not check()
