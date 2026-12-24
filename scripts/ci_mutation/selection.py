@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
 # This group only loads fakeredis once per xdist worker; it guards no shared resource.
 IMPORT_GROUPS = {"fakeredis"}
+TEST_FUNCTION = re.compile(r"^\s*(?:async )?def test_", re.MULTILINE)
+SPLIT_SECONDS = 30.0
 STARTED = monotonic()
 
 
@@ -314,7 +316,7 @@ def recorded_seconds(records: list[dict[str, float]]) -> dict[str, float]:
 
 def file_seconds(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
     durations = recorded_seconds([*unit_records(root), *traced_records(root)])
-    return entry_seconds(durations, files, split=split)
+    return entry_seconds(durations, files, split=True) if split else estimated_seconds(root, durations, files)
 
 
 def entry_seconds(durations: dict[str, float], files: list[str], *, split: bool = False) -> dict[str, float]:
@@ -393,7 +395,32 @@ def copy_sandbox_files(runner: Any) -> None:
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
     # Every part must split identically, and each restores its own traced cache.
-    return partition(files, entry_seconds(recorded_seconds(unit_records(root)), files), total)
+    return partition(files, estimated_seconds(root, recorded_seconds(unit_records(root)), files), total)
+
+
+def estimated_seconds(root: Path, durations: dict[str, float], files: list[str]) -> dict[str, float]:
+    """Return entry_seconds, weighing a test id or a whole file without a recorded time at the recorded mean per test."""
+    seconds = entry_seconds(durations, files)
+    recorded = {test_file(node) for node in durations}
+    functions = {node.partition("[")[0] for node in durations}
+    total = sum(durations.values())
+    for path in files:
+        if "::" in path:
+            if path not in durations and path not in functions:
+                seconds[path] = max(seconds[path], total / max(1, len(durations)))
+        elif path not in recorded and (root / path).is_file():
+            count = len(TEST_FUNCTION.findall((root / path).read_text()))
+            seconds[path] = max(seconds[path], count * total / max(1, len(functions)))
+    return seconds
+
+
+def split_entries(root: Path, test_runner: Any, files: list[str], workers: int) -> list[str]:
+    """Return what the parts divide: each light test file whole, and the collected test ids of the heavy ones, since
+    collecting every id costs each part minutes."""
+    seconds = estimated_seconds(root, recorded_seconds(unit_records(root)), files)
+    light = {path for path in files if "::" not in path and seconds[path] <= SPLIT_SECONDS}
+    heavy = [entry for entry in files if test_file(entry) not in light]
+    return sorted([*light, *(collect_test_ids(test_runner, heavy, workers) if heavy else [])])
 
 
 def partition(files: list[str], seconds: dict[str, float], total: int) -> list[list[str]]:
@@ -683,7 +710,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
             files = config.pytest_add_cli_args_test_selection
             if total > 1:
                 started = monotonic()
-                files = collect_test_ids(test_runner, files, workers)
+                files = split_entries(Path.cwd(), test_runner, files, workers)
                 phase("test collection", started)
             split = split_files(Path.cwd(), files, total)
             results = collect_stats_with_flake_ledger(

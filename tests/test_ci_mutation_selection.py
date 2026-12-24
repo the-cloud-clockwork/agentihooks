@@ -1012,8 +1012,8 @@ def test_stats_shards_balance_by_duration_and_keep_xdist_groups_together(tmp_pat
     (tmp_path / ".test_durations").write_text(json.dumps(durations))
     assert stats_shards(tmp_path, files, 3) == [
         ["tests/test_a.py"],
-        ["tests/test_c.py"],
-        ["tests/test_b.py", "tests/test_d.py", "tests/test_e.py", "tests/test_f.py"],
+        ["tests/test_c.py", "tests/test_f.py"],
+        ["tests/test_b.py", "tests/test_d.py", "tests/test_e.py"],
     ]
     assert stats_shards(tmp_path, files, 1) == [files]
     assert stats_shards(tmp_path, files[:1], 8) == [["tests/test_a.py"]]
@@ -1181,8 +1181,8 @@ def test_statistics_parts_split_one_file_without_losing_new_parameter_cases(tmp_
         assert json.loads(output.read_text())["results"][0]["tests"]["sample"] == parts[index]
         assert config.source_paths == [Path("scripts")]
     assert parts == [
-        [f"{test}::test_slow"],
-        [f"{test}::test_middle", f"{test}::test_new[1]", f"{test}::test_new[2]", f"{test}::test_short"],
+        [f"{test}::test_middle", f"{test}::test_slow"],
+        [f"{test}::test_new[1]", f"{test}::test_new[2]", f"{test}::test_short"],
     ]
 
 

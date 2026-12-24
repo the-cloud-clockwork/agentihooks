@@ -228,6 +228,65 @@ def test_several_workers_collect_the_ids_one_worker_collects(tmp_path: Path, mon
 
 
 @pytest.mark.feature("mutation-stats-round-fits-its-budget")
+def test_a_part_collects_the_ids_of_heavy_files_only_and_still_divides_every_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation import selection
+
+    (tmp_path / "tests").mkdir()
+    files = [f"tests/test_{name}.py" for name in ("heavy", "light", "new")]
+    for path in files:
+        (tmp_path / path).write_text("def test_one(): pass\n\n\nasync def test_two(): pass\n")
+    durations = {f"{files[0]}::test_one": 20.0, f"{files[0]}::test_two": 20.0, f"{files[1]}::test_one": 2.0}
+    (tmp_path / ".test_durations").write_text(json.dumps(durations))
+    asked: list[list[str]] = []
+
+    def collected(runner: object, entries: list[str], workers: int) -> list[str]:
+        asked.append(entries)
+        return [f"{files[0]}::test_one", f"{files[0]}::test_two"]
+
+    monkeypatch.setattr(selection, "collect_test_ids", collected)
+    entries = selection.split_entries(tmp_path, None, files, 4)
+    assert asked == [[files[0]]]
+    assert entries == [f"{files[0]}::test_one", f"{files[0]}::test_two", files[1], files[2]]
+    parts = selection.split_files(tmp_path, entries, 2)
+    assert sorted(entry for part in parts for entry in part) == entries
+    asked.clear()
+    assert selection.split_entries(tmp_path, None, files[1:], 4) == files[1:]
+    assert asked == []
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
+def test_a_test_without_a_recorded_time_weighs_the_recorded_mean(tmp_path: Path) -> None:
+    from scripts.ci_mutation import selection
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_new.py").write_text("def test_one(): pass\n\n\nasync def test_two(): pass\n")
+    (tmp_path / "tests/test_empty.py").write_text("VALUE = 1\n")
+    durations = {"tests/test_known.py::test_a[1]": 2.0, "tests/test_known.py::test_a[2]": 4.0}
+    expected = {
+        "tests/test_known.py": 6.01,
+        "tests/test_known.py::test_a": 6.01,
+        "tests/test_known.py::test_a[1]": 2.01,
+        "tests/test_known.py::test_later": 3.0,
+        "tests/test_new.py": 12.0,
+        "tests/test_new.py::test_one": 3.0,
+        "tests/test_empty.py": 0.01,
+    }
+    assert selection.estimated_seconds(tmp_path, durations, list(expected)) == pytest.approx(expected)
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
+def test_the_ids_of_a_heavy_file_without_a_recorded_time_spread_over_the_parts(tmp_path: Path) -> None:
+    from scripts.ci_mutation import selection
+
+    ids = [f"tests/test_new.py::test_{number}" for number in range(4)]
+    (tmp_path / ".test_durations").write_text(json.dumps({"tests/test_known.py::test_a": 10.0}))
+    parts = selection.split_files(tmp_path, ["tests/test_known.py", *ids], 5)
+    assert sorted(len(part) for part in parts) == [1, 1, 1, 1, 1]
+
+
+@pytest.mark.feature("mutation-stats-round-fits-its-budget")
 @pytest.mark.parametrize("limit, kept", [(-1.0, 0), (60.0, 2)])
 def test_a_cache_save_past_its_limit_keeps_every_collected_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: float, kept: int
