@@ -240,7 +240,9 @@ def test_the_pages_name_the_daily_run_on_the_batch_pool() -> None:
     page = (ROOT / "docs/reference/tick-pattern-gate.md").read_text()
     section = page.partition("#### When it runs\n")[2].partition("\n### ")[0]
     assert "daily" in row and "batch pool" in row
-    assert "Once a day" in section and "batch pool" in section
+    [entry] = workflow("tick-equivalence")[True]["schedule"]
+    minute, hour, *_ = entry["cron"].split()
+    assert f"Once a day at {int(hour):02}:{int(minute):02} UTC" in section and "batch pool" in section
     assert "Only by hand" not in section
 
 

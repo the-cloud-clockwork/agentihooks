@@ -31,7 +31,7 @@ def loaded(head: Path, source: Path) -> set[Path]:
 
 def bring(head: Path, base: Path) -> list[Path]:
     """Copy every helper the base lacks; a module such a helper loads replaces the copy the base holds."""
-    scenarios = sorted((head / SCENARIOS).glob("*.py"))
+    scenarios = sorted((head / SCENARIOS).rglob("*.py"))
     waiting = [path for source in scenarios for path in loaded(head, source) if not (base / path).exists()]
     brought: set[Path] = set()
     while waiting:
