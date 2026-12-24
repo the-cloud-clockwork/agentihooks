@@ -24,7 +24,7 @@ from pydantic import AnyUrl, Field
 
 from hooks.mcp._library import Document, Home, caller_home, etag
 from hooks.mcp.doctrine import NETWORK
-from hooks.mcp.serving.limits import RESPONSE_LIMIT
+from scripts.mcp_serving.limits import RESPONSE_LIMIT
 from scripts.profiles import doctrine
 from scripts.profiles.sidecar import DoctrineError
 
@@ -225,7 +225,7 @@ class HomeSkills(SkillManifestProvider):
     async def read_file(self, resource: SkillFileResource) -> bytes:
         from fastmcp.server.dependencies import get_context
 
-        from hooks.mcp.serving.watch import refresh
+        from scripts.mcp_serving.watch import refresh
 
         if resource.skill_path not in await self.load_manifests():
             raise ResourceError(f"this home no longer holds the skill {resource.skill_path}")

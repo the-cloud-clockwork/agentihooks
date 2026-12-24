@@ -6,6 +6,7 @@ import asyncio
 import json
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -34,12 +35,11 @@ def _write(root: Path, name: str) -> Path:
 
 
 async def _own_only(server: Any, home: Path) -> bool:
-    from fastmcp.utilities.tests import asgi_client
-
     from hooks.mcp._session import header
 
+    serving: Any = import_module("fastmcp.utilities.tests")
     name = home.name
-    async with asgi_client(server, headers={header("CLAUDE_CONFIG_DIR"): str(home)}, cache=False) as client:
+    async with serving.asgi_client(server, headers={header("CLAUDE_CONFIG_DIR"): str(home)}, cache=False) as client:
         rule = (await client.read_resource("doctrine://docs/rule/one"))[0]
         listed = {str(found.uri) for found in await client.list_resources()}
     skills = {address for address in listed if address.endswith("/SKILL.md")}

@@ -66,7 +66,7 @@ async def resource_list(prefix: str = "", page: int = 1) -> str:
     """
     from fastmcp.server.dependencies import get_context
 
-    from hooks.mcp.serving.limits import PAGE
+    from scripts.mcp_serving.limits import PAGE
 
     server = get_context().fastmcp
     rows = [
@@ -137,7 +137,7 @@ async def doctrine_brief(words: str) -> str:
     """
     from fastmcp.exceptions import ToolError
 
-    from hooks.mcp.serving.sampler import configured
+    from scripts.mcp_serving.sampler import configured
     from scripts.profiles import doctrine
 
     def sections(root: Path) -> dict[str, Any]:
@@ -165,7 +165,7 @@ def register(mcp: Any) -> None:
     """Register the category; the brief only where a sampler is configured."""
     from mcp.types import ToolAnnotations
 
-    from hooks.mcp.serving import content, sampler
+    from scripts.mcp_serving import content, sampler
 
     reads = ToolAnnotations(read_only_hint=True)
     mcp.add_provider(content.DoctrineProvider())

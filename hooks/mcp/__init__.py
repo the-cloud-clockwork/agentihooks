@@ -69,7 +69,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     """
     from fastmcp import FastMCP
 
-    from hooks.mcp.serving import limits, visibility, watch
+    from scripts.mcp_serving import limits, visibility, watch
 
     requested = _resolve_categories() if categories is None else categories
     mcp: FastMCP[Any] = FastMCP(

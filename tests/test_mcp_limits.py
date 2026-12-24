@@ -42,7 +42,7 @@ async def test_an_answer_over_the_limit_comes_back_cut_and_says_so() -> None:
 async def test_one_caller_over_its_rate_is_refused_and_another_is_not(tmp_path: Path) -> None:
     from fastmcp import Client, FastMCP
 
-    from hooks.mcp.serving.limits import HttpRateLimit
+    from scripts.mcp_serving.limits import HttpRateLimit
 
     homes = [write_home(tmp_path / name, {"rule/one": name}) for name in ("first", "second")]
     server: FastMCP[Any] = FastMCP("limited", middleware=[HttpRateLimit(per_second=0.001, burst=8)])
@@ -64,7 +64,7 @@ async def test_a_failure_is_logged_without_its_message_or_arguments_and_masked_t
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hooks.mcp import build_server
-    from hooks.mcp.serving import limits
+    from scripts.mcp_serving import limits
 
     lines: list[tuple[str, dict[str, Any]]] = []
 
