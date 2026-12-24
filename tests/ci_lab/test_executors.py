@@ -1469,7 +1469,7 @@ def test_settings_read_the_worker_contract_environment(tmp_path: Path) -> None:
 
     work = tmp_path / "work"
     assert pod.trees.worktrees.mirror == Mirror(tmp_path / "node", work / "store", str(tmp_path / "node"), None, "")
-    assert (pod.trees.worktrees.root, pod.trees.worktrees.capacity) == (work / "trees", 8)
+    assert (pod.trees.worktrees.root, pod.trees.worktrees.capacity) == (work / "trees", 16)
     assert (pod.root, pod.whitelist, pod.timeout, pod.clock) == (work, {"LANG": "C.UTF-8"}, 1800.0, time.monotonic)
     assert (work / "runs").is_dir() and (work / "venvs").is_dir()
     assert executors.settings(environ_of(tmp_path))[0].root == work

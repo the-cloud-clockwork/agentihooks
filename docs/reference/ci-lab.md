@@ -5710,6 +5710,8 @@ Limitations:
 
 - A test unit's sandbox binds only the tree its batch runs from. The open trees of other heads keep
   their write bits, so only the unit's own source is protected by the bind.
+- A tested head holds two worktrees, sealed and open, of about 93 MiB each. The worker keeps up to 16
+  trees, so eight tested heads stay cut, before it evicts idle ones.
 - `RUNNER_TEMP` is writable, so a step can delete or replace its own `grader` or `base` symlink.
   That changes only what its own run reads; the trees stay unchanged.
 - The worker service runs both runners through `scripts.ci_lab.executors` (see
@@ -6052,7 +6054,8 @@ them on a GitHub hosted runner, where a skip turns the job red:
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[False]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_sandbox.py::test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree[True]` | `bubblewrap cannot create namespaces on this runner` |
 | `test_run_static.py::test_a_step_cannot_write_into_the_grader_or_base_tree` | `bubblewrap cannot create namespaces on this runner` |
-| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write`, with and without network | `bubblewrap cannot create namespaces on this runner` |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write[False]` | `bubblewrap cannot create namespaces on this runner` |
+| `test_run_tests.py::test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write[True]` | `bubblewrap cannot create namespaces on this runner` |
 
 The job runs every test of the three files, so the argument and refusal tests that need no real
 bubblewrap run there too.
@@ -6245,7 +6248,8 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
   in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
-  `scripts.ci_mutation.runner`, which `Sandbox` runs units through, or `scripts.ci_lab.static_gates`.
+  `scripts.ci_mutation.runner`, which `Sandbox` runs units through, `scripts.ci_lab.static_gates`, or
+  `scripts.ci_lab.worktrees`, which cuts the open tree the test unit case runs from.
 - The job never runs in the merge queue, so a merge group is not retested under real bubblewrap.
 
 #### Delivery evidence

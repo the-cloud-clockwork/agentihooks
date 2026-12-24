@@ -467,7 +467,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
     mirror = Mirror(node, root / "store", str(node), worktrees.lab(allowed), allowed.get(contract.REPOSITORY, ""))
-    trees = Trees(Worktrees(mirror, root / "trees", TREES))
+    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES))
     ports = PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}
