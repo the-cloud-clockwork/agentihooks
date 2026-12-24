@@ -20,7 +20,7 @@ SLUG = "writer-burst"
 @pytest.fixture
 def listening(
     monkeypatch: pytest.MonkeyPatch, ledger_port: int, memory_path: Path
-) -> Iterator[tuple[Any, Any, threading.Event, str]]:
+) -> Iterator[tuple[Any, Any, threading.Event, str | None]]:
     monkeypatch.setattr(server.core, "LEDGER_DIR", memory_path)
     monkeypatch.setenv("LEDGER_DIR", str(memory_path))
     admitted = threading.Event()
