@@ -690,15 +690,20 @@ def test_a_checkpoint_restore_without_a_store_refuses_the_start_and_registers_no
     assert (attempt / "run" / GRANT_NAME).exists()
 
 
-def test_a_refused_restore_is_a_refused_start(tmp_path, monkeypatch, capsys):
+@pytest.mark.feature("restore-retry-older-checkpoint")
+def test_only_a_refused_checkpoint_ends_the_start_with_the_restore_exit_code(monkeypatch, capsys):
+    refusals = [restore.CheckpointRefused("version_changed"), restore.RestoreRefused(restore.STORE_MISSING)]
+
     def refused(attempt, launch):
-        raise restore.RestoreRefused("version_changed")
+        raise refusals.pop(0)
 
     monkeypatch.setattr(start.os, "umask", lambda mask: 0o022)
     monkeypatch.setattr(start, "prepare", refused)
     monkeypatch.setattr(start.supervision_runtime, "main", lambda argv: pytest.fail("supervisor ran"))
-    assert start.main(["a", "b"]) == 64
+    assert start.main(["a", "b"]) == 65
     assert capsys.readouterr().err == "ERROR worker start refused: version_changed\n"
+    assert start.main(["a", "b"]) == 64
+    assert capsys.readouterr().err == f"ERROR worker start refused: {restore.STORE_MISSING}\n"
 
 
 def test_the_start_runs_the_supervisor_on_the_prepared_attempt_under_a_private_umask(tmp_path, monkeypatch):

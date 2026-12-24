@@ -43,7 +43,8 @@
         "evicted": 0,
         "image_pull": 0,
         "node_lost": 1,
-        "oom_killed": 0
+        "oom_killed": 0,
+        "restore_refused": 0
       },
       "fence": {
         "archive_watermark": 4096,
@@ -124,7 +125,8 @@
         "evicted": 0,
         "image_pull": 0,
         "node_lost": 1,
-        "oom_killed": 0
+        "oom_killed": 0,
+        "restore_refused": 0
       },
       "fence": {
         "archive_watermark": 128,
