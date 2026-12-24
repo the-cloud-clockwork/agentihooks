@@ -205,7 +205,7 @@ takes the claude ai login and Remote Control.
   and in the swarm, tick, hive, gates or ledger code it waits as a feature.
   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
   add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`,
-  `cleanup-batched-reads`, `commit-close-outcome`, `delivery-week-median`,
+  `cleanup-batched-reads`, `commit-close-outcome`, `cut-holds-and-groups`, `delivery-week-median`,
   `documentation-own-evidence`, `done-recheck-dev-commit`, `expert-room-hold`, `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`, `graphql-protection-refused`, `hand-started-master-record`,
   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `inbox-every-hive`, `intent-own-text`, `ledger-life-leftovers`,
   `lab-count-outside-turn`, `lab-missing-inputs-named`, `lab-plant-without-delivery`, `lab-unexpanded-grade`, `landing-tries-again`, `launch-check-store-error`, `live-agents-sampled`, `login-quota-account`, `master-fallback-slow-start`, `master-fence-before-fallback`, `master-loop-pooled-item`, `message-kept-nats-timeout`, `message-step-expiry`, `nats-member-accounts`, `openbao-header-refusal`, `ops-commit-close`, `plan-own-document`, `planner-outbox-folder`, `promotion-red-quoting-outage`, `promotion-unread-unit-log`, `progress-email-letter-case`, `push-stop-late-push-mark`, `quick-master-grace`, `quota-refreshed-notice`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`, `record-sweep-pages`,
