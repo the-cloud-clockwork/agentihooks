@@ -7269,6 +7269,12 @@ heartbeat. The tick starts that job as a detached process and does not wait for 
 second pass deadline. The job holds the swarm's refresh lock for at most 15 minutes (`LOCK_MS` in
 `scripts.swarm.refresh_job`), and the tick starts it at most once every five minutes (`START_EVERY_MS`).
 
+A refresh job that hangs, in any swarm, ends itself 14 minutes after it started (`LIMIT_S`), before its lock runs
+out. Its output is appended to `~/.agentihooks/swarm/<slug>/refresh-job.log`: a line `<slug>: step <name> started` as
+each step starts, and the stack of every thread when the job runs out of time, so the last step line names the step
+that hung and the stack shows where. A job ended this way does not release its lock; the lock runs out on its own at
+least one minute later, and a later tick then starts a new job.
+
 #### What one timer step does
 
 Every tick the step reads the watched swarm's CI speed and updates the Doctor's timer record; a window behind the

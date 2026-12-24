@@ -297,7 +297,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
 | `CI_LAB_IMAGE_FILE` | yes | no | Path of a file that holds the worker image `CI_LAB_IMAGE` otherwise names, such as a mounted config map key. The scheduler reads it at each use, so a new worker image needs no restart: the next expansion keys its units on it, the next lease call compares workers with it, and an open lease wait ends without a grant. A missing, unreadable or empty file keeps the last value read, then `CI_LAB_IMAGE`, and is logged once. Unset, `CI_LAB_IMAGE` applies as is. A `subPath` mount never receives updates, so mount the whole folder |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
-| `PLAYWRIGHT_BROWSERS_PATH` | no | yes | Folder of the Chromium the worker image holds, which the image itself sets. Every unit receives it; unset, a browser test fails in its unit because it finds no Chromium |
+| `PLAYWRIGHT_BROWSERS_PATH` | no | yes | Folder of the Chromium the worker image holds, which the image itself sets. Every unit receives it; unset, a browser test fails in its unit because it finds no Chromium, and under a mutant it skips |
 | `UV_CACHE_DIR` | no | yes | The node's read only uv cache. [Head venv builds](#head-venv-builds) run offline on a writable copy of it, and no ordinary unit receives the variable; unset, builds use the network |
 
 A worker started with any `GITHUB_APP_*` variable, or any variable with `REDIS` in its name, in its
@@ -2721,12 +2721,18 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    token (`GitAuthRefused`) or of the network (`OSError`) holds the grade posts of that repository;
    a refusal GitHub answers (`PostRefused`) holds only that grade's posts, kept in the grade state
    as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. An answer
-   of 422 (`PostInvalid`) is final for that body: the pass records
+   of 422 (`PostInvalid`) to a check run not yet completed is final for that body: the pass records
    `refused <check> <status> on <head> until its body changes: <reason>` once, with the reason from
    GitHub's answer, posts the grade's other checks in the same pass, and sends the refused check run
    again only once its body changes. The grade keeps its one minute hold between passes that post.
-   The poster keeps the refused body in memory, so a restarted scheduler sends it once more. A grade
-   whose units are all final closes only once every one of its check runs is posted. The failed
+   The poster keeps the refused body in memory, so a restarted scheduler sends it once more. An answer
+   of 422 to a completed check run is final for that check run: the pass records
+   `refused <check> completed on <head> for good: <reason>`, keeps the check's conclusion and the
+   refusal text in the grade state as `refused_checks`, sets no hold, posts the grade's other checks
+   and never sends that check run again, a restarted scheduler included. A grade whose units are all
+   final closes once every one of its check runs is posted or refused for good, and its verdict is the
+   conclusion of `required`, posted or refused. Any other refusal of a completed check run keeps the
+   grade live until GitHub takes the post. The failed
    check of a head that cannot expand is outside these holds: it is tried once, since its dropped
    head keeps no grade to retry from. `GitHubAppAuth.get_token` names the permissions a refused
    token asked for and GitHub's answer, such as
@@ -4092,12 +4098,13 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 |---|---|
 | `run`, `repo`, `head`, `base`, `tree`, `grader` | What the grade grades and the grader revision it read |
 | `class`, `lane` | Its scheduling class and lane |
-| `conclusion` | `success`, `neutral` or `failure` once every unit is final, `null` while it runs |
+| `conclusion` | `success`, `neutral` or `failure` once the grade closed, `null` while it is open |
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
 | `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
 | `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
+| `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
 
 A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
 per head and class: a second failure replaces its error. It shows beside any earlier grade of the head, is
