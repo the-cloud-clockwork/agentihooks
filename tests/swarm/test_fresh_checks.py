@@ -1016,8 +1016,10 @@ def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_s
     def never(*_: object) -> bool:
         return False
 
-    def unmoved(current: AgentRecord, _agent: AgentRecord, *, revive: bool = False) -> tuple[AgentRecord, bool]:
-        return current, not revive
+    def unmoved(
+        current: AgentRecord, _agent: AgentRecord, *, revive: bool = False, taken_back: bool = False
+    ) -> tuple[AgentRecord, bool]:
+        return current, not revive or taken_back
 
     check = fresh_proof.CHECKS["recorded-launch-kept"]
     assert check()
