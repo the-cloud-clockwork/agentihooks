@@ -7,7 +7,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from typing import Any
@@ -89,7 +89,7 @@ def _landed(root: Path, head: str, began: float, steps: list[dict[str, float]]) 
 
 
 @contextmanager
-def _timed(took: dict[str, float], step: str) -> Iterator[None]:
+def _timed(took: dict[str, float], step: str) -> Generator[None]:
     since = time.monotonic()
     yield
     took[step] = round(time.monotonic() - since, 1)
