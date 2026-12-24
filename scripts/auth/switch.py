@@ -4,12 +4,18 @@ from collections.abc import Mapping
 
 LEGACY_ENV = "AGENTIHOOKS_AUTH_LEGACY"
 HOLDERS_ENV = "AGENTIHOOKS_HIVE_HOLDERS"
+PLACEMENTS_ENV = "AGENTIHOOKS_HIVE_PLACEMENTS"
 ENFORCE = "enforce"
 
 
 def holders_enforced(environ: Mapping[str, str]) -> bool:
     """Whether hive agent token issue refuses a member with no holder record instead of backfilling and logging it."""
     return environ.get(HOLDERS_ENV) == ENFORCE
+
+
+def placements_enforced(environ: Mapping[str, str]) -> bool:
+    """Whether a member is refused the token of an agent no placement names, instead of allowing and logging it."""
+    return environ.get(PLACEMENTS_ENV) == ENFORCE
 
 
 def legacy(environ: Mapping[str, str]) -> bool:

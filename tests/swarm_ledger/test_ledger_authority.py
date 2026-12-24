@@ -571,9 +571,10 @@ def test_a_doctor_engineer_on_a_hive_is_issued_a_token_for_the_watched_ledger(mo
     from scripts.swarm_ledger import ports
     from scripts.swarm_ledger.api import routes
     from scripts.swarm_ledger.api.errors import APIError
+    from tests.store_double import StoreDouble
 
     placed = {doctor_slug("watched"): [SimpleNamespace(name=WORKER, hive="member-1")]}
-    store = SimpleNamespace(agents=lambda slug: placed.get(slug, []))
+    store = SimpleNamespace(agents=lambda slug: placed.get(slug, []), redis=StoreDouble())
     monkeypatch.setitem(ports.BOUND, "swarm", SimpleNamespace(store=SimpleNamespace(connect=lambda: store)))
     server = SimpleNamespace(
         authority=SimpleNamespace(

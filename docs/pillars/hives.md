@@ -729,12 +729,29 @@ redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:config 
 
 - Redis ACLs scope by key pattern, never by swarm, seat or agent. A member user can write the worker keys of every
   swarm and every agent, not only the agents placed on it.
-- The ledger issues a hive agent token when the agent's record in `swarm:<slug>:agents` names the member as its
-  hive, and records the token from the member's holder record in the hive credential store under `<root>-hive`,
-  which a member user can neither read nor write. Agent records are a worker key, so the hive field check alone no
-  longer stops a member from naming itself on another agent's record.
+- Agent records are a worker key, so a member can name itself as the hive of another member's agent. The ledger
+  therefore issues no token from the agent record alone; see [Agent placements](#agent-placements).
 - A worker command that writes a key outside the list still fails with `NOPERM`. The list grows only by a change to
   `WORKER_KEYS` that names the command writing the key.
+
+#### Agent placements
+
+The hub, at a lane admission, and the controller, at a hive launch, write the hive of each agent to the record
+`placements.<slug>` of the hive credential store under `<root>-hive`, which a member user can neither read nor write.
+The ledger and the auth service issue an agent token, and accept it afterwards, only when the agent's record names the
+member and:
+
+| Placement of the agent | Answer |
+|---|---|
+| Names the member | Issued and accepted. |
+| Names another hive | Refused with `Agent is not placed on this member's hive`. |
+| None, for a master on a [master member](#master-members) | Issued. The first token records the member as that master's hive, because `take-master` and `master up` start it on the member itself. |
+| None, for any other agent | Issued, with one line in the server log. Refused once `AGENTIHOOKS_HIVE_PLACEMENTS=enforce`. |
+
+Agents launched before this record existed have no placement. Set `AGENTIHOOKS_HIVE_PLACEMENTS=enforce` on the hub, the
+controller, the ledger server and the auth service once their logs hold no new `hive agent token: no placement names`
+line for a running agent. Enforced, a launch whose placement cannot be written fails; before that it writes one log
+line. Each new placement drops the names the swarm no longer lists.
 
 #### Master members
 
@@ -1932,8 +1949,9 @@ also writes the agent and execution records, claims and seat records its own eng
 | Hive index `hives` | read only | `hive add` and `hive refresh` add the member; `hive revoke` and a failed add remove it. |
 | The member's own hive record and every key below it | read and write | The member's `hive run` beat and the agents it runs. |
 
-The ledger issues an agent token to a member only for an agent whose record names that member as its hive, recorded
-from the member's holder record in the hive credential store, which no member reads or writes.
+The ledger issues an agent token to a member only for an agent whose record names that member and whose
+[placement](#agent-placements) names no other hive. The placement and the member's holder record are in the hive
+credential store, which no member reads or writes.
 
 What a member process does differently:
 
@@ -1973,7 +1991,7 @@ Limitations:
 |---|---|---|
 | A launch order on a member acknowledges `failed` with `refused` | The launch wrote a key outside the member's keys and the worker keys, such as a launch slot row. | Read the refused key from the member's `hive run` log; a key the launch needs is a bug to file with the key named. |
 | A member is missing from `agentihooks hive list` | The hive index no longer holds it, and a member's beat never adds itself back. | Run `agentihooks hive refresh` on the member; refresh adds it to the index again. |
-| A member is refused an agent token | The agent's record names another hive, or no hive. | Read the agent's `hive` field with `HGET agentihooks:swarm:<slug>:agents <name>`; only the controller places an agent. |
+| A member is refused an agent token | The agent's record names another hive or no hive, its [placement](#agent-placements) names another hive, or placements are enforced and it has none. | Read the agent's `hive` field with `HGET agentihooks:swarm:<slug>:agents <name>`; only the hub or the controller places an agent. |
 
 ## Pulling work from the hub
 

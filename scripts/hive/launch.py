@@ -9,7 +9,7 @@ from typing import Any
 
 from hooks.context import profile_chain
 from scripts import claude_quota_balancer as balancer
-from scripts.hive import admission, ceiling, headroom, orders, placement, placement_waits, registry
+from scripts.hive import admission, agent_hives, ceiling, headroom, orders, placement, placement_waits, registry
 from scripts.hive import config as hive_config
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, LaunchOrder, Orders
 from scripts.quota_state import CLOSED
@@ -933,7 +933,9 @@ class HiveLaunch:
             or launch_endings.terminal(self.store, self.slug, previous.execution_id)
         )
         with lease.fencing(self.held.epoch):
-            return self.store.start_execution(self.slug, agent, previous.execution_id if ended else "")
+            admitted = self.store.start_execution(self.slug, agent, previous.execution_id if ended else "")
+        agent_hives.place(self.store, self.slug, admitted.name, admitted.hive)
+        return admitted
 
     def wait(self, order: LaunchOrder) -> Outcome:
         while (outcome := self.poll(order)).status is Status.PENDING:

@@ -186,11 +186,13 @@ def hive_member(credential):
 
 
 def hive_agent(member: str, slug: str, name: str) -> bool:
+    """Whether the agent runs on the member's hive: its record names the member, which may write that record itself, and
+    the placement in the hive credential store does not name another hive."""
     from scripts.doctor.priming import doctor_slug
 
-    store = ports.swarm().store.connect()
+    store, placements = ports.swarm().store.connect(), ports.hive().launch.agent_hives
     return any(
-        agent.name == name and agent.hive == member
+        agent.name == name and agent.hive == member and placements.holds(store, member, ledger, name)
         for ledger in (slug, doctor_slug(slug))
         for agent in store.agents(ledger)
     )
@@ -198,7 +200,9 @@ def hive_agent(member: str, slug: str, name: str) -> bool:
 
 def hive_agent_token(member: str, slug: str, name: str) -> str:
     with hive_work.bounded():
-        return ports.hive().auth.issue_agent(ports.swarm().store.redis_client(), member, slug, name)
+        redis = ports.swarm().store.redis_client()
+        ports.hive().launch.agent_hives.settle(redis, member, slug, name)
+        return ports.hive().auth.issue_agent(redis, member, slug, name)
 
 
 def controller(credential: str | None) -> bool:

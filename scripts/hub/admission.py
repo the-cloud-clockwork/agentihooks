@@ -19,7 +19,7 @@ from packaging.version import InvalidVersion, Version
 from scripts import updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
-from scripts.hive import account_slots
+from scripts.hive import account_slots, agent_hives
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease, release
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
@@ -594,6 +594,7 @@ class Admission:
             agent = self.store.start_execution(slug, record, previous.execution_id if previous else "")
             if not swarm.leave():
                 raise SwarmError(SWARM_LAPSED)
+            agent_hives.place(self.store, slug, name, request["hive"])
         except Exception:
             self._unclaim(slug, task_id, name)
             raise
