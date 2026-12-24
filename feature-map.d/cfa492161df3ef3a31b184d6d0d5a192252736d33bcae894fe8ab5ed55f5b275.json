@@ -1,0 +1,12 @@
+{
+  "id": "commit-close-counts-as-outcome",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-health-commit-outcome",
+  "behaviour": "A code or ci task closed from its landed commit counts as an outcome in the swarm health ceremony count and in the Doctor rates, the way a merged pull request does, with the commit link alone in its proof, beside evidence text, or as the task's link. A task closed with neither link is no outcome, a split task is judged by its pull requests, and a commit link never replaces the proof another kind needs.",
+  "seam": "scripts.swarm_ledger.ledger_kinds.landed_commit through health.findings.has_outcome and doctor.rates.ceremony",
+  "tests": [
+    "tests/swarm/test_health.py::test_a_claimed_task_closed_from_its_landed_commit_raises_no_ceremony_finding",
+    "tests/swarm/test_health.py::test_a_commit_link_never_stands_in_for_the_proof_another_kind_needs",
+    "tests/doctor/test_rates.py::test_a_code_or_ci_task_closed_from_its_landed_commit_counts"
+  ]
+}

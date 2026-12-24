@@ -4604,6 +4604,7 @@ agent marked done in the last day whose pull request is not merged is reopened, 
 request's state. A task closed by its commit stays done beside an older pull request that never merged: the tick reads
 the commit link from the stored proof and accepts it when `dev` contains the commit and its message names the task or
 its issue. A done from the master or the operator stands, and a pull request seen merged is not read again.
+A `code` or `ci` task closed by its commit counts as an outcome in the ceremony finding and the Doctor rates.
 
 `--must`, `--check` and `--judge` on `task add` store a proof contract (what must be true, how it is
 checked, who judges it) that the agent's prompt carries.

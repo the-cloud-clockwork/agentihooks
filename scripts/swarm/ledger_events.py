@@ -26,11 +26,11 @@ from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, 
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
 from scripts.swarm.store import MASTER, PREFIX, SwarmError
+from scripts.swarm_ledger.ledger_kinds import COMMIT_LINK
 from scripts.swarm_v2 import masters
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
 
-COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
 MERGED_VIEW_TTL_S = 2 * 24 * 3600
