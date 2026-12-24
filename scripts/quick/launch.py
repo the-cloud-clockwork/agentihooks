@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+from scripts.claude_config import outside_login
 from scripts.quick import authentication, paths, recipe, registry, seeds, tick
 from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV, Member
 
@@ -35,7 +36,7 @@ def argv(swarm: registry.Swarm, seat: registry.Seat, prompt_file: Path, base: Ma
 
 def environ(base: Mapping[str, str], folder: Path, swarm: registry.Swarm, seat: registry.Seat) -> dict[str, str]:
     """The launch environment: the caller's, without swarm identity or wrapped mark, with the seat's quick variables."""
-    kept = {key: value for key, value in base.items() if key not in (*SWARM_KEYS, recipe.WRAPPED_ENV)}
+    kept = {key: value for key, value in outside_login(base).items() if key not in (*SWARM_KEYS, recipe.WRAPPED_ENV)}
     return {**kept, QUICK_ENV: swarm.quick_id, SEAT_ENV: seat.seat, DIR_ENV: str(folder)}
 
 
