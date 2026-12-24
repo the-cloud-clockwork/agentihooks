@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from scripts import ci_gate_queue
+from scripts import ci_gate_queue, ci_queue_order
 
 pytestmark = pytest.mark.unit
 
@@ -404,13 +404,11 @@ def test_the_verifier_deadline_ends_inside_the_queue_check_timeout():
     import yaml
 
     root = Path(__file__).resolve().parents[1]
-    ruleset = json.loads((root / ".github" / "rulesets" / "dev-no-delete.json").read_text())
-    queue = next(rule for rule in ruleset["rules"] if rule["type"] == "merge_queue")["parameters"]
     jobs = yaml.safe_load((root / ".github" / "workflows" / "test.yml").read_text())["jobs"]
-    assert ci_gate_queue.DEADLINE_SECONDS < queue["check_response_timeout_minutes"] * 60
+    assert ci_gate_queue.DEADLINE_SECONDS < ci_queue_order.QUEUE_CHECK_TIMEOUT_SECONDS
     assert ci_gate_queue.DEADLINE_SECONDS < jobs["queue-fail-fast"]["timeout-minutes"] * 60
     shard_check = int(re.search(r"merge_group' && (\d+)", jobs["shard-check"]["timeout-minutes"])[1]) * 60
-    assert ci_gate_queue.DEADLINE_SECONDS < shard_check < queue["check_response_timeout_minutes"] * 60
+    assert ci_gate_queue.DEADLINE_SECONDS < shard_check < ci_queue_order.QUEUE_CHECK_TIMEOUT_SECONDS
 
 
 def test_the_early_gate_rejects_a_changed_graded_job_inventory():
