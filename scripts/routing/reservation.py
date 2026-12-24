@@ -98,6 +98,11 @@ class SlotGate:
 
 
 def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
+    return slot_gates((harness,), environ)[0]
+
+
+def slot_gates(harnesses: Iterable[str], environ: Mapping[str, str]) -> list[SlotGate]:
+    """The gate of each harness, all from one read of the live masters, which costs a store request per seat."""
     from redis.exceptions import RedisError
 
     from scripts.events import state
@@ -108,9 +113,12 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
             accounts = master_account.load_live(environ)
         except (Unreachable, RedisError, *state.unavailable(environ)):
             accounts = master_account.load_logins(environ)
-        return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
     except (OSError, RedisError):
-        return SlotGate(harness, frozenset())
+        accounts = ()
+    return [
+        SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
+        for harness in harnesses
+    ]
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:

@@ -551,6 +551,13 @@ class RedisStore:
         raw = self.redis.get(self.key(slug, "handoff-envelope", task))
         return json.loads(raw) if raw else None
 
+    def handoff_envelopes(self, slug: str, tasks: list[str]) -> dict[str, dict[str, Any] | None]:
+        """The handoff envelope of each of tasks, None where it has none, all read in one request."""
+        if not tasks:
+            return {}
+        values = self.redis.mget([self.key(slug, "handoff-envelope", task) for task in tasks])
+        return {task: json.loads(raw) if raw else None for task, raw in zip(tasks, values, strict=True)}
+
     def handoff(self, slug, task):
         return self.redis.get(self.key(slug, "handoff", task)) or ""
 

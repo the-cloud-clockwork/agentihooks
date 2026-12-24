@@ -252,8 +252,8 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
 def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
     from scripts.routing import reservation
 
-    for harness in LABELS:
-        rows = reserve(rows, reservation.slot_gate(harness, environ))
+    for gate in reservation.slot_gates(LABELS, environ):
+        rows = reserve(rows, gate)
     return rows
 
 
@@ -898,12 +898,23 @@ def status_line(decision: dict) -> str:
     return f"quota capacity eng {caps['eng']} ci {caps['ci']} plan {caps['plan']} because {decision['reason']}"
 
 
-def _prepared(store, slug: str, task: dict) -> dict:
-    saved = store.redis.hget(store.key(slug, "launch-assignments"), task["id"])
+def with_launches(store: Any, slug: str, ready: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
+    """Each ready task with its handoff envelope and launch assignment, those of all tasks read in two requests."""
+    ids = [task["id"] for tasks in ready.values() for task in tasks]
+    if not ids:
+        return {lane: [] for lane in ready}
+    envelopes = store.handoff_envelopes(slug, ids)
+    saved = dict(zip(ids, store.redis.hmget(store.key(slug, "launch-assignments"), ids), strict=True))
     return {
-        **task,
-        "handoff_envelope": store.handoff_envelope(slug, task["id"]),
-        "launch_assignment": json.loads(saved) if saved else {},
+        lane: [
+            {
+                **task,
+                "handoff_envelope": envelopes[task["id"]],
+                "launch_assignment": json.loads(saved[task["id"]] or "{}"),
+            }
+            for task in tasks
+        ]
+        for lane, tasks in ready.items()
     }
 
 
@@ -966,8 +977,7 @@ def prepare(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_m
     demand = ready_demand(ready)
     requirements = None
     if hasattr(runtime, "quota_requirements"):
-        prepared = {lane: [_prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
-        requirements = runtime.quota_requirements(config, prepared)
+        requirements = runtime.quota_requirements(config, with_launches(store, slug, ready))
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     previous = read(store, slug)
     if hasattr(runtime, "quota_previous"):
