@@ -670,3 +670,11 @@ def test_a_new_writer_probes_its_own_socket_within_the_probe_window(
     server.server_close()
     where.unlink()
     assert probes == [(warm_writer.PROBE_S, where)]
+
+
+@pytest.mark.feature("ledger-name-from-warm-writer")
+def test_the_writer_answers_the_name_the_swarm_holds_now(writer: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.swarm.naming.resolve_name", lambda name: f"{name}-now")
+    sock = writer_client.connected(10.0, writer)
+    status, body = writer_client.ask(sock, "", writer_client.NAMES, {"name": "eng@ab-1"})
+    assert (status, json.loads(body)) == (200, {"name": "eng@ab-1-now"})
