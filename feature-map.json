@@ -5002,6 +5002,7 @@
         "tests/swarm/test_tick_load.py::test_a_step_made_300_seconds_slower_breaks_the_budget",
         "tests/swarm/test_tick_load.py::test_the_budget_only_shrinks_against_its_base",
         "tests/swarm/test_tick_load.py::test_the_base_budget_fetches_dev_when_origin_dev_is_missing",
+        "tests/swarm/test_tick_load.py::test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names",
         "tests/swarm/test_tick_load.py::test_a_raised_budget_is_refused",
         "tests/swarm/test_tick_load.py::test_an_equal_or_lower_budget_is_accepted"
       ],
@@ -15111,6 +15112,7 @@
         "tests/ci_lab/test_executors.py::test_static_answers_the_gates_verdict",
         "tests/ci_lab/test_executors.py::test_static_releases_every_tree_it_leased_when_a_lease_or_the_gate_raises",
         "tests/ci_lab/test_executors.py::test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_ledger",
+        "tests/ci_lab/test_executors.py::test_tests_holds_the_lease_base_in_the_store_and_names_it_to_the_batch",
         "tests/ci_lab/test_executors.py::test_mutation_runs_a_stats_unit_with_its_tree_as_root_and_the_stats_cache",
         "tests/ci_lab/test_executors.py::test_mutation_grades_a_mutant_unit_with_the_tests_its_trees_stats_show_reaching_its_function",
         "tests/ci_lab/test_executors.py::test_mutation_fails_a_mutant_unit_whose_runner_fails_or_whose_mutant_lives",

@@ -4,6 +4,7 @@ import importlib
 import inspect
 import json
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -245,12 +246,37 @@ def test_the_base_budget_fetches_dev_when_origin_dev_is_missing(monkeypatch: pyt
         code, out, err = answers[args[1]]
         return subprocess.CompletedProcess(args, code, out, err)
 
+    monkeypatch.delenv("CI_LAB_BASE", raising=False)
     monkeypatch.setattr(subprocess, "run", run)
     assert base_budget() == 123.5
     assert ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"] in calls
     answers["fetch"] = (128, "", "fatal: unable to access origin")
     with pytest.raises(AssertionError, match="fetching dev failed: fatal: unable to access origin"):
         base_budget()
+
+
+@pytest.mark.feature("swarm-tick-pass-budget")
+def test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def git(*args: str) -> str:
+        command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+
+    held = tmp_path / BUDGET.name
+    git("init", "-q")
+    for seconds in (123.5, 124.0):
+        held.write_text(json.dumps({"pass_budget_s": seconds}))
+        git("add", held.name)
+        git("commit", "-q", "-m", f"budget {seconds}")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "BUDGET", held)
+    monkeypatch.setenv("CI_LAB_BASE", git("rev-parse", "HEAD~1"))
+    assert base_budget() == 123.5
+    with pytest.raises(AssertionError, match="pass budget 124.0s rises above 123.5s"):
+        check_budget(budget(), base_budget())
+    git("update-ref", "refs/remotes/origin/dev", "HEAD")
+    assert base_budget() == 124.0
 
 
 @pytest.mark.feature("swarm-tick-pass-budget")
