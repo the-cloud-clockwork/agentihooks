@@ -306,6 +306,7 @@ class TestPrSignalResetsCounter:
             # Operator re-signal must reset it
             branch_guard.set_pr_signal(sid)
             assert branch_guard._get_pr_counter(sid) == 0
+            assert branch_guard._has_pr_signal(sid)
 
 
 class TestResolveCwd:
