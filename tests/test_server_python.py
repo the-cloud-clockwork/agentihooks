@@ -149,6 +149,7 @@ def test_a_repair_of_a_shared_environment_leaves_the_server_packages_out(
     def absent(name: str) -> None:
         raise importlib.metadata.PackageNotFoundError(name)
 
+    monkeypatch.setattr(tool_deps, "SOURCE", ROOT)
     monkeypatch.setattr(tool_deps.missing, "__defaults__", (absent,))
     shared = {spec.split(">")[0] for spec in tool_deps.missing_here()}
     monkeypatch.setattr(sys, "prefix", str(command.parents[1]))
