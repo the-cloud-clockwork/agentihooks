@@ -281,17 +281,34 @@ def test_an_edit_to_code_no_trampolined_function_holds_changes_every_key(tmp_pat
         ("pyproject.toml", 'name = "fixture"', 'name = "renamed"', False),
         ("scripts/ci_mutation/tool.py", "TOOL = 1", "TOOL = 2", True),
         ("scripts/other.py", "OTHER = 1", "OTHER = 2", False),
+        (LOCKFILE, "pytest==8.4.2", "pytest==8.4.3", True),
     ],
 )
 def test_only_the_mutmut_pin_and_runner_tree_enter_the_key(
     tmp_path: Path, name: str, old: str, new: str, changed: bool
 ) -> None:
-    root = repository(tmp_path, MUTANT_FILES)
+    root = repository(tmp_path, {**MUTANT_FILES, LOCKFILE: "pytest==8.4.2\n"})
     before = keys(root)
     edit(root, name, old, new)
     after = keys(root)
     assert after.keys() == before.keys()
     assert [after[function] != before[function] for function in before] == [changed] * len(before)
+
+
+@pytest.mark.feature("tracked-test-lock-cache-keys")
+@pytest.mark.parametrize("covering", [{}, {"scripts.sample.x_first": {"tests/test_a.py::test_first": "one"}}])
+def test_a_test_requirements_lock_change_rekeys_every_mutant_unit(
+    tmp_path: Path, covering: dict[str, dict[str, str]]
+) -> None:
+    root = repository(tmp_path, {**MUTANT_FILES, LOCKFILE: "pytest==8.4.2\n"})
+    before = keys(root, covering)
+    edit(root, LOCKFILE, "pytest==8.4.2", "pytest==8.4.3")
+    edited = keys(root, covering)
+    (root / LOCKFILE).unlink()
+    removed = keys(root, covering)
+    assert before.keys() == edited.keys() == removed.keys()
+    assert all(len({before[name], edited[name], removed[name]}) == 3 for name in before)
+    assert all(key.startswith("mutant-v2-") for key in before.values())
 
 
 @pytest.mark.feature("tracked-test-lock-cache-keys")
