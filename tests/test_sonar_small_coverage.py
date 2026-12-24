@@ -63,11 +63,10 @@ def _leg(folder: Path, reused: bool) -> None:
     ranges = [{"startOffset": 0, "endOffset": len(script), "count": 3}]
     (folder / "js-coverage/sources").mkdir(parents=True)
     (folder / "js-coverage/sources/s.js").write_text(script)
-    (folder / "js-coverage/capture-node-one.json").write_text(
-        json.dumps(
-            {"test": "tests/test_a.py::one (call)", "result": [{"source": "s", "functions": [{"ranges": ranges}]}]}
-        )
-    )
+    result = [{"source": "s", "functions": [{"ranges": ranges}]}]
+    for kind in ("node", "browser"):
+        capture = json.dumps({"test": "tests/test_a.py::one (call)", "result": result})
+        (folder / f"js-coverage/capture-{kind}-one.json").write_text(capture)
     (folder / "dep-inputs").mkdir()
     (folder / "dep-inputs/worker.jsonl").write_text("{}\n")
 
@@ -125,7 +124,7 @@ def test_the_small_copy_merges_into_the_same_reports_as_the_full_upload(tmp_path
     assert after == before
     assert b'condition-coverage="50% (1/2)"' in after[0]
     assert (b'filename="scripts/reused.py"' in after[0]) is reused
-    assert b"DA:2,3" in after[1]
+    assert b"DA:2,6" in after[1]
 
 
 @pytest.mark.feature("sonar-takes-small-unit-coverage")
