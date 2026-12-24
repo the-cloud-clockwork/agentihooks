@@ -1,0 +1,10 @@
+{
+  "id": "lab-type-gate-input-keys",
+  "origin": "inventory",
+  "behaviour": "The CI lab keys its type gate unit on the files the type gate reads, declared under the gate's name in .github/input-keys.json. Two heads graded on one base share the unit key, so the second is answered from the stored verdict, unless one changes a checked Python tree, the type baseline, pyproject.toml, the test requirements lock, a checker baseline file under .basedpyright or a stub under typings.",
+  "seam": "the type gate entry of .github/input-keys.json, read by scripts.ci_lab.static_gates.discover and keyed by scripts.ci_lab.scheduler.MirrorExpander.expand",
+  "tests": [
+    "tests/ci_lab/test_type_gate_unit_keys.py::test_heads_on_one_base_share_the_type_gate_key_until_a_checked_file_changes",
+    "tests/ci_lab/test_type_gate_unit_keys.py::test_the_registry_entry_names_the_type_gate_step_of_the_real_workflow"
+  ]
+}
