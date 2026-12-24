@@ -9,7 +9,6 @@ import pytest
 from scripts.hive import hive_names
 from scripts.swarm_ledger.api import monitor
 from scripts.swarm_ledger.api.errors import APIError
-from tests.store_double import StoreDouble
 
 NOW = 1_000_000
 HOST = {"cpus": 16, "load5": 6.0, "available_mb": 20000, "total_mb": 36000, "pending": 0, "measured_at": NOW}
@@ -85,6 +84,8 @@ def ports_for(
     published: dict | None = None,
     quotas: list[dict[str, str]] | None = None,
 ) -> tuple:
+    from tests.store_double import StoreDouble
+
     registry = SimpleNamespace(
         hives=lambda redis: hives if isinstance(redis, Redis) else [],
         live=lambda hive, now: hive["live"] and now == NOW,

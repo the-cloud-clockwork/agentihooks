@@ -8,7 +8,6 @@ from scripts.events import state
 from scripts.events.bus import StateRefused
 from scripts.hive import auth, hive_names, hive_state, registry
 from scripts.storage.errors import NotPermitted
-from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
@@ -18,6 +17,8 @@ PLAIN = "0e6c139894bc3d24"
 
 @pytest.fixture
 def client() -> Any:
+    from tests.store_double import StoreDouble
+
     held: Any = StoreDouble()
     registry.update(held, CODED, ["name=hive-jr63"])
     registry.update(held, PLAIN, ["ephemeral=no"])
