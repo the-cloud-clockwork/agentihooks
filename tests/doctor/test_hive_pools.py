@@ -145,9 +145,9 @@ def test_a_pool_without_a_pod_limit_is_named_by_its_host_memory():
 
 
 def test_the_hive_pool_reader_keeps_its_state_and_counts_room_refusals_in_every_swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = SimpleNamespace(redis=redis, key=lambda slug, name: f"t:{slug}:{name}", slugs=lambda: ["sw", "other"])
     at = ROLL
     for hive_id in ORACLE:

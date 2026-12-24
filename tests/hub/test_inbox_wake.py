@@ -17,17 +17,16 @@ W = 300_000
 
 @pytest.fixture
 def rig(monkeypatch):
-    import fakeredis
-
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.timers import Timers
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
+    from tests.store_double import StoreDouble
 
     clock = SimpleNamespace(now=1000)
     monkeypatch.setattr("scripts.inbox.store.now_ms", lambda: clock.now)
     monkeypatch.setattr("scripts.inbox.bus.time.time_ns", lambda: clock.now * 1_000_000)
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     worker = AgentRecord("worker", "eng", "task", pane_id="p1", harness="codex")
     master = AgentRecord("boss", "master", "master", seat="master@sw")
     store = SimpleNamespace(redis=inbox.redis, agents=lambda slug: [worker, master], key=RedisStore(inbox.redis).key)

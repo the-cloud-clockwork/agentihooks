@@ -383,9 +383,9 @@ def test_a_listed_gate_is_compared_under_the_name_the_lab_posts() -> None:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 @pytest.mark.feature("doctor-lab-health")

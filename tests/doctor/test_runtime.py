@@ -14,9 +14,9 @@ BLOCK = 4096
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_a_planted_full_runtime_is_reported_in_one_pass_and_returns_only_on_share_growth(tmp_path, monkeypatch, store):

@@ -1166,11 +1166,10 @@ def test_a_pass_that_handles_work_ends_the_redis_outage_so_a_later_refusal_opens
 
 @pytest.fixture
 def hive(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     monkeypatch.setenv("AGENTIHOOKS_CONTROLLER_CREDENTIAL", "")
     monkeypatch.setenv("HOSTNAME", "hub-0")

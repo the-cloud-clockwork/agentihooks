@@ -13,14 +13,14 @@ DISPATCHER, ENGINEER = "dispatcher@323133-0002", "engineer@323133-0256"
 
 @pytest.fixture
 def swarm(authority_live, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     content = {"title": "Freeze transport", "phases": [{"title": "Proof"}]}
     html, document = legacy_page.paths(SLUG, core)
     html.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, authority_live["port"]))
     document.unlink(missing_ok=True)
     core.sync(SLUG)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr(swarm_store, "connect", lambda: store)
     return store

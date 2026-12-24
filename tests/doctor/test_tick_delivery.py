@@ -34,12 +34,11 @@ def test_the_detector_reads_the_installed_delivery_for_this_machine(monkeypatch)
 
 
 def test_every_doctor_pass_runs_the_scheduled_tick_detector(monkeypatch):
-    import fakeredis
-
     from scripts.doctor import detect
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     found = detect.readers(store, None, "sw", 1_000, environ={}, telemetry=False)
     monkeypatch.setattr(tick_delivery, "read", lambda: ["finding"])
     assert found["scheduled tick"]() == ["finding"]

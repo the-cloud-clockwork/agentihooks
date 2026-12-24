@@ -20,34 +20,6 @@ tests/context/test_swarm_limit.py: moves in landing 11
 tests/context/test_swarm_prompt_hook.py: moves in landing 11
 tests/context/test_swarm_wait_nudge.py: moves in landing 11
 tests/context/test_worker_mode.py: moves in landing 11
-tests/doctor/test_active_telemetry_watcher.py: moves in landing 10
-tests/doctor/test_ci_cache.py: moves in landing 10
-tests/doctor/test_ci_class_returns.py: moves in landing 10
-tests/doctor/test_ci_read.py: moves in landing 10
-tests/doctor/test_ci_speed_skips.py: moves in landing 10
-tests/doctor/test_ci_speed_timer.py: moves in landing 10
-tests/doctor/test_detect.py: moves in landing 10
-tests/doctor/test_doctor_cli.py: moves in landing 10
-tests/doctor/test_empty_seats.py: moves in landing 10
-tests/doctor/test_features.py: moves in landing 10
-tests/doctor/test_hive_pools.py: moves in landing 10
-tests/doctor/test_inbox_rate.py: moves in landing 10
-tests/doctor/test_inbox_task_notices.py: moves in landing 10
-tests/doctor/test_interventions.py: moves in landing 10
-tests/doctor/test_lab.py: moves in landing 10
-tests/doctor/test_loop.py: moves in landing 10
-tests/doctor/test_master_launches.py: moves in landing 10
-tests/doctor/test_master_prompts.py: moves in landing 10
-tests/doctor/test_measure_project.py: moves in landing 10
-tests/doctor/test_rates_read.py: moves in landing 10
-tests/doctor/test_read.py: moves in landing 10
-tests/doctor/test_runtime.py: moves in landing 10
-tests/doctor/test_slot_census.py: moves in landing 10
-tests/doctor/test_spawn_read.py: moves in landing 10
-tests/doctor/test_task_cost_passes.py: moves in landing 10
-tests/doctor/test_tick_delivery.py: moves in landing 10
-tests/doctor/test_verdict_log.py: moves in landing 10
-tests/doctor/test_wait_gap_accounting.py: moves in landing 10
 tests/drills/test_work_ledger.py: moves in landing 11
 tests/drills/test_work_sources_contract.py: moves in landing 11
 tests/events/test_atomic_scheduler_state.py: proves the Lua write of the scheduler's Redis state
@@ -93,27 +65,8 @@ tests/hive/test_remove.py: proves that a removed hive loses its Redis login
 tests/hive/test_scheduler_wake_grant.py: proves which wake keys the Redis login of a member may reach
 tests/hive/test_server.py: proves the time bound of the hive endpoint's Redis connections
 tests/hive/test_signer_sync.py: proves that a revoked member loses its Redis login
-tests/hub/test_admission.py: moves in landing 10
-tests/hub/test_admission_gates.py: moves in landing 10
 tests/hub/test_claim_count_step_nats.py: runs the Lua _COUNT of scripts/hub/claims.py
-tests/hub/test_dead_resume_hub.py: moves in landing 10
-tests/hub/test_exit_holds.py: moves in landing 10
-tests/hub/test_hive_loss.py: moves in landing 10
-tests/hub/test_inbox_wake.py: moves in landing 10
-tests/hub/test_lifecycle.py: moves in landing 10
 tests/hub/test_lifecycle_step_nats.py: runs the Lua _RELEASE_CLAIM of scripts/hub/lifecycle.py
-tests/hub/test_outage_hold_events_path.py: moves in landing 10
-tests/hub/test_owned_leases.py: moves in landing 10
-tests/hub/test_preemption.py: moves in landing 10
-tests/hub/test_preemption_placement.py: moves in landing 10
-tests/hub/test_preemption_relaunch.py: moves in landing 10
-tests/hub/test_reconciler.py: moves in landing 10
-tests/hub/test_runner.py: moves in landing 10
-tests/hub/test_seat_continuity.py: moves in landing 10
-tests/hub/test_sweeps_events_path.py: moves in landing 10
-tests/hub/test_task_reply_wait_ends.py: moves in landing 10
-tests/hub/test_wait_end_records.py: moves in landing 10
-tests/hub/test_wait_ends.py: moves in landing 10
 tests/inbox/records_backend.py: swaps it for NATS records in the files that still load it; leaves with landing 12
 tests/inbox/test_outbox_nats.py: proves the replay of sends on the Redis backend beside the records one
 tests/inbox/test_record_commands.py: compares the commands over records with the same commands on Redis
@@ -158,39 +111,10 @@ tests/swarm/test_snapshot.py: runs the Lua DUMP_KEYS of scripts/swarm/store.py a
 tests/swarm/test_stack_clients.py: proves the logins and access list file of the bundled Redis
 tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/store_steps.py
 tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
-tests/swarm_ledger/operations_relay.py: moves in landing 10
-tests/swarm_ledger/repository_replay.py: moves in landing 10
-tests/swarm_ledger/test_api_v1.py: moves in landing 10
-tests/swarm_ledger/test_controller_credential.py: moves in landing 10
-tests/swarm_ledger/test_doctor_relay.py: moves in landing 10
-tests/swarm_ledger/test_hive_agent_tokens.py: moves in landing 10
-tests/swarm_ledger/test_hive_token_cache.py: moves in landing 10
-tests/swarm_ledger/test_hive_watch_in_process.py: moves in landing 10
-tests/swarm_ledger/test_hives_api.py: moves in landing 10
-tests/swarm_ledger/test_hook_progress.py: moves in landing 10
-tests/swarm_ledger/test_image_delivery.py: moves in landing 10
-tests/swarm_ledger/test_lean_reads.py: moves in landing 10
-tests/swarm_ledger/test_ledger_alerts.py: moves in landing 10
-tests/swarm_ledger/test_ledger_authority.py: moves in landing 10
-tests/swarm_ledger/test_ledger_freezes_autonomy.py: moves in landing 10
-tests/swarm_ledger/test_ledger_freezes_transport.py: moves in landing 10
+tests/swarm_ledger/test_hive_watch_in_process.py: proves a ledger watch under the Redis login of a hive member
 tests/swarm_ledger/test_ledger_receipts_step_nats.py: runs the Lua RECEIPTS_SCRIPT of scripts/swarm_v2/hosted_ledger.py
-tests/swarm_ledger/test_ledger_relay.py: moves in landing 10
-tests/swarm_ledger/test_ledger_size.py: moves in landing 10
-tests/swarm_ledger/test_ledger_write_cutover.py: moves in landing 10
-tests/swarm_ledger/test_master_artifacts.py: moves in landing 10
-tests/swarm_ledger/test_note_comments.py: moves in landing 10
-tests/swarm_ledger/test_operator_inbox.py: moves in landing 10
-tests/swarm_ledger/test_operator_reply_units.py: moves in landing 10
-tests/swarm_ledger/test_proof_ledgers.py: moves in landing 10
-tests/swarm_ledger/test_relay_outage.py: moves in landing 10
-tests/swarm_ledger/test_remote_control_process.py: moves in landing 10
-tests/swarm_ledger/test_remote_controls.py: moves in landing 10
-tests/swarm_ledger/test_remote_ledger_client.py: moves in landing 10
-tests/swarm_ledger/test_swarm_control_env.py: moves in landing 10
-tests/swarm_ledger/test_swarm_panel.py: moves in landing 10
-tests/swarm_ledger/test_talk_count.py: moves in landing 10
-tests/swarm_ledger/test_talk_executor.py: moves in landing 10
+tests/swarm_ledger/test_remote_control_process.py: serves a child process over TCP; moves to a nats-server in landing 11
+tests/swarm_ledger/test_talk_executor.py: serves a child process over TCP; moves to a nats-server in landing 11
 tests/test_ci_select.py: plants a test file that loads it, as text
 tests/test_live_redis_guard.py: proves the key guard on the Redis client
 tests/test_swarm_redis_key_prefix.py: proves the key guard on the Redis client and inside a child pytest run

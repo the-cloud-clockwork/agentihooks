@@ -38,11 +38,11 @@ def placed(monkeypatch: pytest.MonkeyPatch) -> set[str]:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, placed: set[str]) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.setattr(authority, "_HIVE_CHECKS", OrderedDict(), raising=False)
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(ports.swarm().store, "redis_client", lambda: redis)
     return redis
 

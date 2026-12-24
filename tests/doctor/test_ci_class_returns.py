@@ -42,9 +42,9 @@ def grouped(kind, values, offset=0):
     ],
 )
 def test_established_ci_classes_return_only_for_numeric_growth(kind, values, returns):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     first = grouped(kind, [900, 900, 1000])
     loop.record(store, "doctor", [first], NOW, MINUTE_MS)
     judgments = loop.verdicts(store, "doctor")
@@ -56,9 +56,9 @@ def test_established_ci_classes_return_only_for_numeric_growth(kind, values, ret
 
 @pytest.mark.parametrize("kind", ["ci runner wait", "ci tier wall time"])
 def test_existing_ci_verdicts_use_their_recorded_numeric_baseline(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     first = grouped(kind, [900, 900, 1000])
     loop.record(store, "doctor", [first], NOW, MINUTE_MS)
     judgments = loop.verdicts(store, "doctor")
@@ -73,9 +73,9 @@ def test_existing_ci_verdicts_use_their_recorded_numeric_baseline(kind):
 
 @pytest.mark.parametrize("kind", ["ci runner wait", "ci tier wall time"])
 def test_numeric_ci_baselines_survive_display_changes(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     first = replace(grouped(kind, [900, 900, 1000]), evidence=("CI class timing",))
     judgments = VerdictStore(store.redis, loop.verdicts(store, "doctor").key)
     judgments.visible([first], NOW, MINUTE_MS)
@@ -87,9 +87,9 @@ def test_numeric_ci_baselines_survive_display_changes(kind):
 
 @pytest.mark.parametrize("kind", ["ci runner wait", "ci tier wall time"])
 def test_non_established_ci_classes_keep_existing_return_behavior(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     first = grouped(kind, [900, 900, 1000])
     loop.record(store, "doctor", [first], NOW, MINUTE_MS)
     loop.verdicts(store, "doctor").judge(first.id, "early-real", "watch", "master", NOW)
@@ -98,9 +98,9 @@ def test_non_established_ci_classes_keep_existing_return_behavior(kind):
 
 @pytest.mark.parametrize("kind", ["ci runner wait", "ci tier wall time"])
 def test_legacy_ci_verdict_without_a_median_can_return_for_worst_growth(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     first = replace(grouped(kind, [900, 900, 1000]), metrics=(), evidence=("Legacy timing",))
     loop.record(store, "doctor", [first], NOW, MINUTE_MS)
     loop.verdicts(store, "doctor").judge(first.id, "established", "known", "master", NOW)

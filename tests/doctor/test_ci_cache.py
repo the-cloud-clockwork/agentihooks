@@ -8,9 +8,9 @@ from scripts.doctor import ci, ci_read
 
 @pytest.fixture
 def cache():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def attempt(monkeypatch, cache, tests, number=1):
@@ -119,10 +119,10 @@ def test_total_byte_boundary_keeps_current_and_exact_fit_entries(monkeypatch, ca
 def test_busy_cache_writer_has_a_bounded_wait(monkeypatch, cache):
     from types import SimpleNamespace
 
-    from redis import lock
     from redis.exceptions import LockError
 
     from scripts.doctor import ci_cache
+    from scripts.inbox import record_client
 
     elapsed = [0.0]
 
@@ -131,7 +131,7 @@ def test_busy_cache_writer_has_a_bounded_wait(monkeypatch, cache):
         if elapsed[0] > 12:
             raise AssertionError("cache writer waited indefinitely")
 
-    monkeypatch.setattr(lock, "mod_time", SimpleNamespace(monotonic=lambda: elapsed[0], sleep=sleep))
+    monkeypatch.setattr(record_client, "time", SimpleNamespace(monotonic=lambda: elapsed[0], sleep=sleep))
     cache.set(f"{ci_cache.PREFIX}lock", "another writer", ex=30)
     with pytest.raises(LockError):
         ci_cache.write(cache, key(1), {})
@@ -153,7 +153,7 @@ def test_cache_writer_lock_expires_if_the_writer_dies(monkeypatch, cache):
     assert not cache.exists(f"{ci_cache.PREFIX}lock")
 
 
-def test_cache_sweep_batches_shared_store_scans(monkeypatch, cache):
+def test_cache_sweep_batches_shared_store_scans(cache):
     from scripts.doctor import ci_cache
 
     seed = cache.pipeline(transaction=False)
@@ -161,34 +161,27 @@ def test_cache_sweep_batches_shared_store_scans(monkeypatch, cache):
         seed.set(key(number), "{}", ex=60)
     seed.execute()
     scans = []
-    execute = cache.execute_command
-
-    def counted(*args, **kwargs):
-        if args[0] == "SCAN":
-            scans.append(args)
-        return execute(*args, **kwargs)
-
-    monkeypatch.setattr(cache, "execute_command", counted)
+    cache.server.on_command = lambda *command: scans.append(command) if command[0] == "SCAN" else None
     ci_cache.write(cache, key(2001), {})
     assert 0 < len(scans) <= 3
     assert cache.exists(key(2001))
 
 
 def test_cache_sweep_does_not_block_other_clients_in_a_bulk_transaction(monkeypatch, cache):
-    from redis.client import Pipeline
-
     from scripts.doctor import ci_cache
 
     for number in range(10):
         cache.set(key(number), "{}", ex=60)
     batches = []
-    execute = Pipeline._execute_transaction
+    pipelines = type(cache.pipeline())
+    execute = pipelines.execute
 
-    def observed(pipeline, connection, commands, raise_on_error):
-        batches.append(len(commands))
-        return execute(pipeline, connection, commands, raise_on_error)
+    def observed(pipeline, *args):
+        if pipeline.transaction or pipeline.explicit:
+            batches.append(len(pipeline.command_stack))
+        return execute(pipeline, *args)
 
-    monkeypatch.setattr(Pipeline, "_execute_transaction", observed)
+    monkeypatch.setattr(pipelines, "execute", observed)
     ci_cache.write(cache, key(11), {})
     assert batches
     assert max(batches) <= 2

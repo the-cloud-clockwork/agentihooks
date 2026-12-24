@@ -64,14 +64,14 @@ class FileLedger(LedgerClient):
 
 @pytest.fixture
 def env(monkeypatch, memory_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "LEDGER_DIR", memory_path)
     monkeypatch.setenv("LEDGER_DIR", str(memory_path))
     monkeypatch.setenv("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES", "0")
     content = {"title": "Watched work", "overview": "o", "phases": [{"title": "One", "description": "d"}]}
     assert new_ledger.create(WATCHED, content)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     rt = FakeRuntime()
     from tests.conftest import patch_swarm_store_connect
 

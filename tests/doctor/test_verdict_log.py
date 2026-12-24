@@ -15,9 +15,9 @@ DOCTOR = "watched-doctor"
 
 @pytest.fixture
 def store():
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("watched", "/repo", 1, 1))
     result.create(SwarmConfig(DOCTOR, "/repo", 1, 1, template=cli.TEMPLATE))
     return result

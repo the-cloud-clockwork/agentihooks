@@ -13,9 +13,9 @@ SLUG = "sw"
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def test_health_records_are_read_from_the_swarm_findings(redis):
@@ -40,8 +40,6 @@ def test_inbox_items_of_the_swarm_carry_their_history(redis):
 def test_one_inbox_read_of_a_large_inbox_takes_a_bounded_number_of_round_trips(redis, monkeypatch):
     from dataclasses import asdict
 
-    from redis.client import Pipeline
-
     from scripts.inbox.seats import of_swarm
 
     box, sent = InboxStore(redis), []
@@ -58,15 +56,13 @@ def test_one_inbox_read_of_a_large_inbox_takes_a_bounded_number_of_round_trips(r
         for item in box.inbox(key[len(prefix) :])
         if of_swarm(item.address, SLUG, box.names) or of_swarm(item.sender, SLUG, box.names)
     ]
-    trips = []
-    direct, batched = redis.execute_command, Pipeline.execute
-    monkeypatch.setattr(redis, "execute_command", lambda *a, **k: trips.append(a[0]) or direct(*a, **k))
-    monkeypatch.setattr(Pipeline, "execute", lambda pipe, *a, **k: trips.append("pipeline") or batched(pipe, *a, **k))
+    before = redis.server.requests
     rows = read.inbox_items(box, SLUG)
+    trips = redis.server.requests - before
     assert rows == expected
     assert sorted(row["id"] for row in rows) == sorted(sent)
     assert sum(len(row["history"]) for row in rows) == len(sent) + 100
-    assert len(trips) <= 12
+    assert 0 < trips <= 12
 
 
 def test_an_inbox_read_in_small_batches_keeps_every_batch_and_registry_named_agents(redis, monkeypatch):
@@ -157,8 +153,6 @@ def test_inbox_receivers_carry_when_the_live_occupant_bound_its_seat(redis):
 
 @pytest.mark.parametrize("count", [10, 200])
 def test_receiver_reads_have_constant_round_trips_and_preserve_results(redis, monkeypatch, count):
-    from redis.client import Pipeline
-
     from scripts.doctor.inbox import Receiver
     from scripts.swarm.store import AgentRecord, SwarmConfig
 
@@ -191,12 +185,9 @@ def test_receiver_reads_have_constant_round_trips_and_preserve_results(redis, mo
 
     fencing.read(store, SLUG)
     fencing.read(store, doctor_slug(SLUG))
-    trips = []
-    direct, batched = redis.execute_command, Pipeline.execute
-    monkeypatch.setattr(redis, "execute_command", lambda *a, **k: trips.append(a[0]) or direct(*a, **k))
-    monkeypatch.setattr(Pipeline, "execute", lambda pipe, *a, **k: trips.append("pipeline") or batched(pipe, *a, **k))
+    before = redis.server.requests
     assert read.inbox_receivers(store, box, SLUG, items) == expected
-    assert len(trips) <= 16
+    assert 0 < redis.server.requests - before <= 16
 
 
 @pytest.mark.parametrize("state, cap, waiting", [("running", 2, True), ("stopped", 2, False), ("running", 0, False)])
@@ -380,11 +371,10 @@ def test_recorded_pending_handoffs_keep_findings_with_bounded_scan_pages(
     redis.mset({f"unrelated:{index}": "value" for index in range(2500)})
     store.put_handoff("other", "not-ours", "ignored")
     scans = []
-    scan = redis.scan
-    monkeypatch.setattr(redis, "scan", lambda *a, **k: scans.append(1) or scan(*a, **k))
+    redis.server.on_command = lambda *command: scans.append(command) if command[0] == "SCAN" else None
     monkeypatch.setattr(read, "BATCH", batch)
     rows = read.handoffs(store, box, tmp_path, SLUG, items=[])
     assert rows == expected
     assert handoffs.findings(rows) == handoffs.findings(expected)
     assert [finding.id for finding in handoffs.findings(rows)] == ["missing-recap/master@rig-grade-swarm"]
-    assert len(scans) <= maximum_scans
+    assert 0 < len(scans) <= maximum_scans

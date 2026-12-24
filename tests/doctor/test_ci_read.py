@@ -49,9 +49,9 @@ def test_gh_reader_reads_all_pages_and_attempts_and_excludes_other_prs(monkeypat
             output = "\n".join(json.dumps(r) for r in (unrelated, run))
         return subprocess.CompletedProcess(argv, 0, output, "")
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     import time
 
     clock = [1_000.0]
@@ -179,9 +179,9 @@ def test_single_attempt_workflows_do_not_download_logs():
 
 
 def test_completed_attempts_are_reused_while_new_attempts_are_read():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     workflow = {**load("ci")["runs"][0], "run_attempt": 2, "status": "completed"}
     calls = []
 
@@ -239,9 +239,8 @@ def test_job_logs_survive_attempt_cache_loss_and_concurrent_collectors(monkeypat
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    import fakeredis
-
     from scripts.swarm import github_reads
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     clock = [1_000.0]
@@ -265,7 +264,7 @@ def test_job_logs_survive_attempt_cache_loss_and_concurrent_collectors(monkeypat
         return subprocess.CompletedProcess(argv, 0, output, "")
 
     def collect():
-        return ci_read._attempts("o/r", [workflow], gh, fakeredis.FakeRedis(decode_responses=True))
+        return ci_read._attempts("o/r", [workflow], gh, StoreDouble())
 
     with ThreadPoolExecutor(max_workers=2) as collectors:
         first, second = list(collectors.map(lambda _: collect(), range(2)))
@@ -438,7 +437,7 @@ def test_dev_pushes_without_a_red_workflow_reads_only_the_run_list():
 def _pulls_world(monkeypatch, tmp_path, numbers):
     import time
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     clock = [1_000.0]
@@ -449,7 +448,7 @@ def _pulls_world(monkeypatch, tmp_path, numbers):
         "heads": {n: fixture["pr"]["head"]["sha"] for n in numbers},
         "checks": {n: "SUCCESS" for n in numbers},
         "calls": [],
-        "cache": fakeredis.FakeRedis(decode_responses=True),
+        "cache": StoreDouble(),
         "on_pull": lambda endpoint: None,
         "fixture": fixture,
     }

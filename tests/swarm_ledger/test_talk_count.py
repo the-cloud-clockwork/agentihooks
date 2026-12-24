@@ -21,11 +21,11 @@ OPERATOR_LINE = "o-0"
 
 @pytest.fixture
 def redis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path / "ledgers")
     core.LEDGER_DIR.mkdir()
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     RedisStore(client).create(SwarmConfig(SLUG, "repo", 1, 1))
     content = {"title": "Demo", "overview": "o", "sources": [], "phases": [{"title": "one", "description": "d"}]}
     html_path, _ = legacy_page.paths(SLUG, core)

@@ -76,9 +76,9 @@ def test_skipped_rows_before_a_waiting_master_do_not_hide_it():
 
 
 def test_a_judged_wait_returns_only_when_it_grows_by_another_fifteen_minutes():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    verdicts = VerdictStore(fakeredis.FakeRedis(decode_responses=True), "doctor-findings")
+    verdicts = VerdictStore(StoreDouble(), "doctor-findings")
 
     def shown(minutes):
         now = ENTERED + minutes * MINUTE
@@ -91,9 +91,9 @@ def test_a_judged_wait_returns_only_when_it_grows_by_another_fifteen_minutes():
 
 
 def watched():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     master = AgentRecord("master", "master", "", seat="master@sw")
     store.put_agent("sw", master)

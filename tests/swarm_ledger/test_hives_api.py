@@ -21,14 +21,13 @@ class Headers(dict):
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
-
     from scripts.hive import registry
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_ledger.api import hives
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(hives, "time", SimpleNamespace(time=lambda: NOW_MS / 1000))
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "agentihooks", 1, 1))
     for hive_id, ui, beat in (("desk", "yes", NOW_MS - 1000), ("pod", "no", NOW_MS - registry.LIVE_MS - 1)):
         record = registry._default(hive_id)

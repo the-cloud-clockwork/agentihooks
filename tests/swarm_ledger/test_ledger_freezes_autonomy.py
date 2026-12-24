@@ -7,9 +7,9 @@ from scripts.swarm_ledger import ledger_freezes
 
 @pytest.fixture
 def swarms(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", 1, 0))
     store.update("demo", autonomy="full")
     monkeypatch.setattr(swarm_store, "connect", lambda: store)

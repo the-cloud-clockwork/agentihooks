@@ -307,12 +307,11 @@ def test_worker_authority_and_operation_identifier_collision(live):
 
 
 def test_operator_write_reaches_inbox_once(live, monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    box = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr("scripts.inbox.store.connect", lambda environ=None: box)
     monkeypatch.setattr(api_service, "relay_to_inbox", RELAY)
@@ -1682,12 +1681,11 @@ def test_operator_doctor_phrase_keeps_the_ledger(live, monkeypatch):
 
 @pytest.mark.feature("log-only-gates-removed")
 def test_mutations_count_talk_past_the_budget_on_phase_comments(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.gates import progress, talk
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "repo", 1, 1))
     store.update(SLUG, gates={"talk": "enforce"})

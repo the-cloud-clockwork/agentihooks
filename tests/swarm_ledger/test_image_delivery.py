@@ -24,9 +24,9 @@ GIF = b"GIF89a\x01\x00\x01\x00"
 @pytest.fixture
 def delivery(monkeypatch, tmp_path):
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    box = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr("scripts.inbox.store.connect", lambda environ=None: box)
     content = {"title": "Images", "overview": "o", "sources": [], "phases": [{"title": "one", "description": "d"}]}

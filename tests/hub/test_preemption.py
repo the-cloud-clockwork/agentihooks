@@ -24,9 +24,9 @@ def rows():
 
 @pytest.fixture
 def rig():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     hive_registry.register(store.redis, "hive-a", "hive-a", ["/repo"])
     hive_registry.beat(store.redis, "hive-a", {"heartbeat_at": preempt.ANSWER_MS})

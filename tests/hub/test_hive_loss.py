@@ -17,8 +17,6 @@ def reading():
 
 @pytest.fixture
 def rig():
-    import fakeredis
-
     from scripts.events import memory
     from scripts.events.config import BusConfig, QueuePolicy
     from scripts.events.envelope import Envelope
@@ -26,6 +24,7 @@ def rig():
     from scripts.hub import hive_loss, lifecycle, registry, runner
     from scripts.swarm.store import PREFIX, AgentRecord, RedisStore
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
+    from tests.store_double import StoreDouble
 
     clock = Mock(return_value=T0)
     bus = memory.open_bus(BusConfig(), clock=clock)
@@ -68,7 +67,7 @@ def rig():
             )
         )
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord(
         name="agent-a",
         lane="eng",

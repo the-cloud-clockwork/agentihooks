@@ -21,9 +21,9 @@ def _agent(name: str, task: str) -> AgentRecord:
 
 
 def _store(*agents: AgentRecord) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for agent in agents:
         store.redis.hset(store.key("sw", "executions"), agent.execution_id, json.dumps(asdict(agent)))
         store.redis.hset(store.key("sw", "agents"), agent.name, json.dumps(asdict(agent)))

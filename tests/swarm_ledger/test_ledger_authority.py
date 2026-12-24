@@ -326,11 +326,10 @@ LAUNCHED = "engineer@323133-0258"
 
 @pytest.fixture
 def launched():
-    import fakeredis
-
     from scripts.swarm.naming import NameRegistry
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     client.hset(NameRegistry.key("name", LAUNCHED), mapping={"swarm": "sw", "operator": "frontend", "retired_at": 0})
     with patch("scripts.swarm.store.redis_client", lambda: client):
         yield
@@ -376,12 +375,11 @@ def test_the_transport_selects_the_bound_credential_only_in_a_pinned_session(cre
 def test_controller_ledger_operations_carry_epoch(monkeypatch):
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.swarm import lease, ledger_client
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     held = lease.acquire(saved, SLUG, "home")
     calls = []
     transport = SimpleNamespace(call=lambda slug, ops: calls.append(ops) or {}, Missing=Exception)
@@ -397,14 +395,13 @@ def test_controller_ledger_operations_carry_epoch(monkeypatch):
 def test_controller_lifecycle_actions_carry_the_epoch_of_their_ledger(monkeypatch):
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.swarm import lease, ledger_client
     from scripts.swarm.store import RedisStore
     from scripts.swarm_ledger import ledger_link
     from scripts.swarm_ledger.api import client as api_client
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     held = lease.acquire(saved, SLUG, "home")
     assert held is not None
     sent = []
@@ -430,13 +427,12 @@ def test_controller_lifecycle_actions_carry_the_epoch_of_their_ledger(monkeypatc
 
 
 def test_takeover_before_repository_write_refuses_stale_controller(crew, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import lease
     from scripts.swarm.ledger_client import LedgerRefused
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     held = lease.acquire(saved, SLUG, "home")
     monkeypatch.setattr(server.authority, "connect", lambda: saved)
     apply = server.repository.apply_ops
@@ -454,12 +450,11 @@ def test_takeover_before_repository_write_refuses_stale_controller(crew, monkeyp
 
 
 def test_epoch_authority_accepts_current_and_refuses_stale(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import lease
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     held = lease.acquire(saved, SLUG, "home")
     monkeypatch.setattr(authority, "connect", lambda: saved)
     assert authority.fence(SLUG, held.epoch) is None

@@ -13,9 +13,9 @@ REFUSAL = "size_set refused: swarm size-bound works this ledger and a small ledg
 
 @pytest.fixture
 def swarms(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr("scripts.swarm.store.connect", lambda environ=None: store)
     return store
 

@@ -135,11 +135,10 @@ def test_the_trace_detector_reads_through_the_client_it_is_given(monkeypatch):
         raise RuntimeError(WRONG)
 
     monkeypatch.setattr(traces_read, "client", lambda environ: pytest.fail("the default client was used"))
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger = type("Ledger", (), {"tasks": lambda self, slug: []})()
     reader = detect.readers(store, ledger, "s", 1, environ=CALLER, telemetry=refusing)["trace"]
     with pytest.raises(RuntimeError, match=WRONG):

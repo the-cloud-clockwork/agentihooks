@@ -35,10 +35,10 @@ def _event(kind: str = "checks.completed", url: str = URL) -> Envelope:
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(waits, "required_green", lambda target, head: True)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     store.put_agent("sw", AgentRecord(name="engineer@a1b2c3-0002", lane="eng", task="t2", seat="eng-2@sw"))
     pulls = {URL: GREEN}
@@ -348,15 +348,8 @@ def test_an_event_reads_the_waits_and_hosts_of_every_agent_in_one_call_each(
         seat = f"eng-{number}@sw"
         rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", seat=seat))
     rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
-    client = rig.store.redis
-    send = client.execute_command
     asked: list[tuple[str, str]] = []
-
-    def execute(command: str, key: Any = "", *rest: Any, **options: Any) -> Any:
-        asked.append((command, str(key)))
-        return send(command, key, *rest, **options)
-
-    monkeypatch.setattr(client, "execute_command", execute)
+    rig.store.redis.server.on_alone = lambda command, key="", *_: asked.append((command, str(key)))
     rig.react.handle(_suite(suite="10"))
     assert [command for command, key in asked if ":wait:" in key] == ["MGET"]
     assert [command for command, key in asked if key == rig.store.key("sw", "hosts")] == ["HMGET"]

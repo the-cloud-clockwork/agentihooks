@@ -78,9 +78,9 @@ def slug() -> str:
 @pytest.fixture
 def store(slug: str) -> Iterator[RedisStore]:
     """A swarm store holding the swarm and a ledger with one open task."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(slug, "/repo", 2, 2))
     repository = storage.default()
     repository.create(slug, CONTENT)

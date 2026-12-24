@@ -19,9 +19,9 @@ IDLE = Finding("idle with claim", "watch-eng-2", "idle for 4 ticks on a claimed 
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(DOCTOR, "/repo", 1, 0, state="drained", template="doctor"))
     found.set_peer(DOCTOR, WATCHED)
     return found

@@ -16,7 +16,7 @@ from tests.helpers import store_seed
 
 @pytest.fixture
 def rig():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     bus = memory.open_bus(BusConfig())
     agent = AgentRecord(
@@ -36,7 +36,7 @@ def rig():
         return dict(row)
 
     ledger.update_task = update
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.hset(store.key("rig", "executions"), agent.execution_id, json.dumps(asdict(agent)))
     store.redis.hset(store.key("rig", "agents"), agent.name, json.dumps(asdict(agent)))
     store.redis.set(store.key("rig", "claim", agent.task), agent.name)

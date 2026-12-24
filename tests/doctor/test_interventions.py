@@ -50,9 +50,9 @@ class FakeLedger:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(WATCHED, "/repo", 2, 1))
     found.create(SwarmConfig(DOCTOR, "/repo", 1, 0, template="doctor"))
     found.put_agent(WATCHED, AgentRecord(ENGINEER, "eng", "t1", seat=f"eng-1@{WATCHED}"))

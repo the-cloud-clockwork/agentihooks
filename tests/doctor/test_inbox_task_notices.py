@@ -17,9 +17,9 @@ pytestmark = pytest.mark.unit
     ],
 )
 def test_detector_names_pending_task_mail_for_different_seat_work(address, notice_task, held_task, category):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/r", 1, 1))
     box = InboxStore(store.redis)
     store.seats.occupy("ci-1@demo", "demo-ci-2", 1)

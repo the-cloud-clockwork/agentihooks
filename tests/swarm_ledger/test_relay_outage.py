@@ -26,10 +26,10 @@ class Outage:
     """One fake Redis server the ledger server connects to, refused while it is down."""
 
     def __init__(self, monkeypatch):
-        import fakeredis
+        from tests.store_double import StoreDouble, StoreServer
 
-        self.server = fakeredis.FakeServer()
-        self.redis = fakeredis.FakeRedis(server=self.server, decode_responses=True)
+        self.server = StoreServer()
+        self.redis = StoreDouble(self.server)
         store = RedisStore(self.redis)
         store.create(SwarmConfig(SLUG, "/repo", 1, 0))
         for agent in (ENG, BOSS):
@@ -39,9 +39,9 @@ class Outage:
         monkeypatch.setattr(seen, "marks_for", lambda slug, environ=None: seen.SeenMarks(self.redis))
 
     def client(self, environ=None):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        client = fakeredis.FakeRedis(server=self.server, decode_responses=True)
+        client = StoreDouble(self.server)
         client.ping()
         return client
 

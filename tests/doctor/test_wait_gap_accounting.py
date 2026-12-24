@@ -24,9 +24,9 @@ def record(held, start=60_000, end=12_540_000):
 
 
 def test_a_task_wait_and_its_wake_cover_the_wait_between_turns() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     agent = SimpleNamespace(name="engineer", task="own", state="working", seat="")
     store = SimpleNamespace(redis=redis, agents=lambda slug: [agent])
     until = 60_001 + waits.CHECKED_MINUTES * 60_000
@@ -42,9 +42,9 @@ def test_a_task_wait_and_its_wake_cover_the_wait_between_turns() -> None:
 
 @pytest.mark.parametrize("kind", ["checks", "merge"])
 def test_recorded_wait_covers_the_incident_despite_the_wake_margin(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     held = waits.on(kind, "https://github.com/org/repo/pull/1")
     held["queued"] = True
     idle.declare_wait(redis, "sw", "engineer", 1_792_369_612_462, "", 1_792_326_412_462, on=held)

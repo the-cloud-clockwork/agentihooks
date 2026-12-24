@@ -58,11 +58,10 @@ def test_python_live_checks_run_on_the_doctor_interpreter():
 
 def test_the_doctor_pass_runs_the_feature_map(tmp_path, monkeypatch):
     monkeypatch.setattr(features, "MAP", _map(tmp_path / "feature-map.json", _exits(1)))
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     [found] = detect.readers(store, None, "sw", 1, environ={}, telemetry=False)["feature"]()
     assert found.subject == "feature-1"
 

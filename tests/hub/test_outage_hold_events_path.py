@@ -22,8 +22,6 @@ NOW = 1_000_000
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNamespace]:
     """An events swarm on a nats bus config whose one engineer the root hive spoke started and the hub owns."""
-    import fakeredis
-
     from scripts.events import memory
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
@@ -31,6 +29,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     from scripts.hub import lifecycle, reconciler
     from scripts.swarm import commands, outage
     from scripts.swarm.store import EVENTS_ENGINE, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(commands, "hive_id", lambda: HIVE)
     (tmp_path / "hub").mkdir()
@@ -39,7 +38,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     bus: Any = memory.open_bus(BusConfig())
     monkeypatch.setattr(reconciler.BusConfig, "from_environ", lambda: SimpleNamespace(backend="nats"))
     monkeypatch.setattr(reconciler, "open_bus", lambda _config: SimpleNamespace(for_swarm=bus.for_swarm, close=Mock()))
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, engine=EVENTS_ENGINE))
     record = AgentRecord(

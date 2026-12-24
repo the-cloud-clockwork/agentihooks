@@ -13,7 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
-import fakeredis
+from tests.store_double import StoreDouble
 
 VERSION = re.compile(r'"page_version": "[0-9a-f]*"')
 SLUG = "replay"
@@ -65,7 +65,7 @@ def record(root: Path, folder: Path) -> list:
     from scripts.swarm.store import RedisStore, SwarmConfig
 
     clock = [1700000000000]
-    box = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     results = []
     with ExitStack() as stack:

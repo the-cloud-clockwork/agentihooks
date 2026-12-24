@@ -28,9 +28,9 @@ SLUG = "sw"
 
 @pytest.fixture
 def rig():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc([task("t1"), task("t2", lane="ci", pr_url="https://example.invalid/pull/1")])
     rows = {row["id"]: row for row in found["tasks"]}
