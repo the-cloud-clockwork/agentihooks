@@ -5071,8 +5071,10 @@ every declared service is back, so declare a service only after its Secret and i
 
 A master launch may ask the hub for an OpenBao token of its own that reads the Google sign in record. The hub mints it
 and cannot read the record itself. The hive sends `execution`, `generation` and `public_key` (base64 X25519) on
-`grants.<swarm>.<hive>`. The hub answers only for a master that is launching on that hive and holds its seat. The token
-goes back sealed to the public key, and the hub keeps only its accessor, in the `hub-master-grants` bucket.
+`grants.<swarm>.<hive>`. The hub answers only for a master that is launching on that hive and holds its seat. The
+master's [placement](#agent-placements) must name that hive; a master with none passes only on a
+[master member](#master-members). The token goes back sealed to the public key, and the hub keeps only its accessor,
+in the `hub-master-grants` bucket.
 
 | The hub ends the token when | Seen by |
 |---|---|

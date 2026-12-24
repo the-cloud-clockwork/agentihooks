@@ -23,10 +23,10 @@ from scripts import openbao_kv
 from scripts.events.bus import StateConflict
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import GRANTS
-from scripts.hive import presence
+from scripts.hive import agent_hives, auth, presence
 from scripts.hub import lease
 from scripts.hub.registry import Reactor
-from scripts.swarm import restore_parts
+from scripts.swarm import naming, restore_parts
 from scripts.swarm.default_models import MASTER_LANE
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord, RedisStore, connect
@@ -105,6 +105,13 @@ def _refused(row: Row | None, reason: str) -> Row | None:
     return {**row, "state": ENDED if row["state"] == MINTING else ENDING, "reason": reason}
 
 
+def _placed(store: RedisStore, ask: Ask, name: str) -> bool:
+    """Whether the master was placed on the asking hive, since a member's own login may rewrite execution records. One
+    with no placement passes only on a member that may start masters itself."""
+    placed = agent_hives.hive_of(store, ask.swarm, name)
+    return ask.hive in auth.masters(store.redis) if placed is None else placed == ask.hive
+
+
 class MasterGrants:
     def __init__(
         self,
@@ -147,12 +154,15 @@ class MasterGrants:
     def _admitted(self, ask: Ask) -> Row:
         """The first row of a request the hub may grant; an earlier request of the execution is answered here too."""
         named = f"execution {ask.execution}"
-        registry = self._store().execution_registry
+        store = self._store()
+        registry = store.execution_registry
         agent = registry.find(ask.swarm, ask.execution)
         if agent is None or agent.hive != ask.hive:
             raise GrantRefused(f"{named} does not run on hive {ask.hive!r}")
-        if agent.lane != MASTER_LANE:
+        if {agent.lane, naming.lane_of(agent.name)} != {MASTER_LANE}:
             raise GrantRefused(f"{named} is not a master")
+        if not _placed(store, ask, agent.name):
+            raise GrantRefused(f"{named} does not run on hive {ask.hive!r}")
         if agent.generation != ask.generation:
             raise GrantRefused(f"{named} is not generation {ask.generation}")
         if ask.row in self._rows():
