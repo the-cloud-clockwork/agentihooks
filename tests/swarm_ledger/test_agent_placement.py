@@ -52,7 +52,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[RedisStore]:
     held = RedisStore(StoreDouble())
     held.names.adopt(SLUG, "a1b2c3", "", "")
     for name in (WORKER, SECOND, MASTER):
-        held.redis.hset(held.names.key("name", name), mapping={"swarm": SLUG, "code": "a1b2c3"})
+        row = {"swarm": SLUG, "code": "a1b2c3", "retired_at": 0}
+        held.redis.hset(held.names.key("name", name), mapping=row)
     with ledger_reads(held):
         yield held
 
