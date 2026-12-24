@@ -181,6 +181,25 @@ def test_a_request_for_a_seat_kept_for_the_operator_spends_no_respawn(swarm: Red
     assert respawns == [] and night_watch.read(swarm, SLUG) == {}
 
 
+@pytest.mark.feature("retiring-master-seat-not-down")
+def test_a_retiring_seat_is_not_handed_over_and_a_request_that_waited_is_not_served(
+    swarm: RedisStore, respawns: list[str]
+) -> None:
+    from scripts.swarm_v2 import master_scale, masters
+
+    client: Any = swarm.redis
+    seats, retiring = masters.MasterSeats(client), f"master-2@{SLUG}"
+    seats.set_count(SLUG, 2)
+    led_elsewhere(swarm)
+    ask(swarm, caller="operator", seat="master-2")
+    client.hset(seats.key(SLUG), master_scale.RETIRING, json.dumps({retiring: [START_MS, "ask"]}))
+    answer = f"master seat {retiring} is retiring as the swarm shrinks, so it is not revived"
+    assert answer in leader_pass(swarm, Runtime("sw-slave-1"), START_MS + 1)
+    assert ask(swarm, caller="operator", seat="master-2") == [answer]
+    assert revive_requests.take(swarm, SLUG, START_MS + 2) == []
+    assert respawns == [] and night_watch.read(swarm, SLUG) == {}
+
+
 @pytest.mark.feature("slave-revives-master")
 def test_a_revive_on_the_leading_host_respawns_at_once_and_blames_the_lock_only_when_it_is_held(
     swarm: RedisStore, respawns: list[str], monkeypatch: pytest.MonkeyPatch
