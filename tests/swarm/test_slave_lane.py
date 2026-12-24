@@ -134,8 +134,9 @@ def test_a_task_an_engineer_holds_moves_to_the_slave_lane_only_once_released(rev
 @pytest.mark.feature("swarm-slave-lane-held")
 def test_no_worker_lifts_the_hold_and_a_master_does(review_ledger: str) -> None:
     add(review_ledger, "held", lane="slave", kind="ops")
-    state, rejected = write(review_ledger, ENGINEER, 1, lane="eng")
-    assert ("cannot set a task lane" in str(rejected), row(state)["lane"]) == (True, "slave")
+    state, _ = write(review_ledger, ENGINEER, 1, lane="eng")
+    assert "cannot set a task lane" in state["_meta"]["warnings"][0]
+    assert row(state)["lane"] == "slave"
     state, rejected = write(review_ledger, MASTER, 2, lane="eng")
     assert (rejected, row(state)["lane"]) == ([], "eng")
     with pytest.raises(ValueError, match="^lane must be one of"):
