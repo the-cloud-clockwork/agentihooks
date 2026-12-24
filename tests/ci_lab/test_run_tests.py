@@ -4,13 +4,14 @@ import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import coverage
 import pytest
 
-from scripts.ci_lab import open_capture, retry, run_tests, sandbox
+from scripts.ci_lab import open_capture, retry, run_tests, sandbox, worktrees
 from tests.ci_lab import fail_once
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +61,39 @@ def test_unlisted():
 """
 
 
+COPIES = """import errno
+import shutil
+from pathlib import Path
+
+import pytest
+
+
+def test_copies(tmp_path):
+    copy = tmp_path / "data"
+    shutil.copytree("data", copy)
+    (copy / "deep/listed.txt").write_text("edited")
+    (copy / "deep/new.txt").write_text("new")
+    source = Path("data/deep/listed.txt")
+    attempts = (
+        lambda: Path("data/planted.txt").write_text("planted"),
+        lambda: source.write_text("rewritten"),
+        lambda: source.chmod(0o600),
+    )
+    for attempt in attempts:
+        with pytest.raises(OSError) as refused:
+            attempt()
+        assert refused.value.errno == errno.EROFS
+"""
+STAND_IN = """#!/bin/sh
+printf '%s\\n' "$@" > '{record}'
+for word do
+    shift
+    [ "$word" = "--" ] && break
+done
+exec "$@"
+"""
+
+
 def _tree(folder: Path, files: dict[str, str]) -> Path:
     for path in SUPPORT:
         target = folder / path
@@ -77,6 +111,30 @@ def _manifest(records: dict[str, list[str]]) -> dict[str, object]:
     return {"units": [], "tests": tests}
 
 
+def _bwrap_isolates() -> bool:
+    path = shutil.which("bwrap")
+    if path is None:
+        return False
+    probe = subprocess.run([path, "--dev-bind", "/", "/", "--unshare-net", "true"], capture_output=True, check=False)
+    return probe.returncode == 0
+
+
+def _stand_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    record = folder / "bwrap.args"
+    bwrap = folder / "bin" / "bwrap"
+    bwrap.parent.mkdir(parents=True)
+    bwrap.write_text(STAND_IN.format(record=record))
+    bwrap.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bwrap.parent}{os.pathsep}{os.environ['PATH']}")
+    return record
+
+
+@pytest.fixture(autouse=True)
+def bubblewrap(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    if not _bwrap_isolates():
+        _stand_in(tmp_path_factory.mktemp("bubblewrap"), monkeypatch)
+
+
 def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str]) -> run_tests.Lab:
     root = tmp_path / "lab"
     root.mkdir()
@@ -89,6 +147,47 @@ def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str])
         timeout=120,
         net=True,
     )
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+@pytest.mark.parametrize(("net", "network"), [(False, ["--unshare-net"]), (True, [])])
+def test_a_batch_runs_with_its_source_tree_bound_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, net: bool, network: list[str]
+) -> None:
+    record = _stand_in(tmp_path / "stand-in", monkeypatch)
+    test = "tests/test_green.py::test_one_is_one"
+    tree = _tree(tmp_path / "tree", {"tests/test_green.py": "def test_one_is_one():\n    assert 1 == 1\n"})
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), net=net)
+
+    assert run_tests.run((test,), tree, VENV, 1, lab).outcome == "passed"
+
+    args = record.read_text().splitlines()
+    binds = ["--dev-bind", "/", "/", "--ro-bind", str(tree), str(tree)]
+    assert args[: args.index("--")] == [*binds, *network, "--die-with-parent"]
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+@pytest.mark.parametrize("net", [False, True])
+def test_a_unit_edits_a_fixture_it_copied_from_an_open_tree_whose_source_refuses_every_write(
+    tmp_path: Path, net: bool
+) -> None:
+    if not _bwrap_isolates():
+        pytest.skip("bubblewrap cannot create namespaces on this runner")
+    test = "tests/test_copies.py::test_copies"
+    origin = _tree(tmp_path / "origin", {"tests/test_copies.py": COPIES, "data/deep/listed.txt": "listed"})
+    git = ["git", "-C", str(origin), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "tree"]):
+        subprocess.run([*git, *args], check=True)
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    mirror = worktrees.Mirror(node=tmp_path / "node", store=tmp_path / "store", remote=f"file://{origin}")
+    tree, _ = worktrees.Worktrees(mirror, tmp_path / "trees", 1).lease(head, sealed=False)
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), net=net)
+
+    verdict = run_tests.run((test,), tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert (tree / "data/deep/listed.txt").read_text() == "listed"
+    assert not (tree / "data/planted.txt").exists()
 
 
 @pytest.mark.feature("lab-report-flake-rows")

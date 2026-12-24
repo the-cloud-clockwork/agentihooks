@@ -123,19 +123,21 @@ class FakeWorktrees:
         mirror: Any = None,
     ) -> None:
         self.trees = trees
+        self.opened: dict[str, Path] = {}
         self.broken = broken
         self.fetched = fetched
         self.calls: list[tuple[object, ...]] = []
         self.mirror = mirror
 
-    def lease(self, head: str) -> tuple[Path, bool]:
+    def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         if head == self.broken:
             raise RuntimeError(head)
-        self.calls.append(("lease", head))
-        return self.trees[head], head in self.fetched
+        self.calls.append(("lease", head) if sealed else ("lease", head, "open"))
+        tree = self.trees[head]
+        return tree if sealed else self.opened.get(head, tree), head in self.fetched
 
-    def release(self, head: str) -> None:
-        self.calls.append(("release", head))
+    def release(self, head: str, sealed: bool = True) -> None:
+        self.calls.append(("release", head) if sealed else ("release", head, "open"))
 
     def own(self, head: str, base: str) -> tuple[Path, bool]:
         self.calls.append(("own", head, base))
@@ -621,7 +623,26 @@ def test_tests_runs_the_batch_on_the_lockfile_venv_with_the_manifest_and_flake_l
         "caches": CACHED,
         "flakes": [],
     }
-    assert trees.calls == [("lease", "h1"), ("release", "h1")]
+    assert trees.calls == [("lease", "h1"), ("lease", "h1", "open"), ("release", "h1", "open"), ("release", "h1")]
+
+
+@pytest.mark.feature("lab-test-units-normal-modes")
+def test_tests_runs_the_batch_from_the_open_tree_and_builds_its_venv_from_the_sealed_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder
+) -> None:
+    sealed, opened = (folder(tmp_path, name, {LOCK: "lock-h"}) for name in ("head", "head-open"))
+    ran = Recorder(run_tests.Verdict(PASSED, False, (), {}, 1, tmp_path / "log.txt", tmp_path / "cov"))
+    monkeypatch.setattr(executors.run_tests, "run", ran)
+    trees = FakeWorktrees({"h1": sealed})
+    trees.opened["h1"] = opened
+    pod = pod_of(tmp_path, trees)
+    unit = Unit("test", "k", ("tests/a.py::t",), "{}", hashlib.sha256(b"{}").hexdigest())
+    suite = executors.Suite(tmp_path / "manifest.json", tmp_path / "flakes.jsonl")
+
+    executors.tests(pod, suite, Lease("job", "tok", "h1", unit, 1, 1500, "b1", "g1"), pod.runs)
+
+    assert [call[1] for call in venv.calls] == [sealed]
+    assert [call[1] for call in ran.calls] == [opened]
 
 
 def report_of_tests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: run_tests.Verdict) -> dict[str, Any]:
@@ -1128,10 +1149,10 @@ class OwnedCopies:
         self.name = name
         self.owned: list[Path] = []
 
-    def lease(self, head: str) -> tuple[Path, bool]:
+    def lease(self, head: str, sealed: bool = True) -> tuple[Path, bool]:
         return self.grader, False
 
-    def release(self, head: str) -> None:
+    def release(self, head: str, sealed: bool = True) -> None:
         return None
 
     def own(self, head: str, base: str) -> tuple[Path, bool]:
