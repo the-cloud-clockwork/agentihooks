@@ -355,21 +355,26 @@ def login_quota_account() -> bool:
 
 
 def quota_refreshed_notice() -> bool:
-    """Whether a session that worked through a spent week hears once that it was refreshed with its reset date
-    unchanged, and a repaint of an idle status line counts for nothing."""
+    """Whether a session warned about a spent week hears once that it was refreshed with its reset date unchanged,
+    a session never warned hears nothing, and a repaint of an idle status line counts for nothing."""
+    import os
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
     from hooks.context import quota_refresh, quota_usage
 
-    def told(used: float, api_ms: float) -> str:
+    def heard(session: str, used: float, api_ms: float) -> str:
         limits: dict[str, Any] = {"seven_day": {"used_percentage": used, "resets_at": 4_000_000_000}}
-        quota_usage.record_rate_limits("probe", limits, {}, api_ms)
-        return quota_refresh.notice("probe", "claude") or ""
+        quota_usage.record_rate_limits(session, limits, os.environ, api_ms)
+        return quota_refresh.notice(session, "claude") or ""
 
     with TemporaryDirectory() as folder, patch.object(quota_usage, "AGENTIHOOKS_HOME", Path(folder)):
-        first, refreshed, *later = [told(97, 1), told(6, 2), told(6, 2), told(97, 2), told(7, 3)]
-    return "QUOTA REFRESHED" in refreshed and not any((first, *later))
+        unwarned = [heard("unwarned", 97, 1), heard("unwarned", 6, 2)]
+        first = heard("probe", 97, 1)
+        quota_refresh.told("probe", {"seven_day": (97, 90)}, time.time(), "claude")
+        repainted = heard("probe", 6, 1)
+        refreshed, *later = [heard("probe", 6, 2), heard("probe", 6, 2), heard("probe", 5, 3)]
+    return "QUOTA REFRESHED" in refreshed and not any((*unwarned, first, repainted, *later))
 
 
 def hook_caches_without_redis() -> bool:

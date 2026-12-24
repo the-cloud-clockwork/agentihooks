@@ -832,22 +832,48 @@ which tests a CI shard ran before it.
 ## Quota refreshed
 
 A quota warning stays in the conversation after the quota was refreshed, also
-when the operator refreshed it by hand and the reset date stayed the same.
-`hooks/context/quota_refresh.py` keeps the highest use a session saw in
-`~/.agentihooks/quota_policy/<session id>.seen`. Use only rises until a window
-starts again, so a live reading ten points or more below it is a refresh, and
-the session gets one message at its next prompt or tool call:
+when the operator refreshed it by hand and the reset date stayed the same. So
+every quota message a session gets is put on record in
+`~/.agentihooks/quota_policy/<session id>.told`: per window the account, the
+percent used, the level that caused the message and its time.
+
+| Message | Level on record |
+|---|---|
+| Swarm notice, handoff order | 85% used, 98% of the week or 95% of the five hour window |
+| Swarm early warning | The warning threshold, or 30% on a reserved account |
+| `QUOTA HANDOFF REQUIRED`, `QUOTA WAIT`, `QUOTA STOP` | The line that caused it |
+| Codex `QUOTA WARNING` | The warning threshold |
+| Fable block | 100% of the Fable week |
+
+A swarm message carries its windows in the item's reference and is recorded by
+the agent's own hook, from the items the inbox confirms at that hook.
+
+A live reading of the same account that is newer than the message, below the
+recorded percent and below the level is a refresh. The lowest level told holds,
+since a fall from 98% to 90% leaves the notice of 85% true. The session gets one
+message at its next prompt or tool call and the record is cleared, so the next
+real warning is told again:
 
 ```text
-QUOTA REFRESHED — account work now has 92% of its 7-day quota left. Every earlier quota warning or percentage in this conversation is out of date: ignore it, go by this reading and keep working.
+QUOTA REFRESHED: account work now has 92% of its 7-day quota left. Ignore every earlier quota warning, also a handoff ordered for quota and not yet given.
 ```
 
-A conversation resumed on another account with more room gets the same message
-with the head `QUOTA CHANGED`. It needs no swarm and no router: a session on the native login compares its own
-readings. A subagent never gets the message, because the warnings are in the
-main conversation. The record outlives the session's end, since a resumed
-conversation still carries the warnings, and is removed after 30 days.
-`QUOTA_POLICY_ENABLED=false` turns the message off with the policy.
+While another warned window is still over its level the message ends with
+`Ignore every earlier quota warning about that window.` A conversation resumed
+on another account with room gets the head `QUOTA CHANGED` instead. A session
+that was never warned hears nothing.
+
+The swarm withdraws its own message too. Once a known reading is back below the
+level, the round cancels the open notice, warning or handoff order in the
+agent's inbox and clears its mark; an item that was only just delivered waits
+for the next round, after its session confirmed it.
+
+It needs no swarm and no router: a session on the native login compares its own
+readings, and a Codex session also the stored reading of its account. A subagent
+never gets the message, because the warnings are in the main conversation. The
+record outlives the session's end, since a resumed conversation still carries
+the warnings, and is removed after 30 days. `QUOTA_POLICY_ENABLED=false` turns
+the message off with the policy.
 
 A prompt blocked by a spent Fable week goes through again once a later probe of
 the account finds room for Fable, and otherwise one prompt every 15 minutes

@@ -1,7 +1,7 @@
 import os
 from collections.abc import Mapping, MutableMapping
 
-from hooks.context import worker_mode
+from hooks.context import quota_refresh, worker_mode
 from hooks.targets import is_codex_memory_thread
 from scripts.inbox.cli import identity
 from scripts.inbox.seen import claim
@@ -23,7 +23,7 @@ def pending_context(session_id: str, environ: Mapping[str, str] | None = None, c
     me, store = receiver
     if replaced := seat_fence.refusal(store.redis, me):
         return replaced
-    store.confirm_shown(me, started)
+    quota_refresh.shown(session_id, store.confirm_shown(me, started))
     messages = [_render(item) for item in claim(store, me)]
     if reminder := _settlement_context(store, me, started, os.environ if environ is None else environ):
         messages.append(reminder)
@@ -37,7 +37,7 @@ def confirm_shown(session_id, environ=None):
     receiver = _receiver(session_id, environ)
     if receiver is not None:
         me, store = receiver
-        store.confirm_shown(me, started)
+        quota_refresh.shown(session_id, store.confirm_shown(me, started))
 
 
 def _receiver(session_id, environ):

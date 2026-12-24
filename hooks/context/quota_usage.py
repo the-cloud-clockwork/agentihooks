@@ -27,6 +27,12 @@ def _stored(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
 
 
+def reading_account(environ: Mapping[str, str]) -> str:
+    """The account this session's readings are stored under, "" for a login that no router placed."""
+    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
+    return "" if account == UNROUTED else account
+
+
 def record_rate_limits(
     session_id: str,
     rate_limits: dict[str, Any],
@@ -56,8 +62,7 @@ def record_rate_limits(
     snapshot = dict[str, Any](updated_at=previous["updated_at"] if repainted else time.time(), rate_limits=windows)
     if api_ms is not None:
         snapshot["api_ms"] = api_ms
-    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
-    if account != UNROUTED:
+    if account := reading_account(environ):
         snapshot["account"] = account
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
@@ -224,20 +229,26 @@ def _refused_at(event: dict[str, Any]) -> float | None:
         return None
 
 
-def _fable_has_room(account: str, refused_at: float | None) -> bool:
-    """Whether a probe after the refusal found room for Fable, as after a refresh that keeps the reset date."""
+def fable_reading(account: str) -> tuple[float, float] | None:
+    """When a probe last measured the account's Fable week, and the percent used; None while a refusal stands."""
     modes = _stored(AGENTIHOOKS_HOME / "claude-router-cache.json").get("modes")
     fable = cast("dict[str, Any]", modes if isinstance(modes, dict) else {}).get("fable") or {}
     entry = (fable.get("accounts") or {}).get(f"AH_CC_TOKEN_{account}") or {}
     result = entry.get("result") or {}
     used = (result.get("fable") or {}).get("used")
-    return (
-        refused_at is not None
-        and float(entry.get("observed_at") or 0) > refused_at
-        and result.get("provider_status") != "rejected"
-        and isinstance(used, (int, float))
-        and used < 100
-    )
+    if result.get("provider_status") == "rejected" or not isinstance(used, (int, float)):
+        return None
+    return float(entry.get("observed_at") or 0), float(used)
+
+
+def _fable_has_room(account: str, refused_at: float | None) -> bool:
+    """Whether a probe after the refusal found room for Fable, as after a refresh that keeps the reset date."""
+    reading = fable_reading(account)
+    return refused_at is not None and reading is not None and reading[0] > refused_at and reading[1] < 100
+
+
+def _refusal_marker(session_id: str) -> Path:
+    return _snapshot_path(session_id).with_suffix(".fable-refusal")
 
 
 def _model_limit_report(
@@ -247,7 +258,7 @@ def _model_limit_report(
     from scripts.inbox.store import InboxError, connect
     from scripts.swarm.store_faults import StoreError
 
-    marker = _snapshot_path(session_id).with_suffix(".fable-refusal")
+    marker = _refusal_marker(session_id)
     identity = f"{account}:{reset}"
     if marker.exists() and marker.read_text() == identity:
         return
@@ -277,6 +288,7 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
         return None
     account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
     if _fable_has_room(account, _refused_at(event)):
+        _refusal_marker(session_id).unlink(missing_ok=True)
         return None
     when = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
     reason = f"account={account} Fable week exhausted; reset {when}; choose another model before retrying"
@@ -296,6 +308,7 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
 
 def guard_model_limit(payload: dict[str, Any]) -> None:
     """Block a prompt to a spent Fable week; every ``FABLE_RETRY_S`` one prompt goes through and measures it again."""
+    from hooks.context import quota_refresh
     from hooks.hook_manager import BlockAction
 
     reason = model_limit_block(payload)
@@ -303,6 +316,7 @@ def guard_model_limit(payload: dict[str, Any]) -> None:
         return
     refused_at = _refused_at(_transcript_limit(Path(payload.get("transcript_path") or "")) or {})
     if refused_at is None or time.time() - refused_at < FABLE_RETRY_S:
+        quota_refresh.told(payload.get("session_id", ""), {"fable": (100, 100)}, refused_at or time.time())
         raise BlockAction(reason)
 
 
