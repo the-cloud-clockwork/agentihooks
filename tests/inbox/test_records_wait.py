@@ -59,10 +59,10 @@ class Connection:
     async def publish(self, subject: str, data: bytes, reply: str) -> None:
         self.clock.now, upto = self.answers[self.asked]
         self.asked += 1
-        held = json.loads(data)["multi_last"][:-1] if upto == NEWEST else []
+        names = json.loads(data)["multi_last"][:-1]
         rows = [
             {"Nats-Last-Sequence": str(before), "Nats-Sequence": str(before + 1), "Nats-Subject": name}
-            for before, name in enumerate(held)
+            for before, name in enumerate(names if upto == NEWEST else [])
         ]
         end = {"Status": "204", "Nats-Last-Sequence": str(len(rows)), "Nats-UpTo-Sequence": str(upto)}
         found = [*rows, {**end, "Nats-Num-Pending": str(self.left)}]
