@@ -1,8 +1,8 @@
 """Amygdala hook — file-based emergency signal reader.
 
 Checks for amygdala-active.md on every UserPromptSubmit (O(1) stat).
-If file exists and severity >= critical, publishes to broadcast
-channel="amygdala" with persistent=True. File absence = all clear.
+If file exists and severity >= critical, publishes to the
+alert channel of its brain with persistent=True. File absence = all clear.
 
 This is faster than waiting for brain_adapter's 30-turn refresh cycle.
 The file is written by amygdala.py (brain-tools) which consumes Redis
@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
-from hooks.context.broadcast import reconcile_channel_broadcasts
+from hooks.context.broadcast import ALERT_CHANNEL, reconcile_channel_broadcasts, retire_channel_source
 
+SOURCE = "amygdala-hook"
 _SIGNAL_PATH: str = os.getenv("AMYGDALA_SIGNAL_PATH", "")
 
 
@@ -32,6 +34,22 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
             key, _, val = line.partition(":")
             fm[key.strip()] = val.strip()
     return fm, parts[2].strip()
+
+
+def alert_channel() -> str:
+    """Name the alert channel of the brain this session reads, a signal file being its own brain."""
+    from hooks._brain_http import brain_http_enabled
+    from hooks.context.brain_adapter import brain_id
+    from scripts.swarm_v2.keyspace import brain_identity
+
+    brain = brain_id() if brain_http_enabled() else brain_identity(path=_SIGNAL_PATH)
+    return f"{ALERT_CHANNEL}@{brain}"
+
+
+def _settle(desired: list[dict[str, Any]]) -> None:
+    """Make this brain's alerts the desired ones and drop those an older install left on the shared channel."""
+    reconcile_channel_broadcasts(alert_channel(), desired)
+    retire_channel_source(ALERT_CHANNEL, SOURCE)
 
 
 def _check_via_http() -> bool:
@@ -51,24 +69,14 @@ def _check_via_http() -> bool:
     active = bool(payload.get("active"))
 
     if not active:
-        reconcile_channel_broadcasts("amygdala", [])
+        _settle([])
         return True
 
     severity = payload.get("severity") or "critical"
     title = payload.get("title") or "AMYGDALA ALERT"
     body = payload.get("content") or ""
 
-    reconcile_channel_broadcasts(
-        "amygdala",
-        [
-            {
-                "message": f"[{title}]\n\n{body}",
-                "severity": severity,
-                "persistent": True,
-                "source": "amygdala-hook",
-            }
-        ],
-    )
+    _settle([{"message": f"[{title}]\n\n{body}", "severity": severity, "persistent": True, "source": SOURCE}])
     return True
 
 
@@ -82,7 +90,7 @@ def check_amygdala(session_id: str) -> None:
 
     path = Path(_SIGNAL_PATH)
     if not path.exists():
-        reconcile_channel_broadcasts("amygdala", [])
+        _settle([])
         return
 
     content = path.read_text()
@@ -91,17 +99,7 @@ def check_amygdala(session_id: str) -> None:
     severity = fm.get("severity", "critical")
     title = fm.get("title", "AMYGDALA ALERT")
 
-    reconcile_channel_broadcasts(
-        "amygdala",
-        [
-            {
-                "message": f"[{title}]\n\n{body}",
-                "severity": severity,
-                "persistent": True,
-                "source": "amygdala-hook",
-            }
-        ],
-    )
+    _settle([{"message": f"[{title}]\n\n{body}", "severity": severity, "persistent": True, "source": SOURCE}])
 
 
 def clear_session_state(session_id: str) -> None:
