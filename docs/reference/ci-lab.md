@@ -2775,7 +2775,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
    token (`GitAuthRefused`) or of the network (`OSError`) holds the grade posts of that repository;
    a refusal GitHub answers (`PostRefused`) holds only that grade's posts, kept in the grade state
-   as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. A grade
+   as `hold`, so the other grades keep posting and a restarted scheduler keeps the hold. An answer
+   of 422 (`PostInvalid`) is final for that body: the pass records
+   `refused <check> <status> on <head> until its body changes: <reason>` once, with the reason from
+   GitHub's answer, posts the grade's other checks, and sends the refused check run again only once
+   its body changes. The poster keeps this in memory, so a restarted scheduler sends it once more. A grade
    whose units are all final closes only once every one of its check runs is posted. The failed
    check of a head that cannot expand is outside these holds: it is tried once, since its dropped
    head keeps no grade to retry from. `GitHubAppAuth.get_token` names the permissions a refused

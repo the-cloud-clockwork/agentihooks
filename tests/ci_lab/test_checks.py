@@ -415,7 +415,8 @@ def test_a_refusal_outside_a_rate_limit_raises_without_waiting(monkeypatch: pyte
     poster, _, sleep = lab(monkeypatch, refused)
     with pytest.raises(PostRefused) as error:
         poster.post(HEAD, "lint", "queued", None, OUTPUT, False)
-    assert str(error.value) == f"POST check-runs answered {refused.status_code}"
+    reason = ": Invalid request" if refused.status_code == 422 else ""
+    assert str(error.value) == f"POST check-runs answered {refused.status_code}{reason}"
     sleep.assert_not_called()
 
 
@@ -719,7 +720,8 @@ def test_a_dispatch_github_does_not_accept_raises_and_records_no_status(
     poster, _, _ = dispatcher(monkeypatch, refused)
     with pytest.raises(PostRefused) as error:
         poster.post(HEAD, "lint", "completed", "success", OUTPUT, False)
-    assert str(error.value) == f"POST dispatches answered {refused.status_code}"
+    reason = ": Invalid request" if refused.status_code == 422 else ""
+    assert str(error.value) == f"POST dispatches answered {refused.status_code}{reason}"
     assert poster.status((HEAD, "lab/lint", "run-7")) is None
 
 

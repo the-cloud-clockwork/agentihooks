@@ -13,11 +13,12 @@ token of the lab App the lab verdict trusts and runs `main` on it, which posts t
 dispatch and rerun of one head and name keeps one check run.
 """
 
+import hashlib
 import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from itertools import accumulate
@@ -52,6 +53,7 @@ __all__ = [
     "Dispatches",
     "MoveRefused",
     "Output",
+    "PostInvalid",
     "PostRefused",
     "Token",
     "Transition",
@@ -88,6 +90,8 @@ SUMMARY_CUT = " (cut at GitHub's limit)"
 TIMEOUT = 30
 ACCEPTED = (200, 201)
 LIMITED_STATUSES = (403, 429)
+INVALID = 422
+REASON_LIMIT = 1000
 HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 
 Key = tuple[str, str, str]
@@ -95,6 +99,15 @@ Key = tuple[str, str, str]
 
 class PostRefused(RuntimeError):
     """GitHub refused a check run request with no rate limit wait left to retry it."""
+
+
+class PostInvalid(PostRefused):
+    """GitHub answered a check run request as invalid, which is final for that request: repeated tells one the poster
+    refused again without sending it from the answer itself."""
+
+    def __init__(self, reason: str, repeated: bool = False) -> None:
+        super().__init__(reason)
+        self.repeated = repeated
 
 
 class MoveRefused(ValueError):
@@ -280,11 +293,42 @@ def _wait(response: requests.Response, slept: float, now: float) -> float | None
 
 
 def _json(response: requests.Response, method: str, path: str) -> dict[str, Any]:
-    """Return the JSON of an accepted answer, or raise PostRefused naming the request and its status."""
+    """Return the JSON of an accepted answer, or raise the refusal naming the request and its status."""
     if response.status_code not in ACCEPTED:
-        raise PostRefused(f"{method} {path} answered {response.status_code}")
+        raise _refusal(response, f"{method} {path}")
     data: dict[str, Any] = response.json()
     return data
+
+
+def _refusal(response: requests.Response, request: str) -> PostRefused:
+    """Return the refusal of a request naming its status, one GitHub answered as invalid with the answer's reason."""
+    said = f"{request} answered {response.status_code}"
+    if response.status_code != INVALID:
+        return PostRefused(said)
+    reason = " ".join(response.text.split())[:REASON_LIMIT]
+    return PostInvalid(f"{said}: {reason}" if reason else said)
+
+
+class Refusals:
+    """The last request GitHub answered as invalid for each check run, by its digest, with the reason."""
+
+    def __init__(self) -> None:
+        self.last: dict[Key, tuple[str, str]] = {}
+
+    def once[T](self, key: Key, request: Sequence[Any], send: Callable[[], T]) -> T:
+        """Send a check run's request unless it is the last one GitHub answered as invalid for that check run, which
+        raises PostInvalid again as repeated."""
+        digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+        refused, reason = self.last.get(key, ("", ""))
+        if digest == refused:
+            raise PostInvalid(reason, repeated=True)
+        try:
+            answer = send()
+        except PostInvalid as error:
+            self.last[key] = (digest, str(error))
+            raise
+        self.last.pop(key, None)
+        return answer
 
 
 def _retried(
@@ -343,6 +387,7 @@ class Checks:
         self.clock = clock
         self.registry = registry
         self.runs: dict[Key, tuple[int, str]] = {}
+        self.refusals = Refusals()
 
     def status(self, key: Key) -> str | None:
         """Return the last status posted for a check run, or None before its first post."""
@@ -371,10 +416,10 @@ class Checks:
             body["conclusion"] = conclusion
         known = self.runs.get(key)
         if known is None:
-            data = self._send("POST", "check-runs", {"name": key[1], "head_sha": head, **body})
+            request = ("POST", "check-runs", {"name": key[1], "head_sha": head, **body})
         else:
-            data = self._send("PATCH", f"check-runs/{known[0]}", body)
-        run = int(data["id"])
+            request = ("PATCH", f"check-runs/{known[0]}", body)
+        run = int(self.refusals.once(key, request, partial(self._send, *request))["id"])
         self.runs[key] = (run, status)
         return run
 
@@ -435,6 +480,7 @@ class Dispatches:
         self.clock = clock
         self.registry = registry
         self.runs: dict[Key, str] = {}
+        self.refusals = Refusals()
 
     def status(self, key: Key) -> str | None:
         """Return the last status dispatched for a check run, or None before its first dispatch."""
@@ -460,11 +506,15 @@ class Dispatches:
         if conclusion is not None:
             payload["conclusion"] = conclusion
         body = {"event_type": EVENT, "client_payload": payload}
-        response = _retried(partial(self._request, body), self.sleep, self.clock)
-        if response.status_code != NO_CONTENT:
-            raise PostRefused(f"POST dispatches answered {response.status_code}")
+        self.refusals.once(key, (body,), partial(self._dispatch, body))
         self.runs[key] = status
         return DISPATCHED
+
+    def _dispatch(self, body: Mapping[str, Any]) -> None:
+        """Send one repository dispatch, waiting out rate limits; raise the refusal of any answer but 204."""
+        response = _retried(partial(self._request, body), self.sleep, self.clock)
+        if response.status_code != NO_CONTENT:
+            raise _refusal(response, "POST dispatches")
 
     def _request(self, body: Mapping[str, Any]) -> requests.Response:
         """Send one repository dispatch request with a fresh token, setting the registry's GitHub calls left from its

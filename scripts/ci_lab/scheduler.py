@@ -70,7 +70,7 @@ from scripts.ci_lab import (
     verdict_bus,
 )
 from scripts.ci_lab.capacity import Load
-from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostRefused, Token
+from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime, posts_gate
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
@@ -2003,7 +2003,8 @@ class Scheduler:
         to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before
         the relay pushes it. A post the App token or the network refuses holds every post of the repository for
         POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
-        check run waits for the first pass after the hold."""
+        check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
+        body and lets the grade's other checks post."""
         moved = _moved(state)
         if not moved:
             return []
@@ -2031,6 +2032,10 @@ class Scheduler:
                     state.hold = until
                 else:
                     self.held[state.repo] = until
+                if isinstance(error, PostInvalid):
+                    refused = f"refused {check} {status} on {state.head} until its body changes: {error}"
+                    actions += [] if error.repeated else [refused]
+                    continue
                 actions.append(f"held {check} {status} on {state.head} for a later pass: {error}")
                 break
             state.posted[check] = [status, conclusion]
