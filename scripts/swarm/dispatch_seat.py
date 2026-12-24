@@ -3,10 +3,10 @@
 At full autonomy a trigger wakes the live seat through its inbox or, unless the swarm is paused, starts its launch in a
 detached child whose result the next pass reports; below full, once every trigger closes, or once the seat left the
 ledger, the seat is marked finished and the reap pass retires it. Triggers that a departed seat had received spawn no
-new seat; a new trigger spawns one primed with every open trigger. A trigger is a priority the sweep left unresolved for fifteen minutes, a bottleneck no
-lane rule covers named by three reports running, or a red dev holding blocked tasks, where a focus may be worth
-proposing. A priority that waits on an operator decision, or that a dispatcher seat handed to him by raising it
-again under its own name, is no trigger.
+new seat; a new trigger spawns one primed with every open trigger. A trigger is a priority the sweep left unresolved for
+fifteen minutes, a bottleneck no lane rule covers named by three reports running, or a red dev holding blocked tasks,
+where a focus may be worth proposing. A priority that waits on an operator decision, or that a dispatcher seat handed to
+him by raising it again under its own name, is no trigger.
 """
 
 import json
@@ -170,7 +170,9 @@ def refusal(slug: str, config, store, doc: dict, now_ms: int) -> str:
     return REFUSED.format(lines="\n".join(line(trigger) for trigger in found)) if found else ""
 
 
-def run(slug: str, config, store, runtime, doc: dict, now_ms: int, sleeping: bool = False) -> list[str]:
+def run(
+    slug: str, config: Any, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, sleeping: bool = False
+) -> list[str]:
     """Settle the seat on the open triggers. The seats are read after the reservation, which a child drops only once
     its agent record is stored, so a pass never starts a second dispatcher beside a launch that just ended."""
     from scripts.swarm import seat_launch
