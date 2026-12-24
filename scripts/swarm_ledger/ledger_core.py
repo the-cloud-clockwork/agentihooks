@@ -326,7 +326,7 @@ def size_warning(text: str) -> bool:
 class Context:
     """One sync's clock, rev, stamps and event log."""
 
-    def __init__(self, meta, at, slug=""):
+    def __init__(self, meta: dict[str, Any], at: int, slug: str = "") -> None:
         self.at, self.rev = at, meta["rev"] + 1
         self.stamps, self.events = meta["stamps"], []
         self.meta, self.dirty, self.refused, self.dropped = meta, False, [], []
