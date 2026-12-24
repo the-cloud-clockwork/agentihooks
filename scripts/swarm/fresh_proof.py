@@ -97,6 +97,21 @@ def _receipt_rule() -> bool:
     return not admits(published, 1000) and admits(published, 1001)
 
 
+def _thread_patch_scan_offline() -> bool:
+    """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from scripts import ci_thread_patches
+    from scripts.ci_thread_patches import RULE, scan
+
+    answer = json.dumps({"results": [], "paths": {"scanned": ["tests"]}})
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, answer, ""))
+    with patch.object(ci_thread_patches, "subprocess", SimpleNamespace(run=run)):
+        scan(Path(), RULE)
+    return "--disable-version-check" in run.call_args.args[0]
+
+
 def _hold_expiry() -> bool:
     """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
     baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
@@ -510,7 +525,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
-    "thread-patch-scan-offline": fresh_checks.thread_patch_scan_offline,
+    "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
