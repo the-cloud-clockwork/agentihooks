@@ -57,7 +57,7 @@ def append(bank: Bank, name: str, **changes: str) -> dict[str, Any]:
     return ingest(bank.corpus.catalog, narrow, body(bank.inputs, **{**fields, **changes}, events=[added]))
 
 
-def tools_script(bank):
+def tools_script(bank: Bank) -> tuple[list[dict[str, Any]], dict[str, Any], int, dict[str, Any]]:
     inputs = bank.inputs
     first = bank.ask("session_list", body(inputs, limit=2))
     second = bank.ask("session_list", body(inputs, limit=2, cursor=first["next_cursor"]))
@@ -79,7 +79,16 @@ def tools_script(bank):
     bank.revoke("readme")
     bank.restart()
     answers.append(bank.ask("session_list", body(inputs)))
-    return answers, bank.protected(), bank.counter("session_search_scope_rejections")
+    stranger = grant(inputs, narrow=True)
+    missing = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING, stranger)
+    unnamed = sv2_idx05_cases.unnamed(bank)
+    seen = {
+        "cited": unnamed,
+        "owner": sv2_idx05_cases.reads(bank, unnamed),
+        "stranger": sv2_idx05_cases.reads(bank, unnamed, stranger),
+        "missing": missing,
+    }
+    return answers, bank.protected(), bank.counter("session_search_scope_rejections"), seen
 
 
 def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_path):
@@ -88,8 +97,13 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     on_postgres()
     bank = Bank(inputs, tmp_path / "postgres")
     assert isinstance(bank.corpus.catalog.db, postgres.Connection)
-    assert tools_script(bank) == on_sqlite
+    stored = tools_script(bank)
+    assert stored == on_sqlite
     assert on_sqlite[0][1]["total"] == 3 and on_sqlite[2] >= 1
+    for seen in (stored[3], on_sqlite[3]):
+        assert seen["stranger"] == seen["missing"]
+        assert {answer["state"] for answer in seen["owner"].values()} == {"answered"}
+        assert sv2_idx05_cases.finds(seen["owner"], seen["cited"])
     unowned, beside, own = on_sqlite[0][-4:-1]
     assert unowned["error"]["class"] == "invalid_request" and beside["state"] == own["state"] == "committed"
     assert beside["stored_session_uid"] != bank.uid("lock") and own["stored_session_uid"] == bank.uid("kernel")

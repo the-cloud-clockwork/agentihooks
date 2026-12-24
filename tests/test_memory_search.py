@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -242,7 +243,10 @@ def test_a_deleted_session_is_not_searched_before_the_sweep(inputs: dict, corpus
     assert all(result["session_uid"] != uid for result in answer["results"])
 
 
-def test_a_session_with_no_event_in_the_allowed_projects_is_not_searched(inputs, corpus):
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_session_naming_no_project_is_searched_only_where_its_owner_is_asked(
+    inputs: dict[str, Any], corpus: Corpus
+) -> None:
     call = {"kind": "tool_call", "tool_name": "Bash", "tool_input": {"command": "ChunkIndex.build"}}
     item = {
         **inputs["sessions"][1],
@@ -254,11 +258,10 @@ def test_a_session_with_no_event_in_the_allowed_projects_is_not_searched(inputs,
     extra.build()
     extra.validate()
     extra.activate("current", 0)
-    text = inputs["queries"]["symbol"]
-    for projects in ((inputs["project"],), ()):
+    text, other = inputs["queries"]["symbol"], inputs["sessions"][2]["project"]
+    for projects, shown in (((inputs["project"],), True), ((), True), ((other,), False)):
         answer = corpus.searcher.search(grant(inputs), query(inputs, text, projects=projects))
-        assert answer["results"]
-        assert item["session_uid"] not in {result["session_uid"] for result in answer["results"]}
+        assert (item["session_uid"] in {result["session_uid"] for result in answer["results"]}) is shown
 
 
 def test_scope_is_refused_before_bounds(inputs, corpus):

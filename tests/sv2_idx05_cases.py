@@ -5,6 +5,7 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from hooks.mcp import sessions as mcp_sessions
@@ -12,7 +13,8 @@ from hooks.memory import archive
 from hooks.memory.api import records
 from hooks.memory.api import search as search_api
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant
-from tests.sv2_idx04_cases import Corpus
+from tests.sv2_idx02_cases import Session
+from tests.sv2_idx04_cases import Corpus, session_inputs
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-tools.json"
 EVIDENCE_CLASS = (
@@ -21,6 +23,8 @@ EVIDENCE_CLASS = (
     "server; no model, HTTP server, MCP transport or Pod runs"
 )
 MAX_PAGES = 10
+PROBE = "unnamed_probe"
+MISSING = {"session_uid": "s", "source_generation": "g", "first_sequence": 1, "last_sequence": 1, "event_ids": ["e"]}
 HIDDEN = ("database is locked", "busy_timeout", "tools-lock.jsonl", "personal-corpus")
 
 
@@ -71,6 +75,43 @@ class Bank:
 
 def listed(bank, answer):
     return [bank.short(item["session_uid"]) for item in answer["sessions"]]
+
+
+def unnamed(bank: Bank, named: str = "") -> dict[str, Any]:
+    """Add an indexed session of the fixture project whose events name no project, or also `named`; cite its call."""
+    item = {**bank.inputs["sessions"][1], "session_uid": "swarm-fixture:claude:worker-d:tools-unnamed"}
+    owner = item["project"]
+    fields = {**session_inputs(bank.inputs, item), "owner": owner}
+    session = Session({**fields, "grant": {**fields["grant"], "projects": [named or owner, owner]}}, bank.corpus.root)
+    session.batches = 900
+    call = {"kind": "tool_call", "tool_name": "Bash", "tool_input": {"command": PROBE}, "tool_use_id": "toolu_unnamed"}
+    turns = [[call], [{"kind": "user_text", "text": PROBE}]] if named else [[call]]
+    assert session.append(turns)["state"] == "committed"
+    session.build()
+    session.validate()
+    session.activate("current", 0)
+    return records.citation(session.chunks("current")[0])
+
+
+def reads(bank: Bank, cited: dict[str, Any], granted: Grant | None = None) -> dict[str, dict[str, Any]]:
+    asked = {
+        "session_list": body(bank.inputs),
+        "session_search": body(bank.inputs, query=PROBE),
+        "session_get": body(bank.inputs, session_uid=cited["session_uid"]),
+        "session_records": body(bank.inputs, citation=cited),
+    }
+    answers = {name: bank.ask(name, request, granted=granted) for name, request in asked.items()}
+    return {name: {**answer, "operation_id": name} for name, answer in answers.items()}
+
+
+def finds(answers: dict[str, dict[str, Any]], cited: dict[str, Any]) -> bool:
+    uid = cited["session_uid"]
+    return (
+        uid in [item["session_uid"] for item in answers["session_list"]["sessions"]]
+        and [item["session_uid"] for item in answers["session_search"]["results"]] == [uid]
+        and answers["session_get"]["session"]["project_ids"] == []
+        and [item["event_id"] for item in answers["session_records"]["records"]] == cited["event_ids"]
+    )
 
 
 def walk(bank, request, now=None):

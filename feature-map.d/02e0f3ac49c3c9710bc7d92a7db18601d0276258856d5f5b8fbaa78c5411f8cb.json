@@ -1,0 +1,14 @@
+{
+  "id": "memory-owner-finds-unnamed-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-memory-owner-sees-unnamed",
+  "behaviour": "A session whose events name no project is listed, searched, opened and expanded for a reader whose grant holds its owner, unless the request narrows the projects away from that owner. A reader without the owner gets the answers and totals of a session that does not exist, and an event of a project outside the grant hides the session from its owner too. SQLite and Postgres answer alike.",
+  "seam": "session_list, session_search, session_get, session_records, POST /v2/sessions/search",
+  "tests": [
+    "tests/test_memory_search.py::test_a_session_naming_no_project_is_searched_only_where_its_owner_is_asked",
+    "tests/test_memory_session_tools.py::test_a_session_naming_no_project_is_listed_only_where_its_owner_is_asked",
+    "tests/test_memory_session_tools.py::test_a_stranger_learns_nothing_of_a_session_whose_events_name_no_project",
+    "tests/test_memory_session_tools.py::test_an_event_of_a_project_outside_the_grant_hides_the_session_from_its_owner",
+    "tests/test_memory_session_tools.py::test_the_owner_finds_a_session_whose_events_name_no_project"
+  ]
+}

@@ -254,6 +254,50 @@ def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_gr
         assert refusals == [revocation.WITHHELD] * 2, name
 
 
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_the_owner_finds_a_session_whose_events_name_no_project(inputs: dict[str, Any], bank: Bank) -> None:
+    cited = sv2_idx05_cases.unnamed(bank)
+    answers = sv2_idx05_cases.reads(bank, cited)
+    assert {name: answer["state"] for name, answer in answers.items()} == dict.fromkeys(answers, "answered")
+    assert sv2_idx05_cases.finds(answers, cited) and answers["session_list"]["total"] == 4
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_session_naming_no_project_is_listed_only_where_its_owner_is_asked(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    uid = sv2_idx05_cases.unnamed(bank)["session_uid"]
+    [other] = inputs["narrow_grant"]["projects"]
+    totals = [
+        bank.ask("session_list", body(inputs, projects=[project]))["total"] for project in (inputs["project"], other)
+    ]
+    assert totals == [3, 1]
+    assert bank.ask("session_get", body(inputs, session_uid=uid, projects=[inputs["project"]]))["state"] == "answered"
+    narrowed = bank.ask("session_get", body(inputs, session_uid=uid, projects=[other]))
+    assert error(narrowed) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_stranger_learns_nothing_of_a_session_whose_events_name_no_project(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    stranger = grant(inputs, narrow=True)
+    before = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING, stranger)
+    cited = sv2_idx05_cases.unnamed(bank)
+    assert before["session_list"]["total"] == 1
+    assert sv2_idx05_cases.reads(bank, cited, stranger) == before
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_an_event_of_a_project_outside_the_grant_hides_the_session_from_its_owner(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    before = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING)
+    cited = sv2_idx05_cases.unnamed(bank, "github.com/the-cloud-clockwork/antoncore-private")
+    assert before["session_list"]["total"] == 3
+    assert sv2_idx05_cases.reads(bank, cited) == before
+
+
 @pytest.mark.parametrize(
     "fields",
     [{"access_domain": "personal-corpus"}, {"projects": ["github.com/the-cloud-clockwork/antoncore-private"]}],
