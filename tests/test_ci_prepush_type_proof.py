@@ -182,6 +182,7 @@ def test_github_not_answering_warns_of_nothing_and_holds_nothing(
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
+@pytest.mark.wall_clock
 def test_a_slow_github_is_waited_for_no_longer_than_two_seconds(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:

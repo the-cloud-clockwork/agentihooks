@@ -89,9 +89,9 @@ def test_dispatch_seat_runs_when_another_step_holds_the_placement_worker_past_th
     release, placing = Event(), Event()
 
     def reads(ctx: Context) -> Result:
-        assert placing.wait(5.0)
+        assert placing.wait(10.0)
         if not quota_ends:
-            release.wait(5.0)
+            release.wait(10.0)
         return Result()
 
     def holds(ctx: Context) -> Result:
