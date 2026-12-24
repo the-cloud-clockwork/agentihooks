@@ -1,0 +1,17 @@
+{
+  "id": "profile-skill-folders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A front door skill is a real folder with its scripts, links and execute bits, in a rendered home and in the harness's own home. A changed, missing or extra file renders a home anew; at a launch a damaged installed folder is written again from its source and the damaged copy is set aside under the agentihooks state folder. A __pycache__ folder is no damage, a folder whose source is gone and a folder nobody recorded stay, and no package skill script needs a file outside its folder.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and render_copilot, scripts.install.install_global, scripts.skill_links.repair",
+  "tests": [
+    "tests/profiles/test_skill_folders.py::test_a_damaged_front_door_skill_renders_the_home_anew",
+    "tests/profiles/test_skill_folders.py::test_the_cache_a_script_leaves_in_its_folder_is_no_damage",
+    "tests/profiles/test_skill_folders.py::test_a_codex_or_copilot_home_reads_the_checked_folder",
+    "tests/profiles/test_skill_folders.py::test_a_launch_repairs_a_damaged_folder_of_the_installed_home",
+    "tests/profiles/test_skill_folders.py::test_a_repair_leaves_a_folder_whose_source_is_gone",
+    "tests/profiles/test_skill_folders.py::test_a_new_source_replaces_the_folder_and_an_unshipped_skill_leaves",
+    "tests/profiles/test_skill_folders.py::test_a_real_folder_nobody_recorded_stays",
+    "tests/test_read_docs_skill.py::test_the_lookup_script_runs_from_a_copy_of_its_folder"
+  ]
+}

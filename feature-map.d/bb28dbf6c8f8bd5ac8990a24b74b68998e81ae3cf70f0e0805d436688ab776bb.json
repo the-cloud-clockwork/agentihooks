@@ -1,0 +1,16 @@
+{
+  "id": "profile-reload-notice",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A rules refresh sends the sessions of a disclosed home one short notice with the read command of the newest home instead of its persona, compiles a disclosed installed home again and asks the MCP server to read changed homes at once; an absent or older server is no failure. An inline home keeps its whole text.",
+  "seam": "agentihooks refresh-rules, hooks.context.rules_refresh.home_rules and maybe_inject, scripts.mcp_daemon.reload, POST /agentihooks/reload",
+  "tests": [
+    "tests/profiles/test_reload_notice.py::test_a_disclosed_home_gets_a_short_notice",
+    "tests/profiles/test_reload_notice.py::test_an_inline_home_keeps_its_whole_text",
+    "tests/profiles/test_reload_notice.py::test_refresh_rules_renders_the_home_and_tells_each_session_once",
+    "tests/profiles/test_reload_notice.py::test_refresh_rules_compiles_an_installed_home_again",
+    "tests/profiles/test_reload_notice.py::test_no_server_is_no_failure",
+    "tests/profiles/test_reload_notice.py::test_a_server_from_before_the_question_counts_as_not_told",
+    "tests/profiles/test_reload_notice.py::test_the_running_server_answers_a_reload"
+  ]
+}
