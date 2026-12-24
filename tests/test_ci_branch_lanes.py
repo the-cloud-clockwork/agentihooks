@@ -1003,18 +1003,37 @@ def test_the_promotion_lanes_apply_only_to_dev_pushes():
     assert "github.event_name == 'push' && format('promotion-dev-{0}', " in lanes.TESTS_GROUPS[1]
 
 
+def _gate_concurrency(branch: str) -> dict[str, Any]:
+    return {
+        key: value.replace("'refs/heads/dev'", f"'refs/heads/{branch}'")
+        for key, value in lanes.GATE_CONCURRENCY.items()
+    }
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+def test_the_gate_group_is_refused_on_any_other_branch() -> None:
+    import copy
+
+    baseline = _pushed_tests()
+    updated = copy.deepcopy(baseline)
+    del updated["on" if "on" in baseline else True]["push"]
+    updated["concurrency"] = _gate_concurrency("task")
+    assert lanes.problems(updated, baseline)
+
+
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
 @pytest.mark.parametrize(
     "change", [None, "group", "queue", "cancel", "name", "added-event", "kept-push", "other-push", "untrusted", "job"]
 )
-def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
+@pytest.mark.parametrize("branch", ["dev", "dev-green"])
+def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(branch: str, change: str | None) -> None:
     import copy
 
     baseline = _pushed_tests()
     trigger = "on" if "on" in baseline else True
     updated = copy.deepcopy(baseline)
     del updated[trigger]["push"]
-    block: dict[str, Any] = {**lanes.GATE_CONCURRENCY}
+    block: dict[str, Any] = _gate_concurrency(branch)
     updated["concurrency"] = block
     if change == "group":
         block["group"] = block["group"].replace("'promotion-dev'", "github.run_id")
@@ -1041,14 +1060,15 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
 
 
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
-def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> None:
+@pytest.mark.parametrize("branch", ["dev", "dev-green"])
+def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch(branch: str) -> None:
     from tests.test_ci_hosted_lanes import _resolve
 
     def resolved(event: str, ref: str) -> dict[str, Any]:
         event_payload = {"pull_request": {"number": 7}}
-        return _resolve(dict(lanes.GATE_CONCURRENCY), event_name=event, ref=ref, run_id="42", event=event_payload)
+        return _resolve(_gate_concurrency(branch), event_name=event, ref=ref, run_id="42", event=event_payload)
 
-    gate = resolved("workflow_dispatch", "refs/heads/dev")
+    gate = resolved("workflow_dispatch", f"refs/heads/{branch}")
     branch = resolved("workflow_dispatch", "refs/heads/task")
     assert (gate["group"], gate["queue"]) == ("promotion-dev", "single")
     assert (branch["group"], branch["queue"]) == ("hosted-lane-a", "max")
