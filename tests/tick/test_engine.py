@@ -274,6 +274,7 @@ def test_pass_budget_uses_selected_stage(stage: str, target: float, monkeypatch:
         inbox.return_value.send.assert_called_once()
 
 
+@pytest.mark.feature("tick-pass-budget-needs-two-outlier-rounds")
 def test_pass_budget_needs_two_outlier_rounds_not_one(monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
