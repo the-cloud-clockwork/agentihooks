@@ -727,6 +727,21 @@ def test_the_untested_module_check_fails_once_the_step_is_gone_or_refuses_none_o
         assert not check()
 
 
+@pytest.mark.feature("prepush-type-proof-notice")
+def test_the_type_proof_check_fails_once_the_notice_is_gone_or_a_green_proof_is_told() -> None:
+    from scripts import ci_prepush
+
+    check = fresh_proof.CHECKS["prepush-type-proof"]
+    from scripts.ci_prepush import type_proof
+
+    assert check()
+    with patch.object(ci_prepush, "_type_proof", return_value=None):
+        assert not check()
+    for state in (type_proof.GREEN, "no"):
+        with patch.object(type_proof, "newest", return_value=(state, "")):
+            assert not check()
+
+
 @pytest.mark.feature("swarm-status-batched-agent-reads")
 def test_the_status_reads_check_fails_once_the_mail_or_the_join_report_of_each_agent_is_read_alone() -> None:
     from scripts.hive import join_report
