@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm_ledger/test_api_monitor.py::test_a_seat_counts_as_running_or_starting_and_as_neither_once_its_session_is_gone",
     "tests/swarm_ledger/test_api_monitor.py::test_two_running_and_three_starting_seats_read_two_and_three_starting_and_the_split_adds_up",
+    "tests/swarm_ledger/test_api_monitor.py::test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_harness",
     "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_starting_sessions_beside_the_running_ones_only_when_there_are_any"
   ]
 }

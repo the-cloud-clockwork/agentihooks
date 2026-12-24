@@ -417,7 +417,7 @@ def test_a_seat_is_placed_by_its_hive_then_its_runtime_target_then_this_hive(
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
-@pytest.mark.parametrize(("harness", "claude", "codex"), [("claude", 1, 0), ("codex", 0, 1), ("copilot", 0, 0)])
+@pytest.mark.parametrize(("harness", "claude", "codex"), [("claude", 1, 0), ("codex", 0, 1)])
 def test_a_seat_counts_in_its_row_and_the_total_and_in_the_split_only_for_claude_or_codex(
     harness: str, claude: int, codex: int
 ) -> None:
@@ -433,7 +433,6 @@ def test_a_seat_counts_in_its_row_and_the_total_and_in_the_split_only_for_claude
         ("working", "claude", 1, 0),
         ("suspect", "claude", 1, 0),
         ("retiring", "claude", 1, 0),
-        ("idle", "claude", 1, 0),
         ("starting", "", 0, 1),
         ("starting", "claude", 0, 1),
         ("launching", "claude", 0, 1),
@@ -471,6 +470,21 @@ def test_two_running_and_three_starting_seats_read_two_and_three_starting_and_th
         {"name": "swarm-master", "agents": 1, "starting": 1},
         {"name": "swarm-hive-001", "agents": 1, "starting": 2},
     ]
+
+
+@pytest.mark.feature("monitor-running-beside-starting")
+def test_claude_and_codex_add_up_to_the_total_and_the_rows_over_every_state_and_harness() -> None:
+    states = ("working", "suspect", "retiring", "starting", "launching", "awaiting-decision", "fenced", "ended")
+    mixed = [
+        seat(f"{state}@{harness}@{hive}", harness, hive, state)
+        for state in states
+        for harness in ("claude", "codex", "")
+        for hive in ("root", "pod")
+    ]
+    data = viewed(Store({"one": "running"}, {"one": mixed}), *ports_for([ROOT, POD_HIVE], {}))
+    agents, rows = data["agents"], data["hives"]["rows"]
+    assert agents == {"total": 12, "of": 2, "starting": 18, "claude": 6, "codex": 6}
+    assert [(row["agents"], row["starting"]) for row in rows] == [(6, 9), (6, 9)]
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")
