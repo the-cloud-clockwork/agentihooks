@@ -170,11 +170,14 @@ def _worker_env() -> dict[str, str]:
 
 
 def leave(code: int) -> NoReturn:
-    """End the process at once, past Python's exit handlers, after the bus request counts are written."""
-    counts = sys.modules.get("scripts.events.request_counts")
-    if counts is not None:
-        counts.flush()
-    os._exit(code)
+    """End the process at once with code, past Python's exit handlers, after the bus request counts are written. No
+    failure to write them changes the code, because a hook blocks an action by it."""
+    try:
+        counts = sys.modules.get("scripts.events.request_counts")
+        if counts is not None:
+            counts.flush()
+    finally:
+        os._exit(code)
 
 
 def run_job(job: str, timeout_sec: str, task_name: str) -> None:

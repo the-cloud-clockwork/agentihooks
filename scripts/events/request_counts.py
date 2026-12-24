@@ -7,7 +7,6 @@ short programs and of a service that restarts often stand side by side.
 
 import atexit
 import inspect
-import itertools
 import json
 import os
 import re
@@ -35,7 +34,6 @@ FAILED = frozenset({"404", "408", "413", "503"})
 API_CALL = re.compile(r"\.((?:STREAM|CONSUMER|DIRECT)\..+)")
 PULL = "CONSUMER.MSG.NEXT."
 WORD = re.compile(r"[a-z][a-z-]*")
-WORDS = 3
 
 Key = tuple[str, str]
 CALLER: ContextVar[str] = ContextVar("bus_caller", default=BACKGROUND)
@@ -79,10 +77,11 @@ def size(data: bytes, headers: Mapping[str, str] | None) -> int:
 
 
 def program() -> str:
-    """This program's file, its folder for a package, and the command words that follow, never a value it was given."""
+    """This program's file, its folder for a package, and its command, the first word after it. Later words may be
+    values it was given."""
     path = Path(sys.argv[0])
-    words = itertools.takewhile(WORD.fullmatch, sys.argv[1 : 1 + WORDS])
-    return " ".join([path.parent.name if path.name == "__main__.py" else path.name, *words])
+    command = [word for word in sys.argv[1:2] if WORD.fullmatch(word)]
+    return " ".join([path.parent.name if path.name == "__main__.py" else path.name, *command])
 
 
 class RequestCounts:

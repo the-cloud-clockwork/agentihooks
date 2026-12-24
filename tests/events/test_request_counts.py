@@ -83,7 +83,7 @@ def lines(path: Path) -> list[dict[str, Any]]:
 @pytest.mark.feature("bus-request-counts")
 def test_a_line_names_its_program_and_starts_the_next_interval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "counts.jsonl"
-    monkeypatch.setattr(sys, "argv", ["/opt/bin/agentihooks", "msg", "send", "to@some-swarm", "a private text"])
+    monkeypatch.setattr(sys, "argv", ["/opt/bin/agentihooks", "msg", "privateword", "a private text"])
     counts = request_counts.RequestCounts(path)
     counts.add(("few", "a"), requests=1)
     counts.add(("many", "b"), requests=2, received=10, errors=1)
@@ -91,7 +91,7 @@ def test_a_line_names_its_program_and_starts_the_next_interval(tmp_path: Path, m
     counts.add(("few", "a"), requests=1)
     counts.write()
     first, second = lines(path)
-    assert (first["program"], first["pid"]) == ("agentihooks msg send", os.getpid())
+    assert (first["program"], first["pid"]) == ("agentihooks msg", os.getpid())
     assert first["rows"] == [
         {"caller": "many", "subject": "b", "requests": 2, "bytes": 10, "errors": 1},
         {"caller": "few", "subject": "a", "requests": 1, "bytes": 0, "errors": 0},
@@ -150,6 +150,15 @@ def test_a_program_that_ends_at_once_writes_its_counts_and_no_child_writes_them_
     subprocess.run([sys.executable, "-c", SHORT.format(end=end, fork=fork)], env=environ, check=True, timeout=60)
     [line] = lines(path)
     assert [row["caller"] for row in line["rows"]] == ["short"]
+
+
+@pytest.mark.unit
+@pytest.mark.feature("bus-request-counts")
+def test_a_blocking_hook_keeps_its_exit_code_when_its_counts_cannot_be_written(tmp_path: Path) -> None:
+    unwritable = {**os.environ, request_counts.COUNTS_ENV: str(tmp_path), "PYTHONPATH": str(request_counts.ROOT)}
+    script = SHORT.format(fork="os.close(2)", end="from hooks._async import leave; leave(2)")
+    ended = subprocess.run([sys.executable, "-c", script], env=unwritable, timeout=60)
+    assert ended.returncode == 2
 
 
 @pytest.mark.unit

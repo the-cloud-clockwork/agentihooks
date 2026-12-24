@@ -12,6 +12,7 @@
     "tests/events/test_request_counts.py::test_a_call_writes_the_counts_once_the_interval_is_over",
     "tests/events/test_request_counts.py::test_a_program_that_ends_at_once_writes_its_counts_and_no_child_writes_them_again",
     "tests/events/test_request_counts.py::test_a_request_is_named_by_its_call_and_its_first_subject",
-    "tests/events/test_request_counts.py::test_an_agent_counts_into_the_file_of_the_hive_that_starts_it"
+    "tests/events/test_request_counts.py::test_an_agent_counts_into_the_file_of_the_hive_that_starts_it",
+    "tests/events/test_request_counts.py::test_a_blocking_hook_keeps_its_exit_code_when_its_counts_cannot_be_written"
   ]
 }
