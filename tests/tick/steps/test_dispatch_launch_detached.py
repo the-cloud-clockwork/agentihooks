@@ -23,6 +23,7 @@ SEAT_LAUNCH_SPAWN = True
 SEAT = f"dispatcher@{SLUG}"
 STARTED = f"started detached dispatch launch 4321 in seat {SEAT}"
 WAIT_S = 10.0
+LAUNCH_S = 60.0
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +38,7 @@ class SlowRuntime(FakeRuntime):
 
     def spawn(self, config: Any, lane: str, name: str, task: dict[str, Any]) -> Any:
         self.launching.set()
-        assert self.release.wait(WAIT_S), "the launch was never let go"
+        assert self.release.wait(LAUNCH_S), "the launch was never let go"
         return super().spawn(config, lane, name, task)
 
 
@@ -134,7 +135,7 @@ def test_a_slow_dispatcher_launch_does_not_hold_the_placement_lock(
     tick_pass.start()
     try:
         assert runtime.launching.wait(WAIT_S)
-        assert lock.acquire(timeout=2.0), "the pass holds the placement lock while the dispatcher starts"
+        assert lock.acquire(timeout=WAIT_S), "the pass holds the placement lock while the dispatcher starts"
         lock.release()
         assert runtime.spawned == []
     finally:

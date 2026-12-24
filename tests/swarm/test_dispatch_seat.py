@@ -935,17 +935,17 @@ def test_the_refusal_a_hive_seat_reads_leaves_the_tick_bookkeeping_to_the_tick(m
     stage_cover.cover(store, SLUG, opened, stage_cover.Request("review", "tasks/t7", "owned", NAME), NOW)
     store.redis.set(lanes, json.dumps({"eng": 2}))
     store.redis.set(retired, json.dumps(["t1"]))
-    hive_member(monkeypatch, store)
     closed = {**doc(), "tasks": [{"id": "t7", "state": "done"}]}
-    assert (
-        dispatch_seat.refusal(SLUG, store.config(SLUG), store, closed, NOW)
-        .splitlines()[1]
-        .startswith("- The bottleneck report named the same share 3 ticks running")
-    )
-    assert store.redis.get(lanes) == json.dumps({"eng": 2})
-    assert list(store.redis.hgetall(covers)) == ["review"]
-    assert store.redis.get(retired) == json.dumps(["t1"])
-    monkeypatch.undo()
+    with monkeypatch.context() as member:
+        hive_member(member, store)
+        assert (
+            dispatch_seat.refusal(SLUG, store.config(SLUG), store, closed, NOW)
+            .splitlines()[1]
+            .startswith("- The bottleneck report named the same share 3 ticks running")
+        )
+        assert store.redis.get(lanes) == json.dumps({"eng": 2})
+        assert list(store.redis.hgetall(covers)) == ["review"]
+        assert store.redis.get(retired) == json.dumps(["t1"])
     assert run(store, FakeRuntime(), closed) == [f"spawned dispatcher {NAME} for 1 trigger"]
     assert store.redis.get(lanes) is None
     assert store.redis.hgetall(covers) == {}
