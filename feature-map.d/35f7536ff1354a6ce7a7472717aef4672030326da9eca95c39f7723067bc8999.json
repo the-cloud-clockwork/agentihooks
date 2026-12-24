@@ -1,0 +1,13 @@
+{
+  "id": "prepush-store-double-import",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-short-set-red",
+  "behaviour": "The prepush check refuses a push whose touched test module imports the store double or the Redis fake where the import runs with the module, by the rule the suite speed test holds on dev, and names the file and line. An import inside a function, a type only import and an import inside a quoted script pass. The step reads touched test modules alone and is a registered hold with its number.",
+  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.store_double.main on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush_store_double.py::test_a_touched_test_file_that_loads_the_double_at_import_is_refused_by_line",
+    "tests/test_ci_prepush_store_double.py::test_only_an_import_that_runs_with_the_module_counts",
+    "tests/test_ci_prepush_store_double.py::test_the_step_reads_touched_test_modules_alone_and_needs_its_check",
+    "tests/test_ci_prepush_store_double.py::test_the_store_double_step_is_left_out_once_its_hold_is_retired"
+  ]
+}
