@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection
 from concurrent.futures import Executor
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ class Counted:
 
 
 class Budget:
-    def __init__(self, slug, connect=_connect, home=None):
+    def __init__(self, slug: str, connect: Callable[[], Any] = _connect, home: Path | None = None) -> None:
         self.slug, self.connect, self.home = slug, connect, home
         self._redis = None
         self.noted: dict[str, Counted] = {}
