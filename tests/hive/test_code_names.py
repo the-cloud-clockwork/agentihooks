@@ -51,10 +51,10 @@ def fleet(redis: Any) -> dict[str, str]:
         ("pod", "swarm-hive-003", "swarm-hive-003", "no"),
     ):
         ids[key] = auth.mint(redis, member, PUBLIC)["id"]
-        registry.register(redis, ids[key], shown, [])
+        registry.beat(redis, ids[key], {"name": shown})
         registry.update(redis, ids[key], [f"ui={ui}"])
     ids["down"] = auth.mint(redis, "swarm-hive-001", PUBLIC)["id"]
-    registry.register(redis, "root", "swarm-master", [])
+    registry.beat(redis, "root", {"name": "swarm-master"})
     registry.update(redis, "root", ["ui=yes"])
     registry.update(redis, ids["pod"], [f"master-swarms={SLUG}", "max-agents=7"])
     for hive_id in (ids["root"], ids["vm"], ids["pod"]):
@@ -92,7 +92,7 @@ def test_every_hive_gets_one_code_everywhere_and_keeps_the_rest(redis: Any, flee
         assert {**now, "name": None, "made_as": None} == {**old, "name": None, "made_as": None}
     assert {key: member(redis, fleet[key])["ledger"] for key in logins} == logins
     made = {key: shown(redis, fleet[key]).get("made_as") for key in ("root", "vm", "pod")}
-    assert made == {"root": None, "vm": "swarm-hive-004", "pod": "swarm-hive-003"}
+    assert made == {"root": "swarm-master", "vm": "swarm-hive-004", "pod": "swarm-hive-003"}
     assert member(redis, fleet["vm"])["name"] == codes["vm"]
     assert member(redis, fleet["pod"])["name"] == codes["pod"]
     assert registry.show(redis, fleet["down"]) is None
@@ -141,6 +141,23 @@ def test_an_unowned_counted_herdr_entry_gets_a_code_too(redis: Any) -> None:
     code_names.assign(redis, herdr)
     assert names.valid(herdr.labels()["id-swarm-hive-009"])
     assert herdr.labels()["id-devbox"] == "devbox"
+
+
+@pytest.mark.feature("hive-code-names")
+def test_an_old_label_of_one_headed_hive_follows_it_and_one_two_hives_share_is_left(redis: Any) -> None:
+    registry.beat(redis, "root", {"name": "swarm-master"})
+    registry.update(redis, "root", ["ui=yes"])
+    herdr = Herdr("swarm-master")
+    code_names.assign(redis, herdr)
+    assert herdr.labels() == {"id-swarm-master": shown(redis, "root")["name"]}
+
+    for hive_id in ("one", "two"):
+        registry.beat(redis, hive_id, {"name": "swarm-master-2"})
+        registry.update(redis, hive_id, ["ui=yes"])
+    shared = Herdr("swarm-master-2")
+    code_names.assign(redis, shared)
+    code_names.assign(redis, shared)
+    assert shared.labels() == {"id-swarm-master-2": "swarm-master-2"}
 
 
 @pytest.mark.feature("hive-code-names")

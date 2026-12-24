@@ -71,6 +71,22 @@ def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch
     assert json.loads(redis.get(f"{registry.key('machine')}:sessions")) == {}
 
 
+@pytest.mark.feature("hive-code-names")
+def test_a_host_that_joined_no_hub_is_named_at_its_first_beat_and_keeps_the_name(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import names
+
+    report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    daemon.beat(redis, "machine")
+    first = (registry.show(redis, "machine") or {})["name"]
+    daemon.beat(redis, "machine")
+    assert names.valid(first)
+    assert (registry.show(redis, "machine") or {})["name"] == first
+
+
 def test_beat_exports_the_registered_capabilities_before_launching(redis, monkeypatch):
     from hooks.context import profile_chain
 

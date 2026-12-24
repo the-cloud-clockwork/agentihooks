@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -92,6 +93,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     HEARTBEAT_WRITTEN.set(True)
     if member:
         _rejoin(redis, local_id)
+    elif RESTORE[local_id]["name"] == local_id:
+        _name_hive(redis, local_id)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)
     with redis.pipeline() as pipe:
@@ -194,6 +197,16 @@ def _index_hive(redis: "Redis", local_id: str) -> None:
         hive_state.indexed(redis, local_id, True)
     except (NoPermissionError, StateRefused):
         pass
+
+
+def _name_hive(redis: "Redis", local_id: str) -> None:
+    """Names a hive without a name; a member taken for the controller may not read who holds one and keeps its id."""
+    from redis.exceptions import NoPermissionError
+
+    from scripts.events.bus import StateRefused
+
+    with contextlib.suppress(NoPermissionError, StateRefused):
+        registry.name_once(redis, local_id)
 
 
 def _rejoin(redis: "Redis", local_id: str) -> None:

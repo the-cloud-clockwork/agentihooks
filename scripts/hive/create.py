@@ -470,7 +470,7 @@ def _registered(tools: Tools, options: Options) -> str:
     if options.dry_run:
         return f"would record {name} with {listed} in the hive registry"
     member = _member(tools)[invite.HIVE_ID]
-    registry.register(tools.redis, member, name, repos)
+    registry.register(tools.redis, member, names.check(name), repos)
     return f"recorded hive {member} as {name} with {listed} in the hive registry"
 
 
