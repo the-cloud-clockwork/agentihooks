@@ -1,0 +1,23 @@
+{
+  "id": "swarm-slave-lane-held",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claims-skip-held",
+  "behaviour": "A task in the slave lane is held for a slave seat. No worker lane claims it, no offer of it is made or taken, it keeps no root slot, the rank pass and the claim verdict do not count it as claimable, and an urgent one raises no urgent hold. It stays open, so it raises no blocked priority. The ledger refuses any claimant that is not a slave agent, and a slave agent takes and closes it. The ledger page prints its lane. Every other task is claimed as before.",
+  "seam": "scripts.swarm.readiness.ready; scripts.swarm.health.focus_check.verdict; scripts.swarm.health.urgent_hold.observe; scripts.swarm_ledger.ledger_tasks.LANES and check_lane",
+  "tests": [
+    "tests/swarm/test_slave_lane.py::test_no_worker_lane_is_given_a_held_task_and_the_free_one_is_claimed_as_before",
+    "tests/swarm/test_slave_lane.py::test_the_rank_pass_counts_no_held_task_as_claimable",
+    "tests/swarm/test_slave_lane.py::test_an_offer_queued_before_the_hold_is_never_taken",
+    "tests/swarm/test_slave_lane.py::test_a_held_task_of_the_root_hive_keeps_no_root_slot",
+    "tests/swarm/test_slave_lane.py::test_the_claim_verdict_names_the_hold",
+    "tests/swarm/test_slave_lane.py::test_an_urgent_held_task_is_no_urgent_hold",
+    "tests/swarm/test_slave_lane.py::test_a_held_task_raises_no_priority_and_a_blocked_one_still_does",
+    "tests/swarm/test_slave_lane.py::test_the_ledger_never_gives_a_held_task_to_another_agent",
+    "tests/swarm/test_slave_lane.py::test_a_task_an_engineer_holds_moves_to_the_slave_lane_only_once_released",
+    "tests/swarm/test_slave_lane.py::test_the_slave_seat_takes_and_closes_a_held_task",
+    "tests/swarm/test_slave_lane.py::test_a_seeded_held_task_keeps_the_same_rule",
+    "tests/swarm/test_slave_lane.py::test_the_task_command_takes_the_slave_lane",
+    "tests/swarm/test_slave_lane.py::test_the_fresh_session_check_needs_the_claim_and_the_ledger_to_hold_the_task",
+    "tests/swarm/test_slave_lane.py::test_the_ledger_page_shows_the_seat_a_task_is_held_for"
+  ]
+}
