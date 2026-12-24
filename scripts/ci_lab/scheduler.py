@@ -103,7 +103,7 @@ from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
-from scripts.swarm import metrics_outbox
+from scripts.swarm import metrics_outbox, redis_grace
 
 __all__ = [
     "GRADES",
@@ -223,6 +223,7 @@ MIRROR_STORE = "CI_LAB_MIRROR_STORE"
 IMAGE = "CI_LAB_IMAGE"
 REPOSITORY = "CI_LAB_REPOSITORY"
 REINDEX_ON_START = "CI_LAB_REINDEX_ON_START"
+REDIS_GRACE = "CI_LAB_REDIS_GRACE_S"
 GITHUB_APP_SETTINGS = ("GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY")
 MANIFEST_DEPTH = 10
 
@@ -2841,12 +2842,15 @@ def serve(
     passes: int,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    grace_s: float = redis_grace.DEFAULT_GRACE_S,
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
     action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
-    error, and the next pass runs on schedule; return 0."""
+    error, and the next pass runs on schedule. Once Redis errors have failed every pass for grace_s seconds, print one
+    line naming that window and return 1; return 0 when the passes run out."""
     from redis import RedisError
 
+    outage = redis_grace.Outage(grace_s, clock)
     done = 0
     while passes == 0 or done < passes:
         try:
@@ -2854,9 +2858,14 @@ def serve(
                 print(action, flush=True)
             for action in relaying.tick():
                 print(action, flush=True)
+            outage.ended()
         except RedisError as error:
+            if not outage.tolerated():
+                print(f"pass {done + 1} exits 1, Redis failed for the {grace_s:g}s grace window: {error!r}", flush=True)
+                return 1
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:
+            outage.ended()
             print(f"pass {done + 1} skipped: {error}", flush=True)
         done += 1
         sleep(interval_s)
@@ -2915,11 +2924,6 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _sleep_ms(ms: int) -> None:
-    """Sleep the milliseconds."""
-    time.sleep(ms / 1000)
-
-
 def storage(environ: Mapping[str, str], limits: Mapping[str, Any] | None = None) -> S3Objects:
     """Return the lab objects in the MinIO bucket the environment names, through an S3 client that signs worker
     upload URLs with SigV4 over the host alone, so a worker PUT may carry any Content-Type, within botocore limits."""
@@ -2955,7 +2959,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         scheduler.queue,
         LEASE_TTL_MS,
         _now_ms,
-        _sleep_ms,
+        lambda ms: time.sleep(ms / 1000),
         LEASE_POLL_MS,
         scheduler.ports.pods,
         manifests,
@@ -2967,7 +2971,8 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     ports = (contract.SCHEDULER_PORT, contract.CONTROL_PORT, contract.METRICS_PORT)
     for server in listen(scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
         Thread(target=server.serve_forever, daemon=True).start()
-    return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep)
+    grace_s = float(environ.get(REDIS_GRACE) or redis_grace.DEFAULT_GRACE_S)
+    return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep, grace_s=grace_s)
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
