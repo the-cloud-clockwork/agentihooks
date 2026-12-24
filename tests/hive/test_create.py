@@ -18,15 +18,16 @@ from scripts.hive import (
     invite,
     machine,
     member_swarms,
+    names,
     nats_grant,
     registry,
 )
 from tests.hive.test_invite import CA, LIKE, SWARM, Bao, _bao, _credential
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
 
 NOW = 1_800_000_000
-NAME = "swarm-hive-001"
+NAME = "hive-ab23"
 RECORD = f"k8s/agentihooks-hive-{NAME}"
 REPO = "the-cloud-clockwork/antoncore"
 PR = "https://github.com/the-cloud-clockwork/antoncore/pull/2000"
@@ -305,7 +306,7 @@ def test_a_finished_create_names_the_next_hive_on_the_next_run(world):
     calls = len(world.run.calls)
 
     assert create.create(world.tools, create.Options(dry_run=True)) == (
-        "dry run of hive create swarm-hive-002: nothing written"
+        "dry run of hive create hive-cd45: nothing written"
     )
     later = world.run.calls[calls:]
     assert not [argv for argv in later if argv[:3] in (["gh", "pr", "create"], ["herdr", "machine", "add"])]
@@ -319,7 +320,7 @@ def test_a_second_create_that_stops_early_is_saved_unfinished_under_the_next_nam
 
     with pytest.raises(auth.HiveError, match="rerun hive create to resume$"):
         create.create(world.tools, create.Options(timeout_s=0))
-    assert _state(world)["name"] == "swarm-hive-002" and "finished" not in _state(world)
+    assert _state(world)["name"] == "hive-cd45" and "finished" not in _state(world)
 
 
 def test_a_create_without_its_saved_state_names_a_new_hive_beside_the_one_it_finished(world):
@@ -328,7 +329,7 @@ def test_a_create_without_its_saved_state_names_a_new_hive_beside_the_one_it_fin
     world.run.machines = [{"id": "a1", "label": NAME, "target": TARGET}]
 
     assert create.create(world.tools, create.Options(dry_run=True)) == (
-        "dry run of hive create swarm-hive-002: nothing written"
+        "dry run of hive create hive-cd45: nothing written"
     )
     assert len([f"{auth.PREFIX}:member:{member}" for member in sorted(auth.members(world.tools.redis))]) == 1
 
@@ -339,7 +340,7 @@ def test_a_create_on_another_node_names_the_next_hive(world):
 
     with pytest.raises(auth.HiveError):
         create.create(world.tools, create.Options(node="worker-002", timeout_s=0))
-    assert _state(world)["name"] == "swarm-hive-002" and _state(world)["node"] == "worker-002"
+    assert _state(world)["name"] == "hive-cd45" and _state(world)["node"] == "worker-002"
     assert world.tools.redis.hgetall(machine.MACHINES) == {}
 
 
@@ -728,12 +729,12 @@ def test_the_dry_run_of_a_kept_unlisted_member_names_its_listing(world):
 def test_a_new_node_beside_live_hives_one_and_two_is_named_hive_three(world):
     redis = world.tools.redis
     redis.hset(machine.MACHINES, "worker-001", NAME)
-    for name in (NAME, "swarm-hive-002"):
+    for name in (NAME, "hive-cd45"):
         member = auth.mint(redis, name, "redis://hive.example:6380/2")["id"]
         redis.hset(registry.key(member), "heartbeat_at", NOW * 1000)
     world.run.machines = [
         {"id": "a1", "label": NAME, "target": "ssh://worker@10.10.30.207:2222"},
-        {"id": "a2", "label": "swarm-hive-002", "target": "ssh://worker@10.10.30.207:2223"},
+        {"id": "a2", "label": "hive-cd45", "target": "ssh://worker@10.10.30.207:2223"},
     ]
     world.run.on_merge = lambda: None
 
@@ -743,34 +744,34 @@ def test_a_new_node_beside_live_hives_one_and_two_is_named_hive_three(world):
     ):
         create.create(world.tools, create.Options(node="worker-002", timeout_s=0))
 
-    assert _state(world)["name"] == "swarm-hive-003"
+    assert _state(world)["name"] == "hive-ef67"
     assert redis.hgetall(machine.MACHINES) == {"worker-001": NAME}
 
 
 @pytest.mark.parametrize(
     ("machines", "registered"),
     [
-        ([{"id": "a2", "label": "swarm-hive-002", "target": "ssh://worker@10.10.30.207:2223"}], "anton-2"),
-        ([], "swarm-hive-002"),
+        ([{"id": "a2", "label": "hive-cd45", "target": "ssh://worker@10.10.30.207:2223"}], "anton-2"),
+        ([], "hive-cd45"),
     ],
 )
 def test_a_name_only_herdr_or_the_registry_holds_is_skipped(world, machines, registered):
     world.tools.redis.hset(machine.MACHINES, "worker-001", NAME)
     world.run.machines = machines
-    registry.update(world.tools.redis, "abc", [f"name={registered}"])
+    registry.register(world.tools.redis, "abc", registered, [])
 
     done = create.create(world.tools, create.Options(node="worker-002", dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-003: nothing written"
+    assert done == "dry run of hive create hive-ef67: nothing written"
 
 
 def test_a_name_only_a_hive_member_holds_is_skipped(world):
     world.tools.redis.hset(machine.MACHINES, "worker-001", NAME)
-    auth.mint(world.tools.redis, "swarm-hive-002", "redis://hive.example:6380/2")
+    auth.mint(world.tools.redis, "hive-cd45", "redis://hive.example:6380/2")
 
     done = create.create(world.tools, create.Options(node="worker-002", dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-003: nothing written"
+    assert done == "dry run of hive create hive-ef67: nothing written"
 
 
 def _live_hive_one(world):
@@ -786,10 +787,10 @@ def test_a_create_on_the_node_of_a_live_hive_names_a_fresh_hive_and_leaves_the_l
 
     done = create.create(world.tools, create.Options(node="worker-001", dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-002: nothing written"
+    assert done == "dry run of hive create hive-cd45: nothing written"
     assert [line for line in world.lines if line.startswith("--- ")] == [
-        "--- k8s/manifests/swarm-hive-002/ssh-lan.yaml\nport: 2225\nnode: worker-001\n"
-        "key: k8s/agentihooks-hive-swarm-hive-002\nip: 10.10.30.207\n"
+        "--- k8s/manifests/hive-cd45/ssh-lan.yaml\nport: 2225\nnode: worker-001\n"
+        "key: k8s/agentihooks-hive-hive-cd45\nip: 10.10.30.207\n"
     ]
     assert world.tools.redis.hgetall(machine.MACHINES) == {"worker-001": NAME}
 
@@ -803,32 +804,32 @@ def test_an_explicit_name_of_a_live_hive_with_an_antoncore_overlay_is_refused(wo
     assert str(refused.value) == (
         f"hive create refuses {NAME}: it is already held by a hive and the {REPO} file "
         f"k8s/manifests/{NAME}/ssh-lan.yaml; "
-        "pass --name with an unused hive name, or leave it out to take the next one"
+        "pass --name with an unused hive name, or leave it out to get a random one"
     )
     assert not world.run.named("kubectl")
     assert not (world.home / "agentihooks" / create.STATE_FILE).exists()
 
 
 def test_an_explicit_name_held_only_by_an_antoncore_overlay_is_refused(world):
-    world.run.tree = ["k8s/manifests/swarm-hive-007/ssh-lan.yaml"]
+    world.run.tree = ["k8s/manifests/hive-gh78/ssh-lan.yaml"]
 
-    with pytest.raises(auth.HiveError, match=r"^hive create refuses swarm-hive-007: it is already held by the "):
-        create.create(world.tools, create.Options(name="swarm-hive-007", dry_run=True))
+    with pytest.raises(auth.HiveError, match=r"^hive create refuses hive-gh78: it is already held by the "):
+        create.create(world.tools, create.Options(name="hive-gh78", dry_run=True))
 
 
 def test_an_explicit_name_held_only_by_a_hive_is_refused(world):
-    auth.mint(world.tools.redis, "swarm-hive-007", "redis://hive.example:6380/2")
+    auth.mint(world.tools.redis, "hive-gh78", "redis://hive.example:6380/2")
 
-    with pytest.raises(auth.HiveError, match=r"^hive create refuses swarm-hive-007: it is already held by a hive; "):
-        create.create(world.tools, create.Options(name="swarm-hive-007", dry_run=True))
+    with pytest.raises(auth.HiveError, match=r"^hive create refuses hive-gh78: it is already held by a hive; "):
+        create.create(world.tools, create.Options(name="hive-gh78", dry_run=True))
 
 
 def test_an_unused_explicit_name_is_created(world):
     _live_hive_one(world)
 
-    done = create.create(world.tools, create.Options(name="swarm-hive-009", dry_run=True))
+    done = create.create(world.tools, create.Options(name="hive-jk92", dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-009: nothing written"
+    assert done == "dry run of hive create hive-jk92: nothing written"
 
 
 def test_a_name_only_an_antoncore_overlay_holds_is_skipped(world):
@@ -836,7 +837,7 @@ def test_a_name_only_an_antoncore_overlay_holds_is_skipped(world):
 
     done = create.create(world.tools, create.Options(dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-002: nothing written"
+    assert done == "dry run of hive create hive-cd45: nothing written"
 
 
 def test_a_name_only_the_machine_map_holds_is_skipped(world):
@@ -844,14 +845,14 @@ def test_a_name_only_the_machine_map_holds_is_skipped(world):
 
     done = create.create(world.tools, create.Options(dry_run=True))
 
-    assert done == "dry run of hive create swarm-hive-002: nothing written"
+    assert done == "dry run of hive create hive-cd45: nothing written"
 
 
 def test_a_name_with_an_open_pull_request_is_skipped_and_refused_when_given(world):
     world.run.open_heads = ["engineer-1", NAME]
 
     assert create.create(world.tools, create.Options(dry_run=True)) == (
-        "dry run of hive create swarm-hive-002: nothing written"
+        "dry run of hive create hive-cd45: nothing written"
     )
     with pytest.raises(auth.HiveError) as refused:
         create.create(world.tools, create.Options(name=NAME, dry_run=True))
@@ -860,29 +861,21 @@ def test_a_name_with_an_open_pull_request_is_skipped_and_refused_when_given(worl
     )
 
 
-@pytest.mark.parametrize("given", ["Swarm-Hive-009", "swarm-hive-009/", " swarm-hive-009", "swarm-hive-009-", ""])
-def test_an_explicit_name_that_is_not_a_hive_name_is_refused_before_anything_is_read(world, given):
+@pytest.mark.feature("hive-code-names")
+@pytest.mark.parametrize("given", ["swarm-hive-010", "hive-001", "h", "a1-b2", " hive-jk92", "hive-jk92/", ""])
+def test_an_explicit_name_that_is_not_a_hive_name_is_refused_before_anything_is_read(world: Any, given: str) -> None:
     with pytest.raises(auth.HiveError) as refused:
         create.create(world.tools, create.Options(name=given, dry_run=True))
 
-    assert str(refused.value) == (
-        f"hive create refuses the name {given!r}: a hive name is lowercase letters, digits and dashes"
-    )
+    assert str(refused.value) == f"{given!r} is not a hive name: {names.RULE}"
     assert world.run.calls == []
-
-
-@pytest.mark.parametrize("given", ["swarm-hive-010", "h", "a1-b2"])
-def test_an_explicit_name_of_hive_shape_is_accepted(world, given):
-    assert create.create(world.tools, create.Options(name=given, dry_run=True)) == (
-        f"dry run of hive create {given}: nothing written"
-    )
 
 
 def test_an_unfinished_create_refuses_another_explicit_name(world):
     _keep_member(world)
 
     with pytest.raises(auth.HiveError) as refused:
-        create.create(world.tools, create.Options(name="swarm-hive-009", dry_run=True))
+        create.create(world.tools, create.Options(name="hive-jk92", dry_run=True))
 
     assert str(refused.value) == (
         f"an unfinished hive create of {NAME} is saved; rerun hive create without --name to finish it"
@@ -904,8 +897,8 @@ def test_cli_create_passes_its_name(monkeypatch, capsys):
     monkeypatch.setattr(cli, "redis_client", lambda: None)
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "root")
     monkeypatch.setattr(create, "create", lambda tools, options: seen.update(options=options) or "created")
-    assert cli.main(["create", "--name", "swarm-hive-009"]) == 0
-    assert seen["options"] == create.Options(name="swarm-hive-009")
+    assert cli.main(["create", "--name", "hive-jk92"]) == 0
+    assert seen["options"] == create.Options(name="hive-jk92")
 
 
 @pytest.mark.feature("hive-create-resume-revoke")
@@ -939,28 +932,7 @@ def test_cli_create_names_its_name_option():
     (commands,) = [action for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
     (option,) = [action for action in commands.choices["create"]._actions if action.dest == "name"]
     assert option.option_strings == ["--name"]
-    assert option.help == "hive name to create; defaults to the next unused swarm-hive name"
-
-
-def test_no_unused_hive_name_below_the_limit_is_a_refusal(world, monkeypatch):
-    monkeypatch.setattr(create, "NAME_LIMIT", 3)
-    world.run.tree = [f"k8s/manifests/{NAME}/ssh-lan.yaml"]
-    world.run.open_heads = ["swarm-hive-002"]
-
-    with pytest.raises(auth.HiveError) as refused:
-        create.create(world.tools, create.Options(dry_run=True))
-
-    assert str(refused.value) == "hive create found no unused hive name below swarm-hive-003"
-    assert not world.run.named("kubectl")
-
-
-def test_the_last_name_below_the_limit_is_taken(world, monkeypatch):
-    monkeypatch.setattr(create, "NAME_LIMIT", 3)
-    world.run.tree = [f"k8s/manifests/{NAME}/ssh-lan.yaml"]
-
-    assert create.create(world.tools, create.Options(dry_run=True)) == (
-        "dry run of hive create swarm-hive-002: nothing written"
-    )
+    assert option.help == "hive name to create; hive- and four random characters; one is made when omitted"
 
 
 class RacingRun(Run):
@@ -1002,8 +974,7 @@ def test_two_concurrent_creates_reserve_different_names(world):
     for thread in threads:
         thread.join(timeout=20)
 
-    names = sorted(state["name"] for state in started.values())
-    assert names == ["swarm-hive-001", "swarm-hive-002"]
+    assert sorted(state["name"] for state in started.values()) == ["hive-ab23", "hive-cd45"]
     for state in started.values():
         assert _reserved(world, state["name"]) == state["reservation"]
         assert re.fullmatch(r"root:[0-9a-f]{16}", state["reservation"])
@@ -1015,9 +986,9 @@ def test_a_name_another_create_reserved_is_skipped(world):
     world.tools.redis.set(f"{create.RESERVED}:{NAME}", "other:run")
 
     assert create.create(world.tools, create.Options(dry_run=True)) == (
-        "dry run of hive create swarm-hive-002: nothing written"
+        "dry run of hive create hive-cd45: nothing written"
     )
-    assert _reserved(world, "swarm-hive-002") is None
+    assert _reserved(world, "hive-cd45") is None
 
 
 @pytest.mark.feature("hive-create-name-reservation")
@@ -1029,7 +1000,7 @@ def test_an_explicit_name_another_create_reserved_is_refused(world):
 
     assert str(refused.value) == (
         f"hive create refuses {NAME}: it is already held by another hive create run; "
-        "pass --name with an unused hive name, or leave it out to take the next one"
+        "pass --name with an unused hive name, or leave it out to get a random one"
     )
     assert _reserved(world, NAME) == "other:run"
 
@@ -1217,7 +1188,7 @@ def test_an_explicit_name_lost_to_a_racing_create_is_refused(world, monkeypatch)
 
     assert str(refused.value) == (
         f"hive create refuses {NAME}: it is already held by another hive create run; "
-        "pass --name with an unused hive name, or leave it out to take the next one"
+        "pass --name with an unused hive name, or leave it out to get a random one"
     )
 
 

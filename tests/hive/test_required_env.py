@@ -41,7 +41,7 @@ def live(redis: StoreDouble, hive_id: str, snapshot: dict | None) -> None:
 
     from scripts.hive import registry
 
-    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.update(redis, hive_id, [f"made-as={hive_id}"])
     registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
     if snapshot is not None:
         redis.set(f"{registry.key(hive_id)}:config", json.dumps(snapshot))
@@ -136,7 +136,7 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
     live(redis, "pod", published(("OPENBAO_URL", "OPENBAO_TOKEN")))
     live(redis, "old", {"accounts": []})
     live(redis, "silent", None)
-    registry.update(redis, "gone", ["name=gone"])
+    registry.update(redis, "gone", ["made-as=gone"])
     redis.set(f"{registry.key('gone')}:config", json.dumps(published(("OPENBAO_URL",))))
     assert cli.main(["compare", "--required"]) == 1
     out = capsys.readouterr().out.splitlines()

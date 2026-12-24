@@ -420,6 +420,7 @@ def test_the_env_file_is_private_and_holds_both_credentials(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert path.read_text() == (
         "AGENTIHOOKS_HIVE_ID=ab12\n"
+        "AGENTIHOOKS_HIVE_NAME=laptop\n"
         "AGENTIHOOKS_HIVE_URL=http://hive.example:8770\n"
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL=led\n"
         "AGENTIHOOKS_HIVE_REDIS_URL=redis://hive-ab12:pw@h:1/0\n"

@@ -203,7 +203,7 @@ def test_the_refresh_endpoint_takes_the_name_of_the_pod(admin: Any, hive: str) -
         body = json.dumps({"ledger_credential": grant["ledger_credential"], "member": pod}).encode()
         with urllib.request.urlopen(urllib.request.Request(hive + "/hive/refresh", data=body), timeout=5) as response:
             answer = json.load(response)
-        assert sorted(answer) == ["id", "redis_url"]
+        assert sorted(answer) == ["id", "name", "redis_url"]
         urls.append(answer["redis_url"])
 
     assert all(_accepts(admin, url) for url in urls)
@@ -325,7 +325,7 @@ def test_the_refresh_endpoint_answers_with_the_refreshed_grant(admin, hive):
     with urllib.request.urlopen(urllib.request.Request(hive + "/hive/refresh", data=body), timeout=5) as response:
         answer = json.load(response)
 
-    assert sorted(answer) == ["id", "redis_url"]
+    assert sorted(answer) == ["id", "name", "redis_url"]
     assert answer["id"] == grant["id"]
     assert _accepts(admin, answer["redis_url"])
 

@@ -34,7 +34,7 @@ def redis():
 
 
 def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch):
-    registry.update(redis, "machine", ["name=Worker", "max-agents=8"])
+    registry.update(redis, "machine", ["name=hive-ab23", "max-agents=8"])
     report = {
         "slots": [{"harness": "claude", "account": "one", "kind": "subscription", "cap": 4}],
         "interactive": {"claude": "", "codex": "default"},
@@ -55,7 +55,7 @@ def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch
 
     assert redis.ttl(orders.Orders(redis).pod("machine", orders.POD)) == orders.POD_SECONDS
     record = registry.show(redis, "machine")
-    assert record["name"] == "Worker"
+    assert record["name"] == "hive-ab23"
     assert record["max_agents"] == 8
     assert record["heartbeat_at"] == 123456
     assert record["beat_at"] == 123456
@@ -82,7 +82,7 @@ def test_beat_exports_the_registered_capabilities_before_launching(redis, monkey
         daemon.dispatch, "poll", lambda consumer: seen.append(daemon.os.environ[profile_chain.HIVE_CAPABILITIES])
     )
     monkeypatch.setenv(profile_chain.HIVE_CAPABILITIES, "headed")
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     daemon.beat(redis, "machine")
     registry.update(redis, "machine", ["capabilities=headed,gpu"])
     daemon.beat(redis, "machine")
@@ -572,7 +572,7 @@ def test_headroom_publishes_on_the_scheduler_cadence_until_stopped(monkeypatch):
 def test_headroom_keeps_a_registered_hive_live_while_its_beat_runs_long(redis, monkeypatch):
     from scripts.hive import headroom
 
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     registry.beat(redis, "machine", {"heartbeat_at": 1000})
     monkeypatch.setattr(headroom, "publish", lambda client, hive, now_ms: None)
     monkeypatch.setattr(daemon.time, "time", lambda: 200.25)

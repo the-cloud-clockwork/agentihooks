@@ -11,8 +11,21 @@ from scripts.hive import auth, cli, daemon, hive_state, purge, registry
 
 pytestmark = pytest.mark.unit
 
-SETTINGS = ["name=swarm-hive-003", "ephemeral=yes", "capabilities=anton", "master-swarms=rig", "max-agents=48"]
-CHART = {"name": "swarm-hive-003", "ephemeral": "yes", "capabilities": ["anton"], "master_swarms": ["rig"]}
+SETTINGS = [
+    "name=hive-ab23",
+    "made-as=swarm-hive-003",
+    "ephemeral=yes",
+    "capabilities=anton",
+    "master-swarms=rig",
+    "max-agents=48",
+]
+CHART = {
+    "name": "hive-ab23",
+    "made_as": "swarm-hive-003",
+    "ephemeral": "yes",
+    "capabilities": ["anton"],
+    "master_swarms": ["rig"],
+}
 REPORT = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
 
 
