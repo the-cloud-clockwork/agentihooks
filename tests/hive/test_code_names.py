@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.hive import auth, cli, code_names, invite, machine, names, registry, remove, rollout_halts
+from scripts.hive import auth, cli, code_names, invite, machine, names, nats_grant, registry, remove, rollout_halts
 from scripts.swarm.store import RedisStore
 
 pytestmark = pytest.mark.unit
@@ -272,3 +272,58 @@ def test_a_renamed_hive_is_invited_again_under_its_code_and_its_own_record(
         (code, "k8s/agentihooks-hive-swarm-hive-003"),
         (code, "k8s/agentihooks-hive-swarm-hive-003"),
     ]
+
+
+@pytest.mark.feature("hive-code-names")
+def test_the_check_names_every_old_name_and_a_herdr_code_no_hive_holds(
+    redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    herdr = Herdr("swarm-hive-003", "swarm-hive-001", "devbox")
+    before = code_names.outside(redis, herdr)
+    assert {"hive root is named swarm-master", "herdr holds swarm-hive-003"} <= set(before)
+    assert "the page shows swarm-hive-003" in before
+
+    code_names.assign(redis, herdr)
+    assert code_names.outside(redis, herdr) == []
+
+    herdr.saved.append({"id": "id-other", "label": "hive-zz99", "target": "ssh://worker@other:22"})
+    assert code_names.outside(redis, herdr) == ["herdr holds hive-zz99, a code no hive carries"]
+
+    monkeypatch.setattr(code_names.scope, "member", lambda: fleet["vm"])
+    monkeypatch.setattr(auth, "members", lambda client: pytest.fail("a joined hive reads no member records"))
+    assert code_names.outside(redis, herdr) == []
+
+
+@pytest.mark.feature("hive-code-names")
+def test_a_hive_that_moved_is_removed_with_the_files_its_worker_last_started_under(
+    redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_names.assign(redis, Herdr())
+    registry.update(redis, fleet["pod"], ["made-as=swarm-hive-moved"])
+    plans: list[remove.Plan] = []
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(remove, "remove", lambda store, bao, plan, host: plans.append(plan) or [])
+
+    assert cli.main(["remove", fleet["pod"], "--dry-run"]) == 0
+
+    assert [plan.release for plan in plans] == ["swarm-hive-moved"]
+
+
+@pytest.mark.feature("hive-code-names")
+@pytest.mark.parametrize("argv", [["revoke"], ["end-logins", "--until", "1"]])
+def test_a_renamed_hive_is_ended_by_its_old_name(
+    redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    code_names.assign(redis, Herdr())
+    ended: list[str] = []
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(cli, "_signer", lambda: None)
+    monkeypatch.setattr(cli, "_unlist", lambda member: [])
+    monkeypatch.setattr(auth, "user_left", lambda client, member: "")
+    monkeypatch.setattr(nats_grant, "retire", lambda client, signer, member, end: (ended.append(member) or [], None))
+    monkeypatch.setattr(nats_grant, "end_logins", lambda client, signer, member, until: ended.append(member) or "")
+
+    for given in ("swarm-hive-003", shown(redis, fleet["pod"])["name"], fleet["pod"]):
+        assert cli.main([*argv, given]) == 0
+
+    assert ended == [fleet["pod"]] * 3

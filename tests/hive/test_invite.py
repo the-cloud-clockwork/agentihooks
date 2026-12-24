@@ -136,6 +136,7 @@ def test_like_copies_the_addresses_and_ca_of_another_hive_and_mints_a_new_member
     env = _env(record["credential"])
     assert list(env) == [
         "AGENTIHOOKS_HIVE_ID",
+        "AGENTIHOOKS_HIVE_NAME",
         "AGENTIHOOKS_HIVE_URL",
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
         "AGENTIHOOKS_HIVE_REDIS_URL",
@@ -338,7 +339,7 @@ def test_the_invite_parser_names_its_record_and_addresses():
     helps = {choice.dest: choice.help for choice in sub._choices_actions}
     assert helps["invite"] == "Mint a hive member and write its credential into an OpenBao record"
     assert [(action.option_strings, action.dest, action.help) for action in sub.choices["invite"]._actions[1:]] == [
-        ([], "label", "hive member name"),
+        ([], "label", "hive name, hive- and four random characters; one is made when omitted"),
         (["--path"], "path", "OpenBao record under the secret mount; defaults to k8s/agentihooks-hive-LABEL"),
         (["--like"], "like", "OpenBao record of another hive to copy addresses and the ledger CA from"),
         (["--url"], "url", "this hive's endpoint as the new hive reaches it, for hive refresh"),

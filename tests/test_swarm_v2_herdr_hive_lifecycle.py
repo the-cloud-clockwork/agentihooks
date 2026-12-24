@@ -179,7 +179,7 @@ def test_readding_a_removed_name_clears_its_removal_record(tmp_path: Path, monke
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(argv, 0, "[]", "")
 
-    monkeypatch.setattr(machine, "_ui", ui)
+    monkeypatch.setattr(machine, "check_ui", ui)
     machine.save(store.redis, "operator", TARGET, LABEL, run)
 
     assert LABEL not in machine.removed(store.redis)
@@ -384,7 +384,7 @@ def test_adding_a_member_name_again_clears_its_removal_record(tmp_path: Path, mo
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(argv, 0, "[]", "")
 
-    monkeypatch.setattr(machine, "_ui", ui)
+    monkeypatch.setattr(machine, "check_ui", ui)
     machine.add(store.redis, "operator", TARGET, LABEL, machine.Delivery("https://ledger", "redis://localhost"), run)
 
     assert LABEL not in machine.removed(store.redis)
@@ -660,6 +660,19 @@ def test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout(tm
         "restored herdr machine hive-c from ssh://worker@hive-c",
     ]
     assert timeouts == [machine.HERDR_TIMEOUT_S, machine.HERDR_TIMEOUT_S]
+
+
+@pytest.mark.feature("hive-code-names")
+def test_a_renamed_hive_whose_machine_is_gone_is_restored_once_under_its_code(tmp_path: Path) -> None:
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    live: dict[str, dict[str, Any]] = {"swarm-hive-003": {}, LABEL: {}}
+    saved = {label: hive_lifecycle.SavedMachine(TARGET, (), None) for label in live}
+
+    lines = hive_lifecycle.restore(live, {}, {}, saved, tmp_path / "known_hosts", run, NOW)
+
+    assert lines == [f"restored herdr machine {LABEL} from {TARGET}"]
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")

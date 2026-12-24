@@ -379,8 +379,8 @@ def test_every_row_counts_registered_seats_masters_included_never_an_unregistere
     store = Store({"one": "running", "two": "running"}, registered)
     data = viewed(store, *ports_for([ROOT, AUTOMATION, POD_HIVE], readings, published=published))
     assert data["hives"]["rows"] == [
-        {"name": "swarm-master", "agents": 4, "starting": 0},
         {"name": "automation-vm", "agents": 1, "starting": 0},
+        {"name": "swarm-master", "agents": 4, "starting": 0},
         {"name": "swarm-hive-001", "agents": 1, "starting": 0},
     ]
     assert data["agents"] == {"total": 6, "of": 3, "starting": 0, "claude": 4, "codex": 2}

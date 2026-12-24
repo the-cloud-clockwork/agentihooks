@@ -16,7 +16,7 @@ from tests.hive.test_create import NAME, NOW, PR, RECORD, REPO, RESYNC, SIGNER, 
 from tests.hive.test_invite import LIKE, SWARM, URL, Bao, _bao
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
 
 PENDING = '[.[] | select(.state != "CLOSED")][0].url // ""'
 MESSAGE = f"Add worker hive {NAME}\n\nRendered by agentihooks hive create from {create_render.TEMPLATE_PATH}."
@@ -60,7 +60,7 @@ def world(tmp_path, monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    registry.update(redis, "root", ["ui=yes"])
+    registry.update(redis, "root", ["ui=yes", "name=hive-rt55"])
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "a.pub").write_text("ssh-ed25519 FIRST a\n")
     (tmp_path / ".ssh" / "b.pub").write_text("ssh-ed25519 SECOND b\n")

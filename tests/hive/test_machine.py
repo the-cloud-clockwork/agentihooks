@@ -192,7 +192,9 @@ def test_a_herdr_that_cannot_run_is_a_refusal(admin, error, message):
 
 def test_cli_add_passes_its_settings_and_names_the_member(admin, monkeypatch, capsys):
     calls = []
+    registry.update(admin, "root", ["ui=yes"])
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setattr(machine.subprocess, "run", Runner())
     monkeypatch.setattr(machine, "add", lambda *args, **kwargs: calls.append((args, kwargs)) or {"id": "ab12"})
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "root")
     monkeypatch.delenv("AGENTIHOOKS_DEPLOYMENT", raising=False)
@@ -202,7 +204,7 @@ def test_cli_add_passes_its_settings_and_names_the_member(admin, monkeypatch, ca
     assert cli.main(["add", TARGET, "--url", URL]) == 0
     assert cli.main(["add", TARGET, "--url", URL, "--redis-url", PUBLIC]) == 0
 
-    named = "swarm-hive-001"
+    [named] = admin.hvals(machine.MACHINES)
     assert calls == [
         ((admin, "root", TARGET, named, machine.Delivery(URL, "redis://own:6379/0", "PEM")), {}),
         ((admin, "root", TARGET, named, machine.Delivery(URL, PUBLIC, "PEM")), {}),

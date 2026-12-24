@@ -119,9 +119,10 @@ def test_every_way_to_give_a_name_refuses_one_outside_the_rule(redis: Any, given
     registry.update(redis, "root", ["max-agents=1"])
     redis.hset(registry.key("root"), "ui", "yes")
     delivery = machine.Delivery("https://hive.example", PUBLIC)
+    unread: Any = None
     for give in (
         lambda: registry.update(redis, "box", [f"name={given}"]),
-        lambda: invite.invite(redis, None, invite.Request(given, "k8s/x"), PUBLIC),
+        lambda: invite.invite(redis, unread, invite.Request(given, "k8s/x"), PUBLIC),
         lambda: machine.add(redis, "box", "ssh://worker@x", given, delivery, herdr()),
     ):
         registry.update(redis, "box", ["ui=yes"])
