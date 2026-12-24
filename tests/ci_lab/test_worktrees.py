@@ -166,6 +166,26 @@ def test_fetch_passes_its_timeout_to_the_lab_remote_fallback_too(tmp_path: Path,
         mirror.fetch(head, timeout=1e-9)
 
 
+@pytest.mark.feature("lab-scheduler-git-fetch-bound")
+def test_worker_mirror_fetch_keeps_the_unbounded_default(
+    tmp_path: Path, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head = _commit(origin, "a", "a")
+    mirror = worktrees.Mirror(tmp_path / "node", tmp_path / "store", origin.as_uri())
+    bounds: list[float | None] = []
+    run = subprocess.run
+
+    def recorded(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "fetch" in argv:
+            bounds.append(kwargs["timeout"])
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    assert mirror.fetch(head) is True
+    assert mirror.fetch(head) is False
+    assert bounds == [None]
+
+
 def _graded(tmp_path: Path, origin: Path, lab: Path) -> str:
     _git(tmp_path, "init", "-q", "--bare", str(lab))
     side = tmp_path / "side"
