@@ -1937,7 +1937,8 @@ def prepush_type_proof() -> bool:
         git("commit", "-q", "-m", "probe")
         jobs = {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
         suite = {"branch": None, "commit": {"tree": {"oid": git("rev-parse", "HEAD^{tree}")}}, "checkRuns": jobs}
-        for runs in ([], [{"url": "https://example.com/1", "checkSuite": suite}]):
+        answers: list[list[dict[str, Any]]] = [[], [{"url": "https://example.com/1", "checkSuite": suite}]]
+        for runs in answers:
             said = StringIO()
             with (
                 patch.object(ci_prepush, "plan", return_value=[]),

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from threading import Thread
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import merge_queue
 from scripts.swarm.store import SwarmError
@@ -77,14 +77,13 @@ class Asked:
 
 def _keep(push: Push, state: str, link: str) -> None:
     """Add the push to the gate log of the swarm it is made in, where the pushes without a proof are counted."""
-    from scripts.gates import log
-    from scripts.gates.base import Who
+    from scripts.gates import base, log
 
-    who = Who.from_env()
+    who, rows = cast(Any, base).Who.from_env(), cast(Any, log)
     if not who.swarm:
         return
     reason = f"{state} head={push.head} tree={push.tree} branch={push.branch} {link}".rstrip()
     try:
-        log.append(who.swarm, log.Row.of("type-proof", "observe", who, "landing" if push.landing else "push", reason))
+        rows.append(who.swarm, rows.Row.of("type-proof", "observe", who, "landing" if push.landing else "push", reason))
     except OSError as error:
         print(f"ci_prepush: type proof notice not logged: {error}")
