@@ -19,7 +19,7 @@ def own_slug(slug: str) -> frozenset[str]:
 
 
 def watcher(since: int, everything: bool = False, name: str = BOSS) -> watch_ledger.Watch:
-    return watch_ledger.Watch(SimpleNamespace(all=everything, name=name, slug=SLUG, since_rev=since), None, None)
+    return watch_ledger.Watch(SimpleNamespace(all=everything, name=name, slug=SLUG, since_rev=since), "", None)
 
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")

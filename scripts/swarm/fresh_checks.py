@@ -626,12 +626,13 @@ def quick_master_grace() -> bool:
     document = "\n".join([check.TITLE, *(f"## {name}\n{check.NONE}" for name in check.HEADINGS), check.MARKER])
 
     def answers(age_ms: int) -> tuple[bool, int]:
-        clock, said = Mock(return_value=1), StringIO()
+        clock, said, herdr = Mock(return_value=1), StringIO(), Mock()
+        herdr.bare.return_value = False
         with (
             TemporaryDirectory() as home,
             patch.object(grace, "_now_ms", clock),
             patch.object(recovery, "refusal", return_value=""),
-            patch.object(tick, "LiveHerdr", return_value=Mock(**{"bare.return_value": False})),
+            patch.object(tick, "LiveHerdr", return_value=herdr),
             redirect_stdout(said),
             redirect_stderr(StringIO()),
         ):
