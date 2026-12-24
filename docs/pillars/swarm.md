@@ -2996,8 +2996,10 @@ handover, files the same `promo-<run id>-<n>` task once.
 When the log of a failed unit job cannot be read, the watch leaves the run unhandled and reads it again on the next
 pass. It counts those passes per run and job in `<prefix>:swarm:<id>:promotion:unread-logs`. After three passes it stops
 reading that log, files the fixer by job name with the words `its log could not be read in 3 passes`, and raises the
-promotion alert naming the run and the job. The counts are deleted when the run is marked handled. The number of passes
-is fixed in `scripts.swarm.promotion_watch` (`UNREAD_PASSES`). No setting changes it.
+promotion alert naming the run and the job. A job whose annotations carry an outage sign joins the
+[infrastructure outage](#runner-outage-runs) then instead of getting a fixer. Until the third pass the other failed jobs
+of the run wait too. The counts are deleted when the run is marked handled. The number of passes is fixed in
+`scripts.swarm.promotion_watch` (`UNREAD_PASSES`). No setting changes it.
 
 A run whose failed jobs all failed only at the `Check dev still points at this commit` step, with the annotation that
 `dev` advanced before Sonar analysis, is still reported as superseded and files nothing. Failed jobs that lost their
