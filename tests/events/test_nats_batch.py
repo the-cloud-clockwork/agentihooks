@@ -87,9 +87,9 @@ def test_a_batch_read_answers_a_key_that_is_written_again_before_it_was_sent(
             for key in keys:
                 store.create(key, b"x" * (8_000_000 // held))
             monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
-            entries = dict(zip([*keys, "new"], store.get_many([*keys, "new"])))
-            assert [key for key in keys if entries[key] is None] == []
-            assert [entries[key] and entries[key].value for key in (first, keys[-1])] == [b"again", b"again"]
+            read = {entry.key: entry.value for entry in store.get_many([*keys, "new"]) if entry}
+            assert [key for key in keys if key not in read] == []
+            assert (read[first], read[keys[-1]]) == (b"again", b"again")
         finally:
             bus.close()
 
