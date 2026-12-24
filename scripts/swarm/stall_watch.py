@@ -90,7 +90,7 @@ def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
 
 @dataclass(frozen=True)
 class Watch:
-    store: object
+    store: RedisStore
     slug: str
     ledger: object
     view: Callable
@@ -122,6 +122,7 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
         watch.store.redis.hdel(_key(watch, ANSWERED), *ended)
     for task in held:
         if _waiting(watch, task, rows):
+            _keep_alerted(watch, task["id"], marks, seen)
             continue
         actions += _pull_request(watch, mail, task, limit, marks, seen)
     actions += _unclaimed(watch, mail, rows, limit, marks, seen)
@@ -129,6 +130,16 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
     if seen:
         watch.store.redis.hset(_key(watch, SEEN), mapping=seen)
     return actions + _escalate(watch, rows)
+
+
+def _keep_alerted(watch: Watch, tid: str, marks: dict[str, Any], seen: dict[str, int]) -> None:
+    """Keep the start of a waiting task's stall that already alerted; a start later than the alert is a new stall."""
+    store = watch.store
+    raw = store.redis.hget(store.key(watch.slug, ALERTS), tid) or store.redis.hget(store.key(watch.slug, ANSWERED), tid)
+    row = json.loads(raw or "{}")
+    mark = f"{tid}:{row.get('case')}"
+    if mark in marks and int(marks[mark]) <= row["at"]:
+        seen[mark] = int(marks[mark])
 
 
 def _waiting(watch, task, rows):
