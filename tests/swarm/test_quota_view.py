@@ -69,6 +69,18 @@ def test_the_mode_comes_from_the_config_not_the_stored_decision():
     )
 
 
+@pytest.mark.feature("swarm-quota-scaling-mode")
+def test_a_quota_swarm_names_its_paced_budget_burn_and_hours_to_reset():
+    pace = {"claude": {"budget": 3, "burn": 1.5, "hours": 2.0}, "codex": {"budget": 0, "burn": None, "hours": None}}
+    decision = {**DECISION, "accounts": [], "autoscale": {**AUTOSCALE, "pace": pace}}
+    assert quota_view.scaling_line(decision, LIVE, "quota") == (
+        "scaling quota, live of ceiling eng 2 of 6, ci 1 of 2, plan 0 of 1, free quota seats claude 1 and codex 0, "
+        "paced budget claude 3 and codex 0, burn per session hour claude 1.5 and codex unknown percent of the week, "
+        "hours to reset claude 2.0 and codex unknown, because Quota seats 4 (claude 3, codex 1); host room 5; "
+        "ceiling 9 of 9"
+    )
+
+
 def test_a_decision_without_free_seat_counts_names_no_seats():
     decision = {key: value for key, value in DECISION.items() if key != "placeable"}
     assert quota_view.scaling_line(decision, LIVE, "manual") == (

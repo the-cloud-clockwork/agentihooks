@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from scripts.routing.master_account import MasterAccount
-from scripts.swarm import capacity, master_pin, preempt, quota_notice, tick
+from scripts.swarm import capacity, master_pin, preempt, quota_notice, quota_samples, tick
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import cpu_worker, quota_compute, quota_path
@@ -331,3 +331,46 @@ def test_unchanged_quota_inputs_apply_once_after_the_isolated_first_read(
     assert len(applied) == 1
     assert applied[0] is second["prepared"]
     assert parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+
+
+@pytest.mark.feature("swarm-quota-scaling-mode")
+@pytest.mark.parametrize("path", ["inline", "worker"])
+@pytest.mark.parametrize(("scaling", "target"), [("auto", 6), ("quota", 3)])
+def test_the_tick_paces_a_quota_swarm_by_its_stored_samples(
+    real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, path: str, scaling: str, target: int
+) -> None:
+    parent, now = real_parent, 1_000_000
+    reset = now + 17 * 3600
+    parent.readings[0] = replace(parent.readings[0], cap=6, week_left=56, week_resets_at=reset)
+    for observed, left in ((now - 7200, 60.0), (now, 56.0)):
+        reading = quota_samples.Sample(observed, left, reset, 2)
+        parent.store.redis.rpush(quota_samples.key("claude", "a"), quota_samples.encode(reading))
+    parent.store.update("sw", scaling=scaling)
+    config = parent.store.config("sw")
+    monkeypatch.setattr(cpu_worker.WORKER, "run", inline)
+    args = ("sw", config, parent.store, parent.ledger, parent.runtime, now * 1000)
+    if path == "inline":
+        capacity.apply(*args)
+    else:
+        quota_path.refresh(*args, Deadline.after(60))
+
+    scaled = capacity.read(parent.store, "sw")["autoscale"]
+    assert f" of {target}" in scaled["reason"]
+    assert scaled.get("pace") == (
+        {
+            "claude": {"budget": 3, "burn": 1.0, "hours": 17.0},
+            "codex": {"budget": 0, "burn": None, "hours": None},
+        }
+        if scaling == "quota"
+        else None
+    )
+
+
+@pytest.mark.feature("swarm-quota-scaling-mode")
+def test_a_moved_pace_reading_is_not_a_changed_quota_input() -> None:
+    def found(hours: float, eng: int) -> dict[str, Any]:
+        autoscale = {"ceilings": {"eng": eng}, "pace": {"claude": {"budget": 3, "burn": 1.0, "hours": hours}}}
+        return {"numeric": {}, "heads": None, "reservations": [], "details": {"autoscale": autoscale}}
+
+    assert quota_path.snapshot_authority(found(17.0, 3)) == quota_path.snapshot_authority(found(16.9, 3))
+    assert quota_path.snapshot_authority(found(17.0, 3)) != quota_path.snapshot_authority(found(17.0, 2))
