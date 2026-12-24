@@ -275,7 +275,11 @@ def test_dispatch_runs_restore_durations_and_the_base_baseline_on_the_app_token(
         "Mark the dev artifacts restored",
     ]
     find = _step(steps, "Find the dev push run of the dispatched base")
-    assert find["env"] == {"GH_TOKEN": "${{ steps.app-token.outputs.token }}", "BASE": "${{ inputs.base }}"}
+    assert find["env"] == {
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "BASE": "${{ inputs.base }}",
+        "GRADED": "${{ github.event.inputs.head || github.sha }}",
+    }
     assert _step(steps, "Download the dev durations")["with"]["run-id"] == (
         "${{ steps.dev-run.outputs.id || steps.base-run.outputs.id }}"
     )
