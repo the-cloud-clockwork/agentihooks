@@ -40,6 +40,6 @@ def command_prefix(box: Any, step: str, args: list[str]) -> None:
 
 def argument_file(box: Any, argv: list[str], batch: list[str], folder: Path) -> None:
     selection = folder / "selection.txt"
-    selection.write_text("\n".join(_nodes(batch)))
+    selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     # ok: lab-test-argument-file
     box.run([*argv, f"@{selection}"], 1, True)

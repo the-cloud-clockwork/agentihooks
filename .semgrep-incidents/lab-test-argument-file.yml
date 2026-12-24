@@ -2,15 +2,19 @@ rules:
   - id: lab-test-argument-file
     languages: [python]
     severity: ERROR
-    message: Write selected pytest node ids to an argument file before launching the sandbox; one parameter id can exceed the kernel argument limit.
+    message: Write selected pytest node ids to an argument file before launching the sandbox; one parameter id can exceed the kernel argument limit. Only the command prefix, argv or SHELL, may be spread into the launch.
     paths:
       include:
-        - /scripts/ci_lab/run_tests.py
+        - /scripts/ci_lab/
         - lab-test-argument-file.py
-    pattern-either:
-      - pattern: $BOX.run([..., *_nodes($BATCH), ...], ...)
-      - patterns:
-          - pattern-inside: |
-              $NODES = _nodes($BATCH)
-              ...
-          - pattern: $BOX.run([..., *$NODES, ...], ...)
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $BOX.run([..., *$NODES, ...], ...)
+              - metavariable-regex:
+                  metavariable: $NODES
+                  regex: ^(?!(argv|SHELL)$)
+          - pattern: $BOX.run($ARGV + $NODES, ...)
+      - metavariable-regex:
+          metavariable: $BOX
+          regex: ^(?!subprocess$)
