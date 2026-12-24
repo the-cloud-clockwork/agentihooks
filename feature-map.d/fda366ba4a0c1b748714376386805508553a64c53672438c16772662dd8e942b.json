@@ -1,6 +1,6 @@
 {
   "id": "hive-two-pods-remove-and-rename",
-  "origin": "task",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-11-remove-and-rename",
   "behaviour": "A hive that runs as two pods has the herdr terminals NAME-0 and NAME-1. Hive remove stops the services over both routes, names one it cannot reach and still stops the other. Hive code-names renames both to the hive's code with the pod number kept, on a rerun and on a joined host too, and gives the two terminals of a hive no store knows one shared code. A hive or member that carries such a name as its own, now or before its rename, is never reached or renamed as a pod of the other hive, and a hive of one pod is removed and renamed as before. The terminal sync reads member records only when a pod of a removed hive is saved, so a host that may not read them keeps syncing.",
   "seam": "scripts.hive.machine terminal_hive and carried, scripts.hive.remove.stop_services, scripts.hive.code_names.assign, and hive_lifecycle.retirements",

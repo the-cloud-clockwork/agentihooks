@@ -1,6 +1,6 @@
 {
   "id": "herdr-hive-pod-terminals",
-  "origin": "task",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-09-deployment-repo",
   "behaviour": "A herdr machine named after a hive with -0 or -1 added is the terminal of one pod of that hive. The operator sync saves both entries while the hive is registered, never disables either while the hive is live, enables both once it lives again, adds each missing one back at its own port although both pods share one address, and removes both with the hive. A hive that itself carries such a name wins over the reading as a pod, hive remove given a pod's label never reaches the hive, and the single terminal a hive had before does not come back beside its pod terminals.",
   "seam": "scripts.hive.machine pod_hive and label_member, and hive_lifecycle.reconcile through the operator Service run_pass",

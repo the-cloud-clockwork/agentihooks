@@ -155,11 +155,12 @@ def named_member(redis: "Redis", label: str) -> str | None:
 
 
 def pod_hive(label: str) -> str | None:
-    """The hive whose pod a herdr label names, by its text alone: hive-jr63-1 is a pod of hive-jr63."""
+    """The hive whose pod a herdr label names, by its text alone: hive-jr63-1 is a pod of hive-jr63. A headed hive
+    runs in no pod."""
     found = POD.fullmatch(label)
-    if found and (names.valid(found["hive"]) or found["hive"].startswith("swarm-hive-")):
-        return found["hive"]
-    return None
+    hive = found["hive"] if found else ""
+    counted = names.COUNTED.fullmatch(hive) and not hive.startswith("swarm-master")
+    return hive if names.valid(hive) or counted else None
 
 
 def carried(records: Iterable[Mapping[str, Any]]) -> set[str]:
