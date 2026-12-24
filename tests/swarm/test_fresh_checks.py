@@ -1333,3 +1333,30 @@ def test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_un
 
     with patch.object(fresh_checks.subprocess, "run", run):
         assert fresh_proof.CHECKS["missing-skill-home"]() is not bool(fault)
+
+
+@pytest.mark.feature("refresh-job-ends-itself")
+@pytest.mark.parametrize("fault", ["", "never ends", "ends well", "no step", "no stack", "slow line"])
+def test_the_refresh_job_check_fails_once_the_job_hangs_or_logs_too_little_or_blanks_are_slow(fault: str) -> None:
+    from scripts.doctor import ci_read
+
+    real = subprocess.run
+    unbounded = re.compile(ci_read.TEST.pattern.replace(r"(?<!\s)", ""))
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if fault == "never ends":
+            raise subprocess.TimeoutExpired(command, 60)
+        done = real(command, **options)
+        if fault == "ends well":
+            done.returncode = 0
+        elif fault == "no step":
+            done.stderr = done.stderr.replace("probe: step hung started\n", "")
+        elif fault == "no stack":
+            done.stderr = done.stderr.replace("in never_returns\n", "")
+        return done
+
+    with (
+        patch.object(fresh_checks.subprocess, "run", run),
+        patch.object(ci_read, "TEST", unbounded if fault == "slow line" else ci_read.TEST),
+    ):
+        assert fresh_proof.CHECKS["refresh-job-ends-itself"]() is not bool(fault)

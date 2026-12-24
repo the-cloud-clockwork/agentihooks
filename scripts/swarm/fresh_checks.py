@@ -2357,3 +2357,38 @@ def missing_skill_home() -> bool:
         text = persona.read_text() if persona.is_file() else ""
     warned = any(line.startswith("WARNING") and skill in line for line in done.stderr.splitlines())
     return done.returncode == 0 and warned and "/swarm-master" in text and skill not in text
+
+
+HUNG_REFRESH_JOB = """
+import re
+from scripts.swarm import refresh_job
+
+def never_returns():
+    re.search("(a+)+$", "a" * 64 + "b")
+
+refresh_job.connect = refresh_job._logged_step("probe", "hung", never_returns)
+refresh_job.LIMIT_S = 1
+refresh_job.main(["probe"])
+"""
+
+
+def refresh_job_ends_itself() -> bool:
+    """Whether a refresh job with a step that never returns ends itself with that step and its stack in its output, and
+    a test line that holds 32,000 blanks is read in under a second."""
+    import sys
+
+    from scripts.doctor import ci_read
+
+    command = [sys.executable, "-c", HUNG_REFRESH_JOB]
+    root = Path(__file__).resolve().parents[2]
+    try:
+        job = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
+    logged, ended, stack = job.stderr.partition("Timeout (0:00:01)!\n")
+    named = logged.endswith("probe: step hung started\n") and "in never_returns\n" in stack
+    nodeid = f"tests/test_probe.py::test_body[[{' ' * 32_000}]]"
+    started = time.thread_time()
+    found = ci_read.test_results(f"PASSED {nodeid} \n", "probe")
+    read = time.thread_time() - started < 1 and [test["nodeid"] for test in found] == [nodeid]
+    return job.returncode == 1 and bool(ended) and named and read

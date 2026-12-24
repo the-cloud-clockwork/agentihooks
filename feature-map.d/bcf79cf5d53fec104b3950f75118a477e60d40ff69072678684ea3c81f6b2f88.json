@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.refresh_job.main, run as its own process",
   "tests": [
     "tests/swarm/test_refresh_job.py::test_a_job_with_a_step_that_never_returns_ends_itself_and_logs_the_step_and_its_stack",
-    "tests/swarm/test_refresh_job.py::test_main_arms_its_end_inside_the_lock_time_before_it_connects_and_disarms_it"
+    "tests/swarm/test_refresh_job.py::test_main_arms_its_end_inside_the_lock_time_before_it_connects_and_disarms_it",
+    "tests/swarm/test_fresh_checks.py::test_the_refresh_job_check_fails_once_the_job_hangs_or_logs_too_little_or_blanks_are_slow"
   ]
 }
