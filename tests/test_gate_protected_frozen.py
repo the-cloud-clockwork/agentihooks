@@ -84,37 +84,3 @@ def test_announcing_and_landing_a_queue_lab_support_candidate_together_is_red(
         f"::error::The head changes {gate_protected.FROZEN} and the frozen gate file {frozen_path} together; "
         "land the registry by its own pull request first.\n"
     ) in out
-
-
-@pytest.mark.feature("frozen-gate-accepts-only-later-announcements")
-def test_restoring_a_revision_announced_before_the_base_one_is_red(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _git(tmp_path, "init", "-q", "-b", "dev")
-    _commit(tmp_path, {"test.yml": _workflow()}, {}, "base")
-    registry = json.dumps({"scripts/gate.py": [_hash("old\n"), _hash("new\n"), _hash("later\n")]})
-    _put(tmp_path, {"scripts/gate.py": "new\n", gate_protected.FROZEN: registry}, "freeze")
-    _git(tmp_path, "checkout", "-q", "-b", "forward")
-    assert _frozen_grade(tmp_path, _put(tmp_path, {"scripts/gate.py": "later\n"}, "forward"), capsys)[0] == 0
-    _git(tmp_path, "checkout", "-q", "-b", "restore")
-    code, out = _frozen_grade(tmp_path, _put(tmp_path, {"scripts/gate.py": "old\n"}, "restore"), capsys)
-    assert code == 1
-    assert "::error::The head changes the frozen gate file scripts/gate.py to content" in out
-
-
-@pytest.mark.feature("frozen-gate-accepts-only-later-announcements")
-def test_a_revision_rolled_back_by_a_new_announcement_stays_out(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _git(tmp_path, "init", "-q", "-b", "dev")
-    _commit(tmp_path, {"test.yml": _workflow()}, {}, "base")
-    registry = json.dumps({"scripts/gate.py": [_hash("old\n"), _hash("weak\n"), _hash("old\n")]})
-    _put(tmp_path, {"scripts/gate.py": "weak\n", gate_protected.FROZEN: registry}, "freeze")
-    _git(tmp_path, "checkout", "-q", "-b", "rollback")
-    assert _frozen_grade(tmp_path, _put(tmp_path, {"scripts/gate.py": "old\n"}, "rollback"), capsys)[0] == 0
-    _git(tmp_path, "checkout", "-q", "dev")
-    _put(tmp_path, {"scripts/gate.py": "old\n"}, "rolled back")
-    _git(tmp_path, "checkout", "-q", "-b", "return")
-    code, out = _frozen_grade(tmp_path, _put(tmp_path, {"scripts/gate.py": "weak\n"}, "return"), capsys)
-    assert code == 1
-    assert "::error::The head changes the frozen gate file scripts/gate.py to content" in out

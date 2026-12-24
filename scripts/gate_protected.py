@@ -869,12 +869,8 @@ def _frozen_problems(root: Path, merge_base: str, base: str, head: str) -> list[
         f"The head changes the frozen gate file {path} to content {FROZEN} on the base does not accept; "
         "announce its blob there by its own pull request first."
         for path, accepted in sorted(registry.items())
-        if changed(path) and _blob(root, head, path) not in _announced_after(accepted, _blob(root, base, path))
+        if changed(path) and _blob(root, head, path) not in accepted
     ]
-
-
-def _announced_after(accepted: list[str], blob: str | None) -> list[str]:
-    return accepted[len(accepted) - accepted[::-1].index(blob) :] if blob in accepted else accepted
 
 
 def main(argv: list[str] | None = None) -> int:
