@@ -24,6 +24,7 @@ import fnmatch
 import os
 import re
 import shlex
+import sys
 from typing import Optional
 
 _RE_FLAGS = re.IGNORECASE | re.DOTALL
@@ -397,6 +398,96 @@ def _controls_disabled(session_id: str) -> bool:
         return False
 
 
+SERVICE_POD_PROGRAM = "service-pod-program"
+_SERVICE_NAMESPACES = ("agentihooks-swarm", "agentihooks")
+_SERVICE_POD_PREFIX = "agentihooks-swarm-"
+_EXEC_VALUE_FLAGS = (*_VALUE_FLAGS, "--context", "--kubeconfig", "--cluster", "--user", "--request-timeout")
+_PROGRAM = re.compile(r"python[\d.]*|(?:ba|da|a|z|k)?sh|.+\.(?:py|sh)")
+
+
+def _exec_target(words: list[str]) -> Optional[tuple[str, str]]:
+    """Return the namespace, empty when none is named, and the pod of the kubectl words before `--`; None when they
+    are not an exec."""
+    namespace = ""
+    positional: list[str] = []
+    remaining = iter(words)
+    for word in remaining:
+        flag, sep, value = word.partition("=")
+        if flag in _EXEC_VALUE_FLAGS:
+            value = value if sep else next(remaining, "")
+            namespace = value if flag in ("-n", "--namespace") else namespace
+        elif not word.startswith("-"):
+            positional.append(word)
+    if len(positional) < 2 or positional[0] != "exec":
+        return None
+    return namespace, positional[1].rpartition("/")[2]
+
+
+def _in_service(namespace: str, pod: str) -> bool:
+    return namespace in _SERVICE_NAMESPACES if namespace else pod.startswith(_SERVICE_POD_PREFIX)
+
+
+def _service_pod_programs(command: str) -> list[tuple[str, str, str]]:
+    """Return each (namespace, pod, program) of a Python or shell program the command starts through kubectl exec in
+    a pod of the swarm's services, once each; none for a command the shell parser cannot read."""
+    from hooks.context.shell_commands import commands
+
+    if "kubectl" not in command:
+        return []
+    found: dict[tuple[str, str, str], None] = {}
+    try:
+        for tokens in commands(command):
+            if os.path.basename(tokens[0]) != "kubectl" or "--" not in tokens:
+                continue
+            end = tokens.index("--")
+            target = _exec_target(tokens[1:end])
+            if target is None or not _in_service(*target):
+                continue
+            for inner in commands(shlex.join(tokens[end + 1 :])):
+                program = os.path.basename(inner[0])
+                if _PROGRAM.fullmatch(program):
+                    found[(*target, program)] = None
+    except ValueError:
+        return []
+    return list(found)
+
+
+def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
+    """Leave one event for each program started in a service pod and, in a swarm session, one observe row in the
+    swarm's gate log. Log only: the call always runs."""
+    programs = _service_pod_programs(command)
+    if not programs:
+        return
+    from hooks.observability import otel
+    from scripts.gates import log
+    from scripts.gates.base import Who
+
+    slug = os.environ.get("AGENTIHOOKS_SWARM")
+    who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    for namespace, pod, program in programs:
+        otel.emit_event(
+            _OTEL_KUBECTL_MUTATION,
+            {
+                "session.id": session_id,
+                "rule": SERVICE_POD_PROGRAM,
+                "namespace": namespace,
+                "pod": pod,
+                "program": program,
+                "action": "observe",
+            },
+        )
+        if not slug:
+            continue
+        reason = (
+            f"{program} started through kubectl exec in {namespace or 'the current namespace'}/{pod}, inside the "
+            "memory limit of that service; run it in a separate pod or job with its own memory limit"
+        )
+        try:
+            log.append(slug, log.Row.of(SERVICE_POD_PROGRAM, "observe", who, tool, reason))
+        except OSError as error:
+            print(f"service pod program not logged: {error}", file=sys.stderr)
+
+
 def check_kubectl_mutation_command(command: str) -> Optional[str]:
     """Return a rejection message if `command` is a forbidden mutation.
 
@@ -488,3 +579,4 @@ def check_kubectl_mutation(payload: dict) -> None:
         global _last_violation
         _last_violation = reason
         raise BlockAction(reason)
+    _log_service_pod_programs(command, session_id, str(payload.get("tool_name", "")))
