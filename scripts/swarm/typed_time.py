@@ -49,7 +49,8 @@ def last(slug: str, name: str) -> int | None:
 def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
     """Write the kept time to the store unless the store already took it; ``typed`` stands in for a file that could
     not be written."""
-    at = max(last(slug, name) or 0, typed)
+    kept = last(slug, name)
+    at = max(kept or 0, typed)
     if not at or at == _read(_file(slug, name, SENT)):
         return
     idle.prompted(redis, slug, name, at)  # pyright: ignore[reportUnknownMemberType]
