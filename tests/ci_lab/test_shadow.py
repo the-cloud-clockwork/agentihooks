@@ -320,6 +320,28 @@ def test_deliveries_that_carry_no_verdict_record_nothing(recorder: shadow.Shadow
     assert client.smembers("agentihooks-ci:shadow-unmapped") == {"docs", "lab-shadow/docs"}
 
 
+@pytest.mark.feature("lab-shadow-comparison")
+def test_a_repeated_unmapped_name_reaches_the_store_once_and_a_failed_write_is_tried_again(
+    recorder: shadow.Shadow, client: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store: Any = client.sadd
+    sent: list[str] = []
+
+    def sadd(key: str, name: str) -> Any:
+        sent.append(name)
+        if len(sent) == 1:
+            raise ConnectionError("the store is away")
+        return store(key, name)
+
+    monkeypatch.setattr(client, "sadd", sadd)
+    with pytest.raises(ConnectionError):
+        recorder.observe(delivery("docs"))
+    for name in ("docs", "docs", "sonar", "docs", "sonar"):
+        assert recorder.observe(delivery(name, head=OTHER)) is None
+    assert sent == ["docs", "docs", "sonar"]
+    assert client.smembers(shadow.UNMAPPED_KEY) == {"docs", "sonar"}
+
+
 def test_the_lab_check_run_summary_names_the_grader_revision() -> None:
     assert shadow.grader_revision(lab("lint", grader="abc123")["check_run"]["output"]["summary"]) == "abc123"
     assert shadow.grader_revision("Run: 1\nGrader revision: def456\nDetails: x") == "def456"
