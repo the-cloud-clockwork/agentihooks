@@ -112,7 +112,7 @@ def test_the_nats_records_raise_ours_in_a_process_that_made_no_redis_client() ->
     code = (
         "from scripts.inbox import record_layout\n"
         "from scripts.storage.errors import StoreError\n"
-        "print(issubclass(record_layout.ResponseError, StoreError))"
+        "print(issubclass(record_layout.redis.ResponseError, StoreError))"
     )
     assert _run(code).strip() == "True"
 

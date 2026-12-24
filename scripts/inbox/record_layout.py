@@ -17,11 +17,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
-from redis.exceptions import ResponseError
-
 from scripts.events.record_names import HEADS, PARTS, bucket_of, token
 from scripts.inbox.records import key_of
-from scripts.storage import redis_backend  # noqa: F401
+from scripts.storage.redis_backend import redis
 
 STRING, HASH, LIST, SET, ZSET, STREAM, NONE = "string", "hash", "list", "set", "zset", "stream", "none"
 WRONG_TYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -364,7 +362,7 @@ class View:
     def entry(self, key: str) -> Entry:
         if key not in self.entries:
             if self.bucket and bucket_of(key) != self.bucket:
-                raise ResponseError(TWO_BUCKETS)
+                raise redis.ResponseError(TWO_BUCKETS)
             self.entries[key] = self._read(key)
         return self.entries[key]
 
@@ -379,7 +377,7 @@ class View:
         """The body under key, None when there is none; a key of another type is refused."""
         entry = self.entry(key)
         if entry.kind not in (NONE, kind):
-            raise ResponseError(WRONG_TYPE)
+            raise redis.ResponseError(WRONG_TYPE)
         return entry.body
 
     def opened(self, key: str, kind: str) -> Any:
