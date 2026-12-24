@@ -46,13 +46,21 @@ AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
 Fetch = Callable[[str], list[dict[str, Any]]]
 
 
+def grades_another_commit(environ: Mapping[str, str]) -> bool:
+    """Return whether the gate run names a head other than its own commit, which carries the lab's checks."""
+    if "GITHUB_EVENT_PATH" not in environ:
+        return False
+    inputs = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text()).get("inputs") or {}
+    return inputs.get("head", "") not in ("", environ["GITHUB_SHA"])
+
+
 def authority(grader_root: Path, event: str, environ: Mapping[str, str]) -> dict[str, str]:
     """Return the authoritative output: the base's gates as a JSON object on pull requests, merge groups and
-    dispatched gate runs, nothing elsewhere."""
+    dispatched gate runs, nothing elsewhere. A gate run that grades another commit than its own has none."""
     readers = {PULL_REQUEST: cutover, GATE: cutover, MERGE_GROUP: queue_cutover}
     if event not in readers:
         return {}
-    gates = readers[event](grader_root, environ)
+    gates = [] if event == GATE and grades_another_commit(environ) else readers[event](grader_root, environ)
     return {"authoritative": json.dumps({gate: True for gate in gates}, sort_keys=True)}
 
 
