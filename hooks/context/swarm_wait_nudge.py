@@ -21,8 +21,8 @@ LOOP_RE = re.compile(
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
 RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
 LOG_VIEWS = frozenset({"--log", "--log-failed"})
-LOG_PATH_RE = re.compile(r"/logs\b")
-JOB_NUMBER_RE = re.compile(r"\bdatabaseId\b|\.id\b")
+LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
+JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WAITED_READ = "waited-run-read"
 
 
@@ -151,9 +151,11 @@ def _seeks_log(found: list[list[str]]) -> bool:
     """Whether the commands read a log, or the job numbers a log is fetched with, which no wait notice replaces."""
     for args in map(_gh_args, found):
         text = " ".join(args)
-        if any(arg.split("=")[0] in LOG_VIEWS for arg in args) or LOG_PATH_RE.search(text):
-            return True
-        if "jobs" in text and JOB_NUMBER_RE.search(text):
+        if (
+            any(arg.split("=")[0] in LOG_VIEWS for arg in args)
+            or LOG_PATH_RE.search(text)
+            or JOB_NUMBER_RE.search(text)
+        ):
             return True
     return False
 
@@ -176,9 +178,11 @@ def _covered(slug: str, name: str) -> set[str]:
 
 def _covered_notice(slug: str, name: str, payload: dict[str, Any]) -> str:
     """What a worker is told that reads the status of a run its own open wait covers."""
-    if payload.get("tool_name") not in WAIT_TOOLS:
+    tool_input = payload.get("tool_input") or {}
+    command = str(tool_input.get("command") or tool_input.get("cmd") or "")
+    if payload.get("tool_name") not in WAIT_TOOLS or "gh" not in command:
         return ""
-    read = _status_runs(_loop_commands(str((payload.get("tool_input") or {}).get("command") or "")))
+    read = _status_runs(_loop_commands(command))
     covered = sorted(read & _covered(slug, name)) if read else []
     if not covered:
         return ""

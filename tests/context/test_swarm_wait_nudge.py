@@ -420,7 +420,7 @@ def test_a_monitor_cannot_start_a_full_run_view(worker):
 WAITED = "https://github.com/o/r/actions/runs/123"
 
 
-WANTED = [
+LOG_LOOKUPS = [
     "gh run view 123 --json jobs --jq '.jobs[]|select(.conclusion==\"failure\")|.databaseId'",
     "gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[]|[.id,.name]|@tsv'",
     "gh run view 123 --json status; gh run view 123 --log-failed",
@@ -447,6 +447,9 @@ def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ("gh api repos/o/r/actions/runs/123/jobs?per_page=100", "123"),
         ("for r in 789 123; do gh run view $r -R o/r --json status & done; wait", "123"),
         ("for run in 789 456\ndo gh api repos/o/r/actions/runs/${run}/jobs; done", "456"),
+        ("gh api repos/o/logs/actions/runs/123 --jq .status", "123"),
+        ("gh api repos/o/r/actions/runs/123 --jq '.jobs_url, .id'", "123"),
+        ("gh run view 123 --json databaseId,jobs --jq '.databaseId,(.jobs[]|.name)'", "123"),
         ("for r in o/r; do for run in 123 789; do gh run view $run -R $r --json status; done; done", "123"),
     ],
 )
@@ -489,7 +492,7 @@ def test_the_row_of_an_agent_without_a_task_names_no_task(run_waiter: Any, monke
         "for r in 12; do gh run view $r3 --json status; done",
         "echo r in 123; gh run view $r --json status",
         "for 'r(' in 123; do gh run view 789 --json status; done",
-        *WANTED,
+        *LOG_LOOKUPS,
     ],
 )
 def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:
@@ -558,7 +561,15 @@ def test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itse
 
 
 @pytest.mark.feature("waited-run-read-told")
-@pytest.mark.parametrize("command", ["gh run view 789 --json status", "gh run view 123 --log-failed", "ls", *WANTED])
+def test_a_codex_command_that_reads_a_covered_run_is_told(run_waiter: Any) -> None:
+    told = nudge.nudge({"tool_name": "Bash", "tool_input": {"cmd": "gh run view 123 --json status"}})
+    assert "already covers run 123." in told
+
+
+@pytest.mark.feature("waited-run-read-told")
+@pytest.mark.parametrize(
+    "command", ["gh run view 789 --json status", "gh run view 123 --log-failed", "ls", *LOG_LOOKUPS]
+)
 def test_a_read_the_wait_does_not_answer_is_not_told(run_waiter: Any, command: str) -> None:
     assert nudge.nudge(_bash(command)) == ""
 
