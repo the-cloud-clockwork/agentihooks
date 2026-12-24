@@ -1102,6 +1102,26 @@ def test_a_task_event_makes_its_swarm_known_and_a_suite_reaches_every_known_swar
 
 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_known_swarm_is_stored_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, hub, _ = setup()
+    stored: list[str] = []
+    monkeypatch.setattr(pulls, "_update", lambda state, key, change: stored.append(key))
+    hub.know("crew")
+    hub.know("crew")
+    assert stored == [pulls.KNOWN]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_suite_event_is_named_from_its_swarm_repository_suite_and_time() -> None:
+    _, hub, watch = setup()
+    hub.know("crew")
+    hub.finished("https://github.com/Acme/Widgets", "9", 5_000, {"conclusion": "success"})
+    [event] = drain(watch)
+    named = ["crew", "suite", "https://github.com/acme/widgets", "9", 5_000]
+    assert event.id == hashlib.sha256(json.dumps(named).encode()).hexdigest()
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
 def test_a_rerun_of_a_suite_is_a_new_event_with_a_higher_version() -> None:
     _, hub, watch = setup()
     hub.know("crew")

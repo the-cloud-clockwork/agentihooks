@@ -827,6 +827,19 @@ def test_a_finished_actions_suite_reaches_every_known_swarm(numbers: tuple[int, 
     [event] = drain(watch)
     assert (event.swarm, event.type, event.entity, event.key) == ("solo", "checks.completed", "suite", "9")
     assert event.data == {"repository": REPO, "suite": "9", "head": "a1", "conclusion": "success"}
+    assert event.version == 1_798_016_400_000
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_finished_suite_reaches_a_known_swarm_through_a_tracker_opened_on_first_use() -> None:
+    bus, _, _ = setup()
+    Pulls(cast(Bus, bus), clock=lambda: 1000).know("solo")
+    watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
+    ingress = Ingress(github_webhooks.LazyPulls(cast(Bus, bus)), SECRET)
+    assert deliver(ingress, "check_suite", check_suite(numbers=())) == 200
+    [event] = drain(watch)
+    assert (event.key, event.version) == ("9", 1)
+    assert event.data == {"repository": REPO, "suite": "9", "head": "a1", "conclusion": "success"}
 
 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
