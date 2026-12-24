@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from mcp.server.lowlevel import Server
 
 from hooks.context.profile_chain import PACKAGE_PREFIX
+from scripts import tool_deps
 from scripts.targets._common import _install_module
 
 ROLES = frozenset(("engineer", "cicd", "planner", "master", "qa", "documentation"))
@@ -36,7 +37,8 @@ def proxy_enabled(chain: list[str]) -> bool:
 
 def spec() -> dict[str, Any]:
     install = cast("ModuleType", _install_module())
-    return {"command": str(install._detect_venv() or sys.executable), "args": ["-I", "-m", __name__]}
+    python = tool_deps.command_python() or install._detect_venv() or sys.executable
+    return {"command": str(python), "args": ["-I", "-m", __name__]}
 
 
 def configure(servers: dict[str, Any], chain: list[str]) -> dict[str, Any]:

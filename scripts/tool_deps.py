@@ -20,6 +20,17 @@ TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
+def command_python() -> Path | None:
+    """The Python of the installed agentihooks command, None when no command is linked.
+
+    MCP servers run from it: a pull and an install keep its packages at the declared versions, while the environment
+    the hooks run from may be shared with programs that need an older MCP.
+    """
+    link = Path.home() / ".local" / "bin" / "agentihooks"
+    python = link.resolve().parent / "python"
+    return python if link.is_symlink() and python.exists() else None
+
+
 def declared(text: str) -> list[str]:
     return list(tomllib.loads(text).get("project", {}).get("dependencies", []))
 

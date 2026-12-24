@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from scripts import tool_deps
 from scripts.claude_config import claude_json
 
 try:
@@ -619,7 +620,8 @@ def ensure() -> bool:
     if port_open(configured_host(), configured_port()):
         return True
     try:
-        state = ensure_running(configured_transport(), sys.executable, str(ROOT), restart=False)
+        python = str(tool_deps.command_python() or sys.executable)
+        state = ensure_running(configured_transport(), python, str(ROOT), restart=False)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
         return False

@@ -21,6 +21,7 @@ One `agentihooks` MCP server runs per machine and every Claude Code, Codex and C
 |---|---|
 | Who starts the server | `agentihooks init`, a hive or a worker container; the harness only **connects** |
 | Processes | one, shared by every session |
+| Which Python | the one of the installed `agentihooks` command, never the environment the hooks run from |
 | Caller identity | read from each request, never from the server's own environment |
 | If nothing is running | no tools; run `agentihooks mcp start` |
 
@@ -40,6 +41,16 @@ the reason and `agentihooks mcp start` to retry.
 
 The restart is machine wide. The server keeps no protocol session by default, so
 a session's next call after the second it takes simply works.
+
+### Which Python
+
+The server, the Serena router, the inbox channel and the browser proxy need
+FastMCP 4 and MCP SDK 2. They run from the environment of the installed
+`agentihooks` command, which `agentihooks init` and `agentihooks deps sync` keep
+at the declared versions. The environment the hooks run from may be shared with
+other programs, so no hook loads an MCP package and that environment may keep an
+older one. Without an installed command, the server runs from the Python of the
+hooks.
 
 ### Which transport
 

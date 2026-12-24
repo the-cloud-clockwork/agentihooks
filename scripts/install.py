@@ -25,7 +25,7 @@ from urllib.request import url2pathname
 
 import yaml
 
-from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env
+from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
@@ -2853,9 +2853,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # Layer 1: the agentihooks MCP server
     adapter.register_hooks_utils(last_profile)
 
-    _install_systemd_user_unit(_mcp_transport)
-    _ensure_mcp_daemon(_mcp_transport)
-
     from hooks.lifecycle.guard import enabled as _gc_enabled
     from hooks.lifecycle.timer import reconcile_units
 
@@ -2913,6 +2910,10 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # --- 10. Install agentihooks CLI tool to ~/.local/bin ---
     print()
     _install_cli_tool()
+
+    # --- 10b. The MCP server runs from the command's environment, which the step above just rebuilt ---
+    _install_systemd_user_unit(_mcp_transport)
+    _ensure_mcp_daemon(_mcp_transport)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
     print()
@@ -3332,6 +3333,11 @@ def _resolve_hooks_python() -> Path:
     return chosen
 
 
+def _resolve_server_python() -> Path:
+    """The Python the MCP server runs from: the installed command's own, else the one the hooks run from."""
+    return tool_deps.command_python() or _resolve_hooks_python()
+
+
 def _build_mcp_config(target: str = "claude") -> dict:
     """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
 
@@ -3418,7 +3424,7 @@ def _ensure_mcp_daemon(transport: str) -> None:
     costs, and the failure it would guard against is silent.
     """
     mcp_daemon = _mcp_daemon_module()
-    state = mcp_daemon.ensure_running(transport, str(_resolve_hooks_python()), str(AGENTIHOOKS_ROOT), restart=True)
+    state = mcp_daemon.ensure_running(transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT), restart=True)
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
@@ -3455,7 +3461,7 @@ def _install_systemd_user_unit(transport: str) -> None:
 
     rendered = (
         template.read_text(encoding="utf-8")
-        .replace("__PYTHON__", str(_resolve_hooks_python()))
+        .replace("__PYTHON__", str(_resolve_server_python()))
         .replace("__CWD__", str(AGENTIHOOKS_ROOT))
         .replace("__TRANSPORT__", transport)
     )
@@ -6417,7 +6423,7 @@ notes:
         else:
             from scripts import mcp_daemon
 
-            sys.exit(mcp_daemon.main(args.mcp_action, str(_resolve_hooks_python()), str(AGENTIHOOKS_ROOT)))
+            sys.exit(mcp_daemon.main(args.mcp_action, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT)))
     elif args.command == "status":
         sys.path.insert(0, str(AGENTIHOOKS_ROOT))
         from scripts.status_checker import format_cli, run_all_checks

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from scripts import tool_deps
 from scripts.inbox import outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.cli import check_answer, identity, refuse_replaced
@@ -50,7 +51,8 @@ class Pushed:
     poisoned: dict[str, int] = field(default_factory=dict)
 
 
-def launch_args(root: str = ROOT, python: str = sys.executable, *, active: bool = True) -> list[str]:
+def launch_args(root: str = ROOT, python: str = "", *, active: bool = True) -> list[str]:
+    python = python or str(tool_deps.command_python() or sys.executable)
     entry = "main()" if active else "main(active=False)"
     code = f"import sys; sys.path.insert(0, {root!r}); from scripts.inbox.channel import main; {entry}"
     config = {"mcpServers": {NAME: {"command": python, "args": ["-I", "-c", code]}}}

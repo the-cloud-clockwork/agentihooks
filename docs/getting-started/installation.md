@@ -44,7 +44,7 @@ cd agentihooks
 
 ## 3. Create the dedicated venv
 
-AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pin, settable in `~/.agentihooks/.env`), the activated `VIRTUAL_ENV`, a `.venv` next to the repo or in its parent directory, then a `.venv` in the cwd. All hook commands written into `~/.claude/settings.json` point at the resolved Python, so every hook subprocess finds the right packages regardless of which shell or terminal Claude Code is launched from.
+AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pin, settable in `~/.agentihooks/.env`), the activated `VIRTUAL_ENV`, a `.venv` next to the repo or in its parent directory, then a `.venv` in the cwd. All hook commands written into `~/.claude/settings.json` point at the resolved Python, so every hook subprocess finds the right packages regardless of which shell or terminal Claude Code is launched from. The MCP servers run from the environment of the installed `agentihooks` command instead, see [MCP Transport](../hooks/mcp-transport.md#which-python).
 
 ```bash
 uv venv .venv
