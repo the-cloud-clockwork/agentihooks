@@ -14,8 +14,7 @@ from fastmcp.server.transforms import Transform, Visibility
 from fastmcp.utilities.components import FastMCPComponent
 from mcp.types import ToolAnnotations
 
-from hooks.mcp._library import caller_home
-from scripts.profiles.sidecar import DoctrineError
+from hooks.mcp._library import UNREADABLE, caller_home
 
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
@@ -40,7 +39,7 @@ async def allowed(component: FastMCPComponent) -> bool:
         return True
     try:
         home = await caller_home()
-    except (DoctrineError, OSError):
+    except UNREADABLE:
         return False
     return home is not None and (not roles or home.role in roles) and connectors <= home.connectors
 

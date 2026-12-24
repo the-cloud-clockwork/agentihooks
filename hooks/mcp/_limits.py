@@ -11,7 +11,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.middleware.rate_limiting import RateLimitingMiddleware
 from fastmcp.server.middleware.response_limiting import ResponseLimitingMiddleware
 
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.mcp._session import caller_value
 from scripts.profiles import doctrine
 

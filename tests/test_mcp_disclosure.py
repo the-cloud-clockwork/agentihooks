@@ -67,6 +67,10 @@ async def _read(client: Any, uri: str) -> Any:
     return (await client.read_resource(uri))[0]
 
 
+async def _prompt(client: Any, name: str, **arguments: str) -> str:
+    return (await client.get_prompt(name, arguments)).messages[0].content.text
+
+
 @pytest.mark.feature("mcp-disclosure-resources")
 async def test_a_document_is_listed_with_its_etag_and_read_in_parts(home: Path) -> None:
     async with caller(_server(), home) as client:
@@ -180,12 +184,11 @@ async def test_a_bundle_layer_overrides_what_the_package_serves(doctrine_world: 
 async def test_a_prompt_carries_its_document_and_the_template_links(home: Path) -> None:
     async with caller(_server(), home) as client:
         prompts = [found.name for found in await client.list_prompts()]
-        got = await client.get_prompt("handoff", {"request": "the MCP work"})
+        text = await _prompt(client, "handoff", request="the MCP work")
         by_tool = await reply(client, "prompt_get", name="handoff", arguments={"request": "the MCP work"})
         listed = await reply(client, "prompt_get")
         unknown = await reply(client, "prompt_get", name="release")
 
-    text = got.messages[0].content.text
     assert prompts == ["handoff"]
     assert "Asked for: the MCP work" in text and "Six headings." in text
     assert "- doctrine://assets/skill/handoff/templates/handoff.md" in text
@@ -205,7 +208,12 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
     }
     async with caller(_server(), write_home(tmp_path / "all", docs)) as client:
         names = [found.name for found in await client.list_prompts()]
-        release = (await client.get_prompt("release")).messages[0].content.text
+        release = await _prompt(client, "release")
+        docs["rule/delivery-tiers"] = "x" * 70_000
+        write_home(tmp_path / "all", docs)
+        long = await _prompt(client, "release")
+    assert "[cut at character 60000 of 70000: read on with offset=60000]" in long
+    assert len(long) < 62_000 and "- CI-MANIFESTO#3" in long
     assert names == ["release", "audit", "handoff", "swarm"]
     assert "- CI-MANIFESTO#3: about CI-MANIFESTO#3 (doctrine://docs/CI-MANIFESTO%233)" in release
     assert "Asked for" not in release
@@ -216,7 +224,8 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
 async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home: Path) -> None:
     heard: list[tuple[float, float | None]] = []
 
-    async def hear(progress: float, total: float | None, _message: str | None) -> None:
+    async def hear(progress: float, total: float | None, message: str | None) -> None:
+        assert message
         heard.append((progress, total))
 
     async with caller(_server(), home) as client:
@@ -388,6 +397,12 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
     async with caller(server, home) as first, caller(server, home):
         assert _watchers() == 1
         await first.list_resources()
+        index = home / "doctrine" / "index.json"
+        whole = index.read_text()
+        index.write_text(whole[:40])
+        await asyncio.sleep(0.2)
+        assert _watchers() == 1 and not heard.is_set()
+        index.write_text(whole)
         (home / "doctrine" / "docs" / "000.md").write_text("changed under the watcher")
         await asyncio.wait_for(heard.wait(), timeout=10)
         assert (await reply(first, "doctrine_read", id="rule/one"))["text"] == "changed under the watcher"
@@ -406,7 +421,14 @@ def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_
     library.home(roots[2])
     assert library.home(roots[1]) is kept
     assert library.home(roots[0]) is not first
-    os.replace(roots[0] / "doctrine" / "index.json", tmp_path / "gone.json")
+    index = roots[0] / "doctrine" / "index.json"
+    whole = index.read_text()
+    index.write_text("{")
+    assert library.refresh() is False
+    index.write_text(whole)
+    assert library.refresh() is True
+    assert library.home(roots[0]).reloaded
+    os.replace(index, tmp_path / "gone.json")
     assert library.refresh() is True
     assert library.refresh() is False
     assert library.home(roots[1]) is kept

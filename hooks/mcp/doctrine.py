@@ -20,15 +20,13 @@ def _home(home: str) -> Path | None:
 
 
 def answer(home: str, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
-    from scripts.profiles.doctrine import DoctrineError
-
     root = _home(home)
     if root is None:
         unnamed = "this session's home keeps no doctrine: pass home" if env_fallback_allowed() else NETWORK
         return {"success": False, "error": unnamed}
     try:
         return {"success": True, "home": str(root), **read(root), **LIBRARY.notice(root)}
-    except (DoctrineError, OSError) as exc:
+    except (OSError, ValueError) as exc:
         return {"success": False, "error": str(exc)}
 
 

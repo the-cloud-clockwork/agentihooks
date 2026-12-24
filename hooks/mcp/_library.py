@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.context import profile_chain
 from hooks.mcp._session import caller_value
 from scripts.profiles import doctrine
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 HOMES_KEPT = 16
 SKILL = "skill/"
+UNREADABLE = (LookupError, OSError, TypeError, ValueError)
 Stamp = frozenset[tuple[str, int, int]]
 
 
@@ -184,15 +185,20 @@ class Library:
             return held
 
     def refresh(self) -> bool:
-        """Reload each kept home whose files changed; whether any kept home changed since the last call."""
+        """Reload each kept home whose files changed; whether any kept home changed since the last call.
+
+        A home that cannot be read whole, as while it is being written, stays as it was until a later call reads it.
+        """
         with self._lock:
             for root in [root for root, held in self._homes.items() if not _current(held)]:
-                self._changed = True
                 try:
                     self._homes[root] = _load(root, _now())
-                except (DoctrineError, OSError) as exc:
-                    log("MCP home dropped", {"home": str(root), "reason": type(exc).__name__})
+                except UNREADABLE as exc:
+                    log("MCP home not reloaded", {"home": str(root), "reason": type(exc).__name__})
+                    if (root / doctrine.DIR / doctrine.INDEX).is_file():
+                        continue
                     del self._homes[root]
+                self._changed = True
             changed, self._changed = self._changed, False
             return changed
 

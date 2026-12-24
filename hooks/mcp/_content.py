@@ -32,6 +32,7 @@ DOCUMENTS = "doctrine://docs/"
 ASSETS = "doctrine://assets/"
 TEMPLATE = DOCUMENTS + "{id*}{?offset,limit,etag}"
 MARKDOWN = "text/markdown"
+PROMPT_LIMIT = 60_000
 META = "agentihooks/"
 
 
@@ -175,7 +176,8 @@ async def _composed(composition: Composition, request: str) -> str:
     if home is None:
         raise PromptError(NETWORK)
     text = await asyncio.to_thread(doctrine.read, home.root, composition.main)
-    lines = [composition.lead, *([f"Asked for: {request}"] if request else []), "", text.strip(), ""]
+    main = str(_piece(text.strip(), MARKDOWN, limit=PROMPT_LIMIT).contents[0].content)
+    lines = [composition.lead, *([f"Asked for: {request}"] if request else []), "", main, ""]
     related = [home.documents[key] for key in composition.related if key in home.documents]
     if related:
         lines += ["Read when the step needs it, with doctrine_read(id) or resource_read(uri):"]

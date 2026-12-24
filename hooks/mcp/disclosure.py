@@ -89,14 +89,13 @@ async def resource_read(uri: str, offset: int = 0) -> str:
         offset: the first character to return; a long text names the next one.
     """
     from fastmcp.exceptions import FastMCPError, NotFoundError
-    from fastmcp.resources import ResourceResult
     from fastmcp.server.dependencies import get_context
 
     try:
         result = await get_context().fastmcp.read_resource(uri)
     except (FastMCPError, NotFoundError) as exc:
         return _refused(exc)
-    if not isinstance(result, ResourceResult) or not result.contents:
+    if not result.contents:
         return _refused(f"{uri} has no content")
     content = result.contents[0].content
     if isinstance(content, bytes):
@@ -115,7 +114,6 @@ async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) ->
         arguments: its arguments by name.
     """
     from fastmcp.exceptions import FastMCPError, NotFoundError
-    from fastmcp.prompts import PromptResult
     from fastmcp.server.dependencies import get_context
     from mcp.types import TextContent
 
@@ -127,8 +125,8 @@ async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) ->
         result = await server.render_prompt(name, arguments or {})
     except (FastMCPError, NotFoundError) as exc:
         return _refused(exc)
-    messages = result.messages if isinstance(result, PromptResult) else []
-    return _served({"text": "\n\n".join(m.content.text for m in messages if isinstance(m.content, TextContent))})
+    texts = [message.content.text for message in result.messages if isinstance(message.content, TextContent)]
+    return _served({"text": "\n\n".join(texts)})
 
 
 async def doctrine_brief(words: str) -> str:

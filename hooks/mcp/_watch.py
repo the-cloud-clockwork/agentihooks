@@ -11,9 +11,9 @@ import mcp.types as mt
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from hooks.mcp._library import LIBRARY, caller_home
+from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home
 from scripts.profiles import sidecar
-from scripts.profiles.sidecar import DoctrineError
+from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 SECONDS = 15.0
 INSTRUCTIONS_LIMIT = 2_000
@@ -32,7 +32,7 @@ async def refresh(mcp: FastMCP[Any]) -> bool:
 
 async def _watch(mcp: FastMCP[Any]) -> None:
     while True:
-        await asyncio.sleep(SECONDS)
+        await scheduled_wait(SECONDS)
         await refresh(mcp)
 
 
@@ -57,7 +57,7 @@ def package_instructions() -> str:
 async def _instructed(result: Greeting) -> Greeting:
     try:
         home = await caller_home()
-    except (DoctrineError, OSError):
+    except UNREADABLE:
         return result
     if home is None or not home.instructions:
         return result

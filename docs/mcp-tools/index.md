@@ -54,6 +54,9 @@ The server serves the profile home that the caller's request names, and nothing 
 harness sends no home, such as Copilot, sees no document, skill or prompt here; it passes `home` to
 `doctrine_read`, `doctrine_index` and `doctrine_lookup`.
 
+The home a request names is a claim that any local process can make, in a header or as `home`. It chooses which
+doctrine is shown and protects no secret.
+
 | Address | Content |
 |---------|---------|
 | `doctrine://docs/{id*}{?offset,limit,etag}` | One document, a group such as a manifesto, or a citation. `offset` and `limit` count characters. With the `etag` you hold, an unchanged document comes back empty and marked `agentihooks/not-modified` |
@@ -63,6 +66,8 @@ harness sends no home, such as Copilot, sees no document, skill or prompt here; 
 - A `#` in an id is written `%23` in an address: `doctrine://docs/CI-MANIFESTO%232.1`.
 - Each listed document carries its etag, size, place, group, digest and triggers in its metadata, and the `id` of the
   address completes as you type.
+- A document or template longer than 80,000 characters comes in parts, each naming the next offset. A skill file always
+  comes whole, so that it matches its digest.
 - A skill whose `SKILL.md` breaks the Agent Skills specification is left out and named in the hooks log.
 
 | Tool | Returns |
@@ -100,6 +105,7 @@ until `MCP_STATELESS_HTTP` is `false`.
   a message.
 - A component tagged `role:<name>` or `connector:<name>` is listed, read and called only by callers whose home was
   rendered for that role or has that connector. This chooses what is shown; it authorizes nothing.
+  Nothing the package serves carries a tag today; the rule is there for connectors.
 - `condition_set` and `condition_clear` are marked destructive. With `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION=true` they
   also carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the
   call where no user can answer.
