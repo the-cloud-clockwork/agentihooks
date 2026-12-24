@@ -14,7 +14,7 @@ Rollback: stop distributed launches before reverting the writer. Keep executions
 
 The agents hash remains a projection with the preceding record shape. New readers obtain additive identity from the executions hash in a consistent read transaction. This preserves the preceding strict dataclass decoder without requiring an old binary to understand the four added fields. Local writes watch both projection and execution history, so concurrent admission cannot be overwritten by an unadmitted legacy write.
 
-AgentRecord.member names the hive pod that runs the agent, while hive names the hive itself. Nothing sets it yet. AgentRecord.row() encodes a record for storage or a message and leaves an empty member out, because a release that predates the field refuses a row that carries it. A set member lives in the executions hash, like hive, and never in the agents hash.
+AgentRecord.member names the hive pod that runs the agent, while hive names the hive itself. The hub sets it from the hive's ask and launch report and the controller from the launch acknowledgement, each only while its own `AGENTIHOOKS_HIVE_POD_IDENTITY` is on, which is off by default. AgentRecord.row() encodes a record for storage or a message and leaves an empty member out, because a release that predates the field refuses a row that carries it. A set member lives in the executions hash, like hive, and never in the agents hash.
 
 ## Parallel launches in one process
 

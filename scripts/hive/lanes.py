@@ -14,7 +14,17 @@ from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, starts, workstation
+from scripts.hive import (
+    account_slots,
+    admission,
+    execution_stop,
+    nats_grant,
+    pod_identity,
+    presence,
+    registry,
+    starts,
+    workstation,
+)
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
@@ -42,6 +52,7 @@ class LaneTasks:
             "lane": event.data["lane"],
             "generation": event.version,
             **fields,
+            **pod_identity.own(),
         }
         return ask(request)
 
@@ -55,7 +66,7 @@ class LaneTasks:
         if admitted.get(admission.HELD) == admission.ADMITTING:
             raise admission.Unanswered(admission.ADMITTING)
         if admission.HELD in admitted:
-            raise admission.Held(admitted[admission.HELD])
+            raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
         config = self.configs(event.swarm)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)

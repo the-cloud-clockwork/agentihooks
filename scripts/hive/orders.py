@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from scripts import mcp_daemon, serena_router_daemon
-from scripts.hive import dispatch, placement, registry
+from scripts.hive import dispatch, placement, pod_identity, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -693,6 +693,7 @@ class Consumer:
             "launch_timings": placed.launch_timings,
             "overlays": list(placed.overlays),
             **({"remote_control": placed.remote_control} if placed.remote_control else {}),
+            **pod_identity.own(),
         }
         return Ack("live", target, "", execution)
 

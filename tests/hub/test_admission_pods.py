@@ -135,7 +135,7 @@ def at(rig: SimpleNamespace, now: int) -> None:
     rig.admitter.clock = lambda: now
 
 
-KEPT = "the other pod of hive hive-a has first refusal of the handed off task"
+KEPT = "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
 
 
 @pytest.mark.feature("hive-pod-identity")

@@ -18,7 +18,15 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
 from scripts.events.bus import StateConflict
-from scripts.hive import bundle_refresh, dispatch, master_login_recovery, master_services, quota_refresh, registry
+from scripts.hive import (
+    bundle_refresh,
+    dispatch,
+    master_login_recovery,
+    master_services,
+    pod_identity,
+    quota_refresh,
+    registry,
+)
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
@@ -96,7 +104,8 @@ def beat(redis: "Redis", local_id: str) -> None:
         _rejoin(redis, local_id)
     elif RESTORE[local_id]["name"] == local_id:
         _name_hive(redis, local_id)
-    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
+    release = fields["version"] if pod_identity.enabled() else ""
+    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED, version=release)
     JOINED.add(local_id)
     with redis.pipeline() as pipe:
         for field in ("sessions", "quota"):

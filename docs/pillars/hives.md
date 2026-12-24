@@ -2035,7 +2035,7 @@ The hub creates the hive buckets; members are not allowed to create them:
 |---|---|
 | `spoke-work` | One claim per task and generation, keyed by a hash of swarm, task and generation. On the main path its state goes `claimed`, `launching`, `started`, then `exiting` and `exited`. A claim can also be `ready`, `withdrawn`, `dead_pending` or `dead`. |
 | `spoke-pending` | The launch slot a spoke reserves before it starts an agent. |
-| `hive-presence` | Each hive's heartbeat. |
+| `hive-presence` | Each hive's heartbeat and, while pods are named, one per pod under `<hive>/<pod>`. |
 | `hive-executions` | What each hive reports about its running executions. |
 | `execution-starts` | Every `execution.started`. The tick and the reconciler use it to tell hub launched agents from tick launched ones. |
 | `inbox` | Message send records and delivery claims for each swarm seat inbox. |
@@ -2929,6 +2929,23 @@ A spoke also ignores a claim or launch held by a hive that is no longer present.
 reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends any execution
 that a hive reports gone. An execution on a lost hive ends with reason `lost`.
 
+#### A hive of two pods
+
+`AGENTIHOOKS_HIVE_POD_IDENTITY`, off by default, lets the hub, the controller and the hives tell the pods of one hive
+apart. A pod goes by its host name. With the switch on:
+
+- every ask, launch acknowledgement and `execution.started` of a hive names its pod, and the agent record keeps it;
+- a pod beats its own presence key beside the hive's, and the hive's names the pod that beat last. When a pod's key
+  has expired and stayed so for one beat while another pod keeps the hive beating, the hub ends only that pod's
+  executions, about 60 seconds after its last beat. A hive with no beat at all is lost after 45 seconds, as before;
+- the hive record keeps each pod's release, and the hub refuses only the pod that runs an older one than itself;
+- the hive's ten second thread refreshes its pod's heartbeat too, so a launch that holds the beat does not make the
+  other pod drop it. A pod that finished no beat for 300 seconds is dropped;
+- a task handed off by an agent on a stopping pod is pinned to that hive for 60 seconds while another of its pods takes
+  agents. The hub refuses it to any other hive as pinned; after that any hive may take it.
+
+An ask that names no pod, and a pod whose release is not known, are judged by the hive.
+
 #### The hub's lost hive line
 
 Once the index no longer holds the lost hive's executions, the hub prints one line on stderr for each hive it
@@ -2944,6 +2961,8 @@ The hub prints no line when:
 - every start it held for the hive had already exited or been replaced by a newer claim, so the hub dropped the
   starts without publishing an exit;
 - the index update failed after eight contended attempts, which raises `hive loss index remained contended` instead.
+
+For one lost pod the line names it after its hive: `hub: hive hive-a pod pod-0 of swarm rig lost; ...`.
 
 Read the line from the hub's log:
 

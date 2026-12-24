@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 CPU, RAM, QUOTA, PLACEMENT, NODE_CAP, MISSING = "cpu", "ram", "quota", "placement", "node cap", "missing telemetry"
 MAX_AGENTS, DISK = "max agents", "disk"
 HELD = "held"
+WAIT_MS = "wait_ms"
 ADMITTING = "the hive's own admission of the offer is in progress"
 HIVE_ADMISSION = "hive admission"
 REASONS = (CPU, RAM, DISK, QUOTA, PLACEMENT, NODE_CAP, MAX_AGENTS, MISSING)
@@ -78,7 +79,12 @@ class AgentCpu:
 
 
 class Held(RuntimeError):
-    """The hub kept an offer pending because the asking hive is at its max agents; another hive may take it."""
+    """The hub kept an offer pending because the asking hive is at its max agents; another hive may take it. With
+    ``wait_ms`` the offer is another hive's for that long, and this one need not ask before."""
+
+    def __init__(self, reason: str = "", wait_ms: int = 0) -> None:
+        super().__init__(reason)
+        self.wait_ms = wait_ms
 
 
 class Unanswered(TimeoutError):

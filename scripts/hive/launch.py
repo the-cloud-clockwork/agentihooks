@@ -9,7 +9,17 @@ from typing import Any
 
 from hooks.context import profile_chain
 from scripts import claude_quota_balancer as balancer
-from scripts.hive import admission, agent_hives, ceiling, headroom, orders, placement, placement_waits, registry
+from scripts.hive import (
+    admission,
+    agent_hives,
+    ceiling,
+    headroom,
+    orders,
+    placement,
+    placement_waits,
+    pod_identity,
+    registry,
+)
 from scripts.hive import config as hive_config
 from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, LaunchOrder, Orders
@@ -1034,6 +1044,7 @@ class HiveLaunch:
             launch_timings=ack.execution.get("launch_timings", agent.launch_timings),
             overlays=ack.execution.get("overlays", agent.overlays),
             remote_control=ack.execution.get("remote_control", agent.remote_control),
+            member=pod_identity.named(ack.execution),
         )
         lease.require_epoch(self.store, self.slug, self.held.epoch)
         self.store.execution_registry.update(self.slug, live)
