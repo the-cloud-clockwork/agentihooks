@@ -1,0 +1,171 @@
+"""A hub claim on NATS records: few requests, granted once, and never a claim without its execution."""
+
+import itertools
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Barrier
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from scripts.hive import admission as hive_admission
+from scripts.hub import admission
+from scripts.inbox import records, store_calls
+from scripts.swarm import admission_view, launch_check
+from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.events.nats_server import running
+from tests.helpers.narrow_ledger import DocLedger
+from tests.hub.test_admission import SLUG, ask, claimant_only
+from tests.inbox.records_backend import opened
+from tests.swarm.test_readiness import doc, snapshot, task
+
+MOST_IN_A_ROW = 30
+_names = itertools.count()
+
+
+class HubDied(BaseException):
+    """The hub process ends here: nothing after it runs, no cleanup either."""
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with running(tmp_path_factory.mktemp("one-write") / "nats") as found:
+        yield found
+
+
+@contextmanager
+def swarm(url: str, max_agents: int = 0) -> Iterator[SimpleNamespace]:
+    """A swarm of two open tasks and a maker of hubs that all admit from its store and ledger."""
+    with opened(url, f"claim-{next(_names)}") as client:
+        store = RedisStore(client)
+        store.create(SwarmConfig(SLUG, "/repo", 2, 2, max_agents=max_agents))
+        found = doc([task("t1"), task("t2")])
+        ledger: Any = DocLedger(found)
+        source = SimpleNamespace(slugs=lambda: [SLUG], snapshot=lambda slug: snapshot(found, claimed=[]))
+
+        def hub() -> admission.Admission:
+            admitter = admission.Admission(store, ledger, cast(Any, source))
+            admitter.view = admission_view.Narrow(lambda: store, ledger, cast(Any, source), claims=claimant_only)
+            return admitter
+
+        yield SimpleNamespace(store=store, hub=hub, rows={row["id"]: row for row in found["tasks"]})
+
+
+def running_on(store: RedisStore, task_id: str) -> list[str]:
+    return [agent.name for agent in store.execution_registry.agents(SLUG) if agent.task == task_id]
+
+
+def at_once(*asks: Callable[[], Any]) -> list[Any]:
+    start = Barrier(len(asks))
+
+    def run(one: Callable[[], Any]) -> Any:
+        start.wait(10)
+        return one()
+
+    with ThreadPoolExecutor(len(asks)) as pool:
+        return list(pool.map(run, asks))
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_a_whole_claim_makes_few_requests_one_after_another(url: str) -> None:
+    with swarm(url) as rig:
+        hub, count = rig.hub(), store_calls.Count()
+        with store_calls.into(count):
+            assert hub.admit(SLUG, ask()) is not None
+        assert count.in_row <= MOST_IN_A_ROW
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_one_task_asked_for_by_two_hives_at_once_is_granted_once(url: str) -> None:
+    with swarm(url) as rig:
+        first, second = rig.hub(), rig.hub()
+        answers = at_once(
+            lambda: first.admit(SLUG, ask(hive="hive-a")),
+            lambda: second.admit(SLUG, ask(hive="hive-b")),
+        )
+        granted = [answer for answer in answers if answer and "name" in answer]
+        assert [answer["name"] for answer in granted] == running_on(rig.store, "t1")
+        assert len(granted) == 1
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_last_place_of_a_swarm_goes_to_one_of_two_claims_at_once(url: str) -> None:
+    with swarm(url, max_agents=1) as rig:
+        first, second = rig.hub(), rig.hub()
+        answers = at_once(
+            lambda: first.admit(SLUG, ask(hive="hive-a")),
+            lambda: second.admit(SLUG, ask(hive="hive-b", task="t2")),
+        )
+        assert len([answer for answer in answers if answer and "name" in answer]) == 1
+        assert {hive_admission.HELD: "1 of 1 agents in the swarm"} in answers
+        assert len(running_on(rig.store, "t1") + running_on(rig.store, "t2")) == 1
+
+
+@pytest.mark.feature("hub-claim-one-write")
+@pytest.mark.parametrize("moves", [1, 2])
+def test_a_claim_reads_once_more_when_the_agent_list_moved_and_is_refused_when_it_moved_again(
+    url: str, monkeypatch: pytest.MonkeyPatch, moves: int
+) -> None:
+    with swarm(url) as rig:
+        agents, claim = rig.store.key(SLUG, "agents"), rig.store.key(SLUG, "claim", "t1")
+        commit, left = records.Records.commit, [moves]
+
+        def moved_first(self: Any, step: records.Step) -> None:
+            if left[0] and any(claim_of(name) for name in step.writes):
+                left[0] -= 1
+                rig.store.redis.hset(agents, f"other-{left[0]}", '{"name": "other", "state": "finished"}')
+            commit(self, step)
+
+        def claim_of(name: str) -> bool:
+            return ":".join(records.parts_of(name)[1:]).startswith(claim)
+
+        monkeypatch.setattr(records.Records, "commit", moved_first)
+        answer = rig.hub().admit(SLUG, ask())
+        assert left == [0]
+        if moves == 1:
+            assert [answer["name"]] == running_on(rig.store, "t1")
+        else:
+            assert answer == {hive_admission.HELD: admission.SWARM_BUSY}
+            assert (rig.store.claimant(SLUG, "t1"), running_on(rig.store, "t1")) == (None, [])
+            assert rig.rows["t1"]["state"] == "open"
+
+
+def after_death(url: str, last: int) -> tuple[bool, str | None, list[str], bool]:
+    """Whether a hub that dies at its write number last still ended its claim, and what it left: the holder of the
+    claim, the agents that run the task and whether a launch check waits for the holder."""
+    commit, done = records.Records.commit, [0]
+
+    def dies(self: Any, step: records.Step) -> None:
+        if step.writes:
+            if done[0] == last:
+                raise HubDied
+            done[0] += 1
+        commit(self, step)
+
+    with swarm(url) as rig, pytest.MonkeyPatch.context() as patch:
+        hub, ended = rig.hub(), True
+        patch.setattr(records.Records, "commit", dies)
+        try:
+            hub.admit(SLUG, ask())
+        except HubDied:
+            ended = False
+        patch.setattr(records.Records, "commit", commit)
+        holder = rig.store.claimant(SLUG, "t1")
+        checked = holder in launch_check.pending(rig.store, SLUG)
+        return ended, holder, running_on(rig.store, "t1"), checked
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_a_hub_that_dies_at_any_write_leaves_no_claim_without_its_execution(url: str) -> None:
+    deaths: list[tuple[bool, str | None, list[str], bool]] = []
+    while not deaths or not deaths[-1][0]:
+        deaths.append(after_death(url, len(deaths)))
+    torn = [
+        (number, holder, agents, checked)
+        for number, (_, holder, agents, checked) in enumerate(deaths)
+        if agents != ([holder] if holder else []) or (holder and not checked)
+    ]
+    assert torn == []
+    assert deaths[-1][1] is not None
