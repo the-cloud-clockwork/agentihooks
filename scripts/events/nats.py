@@ -30,7 +30,7 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from . import nats_batch, nats_payload, nats_replicas, nkey
+from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
 from .bus import (
     SERVE_WAITED_MS,
     Bus,
@@ -203,6 +203,7 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=LOOP_RUN_S)
@@ -859,6 +860,7 @@ class NatsBus:
         self._refusals = Refusals()
         try:
             self._nc = self._loop.run(_first_connect(url, config))
+            request_counts.attach(self._nc)
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:
                 self._nc._error_cb = self._refusals.recording(reported)  # pyright: ignore[reportPrivateUsage]
