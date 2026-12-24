@@ -122,6 +122,31 @@ def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_tas
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [
+        ("Type the server; task doc-fast-dev-checks, refs #42", 0),
+        ("Repair the idle read, refs #42", 1),
+        ("Repair the idle read; task t1, refs #42", 1),
+        ("Repair the idle read; task t2, task t1, refs #42", 1),
+    ],
+)
+def test_done_leaves_out_an_earlier_commit_of_another_task_that_names_the_same_issue(
+    seated: Any, github: GitHub, message: str, code: int
+) -> None:
+    seated[1].rows["t1"]["issue_url"] = "https://github.com/o/r/issues/42"
+    github.landed(SHA, "tests/swarm/test_x.py")
+    github.landed(EARLIER, CODE)
+    github.landed("c" * 40, "tests/swarm/test_y.py")
+    github.history = [
+        {"sha": SHA, "commit": {"message": "Test it; task t1, refs #42"}},
+        {"sha": "c" * 40, "commit": {"message": "Test it first; task t1, refs #42"}},
+        {"sha": EARLIER, "commit": {"message": message}},
+    ]
+    assert run("sw", "done", "--commit", COMMIT) == code
+
+
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 def test_done_on_a_marked_direct_landing_leaves_the_check_to_the_ledger_and_hands_it_the_commit(
     seated: Any, github: GitHub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
