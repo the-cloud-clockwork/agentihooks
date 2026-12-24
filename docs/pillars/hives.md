@@ -6020,6 +6020,7 @@ because such pods could not hold the agents the cap names.
 server needs room for one pod's requests beside the running pod.
 
 1. `members: 2`, `firstMember: 1`, `keepDeployment: true`. Pod 1 joins beside the Deployment, which is not restarted.
+   All pods of the hive carry the same labels, so the budget counts the Deployment's pod as well.
 2. `keepDeployment: false`. The Deployment leaves and its agents hand off.
 3. `firstMember: 0`. Pod 0 starts on a new home. The old home stays in `<homes>/<release>`: check its worktrees before
    removing it.

@@ -633,6 +633,30 @@ def test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_se
         refused("workers.members must be 1 or 2", f"workers.members={members}")
 
 
+def test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders() -> None:
+    entry = (
+        "workers.hives[0].name=second",
+        "workers.hives[0].credentialSecret.name=second",
+        "workers.hives[0].credentialSecret.key=credential",
+    )
+    moving = ("workers.members=2", "workers.firstMember=1", "workers.keepDeployment=true")
+    for settings, kinds in (
+        (("workers.hives[0].members=2",), ["Deployment", "StatefulSet"]),
+        ((*moving, "workers.hives[0].members=1"), ["Deployment", "StatefulSet", "Deployment"]),
+        ((*moving, "workers.hives[0].keepDeployment=false"), ["Deployment", "StatefulSet", "StatefulSet"]),
+    ):
+        objects = render(*NODE, *entry, *settings)
+        workers = [
+            (item["kind"], item["metadata"]["name"])
+            for item in objects
+            if item["kind"] in ("Deployment", "StatefulSet") and "-worker-hive" in item["metadata"]["name"]
+        ]
+        assert sorted(kind for kind, _ in workers) == sorted(kinds)
+        named = {name if kind == "Deployment" else f"statefulsets/{name}" for kind, name in workers}
+        for command in commands(objects).values():
+            assert set(command[command.index("--deployment") + 1].split(",")) == named
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -659,4 +683,5 @@ if __name__ == "__main__":
     test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods()
     test_the_rollout_hooks_may_read_only_the_workers_the_release_renders()
     test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
+    test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")

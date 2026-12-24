@@ -88,15 +88,24 @@ folders() {
   kubectl exec "$1" -- python3 -c "$2"
 }
 
-render worker-hive | only job | kubectl apply -f -
+moving=(--set workers.firstMember=1 --set workers.keepDeployment=true)
+render worker-hive "${moving[@]}" | only job | kubectl apply -f -
 kubectl wait --for=condition=complete job/proof-agentihooks-swarm-storage --timeout=90s
 render hive-rollout | only rest | kubectl apply -f -
 
+hive --set workers.members=1
+kubectl rollout status "deployment/$name" --timeout=240s
 old="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
-hive --set workers.firstMember=1
+applied="$(hive "${moving[@]}")"
+grep -qx "deployment.apps/$name unchanged" <<< "$applied"
 serve
 [[ "$(ready "$old")" == True && "$(ready "$one")" == True ]]
 echo "pod 1 joined beside the Deployment pod $old" | tee "$out/two-pods.txt"
+alone="$(render worker-hive --set workers.firstMember=1)"
+if grep -qx 'kind: Deployment' <<< "$alone"; then
+  echo 'the chart still renders the Deployment once keepDeployment is off' >&2
+  exit 1
+fi
 kubectl delete "deployment/$name" --wait=false
 kubectl wait --for=delete "pod/$old" --timeout=120s
 [[ "$(ready "$one")" == True ]]
