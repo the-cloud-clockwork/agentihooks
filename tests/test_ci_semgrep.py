@@ -48,7 +48,7 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "env": {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "60"},
         "with": {"ref": "${{ github.sha }}", "fetch-depth": 0, "filter": "blob:none"},
     }
-    assert _jobs()["gates"]["steps"][0] == steps[0]
+    assert _jobs()["gates"]["steps"][0] == _jobs()["charts"]["steps"][0] == steps[0]
     assert steps[1] == {"name": "Set up Python", "uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}}
     assert [step.get("name") for step in steps[2:]] == [
         "Install Semgrep",

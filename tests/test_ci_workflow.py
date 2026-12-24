@@ -1334,11 +1334,18 @@ def test_unit_shards_check_out_full_history_without_old_file_contents():
 def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_once_in_place() -> None:
     jobs = _workflow()["jobs"]
     checkouts = {
-        name: [s for s in job.get("steps", []) if s.get("uses", "").startswith("actions/checkout")]
+        name: [
+            s
+            for s in job.get("steps", [])
+            if s.get("uses", "").startswith("actions/checkout") and "repository" not in s.get("with", {})
+        ]
         for name, job in jobs.items()
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
-    assert {"unit", "mutation-refine", "lint", "docs", "test-count", "collect"} <= set(partial)
+    assert {
+        *("unit", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
+        *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions"),
+    } <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
         first, second = found
