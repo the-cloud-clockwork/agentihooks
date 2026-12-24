@@ -126,9 +126,9 @@ def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
 
 def _spelled(arg: str, lists: dict[str, list[str]]) -> list[str]:
     """``arg`` once per word of the loop whose variable it names, or alone when it names none."""
-    for name, words in lists.items():
+    for name in sorted(lists, key=len, reverse=True):
         if f"${name}" in arg or f"${{{name}}}" in arg:
-            return [arg.replace(f"${{{name}}}", word).replace(f"${name}", word) for word in words]
+            return [arg.replace(f"${{{name}}}", word).replace(f"${name}", word) for word in lists[name]]
     return [arg]
 
 

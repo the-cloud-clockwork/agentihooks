@@ -429,6 +429,7 @@ def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ("gh api repos/o/r/actions/runs/123/jobs?per_page=100", "123"),
         ("for r in 789 123; do gh run view $r -R o/r --json status & done; wait", "123"),
         ("for run in 789 456\ndo gh api repos/o/r/actions/runs/${run}/jobs; done", "456"),
+        ("for r in o/r; do for run in 123 789; do gh run view $run -R $r --json status; done; done", "123"),
     ],
 )
 def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
