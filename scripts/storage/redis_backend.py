@@ -1,7 +1,7 @@
 """The Redis client, with each of its errors one of ours as well. Whoever makes a client loads it from here.
 
-Python refuses a new base for RedisError itself, so each class under it takes one. The client raises the bare class only
-for its own misuse, never for a call that failed.
+Python refuses a new base for RedisError itself, so each class under it takes one. The client raises the bare class for
+its own misuse, its setup, and a failed MONITOR or SHUTDOWN, which nothing here calls.
 """
 
 import redis as redis

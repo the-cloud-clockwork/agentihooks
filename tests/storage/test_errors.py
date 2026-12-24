@@ -131,12 +131,13 @@ def test_every_module_that_makes_a_redis_client_loads_the_backend() -> None:
     makers: dict[str, bool] = {}
     for path in [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "hooks").rglob("*.py")]:
         source = path.read_text(encoding="utf-8")
-        if not any(name in source for name in MAKES_A_CLIENT):
+        if not any(name in source for name in (*MAKES_A_CLIENT, "Redis(")):
             continue
         tree = ast.parse(source)
         named = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
         named |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        if named & MAKES_A_CLIENT:
+        called = {ast.unparse(node.func).rpartition(".")[2] for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        if named & MAKES_A_CLIENT or called & {"Redis", "StrictRedis"}:
             makers[str(path.relative_to(ROOT))] = _loads_the_backend(tree)
     assert {"hooks/_redis.py", "scripts/swarm/store.py", "scripts/hive/daemon.py"} <= makers.keys()
     assert [name for name, loads in makers.items() if not loads] == []
