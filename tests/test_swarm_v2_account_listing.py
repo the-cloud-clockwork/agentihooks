@@ -1,5 +1,6 @@
 import json
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -42,7 +43,7 @@ def hive(store: RedisStore, name: str, used: dict[str, float], observed_ms: int)
 
 
 def route(store: RedisStore, accounts: list[str]) -> approved.AccountRoute:
-    observations = quota.QuotaObservations(store, "sw", lambda token: None, clock=lambda: NOW_MS)
+    observations = quota.QuotaObservations(store, "sw", Mock(), clock=lambda: NOW_MS)
     return approved.AccountRoute(lambda: accounts, observations, dict, "claude")
 
 
