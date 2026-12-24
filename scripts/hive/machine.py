@@ -245,7 +245,7 @@ def switch(
 
 def relabel(saved: dict[str, Any], label: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
     """Renames a saved herdr machine in place, keeping its id, target and host key."""
-    run_checked(run, ["herdr", "machine", "rename", "--label", label, saved["id"]], None, HERDR_TIMEOUT_S)
+    run_checked(run, ["herdr", "machine", "rename", saved["id"], "--label", label], None, HERDR_TIMEOUT_S)
 
 
 def known_host(target: str) -> str:
