@@ -408,7 +408,10 @@ def judged(master: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
         "gh api -X POST /graphql --raw-field query='mutation($i: ID!) {{\n{0}(input: {{id: $i}}) {{ id }} }}' -f i=1",
         "Q='mutation {{ {0}(input: {{}}) {{ id }} }}'; gh api graphql -f query=\"$Q\"",
         "bash -c 'gh api graphql -f query=\"mutation {{ {0}(input: {{}}) {{ id }} }}\"'",
-        "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ id }} }}' -f note='" + "x" * 5000 + "'",
+        pytest.param(
+            "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ id }} }}' -f note='" + "x" * 5000 + "'",
+            id="beside-a-word-too-long-for-a-file-name",
+        ),
         "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ id }} }}' # it's unbalanced",
     ],
 )
@@ -435,7 +438,7 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_sent_inline(
         'cd sub && gh api graphql -f query="$(cat sub.graphql)"',
         "F=change.graphql; gh api graphql -F query=@$F",
         "gh api graphql -F query=@$QUERIES/change.graphql",
-        "gh api graphql -F query=@change.graphql -f note='it",
+        "gh pr list # it's open\ngh api graphql -F query=@change.graphql",
     ],
 )
 def test_the_shell_guard_blocks_a_master_protection_mutation_sent_from_a_query_file(
@@ -454,6 +457,7 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_sent_from_a_query_f
         "gh api graphql --input - < change.json",
         "gh api graphql --input - <change.json",
         "cat change.graphql | gh api graphql -F query=@-",
+        "cat ch*.graphql | gh api graphql -F query=@-",
         "cat change.graphql | xargs -0 -I{} gh api graphql -f query={}",
         'echo \'{"query": "mutation { deleteRepositoryRuleset(input: {}) { id } }"}\' | gh api graphql --input -',
         'gh api graphql --input - <<\'EOF\'\n{"query": "mutation {\\ndeleteBranchProtectionRule(input: {}) { id } }"}\nEOF',
@@ -477,6 +481,8 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_sent_through_a_pipe
         "gh api graphql -F query=@missing.graphql",
         "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'",
         "gh issue create --title x --body 'gh api graphql still sends updateRepositoryRuleset'",
+        "gh search code updateRepositoryRuleset api graphql",
+        "gh api repos/o/graphql-tools/issues -f body='updateRepositoryRuleset'",
         "cat change.graphql",
     ],
 )

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from glob import glob
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ PERMISSION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 MASTER_TASK = re.compile(r"master(?:-\d+)?")
 PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/branches/[^\s/]+/protection\b))")
 PROTECTION_MUTATION = re.compile(r"(?:create|update|delete)(?:RepositoryRuleset|BranchProtectionRule)\b")
-GRAPHQL = re.compile(r"(?:^|/)graphql\b")
+GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
 FILE_MARKS = re.compile(r"[=@<]")
 SHELL_BREAKS = re.compile(r"[\s'\"`();|&]+")
 NOTICES = {
@@ -126,11 +127,12 @@ def _text(source: Path) -> str:
 
 
 def _files(words: set[str], cwd: str, folders: set[tuple[str, ...]]) -> list[str]:
-    """The text of every file the words name, bare or behind a field, an option or a redirection, looked up in the
-    working directory and in each folder the command changes to."""
+    """The text of every file the words name, bare, as a pattern or behind a field, an option or a redirection, looked
+    up in the working directory and in each folder the command changes to."""
     names = words | {word[mark.end() :] for word in words for mark in FILE_MARKS.finditer(word)}
     bases = {Path(cwd, *map(_expanded, folder)) for folder in folders | {()}}
-    return [_text(base / _expanded(name)) for base in bases for name in names]
+    sources = {base / _expanded(name) for base in bases for name in names}
+    return [_text(Path(found)) for source in sources for found in (source, *glob(str(source)))]
 
 
 def _changes_protection(command: str, cwd: str) -> bool:
@@ -150,8 +152,8 @@ def _changes_protection(command: str, cwd: str) -> bool:
 
 def _is_graphql(words: list[str]) -> bool:
     """Whether a simple command calls gh api graphql, behind a launcher such as xargs too."""
-    call = words[next((at for at, word in enumerate(words) if Path(word).name == "gh"), len(words)) :]
-    return "api" in call and any(GRAPHQL.search(word) for word in call)
+    calls = [words[at + 1 :] for at, word in enumerate(words) if Path(word).name == "gh"]
+    return any(call[:1] == ["api"] and any(map(GRAPHQL.search, call)) for call in calls)
 
 
 def protection_refusal(payload: dict[str, Any]) -> str:
