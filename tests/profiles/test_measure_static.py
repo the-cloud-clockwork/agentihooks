@@ -85,7 +85,9 @@ def test_static_load_renders_the_asked_harness(agent: str, tmp_path: Path, monke
 def test_a_live_measure_refuses_copilot(capsys: pytest.CaptureFixture[str]) -> None:
     parser = argparse.ArgumentParser()
     measure.add_arguments(parser)
-    assert measure.main(parser.parse_args(["engineer", "--agent", "copilot"])) == 1
+    with pytest.raises(SystemExit) as refused:
+        measure.main(parser.parse_args(["engineer", "--agent", "copilot"]))
+    assert refused.value.code == 2
     assert "copilot has only a static measure; add --static" in capsys.readouterr().err
 
 

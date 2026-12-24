@@ -277,13 +277,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def main(args: argparse.Namespace) -> int:
+    if args.agent == "copilot" and not args.static:
+        print("ERROR: copilot has only a static measure; add --static", file=sys.stderr)
+        raise SystemExit(2)
     try:
         if args.static:
             if args.breakdown or args.without:
                 raise MeasureError("--static cannot be combined with --breakdown or --without")
             lines = static_load(args.name, args.agent)
-        elif args.agent == "copilot":
-            raise MeasureError("copilot has only a static measure; add --static")
         elif args.breakdown:
             lines = _breakdown(args.name, args.agent)
         else:

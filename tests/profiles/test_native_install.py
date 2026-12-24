@@ -248,7 +248,8 @@ def test_uninstall_takes_the_compiled_output_and_leaves_the_operator_files(
 
     _uninstall(machine)
 
-    assert [path.name for path in skills.iterdir() if not path.name.startswith(".")] == ["personal"]
+    assert [path.name for path in skills.iterdir() if path.is_dir()] == ["personal"]
+    assert target == "claude" or (skills / "stray.md").read_text() == "not a skill\n"
     assert (skills / "personal" / "SKILL.md").read_text() == "PERSONAL\n"
     assert not (_persona(target).parent / "doctrine").exists()
     if target == "claude":
