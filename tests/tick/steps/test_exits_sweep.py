@@ -1,6 +1,5 @@
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.hive import auth, scope
@@ -13,6 +12,8 @@ SEAT = "eng-1@sw"
 
 @pytest.mark.feature("exits-sweep-batch-home")
 def test_exits_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     monkeypatch.setattr(scope, "member", lambda: "")
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
@@ -37,6 +38,8 @@ def test_exits_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def swept_trips(monkeypatch: pytest.MonkeyPatch, live: int, open_mail: bool) -> list[str]:
     """The Redis round trips of a sweep with no exit over that many live agents of one hive."""
+    import fakeredis
+
     monkeypatch.setattr(scope, "member", lambda: "")
     monkeypatch.setattr(observe.tick, "pass_state", lambda ledger, slug: {"tasks": []})
     redis: Any = fakeredis.FakeRedis(decode_responses=True)

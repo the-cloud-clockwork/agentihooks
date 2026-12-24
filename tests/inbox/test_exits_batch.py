@@ -3,7 +3,6 @@
 import json
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.hive import auth, scope
@@ -18,6 +17,8 @@ Fleet = tuple[Any, RedisStore, InboxStore]
 
 @pytest.fixture
 def fleet(monkeypatch: pytest.MonkeyPatch) -> Fleet:
+    import fakeredis
+
     monkeypatch.setattr(scope, "member", lambda: "")
     redis: Any = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
