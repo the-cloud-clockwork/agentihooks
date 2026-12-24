@@ -12,7 +12,9 @@ reports changed since its first listing. A selected bundle without a database en
 the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
 supplies a fresh queue state, only started producer time spends the wait budget;
 without that state, elapsed time counts normally. The helper returns after every
-shard ends or the deadline expires. combine.sh rejects missing coverage.
+shard ends, after QUIET seconds in which the service answered and offered nothing
+new, as when a shard lost its runner, or when the deadline expires. combine.sh
+rejects missing coverage.
 """
 
 import base64
@@ -38,6 +40,7 @@ INTERVAL = 3
 TIMEOUT = 30
 WORKERS = 8
 WAIT = 44 * 60
+QUIET = 60
 JOB_POLL = 10 * INTERVAL
 QUEUE_STATE = Path(".sonar-shard-queue-state")
 STALE = 3 * JOB_POLL
@@ -280,9 +283,9 @@ def arrive(
     timer: Timer,
     jobs: Jobs | None = None,
 ) -> list[int]:
-    """Take each shard's coverage as it lands, spending the wait only while a shard job runs; return what is left."""
+    """Take each shard's coverage as it lands until every shard ends or the wait runs out; return what is left."""
     out.mkdir(parents=True, exist_ok=True)
-    budget_start = timer.now()
+    budget_start = quiet_start = timer.now()
     checked = budget_start - JOB_POLL
     running = True
     taken: set[str] = set()
@@ -304,7 +307,9 @@ def arrive(
                 queue.extend(databases(out / name))
                 print(f"{name} landed {timer.now() - budget_start:.0f} s into the wait", flush=True)
             left = pending(listed, first, taken, run.scope, run.shards, run.attempt)
-        if not left or timer.now() - budget_start >= seconds:
+        if listed is None or offered:
+            quiet_start = timer.now()
+        if not left or timer.now() - budget_start >= seconds or timer.now() - quiet_start >= QUIET:
             break
         flattening = advance(flattening, queue)
         timer.pause(INTERVAL)
@@ -315,6 +320,7 @@ def arrive(
             running = True if started is None else started
         if jobs is not None and not running:
             budget_start += INTERVAL
+            quiet_start += INTERVAL
     if flattening is not None:
         flattening.stop()
     return left
@@ -331,10 +337,14 @@ def main() -> int:
     scope = os.environ["SCOPE"]
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     service = Results(base, token)
-    left = arrive(service, Scope(shards, scope, attempt), OUT, WAIT, Wall(), FileJobs(QUEUE_STATE))
+    timer = Wall()
+    began = timer.now()
+    left = arrive(service, Scope(shards, scope, attempt), OUT, WAIT, timer, FileJobs(QUEUE_STATE))
     if left:
         named = ", ".join(map(str, left))
-        print(f"::warning::Shards {named} had not ended after {WAIT // 60} minutes; the merge names their coverage.")
+        print(
+            f"::warning::Shards {named} have no coverage after {timer.now() - began:.0f} s; the merge fails on the first."
+        )
     else:
         print(f"All {shards} shards ended.", flush=True)
     return 0
