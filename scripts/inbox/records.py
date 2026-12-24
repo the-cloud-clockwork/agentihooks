@@ -31,7 +31,6 @@ from scripts.inbox import store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
-OVERLAP = 1000
 GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
@@ -471,22 +470,7 @@ class Records:
         return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
 
     async def _subjects(self, wanted: str) -> list[str]:
-        """The subjects of the stream that match wanted, page by page as the server lists them. Each page begins OVERLAP
-        names before the end of the last one, because a name that goes meanwhile moves the ones after it forward."""
-        found: dict[str, int] = {}
-        begin = 0
-        while True:
-            asked = json.dumps({"subjects_filter": wanted, "offset": begin}).encode()
-            answer = await self._bus._nc.request(f"{self._api}.STREAM.INFO.{self._stream}", asked, timeout=COMMIT_S)
-            page = json.loads(answer.data)
-            if error := page.get("error"):
-                raise APIError.from_error(error)
-            listed: dict[str, int] = page["state"].get("subjects") or {}
-            found |= listed
-            end = begin + len(listed)
-            if not listed or end >= page.get("total", 0):
-                return list(found)
-            begin = max(end - OVERLAP, begin + 1)
+        return await nats_batch.subjects_under(self._bus._js, self._stream, wanted)
 
     def run[T](self, body: Callable[[Step], T]) -> T:
         """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""

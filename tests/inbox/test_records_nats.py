@@ -490,7 +490,8 @@ def test_a_name_that_goes_between_two_pages_hides_no_other(records: Records, mon
     async def listed(subject: str, payload: bytes, timeout: float) -> Any:
         begin = json.loads(payload)["offset"]
         found = {f"$KV.inbox-proof.{name}": 1 for name in names[begin : begin + 1500]}
-        answer = json.dumps({"total": len(names), "state": {"subjects": found}}).encode()
+        page = {"total": len(names), "state": {"subjects": found}, "cluster": {"leader": "lead"}}
+        answer = json.dumps(page).encode()
         if begin == 0:
             names.pop(0)
         return SimpleNamespace(data=answer)

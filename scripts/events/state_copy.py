@@ -246,9 +246,8 @@ class NatsTarget:
 
     def entries(self, bucket: str) -> dict[str, bytes] | None:
         stream = f"KV_{bucket}"
-        return self._read(
-            _entries(self._js, bucket), f"$JS.API.STREAM.INFO.{stream}", f"$JS.API.CONSUMER.CREATE.{stream}"
-        )
+        more = (f"$JS.API.{verb}.{stream}" for verb in ("CONSUMER.CREATE", "STREAM.MSG.GET"))
+        return self._read(_entries(self._js, bucket), f"$JS.API.STREAM.INFO.{stream}", *more)
 
     def unsealed(self) -> list[str]:
         """The buckets of the account that accept rollups."""

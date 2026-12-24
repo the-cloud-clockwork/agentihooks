@@ -26,6 +26,7 @@ PAGE_S = 2.0
 ELECTION_S = 0.1
 WIDE = 256
 READERS = 16
+OVERLAP = 1000
 NO_MESSAGE = 10037
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 100_000_000
@@ -113,9 +114,9 @@ async def last_per_subject(
     Any server that holds the stream may serve a consumer, one that is behind the leader too. The read goes on until
     that server holds what the leader held when the read began, and fails when it stays behind.
 
-    A subject that is written again before it was sent may be left out. When a write during the read shows, the named
-    subjects still missing are read from the leader, one request each, also those that never held a message. Those a
-    wildcard stands for are not known and stay left out.
+    A subject that is written again before it was sent may be left out. When a write during the read shows, the
+    subjects still missing are read from the leader, one request each, also named ones that never held a message. For
+    a wildcard the leader is first asked for the names under it, one request for each 100,000 of them.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
@@ -137,7 +138,11 @@ async def _spread(
         held = set(wanted)
         found = {subject: last for subject, last in found.items() if subject in held}
     if written:
-        missing = [one for one in wanted if one not in found and not {"*", ">"} & set(one.split("."))]
+        names: dict[str, None] = {}
+        for one in wanted:
+            wild = {"*", ">"} & set(one.split("."))
+            names |= dict.fromkeys(await subjects_under(js, stream, one) if wild else [one])
+        missing = [name for name in names if name not in found]
         for subject, last in zip(missing, await one_by_one(js, stream, missing)):
             if last is not None:
                 found[subject] = replace(last, data=b"") if headers_only else last
@@ -210,21 +215,43 @@ async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after:
     return msg
 
 
-async def newest(js: JetStreamContext, stream: str) -> tuple[int, str]:
-    """The sequence of the last message the stream's leader stored, and the leader's name.
+async def _led(js: JetStreamContext, stream: str, body: bytes = b"") -> dict[str, Any]:
+    """What the stream's leader answers when it is asked about the stream.
 
     While a stream has no leader, any of its servers answers with what it holds itself and names none. Such an answer
     is not believed: it is asked again until a leader is named, about TIMEOUT_S long."""
     asked = f"{js._prefix}.STREAM.INFO.{stream}"  # pyright: ignore[reportPrivateUsage]
     for _ in range(int(TIMEOUT_S / ELECTION_S)):
-        reply = await js._nc.request(asked, b"", timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
+        reply = await js._nc.request(asked, body, timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
         info: dict[str, Any] = json.loads(reply.data)
         if "error" in info:
             raise APIError.from_error(info["error"])
-        if leader := info["cluster"].get("leader"):
-            return info["state"]["last_seq"], leader
+        if info["cluster"].get("leader"):
+            return info
         await asyncio.sleep(ELECTION_S)
     raise BusTimeout
+
+
+async def newest(js: JetStreamContext, stream: str) -> tuple[int, str]:
+    """The sequence of the last message the stream's leader stored, and the leader's name."""
+    info = await _led(js, stream)
+    return info["state"]["last_seq"], info["cluster"]["leader"]
+
+
+async def subjects_under(js: JetStreamContext, stream: str, wildcard: str) -> list[str]:
+    """The subjects that match wildcard and hold a message, page by page as the stream's leader lists them. Each page
+    begins OVERLAP names before the end of the last one, because a name that goes meanwhile moves the ones after it
+    forward."""
+    found: dict[str, int] = {}
+    begin = 0
+    while True:
+        page = await _led(js, stream, json.dumps({"subjects_filter": wildcard, "offset": begin}).encode())
+        listed: dict[str, int] = page["state"].get("subjects") or {}
+        found |= listed
+        end = begin + len(listed)
+        if not listed or end >= page.get("total", 0):
+            return list(found)
+        begin = max(end - OVERLAP, begin + 1)
 
 
 async def _last(
