@@ -7,13 +7,13 @@ from dataclasses import replace
 from fnmatch import fnmatchcase
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts.events.bus import StateConflict
 from scripts.hive import auth, hive_state
-from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.api.errors import APIError
@@ -30,6 +30,7 @@ FORGER = "member-forger"
 REFUSED = "Agent is not placed on this member's hive"
 SLUG = "sw"
 WORKER = "engineer@a1b2c3-0001"
+SECOND = "engineer@a1b2c3-0003"
 MASTER = "master@a1b2c3-0002"
 SWITCH = "AGENTIHOOKS_HIVE_PLACEMENTS"
 
@@ -49,6 +50,9 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[RedisStore]:
     monkeypatch.delenv(SWITCH, raising=False)
     placements().logged.cache_clear()
     held = RedisStore(StoreDouble())
+    held.names.adopt(SLUG, "a1b2c3", "", "")
+    for name in (WORKER, SECOND, MASTER):
+        held.redis.hset(held.names.key("name", name), mapping={"swarm": SLUG, "code": "a1b2c3"})
     with ledger_reads(held):
         yield held
 
@@ -178,15 +182,14 @@ def test_issue_records_no_placement_for_a_worker_and_keeps_the_one_a_master_has(
 
 @pytest.mark.feature("hive-agent-token-placement")
 def test_a_placement_drops_the_names_the_swarm_no_longer_lists(store: RedisStore) -> None:
-    second = "engineer@a1b2c3-0003"
     run(store, WORKER, OWNER)
     placements().place(store, SLUG, WORKER, OWNER)
-    run(store, second, FORGER, seat="eng-2@sw")
-    placements().place(store, SLUG, second, FORGER)
-    assert [placements().hive_of(store, SLUG, name) for name in (WORKER, second)] == [OWNER, FORGER]
+    run(store, SECOND, FORGER, seat="eng-2@sw")
+    placements().place(store, SLUG, SECOND, FORGER)
+    assert [placements().hive_of(store, SLUG, name) for name in (WORKER, SECOND)] == [OWNER, FORGER]
     store.drop_agent(SLUG, WORKER)
-    placements().place(store, SLUG, second, OWNER)
-    assert [placements().hive_of(store, SLUG, name) for name in (WORKER, second)] == [None, OWNER]
+    placements().place(store, SLUG, SECOND, OWNER)
+    assert [placements().hive_of(store, SLUG, name) for name in (WORKER, SECOND)] == [None, OWNER]
 
 
 @pytest.mark.feature("hive-agent-token-placement")
@@ -210,3 +213,16 @@ def test_a_failed_placement_write_stops_a_launch_only_once_enforced(
         monkeypatch.setenv(SWITCH, "enforce")
         with pytest.raises(auth.HiveError, match=f"^{lost}$"):
             placements().place(store, SLUG, WORKER, OWNER)
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_a_controller_launch_whose_placement_is_refused_ends_its_execution(
+    controller: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = test_controller_launch.request_for(controller)
+    selected = controller.launcher.select(controller.config, "eng", {"id": "task"})
+    monkeypatch.setattr(placements(), "place", Mock(side_effect=auth.HiveError("not recorded")))
+    with pytest.raises(SwarmError, match="^not recorded$"):
+        controller.launcher.admit(request, selected)
+    [ended] = controller.store.executions("fixture", request.task["seat"])
+    assert (ended.name, ended.state) == (request.name, "ended")

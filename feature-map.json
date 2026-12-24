@@ -3357,7 +3357,8 @@
         "tests/swarm_ledger/test_agent_placement.py::test_issue_records_no_placement_for_a_worker_and_keeps_the_one_a_master_has",
         "tests/swarm_ledger/test_agent_placement.py::test_a_placement_drops_the_names_the_swarm_no_longer_lists",
         "tests/swarm_ledger/test_agent_placement.py::test_no_member_login_reads_or_writes_the_placement_record",
-        "tests/swarm_ledger/test_agent_placement.py::test_a_failed_placement_write_stops_a_launch_only_once_enforced"
+        "tests/swarm_ledger/test_agent_placement.py::test_a_failed_placement_write_stops_a_launch_only_once_enforced",
+        "tests/swarm_ledger/test_agent_placement.py::test_a_controller_launch_whose_placement_is_refused_ends_its_execution"
       ]
     },
     {

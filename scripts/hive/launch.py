@@ -11,6 +11,7 @@ from hooks.context import profile_chain
 from scripts import claude_quota_balancer as balancer
 from scripts.hive import admission, agent_hives, ceiling, headroom, orders, placement, placement_waits, registry
 from scripts.hive import config as hive_config
+from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, LaunchOrder, Orders
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
@@ -934,7 +935,11 @@ class HiveLaunch:
         )
         with lease.fencing(self.held.epoch):
             admitted = self.store.start_execution(self.slug, agent, previous.execution_id if ended else "")
-        agent_hives.place(self.store, self.slug, admitted.name, admitted.hive)
+        try:
+            agent_hives.place(self.store, self.slug, admitted.name, admitted.hive)
+        except HiveError as exc:
+            self.end(admitted, str(exc))
+            raise SwarmError(str(exc)) from exc
         return admitted
 
     def wait(self, order: LaunchOrder) -> Outcome:

@@ -753,6 +753,9 @@ controller, the ledger server and the auth service once their logs hold no new `
 line for a running agent. Enforced, a launch whose placement cannot be written fails; before that it writes one log
 line. Each new placement drops the names the swarm no longer lists.
 
+Limit: a master that a master member started itself has no placement until its first token. In that time another master
+member can name itself on that master's record and take the token first. Only the members in `masterMembers` can do so.
+
 #### Master members
 
 A member that hosts master seats needs the keys master commands write: the masters channel, the swarm settings
