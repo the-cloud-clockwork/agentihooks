@@ -492,3 +492,41 @@ def test_gate_required_grades_the_lab_verdict() -> None:
     gate = jobs()["gate-required"]
     assert "lab-verdict" in gate["needs"]
     assert ci_reuse.GATE_LAB_VERDICT in gate["steps"][0]["run"]
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        (f"14 units of lint on {'a' * 40} against {'b' * 40}\n\nRun: r", "success"),
+        (f"14 units of lint on {'a' * 40} against {'c' * 40}\n\nRun: r", "failure"),
+        ("14 units of lint", "failure"),
+        (None, "failure"),
+    ],
+    ids=["same-base", "another-base", "no-base", "no-summary"],
+)
+def test_a_gate_run_counts_only_a_check_graded_against_its_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, summary: str | None, expected: str
+) -> None:
+    grader = tree(tmp_path / "grader", ["lint"])
+    output = tmp_path / "output"
+    graded = {**run(1, "completed", "success"), "output": {"summary": summary}}
+
+    def fetcher(repo: str, sha: str) -> Callable[[str], list[dict[str, Any]]]:
+        return lambda check: [graded]
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    monkeypatch.setattr(verdict, "WAIT_S", 0.0)
+    args = ["verdict", str(grader), '{"lint": true}', "org/repo", "abc", LAB]
+    assert verdict.main(args, {"GITHUB_OUTPUT": str(output), "GATE_BASE": "b" * 40}) == 0
+    assert output.read_text() == f"lab_lint={expected}\n"
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_the_gate_run_names_its_base_in_its_title_and_to_the_verdict_step() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    assert workflow["run-name"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}"
+    )
+    [step] = [step for step in workflow["jobs"]["lab-verdict"]["steps"] if step.get("id") == "verdict"]
+    assert step["env"]["GATE_BASE"] == "${{ inputs.base }}"
