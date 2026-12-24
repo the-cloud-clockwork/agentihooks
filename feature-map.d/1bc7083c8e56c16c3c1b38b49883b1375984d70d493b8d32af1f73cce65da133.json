@@ -1,0 +1,9 @@
+{
+  "id": "session-names-one-read",
+  "origin": "inventory",
+  "behaviour": "A listing of the agent sessions of this machine resolves the renamed ones in one read of the name records, however many sessions run, and asks nothing for a session without a name.",
+  "seam": "scripts.terminate_agent.sessions and scripts.swarm.naming.resolve_names",
+  "tests": [
+    "tests/test_terminate_agent.py::test_the_names_of_all_sessions_are_resolved_in_one_read_without_the_empty_ones"
+  ]
+}

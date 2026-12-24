@@ -102,6 +102,41 @@ def test_sessions_omit_an_unregistered_print_mode_claude(tmp_path, flag):
     assert [item.process.pid for item in found] == [201]
 
 
+@pytest.mark.feature("session-names-one-read")
+def test_the_names_of_all_sessions_are_resolved_in_one_read_without_the_empty_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import naming
+    from scripts.terminate_agent import sessions
+
+    reads: list[list[str]] = []
+
+    class Names(naming.NameRegistry):
+        def resolve_many(self, names: list[str]) -> dict[str, str]:
+            reads.append(sorted(names))
+            return {name: {"old": "new"}.get(name, name) for name in names}
+
+        def resolve(self, name: str, reader: object = None) -> str:
+            raise AssertionError(f"{name!r} was asked for by itself")
+
+    monkeypatch.setattr(naming, "registry", lambda: Names(None))
+    table = {
+        200: process(200, argv=("claude", "--name", "old")),
+        201: process(201, argv=("claude", "--name", "old")),
+        202: process(202, argv=("claude", "--name", "kept")),
+        203: process(203, argv=("claude",)),
+    }
+    with patch("scripts.terminate_agent.processes", return_value=table):
+        found = sessions(tmp_path / "proc", registry={})
+    assert sorted((item.process.pid, item.name) for item in found) == [
+        (200, "new"),
+        (201, "new"),
+        (202, "kept"),
+        (203, ""),
+    ]
+    assert reads == [["kept", "old"]]
+
+
 @pytest.mark.parametrize("state,alive", [("S", True), ("Z", False), ("X", False)])
 def test_alive_counts_a_zombie_or_a_process_being_reaped_as_ended(monkeypatch, state, alive):
     from scripts.terminate_agent import _alive
