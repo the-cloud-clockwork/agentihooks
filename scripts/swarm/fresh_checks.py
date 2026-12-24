@@ -1,4 +1,5 @@
 import json
+import subprocess
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -826,3 +827,44 @@ def promotion_red_quoting_outage() -> bool:
     return reported(tests) == [f"unit test {role}[cicd]", f"unit test {role}[engineer]"] and reported(None) == [
         watch.OUTAGE
     ]
+
+
+def promotion_unread_unit_log() -> bool:
+    """Whether three passes with an unreadable unit log file one fixer by job name and raise one alert, and two none."""
+    from scripts.swarm import github_reads
+    from scripts.swarm import promotion_watch as watch
+
+    shard = "unit (3.12, 2)"
+    values: dict[str, Any] = {}
+    counts: dict[str, int] = {}
+    seen: list[tuple[int, int]] = []
+    steps = [{"name": watch.TEST_STEP, "conclusion": "failure"}]
+    job: dict[str, Any] = {"id": 7, "name": shard, "conclusion": "failure", "steps": steps}
+    last = {"id": 900, "conclusion": "failure", "head_sha": "c0ffee", "html_url": "https://example.com/900"}
+
+    def count(name: str, field: str, by: int) -> int:
+        counts[field] = counts.get(field, 0) + by
+        return counts[field]
+
+    redis = MagicMock()
+    redis.get.side_effect, redis.set.side_effect = values.get, values.__setitem__
+    redis.hget.side_effect, redis.hincrby.side_effect = lambda name, field: counts.get(field), count
+    redis.hgetall.return_value = {}
+    config, store, ledger = MagicMock(repo="/repo"), MagicMock(redis=redis), MagicMock()
+    with (
+        patch.object(github_reads, "rest", side_effect=subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404")),
+        patch.object(watch.dev_red, "latest", return_value=last),
+        patch.object(watch, "jobs", return_value=[job]),
+        patch.object(watch, "repaired", return_value=set()),
+        patch.object(watch, "_lane", return_value="ci"),
+        patch.object(watch, "_tell_master", return_value=[]),
+        patch.object(watch.release_wait, "repository", return_value=""),
+        patch("sys.stderr"),
+    ):
+        for n in range(1, 5):
+            cast(Any, watch)._refresh("probe", config, store, ledger, {}, n * watch.REFRESH_MS)
+            seen.append((ledger.add_task.call_count, ledger.raise_alert.call_count))
+    if seen != [(0, 0), (0, 0), (1, 1), (1, 1)]:
+        return False
+    alert = ledger.raise_alert.call_args.args[2]
+    return ledger.add_task.call_args.args[1]["title"] == watch.title(shard) and "run 900 " in alert and shard in alert

@@ -9,6 +9,7 @@
     "tests/swarm/test_promotion_watch.py::test_a_unit_log_readable_on_the_second_pass_raises_nothing_about_the_log",
     "tests/swarm/test_promotion_watch.py::test_two_unreadable_unit_logs_count_the_same_passes_beside_a_readable_one",
     "tests/swarm/test_promotion_watch.py::test_a_log_read_that_times_out_ends_its_pass_until_its_third",
-    "tests/swarm/test_promotion_watch.py::test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer"
+    "tests/swarm/test_promotion_watch.py::test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer",
+    "tests/swarm/test_fresh_checks.py::test_the_unread_unit_log_check_fails_once_the_watch_files_before_or_after_the_third_pass"
   ]
 }

@@ -495,3 +495,14 @@ def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_
     assert check()
     with patch.object(promotion_watch, name, wrong):
         assert not check()
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+@pytest.mark.parametrize("passes", [1, 2, 4, 99])
+def test_the_unread_unit_log_check_fails_once_the_watch_files_before_or_after_the_third_pass(passes: int) -> None:
+    from scripts.swarm import promotion_watch
+
+    check = fresh_proof.CHECKS["promotion-unread-unit-log"]
+    assert check()
+    with patch.object(promotion_watch, "UNREAD_PASSES", passes):
+        assert not check()
