@@ -50,6 +50,7 @@ def test_every_outbox_file_lives_in_one_folder_of_the_home(root: Path) -> None:
 def test_records_of_the_old_path_replay_first_and_once(root: Path, store: InboxStore) -> None:
     (root / outbox.NAME).write_text(line("one") + line("two"))
     (root / outbox.SKIPPED).write_text('{"reason": "old", "line": "x"}\n')
+    (root / outbox.ATTEMPTS).write_text("{}")
     outbox.append(json.loads(line("three")))
     assert outbox.waiting("redis")
     assert outbox.status() == {"queued": 3, "retrying": 0, "set_aside": 1}
@@ -59,6 +60,7 @@ def test_records_of_the_old_path_replay_first_and_once(root: Path, store: InboxS
     assert texts(store) == ["one", "two", "three"]
     assert not (root / outbox.NAME).exists()
     assert not (root / outbox.SKIPPED).exists()
+    assert not (root / outbox.ATTEMPTS).exists()
     assert outbox.skipped_path().read_text() == '{"reason": "old", "line": "x"}\n'
 
 
@@ -92,6 +94,14 @@ def test_nothing_replays_while_an_older_release_holds_its_lock(root: Path, store
         assert texts(store) == []
     outbox.flush(store)
     assert texts(store) == ["one", "two"]
+
+
+@pytest.mark.feature("codex-planner-outbox")
+def test_a_queue_another_process_removes_before_the_read_counts_as_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    assert not outbox.waiting()
+    assert not outbox.waiting("redis")
+    assert not outbox.holds("item")
 
 
 @pytest.mark.feature("codex-planner-outbox")

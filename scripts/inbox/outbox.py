@@ -80,10 +80,13 @@ def _older(name: str) -> Path:
 
 
 def _lines(target: Path) -> list[str]:
-    return target.read_text().splitlines(keepends=True) if target.exists() else []
+    try:
+        return target.read_text().splitlines(keepends=True)
+    except FileNotFoundError:
+        return []
 
 
-def _left() -> bool:
+def _movable() -> bool:
     """Whether an older release left records in the home root that this process may move; a sandboxed planner may not."""
     return any(_older(name).exists() for name in (NAME, SKIPPED)) and os.access(home().parent, os.W_OK)
 
@@ -157,7 +160,7 @@ def lane(entry: dict) -> str:
 
 
 def waiting(destination: str = "") -> bool:
-    lines = [*(_lines(_older(NAME)) if _left() else []), *_lines(path())]
+    lines = [*(_lines(_older(NAME)) if _movable() else []), *_lines(path())]
     if not destination:
         return bool(lines)
     return any((entry := parse(line)) and lane(entry) == destination for line in lines)
@@ -181,13 +184,13 @@ def locked(blocking: bool = True, folder: Path | None = None) -> Iterator[bool]:
 
 def _adopt() -> bool:
     """Move an older release's records ahead of the ones queued here; False while that release holds its own lock."""
-    if not _left():
+    if not _movable():
         return True
     with locked(blocking=False, folder=home().parent) as held:
         if held:
+            _older(ATTEMPTS).unlink(missing_ok=True)
             for name in (NAME, SKIPPED):
                 _move(_older(name), home() / name)
-            _older(ATTEMPTS).unlink(missing_ok=True)
     return held
 
 
@@ -262,7 +265,7 @@ def flush(store: InboxStore | None) -> Report:
     """Replay every queued record in order; a failing destination keeps that record and its later ones for later, and a
     resource still in revision conflict keeps only the later records that write it or a resource a kept record writes."""
     report = Report()
-    if not waiting() and not _left():
+    if not waiting() and not _movable():
         return report
     with locked(blocking=False) as held:
         if held and _adopt():
