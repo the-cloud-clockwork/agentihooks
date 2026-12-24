@@ -498,6 +498,36 @@ def lab_plant_without_delivery() -> bool:
     return not lines and found == [("plant", "https://github.com/probe/lab", "lost", "pusher")]
 
 
+def lab_unexpanded_grade() -> bool:
+    """Whether a head pushed to a lab grade ref that cannot expand answers one failed grade naming its error, with no
+    check run posted."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.intake import GradeRequest
+    from scripts.ci_lab.objects import LocalObjects
+    from scripts.ci_lab.units import Priority
+
+    kept: dict[str, scheduler.State] = {}
+
+    def save(state: scheduler.State) -> None:
+        kept[state.run] = state
+
+    client, checks = MagicMock(), Mock()
+    client.configure_mock(**{"smembers.return_value": set[str](), "hvals.return_value": list[str]()})
+    ports = scheduler.Ports(Mock(), Mock(), checks, Mock())
+    request = GradeRequest("probe", "head", "base", Priority.PULL_REQUEST, "probe", False)
+    with TemporaryDirectory() as folder:
+        objects = LocalObjects(Path(folder))
+        engine = cast(Any, scheduler.Scheduler(client, objects, ports, scheduler.Settings(frozenset())))
+        with patch.object(engine, "save", save), patch.object(engine, "grade", kept.get):
+            engine._refuse(request, "probe", "refs/grade/probe", KeyError("probe"), 1)
+            grades = engine.grades_of("head")
+    answered = [(grade["class"], grade["conclusion"], grade.get("error")) for grade in grades]
+    return answered == [("pull_request", "failure", "KeyError: 'probe'")] and not checks.called
+
+
 def transfer_write_retries() -> bool:
     """Whether a handoff transfer is written when one write came between and refused once every try conflicts."""
     from scripts.handoff import transfers

@@ -347,6 +347,16 @@ def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_coun
         assert not check()
 
 
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_the_unexpanded_grade_check_fails_once_a_refused_grade_ref_head_keeps_no_grade() -> None:
+    from scripts.ci_lab import unexpanded
+
+    check = fresh_proof.CHECKS["lab-unexpanded-grade"]
+    assert check()
+    with patch.object(unexpanded, "keep"):
+        assert not check()
+
+
 @pytest.mark.feature("handoff-transfer-write-retries")
 def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_write() -> None:
     from scripts.handoff import transfers

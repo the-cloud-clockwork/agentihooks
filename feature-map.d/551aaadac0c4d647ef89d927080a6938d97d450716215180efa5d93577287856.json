@@ -13,6 +13,7 @@
     "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_head_that_fails_twice_keeps_one_failed_grade_with_the_last_error",
     "tests/ci_lab/test_scheduler_unexpanded_grade.py::test_a_head_pushed_to_no_grade_ref_that_cannot_expand_posts_its_check_and_answers_no_grade",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_pull_request_head_known_only_by_a_failed_expansion_on_a_grade_ref_is_still_reconciled",
-    "tests/ci_lab/test_relay.py::test_the_failed_grade_of_a_head_that_could_not_expand_answers_no_relay"
+    "tests/ci_lab/test_relay.py::test_the_failed_grade_of_a_head_that_could_not_expand_answers_no_relay",
+    "tests/swarm/test_fresh_checks.py::test_the_unexpanded_grade_check_fails_once_a_refused_grade_ref_head_keeps_no_grade"
   ]
 }
