@@ -1,0 +1,15 @@
+{
+  "id": "master-curl-protection-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rules-guard-curl-graphql",
+  "behaviour": "The master is refused a ruleset or branch protection change sent to the GitHub API with curl, and the removal of a repository in gh and curl form, through REST and GraphQL; reads, other hosts, mentions and other sessions pass.",
+  "seam": "The PreToolUse shell guard to hooks.context.master_coding.protection_refusal",
+  "tests": [
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_sent_with_curl",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_curl_reads_from_a_file_or_a_pipe",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_ruleset_or_branch_protection_request_sent_with_curl",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_deleting_a_repository",
+    "tests/test_master_coding.py::test_the_shell_guard_leaves_a_master_curl_reads_and_other_calls",
+    "tests/test_master_coding.py::test_the_curl_and_repository_deletion_refusal_binds_the_master_alone"
+  ]
+}

@@ -364,6 +364,7 @@ PROTECTION_MUTATIONS = [
     "createBranchProtectionRule",
     "updateBranchProtectionRule",
     "deleteBranchProtectionRule",
+    "deleteRepository",
 ]
 PROTECTION_CHANGE = (
     'mutation {\n  updateRepositoryRuleset(input: {repositoryRulesetId: "RRS_1"}) { clientMutationId }\n}'
@@ -498,6 +499,129 @@ def test_the_protection_mutation_refusal_binds_the_master_alone(
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
     judged("gh api graphql -F query=@change.graphql")
+
+
+GITHUB = "https://api.github.com"
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize("mutation", PROTECTION_MUTATIONS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl {1}/graphql -d \'{{"query": "mutation {{ {0}(input: {{}}) {{ clientMutationId }} }}"}}\'',
+        'U={1}/graphql; Q=\'mutation {{ {0}(input: {{}}) {{ id }} }}\'; curl "$U" --json "$Q"',
+        "curl {1}/graphql -d 'mutation {{ {0}(input: {{}}) {{ id }} }}' # it's unbalanced",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_sent_with_curl(
+    judged: Callable[[str], None], command: str, mutation: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command.format(mutation, GITHUB))
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl {GITHUB}/graphql -d @change.json",
+        f"curl {GITHUB}/graphql --data-binary=@change.json",
+        f'curl {GITHUB}/graphql -d "$(cat change.json)"',
+        f"cd sub && curl {GITHUB}/graphql -d @../change.json",
+        f"cat change.json | curl -X POST {GITHUB}/graphql -d @-",
+        f"cat change.json | xargs -0 -I{{}} curl {GITHUB}/graphql -d {{}}",
+        f"curl {GITHUB}/graphql -d @- < change.json",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_curl_reads_from_a_file_or_a_pipe(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -X PUT {GITHUB}/repos/o/r/rulesets/7 -d @body.json",
+        f"curl {GITHUB}/repos/o/r/rulesets -d @body.json",
+        f"curl -sXDELETE {GITHUB}/repos/o/r/rulesets/7",
+        f"curl --request=PATCH --url {GITHUB}/orgs/o/rulesets/7",
+        f"curl --url={GITHUB}/repos/o/r/branches/dev/protection -T body.json",
+        f"curl -X DELETE '{GITHUB}/repos/o/r/branches/feat/x/protection/enforce_admins'",
+        f"curl --json @body.json {GITHUB}/repos/o/r/branches/dev/protection/restrictions/users",
+        f"API={GITHUB}/repos/o/r; curl -X PUT $API/rulesets/7",
+        'curl -X "$METHOD" "$UNKNOWN_API/repos/o/r/rulesets/$ID"',
+        f"bash -c 'curl -X DELETE {GITHUB}/repos/o/r/rulesets/7'",
+        "curl -X DELETE API.GitHub.com/repos/o/r/rulesets/7",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_ruleset_or_branch_protection_request_sent_with_curl(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh repo delete o/r --yes",
+        "gh api -X DELETE repos/o/r",
+        "gh api --method=delete /repos/{owner}/{repo}",
+        f"gh api {GITHUB}/repositories/12 -XDELETE",
+        f"curl -X DELETE {GITHUB}/repos/o/r",
+        f"curl --request DELETE '{GITHUB}/repos/o/r/?x=1'",
+        f'curl -sSfX DELETE -H "Authorization: Bearer $T" {GITHUB}/repositories/12',
+        f'R=o/r; curl -X DELETE "{GITHUB}/repos/$R"',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_deleting_a_repository(judged: Callable[[str], None], command: str) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl {GITHUB}/repos/o/r/rulesets/7",
+        f"curl -s -HX-GitHub-Api-Version:2022-11-28 {GITHUB}/repos/o/r/branches/dev/protection",
+        f"curl -X GET {GITHUB}/repos/o/r/rulesets/7 -d per_page=9",
+        f"curl -G {GITHUB}/repos/o/r/rulesets/7 -d per_page=9",
+        f"curl -I {GITHUB}/repos/o/r",
+        f"curl {GITHUB}/graphql -d '{PROTECTION_READ}'",
+        f"curl {GITHUB}/graphql -d @read.graphql",
+        f"curl {GITHUB}/repos/o/r/rulesets",
+        f"curl -X DELETE {GITHUB}/repos/o/r/git/refs/heads/x",
+        f"curl -X PATCH {GITHUB}/repos/o/r -d '{{}}'",
+        f"curl {GITHUB}/repos/o/r/issues -d 'body=deleteRepositoryRuleset and /rulesets/7'",
+        "curl -X DELETE https://git.example.com/api/v1/repos/o/r",
+        "curl https://example.com/graphql -d 'mutation { deleteRepository(input: {}) { id } }'",
+        "gh api repos/o/r",
+        "gh api -X DELETE repos/o/r/git/refs/heads/x",
+        "gh issue create --title 'gh repo delete passes' --body 'curl -X DELETE repos/o/r'",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_curl_reads_and_other_calls(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+def test_the_curl_and_repository_deletion_refusal_binds_the_master_alone(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
+    judged(f"curl -X DELETE {GITHUB}/repos/o/r")
 
 
 @pytest.mark.feature("panic-master-keeps-every-tool")
