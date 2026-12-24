@@ -26,7 +26,7 @@ def bundle_enforcement_ends() -> bool:
         limit = ttl.ends({name: value for name, value in row.items() if name != "ends_at"})
         return ttl.forced(row) or ttl.ends(row) <= limit
 
-    bundle = profile_chain.bundle_path(profile_chain.read_state())
+    bundle = dict(profile_chain.bundle_roots(cast(Any, profile_chain).read_state())).get("root")
     rows = enforcement.load_all_enforcements()
     shipped = [row for row in rows if bundle and Path(str(row.get("store", ""))).is_relative_to(bundle)]
     text = next((str(row.get("message", "")) for row in rows if row.get("id") == "bundle-how-we-work"), "").casefold()
