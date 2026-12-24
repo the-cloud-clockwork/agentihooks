@@ -1,0 +1,19 @@
+{
+  "id": "swarm-inbox-reads-every-world",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-world-inbox-reads",
+  "behaviour": "Affinity orders, the master backstop, master move and drain orders, doc item reports and dispatcher mail are judged by the inbox of every joined hive. A message open on another hive stays open for each of them, and an order that ended is closed on the hive that holds it.",
+  "seam": "affinity, master_wake, master_move, doc_report and dispatch_seat of scripts.swarm over the inbox of the controller and of every joined hive",
+  "tests": [
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_affinity_order_ends_when_its_master_hands_off",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_affinity_set_back_withdraws_its_order",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_idle_master_with_only_mail_waiting_is_woken",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_unread_backstop_is_not_sent_again_and_a_read_one_is_replaced",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_move_order_ends_once_the_master_moved",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_second_move_order_replaces_the_first",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_drain_order_on_another_hive_ends_with_its_drain_or_its_master",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_master_already_ordered_off_its_hive_gets_no_second_order",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_doc_item_report_is_sent_once_and_its_reply_recorded",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_dispatcher_with_open_mail_keeps_its_seat_until_the_mail_closes"
+  ]
+}
