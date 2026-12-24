@@ -113,6 +113,8 @@ def test_the_gate_run_of_dev_reads_the_pull_request_gates_and_none_while_the_lab
         ({"head": ""}, '{"lint": true}'),
         ({"head": "a" * 40}, '{"lint": true}'),
         ({"head": "c" * 40}, "{}"),
+        ({"head": "A" * 40}, "{}"),
+        ({"head": " "}, "{}"),
     ],
 )
 def test_the_lab_decides_no_gate_for_a_commit_the_gate_run_is_not_on(
