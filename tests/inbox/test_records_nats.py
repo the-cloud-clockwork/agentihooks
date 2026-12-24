@@ -216,6 +216,32 @@ def test_a_page_a_server_answered_from_behind_its_leader_is_asked_for_again_and_
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_server_behind_is_not_taken_for_the_leader_while_the_stream_has_none(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(records, a=b"1", b=b"2")
+    request, asked = records.bus._nc.request, list[str]()
+
+    async def electing(subject: str, *rest: Any, **named: Any) -> Any:
+        answer = await request(subject, *rest, **named)
+        if ".STREAM.INFO." not in subject or asked:
+            return answer
+        asked.append(subject)
+        info = json.loads(answer.data)
+        del info["cluster"]["leader"]
+        info["state"]["last_seq"] = 1
+        return SimpleNamespace(data=json.dumps(info).encode())
+
+    async def behind(subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        return {}, 1, 0
+
+    monkeypatch.setattr(records.bus._nc, "request", electing)
+    monkeypatch.setattr(records, "_together", behind)
+    assert [held.value for held in records.many(["a", "b"]).values()] == [b"1", b"2"]
+    assert len(asked) == 1
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:

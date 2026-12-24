@@ -3270,6 +3270,7 @@
         "tests/events/test_nats_batch_units.py::test_a_server_that_stays_behind_the_leader_fails_the_read",
         "tests/events/test_nats_batch_units.py::test_the_leader_and_a_server_alone_are_read_with_no_wait",
         "tests/events/test_nats_batch_units.py::test_a_stream_that_cannot_be_asked_for_its_last_sequence_fails_the_read",
+        "tests/events/test_nats_batch_units.py::test_an_answer_that_names_no_leader_is_asked_for_again_for_five_seconds",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_wait_for_the_mark_past_a_heartbeat",
         "tests/events/test_nats_batch_units.py::test_shared_is_the_token_prefix_every_subject_extends",
         "tests/events/test_nats_batch_units.py::test_read_entries_keeps_key_order_and_reads_deleted_or_missing_keys_as_none",
