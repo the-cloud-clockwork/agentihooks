@@ -4249,8 +4249,8 @@ publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
 graded against another base publishes `failure`. `Gate — Required` calls it before it sums
-up, on the runs whose lab verdict job holds authority, so a grade that finishes after the wait counts
-with no rerun.
+up, on the runs whose lab verdict job holds authority, so a grade that finished between the wait and
+that read counts with no rerun.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
 non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and
