@@ -19,6 +19,7 @@
     "tests/test_kept_steps.py::test_a_malformed_record_lets_nothing_through_and_is_named",
     "tests/test_kept_steps.py::test_the_command_refuses_a_loss_and_a_report_names_it",
     "tests/test_kept_steps.py::test_a_landing_and_a_gate_refuse_a_loss_instead_of_reporting_it",
-    "tests/test_kept_steps.py::test_a_base_without_the_workflow_is_refused"
+    "tests/test_kept_steps.py::test_a_base_without_the_workflow_is_refused",
+    "tests/swarm/test_gate_steps_kept.py::test_the_fresh_session_check_fails_once_a_step_passes_ungraded"
   ]
 }
