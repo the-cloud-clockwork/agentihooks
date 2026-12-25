@@ -617,7 +617,8 @@ def stage_fields(pipe: Any, key: str, stored: StoredGrade | None, fields: Mappin
 
 
 def _parse(raw: StoredGrade) -> State:
-    """Read a stored grade state, its hash fields or a JSON string written whole."""
+    """Read a stored grade state, its hash fields or a JSON string written whole, without the batch manifest a slot
+    stored before manifests moved to the object store."""
     data = grade_document(raw)
     data["flags"] = Flags(**data["flags"])
     if "required" not in data:
@@ -626,6 +627,8 @@ def _parse(raw: StoredGrade) -> State:
             if data["tier"] < Priority.PROMOTION
             else []
         )
+    for slot in data["units"].values():
+        slot.pop("manifest", None)
     data["units"] = {ref: Slot(**slot) for ref, slot in data["units"].items()}
     return State(**data)
 

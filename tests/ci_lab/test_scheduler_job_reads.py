@@ -69,6 +69,7 @@ def test_a_pass_reads_only_open_jobs_in_nontransactional_batches_of_at_most_500(
     run.push(HEAD_A)
     run.push(HEAD_B, lane="sweep", event="backfill")
     run.tick(1000)
+    run.engine.load(1000)
     state = run.grade(HEAD_A)
     state.units[ref(units[0])].outcome = "passed"
     state.units[ref(units[1])].job = ""

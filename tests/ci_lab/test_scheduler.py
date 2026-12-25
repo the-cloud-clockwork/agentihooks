@@ -1070,6 +1070,7 @@ def test_the_load_counts_each_job_once_in_the_most_urgent_class_of_the_live_grad
     run.lab.client.hset(f"{queue.PREFIX}job:{scheduler.job_id(HEAD_A, solo)}", "slots", 2)
     run.lab.client.delete(f"{queue.PREFIX}job:{scheduler.job_id(HEAD_B, lost)}")
     run.lab.client.sadd(scheduler.LIVE, "grade-v1-gone")
+    run.engine.queue = queue.Queue(run.lab.client)
     estimate = scheduler.UNIT_ESTIMATE_S
     assert run.engine.load(1100) == Load(
         pending={"promotion": [2 * estimate], "pull_request": [estimate]},
