@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from hooks.common import log
@@ -20,6 +21,7 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
     if not (slug and name):
         return False
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    _keep_pane(slug, name, env)
     if state == idle.IDLE:
         typed_time.keep_answered(slug, name, at)
     if redis is None:
@@ -34,6 +36,21 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
         activity.end_turn(slug, name)
     typed_time.send(redis, slug, name)
     return True
+
+
+def _keep_pane(slug: str, name: str, env: Mapping[str, str]) -> None:
+    """Keep which pane of this machine the session of a master runs in, so its input line can be read there."""
+    from hooks.context import account_sessions
+    from scripts.swarm import naming
+    from scripts.swarm.store import MASTER
+
+    pane = env.get("HERDR_PANE_ID")
+    if not pane or naming.lane_of(name) != MASTER:
+        return
+    try:
+        typed_time.keep_pane(slug, name, account_sessions.agent_pid(), pane, env.get("HERDR_SOCKET_PATH", ""))
+    except OSError as error:
+        log("pane of a master not kept", {"agent": name, "error": str(error)})
 
 
 def is_operator_prompt(prompt: str, slug: str) -> bool:

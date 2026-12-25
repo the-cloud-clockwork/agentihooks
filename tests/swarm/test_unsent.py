@@ -56,11 +56,18 @@ def test_only_text_he_wrote_counts(monkeypatch: pytest.MonkeyPatch, screen: str,
 
 @pytest.mark.feature("master-unsent-text-holds")
 @pytest.mark.parametrize("answer", [None, subprocess.TimeoutExpired("herdr", 5), OSError("no fork")])
-def test_a_pane_that_cannot_be_read_counts_and_one_herdr_no_longer_has_does_not(
-    monkeypatch: pytest.MonkeyPatch, answer: Any
-) -> None:
+def test_a_pane_that_cannot_be_read_counts(monkeypatch: pytest.MonkeyPatch, answer: Any) -> None:
     assert _stands(monkeypatch, answer)
-    assert not _stands(monkeypatch, answer, gone=True)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_pane_herdr_no_longer_has_holds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert not _stands(monkeypatch, None, gone=True)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_herdr_that_hangs_is_asked_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _stands(monkeypatch, subprocess.TimeoutExpired("herdr", 5), gone=True)
 
 
 @pytest.mark.feature("master-unsent-text-holds")

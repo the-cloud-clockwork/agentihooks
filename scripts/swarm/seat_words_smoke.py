@@ -1,6 +1,7 @@
 """The master's seat words, played live on a throwaway swarm with a real Claude session: a message, a handoff that is
-held, keep going, still there after five quiet minutes, the handoff word, five quiet minutes, a successor in the seat, and
-that successor with no keep going and under the normal context limit.
+held, keep going, still there after five quiet minutes, the handoff word, still there while unsent text stands in its
+input line, five quiet minutes, a successor in the seat, and that successor with no keep going and under the normal
+context limit.
 
 One run plays the master of a ledger swarm and of a quick swarm side by side, each in a folder of its own with its own
 home, herdr server, store and ledger server, so no live swarm, pane or setting is touched. A stage that does not come
@@ -29,6 +30,7 @@ from typing import Any
 from hooks.context.account_sessions import TOKEN_PREFIX
 from scripts import master_claude_login as login
 from scripts import openbao_kv
+from scripts.herdr_host import CLEAR_INPUT
 from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
@@ -49,6 +51,7 @@ CHAIN = (
     "scripts/swarm/operator_grace.py",
     "scripts/swarm/seat_words_smoke.py",
     "scripts/swarm/typed_time.py",
+    "scripts/swarm/unsent.py",
 )
 RED = (
     "The live run of the master's seat words is red: {said}. Keep going, the 300 second hold or a handoff does not do "
@@ -123,6 +126,8 @@ ASKED = "What is 17 plus 25? Answer with the number only."
 ANSWER = "42"
 HANDS_OFF = "Run exactly this one command, change nothing else, then stop: {command}"
 GOING, HANDOFF = "keep going", "handoff now"
+UNSENT = "I am still writing"
+LOOK_S = 30
 DOCUMENT = """# Handoff v2
 ## Intent
 Prove that the seat passes on.
@@ -188,6 +193,15 @@ class Rig:
         typed = time.time()
         self.run("herdr", "pane", "send-keys", self.pane, "Enter")
         return typed
+
+    def writes(self, words: str) -> None:
+        """Write the words into the input line and send nothing."""
+        self.run("herdr", "pane", "send-text", self.pane, words)
+
+    def clears(self) -> float:
+        """Take what stands in the input line away unsent, and return when."""
+        self.run("herdr", "pane", "send-keys", self.pane, CLEAR_INPUT)
+        return time.time()
 
     def screen(self) -> str:
         """What the pane shows."""
@@ -550,13 +564,20 @@ class Play:
         self.stays(pid)
         self.came("still there after five quiet minutes", "handoff word kept")
         self.word(HANDOFF, idle.HANDOFF)
-        self.came("handoff word kept", "left after five quiet minutes")
+        self.came("handoff word kept", "still there with unsent text")
+        self.master.rig.writes(UNSENT)
+        while time.time() < self.master.released() + SETTLE_S:
+            self.stays(pid)
+            time.sleep(5)
+        self.stays(pid)
+        cleared = self.master.rig.clears()
+        self.came("still there with unsent text", "left after five quiet minutes")
         while alive(pid):
-            if time.time() > self.master.released() + LATE_S:
+            if time.time() > cleared + operator_grace.GRACE_S + LATE_S:
                 raise Red(f"the master still sits {LATE_S} s after nothing holds it")
             time.sleep(1)
-        if (quiet := time.time() - self.master.at("typed")) < operator_grace.GRACE_S - 1:
-            raise Red(f"the master left {quiet:.0f} s after his last message")
+        if (quiet := time.time() - cleared) < operator_grace.GRACE_S - LOOK_S:
+            raise Red(f"the master left {quiet:.0f} s after his unsent text went away")
         self.came("left after five quiet minutes", "successor seated")
         wait("a successor in the seat", SUCCESSOR_S, self.master.successor, every=5)
         self.came("successor seated", "successor under the normal context limit")

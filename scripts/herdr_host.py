@@ -284,12 +284,16 @@ def screen(pane_id: str, environ: dict[str, str]) -> str:
 
 
 def _read(pane_id: str, environ: dict[str, str]) -> str:
+    return styled(pane_id, environ)
+
+
+def styled(pane_id: str, environ: dict[str, str], timeout: float = 30) -> str:
     """The pane's visible screen with its styles; herdr prints it raw, not as a JSON reply."""
     exe = binary()
     if exe is None:
         raise HerdrError("herdr is not installed")
     args = [exe, "pane", "read", pane_id, "--source", "visible", "--format", "ansi"]
-    done = subprocess.run(args, capture_output=True, text=True, env=environ, timeout=30)
+    done = subprocess.run(args, capture_output=True, text=True, env=environ, timeout=timeout)
     if done.returncode != 0:
         raise HerdrError(f"herdr pane read: {done.stderr.strip()}")
     return done.stdout

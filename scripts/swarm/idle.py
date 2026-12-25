@@ -68,6 +68,18 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
+def wrote(redis: Any, slug: str, name: str, at: int) -> None:
+    """Record when text he has not sent was last seen in the input line of ``name``."""
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "unsent", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def last_unsent(redis: Any, slug: str, name: str) -> int | None:
+    name, prefix = _resolved(redis, slug, name)
+    raw = redis.get(key(slug, "unsent", name, prefix))
+    return int(raw) if raw else None
+
+
 def said(text: str | None) -> Word:
     """A kept word as its time and what it was; no word when there is none or it cannot be read."""
     at, _, word = (text or "").partition(" ")
