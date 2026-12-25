@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.hive import daemon, pod_identity, registry
+from scripts.hive import daemon, pod_identity, registry, starts
 from scripts.hive.orders import Ack, CommandOrder, Consumer, Orders, alive
 from scripts.swarm import live_binding, master_move
 from scripts.swarm.delivery import marked
@@ -296,6 +296,25 @@ def test_a_pod_ends_only_its_own_fenced_agents_and_a_fence_of_its_sibling_never_
     pods.redis.hset(key, agents["own"].execution_id, fence)
     hive.terminate.return_value = Outcome("terminate", Status.REFUSED, "local")
     assert daemon.fence(pods.redis, HIVE, hive) is True
+
+
+@pytest.mark.feature("hive-pod-owner-acts")
+@pytest.mark.parametrize(
+    ("switch", "member", "held"),
+    [("true", "pod-0", False), ("true", "pod-1", True), ("true", "", True), ("false", "pod-0", True)],
+)
+def test_a_pod_takes_placed_starts_while_only_a_live_sibling_has_a_fenced_agent(
+    pods: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, switch: str, member: str, held: bool
+) -> None:
+    fenced = running(pods.store, member)
+    monkeypatch.setenv(pod_identity.SETTING, switch)
+    fence = json.dumps({"slug": SLUG, "generation": 1, "at": 1})
+    pods.redis.hset(master_move.fenced(HIVE), fenced.execution_id, fence)
+
+    assert starts.held(pods.redis, HIVE) is held
+
+    gone(pods, "pod-1")
+    assert starts.held(pods.redis, HIVE) is True
 
 
 @pytest.mark.feature("hive-pod-owner-acts")
