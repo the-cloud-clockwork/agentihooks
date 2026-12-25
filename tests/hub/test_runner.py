@@ -505,7 +505,6 @@ def _detached_alive() -> bool:
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
-@pytest.mark.feature("hub-main-reactors-own-loops")
 def test_the_configured_hub_serves_no_reactor_on_the_main_lane(bus: Bus) -> None:
     reactors = registry.configured(bus)
     assert {reactor.name for reactor in reactors} - reactors.own_loop == reactors.detached
