@@ -1,4 +1,5 @@
 import json
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from sqlite3 import Connection
@@ -18,6 +19,10 @@ CHANGES = (
 ROOT = "[]"
 PATHS_KEPT = 5000
 CHUNK = 5000
+LEDGERS_KEPT = 4
+ABSENT: Any = object()
+HELD: "dict[str, KeptParts]" = {}
+GUARD = threading.Lock()
 
 
 @dataclass
@@ -59,6 +64,52 @@ def part_names(paths: set[str]) -> set[str] | None:
             return None
         names.add(f"_meta.{parts[1]}" if parts[0] == "_meta" else parts[0])
     return names
+
+
+class KeptParts:
+    """Holds each part a repository read gave and reads it again only after a write touched it."""
+
+    def __init__(self, repository: Any) -> None:
+        self.repository, self.lock = repository, threading.Lock()
+        self.held: dict[str, tuple[int, Any]] = {}
+
+    def read(self, slug: str, *keys: str) -> dict[str, Any]:
+        with self.lock:
+            oldest = min((self.held[key][0] for key in keys if key in self.held), default=0)
+            generation, changed = self.repository.touched_parts(slug, oldest)
+            stale = [key for key in keys if key not in self.held or changed is None or key in changed]
+            found: dict[str, Any] = self.repository.read(slug, *stale) if stale else {}
+            for key in keys:
+                self.held[key] = generation, part_of(found, key) if key in stale else self.held[key][1]
+            return joined({key: self.held[key][1] for key in keys})
+
+
+def part_of(found: dict[str, Any], key: str) -> Any:
+    name, _, item = key.partition(".")
+    value = found.get(name, ABSENT)
+    return value.get(item, ABSENT) if item and value is not ABSENT else value
+
+
+def joined(parts: dict[str, Any]) -> dict[str, Any]:
+    whole: dict[str, Any] = {}
+    for key, value in parts.items():
+        name, _, item = key.partition(".")
+        place = whole.setdefault(name, {}) if item else whole
+        if value is not ABSENT:
+            place[item or name] = value
+    return whole
+
+
+def read_kept(repository: Any, slug: str, *keys: str) -> dict[str, Any]:
+    """What the repository's read gives for keys, from the parts this process holds for the ledger."""
+    with GUARD:
+        held = HELD.pop(slug, None)
+        if held is None or held.repository is not repository:
+            held = KeptParts(repository)
+        HELD[slug] = held
+        while len(HELD) > LEDGERS_KEPT:
+            HELD.pop(next(iter(HELD)))
+    return held.read(slug, *keys)
 
 
 def touched(paths: set) -> set:

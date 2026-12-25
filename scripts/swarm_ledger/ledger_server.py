@@ -479,7 +479,7 @@ def stored_ledgers() -> Publishing:
 
 def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
-    from scripts.swarm_ledger.repository import kept_parts
+    from scripts.swarm_ledger.repository import refresh
 
     keys = summary.PART_READS[name]
     generation = stored_ledgers().generation(slug)
@@ -488,7 +488,7 @@ def ledger_section(slug: str, name: str) -> Any:
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
         held = SECTIONS.get(cache_key)
         if held is None or held[0] != generation or held[1] != holds:
-            read = kept_parts.read(repository, slug, *(key for key in keys if key != "tasks"))
+            read = refresh.read_kept(repository, slug, *(key for key in keys if key != "tasks"))
             names = {key.partition(".")[0] for key in keys}
             parts: dict[str, Any] = {key: value for key, value in read.items() if key in names}
             if "tasks" in keys:
