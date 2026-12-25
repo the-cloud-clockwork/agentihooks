@@ -4,7 +4,8 @@ page.
 
 It runs on the throwaway computer of ``seat_words_smoke``, with its own home, herdr server, store, ledger server and hive
 daemon, so no live swarm, pane or setting is touched. Of the settings here it gets only what a program needs to run and
-the Claude quota tokens its sessions run on: no mail, brain or secret store, so its slave reaches nobody. A stage that does not come in its rounds makes the run red.
+the Claude quota tokens its sessions run on: no mail, brain or secret store, so its slave reaches nobody. With no secret
+store there is no claude ai login, so its master is started in the forced mode, the one that takes a quota token. A stage that does not come in its rounds makes the run red.
 """
 
 import argparse
@@ -103,7 +104,7 @@ class Live(Swarm):
 
     def cut(self) -> None:
         program = str(self.rig.folder / "bin" / "agentihooks")
-        self.rig.serve("master-up", program, "swarm", SLUG, "master", "up", "--new")
+        self.rig.serve("master-up", program, "swarm", SLUG, "master", "up", "--forced")
         command = self.rig.started[-1]
 
         def session() -> bool:

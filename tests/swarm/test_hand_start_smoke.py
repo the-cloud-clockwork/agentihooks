@@ -197,8 +197,8 @@ def test_the_cut_ends_only_the_command_and_only_once_its_session_runs(
     ended: list[int | None] = [None]
     rig: Any = SimpleNamespace(folder=tmp_path, environ={"HOME": "/h"}, started=[])
 
-    def serve(name: str, *_args: str, **_kwargs: Any) -> None:
-        started.append(name)
+    def serve(name: str, *args: str, **_kwargs: Any) -> None:
+        started.append(" ".join((name, *args[1:])) if name == "master-up" else name)
         pid = 41 if name == "master-up" else 40
         rig.started.append(SimpleNamespace(pid=pid, poll=lambda: ended[0], wait=lambda: None))
 
@@ -209,7 +209,8 @@ def test_the_cut_ends_only_the_command_and_only_once_its_session_runs(
     answers = iter([False, True])
     monkeypatch.setattr(live, "_session", lambda: next(answers))
     live.cut()
-    assert killed == [(41, signal.SIGKILL)] and started == ["hive", "master-up", "tick"]
+    assert killed == [(41, signal.SIGKILL)]
+    assert started == ["hive", f"master-up swarm {cut.SLUG} master up --forced", "tick"]
     ended[0] = 0
     with pytest.raises(smoke.Red, match="ended before its session"):
         live.cut()
