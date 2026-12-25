@@ -60,12 +60,17 @@ def test_it_passes_only_when_every_job_that_ran_was_at_home(
 
 
 @pytest.mark.feature("dev-push-jobs-at-home")
-@pytest.mark.parametrize("fault", ["no-answer", "no-green-run", "short-page"])
+@pytest.mark.parametrize("fault", ["no-answer", "odd-answer", "no-green-run", "short-page"])
 def test_it_cannot_tell_without_a_whole_reading(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     def silent(_path: str, _run: Any) -> Any:
         raise SwarmError("GitHub API failed")
 
-    answers = {"no-answer": silent, "no-green-run": github([HOME], runs=0), "short-page": github([HOME], total=2)}
+    answers = {
+        "no-answer": silent,
+        "odd-answer": lambda _path, _run: {},
+        "no-green-run": github([HOME], runs=0),
+        "short-page": github([HOME], total=2),
+    }
     monkeypatch.setattr(merge_queue, "rest", answers[fault])
     with pytest.raises(lab_start_check.CannotTell):
         dev_push_at_home.holds()
