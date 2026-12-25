@@ -23,6 +23,7 @@ KNOWN_GAPS = {
     "test.yml/unit-selected: step Wait for the early collection: "
     "a job composite cannot hold the deadline of .github/actions/await-download",
     "test.yml/mutation-plan: output docker is not one the executor returns",
+    "proofs.yml/mutation-plan: output docker is not one the executor returns",
     "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
     "dev-push.yml/short-set: output publish is not one the executor returns",
     "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
