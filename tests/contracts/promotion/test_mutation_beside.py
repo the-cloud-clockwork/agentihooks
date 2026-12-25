@@ -32,7 +32,7 @@ READY = "promotion-ready"
 LIMIT = "Let two releases at most go out beside a red Gate Required"
 LAST = "47dfe22480b6e2c115781b3ca395c5ecf26a2f7c"
 ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
-SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind", "launch-hotfix"}
+SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind"}
 
 
 def workflow() -> dict[str, Any]:
