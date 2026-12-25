@@ -80,9 +80,12 @@ class VerdictStore:
             if show:
                 earlier = {k: verdict[k] for k in ("value", "note", "by", "at")} if verdict else None
                 shown.append({"id": finding.id, **finding.as_dict(), "verdict": earlier, "seen_at": record["seen_at"]})
+        self._save_changed(changed)
+        return shown
+
+    def _save_changed(self, changed: dict[str, str]) -> None:
         if changed:
             self.redis.hset(self.key, mapping=changed)
-        return shown
 
     def judge(self, finding_id, value, note, by, now_ms):
         if value not in VERDICTS:

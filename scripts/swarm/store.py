@@ -952,7 +952,13 @@ class RedisStore:
 
     def launches(self, slug: str, task: str | None = None) -> list[dict]:
         """Every launch row; with ``task``, launch and history rows are decoded only when their raw record names it."""
-        needle = "" if task is None else json.dumps(task)
+        from scripts.swarm import agent_reads
+
+        if task is None:
+            return agent_reads.shared(self.redis, slug, lambda: self._launch_rows(slug, ""), "launches")
+        return self._launch_rows(slug, json.dumps(task))
+
+    def _launch_rows(self, slug: str, needle: str) -> list[dict[str, Any]]:
         launched = self.redis.hgetall(self.key(slug, "launches"))
         rows = {name: json.loads(raw) for name, raw in launched.items() if needle in raw}
         history = [json.loads(raw) for raw in self.redis.lrange(self.key(slug, "history"), 0, -1) if needle in raw]

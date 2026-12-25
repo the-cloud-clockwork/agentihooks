@@ -73,6 +73,7 @@ from scripts.swarm.health import (
     urgent_hold,
     verdicts,
 )
+from scripts.swarm.agent_reads import LISTINGS, one_listing
 from scripts.swarm.health import compute as health_compute
 from scripts.swarm.health import findings as health
 from scripts.swarm.naming import swarm_name
@@ -105,12 +106,12 @@ def task_counts(tasks):
 
 @contextmanager
 def one_run() -> Iterator[None]:
-    """One run of the status command: the hive members, each swarm's agents and the live masters are read once."""
+    """One run of the status command: the hive members, each swarm's agents, launches and launch check reports and the
+    live masters are read once, and the findings read beside each other."""
     from scripts.hive import scope
     from scripts.routing import master_account
-    from scripts.swarm import agent_reads
 
-    with scope.one_pass(), agent_reads.one_listing(), master_account.one_reading():
+    with scope.one_pass(), one_listing(), master_account.one_reading():
         yield
 
 
@@ -167,14 +168,6 @@ class Gathered:
     agents: list[AgentRecord]
 
 
-@dataclass(frozen=True)
-class FirstReads:
-    """The launch rows and launch check reports a caller read already, so the findings do not read them again."""
-
-    launches: list[dict[str, Any]]
-    reports: list[dict[str, Any]]
-
-
 def gather_findings(
     store: Any,
     slug: str,
@@ -183,7 +176,6 @@ def gather_findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
-    first: FirstReads | None = None,
 ) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
@@ -203,7 +195,7 @@ def gather_findings(
                 "after": row.get("after"),
                 "head": row.get("head"),
             }
-            for row in (first.launches if first else store.launches(slug))
+            for row in store.launches(slug)
             if row["state"] in ("started", "failed")
         ),
     ]
@@ -224,7 +216,7 @@ def gather_findings(
         lambda: retire_watch.findings(store, slug),
         lambda: stall_watch.findings(store, slug),
         lambda: drain_watch.findings(store, slug, limits, now_ms()),
-        lambda: launch_check.findings(store, slug, first.reports if first else None),
+        lambda: launch_check.findings(store, slug),
         lambda: spawn_stall.findings(store, slug),
         lambda: harness_pin.findings(store, slug, now_ms()),
         lambda: step_starvation.findings(store, slug, now_ms()),
@@ -248,7 +240,7 @@ def gather_findings(
         lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
         lambda: operator_grace.findings(store, slug, now_ms()),
     ]
-    answers = at_once(*detectors) if first else [detector() for detector in detectors]
+    answers = at_once(*detectors) if LISTINGS.get() is not None else [detector() for detector in detectors]
     detected = [finding for found in answers for finding in found]
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
     return Gathered(health_compute.compact(snapshot), agents)
@@ -270,9 +262,8 @@ def findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
-    first: FirstReads | None = None,
 ) -> list[Any]:
-    gathered = gather_findings(store, slug, config, tasks, events, view, stamps, first)
+    gathered = gather_findings(store, slug, config, tasks, events, view, stamps)
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
