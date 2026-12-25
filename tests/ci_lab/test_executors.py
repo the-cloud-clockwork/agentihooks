@@ -561,6 +561,42 @@ def test_static_gives_a_step_each_secret_it_reads_by_name_and_writes_no_value_to
     assert "s3cr3t" not in finished.report.read_text()
 
 
+PROJECT_PROBE = """cd "$RUNNER_TEMP"
+python -c 'import scripts.graded; print(scripts.graded.VALUE)'
+if python -c 'import scripts.installed_only' 2> /dev/null; then echo "installed copy imported"; fi
+packages="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+if [ -e "$packages/scripts" ]; then echo "installed copy in $packages"; fi
+touch "$packages/written_by_step"
+"""
+
+
+@pytest.mark.feature("lab-static-unit-graded-project-view")
+@pytest.mark.parametrize("ending", ["", "exit 3\n"])
+def test_static_steps_find_the_project_in_the_head_and_never_the_copy_installed_in_the_shared_venv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bwrap: None, ending: str
+) -> None:
+    shared = tmp_path / "shared"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(shared)], check=True)
+    (purelib,) = shared.glob("lib/python*/site-packages")
+    folder(purelib, "scripts", {"__init__.py": "", "installed_only.py": "", "graded.py": 'VALUE = "installed"\n'})
+    before = sorted(path.name for path in purelib.iterdir())
+    monkeypatch.setattr(executors.venvs, "venv_for", Recorder((shared, False)))
+    (step,) = static_gates.discover(SECRET_WORKFLOW)
+    monkeypatch.setattr(executors, "gate", Recorder(dataclasses.replace(step, run=PROJECT_PROBE + ending)))
+    head = folder(
+        tmp_path, "head", {LOCK: "lock\n", "scripts/__init__.py": "", "scripts/graded.py": 'VALUE = "head"\n'}
+    )
+    trees = FakeWorktrees({"h1": head, "b1": folder(tmp_path, "base", {}), "g1": folder(tmp_path, "grader", {})})
+    pod = live_pod(tmp_path, trees, {})
+
+    finished = executors.static(pod, lease("static", "k", (step.name,)), pod.runs)
+
+    assert finished.log.read_text() == "head\n"
+    assert finished.outcome == (FAILED if ending else PASSED)
+    assert sorted(path.name for path in purelib.iterdir()) == before
+    assert not (pod.runs / "venv").exists()
+
+
 def test_gate_refuses_a_name_the_grader_workflow_does_not_run(static_trees: FakeWorktrees) -> None:
     with pytest.raises(KeyError):
         executors.gate(static_trees.trees["g1"], "lint/missing")
