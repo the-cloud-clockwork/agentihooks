@@ -1771,8 +1771,13 @@ both of these hold:
 
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
 [shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
-Actions among them as a gate head: a gate run on `dev` asks for a grade of its own head, and the
-check's sender is the actor the trust list judges. The check names no base, so the scheduler takes
+Actions among them as a gate head: a gate run on `dev` asks for a grade of the commit its title names
+(`Tests of <commit> since <base>`), or of its own head when the title names none, and the
+check's sender is the actor the trust list judges. The check's `details_url` names the run, whose title
+`scripts.ci_lab.gate_runs` reads from GitHub. When GitHub does not answer, the scheduler prints
+`lab check <id> waits` and reads the event again at its next delivery; when it refuses the read, the event
+is terminated and the gate gets no lab grade. An event recorded without a link to
+its run is graded on the check's own head; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
 the dev revision `main` names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
@@ -2641,10 +2646,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
-   promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
-   held by a pause takes no place among those looked at; a head put back for its manifest fetch,
-   pending or unanswered, takes one of the twenty four but none of the eight, so the pass moves on to
-   the next waiting head instead of stalling on it. The other heads wait for a later pass, so every
+   promotion, backfill) and, within a class, a release gate head first and then the head that has
+   waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
+   put back for its manifest fetch, pending or unanswered, takes one of the twenty four but none of
+   the eight, so the pass moves on to the next waiting head instead of stalling on it. A head whose
+   mutation units are already being prepared beside the pass takes neither. The other heads wait for a later pass, so every
    pass reaches steps 5 to 8 however many heads wait. A head's waiting entry stays in the hash while
    the head is checked and expanded, with the count of starts begun and not finished kept in it: a
    scheduler stopped or killed while it checks or expands the head finds it still waiting on the next
@@ -3138,7 +3144,10 @@ Hazard: while the lab posts no `lab/lint`,
 failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A unit the lab
 lost leaves its check neutral, which fails the gate until the check is requested again. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the three gates back to Actions without a merge.
+variable hands the three gates back to Actions without a merge. A comma separated list of jobs, such as
+`AGENTIHOOKS_LAB_OFF=type-gate,test-count`, hands back only those and leaves `lint` to the lab. A list with a
+name no workflow job has hands every gate back, as does any other value but `false` or an empty one. A gate
+run reads the switch through the code of its base, so the list works once a release carries it.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
@@ -3364,6 +3373,9 @@ read fill that half or it looked at 50 failed units, and the summary counts the 
 A failed static or test unit with no log to show is named in the summary with the reason: none is
 stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer
 served its commit. A passing unit adds no log, and the required check shows only unit keys.
+
+A static unit that ends red with a blank log writes the step that ended and its exit code or time limit to
+its log, so its check run shows that line. A log with any output is kept as written.
 
 A unit the lab lost, one that ended `lost` or `crash` once its lost retry was spent, shows a
 log too, after those of the failed units and within the same limits. It says that the lab reached no
@@ -3780,7 +3792,7 @@ of `feature-map.json`.
 | A merge group runs every batch | A clause of `interaction.full_reason` holds, or the entries' changes invalidate every test | Run the [clause check](#check-which-clause-a-merge-group-took). When it prints `None`, either the `cache` clause held, which the script does not evaluate, or an entry changes a global input `dep_manifest.global_input` names, such as `pyproject.toml`, `.github/test-requirements.lock`, `.test_durations` or a `.py` file outside `hooks/`, `scripts/` and `tests/`, or a `tests/` module whose name does not start with `test_`; `git diff --name-only <base> <head>` names the files. The `cache` clause holds when more than half the manifest's tests sit in batches whose key has no stored verdict, as on a new or emptied store |
 | A merge group's `unit` job holds no test units and passes | No entry changes a file a manifest test reads, as in a group of documentation changes, and no entry adds a test module the manifest does not list | `git diff --name-only <base> <head>`; the result is expected |
 | A merge group runs tests no entry touches | A batch runs whole when it holds one invalidated test, and an entry that changes a global input of the manifest, such as `.github/test-requirements.lock`, invalidates every test | The batch's members in the unit, and each entry's changes |
-| The log repeats `holding <head>: <error>` | A manifest fetch is still running or GitHub did not answer it | The manifest paragraph above describes both holds |
+| The log repeats `holding <head>: <error>` | A manifest fetch is still running or GitHub did not answer it, or the head's mutation units are still prepared | The manifest paragraph above describes the first two holds, [Mutation units](#mutation-units) the third |
 
 ### Mutation units
 
@@ -3790,7 +3802,18 @@ test merge when the grade has one, diffed against that merge's first parent, els
 its base, the commit and base the worker's mutation executor runs them on. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
 `CI_LAB_MIRROR_STORE` and `git worktree add` from the repository's store, and removes it with
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
-expansion still reads the mirror with `git ls-tree` and `git show`:
+expansion still reads the mirror with `git ls-tree` and `git show`.
+
+The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
+take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
+a time on its own thread, the most urgent class first, and computes the stats keys in a child process
+(`python -m scripts.ci_lab.mutation_build`), whose memory, about 1.2 GiB at its peak, is given back
+when it ends. Until the units are there the head keeps waiting and each pass prints
+`holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
+merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
+newer head took the lane, never begins, and a build that ends the process counts as an unfinished
+start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+The jobs and their units:
 
 | Job | Units |
 |---|---|
@@ -6067,8 +6090,10 @@ Python, still resolves its real prefix through the interpreter link and runs as 
 `venvs.grade` then takes the venv's own `hooks`, `scripts` and `profiles` out of the view and adds an
 import finder, loaded by a `.pth` file, that looks them up in the graded tree after the import path,
 as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
-copy of the project, imports the graded code and never the copy the worker image was built with. Static
-and mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
+copy of the project, imports the graded code and never the copy the worker image was built with. A static
+unit runs on such a view too, `venv` in the unit's own folder, which `venvs.graded` makes for the tree the unit grades and
+removes when its gate ends, so a type checker that reads the view's `site-packages` finds no installed copy of
+the project. Mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
 one inside a linked package folder, follows the link into the shared venv. `venvs.grade` writes each
 console script whose shebang names the shared venv's python as a file of the view that names the
 view's, so a command found by name runs the graded code too. The view costs one link per entry and

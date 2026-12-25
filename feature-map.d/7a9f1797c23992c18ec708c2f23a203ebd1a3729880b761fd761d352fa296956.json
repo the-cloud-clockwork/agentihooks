@@ -11,6 +11,7 @@
     "tests/test_ci_sonar_speed.py::test_a_merge_failure_that_names_no_shard_never_reaches_the_scan",
     "tests/test_sonar_coverage.py::test_the_merge_names_every_missing_shard_with_its_own_exit_code",
     "tests/swarm/test_promotion_watch.py::test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate",
-    "tests/swarm/test_promotion_watch.py::test_an_outage_never_hides_a_red_quality_gate"
+    "tests/swarm/test_promotion_watch.py::test_an_outage_never_hides_a_red_quality_gate",
+    "tests/swarm/test_promotion_watch.py::test_the_fresh_check_fails_once_the_watch_hides_a_red_gate_or_reports_missing_coverage"
   ]
 }

@@ -2378,6 +2378,7 @@ with nothing to save waits for no save. Until then each hub saved every 30 secon
 All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. Every hub writes a
 `hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
 used, largest first; `ended` is what threads that are gone used.
+A `hub: bus calls in 60 s:` line beside it counts the calls each of them made to the message bus.
 
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their

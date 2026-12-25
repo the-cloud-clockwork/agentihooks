@@ -20,7 +20,7 @@ def test_launcher_retains_native_exit_before_cleanup(tmp_path, monkeypatch, stat
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     herdr = fake_bin / "herdr"
-    herdr.write_text('#!/usr/bin/env bash\nprintf \'{"result":{"text":"native final warning\\\\n"}}\\n\'\n')
+    herdr.write_text("#!/usr/bin/env bash\nprintf 'native final warning\\n'\n")
     herdr.chmod(0o700)
     shell = fake_bin / "shell"
     shell.write_text('#!/usr/bin/env bash\ntest -z "${AGENTIHOOKS_EXIT_RECORD+x}"\n')
@@ -50,7 +50,8 @@ def test_launcher_retains_native_exit_before_cleanup(tmp_path, monkeypatch, stat
     assert Path((tmp_path / "native-record-path").read_text()) == records[0]
     record = json.loads(records[0].read_text())
     assert record["exit_status"] == status
-    assert record["pane_tail"] == "native final warning\n"
+    assert record["pane_tail"] == "native final warning"
+    assert record["pane_error"] == ""
     assert record["pane_id"] == "pane-test"
     assert record["name"] == "native-test"
     assert record["harness"] == "claude"
@@ -131,18 +132,20 @@ def test_exit_record_retains_capture_outcome(tmp_path, monkeypatch, failure):
         "timeout": subprocess.TimeoutExpired("herdr", 30),
     }
 
-    def read(argv, env):
-        assert argv == ["pane", "read", "pane-test", "--source", "recent", "--lines", "40", "--format", "text"]
+    screen = [f"native line {number}" for number in range(45)]
+
+    def read(pane, env):
+        assert pane == "pane-test"
         assert env == environ
         if failure:
             raise errors[failure]
-        return {"text": "last native lines"}
+        return "\x1b[1m" + "\n".join(screen) + "\x1b[0m\n"
 
     def redact(text, *, mode):
         assert mode == "strict"
         return f"safe:{text}"
 
-    monkeypatch.setattr(herdr_host, "_cli", read)
+    monkeypatch.setattr(herdr_host, "styled", read)
     monkeypatch.setattr(session_exit, "redact", redact)
     monkeypatch.setattr(session_exit.time, "time", lambda: 42)
     path = tmp_path / "evidence" / "nested" / "native.json"
@@ -153,7 +156,9 @@ def test_exit_record_retains_capture_outcome(tmp_path, monkeypatch, failure):
         "harness": "claude",
         "name": "master-test",
         "pane_id": "" if failure == "no-pane" else "pane-test",
-        "pane_tail": "safe:" if failure else "safe:last native lines",
+        "pane_tail": "safe:" if failure else "safe:" + "\n".join(screen[-40:]),
+        "input_text": "safe:",
+        "input_suggestion": "safe:",
         "pane_error": "safe:no herdr pane"
         if failure == "no-pane"
         else f"safe:{errors[failure]}"
@@ -199,6 +204,8 @@ def test_exit_recorder_command_preserves_native_fields(tmp_path, monkeypatch, im
         "name": "native-session",
         "pane_id": "",
         "pane_tail": "",
+        "input_text": "",
+        "input_suggestion": "",
         "pane_error": "no herdr pane",
         "ended_at": 42,
     }

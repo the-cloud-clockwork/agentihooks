@@ -113,6 +113,7 @@ def test_static_cuts_its_shared_tree_from_the_graded_commit_when_the_lease_names
         return run_static.Result(name, 0, tmp_path / "log.txt", summary)
 
     monkeypatch.setattr(executors.run_static, "run", ran)
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
     monkeypatch.setattr(executors.venvs, "venv_for", lambda *_a, **_kw: (tmp_path / "venv", False))
     lease = Lease("job", "tok", "h1", Unit("static", "k", (name,)), 1, 1500, "b1", "g1", MERGE)
 
@@ -261,6 +262,7 @@ jobs:
         return run_static.Result(found.name, 0, tmp_path / "log.txt", summary)
 
     monkeypatch.setattr(executors.run_static, "run", ran)
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
     monkeypatch.setattr(executors.venvs, "venv_for", lambda *_a, **_kw: (tmp_path / "venv", False))
     lease = Lease("job", "tok", "h1", Unit("static", "k", (found.name,)), 1, 1500, "b1", "g1", MERGE)
 

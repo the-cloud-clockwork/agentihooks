@@ -35,9 +35,10 @@ def test_ci_creates_no_commits_or_bot_pull_requests():
 
 def test_dev_push_publishes_merged_durations_with_read_permissions():
     job = _workflow("test.yml")["jobs"]["refresh-durations"]
-    assert job["needs"] == ["unit"]
-    assert (
-        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    assert job["needs"] == ["unit", "admission"]
+    assert job["if"] == (
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
     upload = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/retry-upload")
@@ -93,10 +94,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     refresh = jobs["refresh-durations"]
     save = next(s for s in refresh["steps"] if s.get("uses") == "actions/cache/save@v4")
     stage = next(s for s in refresh["steps"] if s.get("name") == "Stage merged durations for the cache")
-    assert (
-        refresh["if"]
-        == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
-    )
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && " in refresh["if"]
     assert refresh["steps"].index(stage) == refresh["steps"].index(save) - 1
     assert restore["uses"] == "actions/cache/restore@v4"
     assert steps.index(restore) == steps.index(adopt) - 1

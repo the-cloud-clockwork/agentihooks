@@ -176,6 +176,15 @@ def superseded(repo: str, run: dict[str, Any]) -> bool:
     return json.loads(_api(url))["workflow_runs"][0]["id"] != run["id"]
 
 
+def newer_gate(repo: str, run: dict[str, Any]) -> bool:
+    """Whether the run is a gate on dev behind which a newer one is not finished, whose place a rerun would take."""
+    if (run.get("event"), run.get("head_branch")) != ("workflow_dispatch", "dev"):
+        return False
+    url = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?event=workflow_dispatch&branch=dev&per_page=100"
+    gates = json.loads(_api(url))["workflow_runs"]
+    return any(gate["run_number"] > run["run_number"] and gate["status"] != "completed" for gate in gates)
+
+
 def jobs_of(repo: str, run_id: int, cached: bool = False) -> list[dict[str, Any]]:
     url = f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"
     if cached:
@@ -259,6 +268,8 @@ def watch(
                 return recovery | {"action": "none", "reason": "the run completed meanwhile"}
         if ended["status"] != "completed":
             return recovery | {"action": "cancel", "reason": f"{reason}; the run did not end after force cancel"}
+        if action == "rerun" and newer_gate(repo, run):
+            return recovery | {"action": "cancel", "reason": f"{reason}; a newer gate run is not finished"}
         if action == "rerun":
             _api("-X", "POST", f"repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs")
         return recovery

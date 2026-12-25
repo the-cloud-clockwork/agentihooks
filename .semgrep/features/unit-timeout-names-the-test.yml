@@ -1,0 +1,14 @@
+rules:
+  - id: feature-unit-timeout-names-the-test
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      A parallel pytest command with the thread timeout must load tests.ci_leg_evidence, or a test past its limit reads
+      as a worker crash with no stacks, and must not set faulthandler_timeout, whose dump kills a running worker.
+    pattern-either:
+      - pattern-regex: '(?m)^(?!.*-p tests\.ci_leg_evidence\b).*--timeout-method=thread.*$'
+      - pattern-regex: '-o faulthandler_timeout='
+    paths:
+      include:
+        - .github/workflows/*.yml
+        - '*.test.yaml'

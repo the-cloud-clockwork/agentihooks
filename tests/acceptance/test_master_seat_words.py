@@ -62,6 +62,18 @@ ROWS = [
     for kind, state, hold in itertools.product(KINDS, STATES, HOLDS)
     if not (reason == "stop word" and state == "finished")
 ]  # fmt: skip
+RULE = "─" * 40
+LINES = {
+    "written": ("Keep going", True, STAYS),
+    "suggested": ("\x1b[2mKeep going\x1b[22m", True, GOES),
+    "unreadable": ("", False, STAYS),
+}
+ENDINGS = ("handoff", "account move", "scale down", "recycle", "pane stop", "dead")
+UNSENT = [
+    pytest.param(kind, line, readable, reason, GOES if reason == "dead" else expected, id=f"{kind}-{name}-{reason}")
+    for name, (line, readable, expected) in LINES.items()
+    for kind, reason in itertools.product(KINDS, ENDINGS)
+]
 
 
 def _ended_pid() -> int:
@@ -92,6 +104,23 @@ class Pane:
         monkeypatch.setattr(context_recycle, "HANDOFF_MARGIN", 50)
         monkeypatch.setattr(context_recycle, "used_tokens", lambda session_id: 700_000)
         monkeypatch.setattr(terminate_agent, "agent_environ", self._environ_of)
+        self.line, self.readable, self.reads = "", True, 0
+        self._run = subprocess.run
+        monkeypatch.setattr(subprocess, "run", self._herdr)
+
+    def _herdr(self, argv: Any, **options: Any) -> Any:
+        if list(argv[1:3]) not in (["pane", "read"], ["pane", "get"]):
+            return self._run(argv, **options)
+        self.reads += 1
+        if not self.readable:
+            raise subprocess.TimeoutExpired(argv, 5)
+        return subprocess.CompletedProcess(argv, 0, f"● Done.\n{RULE}\n❯ {self.line}\n{RULE}\n", "")
+
+    def shows(self, line: str, readable: bool = True) -> None:
+        """What stands in the input line from now on; the hooks of the session know the pane."""
+        self.line, self.readable = line, readable
+        self.patch.setattr("scripts.herdr_host.binary", lambda: "/bin/herdr")
+        self.patch.setenv("HERDR_PANE_ID", "w1:p1")
 
     def _fork(self, func: Callable[..., Any], *args: Any, **_options: Any) -> None:
         self.jobs.append(lambda: func(*args))
@@ -583,3 +612,86 @@ def test_a_stray_master_he_talks_to_is_held_and_reaped_once_he_is_quiet(pane: No
     assert pane.runtime.reaped == []
     pane.clock.seconds += 300
     assert agent_steps._strays(SLUG, config, store, pane.runtime) == [f"reaped stray {NAME}"]
+
+
+@pytest.mark.parametrize(("pane", "line", "readable", "reason", "expected"), UNSENT, indirect=["pane"])
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_live_master_never_leaves_while_his_unsent_text_stands_in_its_input_line(
+    pane: Pane, line: str, readable: bool, reason: str, expected: str
+) -> None:
+    pane.shows("")
+    pane.enter("working")
+    pane.types("where are we?")
+    if reason in HANDED:
+        pane.hand_off()
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    pane.shows(line, readable)
+    until = pane.clock.seconds + 400
+
+    def cleared() -> None:
+        if pane.clock.seconds >= until:
+            pane.shows("")
+
+    pane.clock.watch = cleared
+    assert pane.leaves(reason) == expected
+
+
+@BOTH
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_300_seconds_start_again_when_his_text_goes_away_unsent(pane: Pane) -> None:
+    pane.shows("")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    pane.shows("Keep going")
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 600
+    assert pane.pane_stop() == STAYS
+    pane.shows("")
+    pane.clock.seconds += 299
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 2
+    assert pane.pane_stop() == GOES
+
+
+@BOTH
+@pytest.mark.feature("master-unsent-text-holds")
+def test_text_he_writes_before_his_first_message_holds_too(pane: Pane) -> None:
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.answers()
+    assert pane.pane_stop() == STAYS
+    pane.shows("")
+    pane.clock.seconds += 301
+    assert pane.pane_stop() == GOES
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-unsent-text-holds")
+def test_text_in_the_pane_of_a_master_whose_process_ended_holds_nothing(
+    pane: Normal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = _ended_pid()
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: pid)
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    assert not operator_grace.talks(SLUG, NAME, pane.store.redis)
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-unsent-text-holds")
+def test_no_hook_and_no_gate_before_a_tool_call_reads_the_pane(pane: Normal) -> None:
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.hand_off()
+    before = pane.reads
+    pane.limited()
+    pane.answers()
+    hook_manager._swarm_heartbeat("working", payload={"session_id": SESSION})
+    assert pane.reads == before

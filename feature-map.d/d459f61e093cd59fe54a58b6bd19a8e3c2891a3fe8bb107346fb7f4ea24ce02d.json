@@ -1,0 +1,12 @@
+{
+  "id": "release-notes-explanations-fit-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-release-notes-fit-limit",
+  "behaviour": "The Changelog workflow adds the change explanations to the release notes within the size GitHub accepts: whole explanations only, the oldest left out first, and a last line with the number left out and a link to all of them; notes with no room left stay as they are, so a large release does not turn the run red.",
+  "seam": "the extend command of scripts/release_changelog.py, run by the last step of .github/workflows/changelog.yml",
+  "tests": [
+    "tests/test_release_changelog.py::test_explanations_that_fit_are_added_to_the_release_notes_unchanged",
+    "tests/test_release_changelog.py::test_explanations_over_the_github_limit_keep_the_newest_whole_and_count_the_rest",
+    "tests/test_release_changelog.py::test_release_notes_with_no_room_for_an_explanation_stay_as_they_are"
+  ]
+}

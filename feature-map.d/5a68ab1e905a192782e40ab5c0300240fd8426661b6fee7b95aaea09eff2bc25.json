@@ -2,11 +2,13 @@
   "id": "hub-names-busy-loop",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A hub writes one line a minute with the share of a processor core each of its loops, by reactor name, and each other thread used since the last line, and what ended threads used, so a loop that slows the claim answers is named in the log.",
+  "behaviour": "A hub writes two lines a minute: the share of a processor core each of its loops, by reactor name, and each other thread used, threads of one name added up, with what ended threads used, and the message bus calls each of them made, so a loop that slows the claim answers is named in the log.",
   "seam": "scripts.hub.thread_cost.ThreadCost.report, entered by scripts.hub.runner.HubRunner.run_once",
   "tests": [
     "tests/hub/test_thread_cost.py::test_a_hub_reports_its_detached_loop_by_name_once_the_minute_passed",
     "tests/hub/test_thread_cost.py::test_the_report_counts_what_an_ended_thread_used",
-    "tests/hub/test_thread_cost.py::test_the_report_names_the_loop_that_used_the_processor_and_not_the_one_at_rest"
+    "tests/hub/test_thread_cost.py::test_the_report_names_the_loop_that_used_the_processor_and_not_the_one_at_rest",
+    "tests/hub/test_thread_cost.py::test_threads_of_one_name_are_added_up_and_none_falls_under_ended",
+    "tests/hub/test_thread_cost.py::test_the_report_counts_the_bus_calls_of_each_loop_since_the_last_one"
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "id": "session-exit-input-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "The record a session leaves at its exit holds the end of its screen as text, and names the text of its input line apart as written by the operator or as a faint suggestion of Claude.",
+  "seam": "scripts.session_exit.record_exit",
+  "tests": [
+    "tests/test_session_exit.py::test_the_record_holds_the_screen_and_the_text_he_had_written",
+    "tests/test_session_exit.py::test_the_record_names_a_faint_suggestion_as_one",
+    "tests/test_session_exit.py::test_the_record_of_a_pane_that_cannot_be_read_says_why"
+  ]
+}

@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import checks, head_bases, head_order, scheduler, webhooks
+from scripts.ci_lab import checks, gate_runs, head_bases, head_order, scheduler, webhooks
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
@@ -156,6 +157,93 @@ def test_any_other_completed_check_asks_for_no_gate_grade(changes: dict[str, Any
     delivery = recorded(**changes)
     assert scheduler.BusInbox(Consumer([delivery])).heads() == []
     assert delivery.acked
+
+
+RUN_LINK = "https://github.com/acme/widgets/actions/runs/71/job/9"
+PICKED = "b" * 40
+
+
+@dataclass
+class Titled:
+    """GitHub's Actions API of one repository, which answers a run read or raises."""
+
+    run: dict[str, Any]
+    error: Exception | None = None
+
+    def json(self, path: str) -> dict[str, Any]:
+        assert path == "actions/runs/71"
+        if self.error:
+            raise self.error
+        return self.run
+
+
+def titled(monkeypatch: pytest.MonkeyPatch, github: Titled) -> list[str]:
+    """Answer every run read of the lab from github and return the repositories it is opened for."""
+    opened: list[str] = []
+
+    def actions(repo: str) -> Titled:
+        opened.append(repo)
+        return github
+
+    monkeypatch.setattr(gate_runs, "Actions", actions)
+    return opened
+
+
+@pytest.mark.feature("lab-gate-grades-named-commit")
+@pytest.mark.parametrize(
+    ("event", "title", "head"),
+    [
+        ("workflow_dispatch", f"Tests of {PICKED} since {'c' * 40}", PICKED),
+        ("workflow_dispatch", f"Tests since {'c' * 40}", HEAD_A),
+        ("workflow_dispatch", f"Tests of {PICKED[:39]} since {'c' * 40}", HEAD_A),
+        ("pull_request", f"Tests of {PICKED} since {'c' * 40}", HEAD_A),
+    ],
+    ids=["names-a-commit", "names-none", "names-no-full-commit", "pull-request-title"],
+)
+def test_the_lab_grades_the_commit_the_title_of_a_gate_run_names(
+    monkeypatch: pytest.MonkeyPatch, event: str, title: str, head: str
+) -> None:
+    opened = titled(monkeypatch, Titled({"event": event, "display_title": title, "head_sha": HEAD_A}))
+    delivery = recorded(details_url=RUN_LINK)
+    [found] = scheduler.BusInbox(Consumer([delivery])).heads()
+    assert found == scheduler.Head(
+        HeadEvent("gate", REPO, head, "", APP, "completed"), f"gate/{head}", "", delivery.event.time
+    )
+    assert opened == ["acme/widgets"]
+
+
+@pytest.mark.feature("lab-gate-grades-named-commit")
+def test_a_gate_run_github_does_not_answer_for_is_read_again_and_never_graded_on_its_own_commit(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    github = Titled({"event": "workflow_dispatch", "display_title": f"Tests of {PICKED} since {'c' * 40}"})
+    github.error = FetchUnanswered("GET actions/runs/71 answered 502")
+    titled(monkeypatch, github)
+    delivery = recorded(details_url=RUN_LINK)
+    inbox = scheduler.BusInbox(Redelivering([delivery]), batch=2)
+    assert inbox.heads() == []
+    inbox.confirm()
+    assert (delivery.acked, delivery.termed) == (False, False)
+    assert "GET actions/runs/71 answered 502" in caplog.text
+    github.error = None
+    assert [head.event.head for head in inbox.heads()] == [PICKED]
+    inbox.confirm()
+    assert delivery.acked
+
+
+@pytest.mark.feature("lab-gate-grades-named-commit")
+def test_a_gate_run_github_refuses_to_show_gets_no_grade(monkeypatch: pytest.MonkeyPatch) -> None:
+    titled(monkeypatch, Titled({}, FetchRefused("GET actions/runs/71 answered 404")))
+    delivery = recorded(details_url=RUN_LINK)
+    assert scheduler.BusInbox(Consumer([delivery])).heads() == []
+    assert delivery.termed
+
+
+@pytest.mark.feature("lab-gate-grades-named-commit")
+def test_a_check_that_asks_for_no_gate_grade_reads_no_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = titled(monkeypatch, Titled({}))
+    assert scheduler.BusInbox(Consumer([recorded(name="lint", details_url=RUN_LINK)])).heads() == []
+    assert opened == []
 
 
 @pytest.mark.feature("lab-gate-head-grade")

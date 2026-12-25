@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 PROPERTY = "cpu_seconds"
+LIMIT = "time_limit_seconds"
 START = pytest.StashKey[float]()
 
 
@@ -21,6 +22,14 @@ def cpu_seconds() -> float:
     """Return the CPU seconds this process and the children it waited for have used."""
     children = resource.getrusage(resource.RUSAGE_CHILDREN)
     return time.process_time() + children.ru_utime + children.ru_stime
+
+
+def time_limit(item: pytest.Item) -> float | None:
+    """Return the seconds pytest-timeout gives this test, by its own mark or by the option of the run."""
+    limit = item.config.getoption("timeout", None)
+    if mark := item.get_closest_marker("timeout"):
+        limit = mark.kwargs.get("timeout", next(iter(mark.args), limit))
+    return None if limit is None else float(limit)
 
 
 class CpuRecord:
@@ -41,6 +50,7 @@ class CpuRecord:
     ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
         report = yield
         if call.when == "teardown" and START in item.stash:
+            report.user_properties.append((LIMIT, time_limit(item)))
             report.user_properties.append((PROPERTY, cpu_seconds() - item.stash[START]))
         return report
 
@@ -53,7 +63,9 @@ class CpuRecord:
                 self.totals[report.nodeid] = self.totals.get(report.nodeid, 0.0) + value
                 seconds = self.durations.pop(report.nodeid)
                 if self.path is not None:
-                    append_completed(self.path.with_suffix(".jsonl"), report.nodeid, seconds, value)
+                    limits = [value for name, value in report.user_properties if name == LIMIT]
+                    limit = next((value for value in limits if isinstance(value, float)), None)
+                    append_completed(self.path.with_suffix(".jsonl"), report.nodeid, seconds, value, limit)
 
     def pytest_sessionfinish(self) -> None:
         if self.path is not None:

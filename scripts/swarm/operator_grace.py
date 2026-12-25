@@ -5,6 +5,9 @@ notification never does. Past 300 seconds the master still stays until the turn 
 session shows no tool call for the minutes after which the stall check calls a master stalled. Every path that would
 end or replace a live master asks this module first; a dead one is replaced at once.
 
+Text he wrote and has not sent holds the master as long as it stands in the input line, and 300 seconds more. It is read
+on the master's machine; a tick elsewhere counts from the time the hive there sent to the store.
+
 His last word wins between keep going and a handoff: keep going takes back a handoff accepted before it, his handoff
 word after it makes the same handoff count again.
 """
@@ -58,17 +61,26 @@ def talks(slug: str, name: str, redis: Any = None) -> bool:
         redis = store.connect().redis if redis is None else redis
     except SwarmError:
         last, silent = typed_time.last(slug, name), {"state": idle.IDLE, "at": 0}
+        if now_ms < unsent_until(typed_time.last_unsent(slug, name)):
+            return True
         return last is not None and now_ms < released_at(last, typed_time.answered(slug, name), silent)
     return held(redis, slug, name, now_ms)
 
 
 def freed_at(redis: Any, slug: str, name: str) -> int:
-    """When his last message stops holding ``name``; 0 when he never typed to it."""
+    """When his last message and the text he has not sent stop holding ``name``; 0 when he never typed to it."""
+    written = unsent_until(idle.last_unsent(redis, slug, name), typed_time.last_unsent(slug, name))
     times = (idle.last_prompt(redis, slug, name), typed_time.last(slug, name))
     last = max((at for at in times if at is not None), default=None)
     if last is None:
-        return 0
-    return released_at(last, idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name))
+        return written
+    return max(written, released_at(last, idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)))
+
+
+def unsent_until(*seen: int | None) -> int:
+    """When text he has not sent stops holding a master: 300 seconds after it last stood in the input line, so they
+    start again when it goes away; 0 when none was seen."""
+    return max((at + GRACE_MS for at in seen if at is not None), default=0)
 
 
 def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) -> int:

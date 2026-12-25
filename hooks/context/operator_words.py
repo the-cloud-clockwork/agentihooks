@@ -335,6 +335,14 @@ def nobodys(prompt: str, name: str, session: str) -> bool:
     return launched and session not in _load(name)["sessions"]
 
 
+def unsent(screen: str, slug: str) -> bool:
+    """Whether text he wrote and has not sent stands in the input line of a styled screen; a faint suggestion, a choice
+    and a text of the swarm are not his."""
+    from scripts.swarm.pane import selection_prompt, typed_input
+
+    return not selection_prompt(screen) and is_operator_prompt(typed_input(screen), slug)
+
+
 def _speaker(env, session):
     seat = master_coding.seat(session)
     if seat:

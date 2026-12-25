@@ -1,13 +1,15 @@
 import json
 from copy import deepcopy
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import lane_refusal_words
 from scripts.hive import account_slots, registry
-from scripts.swarm import capacity, offer_quota, runtime
+from scripts.hub import admission_seats
+from scripts.swarm import capacity, fresh_proof, offer_quota, runtime
 from scripts.swarm.offer_quota import accounts as real_accounts
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
@@ -178,3 +180,28 @@ def test_a_held_offer_says_whether_its_lane_or_a_full_account_holds_it(
     assert rig.store.claimant(SLUG, "t1") is None
     assert rig.store.claim_generation(SLUG, "t1") == 0
     assert rig.ledger.writes == []
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_the_registered_refusal_check_passes_on_the_installed_hub() -> None:
+    assert fresh_proof.CHECKS["lane-refusal-words"] is lane_refusal_words.holds
+    assert lane_refusal_words.holds() is True
+    assert lane_refusal_words.probe() is True
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize(
+    ("owner", "name", "broken"),
+    [
+        (offer_quota, "refusal", FULL),
+        (offer_quota, "permitted", ()),
+        (admission_seats, "available", True),
+        (admission_seats, "available", False),
+    ],
+    ids=["seat-words-for-a-lane", "lane-words-for-a-full-account", "nothing-refused", "everything-refused"],
+)
+def test_the_refusal_check_fails_once_the_words_or_the_seats_are_wrong(
+    monkeypatch: pytest.MonkeyPatch, owner: ModuleType, name: str, broken: object
+) -> None:
+    monkeypatch.setattr(owner, name, Mock(return_value=broken))
+    assert lane_refusal_words.probe() is False

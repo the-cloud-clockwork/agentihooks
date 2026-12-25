@@ -1,15 +1,16 @@
 """The operator's 300 second grace for the master of a quick swarm: the rule of scripts.swarm.operator_grace, read from
 the times and his last word kept in the master's seat folder, because a quick swarm asks no store."""
 
+import os
 import time
 from pathlib import Path
 
-from scripts.quick import paths
+from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 
 TYPED, WORKED, ANSWERED, HANDED = "typed", "worked", "answered", "handed"
-WORD = "word"
+WORD, UNSENT = "word", "unsent"
 
 
 def _file(folder: Path, moment: str) -> Path:
@@ -43,9 +44,16 @@ def keep_word(folder: Path, word: str) -> None:
 
 
 def held(folder: Path) -> bool:
-    """Whether the operator typed to the master inside the grace, or the answer to his last message still runs."""
-    from scripts.swarm import idle, operator_grace
+    """Whether the operator typed to the master inside the grace, the answer to his last message still runs, or text he
+    has not sent stands in its input line or stood there inside the grace."""
+    from scripts.swarm import idle, operator_grace, unsent
 
+    swarm = registry.load(folder)
+    seat = swarm.seat(MASTER) if swarm else None
+    if seat is not None and unsent.stands(seat.pane_id, os.environ, ""):
+        keep(folder, UNSENT)
+    if _now_ms() < operator_grace.unsent_until(_at(folder, UNSENT)):
+        return True
     typed = _at(folder, TYPED)
     if typed is None:
         return False

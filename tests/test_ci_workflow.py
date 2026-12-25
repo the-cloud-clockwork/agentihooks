@@ -1524,9 +1524,10 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
-    assert job["needs"] == ["unit"]
-    assert (
-        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    assert job["needs"] == ["unit", "admission"]
+    assert job["if"] == (
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]
@@ -2153,7 +2154,8 @@ def test_tests_mutation_carries_kill_memory_to_the_next_plan() -> None:
     assert "if" not in {step.get("name"): step for step in jobs["mutation-refine"]["steps"]}[restore]
     collect = shard["Collect the tests that killed mutants"]
     assert collect["if"] == f"always() && {forwarded}"
-    assert "find .mutation-gate -path '*/killers/*' -type f -exec cp {} .mutation-killers/ \\;" in collect["run"]
+    own = '-type f -newer "$RUNNER_TEMP/killers-restored" -exec cp {} .mutation-killers/ \\;'
+    assert f"find .mutation-gate -path '*/killers/*' {own}" in collect["run"]
     source = (_ROOT / ".github/workflows/test.yml").read_text()
     assert "killers" in source and "cp -t" not in source
     upload = shard["Upload the tests that killed mutants"]
@@ -2417,6 +2419,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
                 "Check out the protected mutation grader",
                 "Grade the shard report from the protected grader",
                 "Restore the tests that killed this branch's earlier mutants",
+                "Mark the restored killers as older than this shard's own",
                 "Collect the tests that killed mutants",
             )
         )

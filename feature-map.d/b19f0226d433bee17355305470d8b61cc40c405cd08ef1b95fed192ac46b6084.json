@@ -1,0 +1,13 @@
+{
+  "id": "lab-gate-grades-named-commit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
+  "behaviour": "The CI lab grades the commit a dispatched gate run names in its title, not the tip of dev the run started on; a run whose title names no full commit is graded on its own commit. When GitHub does not answer the read of the run the event stays unconfirmed and is read again, and when GitHub refuses it the gate gets no lab grade. A completed check that asks for no gate grade reads no run.",
+  "seam": "scripts.ci_lab.scheduler.BusInbox.heads over recorded completed checks with a stand in for the GitHub Actions API",
+  "tests": [
+    "tests/ci_lab/test_gate_head.py::test_the_lab_grades_the_commit_the_title_of_a_gate_run_names",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_run_github_does_not_answer_for_is_read_again_and_never_graded_on_its_own_commit",
+    "tests/ci_lab/test_gate_head.py::test_a_gate_run_github_refuses_to_show_gets_no_grade",
+    "tests/ci_lab/test_gate_head.py::test_a_check_that_asks_for_no_gate_grade_reads_no_run"
+  ]
+}

@@ -53,6 +53,12 @@ GATE_CONCURRENCY = {
     "queue": "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}",
     "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
 }
+NAMED_GATE_CONCURRENCY = {
+    **GATE_CONCURRENCY,
+    "group": GATE_CONCURRENCY["group"].replace("refs/heads/dev' && ", "refs/heads/dev' && inputs.head && "),
+    "queue": "${{ github.event_name == 'workflow_dispatch' && (github.ref != 'refs/heads/dev' || inputs.head == '') "
+    "&& 'max' || 'single' }}",
+}
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
@@ -177,7 +183,7 @@ def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
 
 
 def gate_group(block: object, found_events: list[Any]) -> bool:
-    return block == GATE_CONCURRENCY and not any("push" in mapping(on) for on in found_events)
+    return block in (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY) and not any("push" in mapping(on) for on in found_events)
 
 
 def without_path_filters(workflow: dict[Any, Any]) -> dict[Any, Any]:

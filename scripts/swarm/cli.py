@@ -52,7 +52,7 @@ from scripts.handoff import contracts as handoff_contracts
 from scripts.handoff import envelope as handoff_envelope
 from scripts.handoff import transfers
 from scripts.handoff.resolve import Resolver
-from scripts.hive import scope
+from scripts.hive import hive_names, scope
 from scripts.inbox import exits, outbox
 from scripts.inbox import relay as relay
 from scripts.inbox import wake as wake
@@ -1629,13 +1629,14 @@ def cmd_status(store: Any, args: Any) -> None:
         lambda: ledger.events(args.slug),
         lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
         lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
+        lambda: hive_names.by_id(store.redis),
     ]
     doc, *rest = at_once(lambda: ledger.state(args.slug), *([] if args.json else plain))
     view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
     if args.json:
         print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return
-    events, agents, admission_lines = rest
+    events, agents, admission_lines, named = rest
     tasks = doc["tasks"]
     found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
     print(
@@ -1658,16 +1659,15 @@ def cmd_status(store: Any, args: Any) -> None:
 
     decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
-    held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
+    held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
     from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
-    held += master_refusals.status_lines(store, args.slug, now_ms())
-    held += exit_holds.status_lines(store, args.slug, now_ms())
-    held += admission_lines
-    for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
+    held += hive_names.worded_lines(master_refusals.status_lines(store, args.slug, now_ms()), named)
+    held += hive_names.worded_lines(exit_holds.status_lines(store, args.slug, now_ms()) + admission_lines, named)
+    for line in ledger_freezes.lines(doc) + hive_names.worded_lines(quota, named) + held + outbox.status_lines():
         print(line)
     print(bottleneck.line(bottleneck.read(store, args.slug), now_ms()))
     print(stages.line(stages.read(store, args.slug), now_ms()))
@@ -1686,7 +1686,7 @@ def cmd_status(store: Any, args: Any) -> None:
         push = "yes" if can["push_inbox"] else "no"
         attach = "yes" if can["native_terminal_attach"] else "no"
         print(
-            f"{a.name}\t{a.lane}\t{a.harness}\t{a.profile or 'unknown'}\t{model}\t{a.account or '-'}\t{a.pane_id}\t{a.task}\t{agent_status(a)}\t{a.conversation_id or '-'}\t{push}\t{attach}\t{a.model_source or '-'}\t{a.model_confidence if a.model_confidence is not None else '-'}\t{agent_hive(a) or '-'}"
+            f"{a.name}\t{a.lane}\t{a.harness}\t{a.profile or 'unknown'}\t{model}\t{a.account or '-'}\t{a.pane_id}\t{a.task}\t{agent_status(a)}\t{a.conversation_id or '-'}\t{push}\t{attach}\t{a.model_source or '-'}\t{a.model_confidence if a.model_confidence is not None else '-'}\t{named.get(hive, hive_names.UNNAMED) if (hive := agent_hive(a)) else '-'}"
             f"\t{wait_label(store, args.slug, a)}"
         )
     from scripts.hive import join_report
@@ -1791,7 +1791,8 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         )
         return
     local = [f"local slots {slots['local_slots']}, host room guard applies"] if known else []
-    print("\n".join([*autoscale_lines(held, decision), *local, *admitted]))
+    named = {} if args.fixture else hive_names.by_id(store.redis)
+    print("\n".join(hive_names.worded_lines([*autoscale_lines(held, decision), *local, *admitted], named)))
 
 
 def cmd_names(store, args):

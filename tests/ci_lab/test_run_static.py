@@ -418,6 +418,46 @@ def test_an_earlier_step_past_its_time_limit_ends_the_gate_red_with_no_code(
     assert not (head / "ran").exists()
 
 
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize(
+    ("script", "timeout", "reason"),
+    [
+        ("exit 3\n", 120.0, "Step Probe ended with exit code 3 and wrote no output.\n"),
+        ("echo\nexit 3\n", 120.0, "Step Probe ended with exit code 3 and wrote no output.\n"),
+        ("sleep 30\n", 0.5, "Step Probe was killed at its time limit of 0.5 s and wrote no output.\n"),
+    ],
+    ids=["exit", "blank-line", "time-limit"],
+)
+def test_a_step_that_ends_red_without_output_says_why_in_its_log(
+    tmp_path: Path, settings: run_static.Settings, script: str, timeout: float, reason: str
+) -> None:
+    limited = dataclasses.replace(settings, timeout=timeout)
+    result = run_static.run(_step(script), *_folders(tmp_path), limited)
+    assert not result.green
+    assert result.log.read_text() == reason
+
+
+@pytest.mark.feature("lab-static-silent-end")
+def test_an_earlier_step_that_ends_red_without_output_is_named_in_the_log(
+    tmp_path: Path, settings: run_static.Settings
+) -> None:
+    (gate,) = static_gates.discover(SLOW)
+    result = run_static.run(gate, *_folders(tmp_path), dataclasses.replace(settings, timeout=0.5))
+    assert (result.code, result.green) == (None, False)
+    assert result.log.read_text() == "Step slow was killed at its time limit of 0.5 s and wrote no output.\n"
+
+
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize(
+    ("script", "code", "log"), [("echo cause\nexit 3\n", 3, "cause\n"), ("true\n", 0, "")], ids=["red", "green"]
+)
+def test_a_step_with_output_or_a_green_end_keeps_its_log(
+    tmp_path: Path, settings: run_static.Settings, script: str, code: int, log: str
+) -> None:
+    result = run_static.run(_step(script), *_folders(tmp_path), settings)
+    assert (result.code, result.log.read_text()) == (code, log)
+
+
 @pytest.mark.feature("lab-static-step-env")
 @pytest.mark.parametrize(
     "lines",
