@@ -441,6 +441,34 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     ]
 
 
+@pytest.mark.parametrize(
+    "prompt, skipped",
+    [
+        ('<channel source="inbox" item_id="i1" sender="alice" sent_at_ms="1">\nhi\n</channel>', True),
+        ("<task-notification>\n<task-id>t</task-id>\n</task-notification>", True),
+        ("[swarm delivery] go on", False),
+        ("go on", False),
+        ('look at <channel source="inbox">', False),
+    ],
+)
+def test_a_queued_delivery_runs_none_of_the_slow_prompt_steps(
+    monkeypatch: pytest.MonkeyPatch, prompt: str, skipped: bool
+) -> None:
+    from hooks import hook_manager as hm
+
+    budget = _Recorder(False)
+    monkeypatch.setattr(hm, "_prompt_secrets", Mock())
+    monkeypatch.setattr(hm, "_operator_words", Mock(return_value=False))
+    monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=False))
+
+    hm._prompt_steps(budget, {"session_id": "s", "prompt": prompt, "cwd": "/w"}, "s")
+
+    ran = [name for name, _, _ in budget.calls]
+    slow = {"confirm_inbox", "swarm_ledger", "quota_policy", "refocus"}
+    assert slow & set(ran) == (set() if skipped else slow)
+    assert {"operator_mode", "swarm_heartbeat", "rules_refresh", "enforcements", "controls"} <= set(ran)
+
+
 class _StarvedBudget(PromptBudget):
     def __init__(self, limit: int) -> None:
         super().__init__()
