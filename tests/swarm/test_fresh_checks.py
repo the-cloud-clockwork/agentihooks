@@ -1439,6 +1439,7 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
         with patch.object(trace_plan, "_authorizes", authorizes):
             assert not check()
 
+
 @pytest.mark.feature("intent-check-coverage-ruling")
 def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much() -> None:
     from scripts.gates import intent
