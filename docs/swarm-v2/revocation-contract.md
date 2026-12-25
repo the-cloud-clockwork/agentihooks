@@ -50,8 +50,8 @@ of an entry that does not exist.
 
 Entries stored before names were kept per owner are carried over once, in one transaction, when `Propagator` opens the
 catalog. Their owners come from their sessions and they are read by the rules above. A lesson that a revocation had
-already narrowed or redacted no longer tells which sessions it was made from, so every reader gets the detail of one
-that does not exist, until it is stored again.
+already narrowed or redacted no longer tells which sessions it was made from, so it is not carried over: every reader
+gets the detail of one that does not exist, until it is stored again.
 
 `Propagator.exposures(domain, session_uid)` counts every surface that still holds the session. A propagation
 that deleted only the vector rows leaves the search chunk previews and the cached pack, and fails this check.
