@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import browser_rules
 from scripts.swarm import fresh_proof
 from tests.test_bundle_digests import digested_home
 from tests.test_bundle_rules_guard import loaded_bundle
@@ -45,7 +46,7 @@ def with_browser_rule(home: Path, triggers: tuple[str, ...] = (SERVERS,)) -> Pat
         ([], (SERVERS,), GUARD, True),
         ([{"matcher": "edit+write"}], (SERVERS,), GUARD, True),
         ([{"matcher": "mcp__playwright-cmd"}], (SERVERS,), GUARD, False),
-        ([{"id": "bundle-no-browser-resize"}], (SERVERS,), GUARD, False),
+        *(([{"id": name}], (SERVERS,), GUARD, False) for name in sorted(browser_rules.RETIRED)),
         ([], (), GUARD, False),
         ([], ("mcp__playwright-ext-other",), GUARD, False),
         ([], (SERVERS,), None, False),
@@ -57,7 +58,7 @@ def with_browser_rule(home: Path, triggers: tuple[str, ...] = (SERVERS,)) -> Pat
         "landed",
         "enforcement-of-another-tool",
         "enforcement-on-the-browser",
-        "standing-order-back",
+        *(f"{name}-back" for name in sorted(browser_rules.RETIRED)),
         "rule-without-trigger",
         "rule-on-another-server",
         "no-guard",
