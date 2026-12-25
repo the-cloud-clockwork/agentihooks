@@ -16,6 +16,8 @@ agentihooks trace confirm SOURCE [--quote WORDS]              the operator confi
                                                               runs the sweep with --apply for it
 agentihooks trace release SOURCE [--quote WORDS]              the operator releases a source held whole after
                                                               its second confirmed correction
+agentihooks trace refusals [--hours N]                        each guard that refused on this machine, with how
+                                                              often and when last; N keeps the last N hours
 
 SESSION defaults to CLAUDE_CODE_SESSION_ID. Layers: bundle, profile,
 enforcement, condition, broadcast, brain, rule, doctrine, culture, recap,
@@ -34,7 +36,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hooks.context import injection_trace, quarantine, trace_sweep
+from hooks.context import injection_trace, quarantine, refusal_trace, trace_sweep
 
 
 def _print_corrections(rows):
@@ -167,7 +169,17 @@ def release(argv):
     return 0
 
 
-VERBS = {"sweep": sweep, "confirm": confirm, "release": release}
+def refusals(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="agentihooks trace refusals")
+    parser.add_argument("--hours", type=float, default=0.0)
+    args = parser.parse_args(argv)
+    found = refusal_trace.counts(refusal_trace.hours_ago(args.hours) if args.hours else "")
+    for guard, seen in sorted(found.items(), key=lambda item: (-item[1]["count"], item[0])):
+        print(f"{guard}\t{seen['count']}\t{seen['last']}")
+    return 0
+
+
+VERBS = {"sweep": sweep, "confirm": confirm, "release": release, "refusals": refusals}
 
 
 if __name__ == "__main__":

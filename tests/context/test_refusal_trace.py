@@ -81,6 +81,14 @@ def test_a_condition_that_allows_leaves_no_row() -> None:
     assert _rows() == []
 
 
+def test_a_secret_in_the_reason_is_not_written() -> None:
+    key = "AKIA" + "IOSFODNN7EXAMPLE"
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": f"no file may hold {key}"})])
+    [row] = _rows()
+    assert key not in row["text"]
+    assert row["text"].startswith("no file may hold [REDACTED:")
+
+
 def test_a_block_is_recorded_by_the_function_that_raised_it_through_a_second_raise() -> None:
     refusal_trace.block("PreToolUse", _blocked())
     [row] = _rows()

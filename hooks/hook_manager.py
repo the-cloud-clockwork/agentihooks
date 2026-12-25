@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from hooks._async import leave
 from hooks.common import log
 from hooks.connectors import lifecycle as connectors
-from hooks.context import file_read_cache, master_checkpoints, tool_end
+from hooks.context import file_read_cache, master_checkpoints, refusal_trace, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -2775,6 +2775,7 @@ def emit_permission_decision(
     from hooks.targets import current_target
     from hooks.targets.capabilities import allowed_permission_decisions, arg_mutation_field, supports_arg_mutation
 
+    refusal_trace.decision(event_name, decision, reason)
     target = current_target()
     if decision is not None and decision not in allowed_permission_decisions(target):
         log(
@@ -2891,6 +2892,7 @@ def main() -> None:
         from hooks.targets.normalizer import normalize_payload
 
         payload = normalize_payload(payload)
+        refusal_trace.begin(payload)
 
         from hooks.observability.token_monitor import record_lifecycle_context
 
@@ -2941,6 +2943,7 @@ def main() -> None:
             emitter.drain()
 
     except BlockAction as e:
+        refusal_trace.block(_blocked_event, e)
         try:
             from hooks.targets.capabilities import requires_envelope_block
 
