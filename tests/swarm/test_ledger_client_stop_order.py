@@ -8,8 +8,6 @@ from scripts.swarm import ledger_client
 from scripts.swarm.ledger_client import LedgerClient, LedgerUnreachable
 from scripts.tick import view
 
-pytestmark = pytest.mark.feature("ledger-client-keeps-stop-order")
-
 
 class StoppedLedger:
     """A ledger module double whose calls are cut short by an exit."""
@@ -34,6 +32,7 @@ def stop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Sys
     return order
 
 
+@pytest.mark.feature("ledger-client-keeps-stop-order")
 def test_a_stop_order_during_a_read_stays_the_same_exit(stop: SystemExit, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[BaseException | None] = []
     monkeypatch.setattr(view, "stopped", seen.append)
@@ -43,12 +42,14 @@ def test_a_stop_order_during_a_read_stays_the_same_exit(stop: SystemExit, monkey
     assert seen == []
 
 
+@pytest.mark.feature("ledger-client-keeps-stop-order")
 def test_a_stop_order_during_a_write_stays_the_same_exit(stop: SystemExit) -> None:
     with pytest.raises(SystemExit) as raised:
         LedgerClient().store_watchdog_copy("sw", "text", "eng-1")
     assert raised.value is stop
 
 
+@pytest.mark.feature("ledger-client-keeps-stop-order")
 def test_a_stop_order_while_a_write_is_queued_stays_the_same_exit(
     stop: SystemExit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -59,6 +60,7 @@ def test_a_stop_order_while_a_write_is_queued_stays_the_same_exit(
     assert raised.value is stop
 
 
+@pytest.mark.feature("ledger-client-keeps-stop-order")
 def test_a_full_outbox_is_still_an_unreachable_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     full = SystemExit("the local inbox outbox is full (9 of 8 bytes)")
     monkeypatch.setattr(ledger_client, "_ledger", lambda: StoppedLedger(full))
