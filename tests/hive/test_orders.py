@@ -1364,10 +1364,10 @@ def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamesp
     launch = HiveLaunch(setup.store, "fixture", setup.held, Mock())
     receipt = setup.orders.command_receipt("host", f"reap:{setup.agent.name}:{setup.order.execution_id}")
     setup.redis.hset(receipt, mapping={"sent": "1", "ack": Ack("failed", {}, reason).encode()})
-    launch.reap(setup.agent)
+    launch.reap(setup.order, setup.agent)
     assert not setup.redis.exists(receipt)
     assert not setup.redis.xrange(setup.orders.commands("host"))
-    launch.reap(setup.agent)
+    launch.reap(setup.order, setup.agent)
     assert len(setup.redis.xrange(setup.orders.commands("host"))) == 1
 
 

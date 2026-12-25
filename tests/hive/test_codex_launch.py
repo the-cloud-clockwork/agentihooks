@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests.hive.test_controller_launch import begin_placed, request_for, write_hive
+from tests.hive.test_controller_launch import request_for, write_hive
 from tests.hive.test_controller_launch import setup as setup
 
 
@@ -39,12 +39,12 @@ def test_quota_allocated_codex_launch_keeps_its_harness_through_receipt(setup, m
     consumer = Consumer(setup.store.redis, "remote", runtime)
     monkeypatch.setattr(orders.prompt, "build", lambda *args, **kwargs: args[4]["harness"])
     setup.launcher.opening = orders.build_opening
-    setup.launcher.sleep = lambda _: begin_placed(consumer)
+    setup.launcher.sleep = lambda _: consumer.poll()
 
     outcome = setup.launcher.spawn(request)
 
     assert outcome.ok, outcome.detail
-    order = setup.launcher.start_for("task")
+    order = setup.launcher.orders_for("task")
     assert (order.harness, order.slot, order.hive) == ("codex", "codex-account", "remote")
     agent = outcome.value.execution
     assert (agent.harness, agent.account, agent.profile, agent.state) == (
