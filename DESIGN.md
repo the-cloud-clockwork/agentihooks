@@ -221,7 +221,7 @@ Small, quiet radii: 4px for inline controls, checkboxes and code, 6px for panels
 - **Checkbox:** 16px (24px on touch screens), 4px radius, surface-2; checked fills positive green with an ink tick.
 
 ### Active check
-- The operator's mark that a ledger stays. It is a checkbox, never a chip, in the HOME and ARCHIVE rows and in the Swarm tab's control bar, always with the time beside it: `archive in 5 h`, `to the bin in 6 d`, `stays: active`. Under one hour the time turns warn.
+- The operator's mark that a ledger stays. It is a checkbox, never a chip, in the HOME and ARCHIVE rows and in the Swarm tab's control bar, with the time until it leaves beside it when there is one to show: `archive in 5 h`, `to the bin in 6 d`. Under one hour the time turns warn. When there is no time to show, nothing stands beside the box: no prose repeats the box's own state, no empty gap, no stray wrapper element.
 - The empty box carries a 1px `--muted` outline that turns `--text` on hover, the one checkbox framed at rest (swarm master, 2026-12-22): a ledger without the check leaves HOME within hours, so the box has to be found at a glance.
 - Setting or clearing it shows in the row itself, with no notice that would move the list; only a failure writes one, with Retry. The keyboard focus stays on the check.
 

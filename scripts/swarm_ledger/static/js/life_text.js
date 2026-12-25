@@ -9,8 +9,7 @@ export function within(ms) {
 }
 
 export function lifeText(life, place, now) {
-  if (life.leaves_at) return `${NEXT[place]} ${within(life.leaves_at - now)}`;
-  return life.active ? "stays: active" : "not active";
+  return life.leaves_at ? `${NEXT[place]} ${within(life.leaves_at - now)}` : "";
 }
 
 export function leavesSoon(life, now) {
