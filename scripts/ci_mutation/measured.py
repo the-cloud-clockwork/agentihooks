@@ -256,9 +256,10 @@ def files_together(plan: dict[str, Any], budget: float) -> dict[str, Any]:
             need = sum(cost for cost, _ in rest)
             fitting = [index for index, load in enumerate(loads) if load + need <= room]
             index = max(fitting, key=lambda index: loads[index]) if fitting else loads.index(min(loads))
+            first = rest[0][1]
             left: list[tuple[float, str]] = []
             for cost, name in rest:
-                if (cost, name) == rest[0] or loads[index] + cost <= room:
+                if name == first or loads[index] + cost <= room:
                     placed[name] = index
                     loads[index] += cost
                 else:
