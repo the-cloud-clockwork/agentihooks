@@ -4,7 +4,6 @@ import io
 import json
 import os
 import time
-from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,6 +14,7 @@ import pytest
 from scripts.gates import entry, log
 from scripts.gates import quiet as gate
 from scripts.hive.orders import Consumer
+from scripts.storage.errors import StoreGone
 from scripts.swarm import commands, idle
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_workspace
@@ -46,7 +46,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     monkeypatch.setattr(commands, "hive_id", lambda: found.acting)
     found.gates = {"quiet": "enforce"}
     monkeypatch.setattr(entry.modes, "swarm_gates", lambda swarm, environ: found.gates)
-    rows = {"t1": {"id": "t1", "state": "claimed", "claimed_by": ME}}
+    rows = found.rows = {"t1": {"id": "t1", "state": "claimed", "claimed_by": ME}}
 
     def tick(now: int = NOW) -> list[str]:
         found.acting = CONTROLLER
@@ -163,10 +163,18 @@ def test_a_hive_takes_only_the_flags_of_the_live_agents_it_runs(rig: SimpleNames
 
 
 @pytest.mark.feature("quiet-flag-reaches-hives")
-def test_a_flag_that_cannot_be_written_never_ends_the_beat(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    refused: Callable[..., None] = Mock(side_effect=OSError("disk full"))
-    monkeypatch.setattr(gate, "deliver", refused)
+def test_a_beat_leaves_the_copy_of_an_agent_another_writer_of_the_home_runs(rig: SimpleNamespace) -> None:
+    rig.listed[:] = [AgentRecord(ME, "eng", "t1", started_at=NOW - 40 * MIN)]
+    gate.quiet_pass(rig.stores[CONTROLLER], SLUG, rig.rows, NOW, flag_file(rig).parents[3])
     rig.beat()
-    assert "disk full" in capsys.readouterr().err
+    assert flag_file(rig).exists()
+
+
+@pytest.mark.feature("quiet-flag-reaches-hives")
+@pytest.mark.parametrize("error", [OSError("disk full"), StoreGone("store away")])
+def test_a_flag_that_cannot_be_read_or_written_never_ends_the_beat(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    monkeypatch.setattr(gate, "deliver", Mock(side_effect=error))
+    rig.beat()
+    assert str(error) in capsys.readouterr().err

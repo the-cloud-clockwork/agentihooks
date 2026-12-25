@@ -3,12 +3,12 @@ played by the installed code over marks held in memory and two made up homes."""
 
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SLUG, AGENT, TASK, HIVE = "probe", "engineer@abcdef-0001", "t1", "probe-hive"
 MINUTE_MS = 60_000
@@ -37,7 +37,7 @@ class _Marks:
         return self.asked[-1]
 
     @contextmanager
-    def pipeline(self, transaction: bool = False) -> Iterator["_Marks"]:
+    def pipeline(self, transaction: bool = False) -> Generator["_Marks"]:
         """Start a round of calls answered together."""
         self.asked = []
         yield self
@@ -60,7 +60,7 @@ def _refused(root: Path, seen_ago_ms: int) -> bool:
     now = int(time.time() * 1000)
     marks: Any = _Marks()
     agent = AgentRecord(AGENT, "eng", TASK, execution_id="run", hive=HIVE, started_at=now - 40 * MINUTE_MS)
-    store = SimpleNamespace(redis=marks, agents=lambda slug: [agent])  # pyright: ignore[reportUnknownLambdaType]
+    store = SimpleNamespace(redis=marks, agents=Mock(return_value=[agent]))
     rows = {TASK: {"id": TASK, "state": "claimed", "claimed_by": AGENT}}
     copied, hive = root / "copied", root / "hive"
     copied.mkdir(parents=True)

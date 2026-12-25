@@ -114,17 +114,17 @@ def _flagged(slug, home):
 
 def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Path | None = None) -> None:
     """Bring the shared marks and this machine in line for the agents it runs, each named with its task: the time of
-    its progress line goes to its mark, its flag comes to the file its gate reads, and a copy with no flag goes."""
+    its progress line goes to its mark and its flag comes to the file its gate reads. A copy with no flag goes, and one
+    of an agent this caller does not run is left to lapse, since the tick and a hive can share a home."""
     marks, flags = Progress(redis, slug), Verdicts(slug, NAME, home)
-    found = marks.read_each(sorted(tasks))
-    for name, mark in found.items():
-        wrote = written_at(slug, tasks[name])
+    for name, mark in marks.read_each(sorted({*tasks, *_flagged(slug, home)})).items():
+        wrote = written_at(slug, tasks[name]) if name in tasks else 0
         if wrote > mark.wrote_at:
             marks.wrote(name, wrote)
-        if mark.quiet:
+        if not mark.quiet:
+            flags.clear(name)
+        elif name in tasks:
             flags.write(name, NAME, mark.quiet, mark.quiet_at, seen=now_ms)
-    for name in _flagged(slug, home) - {name for name, mark in found.items() if mark.quiet}:
-        flags.clear(name)
 
 
 def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:

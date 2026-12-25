@@ -311,13 +311,14 @@ class Consumer:
             self._bring_flags(slug, {agent.name: agent.task for agent in live if mine(agent)})
 
     def _bring_flags(self, slug: str, tasks: dict[str, str]) -> None:
-        """Copy the quiet flags of the agents this machine runs to its own gate files; a home that refuses the write
+        """Copy the quiet flags of the agents this machine runs to its own gate files; a store or a home that refuses
         costs the flags, never the beat."""
         from scripts.gates import quiet
+        from scripts.storage.errors import StoreError
 
         try:
             quiet.deliver(self.store.redis, slug, tasks, int(time.time() * 1000))
-        except OSError as exc:
+        except (OSError, StoreError) as exc:
             print(f"hive quiet flags of {slug} not kept ({exc}); retrying next beat", file=sys.stderr)
 
     def _expired(self, sent_at: int | None) -> bool:
