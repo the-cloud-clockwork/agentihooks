@@ -14,7 +14,7 @@ from typing import Any
 from scripts.swarm import ledger_events
 from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.naming import is_worktree, lane_of
-from scripts.swarm_ledger import ledger_kinds
+from scripts.swarm_ledger import ledger_kinds, workflow_task
 
 GATED = ("code", "ci")
 COMMITTED = (*GATED, "ops")
@@ -196,6 +196,22 @@ def refuse(
 
 def gated(task):
     return ledger_kinds.kind(task) in GATED or not str((task.get("proof") or {}).get("filed", "")).strip()
+
+
+def unproven(kind: str, missing: list[str]) -> str:
+    """Why a task of ``kind`` may not close while its proof lacks ``missing``."""
+    if kind == "research":
+        return (
+            "a research task is done only with its proof: "
+            "--finding must be a single link to the artifact; put prose in a task comment"
+        )
+    if kind == "workflow":
+        return (
+            f"a workflow task is done only when {workflow_task.STATE} in its workspace says passed "
+            f"and the judge verdict record {workflow_task.VERDICT} says pass"
+        )
+    flags = ", ".join("--" + key.replace("_", "-").replace(" or ", " or --") for key in missing)
+    return f"a {kind} task is done only with its proof: give {flags}"
 
 
 def _unmerged(url, github, then=MERGE):

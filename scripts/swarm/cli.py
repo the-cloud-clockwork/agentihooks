@@ -2292,7 +2292,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
-        raise SwarmError(_unproven(ledger_kinds.kind(row), missing))
+        raise SwarmError(done_gate.unproven(ledger_kinds.kind(row), missing))
     url, commit = done_gate.landing(row, proven, args.pr, args.commit)
     proof = done_gate.evidenced(proven, proof, commit)
     pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
@@ -2339,21 +2339,6 @@ def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, commit: str
     after = "stop now; the swarm closes the task once its fresh session check passes, and closes this session"
     found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": commit, "next": after}
     print(json.dumps(found))
-
-
-def _unproven(kind, missing):
-    if kind == "research":
-        return (
-            "a research task is done only with its proof: "
-            "--finding must be a single link to the artifact; put prose in a task comment"
-        )
-    if kind == "workflow":
-        return (
-            f"a workflow task is done only when {workflow_task.STATE} in its workspace says passed "
-            f"and the judge verdict record {workflow_task.VERDICT} says pass"
-        )
-    flags = ", ".join("--" + key.replace("_", "-").replace(" or ", " or --") for key in missing)
-    return f"a {kind} task is done only with its proof: give {flags}"
 
 
 def _workflow_proof(store, slug, agent, ledger, row):
