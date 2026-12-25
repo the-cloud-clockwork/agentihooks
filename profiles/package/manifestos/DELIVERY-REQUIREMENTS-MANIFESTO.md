@@ -91,7 +91,7 @@ Levels (§3) name controls by id; Reference is any tool meeting "Red when".
 | T6 | Coverage on new code | New/changed lines below level threshold (§4) | Sonar gate `new_coverage` |
 | T7 | Property tests on invariants | Critical calc (money/rounding/sizing/ordering/parsing) lacks property test | Hypothesis, fast-check, proptest |
 | T8 | Hand-built oracle tests | Expected value from code under test, not rule text | Rule tests w/ hand-derived expectations, replay fixtures |
-| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root |
+| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root. Repo whose `delivery.yaml` demotes T9 to `report` (§7) names survivors+files not graded; they hold nothing |
 | T10 | Mutation sweep/module | Scoped module has unsigned survivors or "no tests" mutant | Scheduled full-module run, one module/job, survivor record |
 | T11 | Locked tests | Enforced test deleted/skipped/xfailed/weakened | Locked manifest+checker; locks at rule's 100% |
 | T12 | Rule catalog | Domain rule has no catalog entry, or entry names no locked test fn id | Catalog YAML + catalog gate |
@@ -264,6 +264,7 @@ delivery:
   queue_budget_minutes: 15  # promotion reported, not budgeted
   modules: tests/registry/MODULES.json  # Level 3+: module → test root map
   exceptions: []  # each: {control, reason, owner, expires}
+  demotions: []  # operator only, each: {control, to: report, by: operator, decided, words, reason}
 lab:  # read from the base branch
   authoritative: []  # gates lab grades in place of Actions
   mutation:
