@@ -30,9 +30,9 @@ def test_documentation_pull_requests_build_the_pages_site_without_waiting_for_li
 
 
 @pytest.mark.feature("dev-log-page")
-def test_only_a_push_to_main_or_a_dispatch_publishes_the_pages() -> None:
+def test_a_push_to_main_or_dev_or_a_dispatch_publishes_the_pages() -> None:
     pages = yaml.safe_load((_WORKFLOW.parent / "pages.yml").read_text())
-    assert pages[True] == {"push": {"branches": ["main"]}, "workflow_dispatch": None}
+    assert pages[True] == {"push": {"branches": ["main", "dev"]}, "workflow_dispatch": None}
 
 
 def test_documentation_validation_cannot_configure_upload_or_deploy_pages():

@@ -207,7 +207,6 @@ def test_publish_pages_and_the_protected_gate_stay_hosted(key):
 def test_pinned_hosted_jobs_are_the_ones_github_or_an_outside_event_holds_there():
     assert ci_runner_classes.PINNED_HOSTED == {
         "publish-pypi.yml/publish",
-        "pages.yml/deploy",
         "gate-protected.yml/grade",
         "runner-trust.yml/actors",
     }

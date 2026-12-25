@@ -93,6 +93,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
         "write-issues": {"contents": "read", "issues": "write"},
         "write-packages": {"contents": "read", "packages": "write"},
         "publish-charts": {"actions": "read", "checks": "read", "contents": "read", "packages": "write"},
+        "publish-pages": {"contents": "read", "id-token": "write", "pages": "write"},
     }
     maps = [json.dumps(profile, sort_keys=True) for profile in authority.PROFILES.values()]
     assert len(set(maps)) == len(maps)
