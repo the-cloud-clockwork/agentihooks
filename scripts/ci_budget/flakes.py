@@ -118,8 +118,7 @@ def _since_fix(repo: str, branch: str, test: dict[str, Any], run: Callable) -> t
         f"[.[] | select(.base.ref == {json.dumps(branch)} and .merged_at != null) | .merged_at] | max // empty",
         run,
     )
-    if not merged:
-        return test["runs"], []
+    repaired = merged or _github(repo, f"commits/{commit}", ".commit.committer.date", run)
     sources: dict[str, str] = test.get("sources") or {}
     current, before = [], []
     for run_id in test["runs"]:
@@ -127,7 +126,7 @@ def _since_fix(repo: str, branch: str, test: dict[str, Any], run: Callable) -> t
             current.append(run_id)
             continue
         created = _github(repo, f"actions/runs/{run_id}", ".created_at", run)
-        (before if seconds(created) < seconds(merged) else current).append(run_id)
+        (before if seconds(created) < seconds(repaired) else current).append(run_id)
     return current, before
 
 
