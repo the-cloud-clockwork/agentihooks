@@ -1,0 +1,12 @@
+{
+  "id": "lab-static-silent-end",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-semgrep-rollout-check-red",
+  "behaviour": "A CI lab static unit whose step, or an earlier step it reads, ends red with a blank log writes the step and its exit code or time limit to that log; a red step with output and a green step keep their log as written.",
+  "seam": "scripts.ci_lab.run_static.run writing the log of its Result",
+  "tests": [
+    "tests/ci_lab/test_run_static.py::test_a_step_that_ends_red_without_output_says_why_in_its_log",
+    "tests/ci_lab/test_run_static.py::test_an_earlier_step_that_ends_red_without_output_is_named_in_the_log",
+    "tests/ci_lab/test_run_static.py::test_a_step_with_output_or_a_green_end_keeps_its_log"
+  ]
+}
