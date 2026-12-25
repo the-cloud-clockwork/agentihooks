@@ -1,0 +1,13 @@
+{
+  "id": "lab-gate-leaves-out-removed-steps",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
+  "behaviour": "On a gate run and on the release pull request the CI lab leaves out a step of the base when the graded commit removed both the step and every script of the repository it runs, and the check text names each step left out. An ordinary pull request keeps every step of its base, and a gate keeps a step whose script is gone while the step stays, whose script stays, whose script another workflow of the commit still names, or that runs no script of the repository.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git repository, and the check text Scheduler.tick posts",
+  "tests": [
+    "tests/ci_lab/test_removed_steps.py::test_a_gate_and_a_release_leave_out_a_step_whose_step_and_script_the_graded_commit_removed",
+    "tests/ci_lab/test_removed_steps.py::test_an_ordinary_pull_request_keeps_every_step_of_its_base",
+    "tests/ci_lab/test_removed_steps.py::test_a_gate_keeps_a_step_unless_the_graded_commit_removed_both_it_and_its_script",
+    "tests/ci_lab/test_removed_steps.py::test_the_check_text_of_the_job_and_of_the_whole_grade_names_each_step_left_out"
+  ]
+}
