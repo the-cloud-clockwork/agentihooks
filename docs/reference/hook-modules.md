@@ -56,7 +56,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | None seen. Proof: one lifted gate after the typed words | unknown |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
-| `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | None seen: it is new on 24 December. Proof: one `=== DOCTRINE ===` text in the transcript of a session with a disclosed home. Kept by the operator's order of 2 December for progressive disclosure | unknown |
+| `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | Seen on 25 December on a swarm hive: the digest of the code intelligence rule reached two expert sessions before their first Serena call, at 21:08 and 21:53 UTC, the second with its row in the injection trace. Kept by the operator's order of 2 December for progressive disclosure | works |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
@@ -65,7 +65,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix at session start, or in up to three later tries of the same session when the store did not answer | None seen. Proof: one receipt with its session id | unknown |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/hidden_commands.py` | Support of `local_test_guard` | Takes the mark of `local_test_guard` | works |
-| `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | None seen. Proof: one join report in the swarm record | unknown |
+| `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
@@ -97,7 +97,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | None seen. Proof: the block in a quick seat's transcript. Kept by the front door master's ruling of 24 December: it hands a quick swarm seat its plan and counts its waiting messages | unknown |
 | `hooks/context/quota_policy.py` | Refuses work after a quota handoff; adds the quota alerts | None seen. Proof: one refused call after a handoff | unknown |
 | `hooks/context/quota_refresh.py` | Tells a session once that its quota was refreshed, so older quota warnings no longer count | None seen. Proof: one `QUOTA REFRESHED` message in a transcript | unknown |
-| `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | None seen. Proof: one swapped model in a transcript | unknown |
+| `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | Seen on 25 December, 21:47 UTC: its quota notice with the stored reading, 45 percent of the week left, reached an expert session on a swarm hive. No swapped model seen | works |
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/refusal_trace.py` | Records each refusal a guard makes, by guard | Proof: `tests/context/test_refusal_trace.py` and the blocked call case of `tests/test_hook_manager.py` | unknown |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | None seen. Proof: one hard stop in a transcript | unknown |
