@@ -16,7 +16,7 @@ from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, WRITTEN, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -480,6 +480,30 @@ def test_a_listing_a_server_answered_from_behind_its_leader_is_asked_for_again_w
     monkeypatch.setattr(nats_batch, "_consumer", counted)
     assert records.under("row").keys() == rows.keys()
     assert (len(answers), consumers) == (2, [])
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_login_that_may_ask_for_direct_answers_opens_no_consumer_for_a_long_record(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One answer holds 1,024 records. A consumer with two filters makes the server search the rest of the stream while
+    every other read of it waits."""
+    names = [key_of("row", f"{number:04}") for number in range(1100)]
+    rows = {name: Write(b"x", notes={WRITTEN: "7"}) for name in names}
+    records.load(rows)
+    put(records, head=b"row")
+    head = records.get("head").revision
+    consumer, consumers = nats_batch._consumer, list[list[str]]()
+
+    async def counted(js: Any, stream: str, group: list[str], *args: Any) -> Any:
+        consumers.append(group)
+        return await consumer(js, stream, group, *args)
+
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    assert records.below("row", "head", head).keys() == rows.keys()
+    assert records.notes("row").keys() == rows.keys()
+    assert records.written(names[:30]) == dict.fromkeys(names[:30], 7)
+    assert consumers == []
 
 
 @pytest.mark.feature("swarm-record-store")
