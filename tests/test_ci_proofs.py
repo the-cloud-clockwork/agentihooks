@@ -31,7 +31,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    gate = {key for key in workflow["jobs"] if key.startswith("gate-mutation")}
+    gate = {key for key in workflow["jobs"] if key.startswith(("gate-mutation", "mutation-"))} - {"mutation-stats"}
     assert set(inputs["proof"]["options"]) - {"type-gate", "mutation-gate"} == set(workflow["jobs"]) - {
         *gate,
         "branch-type-gate",

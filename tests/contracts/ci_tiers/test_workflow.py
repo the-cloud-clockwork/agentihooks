@@ -264,27 +264,30 @@ def test_main_pull_requests_keep_their_nonmutation_checks() -> None:
     }
 
 
+TAKEN = {"mutation": "gate-mutation", "mutation-stats": "gate-mutation-stats"}
+
+
 def _beside() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The mutation jobs of the gate, those of Proofs under the names of the gate, and the whole Proofs workflow."""
     folder = ROOT / ".github/workflows"
-    gate = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
+    gate = {name: job for name, job in jobs.items() if name.startswith("mutation")}
     text = (folder / "proofs.yml").read_text()
     renamed = yaml.safe_load(text.replace("needs.gate-mutation", "needs.mutation"))["jobs"]
-    beside = {name.removeprefix("gate-"): job for name, job in renamed.items() if name.startswith("gate-mutation")}
-    return {name: job for name, job in gate.items() if name.startswith("mutation")}, beside, yaml.safe_load(text)
+    return gate, {name: renamed[TAKEN.get(name, name)] for name in gate}, yaml.safe_load(text)
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
 def test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free() -> None:
     gate, beside, _ = _beside()
-    assert set(beside) == set(gate)
+    assert len(beside) == 8
     outside = {"needs", "if", "strategy"}
     for name, job in beside.items():
         assert {key: value for key, value in job.items() if key not in outside} == {
             key: value for key, value in gate[name].items() if key not in outside
         }
         needed = gate[name].get("needs", [])
-        kept = {f"gate-{need}" for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
+        kept = {TAKEN.get(need, need) for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
         assert set(job.get("needs", [])) == kept
         strategy = {key: value for key, value in job.get("strategy", {}).items() if key != "max-parallel"}
         assert strategy.items() <= gate[name].get("strategy", {}).items()
