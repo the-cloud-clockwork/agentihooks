@@ -2706,6 +2706,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
         "failure()",
         "failure() || cancelled()",
         f"github.event_name == 'pull_request' && {skipped}",
+        f"{gate} && {skipped}",
         f"{measured} && {skipped}",
         f"{measured} && {skipped} && needs.mutation-plan.outputs.durations != ''",
         f"github.event_name == 'workflow_dispatch' && {skipped}",
