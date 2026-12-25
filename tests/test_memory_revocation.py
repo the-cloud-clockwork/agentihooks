@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from hooks.memory import revocation
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog, Conflict, SessionSource
+from tests import sv2_idx05_cases
 from tests import sv2_ret02_cases as cases
 
 pytestmark = pytest.mark.unit
@@ -170,6 +172,14 @@ def test_a_pack_or_lesson_that_names_no_session_is_withheld(propagator: revocati
     for read in (propagator.pack, propagator.lesson):
         with pytest.raises(revocation.Withheld, match=f"^{revocation.WITHHELD}$"):
             read(GRANT, DOMAIN, "none")
+
+
+@pytest.mark.feature("memory-packs-and-lessons-kept-per-owner")
+@pytest.mark.parametrize("case", sv2_idx05_cases.PACK_CASES.values())
+def test_packs_and_lessons_are_kept_per_owner_and_ask_for_every_project_behind_them(
+    catalog: Catalog, case: Callable[[Catalog], None]
+) -> None:
+    case(catalog)
 
 
 def test_replay_reads_only_tombstones_after_its_own_cursor(catalog, propagator, monkeypatch):

@@ -107,6 +107,7 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     unowned, beside, own = on_sqlite[0][-4:-1]
     assert unowned["error"]["class"] == "invalid_request" and beside["state"] == own["state"] == "committed"
     assert beside["stored_session_uid"] != bank.uid("lock") and own["stored_session_uid"] == bank.uid("kernel")
+    assert sv2_idx05_cases.outcomes(bank.corpus.catalog) == dict.fromkeys(sv2_idx05_cases.PACK_CASES, "holds")
 
 
 def normalized(rows):
