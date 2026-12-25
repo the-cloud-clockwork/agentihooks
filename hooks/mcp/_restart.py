@@ -14,11 +14,12 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 
 from hooks import config
+from hooks.common import log
 from hooks.mcp import _current
 
 RESTARTING = (
     "This call did not run: the code of the agentihooks server changed on disk, so the server restarts now. "
-    "Call again in ten seconds."
+    "Call again in a moment."
 )
 IN_FLIGHT_SECONDS = 30.0
 ANSWER_SECONDS = 0.5
@@ -61,4 +62,7 @@ class OneCodeState(Middleware):
         with suppress(TimeoutError):
             await asyncio.wait_for(self._idle.wait(), IN_FLIGHT_SECONDS)
         await asyncio.sleep(ANSWER_SECONDS)
-        self._replace()
+        try:
+            self._replace()
+        except OSError as error:
+            log("MCP server restart failed, the next tool call tries again", {"error": str(error)})

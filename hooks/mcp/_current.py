@@ -35,11 +35,14 @@ def _settings() -> dict[str, str]:
 
 
 def _rewritten(file: str) -> bool:
-    """A time later than now is no change, or a file dated in the future would restart the server at every call."""
+    """A copy that keeps the date of its source still changes the inode, so both times count. One later than now does
+    not, or a file dated in the future would restart the server at every call."""
     try:
-        return STARTED < Path(file).stat().st_mtime <= time.time()
+        found = Path(file).stat()
     except OSError:
         return True
+    now = time.time()
+    return any(STARTED < changed <= now for changed in (found.st_mtime, found.st_ctime))
 
 
 def changed_modules() -> list[str]:

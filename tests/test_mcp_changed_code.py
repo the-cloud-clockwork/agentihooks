@@ -19,23 +19,64 @@ pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 WAIT = 30
 
 
-def _loaded(monkeypatch: pytest.MonkeyPatch, file: Path, age: float) -> None:
-    """A project module this process loaded, whose file was written age seconds after the server started."""
+@pytest.fixture
+def pulled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """The file of a project module this process loaded."""
+    file = tmp_path / "pulled.py"
     file.write_text("")
-    os.utime(file, (_current.STARTED + age, _current.STARTED + age))
     module = ModuleType("scripts.pulled")
     module.__file__ = str(file)
     monkeypatch.setitem(sys.modules, "scripts.pulled", module)
+    return file
+
+
+def _changed() -> bool:
+    return "scripts.pulled" in _current.changed_modules()
 
 
 @pytest.mark.feature("mcp-server-one-code-state")
-@pytest.mark.parametrize(("age", "changed"), [(-5, False), (5, True), (3600, False)])
-def test_only_a_file_written_between_the_start_and_now_changed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, changed: bool
+def test_a_file_nobody_touched_since_the_start_is_no_change(monkeypatch: pytest.MonkeyPatch, pulled: Path) -> None:
+    os.utime(pulled, (time.time() + 3600, time.time() + 3600))
+    monkeypatch.setattr(_current, "STARTED", pulled.stat().st_ctime)
+    assert not _changed()
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes(
+    monkeypatch: pytest.MonkeyPatch, pulled: Path
 ) -> None:
     monkeypatch.setattr(_current, "STARTED", time.time() - 60)
-    _loaded(monkeypatch, tmp_path / "pulled.py", age)
-    assert ("scripts.pulled" in _current.changed_modules()) is changed
+    os.utime(pulled, (0, 0))
+    assert _changed()
+    monkeypatch.setattr(_current, "STARTED", float("inf"))
+    assert not _changed()
+    pulled.unlink()
+    assert _changed()
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp import Client, FastMCP
+
+    logged: list[Any] = []
+    monkeypatch.setattr(_restart, "log", lambda *entry: logged.append(entry))
+    monkeypatch.setattr(_current, "changed_modules", lambda: ["scripts.events.config"])
+    monkeypatch.setattr(_restart, "ANSWER_SECONDS", 0)
+
+    def refused() -> None:
+        raise OSError("no such interpreter")
+
+    async def play() -> None:
+        mcp: FastMCP[Any] = FastMCP("probe", middleware=[_restart.OneCodeState(refused)])
+        async with Client(mcp) as client:
+            for tries in (1, 2):
+                await client.call_tool_mcp("absent", {})
+                deadline = time.monotonic() + WAIT
+                while len(logged) < tries and time.monotonic() < deadline:
+                    await asyncio.sleep(0.01)
+
+    asyncio.run(play())
+    assert [entry[1] for entry in logged] == [{"error": "no such interpreter"}] * 2
 
 
 @pytest.mark.feature("mcp-server-one-code-state")
