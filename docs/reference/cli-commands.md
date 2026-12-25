@@ -1952,6 +1952,29 @@ of Redis every key counts as used, so it ends none.
 A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
 host runs the release that stopped writing them.
 
+## `agentihooks pod-code`
+
+Says for each running service container whether it carries a code file as of a commit, and changes nothing. Use it
+instead of `kubectl exec POD -- sha256sum FILE`. Run it in a checkout that holds the commit, on a machine whose
+`kubectl` reaches the cluster.
+
+```bash
+agentihooks pod-code scripts/hub/admission.py --commit 34cd69785a             # every service pod
+agentihooks pod-code scripts/hub/admission.py --commit 34cd69785a --pod NAME  # one pod
+```
+
+It reads every container of an agentihooks image in namespace `agentihooks-swarm`; `--namespace` names another one.
+
+| State | Meaning |
+|---|---|
+| `same` | The container carries the file as of the commit |
+| `differs` | The container carries other content |
+| `absent` | The container has no such file |
+| `unread` | The read failed, with the reason beside it |
+
+It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
+no container was found, or the commit, the file name or the cluster could not be used.
+
 ## `agentihooks lint-claude`
 
 Analyze a CLAUDE.md file for token cost and suggest sections to extract into on-demand skills.
