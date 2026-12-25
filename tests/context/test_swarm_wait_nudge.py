@@ -550,7 +550,7 @@ COUNTED_LOOPS = [
     "for i in $(seq 40); do o=''; for r in 7 8; do o=\"$o $(gh run view $r --json status)\"; done; sleep 20; done; echo $o",
     "for _ in 1 2 3\ndo\n  gh pr checks 15184\n  sleep 30\ndone",
     "for ((i=0; i<60; i++)); do gh api repos/o/r/actions/runs/789 --jq .status; sleep 15; done",
-    "cd ~/x && for i in {1..60}; do sleep 45; gh pr view 7 --json statusCheckRollup; done",
+    "cd ~/x && for i in {1..60}; do /bin/sleep 45; gh pr view 7 --json statusCheckRollup; done",
     "bash -lc 'for i in 1 2; do gh pr checks 7; sleep 60; done'",
     "if true; then for i in 1 2; do gh api repos/o/r/commits/abc/check-runs; sleep 60; done; fi",
 ]
@@ -595,6 +595,7 @@ def test_a_counted_loop_over_check_status_is_logged_with_the_wait_to_use_and_all
         "for r in 7 8; do gh run view $r --json status; sleep 2; done",
         "for r in 7 8; do gh api repos/o/r/actions/runs/${r}; sleep 2; done",
         "for i in 1 2 3; do gh run view 7 --log-failed; sleep 5; done",
+        "for i in 1 2 3; do gh api repos/o/r/actions/runs/7/logs; sleep 5; done",
         "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
         "for i in 1 2 3; do pgrep build; sleep 3; done; gh run view 7 --json status",
         "sleep 60; gh run view 7 --json status",

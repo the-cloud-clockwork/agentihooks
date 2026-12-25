@@ -143,16 +143,20 @@ def _for_loops(command: str) -> list[tuple[str, str]]:
 def _repeats_read(tokens: list[str], variable: str) -> bool:
     """Whether a command of a ``for`` loop reads the same check status each round: a read that names the loop's variable
     reads another run each time, and a run list looks up a run no wait can name yet."""
-    if not _check_read(tokens) or _gh_args(tokens)[:2] == ["run", "list"]:
+    if not _check_read(tokens) or _gh_args(tokens)[:2] == ["run", "list"] or LOG_PATH_RE.search(" ".join(tokens)):
         return False
     return not (variable and any(re.search(rf"\$\{{?{variable}(?!\w)", arg) for arg in tokens))
 
 
 def _counted_check_loop(command: str) -> bool:
     """Whether a ``for`` loop of the command sleeps between repeated reads of the same check status."""
+    from pathlib import Path
+
     for variable, loop in _for_loops(command):
         found = _loop_commands(loop)
-        if any(tokens[0] == "sleep" for tokens in found) and any(_repeats_read(tokens, variable) for tokens in found):
+        if any(Path(tokens[0]).name == "sleep" for tokens in found) and any(
+            _repeats_read(tokens, variable) for tokens in found
+        ):
             return True
     return False
 
