@@ -1162,6 +1162,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "login-end-warned": login_end_warned.warned,
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-answer-settled": lost_answer.told_as_it_ends,
+    "master-slot-kept": fresh_checks.master_slot_kept,
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "page-burst-during-load": page_burst_load.read_again,
     "plan-own-document": fresh_checks.plan_own_document,

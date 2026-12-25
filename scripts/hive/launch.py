@@ -25,7 +25,7 @@ from scripts.hive import config as hive_config
 from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
-from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
+from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
 from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -43,7 +43,7 @@ PENDING = "hive launch ordered, waiting for its acknowledgement"
 EXPIRED = "hive launch acknowledgement expired"
 LATE = "hive launch reservation expired"
 ACCOUNT_FULL = "account reservation is full"
-MASTER_FLOOR = "{account} is at the master floor with {left:.0f}% of its {window} left"
+MASTER_FLOOR = "{account} is at the master floor with {left:.0f}% of its week left"
 CLAUDE = "claude"
 NO_MASTER_SLOT = f"no {placement.HIVE} for {placement.MASTER} advertises a {CLAUDE} slot"
 LANE_ONLY = "; the master lane is set to {harness} and takes no other account"
@@ -224,14 +224,10 @@ def _master_closed(row: capacity.Account) -> bool:
     return row.state == CLOSED and (_master_floor(row) is not None or not drained)
 
 
-def _master_floor(row: capacity.Account) -> tuple[str, float] | None:
-    """The window and percent left at which ``row`` sits at the master floor: its week at or under the master week
-    floor, or its five hour window at or under the hard five hour handoff."""
-    if row.week_left is not None and row.week_left <= master_week_floor(os.environ):
-        return "week", row.week_left
-    if row.five_left is not None and row.five_left <= master_five_floor():
-        return "five hour window", row.five_left
-    return None
+def _master_floor(row: capacity.Account) -> float | None:
+    """The percent of its week left at which ``row`` sits at or under the master week floor."""
+    at_floor = row.week_left is not None and row.week_left <= master_week_floor(os.environ)
+    return row.week_left if at_floor else None
 
 
 def _floored(waited: placement.Wait, rows: list[capacity.Account], hives: list[dict[str, Any]]) -> placement.Wait:
@@ -241,7 +237,7 @@ def _floored(waited: placement.Wait, rows: list[capacity.Account], hives: list[d
         return waited
     logins = {placement.account_key(account) for hive in hives for account in placement.master_accounts(hive, "claude")}
     floored = [
-        MASTER_FLOOR.format(account=row.name, window=floor[0], left=floor[1])
+        MASTER_FLOOR.format(account=row.name, left=floor)
         for row in rows
         if row.harness == "claude"
         and row.state == CLOSED

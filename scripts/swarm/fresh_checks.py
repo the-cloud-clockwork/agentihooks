@@ -396,6 +396,22 @@ def login_quota_account() -> bool:
     return found == [True, True, False]
 
 
+def master_slot_kept() -> bool:
+    """Whether a hive keeps slot two at 80 percent of its week used with slot three at 10, and takes three at 98."""
+    from scripts import master_claude_login, master_logins
+
+    named = {1: "one", 2: "two", 3: "three"}
+    second: dict[str, object] = {"slot": 2, "account": "two"}
+
+    def settled(used: float) -> object:
+        week = {"one": 0.0, "two": used, "three": 10.0}
+        reading = patch.object(master_logins, "usage", lambda account, now: (99.0, week[account], now))
+        with reading, patch.object(master_claude_login, "failed", return_value=False):
+            return master_claude_login.settle(named, second, set(), 1.0).get("slot")
+
+    return [settled(80.0), settled(98.0)] == [2, 3]
+
+
 def quota_refreshed_notice() -> bool:
     """Whether a session warned about a spent week hears once that it was refreshed with its reset date unchanged,
     a session never warned hears nothing, and a repaint of an idle status line counts for nothing."""

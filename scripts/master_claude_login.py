@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -38,6 +38,7 @@ LOCK = "owner.lock"
 CREDS = "agentihooks/master-claude-login"
 SLOT_ENV = "AGENTIHOOKS_MASTER_LOGIN_SLOT"
 SLOT_FILE = "master-login.slot"
+CURRENT_FILE = "master-login.current"
 MAX_SLOTS = int(os.environ.get("AGENTIHOOKS_MASTER_LOGIN_SLOTS", "5"))
 SLOT_RANGE = "master login slot {number} is outside 1 to {cap}"
 MANAGED = Path("/etc/claude-code/managed-settings.json")
@@ -581,6 +582,63 @@ def preferred() -> dict[str, int]:
     return ranks
 
 
+def kept() -> dict[str, object]:
+    """The current slot of this hive as its daemon last mirrored it here; empty before the first one."""
+    return cast("dict[str, object]", _read(Path(hooks_config.AGENTIHOOKS_HOME) / CURRENT_FILE))
+
+
+def keep_current(found: Mapping[str, object]) -> None:
+    if found == kept():
+        return
+    path = Path(hooks_config.AGENTIHOOKS_HOME) / CURRENT_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_name(f".{CURRENT_FILE}.{os.getpid()}")
+    _write(staged, dict(found))
+    staged.replace(path)
+
+
+def current(named: Mapping[int, str], held: Mapping[str, object]) -> int:
+    """The number here of the current slot ``held`` names, by its account first; with none held, the first login of
+    the operator's order, then the active slot, then the lowest number."""
+    number, account = held.get("slot"), held.get("account")
+    if isinstance(number, int):
+        if named.get(number) == account:
+            return number
+        return next((found for found in sorted(named) if named[found] == account), number)
+    ranks = preferred()
+    return min(named, key=lambda found: (ranks.get(named[found], len(ranks)), found != slot(), found), default=slot())
+
+
+def drained(account: str, now: float) -> bool:
+    """Whether the week of ``account`` is used up to the line at which a master leaves it."""
+    from scripts import master_logins
+    from scripts.routing import reservation
+
+    left = master_logins.left(account, now)
+    return left <= 100.0 - reservation.master_leaves() or reservation.primary_reserved(account, left, os.environ)
+
+
+def in_order(named: Mapping[int, str], now: float, held: Mapping[str, object] | None = None) -> list[int]:
+    """The slots in the order a master tries them: from the current one upwards and round, a drained login after
+    those with room and a login that failed its check last."""
+    at = current(named, held or kept())
+    return sorted(named, key=lambda number: (failed(number), drained(named[number], now), number < at, number))
+
+
+def settle(
+    named: Mapping[int, str], shared: Mapping[str, object], listed: Collection[str], now: float
+) -> dict[str, object]:
+    """The current slot a hive goes on with: the ``shared`` one until its week is drained, then the next number with
+    room. A login this machine does not hold moves nothing while a pod of the hive has it ``listed``."""
+    held = shared or kept()
+    at = current(named, held)
+    if at not in named or (held and named[at] != held.get("account") and held.get("account") in listed):
+        return dict(held)
+    if drained(named[at], now):
+        at = next((number for number in in_order(named, now, held) if not drained(named[number], now)), at)
+    return dict(held) if named[at] == held.get("account") else {"slot": at, "account": named[at]}
+
+
 def drained_or_held(exc: LoginRefused) -> bool:
     text = str(exc)
     return text.startswith(ALL_HELD_PREFIX) and RESERVED_MARKER not in text
@@ -604,22 +662,9 @@ def _take(
         raise LoginRefused(NO_LOGIN)
     named = {number: login_account(number, copy) for number, copy in offered.items()}
     now, held, leaves = time.time(), list[str](), reservation.master_leaves()
-    order = list(offered)
-    if len(offered) > 1:
-        ranks = preferred()
-        order.sort(
-            key=lambda number: (
-                failed(number),
-                master_logins.usage(named[number], now)[1] >= leaves,
-                ranks.get(named[number], len(ranks)),
-                -master_logins.left(named[number], now),
-                number != slot(),
-                number,
-            )
-        )
-    for number in order:
+    for number in in_order(named, now):
         found = named[number]
-        week_left = master_logins.week_left(found, now)
+        week_left = master_logins.left(found, now)
         if reservation.primary_reserved(found, week_left, os.environ):
             held.append(f"{found or number}{RESERVED_MARKER}{week_left:.0f}% of the week left")
             continue

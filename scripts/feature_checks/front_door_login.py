@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from scripts import master_claude_login as login
-from scripts import master_logins, quota_state, terminate_agent
+from scripts import master_logins, terminate_agent
+from scripts.routing import reservation
 from scripts.swarm_v2 import front_door
 
 if TYPE_CHECKING:
@@ -49,14 +50,12 @@ def front_doors(store: "RedisStore") -> list[FrontDoor]:
 
 def ordered(now: float) -> list[tuple[str, float]]:
     """The stored logins in the order a front door launch tries them, each with its room left."""
-    ranks = login.preferred()
-    found = [(number, account, master_logins.left(account, now)) for number, account in login.logins().items()]
-    found.sort(key=lambda row: (ranks.get(row[1], len(ranks)), -row[2], row[0]))
-    return [(account, left) for _, account, left in found if account]
+    stored = login.logins()
+    return [(stored[n], master_logins.left(stored[n], now)) for n in login.in_order(stored, now) if stored[n]]
 
 
 def violations(doors: list[FrontDoor], logins: list[tuple[str, float]]) -> list[str]:
-    roomy = [account for account, left in logins if not quota_state.draining(left)]
+    roomy = [account for account, left in logins if left > 100 - reservation.master_leaves()]
     found = [TOKEN.format(slug=d.slug, name=d.name, login=roomy[0]) for d in doors if not d.login and roomy]
     used = sorted({d.login for d in doors if d.login})
     if len(used) > 1 and logins and logins[0][0] in roomy:
