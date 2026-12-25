@@ -1,0 +1,12 @@
+{
+  "id": "hive-image-claude-names-opus",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-image-claude-current",
+  "behaviour": "The claude the worker image ships, the one a hive with an empty home folder starts on, holds the model name claude-opus-5-6. The worker image proof reads it in the built image and the fresh session check hive-image-claude-names-opus reads it on a hive; a machine that runs no worker image cannot tell.",
+  "seam": "the claude entry of docker/swarm-node/versions.lock, the model name step of docker/swarm-node/smoke.sh and scripts.feature_checks.hive_image_claude.named",
+  "tests": [
+    "tests/test_swarm_node_image.py::test_the_shipped_claude_check_reads_the_model_name_in_the_binary",
+    "tests/test_swarm_node_image.py::test_a_machine_without_the_worker_image_cannot_tell_which_claude_it_ships",
+    "tests/test_swarm_node_image.py::test_the_worker_image_proof_reads_the_model_name_in_the_built_image"
+  ]
+}
