@@ -11,13 +11,54 @@ from scripts.hive.config import TOKEN_PREFIXES
 
 NOT_SETTINGS = (auth.ENV_FILE, "hive-container.env")
 TICK_ONLY = frozenset({"SWARM_SECRET", "AGENTIHOOKS_LEDGER_AGENT_TOKEN"})
-HOST_ONLY = {
-    "ANTON_HOST": "workstation ssh target",
-    "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN": "local test opt in",
-    "VOICE_ENABLED": "local desktop audio",
-    "VOICE_API_KEY": "local desktop audio",
-    "VOICE_SERVICE_URL": "local desktop audio",
+HOST_ONLY_BY_REASON = {
+    "workstation ssh target": ("ANTON_HOST", "ANTON_USER"),
+    "local test opt in": ("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN",),
+    "local desktop audio": ("VOICE_ENABLED", "VOICE_API_KEY", "VOICE_SERVICE_URL"),
+    "state admins of the workstation's hive join service": ("AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS",),
+    "notice of the workstation's own slot smoke test": ("AGENTIHOOKS_SLOT_SMOKE_NOTIFY",),
+    "only the workstation sends the operator mail": ("SMTP_PASS", "SMTP_USER"),
+    "the anton command of the workstation": ("AUTH_BROKER_API_KEY", "AUTH_BROKER_URL"),
+    "Grafana scripts run by hand on the workstation": ("GRAFANA_API_KEY", "GRAFANA_URL"),
+    "archived agenticore, no reader": (
+        "AGENTICORE_HOOKS_S3",
+        "AGENT_API_ENDPOINT",
+        "AGENT_API_KEY",
+        "AGENT_KEYS",
+        "MEMORY_MIRROR_ENABLED",
+        "MEMORY_MIRROR_REMOTE",
+        "MEMORY_MIRROR_ROLE",
+        "REST_KEYS",
+        "STORAGE_SYNC",
+    ),
+    "archived agentibridge, no reader": ("MCP_AGENTIBRIDGE_API_KEY",),
+    "removed autonomy check, no reader": ("AUTONOMY_BLOCK_MAX", "AUTONOMY_ENFORCER_ENABLED", "AUTONOMY_LOOKBACK"),
+    "removed file read cache setting, no reader": ("FILE_READ_CACHE_BACKEND",),
+    "no reader, a hive sets its git identity when it starts": ("GIT_USER_EMAIL", "GIT_USER_NAME"),
+    "no reader, a hive signs in with the GITHUB_APP names": ("GITHUB_INSTALLATION_ID", "GITHUB_SECRET_ID"),
+    "client no agent code calls": (
+        "POSTGRES_HOST",
+        "POSTGRES_NAME",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_PORT",
+        "POSTGRES_USERNAME",
+        "STORAGE_URL",
+    ),
+    "other services, not read by agents": ("DATABASE_URL", "MEDIAGEN_API_KEY", "MEDIAGEN_URL"),
+    "vector store service, not read by agents": (
+        "BEDROCK_RETRIES",
+        "EMBEDDING_HOST",
+        "EMBED_MODEL_ID",
+        "LOG_QUERY",
+        "LOG_RAG",
+        "RERANK_MODEL_ID",
+        "SEARCH_RERANK_TOP_N",
+        "SEARCH_TOP_K",
+        "VECTOR_BUCKET_NAME",
+        "VECTOR_INDEX_NAME",
+    ),
 }
+HOST_ONLY = {name: reason for reason, names in HOST_ONLY_BY_REASON.items() for name in names}
 
 
 def names(home: Path) -> list[str]:

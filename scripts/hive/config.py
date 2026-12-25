@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from scripts.hive import config_probes, registry
 
@@ -42,6 +42,51 @@ PER_HIVE_SETTINGS = frozenset(
         "AGENTIHOOKS_DEPLOYMENT",
     }
 )
+HIVE_ONLY_BY_REASON = {
+    "one hive renews the Codex tokens": ("AGENTIHOOKS_AICODE_TOKEN_REFRESH",),
+    "CI lab login and notice of the hives": (
+        "AGENTIHOOKS_CI_LAB_NOTICE_ACTOR",
+        "AGENTIHOOKS_CI_LAB_NOTICE_SECRET",
+        "AGENTIHOOKS_CI_LAB_NOTICE_URL",
+        "CI_LAB_CONTROL_TOKEN",
+    ),
+    "classifier key made for the hives": ("AGENTIHOOKS_CLASSIFIER_LITELLM_KEY",),
+    "sessions one account runs on a hive": ("AGENTIHOOKS_HIVE_SESSION_CEILING",),
+    "instruction register route set for the hives": (
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_URL",
+    ),
+    "the workstation reads it from OpenBao at launch": (
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_KEY",
+        "SWARM_ACCESS_CLIENT_ID",
+        "SWARM_ACCESS_CLIENT_SECRET",
+    ),
+    "brain, tool server and ledger routes of the hives": (
+        "AGENTIHOOKS_MCP_BEARER_ENV",
+        "AGENTIHOOKS_MCP_URLS",
+        "BRAIN_URL",
+        "KB_ROUTER_TOKEN",
+        "MCP_PROTOCOL_NEGOTIATION",
+        "SWARM_URL",
+    ),
+    "metrics reader login of the hives": ("AGENTIHOOKS_METRICS_READ_PASSWORD", "AGENTIHOOKS_METRICS_READ_USER"),
+    "what a hive installs when it starts": (
+        "AGENTIHOOKS_PROFILE",
+        "HIVE_BUNDLE_REF",
+        "HIVE_BUNDLE_URL",
+        "HIVE_LINKED_PROFILES",
+    ),
+    "a hive signs in to GitHub as the App": (
+        "GITHUB_APP_INSTALLATION_ID",
+        "GITHUB_APP_PRIVATE_KEY",
+        "HIVE_GITHUB_AUTH_MODE",
+    ),
+}
+HIVE_ONLY = {name: reason for reason, names in HIVE_ONLY_BY_REASON.items() for name in names}
+SIGNED_IN = {"login=per master": "login=ok"}
 SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / "env.defaults.json"
 
 
@@ -144,13 +189,34 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
-    """A section a hive on an older release never published reads as empty."""
+def _graded(found: Mapping[str, Any], section: str) -> set[str]:
+    from scripts.hive import setup
+
+    names = {str(name) for name in found.get(section, [])}
+    if section == "settings":
+        return names - setup.HOST_ONLY.keys()
+    if section == "gws":
+        return {SIGNED_IN.get(name, name) for name in names}
+    return names
+
+
+def differences(
+    base: dict[str, Any],
+    other: dict[str, Any],
+    sections: tuple[str, ...] = SECTIONS,
+    workstation: Literal["base", "other", "neither"] = "neither",
+) -> list[str]:
+    """A section a hive on an older release never published reads as empty. A name only hives carry is accepted on a
+    hive the workstation is compared with, and stays a difference when the workstation lists it and the hive does not."""
     from scripts.hive import config_inventory
 
-    lines = []
+    lines: list[str] = []
     for section in sections:
-        mine, theirs = set(base.get(section, [])), set(other.get(section, []))
+        mine, theirs = _graded(base, section), _graded(other, section)
+        if section == "settings" and workstation == "base":
+            theirs -= HIVE_ONLY.keys() - mine
+        elif section == "settings" and workstation == "other":
+            mine -= HIVE_ONLY.keys() - theirs
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
     if "profiles" in sections:

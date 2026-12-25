@@ -1093,6 +1093,15 @@ agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 `--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
 differ by design; an unknown section name is refused.
 
+Three intended differences are accepted, each by exact name, so a new name always stays a finding:
+
+- `HOST_ONLY_BY_REASON` in `scripts/hive/setup.py` lists the settings nothing on a hive reads, grouped by reason. They count
+  on neither side. A setting a hive reads never goes there: the hive gets it from its own environment instead.
+- `HIVE_ONLY_BY_REASON` in `scripts/hive/config.py` lists the settings only hives carry, grouped by reason. One is accepted
+  when a hive has it and the workstation lacks it. It stays a difference when the workstation lists it and the hive
+  does not, and between two hives.
+- `login=per master` in the `gws` section counts as `login=ok`. `login=signed out` stays a difference.
+
 Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one

@@ -847,7 +847,7 @@ def _compare(base_id: str | None, required: bool, sections: tuple[str, ...] | No
     chosen = sections or config.SECTIONS
     print(f"{base_id}\tbase\t{config.summary(base, chosen)}")
     base_errors = _inventory_report(base_id, base, chosen)
-    differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other, chosen)]
+    differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other, chosen, base_id)]
     return 1 if differing or base_errors else 0
 
 
@@ -883,13 +883,18 @@ def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[st
     return errors
 
 
-def _report(hive_id: str, base: dict[str, Any], other: dict[str, Any] | None, sections: tuple[str, ...]) -> bool:
+def _report(
+    hive_id: str, base: dict[str, Any], other: dict[str, Any] | None, sections: tuple[str, ...], base_id: str
+) -> bool:
     from scripts.hive import config
+    from scripts.swarm.probe import ROOT
 
     if other is None:
         print(f"{hive_id}\tno configuration published")
         return True
-    lines = config.differences(base, other, sections)
+    lines = config.differences(
+        base, other, sections, "base" if base_id == ROOT else "other" if hive_id == ROOT else "neither"
+    )
     failed = bool(lines or config.failures(other, sections))
     print(f"{hive_id}\t{'differs' if failed else 'equal'}\t{config.summary(other, sections)}")
     for line in lines:
