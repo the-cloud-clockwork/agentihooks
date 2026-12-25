@@ -673,7 +673,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     key = home_key(name, overlays)
     current = _stamp(bundle, dirs)
     missing = _absent(name, bundle, dirs, current, strict)
-    declared = brain_server.once(_mcp_servers("claude", bundle, dirs), current.get(brain_server.KEY, ()))
+    declared = brain_server.without_direct(_mcp_servers("claude", bundle, dirs), current.get(brain_server.KEY, ()))
     connectors.require_environment(declared)
     required = {server for server, spec in declared.items() if spec.get("enabled_tools") is not None}
     prior = profile_dir(name, overlays)
@@ -896,7 +896,7 @@ def render_codex(
     size = persona_path.stat().st_size
     if doctrine.KEY not in stamp or size > 32_768:
         doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
-    declared = brain_server.once(_mcp_servers("codex", bundle, dirs), stamp.get(brain_server.KEY, ()))
+    declared = brain_server.without_direct(_mcp_servers("codex", bundle, dirs), stamp.get(brain_server.KEY, ()))
     servers, mounts = connectors.codex(declared)
     connectors.write(connectors.path(root.name, "codex", root.parent), mounts, name, "codex")
     if servers:

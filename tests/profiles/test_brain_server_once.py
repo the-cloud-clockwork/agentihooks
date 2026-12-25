@@ -228,7 +228,9 @@ def test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to(
         assert _servers(target)["agentibrain"]["url"] == "https://other-brain.example.test/mcp"
 
     _bind(monkeypatch, world, PLACE)
-    assert "agentibrain" not in _servers("claude")
+    claude = _servers("claude")
+    assert "agentibrain" not in claude
+    assert set(claude["agentihooks"]) == {"type", "url", "headers"}
     codex = _servers("codex")
     assert "agentibrain" not in codex
     assert codex["agentihooks"]["tools"] == {
@@ -251,3 +253,43 @@ def test_the_direct_brain_is_back_at_the_next_render_after_the_proxy_went_away(
 
     assert again is not None
     assert _servers("claude", again)["agentibrain"] == DIRECT
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("filtered", [{"disabled_tools": ["brain_ingest"]}, {"enabled_tools": ["kb_search"]}])
+def test_the_tool_filter_of_the_direct_brain_follows_its_tools(
+    brain: dict[str, Path], serve: Serve, filtered: dict[str, list[str]]
+) -> None:
+    spec = {"mcpServers": {"agentibrain": {**DIRECT, **filtered}}}
+    _write(brain["profiles"] / "dc-base" / ".claude" / ".mcp.json", json.dumps(spec))
+    serve("on")
+    out = _home("claude")
+
+    assert "agentibrain" not in _servers("claude", out)
+    denied = json.loads((out / "settings.json").read_text())["permissions"]["deny"]
+    assert [rule for rule in denied if "brain" in rule] == ["mcp__agentihooks__brain_brain_ingest"]
+    assert _servers("codex")["agentihooks"]["disabled_tools"] == ["brain_brain_ingest"]
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_shared_server_that_answers_too_late_leaves_the_direct_brain(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(brain_server, "ANSWER_SECONDS", 0.001)
+    serve("on")
+
+    assert _servers("claude")["agentibrain"] == DIRECT
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_the_key_the_shared_server_is_asked_with_reaches_no_file(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_MCP_BEARER_ENV", json.dumps({"agentihooks": "BRAIN_TEST_KEY"}))
+    serve("on")
+    out = _home("codex")
+
+    assert "agentibrain" not in _servers("codex", out)
+    files = [path for path in out.parent.rglob("*") if path.is_file()]
+    assert out.parent / "claude" / ".claude.json" in files
+    assert files and not [path for path in files if b"k-test" in path.read_bytes()]

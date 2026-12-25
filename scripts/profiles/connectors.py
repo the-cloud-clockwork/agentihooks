@@ -51,7 +51,7 @@ def advertised(url: str, headers: dict[str, str]) -> list[str]:
     return asyncio.run(_list(url, headers))
 
 
-def _resolved(headers: dict[str, str]) -> tuple[dict[str, str], str]:
+def resolved(headers: dict[str, str]) -> tuple[dict[str, str], str]:
     out: dict[str, str] = {}
     for key, value in headers.items():
         text, ok = resolve_env_references(str(value))
@@ -65,7 +65,7 @@ def _resolved(headers: dict[str, str]) -> tuple[dict[str, str], str]:
 def require_environment(servers: dict[str, dict[str, Any]]) -> None:
     for name, spec in servers.items():
         if spec.get("enabled_tools") is not None:
-            _, reason = _resolved(spec.get("headers") or {})
+            _, reason = resolved(spec.get("headers") or {})
             if reason:
                 raise ValueError(f"MCP '{name}' cannot mount: {reason}")
 
@@ -77,7 +77,7 @@ def _claude_filter(spec: dict[str, Any]) -> tuple[list[str], list[str], str]:
         return disabled, [], ""
     if not spec.get("url") or spec.get("type") == "sse":
         return [], [], NO_ALLOWLIST
-    headers, reason = _resolved(spec.get("headers") or {})
+    headers, reason = resolved(spec.get("headers") or {})
     if reason:
         return [], [], reason
     try:
