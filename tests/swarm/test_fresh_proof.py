@@ -15,6 +15,7 @@ import pytest
 from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_ledger import ledger_tasks
 
+SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 PR = "https://github.com/o/r/pull/12"
 

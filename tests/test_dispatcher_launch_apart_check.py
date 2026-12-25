@@ -7,6 +7,8 @@ import pytest
 from scripts.feature_checks import dispatcher_launch_apart
 from scripts.swarm import dispatch_seat, fresh_proof, launch_lines, seat_launch
 
+SEAT_LAUNCH_SPAWN = True
+
 pytestmark = pytest.mark.unit
 
 
