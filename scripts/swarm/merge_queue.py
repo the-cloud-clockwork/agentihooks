@@ -175,7 +175,7 @@ def refuse(pull: "ledger_events.PullRequest | None", head: str) -> None:
     raise SwarmError(f"required checks on the current pull request head must pass before queueing{failed}")
 
 
-def require_green(url: str, head: str, run) -> None:
+def require_green(url: str, head: str, run: Callable[..., Any]) -> None:
     pull = required_view(url, run)
     if pull is None or pull.head != head or not pull.resolved or pull.red:
         refuse(pull, head)
@@ -197,7 +197,7 @@ def readable_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullReque
     return pull
 
 
-def settle(url: str, head: str, run, attempts: int) -> None:
+def settle(url: str, head: str, run: Callable[..., Any], attempts: int) -> None:
     status, pull = "PENDING", None
     for attempt in range(attempts):
         if attempt:
