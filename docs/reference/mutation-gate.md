@@ -1915,10 +1915,12 @@ The release gate on dev grades every line changed since the last promoted revisi
 ### One gate
 
 1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
-2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
+2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. It counts the mutants of a file when it comes to it, so the files after that one are not counted. A changed function without mutants therefore refuses the gate that takes its file, and until then the file is named as left over. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
 3. Every file left over is named in each report as not mutated, `left for the next gate`.
 4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor keeps the mutation job red until a test or a clearance covers it.
 5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
+
+The plan also prints the seconds of each of its phases, one line each, such as `Mutation plan seconds, kept results: 6.1`.
 
 The mutation jobs stay red while a file is left, a survivor is uncleared, a shard is missing or a mutant has no settled result, and a file left over is never reported as passed. Kept rows stay out of the shard measurements. The plan and the merge each print one line:
 

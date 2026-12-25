@@ -4691,10 +4691,21 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &mutation-plan-checkout
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-plan-checkout
 
       - name: Name the graded commit as dev
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
@@ -4880,6 +4891,11 @@ jobs:
         run: |
           echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
           exit 1
+
+      # A test workspace borrows this checkout's objects and cannot fetch a missing one.
+      - name: Fetch the old file contents the test workspaces read
+        if: steps.collect.outputs.collected == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git fetch --no-tags --refetch --no-filter origin "$(git rev-parse HEAD)"
 
       - name: Collect every stats part as a parallel process
         id: stats

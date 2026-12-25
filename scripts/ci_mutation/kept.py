@@ -12,7 +12,7 @@ import platform
 import subprocess
 import zipfile
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -200,6 +200,26 @@ def merge_record(store: dict[str, list[Row]], data: bytes) -> None:
         store.setdefault(key, entry["rows"])
 
 
+class Prices(Mapping[str, float]):
+    """The price of each named file, worked out when it is first read."""
+
+    def __init__(self, paths: Iterable[str], price: Callable[[str], float]) -> None:
+        self.paths = tuple(paths)
+        self.price = price
+        self.known: dict[str, float] = {}
+
+    def __getitem__(self, path: str) -> float:
+        if path not in self.known:
+            self.known[path] = self.price(path)
+        return self.known[path]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.paths)
+
+    def __len__(self) -> int:
+        return len(self.paths)
+
+
 def fill(
     costs: Mapping[str, float],
     selection: Mapping[str, list[str]],
@@ -208,16 +228,16 @@ def fill(
     stats_room: float,
 ) -> list[str]:
     """Choose files, those with the fewest selected tests first, and stop at the first the shards or the statistics
-    parts have no room for. A file no gate has room for goes last and alone, so it holds up no other."""
-
-    def order(path: str) -> tuple[bool, int, str]:
-        alone = sum(seconds[test] for test in selection[path])
-        return costs[path] > shard_room or alone > stats_room, len(selection[path]), path
-
+    parts have no room for. A file no gate has room for goes last and alone, so it holds up no other. No file after
+    the first with no room is priced."""
     chosen: list[str] = []
+    oversized: list[str] = []
     tests: set[str] = set()
     cost = spent = 0.0
-    for path in sorted(costs, key=order):
+    for path in sorted(costs, key=lambda path: (len(selection[path]), path)):
+        if sum(seconds[test] for test in selection[path]) > stats_room or costs[path] > shard_room:
+            oversized.append(path)
+            continue
         added = sum(seconds[test] for test in set(selection[path]) - tests)
         if chosen and (cost + costs[path] > shard_room or spent + added > stats_room):
             break
@@ -225,7 +245,7 @@ def fill(
         tests.update(selection[path])
         cost += costs[path]
         spent += added
-    return chosen
+    return chosen or oversized[:1]
 
 
 def write_plan(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]], batch: list[str]) -> list[str]:
