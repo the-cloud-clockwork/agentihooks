@@ -93,8 +93,8 @@ def resume(target: Lab) -> dict[str, Any]:
 
 
 def flakes(url: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
-    """Return the test and unit key of every flake the lab at ``url`` stored in the last week, none for a swarm without
-    a lab url."""
+    """Return the test, unit key and write time of every flake the lab at ``url`` stored in the last week, none for a
+    swarm without a lab url."""
     return post(lab(url, environ), "/flakes", {}, FLAKES_TIMEOUT_S)["flakes"] if url else []
 
 
