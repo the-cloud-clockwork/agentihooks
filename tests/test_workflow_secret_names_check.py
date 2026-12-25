@@ -5,6 +5,7 @@ import re
 import pytest
 
 from hooks import secrets
+from scripts.feature_checks import workflow_secret_names
 from scripts.swarm import fresh_proof
 
 CHECK = "workflow-secret-names"
@@ -12,7 +13,8 @@ CHECK = "workflow-secret-names"
 
 @pytest.mark.feature("guardrails.workflow-secret-names")
 def test_the_check_passes_on_the_guard_as_it_is() -> None:
-    assert fresh_proof.CHECKS[CHECK]() is True
+    assert fresh_proof.CHECKS[CHECK] is workflow_secret_names.told_apart
+    assert workflow_secret_names.told_apart() is True
 
 
 @pytest.mark.feature("guardrails.workflow-secret-names")
