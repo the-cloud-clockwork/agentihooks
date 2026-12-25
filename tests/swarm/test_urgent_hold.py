@@ -82,6 +82,39 @@ def test_only_claimable_unclaimed_urgent_tasks_raise_a_finding(store):
     assert rows["waiting"]["why"] == "it waits on task dependency"
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_an_urgent_fix_awaiting_its_fresh_check_names_that_wait_and_raises_no_finding(store: RedisStore) -> None:
+    from scripts.swarm.health import urgent_hold
+
+    found = doc(
+        [
+            task("waiting", rank="urgent", awaiting="fresh", fresh_check="probe"),
+            task("ready", rank="urgent"),
+        ]
+    )
+    urgent_hold.observe(store, SLUG, found, 0)
+    urgent_hold.observe(store, SLUG, found, 11 * MINUTE)
+    assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == ["urgent-unclaimable/ready"]
+    rows = urgent_hold.read(store, SLUG)["tasks"]
+    assert rows["waiting"]["why"] == ("it waits for a session started after its release to show its fix check probe")
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_urgent_fresh_wait_check_fails_once_the_wait_is_unnamed_or_every_task_is_silent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import urgent_fresh_wait
+    from scripts.swarm import claim_hold, fresh_proof
+
+    check = fresh_proof.CHECKS["urgent-fresh-wait-named"]
+    assert check is urgent_fresh_wait.named
+    assert check()
+    for answer in ("", "held"):
+        with monkeypatch.context() as broken:
+            broken.setattr(claim_hold, "urgent", lambda *args, answer=answer: answer)
+            assert not check()
+
+
 @pytest.mark.feature("swarm-urgent-hold-hive-admission")
 def test_an_urgent_task_while_no_live_hive_has_admission_room_names_the_hive_and_raises_no_finding(
     store: RedisStore,
