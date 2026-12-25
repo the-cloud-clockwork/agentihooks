@@ -622,8 +622,8 @@ def test_the_master_count_check_fails_once_another_lane_counts_or_one_of_the_thr
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps
 
-    def in_the_turn(client: Any, text: str, body: Any, turn: Any = None) -> queue_steps.Change:
-        return queue_steps.Change(client, text, body, turn or queue.Lock())
+    def in_the_turn(client: Any, body: Any, turn: Any = None) -> queue_steps.Change:
+        return queue_steps.Change(client, body, turn or queue.Lock())
 
     check = fresh_proof.CHECKS["lab-count-outside-turn"]
     assert check()
