@@ -12,7 +12,7 @@ SERVICES = COMPOSE["services"]
 def test_controller_service_runs_the_controller_loop():
     controller = SERVICES["controller"]
     assert controller["command"][-1].endswith("exec agentihooks controller run")
-    assert controller["depends_on"]["redis"]["condition"] == "service_healthy"
+    assert controller["depends_on"]["nats"]["condition"] == "service_healthy"
 
 
 def test_controller_issues_its_ledger_service_credential_before_it_runs():
@@ -35,16 +35,8 @@ def test_the_controller_and_hive_keep_scheduler_state_in_the_nats_bucket():
     assert "--jetstream" in SERVICES["nats"]["command"]
 
 
-def test_redis_starts_from_an_acl_file_with_optional_tls():
-    start = (ROOT / "deploy/compose/redis/start.sh").read_text()
-    assert "--aclfile" in start
-    assert "--tls-port" in start
-    users = (ROOT / "deploy/compose/redis/users.acl.template").read_text().splitlines()
-    assert users[0] == "user default off ~* &* +@all"
-
-
 def test_published_ports_bind_to_the_swarm_bind_address():
-    for name in ("front", "redis", "hive"):
+    for name in ("front", "hive"):
         for port in SERVICES[name]["ports"]:
             assert port.startswith("${SWARM_BIND:-127.0.0.1}:"), (name, port)
 
@@ -86,19 +78,16 @@ def test_swarm_init_ships_the_repository_stack_byte_for_byte():
     assert shipped == [
         "compose.yaml",
         "deploy/compose/adopt.yaml",
+        "deploy/compose/host.yaml",
         "deploy/compose/ledger-front.conf",
         "deploy/compose/ledger-local-front.conf.template",
         "deploy/compose/ledger-tailnet.conf.template",
-        "deploy/compose/redis/healthcheck.sh",
-        "deploy/compose/redis/start.sh",
-        "deploy/compose/redis/users.acl.template",
+        "deploy/compose/nats/host.conf",
         "deploy/compose/start-tailnet.sh",
         "deploy/compose/tailnet.yaml",
     ]
     for name in shipped:
         assert (bundled / name).read_bytes() == (ROOT / name).read_bytes(), name
-    check = (ROOT / "deploy/compose/redis/healthcheck.sh").read_text()
-    assert 'REDISCLI_AUTH="$SWARM_REDIS_PASSWORD" redis-cli' in check and "--pass" not in check
     for service in ("swarm", "api", "controller", "hive"):
         assert SERVICES[service]["image"] == "ghcr.io/the-cloud-clockwork/agentihooks-swarm:${SWARM_IMAGE_TAG:-dev}"
 
@@ -208,7 +197,7 @@ def test_swarm_init_smoke_pulls_nats_and_reads_the_four_service_ready_line():
     pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine\n"
     assert pull in smoke
     assert smoke.index(pull) < smoke.index('"$work/venv/bin/agentihooks" swarm init')
-    assert "grep -qx 'Swarm stack ready: redis, nats, swarm and controller are healthy.'" in smoke
+    assert "grep -qx 'Swarm stack ready: nats, swarm, api and controller are healthy.'" in smoke
 
 
 def test_the_api_service_runs_the_write_process_against_the_shared_database() -> None:
@@ -218,7 +207,7 @@ def test_the_api_service_runs_the_write_process_against_the_shared_database() ->
     assert api["environment"]["LEDGER_API_PORT"] == "8766"
     assert api["environment"]["AGENTIHOOKS_SWARM_DATABASE_URL"] == "${AGENTIHOOKS_SWARM_DATABASE_URL:-}"
     assert "ports" not in api
-    assert api["depends_on"]["redis"]["condition"] == "service_healthy"
+    assert api["depends_on"]["nats"]["condition"] == "service_healthy"
 
 
 def test_the_front_routes_reads_to_the_ledger_and_writes_to_the_api() -> None:
