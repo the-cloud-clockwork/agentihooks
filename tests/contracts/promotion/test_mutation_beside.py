@@ -95,9 +95,14 @@ def test_promotion_ready_holds_on_every_graded_job_that_did_not_pass(tmp_path: P
 
 def counted(folder: Path, releases: str | None, grader: str | None = None) -> subprocess.CompletedProcess[str]:
     """Run the step that counts the releases with a gh that gives both answers, or fails where there is none."""
-    [step] = [step for step in workflow()[READY]["steps"] if step.get("name") == LIMIT]
+    steps = workflow()[READY]["steps"]
+    [step] = [step for step in steps if step.get("name") == LIMIT]
+    mint = steps[steps.index(step) - 1]
+    assert {key: value for key, value in mint["with"].items() if key.startswith("permission-")} == {
+        "permission-contents": "read"
+    }
     literal = {"LAST": LAST, "GRADER": ANNOUNCED}
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", **literal}
+    assert step["env"] == {"GH_TOKEN": f"${{{{ steps.{mint['id']}.outputs.token }}}}", **literal}
     count, blob = (
         "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'" for answer in (releases, grader)
     )
