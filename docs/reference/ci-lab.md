@@ -4330,7 +4330,9 @@ stands at that moment. A check that is missing, still running, from another App 
 graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
 the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
 `success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
-never replaces a red check.
+never replaces a red check. A read GitHub does not answer, for the rate limit, a timeout, a network
+or a server fault, is repeated every 10 seconds (`RETRY_S`) for at most 60 (`AGAIN_S`) over all checks;
+a fault that lasts longer fails the gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
 non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and
