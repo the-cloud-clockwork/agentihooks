@@ -25,10 +25,10 @@
       "policy": "herdr.json"
     },
     "claude": {
-      "version": "2.1.295",
-      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.295/linux-x64/claude",
-      "sha256": "4503bfe11a6c7fcc1e0b39b5e0d347c04248f750b03b0977b3ad6b531fe6f358",
-      "version_output": "2.1.295 (Claude Code)"
+      "version": "2.1.358",
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.358/linux-x64/claude",
+      "sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5",
+      "version_output": "2.1.358 (Claude Code)"
     },
     "codex": {
       "version": "0.162.0",
