@@ -413,6 +413,7 @@ def test_hive_scope_backfills_from_the_cli(monkeypatch, capsys):
     monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
     monkeypatch.setenv(nats_grant.SIGNER_ENV, SIGNER)
+    monkeypatch.setattr(cli, "_sign_for_records", lambda: None)
     monkeypatch.setattr(cli, "redis_client", lambda: "redis")
     monkeypatch.setattr(member_swarms, "backfill", lambda *args, **kwargs: seen.append(args) or "wrote")
     assert cli.main(["scope", "--swarm", "rig", "--swarm", "second"]) == 0

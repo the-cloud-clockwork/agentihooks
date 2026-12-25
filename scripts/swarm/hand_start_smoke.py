@@ -95,7 +95,7 @@ class Live(Swarm):
         port = rig.environ["AGENTIHOOKS_BUS_URL"].rpartition(":")[2]
         store = rig.folder / "store"
         store.mkdir()
-        rig.serve("store", smoke.nats_binary(), "-js", "-a", "127.0.0.1", "-p", port, "-sd", str(store))
+        rig.serve("store", smoke.nats_binary(rig.folder), "-js", "-a", "127.0.0.1", "-p", port, "-sd", str(store))
         wait("the throwaway store", smoke.START_S, lambda: smoke.listening(int(port)))
         rig.cli("ledger", "serve", "--ensure")
         rig.run(sys.executable, "-c", smoke.FOUND, SLUG, str(rig.folder / "project"))

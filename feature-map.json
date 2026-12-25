@@ -721,7 +721,7 @@
       "id": "hive-member-queue-priority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-queue-priority-noperm",
-      "behaviour": "A hive member queue call applies automatic priority through its restricted Redis ACL, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
+      "behaviour": "A hive member queue call applies automatic priority with the write rights of its own login, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
       "seam": "scripts.swarm.queue_priority.automatic",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_queue_applies_priority_or_reports_a_permission_refusal"
@@ -731,8 +731,8 @@
       "id": "hive-member-expert-complete",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
-      "behaviour": "An expert on a worker hive ends its lineage on a mission proof through the member's restricted Redis grant: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four Redis refuses the completion.",
-      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a member credential on a Redis that enforces the member grant",
+      "behaviour": "An expert on a worker hive ends its lineage on a mission proof with the member's own write rights: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four the store refuses the completion.",
+      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a store that refuses a member every key outside that list",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert_key",
         "tests/hive/test_auth.py::test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_of_its_keys"
@@ -7122,16 +7122,16 @@
     {
       "id": "hook-redis-reuse",
       "origin": "inventory",
-      "behaviour": "A hook process reaches Redis through one client with short timeouts, pinged once, and a slow Redis costs that timeout once; gate shims share the swarm gate config for a few seconds.",
-      "seam": "The hook Redis client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
+      "behaviour": "A hook process reaches the store through one client with short waits, pinged once, and a store that is slow or refuses the login costs that wait once; gate shims share the swarm gate config for a few seconds.",
+      "seam": "The hook store client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
       "tests": [
-        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_builds_one_redis_client_and_pings_it_once",
-        "tests/context/test_hook_redis_reuse.py::test_the_hook_client_uses_short_timeouts",
-        "tests/context/test_hook_redis_reuse.py::test_a_slow_redis_costs_the_short_timeout_once_per_process",
-        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_redis",
-        "tests/context/test_hook_redis_reuse.py::test_a_refused_password_is_kept_for_the_process",
         "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redis",
-        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten"
+        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten",
+        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_opens_one_store_client_and_pings_it_once",
+        "tests/context/test_hook_redis_reuse.py::test_a_refused_login_is_kept_for_the_process",
+        "tests/context/test_hook_redis_reuse.py::test_a_slow_store_costs_the_short_wait_once_per_process",
+        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_the_store",
+        "tests/inbox/test_hook_records.py::test_a_hook_waits_a_second_at_most_and_creates_nothing"
       ]
     },
     {

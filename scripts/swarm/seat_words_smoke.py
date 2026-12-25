@@ -11,15 +11,19 @@ in its time makes the run red.
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 import os
+import platform
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -79,9 +83,13 @@ DROPPED = (
 LOGIN_S = 3600
 NO_LOGIN = "nothing was played: no stored claude ai login is valid for an hour more; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
-NO_NATS_SERVER = (
-    "nats-server is not on PATH; it must be installed on this machine to start the throwaway computer's own store"
-)
+NATS_RELEASE = "v2.15.1"
+NATS_BUILDS = {
+    "x86_64": ("amd64", "bf5edc7b1ce98e885c368cb43a886eb148dc5d0551d99f3cf6141fb5e1954c70"),
+    "aarch64": ("arm64", "e2fbab4cad7d3c76e3052eb959570393c9d73ba756b70bf8e9eea61e9ae6d49c"),
+}
+NATS_DOWNLOADS = "https://github.com/nats-io/nats-server/releases/download"
+FETCH_S = 60
 FOUND = """
 import sys
 from scripts.swarm.store import SwarmConfig, connect
@@ -246,12 +254,29 @@ def listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
-def nats_binary() -> str:
-    """The nats-server binary this computer starts its throwaway store with; Red when none is on PATH."""
-    found = shutil.which("nats-server")
-    if found is None:
-        raise Red(NO_NATS_SERVER)
-    return found
+def nats_binary(folder: Path) -> str:
+    """The nats-server of this machine, or the pinned release fetched into the folder where none is installed."""
+    if installed := shutil.which("nats-server"):
+        return installed
+    machine = platform.machine()
+    if machine not in NATS_BUILDS:
+        raise Red(f"nats-server is not installed and none is pinned for {machine}")
+    build, digest = NATS_BUILDS[machine]
+    name = f"nats-server-{NATS_RELEASE}-linux-{build}"
+    try:
+        with urllib.request.urlopen(f"{NATS_DOWNLOADS}/{NATS_RELEASE}/{name}.tar.gz", timeout=FETCH_S) as answer:
+            archive: bytes = answer.read()
+    except OSError as error:
+        raise Red(f"the pinned nats-server could not be fetched: {error}") from error
+    if hashlib.sha256(archive).hexdigest() != digest:
+        raise Red("the fetched nats-server is not the pinned one")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as packed:
+        program = packed.extractfile(f"{name}/nats-server")
+        assert program is not None
+        found = folder / "nats-server"
+        found.write_bytes(program.read())
+    found.chmod(0o755)
+    return str(found)
 
 
 def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str, str]:
@@ -413,7 +438,7 @@ class Ledger(Master):
         port = self.rig.environ["AGENTIHOOKS_BUS_URL"].rpartition(":")[2]
         store = self.rig.folder / "store"
         store.mkdir()
-        self.rig.serve("store", nats_binary(), "-js", "-a", "127.0.0.1", "-p", port, "-sd", str(store))
+        self.rig.serve("store", nats_binary(self.rig.folder), "-js", "-a", "127.0.0.1", "-p", port, "-sd", str(store))
         wait("the throwaway store", START_S, lambda: listening(int(port)))
         self.rig.cli("ledger", "serve", "--ensure")
         self.rig.run(sys.executable, "-c", FOUND, self.slug, str(self.rig.folder / "project"))
@@ -714,7 +739,7 @@ def after_update(redis: Any, now: float) -> bool:
         return False
     checked_at = now
     here = image()
-    if not here or not all(shutil.which(program) for program in ("claude", "herdr", "nats-server")):
+    if not here or not all(shutil.which(program) for program in ("claude", "herdr")):
         return False
     from scripts.swarm.store import RedisStore
 

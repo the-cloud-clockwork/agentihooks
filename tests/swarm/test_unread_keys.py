@@ -1,4 +1,3 @@
-import datetime
 from typing import Any
 
 import pytest
@@ -84,7 +83,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     found.hset(f"{ROOT}:swarm:state:fencing:current", "rig", "{}")
     found.expire(f"{ROOT}:swarm:rig:reclaims", 60)
     monkeypatch.setattr(unread_keys, "redis_client", lambda: found)
-    monkeypatch.setattr(unread_keys, "_used_s", lambda _, keys: [0.0 for _ in keys])
     return found
 
 
@@ -167,66 +165,3 @@ def test_a_lost_connection_asks_for_another_run(
 @pytest.mark.feature("unread-redis-keys")
 def test_the_command_is_delegated() -> None:
     assert cli_delegates.delegated_cli(["unread-keys"]) is unread_keys.main
-
-
-@pytest.mark.feature("unread-redis-keys")
-def test_the_keys_given_seven_days_then_end_in_ten_minutes_and_no_other(
-    client: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
-    ends = int(datetime.datetime(2026, 12, 29, 14, 28, tzinfo=datetime.UTC).timestamp() * 1000)
-    marked = [key for keys in UNREAD.values() for key in keys if not key.endswith(":reclaims")]
-    for key in [*marked, READ[0]]:
-        client.pexpireat(key, ends)
-    client.pexpireat(marked[0], ends - 1)
-    client.pexpireat(marked[1], ends + 120_000)
-    before = {key: (client.dump(key), client.pexpiretime(key)) for key in client.keys("*")}
-    sooner = ["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "600"]
-    assert unread_keys.main(sooner) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "unread-keys: 17 keys to end in 600 s; nothing was written, add --apply"
-    )
-    assert {key: (client.dump(key), client.pexpiretime(key)) for key in client.keys("*")} == before
-    assert unread_keys.main([*sooner, "--apply"]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "unread-keys: 17 keys made to end in 600 s"
-    assert all(540 < client.ttl(key) <= 600 for key in marked[2:])
-    kept = before.keys() - set(marked[2:])
-    assert {key: (client.dump(key), client.pexpiretime(key)) for key in kept} == {key: before[key] for key in kept}
-    assert unread_keys.main([*sooner, "--apply"]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "unread-keys: 0 keys made to end in 600 s"
-
-
-GIVEN_AT = int(datetime.datetime(2026, 12, 22, 14, 28, 20, tzinfo=datetime.UTC).timestamp())
-SOONER = ["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "600", "state-history"]
-
-
-@pytest.mark.feature("unread-redis-keys")
-def test_a_key_used_since_it_was_given_seven_days_never_ends_sooner(
-    client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    written, quiet, _ = UNREAD["state-history"]
-    for key in (written, quiet):
-        client.expireat(key, GIVEN_AT + 7 * 86400)
-    used = {written: GIVEN_AT + 9 * 3600.0, quiet: GIVEN_AT + 1.0}
-    monkeypatch.setattr(unread_keys, "_used_s", lambda _, keys: [used[key] for key in keys])
-    assert unread_keys.main(SOONER) == 0
-    assert "unread-keys: 1 keys to end in 600 s" in capsys.readouterr().out
-    assert unread_keys.main([*SOONER, "--apply"]) == 0
-    assert client.pexpiretime(written) // 1000 == GIVEN_AT + 7 * 86400
-    assert client.ttl(quiet) <= 600
-
-
-@pytest.mark.feature("unread-redis-keys")
-def test_a_key_written_while_the_command_runs_stops_it_and_ends_nothing(
-    client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    key = UNREAD["state-history"][0]
-    client.expireat(key, GIVEN_AT + 7 * 86400)
-
-    def written_meanwhile(_: Any, keys: list[str]) -> list[float]:
-        client.set(key, "again")
-        return [0.0 for _ in keys]
-
-    monkeypatch.setattr(unread_keys, "_used_s", written_meanwhile)
-    assert unread_keys.main([*SOONER, "--apply"]) == 1
-    assert "run it again to go on" in capsys.readouterr().err
-    assert client.pexpiretime(key) // 1000 == GIVEN_AT + 7 * 86400

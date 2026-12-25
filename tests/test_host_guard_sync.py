@@ -156,14 +156,13 @@ def test_a_failed_reschedule_keeps_the_running_schedule(tmp_path, scheduler, mon
 
 def test_reconcile_starts_the_scheduler_for_a_guard_in_sync(tmp_path, scheduler, monkeypatch, calls):
     from scripts.scheduler import service
-    from scripts.swarm import store
 
     sync.install(tmp_path, enable=True)
     service.ensure_running.reset_mock()
-    monkeypatch.setattr(store, "redis_url", lambda environ: "redis://proof:6379/0")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://proof:4222")
     assert sync.reconcile(tmp_path) == f"[OK] Host guard in sync with {sync.REPO}"
     service.ensure_running.assert_called_once()
-    assert service.ensure_running.call_args.args[0]["AGENTIHOOKS_SWARM_REDIS_URL"] == "redis://proof:6379/0"
+    assert service.ensure_running.call_args.args[0]["AGENTIHOOKS_BUS_URL"] == "nats://proof:4222"
 
 
 def test_installing_one_home_keeps_the_schedule_of_another(tmp_path, scheduler, calls):
@@ -206,8 +205,7 @@ def test_install_links_both_files_and_schedules_one_minute_interval(tmp_path, sc
         {"signal": "timeout", "kind": "callable", "reference": "scripts.host_guard.sync:tick"}
     ]
     assert service.ensure_running.call_count == 2
-    started_with = service.ensure_running.call_args.args[0]
-    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == os.environ["AGENTIHOOKS_SWARM_REDIS_URL"]
+    assert service.ensure_running.call_args.args[0] == dict(os.environ)
     assert sync.drift(tmp_path) == []
     assert calls == []
 
