@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_frozen, gate_protected
+from scripts.feature_checks import protected_grader_later_only
+from scripts.swarm import fresh_proof
 from tests.test_gate_protected import _commit, _frozen_grade, _git, _hash, _put, _workflow
 
 pytestmark = pytest.mark.unit
@@ -118,3 +120,17 @@ def test_a_revision_rolled_back_by_a_new_announcement_stays_out(
     code, out = _frozen_grade(tmp_path, _put(tmp_path, {"scripts/gate.py": "weak\n"}, "return"), capsys)
     assert code == 1
     assert "::error::The head changes the frozen gate file scripts/gate.py to content" in out
+
+
+@pytest.mark.feature("frozen-gate-accepts-only-later-announcements")
+def test_the_registered_later_only_check_passes_on_the_installed_grader() -> None:
+    assert fresh_proof.CHECKS["protected-grader-later-only"] is protected_grader_later_only.holds
+    assert protected_grader_later_only.holds() is True
+    assert protected_grader_later_only.probe() is True
+
+
+@pytest.mark.feature("frozen-gate-accepts-only-later-announcements")
+@pytest.mark.parametrize("kept", [None, 0], ids=["any-announced-version-lands", "nothing-lands"])
+def test_the_later_only_check_fails_once_the_rule_is_gone(monkeypatch: pytest.MonkeyPatch, kept: int | None) -> None:
+    monkeypatch.setattr(gate_protected, "_announced_after", lambda accepted, _blob: accepted[:kept])
+    assert protected_grader_later_only.probe() is False
