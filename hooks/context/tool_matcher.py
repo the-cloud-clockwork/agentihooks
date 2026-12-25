@@ -26,8 +26,8 @@ _CONTROL_CHARS = frozenset(";&|()\n")
 _WRAPPERS = frozenset({"sudo", "env", "command", "time", "nohup", "exec"})
 _WRAPPER_ARG_FLAGS = frozenset({"-u", "-g"})
 _SCRIPT_SHELLS = frozenset({"bash", "sh"})
-_NO_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*[cns][A-Za-z]*")
-_SHELL_VALUE_FLAG = re.compile(r"[-+][A-Za-z]*[oO][A-Za-z]*|--rcfile|--init-file")
+_NO_SCRIPT_FLAG = re.compile(r"-[A-Zabd-mo-rt-z]*+[cns][A-Za-z]*+")
+_SHELL_VALUE_FLAG = re.compile(r"[-+][A-NP-Za-np-z]*+[oO][A-Za-z]*+|--rcfile|--init-file")
 _TRANSPARENT = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"})
 
 
