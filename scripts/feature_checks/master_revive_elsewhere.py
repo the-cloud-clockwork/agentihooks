@@ -120,7 +120,7 @@ def _judged() -> list[list[str]]:
         return judged[before:]
 
     with (
-        patch.object(agent_steps, "_LEFT", {}),
+        patch.object(agent_steps, "_LEFT", dict[str, set[str]]()),
         patch.object(agent_reads, "load", _nothing),
         patch.object(owned_leases, "renew", _nothing),
         patch.object(reconciler, "retry_stops", _nothing),
