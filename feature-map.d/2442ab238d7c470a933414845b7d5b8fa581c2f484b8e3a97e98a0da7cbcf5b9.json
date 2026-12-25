@@ -7,11 +7,6 @@
   "tests": [
     "tests/test_session_exit.py::test_the_record_holds_the_screen_and_the_text_he_had_written",
     "tests/test_session_exit.py::test_the_record_names_a_faint_suggestion_as_one",
-    "tests/test_session_exit.py::test_the_record_of_a_pane_that_cannot_be_read_says_why",
-    "tests/swarm/test_unsent.py::test_only_text_he_wrote_counts",
-    "tests/swarm/test_unsent.py::test_a_pane_that_cannot_be_read_counts",
-    "tests/swarm/test_unsent.py::test_a_pane_herdr_no_longer_has_holds_nothing",
-    "tests/swarm/test_unsent.py::test_a_herdr_that_hangs_is_asked_only_once",
-    "tests/swarm/test_unsent.py::test_a_computer_without_herdr_and_a_master_without_a_pane_hold_nothing"
+    "tests/test_session_exit.py::test_the_record_of_a_pane_that_cannot_be_read_says_why"
   ]
 }

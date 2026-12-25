@@ -11,10 +11,12 @@
     "tests/acceptance/test_master_seat_words.py::test_text_he_writes_before_his_first_message_holds_too",
     "tests/acceptance/test_master_seat_words.py::test_text_in_the_pane_of_a_master_whose_process_ended_holds_nothing",
     "tests/acceptance/test_master_seat_words.py::test_no_hook_and_no_gate_before_a_tool_call_reads_the_pane",
-    "tests/swarm/test_unsent.py::test_only_text_he_wrote_counts",
-    "tests/swarm/test_unsent.py::test_a_pane_that_cannot_be_read_counts_and_one_herdr_no_longer_has_does_not",
-    "tests/swarm/test_unsent.py::test_a_computer_without_herdr_and_a_master_without_a_pane_hold_nothing",
     "tests/swarm/test_typed_time.py::test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text",
-    "tests/swarm/test_typed_time.py::test_the_hive_tells_nothing_of_a_master_whose_process_ended"
+    "tests/swarm/test_typed_time.py::test_the_hive_tells_nothing_of_a_master_whose_process_ended",
+    "tests/swarm/test_unsent.py::test_only_text_he_wrote_counts",
+    "tests/swarm/test_unsent.py::test_a_pane_that_cannot_be_read_counts",
+    "tests/swarm/test_unsent.py::test_a_pane_herdr_no_longer_has_holds_nothing",
+    "tests/swarm/test_unsent.py::test_a_herdr_that_hangs_is_asked_only_once",
+    "tests/swarm/test_unsent.py::test_a_computer_without_herdr_and_a_master_without_a_pane_hold_nothing"
   ]
 }
