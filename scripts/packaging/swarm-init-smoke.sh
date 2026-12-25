@@ -62,3 +62,5 @@ assert "Authorization Violation" in refused and taken == "PONG", (refused, taken
 print(f"the published NATS port: without the login {refused}, with it {taken}")
 PY
 printf 'Swarm init smoke passed from the installed package: two runs, one ledger address\n'
+docker compose --project-name agentihooks-swarm down --volumes >/dev/null 2>&1
+bash "$OLDPWD/scripts/packaging/old-stack-move-proof.sh" "$work" "$work/venv/bin/agentihooks"
