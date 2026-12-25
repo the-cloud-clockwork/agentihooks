@@ -969,18 +969,18 @@ def test_place_without_an_address_places_no_hive_redis_url(tmp_path):
     assert len(bao.requests) == 1
 
 
-def test_place_without_an_address_keeps_the_hive_redis_url_already_placed(tmp_path):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), "redis_password": REDIS_PASSWORD})
-    home, source = tmp_path / "home", antoncore(tmp_path)
-    operator_setup.place(home, bao.client(), source, "swarm.example:6379")
+def test_place_names_no_hive_redis_url_an_earlier_release_placed(tmp_path):
+    home = tmp_path / "home"
+    folder = home / "swarm-terminal"
+    folder.mkdir(parents=True)
+    (folder / "hive-redis.url").write_text("rediss://placed.example:6379/0\n")
+    (folder / "terminal.env").write_text(f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={folder / 'hive-redis.url'}\n")
 
-    report = operator_setup.place(home, bao.client(), source)
+    operator_setup.place(
+        home, Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate())}).client(), antoncore(tmp_path)
+    )
 
-    url_file = home / "swarm-terminal" / "hive-redis.url"
-    assert operator_setup.settings(home)["AGENTIHOOKS_HIVE_REDIS_URL_FILE"] == str(url_file)
-    assert operator_terminal.CA_KEY_ENV in operator_setup.settings(home)
-    assert url_file.exists()
-    assert "hive_redis" not in report
+    assert sorted(operator_setup.settings(home)) == ["AGENTIHOOKS_POD_POLICY_FILE", "AGENTIHOOKS_TERMINAL_CA_KEY"]
 
 
 def test_a_missing_placed_hive_redis_url_is_a_refused_transport(tmp_path):
@@ -1003,8 +1003,8 @@ def test_a_missing_redis_password_is_refused_by_key_name(tmp_path):
     )
 
 
-def test_setup_command_reads_the_hive_redis_address_from_its_environment(tmp_path, monkeypatch):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), "redis_password": REDIS_PASSWORD})
+def test_setup_command_completes_with_no_redis_field_in_openbao_and_writes_no_redis_file(tmp_path, monkeypatch):
+    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate())})
     monkeypatch.setattr(openbao_kv.urllib.request, "urlopen", bao)
     environ = {
         "OPENBAO_URL": BAO_URL,
@@ -1013,10 +1013,13 @@ def test_setup_command_reads_the_hive_redis_address_from_its_environment(tmp_pat
         "AGENTIHOOKS_HIVE_REDIS_ADDRESS": "swarm.example:6379",
     }
 
-    code, out, _ = run_main(["setup"], environ, Who(), tmp_path / "home")
+    code, out, err = run_main(["setup"], environ, Who(), tmp_path / "home")
 
-    assert code == 0
-    assert json.loads(out)["hive_redis"] == "swarm.example:6379"
+    assert (code, err) == (0, "")
+    assert sorted(json.loads(out)) == ["ca_fingerprint", "ca_key", "env_file", "namespace", "pod_policy"]
+    assert bao.requests == [(f"{BAO_URL}/v1/secret/data/agentihooks-swarm/terminal-attach", "fixture-token")]
+    placed = sorted(path.name for path in (tmp_path / "home" / "swarm-terminal").iterdir())
+    assert placed == ["pod-policy.json", "terminal.env", "user_ca"]
 
 
 class Ledger:
