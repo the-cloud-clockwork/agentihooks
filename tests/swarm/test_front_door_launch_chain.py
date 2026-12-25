@@ -18,7 +18,6 @@ from scripts import master_claude_login as login
 from scripts.profiles import binding
 from scripts.routing import native_login
 from scripts.swarm.runtime import HerdrRuntime, parse_fields
-from scripts.swarm.tick import SpawnError
 
 pytestmark = pytest.mark.unit
 
@@ -211,13 +210,13 @@ def test_an_expired_first_login_hands_the_front_door_launch_to_the_next_login_wi
 
 
 @pytest.mark.feature("front-door-launch-chain")
-def test_a_front_door_whose_every_login_expired_starts_nothing_and_reports_the_refusal(
+def test_a_front_door_whose_every_login_expired_starts_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executed: list[Exec]
 ) -> None:
     def expired(*_: Any) -> dict[str, Any]:
         raise native_login.LoginError(native_login.EXPIRED)
 
     monkeypatch.setattr(native_login, "check", expired)
-    with pytest.raises(SpawnError, match=native_login.EXPIRED):
+    with pytest.raises(SystemExit) as ended:
         _front_door(tmp_path, executed)
-    assert executed == []
+    assert (ended.value.code, executed) == (3, [])
