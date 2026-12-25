@@ -73,6 +73,14 @@ def test_only_the_module_mutmut_loads_is_not_counted(
 
 
 @pytest.mark.feature("ledger-command-light-imports")
+def test_without_mutmut_that_module_is_still_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code = ledger_light_imports.FIRST_REQUEST.replace("from scripts import entry", f"import socket, {MUTMUT_LOADS}")
+    code = code.replace("entry.main()", "socket.socket(socket.AF_UNIX).connect('unmutated.sock')")
+    monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", code)
+    assert ledger_light_imports.first_request(tmp_path, "comment") == ("unmutated.sock", [MUTMUT_LOADS])
+
+
+@pytest.mark.feature("ledger-command-light-imports")
 def test_a_ledger_command_reads_the_settings_files_before_its_own_code(tmp_path: Path) -> None:
     (tmp_path / ".agentihooks").mkdir()
     (tmp_path / ".agentihooks" / ".env").write_text("LIGHT_IMPORTS_PROBE=from-the-settings-file\n")
