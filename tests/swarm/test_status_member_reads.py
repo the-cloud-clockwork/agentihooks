@@ -20,7 +20,37 @@ NOW_S = 1_800_000_000
 NOW_MS = NOW_S * 1000
 MINUTE_MS = 60_000
 LAB = "https://github.com/the-cloud-clockwork/agentihooks/runs/123"
-EXPECTED = ""
+EXPECTED = """\
+swarm@a1b2c3  sw  running  eng 40  ci 0  plan 1  review 0  max agents 50  masters step 0  scaling auto  focus weight 50  effort medium to high  master model MODEL  repo agentihooks
+gate modes  GATE MODES
+tasks  open 0  claimed 6  blocked 0  pr 0  done 0
+spawns last hour  none
+Critical path: 1 tasks (t0)
+Parallel width: 6 tasks; engineer width: 6
+Dependency limits for remaining tasks; territories and agent caps may reduce concurrency.
+quota capacity has not been observed
+hive-jr63  admission room 0  missing telemetry: no fresh headroom reading
+hive-k7m2  admission room 0  missing telemetry: no fresh headroom reading
+binding limit hive admission, room 0: hive-jr63 missing telemetry: no fresh headroom reading; hive-k7m2 missing telemetry: no fresh headroom reading
+bottleneck not measured yet: the metrics sink is off or no tick has run
+top stages not measured yet: the metrics sink is off or no tick has run
+Top bottleneck none; trend unknown; measured never; last action none recorded
+snapshots  no automatic snapshot yet  every 30 min
+master affinity  desired auto  live none
+Agent\tLane\tHarness\tProfile\tModel\tAccount\tPane\tTask\tState\tConversation\tPush inbox\tNative terminal\tModel source\tConfidence\tHive\tWait
+engineer@a1b2c3-0001\teng\t\tunknown\tunknown\t-\t\tt0\tworking\t-\tno\tno\t-\t-\t-\t-
+engineer@a1b2c3-0002\teng\t\tunknown\tunknown\t-\t\tt1\tworking\t-\tno\tno\t-\t-\thive-jr63\tlab https://github.com/the-cloud-clockwork/agentihooks/runs/123
+engineer@a1b2c3-0003\teng\t\tunknown\tunknown\t-\t\tt2\tworking\t-\tno\tno\t-\t-\thive-k7m2\tbare
+engineer@a1b2c3-0004\teng\t\tunknown\tunknown\t-\t\tt3\tworking\t-\tno\tno\t-\t-\tunnamed hive\t-
+engineer@a1b2c3-0005\teng\t\tunknown\tunknown\t-\t\tt4\tworking\t-\tno\tno\t-\t-\tunnamed hive\t-
+engineer@a1b2c3-0006\teng\t\tunknown\tunknown\t-\t\tt5\tworking\t-\tno\tno\t-\t-\tunnamed hive\t-
+hive join  engineer@a1b2c3-0002\tcomplete\tmisses=none\theartbeat=3001
+hive join  engineer@a1b2c3-0003\tcomplete\tmisses=none\theartbeat=3002
+hive join  engineer@a1b2c3-0004\tcomplete\tmisses=none\theartbeat=3003
+hive join  engineer@a1b2c3-0005\tcomplete\tmisses=none\theartbeat=3004
+hive join  engineer@a1b2c3-0006\tcomplete\tmisses=none\theartbeat=3005
+findings  ceremony 1  stale claim 1
+"""
 
 
 def swarm(monkeypatch: pytest.MonkeyPatch, count: int, age_s: int = 0) -> RedisStore:
