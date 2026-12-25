@@ -1,0 +1,10 @@
+{
+  "id": "enforcement-section-own-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-6",
+  "behaviour": "An enforcement that names a doctrine section and also carries a message is told as the section's digest in a home that holds it, and as its message, never SECTION UNAVAILABLE, in a home that keeps no digest for it.",
+  "seam": "hooks.context.enforcement.format_enforcement_banner and format_enforcement_digest",
+  "tests": [
+    "tests/test_enforcement_section.py::test_a_home_without_the_section_is_told_the_text_of_the_entry"
+  ]
+}
