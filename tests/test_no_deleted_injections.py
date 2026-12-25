@@ -1,6 +1,5 @@
 """A session start, a prompt and twenty tool calls carry no text of a hook module that was deleted for only injecting."""
 
-import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -24,8 +23,16 @@ DELETED_TEXT = (
     "RULES IMPORTANT!!",
     "a rule body of the project",
 )
-DELETED_MODULES = ("hooks.tool_memory", "hooks.context.seat_notes", "hooks.context.delivery_requirements")
-EMPTIED_MODULES = ("dep_banner", "pane_guard", "thinking_policy", "compact_advisor", "ledger_decision")
+DELETED_MODULES = (
+    "hooks.tool_memory",
+    "hooks.context.seat_notes",
+    "hooks.context.delivery_requirements",
+    "hooks.context.dep_banner",
+    "hooks.context.pane_guard",
+    "hooks.context.thinking_policy",
+    "hooks.context.compact_advisor",
+    "hooks.context.ledger_decision",
+)
 CALLS = [
     ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),
     ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
@@ -118,11 +125,3 @@ def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
 @pytest.mark.parametrize("module", DELETED_MODULES)
 def test_a_deleted_hook_module_is_gone(module: str) -> None:
     assert importlib.util.find_spec(module) is None
-
-
-@pytest.mark.feature("hook-modules-marked")
-@pytest.mark.parametrize("name", EMPTIED_MODULES)
-def test_an_emptied_hook_module_holds_no_code(name: str) -> None:
-    path = Path(__file__).resolve().parents[1] / f"hooks/context/{name}.py"
-    if path.exists():
-        assert [type(node) for node in ast.parse(path.read_text(encoding="utf-8")).body] == [ast.Expr]

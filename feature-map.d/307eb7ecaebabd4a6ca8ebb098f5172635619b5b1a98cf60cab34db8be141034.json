@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mcp-server-old-modules",
   "behaviour": "A tool call of the shared MCP server never mixes two states of the project code. When a loaded module changed on disk since the server started, the call does not run, answers one line that says the server restarts, and the server replaces itself with the code on disk once the calls in flight ended.",
-  "seam": "a tool call over HTTP to python -m hooks.mcp, through the middleware hooks.mcp._restart",
+  "seam": "a tool call over HTTP to python -m hooks.mcp, through the middleware scripts.mcp_serving.restart",
   "tests": [
     "tests/test_mcp_changed_code.py::test_a_file_nobody_touched_since_the_start_is_no_change",
     "tests/test_mcp_changed_code.py::test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes",

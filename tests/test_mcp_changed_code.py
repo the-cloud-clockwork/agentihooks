@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from hooks import config
-from hooks.mcp import _current, _restart
+from hooks.mcp import _current
 from scripts.feature_checks import mcp_changed_code
 from scripts.swarm import fresh_proof
 
@@ -58,16 +58,18 @@ def test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes(
 def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
 
+    from scripts.mcp_serving import restart
+
     logged: list[Any] = []
-    monkeypatch.setattr(_restart, "log", lambda *entry: logged.append(entry))
+    monkeypatch.setattr(restart, "log", lambda *entry: logged.append(entry))
     monkeypatch.setattr(_current, "changed_modules", lambda: ["scripts.events.config"])
-    monkeypatch.setattr(_restart, "ANSWER_SECONDS", 0)
+    monkeypatch.setattr(restart, "ANSWER_SECONDS", 0)
 
     def refused() -> None:
         raise OSError("no such interpreter")
 
     async def play() -> None:
-        mcp: FastMCP[Any] = FastMCP("probe", middleware=[_restart.OneCodeState(refused)])
+        mcp: FastMCP[Any] = FastMCP("probe", middleware=[restart.OneCodeState(refused)])
         async with Client(mcp) as client:
             for tries in (1, 2):
                 await client.call_tool_mcp("absent", {})
@@ -83,10 +85,12 @@ def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatc
 def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
 
+    from scripts.mcp_serving import restart
+
     changed: list[str] = []
     replaced: list[int] = []
     monkeypatch.setattr(_current, "changed_modules", lambda: changed)
-    monkeypatch.setattr(_restart, "ANSWER_SECONDS", 0)
+    monkeypatch.setattr(restart, "ANSWER_SECONDS", 0)
 
     async def play() -> tuple[list[Any], list[int], Any]:
         entered, release, left = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -95,7 +99,7 @@ def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch
             replaced.append(1)
             left.set()
 
-        mcp: FastMCP[Any] = FastMCP("probe", middleware=[_restart.OneCodeState(replace)], mask_error_details=True)
+        mcp: FastMCP[Any] = FastMCP("probe", middleware=[restart.OneCodeState(replace)], mask_error_details=True)
 
         @mcp.tool
         async def slow() -> str:
@@ -116,7 +120,7 @@ def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch
         return refused, early, finished
 
     refused, early, finished = asyncio.run(play())
-    assert [answer.content[0].text for answer in refused] == [_restart.RESTARTING] * 2
+    assert [answer.content[0].text for answer in refused] == [restart.RESTARTING] * 2
     assert early == []
     assert finished.content[0].text == "finished"
     assert replaced == [1]
@@ -126,13 +130,15 @@ def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch
 def test_the_new_process_runs_the_same_command_without_the_values_read_from_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.mcp_serving import restart
+
     ran: list[tuple[str, list[str], dict[str, str]]] = []
     monkeypatch.setattr(os, "execve", lambda *call: ran.append(call))
     monkeypatch.setattr(sys, "orig_argv", ["python", "-m", "hooks.mcp"])
     monkeypatch.setattr(config, "_FILE_OWNED_KEYS", {"FROM_A_FILE"})
     monkeypatch.setenv("FROM_A_FILE", "old")
     monkeypatch.setenv("FROM_THE_SUPERVISOR", "kept")
-    _restart.replace_process()
+    restart.replace_process()
     [(program, command, environ)] = ran
     assert (program, command) == (sys.executable, [sys.executable, "-m", "hooks.mcp"])
     assert "FROM_A_FILE" not in environ

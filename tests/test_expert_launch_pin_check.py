@@ -19,13 +19,17 @@ def _agent(name: str, lane: str = "expert", **fields: Any) -> AgentRecord:
 
 
 class Store:
-    def __init__(self, swarms: dict[str, list[AgentRecord]], stopped: tuple[str, ...] = ()) -> None:
-        self.swarms, self.stopped = swarms, stopped
+    def __init__(
+        self, swarms: dict[str, list[AgentRecord]], stopped: tuple[str, ...] = (), unsaved: tuple[str, ...] = ()
+    ) -> None:
+        self.swarms, self.stopped, self.unsaved = swarms, stopped, unsaved
 
     def slugs(self) -> list[str]:
         return sorted(self.swarms)
 
     def config(self, slug: str) -> SimpleNamespace:
+        if slug in self.unsaved:
+            raise SwarmError(f"no swarm {slug}")
         return SimpleNamespace(state="stopped" if slug in self.stopped else "running")
 
     def agents(self, slug: str) -> list[AgentRecord]:
@@ -122,6 +126,19 @@ def test_an_expert_that_is_not_working_or_whose_swarm_stopped_is_not_judged(
     )
     assert _run(store) == 0
     assert capsys.readouterr().out == "no working expert\n"
+
+
+def test_a_swarm_listed_without_saved_settings_is_passed_over_and_the_others_are_judged(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    store = Store(
+        {"half-made": [_agent("expert@a1b2c3-0001")], "rig": [_agent("expert@d0c7e5-0001", effort="high")]},
+        unsaved=("half-made",),
+    )
+    assert _run(store) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "FAIL: rig expert expert@d0c7e5-0001 runs claude fable at high, off the pin claude fable at its lineage's xhigh"
+    ]
 
 
 def test_with_no_store_given_the_check_reads_the_swarm_store(

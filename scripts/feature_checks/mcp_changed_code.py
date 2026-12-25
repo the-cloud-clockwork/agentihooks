@@ -1,6 +1,7 @@
 """Live check that the shared MCP server never mixes two states of its code: a second server runs from a copy of the
 installed build, the copy changes the way a pull changes a checkout, and the calls that follow are read."""
 
+import http.client
 import json
 import os
 import shutil
@@ -41,7 +42,7 @@ def pull(root: Path) -> None:
 
 
 def called(port: int) -> str:
-    """The text channel_list answers, or an empty one while the server is not there."""
+    """The text channel_list answers, or an empty one while the server is not there or leaves in the middle of it."""
     params: dict[str, Any] = {"name": "channel_list", "arguments": {}}
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -50,7 +51,7 @@ def called(port: int) -> str:
     try:
         with direct.open(asked, timeout=SECONDS) as answer:
             text = answer.read().decode()
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return ""
     data = next(line.removeprefix("data: ") for line in text.splitlines() if line.startswith("data: "))
     return json.loads(data)["result"]["content"][0]["text"]

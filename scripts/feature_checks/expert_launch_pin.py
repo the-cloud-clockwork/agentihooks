@@ -28,12 +28,20 @@ class Fleet(Protocol):
     def agents(self, slug: str) -> Iterable["AgentRecord"]: ...
 
 
+def _runs(store: Fleet, slug: str) -> bool:
+    """Whether the swarm has saved settings and is not stopped; one listed without them is being made or removed."""
+    try:
+        return store.config(slug).state != "stopped"
+    except SwarmError:
+        return False
+
+
 def experts(store: Fleet) -> list[tuple[str, "AgentRecord"]]:
-    """Each working expert with its swarm, over the swarms that are not stopped, in swarm then name order."""
+    """Each working expert with its swarm, over the saved swarms that are not stopped, in swarm then name order."""
     return [
         (slug, agent)
         for slug in sorted(store.slugs())
-        if store.config(slug).state != "stopped"
+        if _runs(store, slug)
         for agent in sorted(store.agents(slug), key=lambda found: found.name)
         if agent.lane == expert_launch.LANE and agent.state == "working"
     ]

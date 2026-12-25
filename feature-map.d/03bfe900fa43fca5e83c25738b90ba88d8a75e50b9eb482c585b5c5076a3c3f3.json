@@ -1,0 +1,10 @@
+{
+  "id": "review-keyword-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-keyword-guard-next",
+  "behaviour": "A fresh session check, review-keyword-refused, passes when the review keyword guard of the loaded bundle refuses the rework keyword in a gh comment that names the repository before the verb and in a GraphQL mutation passed as a heredoc, and lets both pass without the keyword. It fails without a bundle or without the guard.",
+  "seam": "fresh_proof.CHECKS over the guard script in the conditions folder of the bundle named by the state file or the environment",
+  "tests": [
+    "tests/swarm/test_fresh_checks.py::test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_a_plain_command"
+  ]
+}

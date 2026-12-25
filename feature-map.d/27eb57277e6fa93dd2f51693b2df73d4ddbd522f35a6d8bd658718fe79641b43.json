@@ -9,6 +9,7 @@
     "tests/test_ci_test_time_bound.py::test_a_report_names_every_close_test_and_does_not_fail_the_leg",
     "tests/test_ci_test_time_bound.py::test_a_leg_without_records_is_not_graded_as_fast",
     "tests/test_ci_test_time_bound.py::test_the_unit_legs_grade_the_time_of_every_test_that_ran",
+    "tests/test_ci_test_time_bound.py::test_the_registered_check_fails_once_a_close_test_is_not_named_or_does_not_fail_the_leg",
     "tests/test_cpu_record.py::test_each_record_carries_the_limit_the_test_ran_under"
   ]
 }

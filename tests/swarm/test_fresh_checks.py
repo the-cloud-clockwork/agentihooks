@@ -2224,3 +2224,39 @@ def test_the_skill_words_check_fails_without_a_bundle_or_a_skill_text(
     (tmp_path / ".claude/skills/clean").mkdir(parents=True)
     (tmp_path / ".claude/skills/clean/SKILL.md").write_text("Land on dev at once.")
     assert check() is True
+
+
+@pytest.mark.feature("review-keyword-refused")
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        ("keyword", True),
+        ("keyword and 'graphql' in command", False),
+        ("keyword and 'graphql' not in command", False),
+        ("True", False),
+        ("missing", False),
+    ],
+)
+def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_a_plain_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rule: str, expected: bool
+) -> None:
+    from scripts.feature_checks import review_keyword_refused
+
+    guard = tmp_path / ".claude/conditions/pre-bash.gh-review_keyword_guard.py"
+    guard.parent.mkdir(parents=True)
+    guard.write_text(
+        "import json, sys\n"
+        "command = json.load(sys.stdin)['tool_input']['command']\n"
+        "keyword = '[READY-FOR-REWORK]' in command\n"
+        f"sys.exit(2 if {rule} else 0)\n"
+    )
+    state: dict[str, Any] = {"bundle": {"path": str(tmp_path)}}
+    monkeypatch.delenv("AGENTIHOOKS_BUNDLE_PATH", raising=False)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    check = review_keyword_refused.refused
+    assert fresh_proof.CHECKS["review-keyword-refused"] is check
+    assert check() is expected
+    guard.unlink()
+    assert check() is False
+    state.clear()
+    assert check() is False

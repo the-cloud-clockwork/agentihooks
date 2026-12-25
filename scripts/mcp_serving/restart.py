@@ -22,7 +22,7 @@ RESTARTING = (
     "Call again in a moment."
 )
 IN_FLIGHT_SECONDS = 30.0
-ANSWER_SECONDS = 0.5
+ANSWER_SECONDS = 1.0
 
 
 def replace_process() -> None:
