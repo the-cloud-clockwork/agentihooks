@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -504,11 +505,11 @@ def _detached_alive() -> bool:
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
-def test_the_configured_hub_serves_the_reconciler_off_the_main_lane(bus: Bus) -> None:
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_the_configured_hub_serves_no_reactor_on_the_main_lane(bus: Bus) -> None:
     reactors = registry.configured(bus)
-    main = {reactor.name for reactor in reactors} - reactors.own_loop - reactors.detached
-    assert reactors.detached == frozenset({"reconciler", "record-sweep"})
-    assert {"inbox-wake", "inbox-wake-expiry", "claim-lives", "hive-loss", "lifecycle"} <= main
+    assert {reactor.name for reactor in reactors} - reactors.own_loop == reactors.detached
+    assert {"reconciler", "record-sweep", "timers", "inbox-wake", "hive-loss", "lifecycle"} <= reactors.detached
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
@@ -642,6 +643,174 @@ def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeyp
         assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
     finally:
         held.set()
+
+
+def _held_at(held: threading.Event, polling: threading.Event) -> Callable[[Callable[[], bool]], None]:
+    def poll(guard: Callable[[], bool]) -> None:
+        polling.set()
+        held.wait(60)
+
+    return poll
+
+
+def _doubled(
+    declared: registry.Registry, polls: dict[str, Callable[[Callable[[], bool]], None]], without: str = ""
+) -> registry.Registry:
+    """The reactors of ``declared`` in their own groups, doing nothing but the given polls."""
+    doubles = [
+        replace(reactor, handler=lambda _: None, poll=polls.get(reactor.name))
+        for reactor in declared
+        if reactor.name != without
+    ]
+    apart = declared.own_loop | declared.detached
+    return registry.Registry(
+        [reactor for reactor in doubles if reactor.name not in apart],
+        own_loop=[reactor for reactor in doubles if reactor.name in declared.own_loop],
+        detached=[reactor for reactor in doubles if reactor.name in declared.detached],
+    )
+
+
+def _holder(leases: StateStore, name: str) -> str:
+    state = lease.read(leases, f"reactor.{name}")
+    return state.holder if state is not None and state.expires_ms else ""
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-main-reactors-own-loops")
+@pytest.mark.parametrize("slow", ["timers", "readiness", "pulls"])
+def test_every_free_lease_of_a_leaving_hub_is_taken_while_another_reactor_is_held(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, slow: str
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.05)
+    held, polling, ended = threading.Event(), threading.Event(), threading.Event()
+    declared = registry.configured(bus)
+    singletons = {reactor.name for reactor in declared if reactor.singleton}
+    leases = bus.state(lease.BUCKET)
+    leaving = runner.HubRunner(bus, _doubled(declared, {}, without=slow), "leaving", clock=Clock(), detach=False)
+    leaving.run_once(timeout_ms=0)
+    assert {name for name in singletons if _holder(leases, name) == "leaving"} == singletons - {slow}
+    staying = runner.HubRunner(bus, _doubled(declared, {slow: _held_at(held, polling)}), "staying", clock=Clock())
+
+    def serve() -> None:
+        while not ended.wait(0.01):
+            staying.run_once(timeout_ms=0)
+
+    serving = _started(serve)
+    try:
+        assert polling.wait(10)
+        leaving.stop()
+        deadline = time.monotonic() + 10
+        while (free := {name for name in singletons if _holder(leases, name) != "staying"}) and (
+            time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        assert free == set()
+    finally:
+        ended.set()
+        held.set()
+        assert _ended(serving)
+        staying.stop()
+
+
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_stop_gives_back_the_lease_of_an_ended_loop_and_a_working_one_gives_its_own_back_later(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.2)
+    held, polling = threading.Event(), threading.Event()
+    pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True)
+    declared = registry.Registry(detached=[_held_reconciler(held, polling), pulls])
+    hosted = runner.HubRunner(bus, declared, "a", clock=Clock(), lease_ttl_ms=100)
+    leases = bus.state(lease.BUCKET)
+    try:
+        hosted.run_once(timeout_ms=0)
+        assert polling.wait(10)
+        deadline = time.monotonic() + 10
+        while _holder(leases, "pulls") != "a" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _holder(leases, "pulls") == "a"
+        hosted.stop()
+        assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
+        assert lease.read(leases, "reactor.reconciler") == lease.LeaseState("a", Clock().now + 100)
+    finally:
+        held.set()
+    assert all(_ended(thread) for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
+    assert lease.read(leases, "reactor.reconciler") == lease.LeaseState("a", 0)
+
+
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_a_loop_goes_on_after_anything_its_reactor_raises(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.001)
+    polled = threading.Semaphore(0)
+
+    def poll(_: Callable[[], bool]) -> None:
+        polled.release()
+        raise KeyboardInterrupt("raised by the reactor")
+
+    reactor = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=poll)
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reactor]), "a", clock=Clock(), lease_ttl_ms=100)
+    reported = list[str]()
+    try:
+        deadline = time.monotonic() + 10
+        while len(reported) < 2 and time.monotonic() < deadline:
+            reported.extend(hosted.run_once(timeout_ms=0).get("pulls", []))
+            time.sleep(0.01)
+        assert reported[:2] == ["failed", "failed"]
+        assert polled.acquire(timeout=10) and polled.acquire(timeout=10)
+    finally:
+        hosted.stop()
+    assert "raised by the reactor" in capsys.readouterr().err
+
+
+class BrokenRest(threading.Event):
+    def wait(self, timeout: float | None = None) -> bool:
+        raise RuntimeError("the rest of the loop broke")
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_a_loop_that_ends_while_the_hub_runs_says_so_and_gives_its_lease_back(
+    bus: Bus, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reactor = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True)
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reactor]), "a", clock=Clock(), lease_ttl_ms=100)
+    hosted.stopped = BrokenRest()
+    hosted.run_once(timeout_ms=0)
+    assert all(_ended(thread) for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
+    hosted.renew()
+    assert lease.read(bus.state(lease.BUCKET), "reactor.pulls") == lease.LeaseState("a", 0)
+    said = capsys.readouterr()
+    assert said.out == "pulls: lease taken by a\n"
+    assert "hub: the loop of reactor pulls ended\n" in said.err
+    hosted.stop()
+
+
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "QUIET_S", 60, raising=False)
+    polls = list[int]()
+    reactor = registry.Reactor(
+        "pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=lambda _: polls.append(1)
+    )
+    for n in (1, 2):
+        bus.events.publish("swarm.s.pull.polled", event(f"e{n}", n, key=f"k{n}"))
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reactor]), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        reported = hosted.run_once(batch=1, timeout_ms=0).get("pulls", [])
+        deadline = time.monotonic() + 10
+        while len(polls) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.3)
+        assert len(polls) == 3
+        reported += hosted.run_once(batch=1, timeout_ms=0).get("pulls", [])
+        assert reported == ["handled", "handled"]
+        assert hosted.run_once(batch=1, timeout_ms=0) == {}
+    finally:
+        hosted.stop()
 
 
 class StalledLeases:

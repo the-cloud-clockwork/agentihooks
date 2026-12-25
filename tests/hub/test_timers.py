@@ -340,7 +340,7 @@ def test_timer_callbacks_receive_the_current_lease_guard(monkeypatch: pytest.Mon
 
     bus, clock = open_bus(BusConfig()), Clock()
     declared = registry.configured(bus, clock)
-    hub = runner.HubRunner(bus, declared, "holder", clock)
+    hub = runner.HubRunner(bus, declared, "holder", clock, detach=False)
     try:
         request = deadlines.schedule(source(), "idle", 1000)
         bus.events.publish(deadlines.subject(request), request)
