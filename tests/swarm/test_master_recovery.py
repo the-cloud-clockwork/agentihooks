@@ -323,7 +323,7 @@ class FenceRuntime:
 
 
 def _beat(store, monkeypatch, runtime):  # noqa: F811
-    from scripts.hive import daemon, orders
+    from scripts.hive import daemon, orders, run_consumer
 
     runtime.redis = store.redis
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: QUIET)
@@ -333,7 +333,7 @@ def _beat(store, monkeypatch, runtime):  # noqa: F811
     monkeypatch.setattr(orders.Consumer, "local", classmethod(lambda cls, redis, hive: cls(redis, hive, runtime)))
     monkeypatch.setattr(daemon.time, "time", lambda: NOW / 1000 + 5)
     polled = []
-    monkeypatch.setattr(daemon.RunConsumer, "poll", lambda self: polled.append(self.hive))
+    monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polled.append(self.hive))
     daemon.beat(store.redis, "lost")
     return polled
 
