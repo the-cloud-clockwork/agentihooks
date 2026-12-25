@@ -21,6 +21,7 @@
     "tests/swarm/test_typed_time.py::test_a_master_the_records_refuse_never_keeps_back_a_later_one",
     "tests/swarm/test_typed_time.py::test_a_store_that_does_not_answer_is_asked_for_one_master_only",
     "tests/swarm/test_typed_time.py::test_a_file_that_cannot_be_written_still_leaves_the_time_in_the_store",
-    "tests/swarm/test_typed_time.py::test_an_idle_beat_from_before_his_message_is_no_answer_to_it"
+    "tests/swarm/test_typed_time.py::test_an_idle_beat_from_before_his_message_is_no_answer_to_it",
+    "tests/swarm/test_resend_refused_check.py::test_the_check_fails_once_the_step_stops_or_asks_a_silent_store_again"
   ]
 }

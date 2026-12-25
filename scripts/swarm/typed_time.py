@@ -8,6 +8,7 @@ pane a master runs in. No hook reads that pane: the hive heartbeat does, and who
 
 import json
 import os
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -175,19 +176,33 @@ def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
     _write(_file(slug, name, SENT), at)
 
 
+def _refusals() -> tuple[type[Exception], ...]:
+    from scripts.events.bus import StateConflict, StateRefused
+    from scripts.inbox.seats import SeatError
+    from scripts.storage.errors import StoreError
+    from scripts.swarm.store import SwarmError
+
+    return StoreError, SwarmError, SeatError, StateConflict, StateRefused
+
+
 def resend(redis: Any) -> None:
     """Look into the input line of every master on this machine and send every time kept here that the store has not
-    taken; a refusal of one never keeps back another, and names each agent whose time is missing."""
-    from scripts.storage.errors import StoreError
+    taken. A refused master is written to the log with the reason and never keeps back a later one; the step then
+    fails as a refusal that names each of them. A store that does not answer ends the step at once."""
+    from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 
-    refused: StoreError | None = None
+    refused: StoreRefused | None = None
     kept = ((path, kind) for kind in (TYPED, PANE) for path in _home().glob(f"*/typed/*{kind}"))
     for slug, name in sorted({(path.parents[1].name, path.name.removesuffix(kind)) for path, kind in kept}):
         _look(slug, name)
         try:
             send(redis, slug, name)
-        except StoreError as error:
-            refused = refused or error
+        except (StoreGone, StoreSilent):
+            raise
+        except _refusals() as error:
+            reason = f"{type(error).__name__}: {error}"
+            print(f"hive typed time of {name} refused ({reason}); the next pass sends it again", file=sys.stderr)
+            refused = refused or (error if isinstance(error, StoreRefused) else StoreRefused(reason))
             refused.add_note(f"the time the operator typed to {name} is not in the store")
     if refused is not None:
         raise refused
