@@ -13,7 +13,8 @@ def _gate_base(repo: str, head: str) -> str:
     """The base the installed scheduler reads for a gate head where main names the promoted revision."""
     from scripts.ci_lab import scheduler
 
-    mirrored: Any = MagicMock(**{"_git.return_value": MAIN})
+    mirrored: Any = MagicMock()
+    mirrored._git.return_value = MAIN
     return scheduler.MirrorExpander.gate_base(mirrored, repo, head)
 
 
@@ -21,7 +22,8 @@ def _graded(event: str) -> str | None:
     """The base the lab grades a head of the event against, where the event names the push before it."""
     from scripts.ci_lab import head_bases, intake, webhooks
 
-    bases: Any = MagicMock(**{"gate_base.side_effect": _gate_base})
+    bases: Any = MagicMock()
+    bases.gate_base = _gate_base
     asked = intake.request_from(webhooks.HeadEvent(event, REPO, HEAD, PUSHED, "probe", "completed"))
     request = head_bases.resolved(asked, bases, [])
     return request.base if request else None
