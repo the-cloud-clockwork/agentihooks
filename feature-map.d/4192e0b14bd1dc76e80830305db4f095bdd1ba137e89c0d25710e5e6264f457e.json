@@ -1,12 +1,15 @@
 {
   "id": "lab-records-store",
   "origin": "inventory",
-  "behaviour": "With CI_LAB_RECORDS set to true the lab keeps its queue, leases and grades in the NATS bucket ci-lab-records, marks the bucket as holding them at start and needs no Redis; they outlive a restart of the scheduler. Any other value keeps the lab's Redis. A hub on NATS creates the bucket at its replica count, starts without it when it cannot, and may drop unused parts from it but write no key.",
+  "behaviour": "The lab keeps its queue, leases and grades in the NATS bucket ci-lab-records, whatever CI_LAB_RECORDS says, marks the bucket as holding them at start and loads no Redis client; they outlive a restart of the scheduler. A lab that still names CI_LAB_REDIS_URL, or names no NATS bus, does not start and says what to do, with 2.17.1581 as the last release that reads that Redis. A hub on NATS creates the bucket at its replica count, starts without it when it cannot, and may drop unused parts from it but write no key.",
   "seam": "scripts.ci_lab.lab_records.opened and provision, scripts.ci_lab.contract.scheduler, scripts.hub.runner.main, scripts.hive.nats_grant.CONTROLLER_PUBLISH",
   "tests": [
     "tests/ci_lab/test_lab_records_nats.py::test_the_queue_and_a_grade_outlive_a_scheduler_and_a_hub_start",
     "tests/ci_lab/test_lab_records_nats.py::test_the_lab_does_not_start_without_the_bucket",
-    "tests/ci_lab/test_lab_records_nats.py::test_any_other_switch_opens_the_labs_redis",
+    "tests/ci_lab/test_lab_records_nats.py::test_a_lab_with_no_store_named_opens_its_nats_records",
+    "tests/ci_lab/test_lab_records_nats.py::test_no_lab_module_loads_the_redis_client",
+    "tests/ci_lab/test_lab_records_nats.py::test_every_lab_module_loads_and_its_queue_runs_where_the_redis_client_is_not_installed",
+    "tests/ci_lab/test_lab_records_nats.py::test_a_lab_that_names_a_redis_or_no_nats_does_not_start_and_says_what_to_do",
     "tests/ci_lab/test_lab_records_nats.py::test_a_lab_on_records_starts_without_asking_for_a_redis",
     "tests/ci_lab/test_lab_records_nats.py::test_a_hub_that_cannot_create_the_bucket_names_it",
     "tests/ci_lab/test_lab_records_nats.py::test_a_hub_on_nats_creates_the_bucket_at_its_replica_count",
