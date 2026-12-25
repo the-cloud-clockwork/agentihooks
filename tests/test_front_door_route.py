@@ -191,7 +191,7 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_pa
 def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoked: bool
 ) -> None:
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
     refused, kept = tmp_path / "one", tmp_path / "two"
@@ -203,9 +203,10 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
         return dict(native_login.PROOF)
 
     moved = Mock(return_value=(kept, "two"))
+    build = Mock(side_effect=lambda environ, target, found: children[found])
     release = Mock()
     monkeypatch.setattr(login, "prepare", lambda *_: (refused, "one"))
-    monkeypatch.setattr(login, "child", lambda environ, target, found: children[found])
+    monkeypatch.setattr(login, "child", build)
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(native_login, "rejected", lambda child, found: revoked and found == "one")
     monkeypatch.setattr(login, "move", moved)
@@ -214,6 +215,7 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
     monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
     assert claude_ai._front(environ, tmp_path) == (children["two"], "two", 2)
     moved.assert_called_once_with(environ, tmp_path, refused)
+    assert build.call_args_list == [call(environ, refused, "one"), call(environ, kept, "two")]
     release.assert_not_called()
 
 

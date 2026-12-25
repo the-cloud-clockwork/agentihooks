@@ -170,6 +170,55 @@ def test_a_login_that_fails_its_native_check_falls_to_the_next(rendered, monkeyp
     assert executed[0][2][claude_ai.STORE] == str(login.home(2))
 
 
+@pytest.mark.feature("master-login-current-slot")
+def test_a_failed_login_with_room_is_tried_before_a_spent_one_and_warns_of_nothing(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _slot(1, SECOND)
+    _slot(2, PREFERRED)
+    monkeypatch.setattr(
+        master_logins, "left", _left({"thecloudclockworkatgmail_com": 1.0, "nestor_coltatgmail_com": 90.0})
+    )
+    login.mark_failed(2)
+    named = {1: "thecloudclockworkatgmail_com", 2: "nestor_coltatgmail_com"}
+    assert login.in_order(named, time.time()) == [1, 2]
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 2)
+    assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_start_moved_off_a_spent_fable_week_says_so_in_its_route_report(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+) -> None:
+    from scripts import claude_quota_balancer as quota
+
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    empty = quota.QuotaWindow()
+    spent = quota.ProbeResult(
+        "nestor_coltatgmail_com",
+        "allowed",
+        "NORMAL",
+        80,
+        empty,
+        empty,
+        quota.QuotaWindow(100, int(time.time()) + 3600),
+    )
+    monkeypatch.setattr(quota, "cached_observations", lambda **_: [(time.time(), spent)])
+    report = tmp_path / "route"
+    claude_ai.launch_claude("/opt/claude", ["--model", "fable"], _environ(rendered), str(report))
+    assert executed[0][1][-2:] == ["--model", "opus"]
+    assert "model_swap=fable to opus: Fable week exhausted; reset " in report.read_text()
+
+
 class _Stdout:
     def __init__(self):
         self.text, self.flushed = "", ""
