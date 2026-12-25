@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import cast
 
-from .bus import Bus, Delivery, EventLog, PayloadTooLarge, StateConflict, StateEntry, WorkQueue
+from .bus import Bus, Delivery, EventLog, NoResponders, PayloadTooLarge, StateConflict, StateEntry, WorkQueue
 from .config import BusConfig, QueuePolicy
 from .dead import dead_letter
 from .envelope import Envelope
@@ -403,7 +403,7 @@ class MemoryBus:
             self._runtime.require_open()
             handler = next((h for pattern, h in self._runtime.handlers if subject_matches(pattern, subject)), None)
         if handler is None:
-            raise TimeoutError(f"no responders for {subject!r}")
+            raise NoResponders(f"no responders for {subject!r}")
         return handler(subject, data)
 
     def close(self) -> None:

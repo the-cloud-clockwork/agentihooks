@@ -14,6 +14,7 @@ from scripts.hive import account_slots, pod_identity, presence
 
 if TYPE_CHECKING:
     from scripts.hub.admission import Admission
+    from scripts.hub.free_hub import FreeHub
 
 BUCKETS = ("account-slots", "hive-slot-accounts")
 QUEUE = "hub-slots"
@@ -90,16 +91,27 @@ def refusal(subject: str, data: bytes, error: PayloadTooLarge, admitter: "Admiss
     return json.dumps({"ok": True, "result": admitter.unsent(subject.split(".")[1], request, str(error))}).encode()
 
 
-def serve(bus: Bus, clock: Callable[[], int] = presence.now_ms, admitter: "Admission | None" = None) -> None:
+def serve(
+    bus: Bus,
+    clock: Callable[[], int] = presence.now_ms,
+    admitter: "Admission | None" = None,
+    free: "FreeHub | None" = None,
+) -> None:
+    """Answer every hive's slot requests; with free, a claim goes to the hub without loops while there is one."""
     from scripts.hub import admission
 
-    admitter = admitter or admission.Admission()
+    judge = admitter or admission.Admission()
     for bucket in BUCKETS:
         bus.state(bucket)
-    bus.serve(
-        f"{SLOTS}.*.*",
-        QUEUE,
-        lambda subject, data: handle(bus, subject, data, clock, admitter),
-        wait_ms=account_slots.REQUEST_TIMEOUT_MS,
-        refusal=functools.partial(refusal, admitter=admitter),
-    )
+
+    def own(subject: str, data: bytes) -> bytes:
+        return handle(bus, subject, data, clock, judge)
+
+    def answer(subject: str, data: bytes) -> bytes:
+        passed = free.passed(subject, data) if free else None
+        return own(subject, data) if passed is None else passed
+
+    refused = functools.partial(refusal, admitter=judge)
+    bus.serve(f"{SLOTS}.*.*", QUEUE, answer, wait_ms=account_slots.REQUEST_TIMEOUT_MS, refusal=refused)
+    if free:
+        free.serve(own, refused)

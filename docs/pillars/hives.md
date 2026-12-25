@@ -2386,6 +2386,13 @@ Calls are not bytes: the timers index is one document the lease holder reads and
 deadline stays in it only ten minutes (`timers.KEEP_MS`). On 25 December, with an hour, it was 600 KB, written 110 times
 a minute.
 
+A claim is therefore answered by the hub that runs no loop. A hub without a reactor lease keeps the lease `claims` in
+`hub-leases`; a hub that holds one hands each claim to it over `_INBOX.hub-claims.<pod>`, a subject only the hub login
+may publish (`scripts/hub/free_hub.py`). The `late:` line counts the wait from the first hub. With no such hub, a lease
+older than 15 seconds or nobody at that subject, the first hub answers the claim itself. Hubs settle this every five
+seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
+December the one with the loops was late 13 of 13 times, the other 1 of 7.
+
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way

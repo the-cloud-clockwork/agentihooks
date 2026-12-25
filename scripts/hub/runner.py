@@ -21,6 +21,7 @@ from scripts.events.factory import open_bus
 from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
+from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
 from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
@@ -113,6 +114,12 @@ class HubRunner:
         self._start_detached(batch, timeout_ms)
         self._cost.report(self._loops)
         return {**self._lanes(batch, timeout_ms), **self._drain()}
+
+    @property
+    def at_work(self) -> bool:
+        """Whether this hub holds the lease of any reactor."""
+        with self._lock:
+            return bool(self._holding)
 
     def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
         if not self._looped:
@@ -416,6 +423,14 @@ def _renew_leases(hub: HubRunner) -> None:
         traceback.print_exc()
 
 
+def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
+    try:
+        free.settle(hub.at_work)
+    except Exception:
+        print("hub: the free hub is not known", file=sys.stderr)
+        traceback.print_exc()
+
+
 def _interrupted(*_: object) -> NoReturn:
     sys.exit(0)
 
@@ -451,7 +466,8 @@ def main(argv: list[str]) -> int:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
         counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
-    slots.serve(bus, admitter=admission)
+    free = None if args.once or config.backend == "memory" else FreeHub(bus, holder, LEASE_TTL_MS)
+    slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
     if serving:
@@ -461,12 +477,9 @@ def main(argv: list[str]) -> int:
         lab_records.provision(bus, config.replicas)
     hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
-    if keeper is not None:
-        keeper.start()
-    if copier is not None:
-        copier.start()
-    if counter is not None:
-        counter.start()
+    settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
+    for beside in filter(None, (keeper, settler, copier, counter)):
+        beside.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
@@ -479,6 +492,6 @@ def main(argv: list[str]) -> int:
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
-        for reader in filter(None, (copier, counter)):
+        for reader in filter(None, (copier, counter, settler)):
             with suppress(RuntimeError):
                 reader.close()

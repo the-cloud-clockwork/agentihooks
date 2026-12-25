@@ -239,7 +239,7 @@ def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
     monkeypatch.setattr(runner, "open_bus", lambda config: opened)
     monkeypatch.setattr(runner, "Admission", Admission)
     monkeypatch.setattr(runner.readiness, "Source", object)
-    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: None)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: None)
     monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry([]))
     monkeypatch.setattr(runner.HubRunner, "run_once", run_once)
     monkeypatch.setattr(lab_records, "provision", provision)

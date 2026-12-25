@@ -38,6 +38,7 @@ from .bus import (
     BusClosed,
     Delivery,
     EventLog,
+    NoResponders,
     NoStream,
     PayloadTooLarge,
     StateConflict,
@@ -1027,7 +1028,7 @@ class NatsBus:
                 self._loop.run(self._nc.request(subject, data, timeout=_seconds(timeout_ms))).data
             )
         except NoRespondersError:
-            raise TimeoutError(f"no responders for {subject!r}") from None
+            raise NoResponders(f"no responders for {subject!r}") from None
         except FetchTimeout:
             raise TimeoutError(f"request to {subject!r} timed out after {timeout_ms} ms") from None
 

@@ -29,6 +29,10 @@ class NoStream(Exception):
     """No stream takes the subject a message was published on; sending it again fails until a stream takes it."""
 
 
+class NoResponders(TimeoutError):
+    """Nobody serves the subject of a request, so no handler saw it."""
+
+
 @dataclass(frozen=True)
 class StateEntry:
     key: str
