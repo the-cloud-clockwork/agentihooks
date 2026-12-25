@@ -179,6 +179,17 @@ def test_an_expert_is_refused_by_name_when_no_account_can_run_fable(launch: Laun
 
 
 @pytest.mark.feature("expert-runs-on-fable")
+def test_an_account_its_quota_line_closes_is_not_called_out_of_fable(
+    monkeypatch: pytest.MonkeyPatch, launch: Launch
+) -> None:
+    def closed(*_: Any) -> Any:
+        raise quota.RoutingError("the master keeps its week", [reading("one", 10)])
+
+    monkeypatch.setattr(quota, "forced", closed)
+    assert launch.refused() == {"status": "failed", "error": "the master keeps its week"}
+
+
+@pytest.mark.feature("expert-runs-on-fable")
 def test_another_lane_still_falls_back_and_reports_the_swap(launch: Launch) -> None:
     os.environ["AGENTIHOOKS_SWARM_LANE"] = "eng"
     report = launch.run()

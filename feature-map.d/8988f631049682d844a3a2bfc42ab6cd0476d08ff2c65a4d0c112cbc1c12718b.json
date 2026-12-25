@@ -9,6 +9,7 @@
     "tests/test_expert_on_fable_check.py::test_the_fable_check_fails_on_each_way_an_expert_lost_its_model",
     "tests/test_expert_runs_on_fable.py::test_a_replaced_model_stays_ahead_of_the_prompt",
     "tests/test_expert_runs_on_fable.py::test_a_sub_agent_of_an_expert_still_falls_back",
+    "tests/test_expert_runs_on_fable.py::test_an_account_its_quota_line_closes_is_not_called_out_of_fable",
     "tests/test_expert_runs_on_fable.py::test_an_expert_is_refused_by_name_when_no_account_can_run_fable",
     "tests/test_expert_runs_on_fable.py::test_an_expert_moves_to_the_next_account_when_the_first_cannot_run_fable",
     "tests/test_expert_runs_on_fable.py::test_an_expert_on_a_login_no_probe_reads_keeps_fable_until_its_week_is_spent",

@@ -27,11 +27,14 @@ def refusal(
     automatic: bool, error: quota.RoutingError, args: list[str], environ: Mapping[str, str]
 ) -> tuple[bool, quota.RoutingError]:
     """Whether a refused launch may still go to the bare login, and the refusal it reports. An expert whose accounts
-    were read never goes there; a machine with only its own login still starts one there, on Fable."""
+    were read never goes there; a machine with only its own login still starts one there, on Fable. A named account
+    its quota line closes keeps that reason."""
     named = str(error).startswith(expert_launch.NO_FABLE)
     if not _expert_on_fable(args, environ) or not (named or error.results):
         return automatic, error
-    return False, error if named else quota.RoutingError(f"{expert_launch.NO_FABLE}: {error}", error.results)
+    if named or not automatic:
+        return False, error
+    return False, quota.RoutingError(f"{expert_launch.NO_FABLE}: {error}", error.results)
 
 
 def placed(
