@@ -10,7 +10,9 @@ from tests.swarm_ledger.ledger_page import (
     serve_modules,
     shell_html,
 )
+from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
+browser = chromium_browser
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests" / "fixtures" / "phase_lifecycle.json").read_text())
 URL = "http://ledger.test/phase-rows"
@@ -41,18 +43,6 @@ def served_answers():
 
 def test_the_served_status_carries_the_same_lifecycle_and_label_as_the_fixture():
     assert served_answers() == [[c["state"], c["label"]] for c in CASES]
-
-
-@pytest.fixture(scope="module")
-def browser():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as pw:
-        try:
-            chromium = pw.chromium.launch()
-        except Exception as exc:
-            pytest.skip(f"no chromium: {exc}")
-        yield chromium
-        chromium.close()
 
 
 @pytest.fixture
