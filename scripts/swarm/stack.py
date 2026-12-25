@@ -9,7 +9,7 @@ from scripts.handoff import check as handoff_check
 from scripts.handoff.resolve import Resolver
 from scripts.swarm import git_https
 from scripts.swarm.ledger_client import LedgerClient, pass_state
-from scripts.swarm.store import AgentRecord, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds
 
 if TYPE_CHECKING:
@@ -358,7 +358,9 @@ def _read_only_note(open_):
     return note if not ledger_comments.problems(note, "comment") else READ_ONLY_NOTE.format(names="its dependencies")
 
 
-def park_read_only(store, slug: str, agent, text: str, ledger, rows: dict) -> dict:
+def park_read_only(
+    store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient, rows: dict
+) -> dict:
     row = rows[agent.task]
     deps = row.get("depends_on") or []
     open_ = [rows.get(d, {"id": d}) for d in deps if rows.get(d, {}).get("state") != "done"]

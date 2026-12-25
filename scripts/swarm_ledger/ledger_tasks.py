@@ -483,7 +483,7 @@ def check_urls(fields):
             raise ValueError(f"{key} must be an http or https link")
 
 
-def check_task(task):
+def check_task(task: dict[str, Any]) -> None:
     """Rules a task obeys however it arrives: op, seed edit or new ledger."""
     if task.get("lane", "eng") not in LANES:
         raise ValueError(f"tasks/{task.get('id')}/lane must be one of {LANES}")

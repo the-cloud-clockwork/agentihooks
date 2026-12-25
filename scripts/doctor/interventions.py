@@ -54,7 +54,7 @@ def _call(ctx: Context, argv: list[str]) -> str:
     return done.stdout.strip()
 
 
-def pull_dev(ctx, args):
+def pull_dev(ctx: Context, args: object) -> str:
     repo = ctx.store.config(ctx.watched).repo
     branch = _call(ctx, ["git", "-C", repo, "rev-parse", "--abbrev-ref", "HEAD"])
     if branch != "dev":
