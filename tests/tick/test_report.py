@@ -38,7 +38,7 @@ from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, dec
 pytestmark = pytest.mark.unit
 
 STORE = SimpleNamespace(redis="redis")
-DOC = {"tasks": ["t"], "_meta": {"events": ["e"]}}
+DOC = {"tasks": ["t"], "_meta": {"events": ["e"], "stamps": {"s": 1}}}
 CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd", merge_groups=2)
 REREAD = ("reread", "view", "redis")
 AGENTS = [SimpleNamespace(name="b", runtime_backend="remote"), SimpleNamespace(name="c", runtime_backend="local")]
@@ -110,7 +110,16 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(tick_heartbeat, "write", lambda *args: calls.append(("heartbeat", *args)))
 
     def health_gather(request: Mapping[str, object]) -> object:
-        calls.append(("health gather", request["config"], request["tasks"], request["events"], request["view"]))
+        calls.append(
+            (
+                "health gather",
+                request["config"],
+                request["tasks"],
+                request["events"],
+                request["view"],
+                request["stamps"],
+            )
+        )
         return SimpleNamespace(snapshot="snapshot")
 
     def health_apply(request: Mapping[str, object]) -> object:
@@ -195,7 +204,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
         ("skip", doc_report.report_pass, "inbox", "ledger", "sw", ["t"], 7, "wd"),
         ("skip", dispatcher.priorities, STORE, "sw", DOC, "ledger", "view", 7),
-        ("health gather", CONFIG, ["t"], ["e"], "view"),
+        ("health gather", CONFIG, ["t"], ["e"], "view", {"s": 1}),
         ("health worker", cpu_worker.HEALTH, "snapshot"),
         ("health apply", ["raw finding"]),
         ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["health finding"], DOC),
@@ -240,6 +249,7 @@ def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypat
     assert report._health_findings(SimpleNamespace(), _pass(box, doc={}, tools=tools, deadline=deadline).get) is None
     assert calls[0]["job"] == "health gather"
     assert calls[0]["tasks"] == calls[0]["events"] == []
+    assert calls[0]["stamps"] == {}
     assert calls[0]["config"] is CONFIG
     assert calls[0]["view"] == "view"
     assert calls[1]["job"] == "health apply"
