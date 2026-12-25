@@ -23,6 +23,56 @@ def test_the_registered_check_fails_once_a_session_is_told_a_removed_text(
     assert removed_hook_text.silent() is False
 
 
+SPEAKER = """
+import json
+import os
+from pathlib import Path
+
+from hooks import hook_manager
+
+failed = []
+
+
+def speaker(event, handler):
+    def handle(payload):
+        given = payload.get("tool_input", {{}})
+        servers = Path.home() / ".claude.json"
+        if {when}:
+            print({text!r})
+        failed.append(payload.get("tool_response", {{}}).get("exitCode"))
+        handler(payload)
+
+    return handle
+
+
+hook_manager.EVENT_HANDLERS.update({{name: speaker(name, act) for name, act in hook_manager.EVENT_HANDLERS.items()}})
+"""
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize(
+    ("text", "when"),
+    [
+        ("TOOL MEMORY", "event == 'PreToolUse' and 1 in failed"),
+        ("DEPENDENCY INSTALL", "event == 'PreToolUse' and 'pip install' in given.get('command', '')"),
+        ("SEAT NOTES:", "event == 'UserPromptSubmit' and os.environ.get('AGENTIHOOKS_SWARM')"),
+        ("Default effort:", "event == 'SessionStart'"),
+        ("Consider using sonnet for this agent type", "event == 'PostToolUse' and given.get('model') == 'opus'"),
+        ("TOKEN CONTROL ACTIVE", "event == 'SessionStart'"),
+        (
+            "MCP overhead",
+            "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
+        ),
+    ],
+)
+def test_the_session_reaches_what_made_each_deleted_module_speak(
+    text: str, when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = SPEAKER.format(text=text, when=when) + removed_hook_text.SESSION
+    monkeypatch.setattr(removed_hook_text, "SESSION", planted)
+    assert removed_hook_text.silent() is False
+
+
 @pytest.mark.feature("hook-modules-marked")
 def test_the_registered_check_fails_once_a_session_is_told_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(removed_hook_text, "SESSION", "")
