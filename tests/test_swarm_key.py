@@ -191,3 +191,26 @@ def test_a_store_that_does_not_answer_ends_with_two(
 @pytest.mark.feature("swarm-key-reader")
 def test_the_command_is_delegated() -> None:
     assert cli_delegates.delegated_cli(["swarm-key"]) is swarm_key.main
+
+
+@pytest.mark.feature("swarm-key-reader")
+def test_the_registered_fresh_check_fails_once_the_command_shows_or_refuses_too_much(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE_CREATE", "1")
+    check = fresh_proof.CHECKS["swarm-key-reads"]
+    assert check() is True
+    assert os.environ["AGENTIHOOKS_SWARM_STORE_CREATE"] == "1"
+    with monkeypatch.context() as broken:
+        broken.setattr(swarm_key, "opened", lambda value, name="": value)
+        assert check() is False
+    with monkeypatch.context() as broken:
+        broken.setattr(swarm_key.secrets, "redact", lambda text, mode: text)
+        assert check() is False
+    with monkeypatch.context() as broken:
+        broken.setattr(swarm_key, "private", lambda key: True)
+        assert check() is False
+    monkeypatch.delitem(cli_delegates.DELEGATED_CLIS, "swarm-key")
+    assert check() is False

@@ -18,6 +18,7 @@
     "tests/test_swarm_key.py::test_the_command_is_delegated",
     "tests/test_docs_name_swarm_key.py::test_a_planted_line_is_found",
     "tests/test_docs_name_swarm_key.py::test_no_guide_tells_the_reader_to_run_the_redis_client",
-    "tests/test_docs_name_swarm_key.py::test_the_command_reference_describes_the_command_the_guides_name"
+    "tests/test_docs_name_swarm_key.py::test_the_command_reference_describes_the_command_the_guides_name",
+    "tests/test_swarm_key.py::test_the_registered_fresh_check_fails_once_the_command_shows_or_refuses_too_much"
   ]
 }
