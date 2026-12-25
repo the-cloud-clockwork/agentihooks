@@ -48,6 +48,9 @@ def _counted(word: str, successor: bool = False, ended: bool = False) -> bool:
     def agents(_slug: str) -> list[AgentRecord]:
         return [current(), *beside]
 
+    def heads(_slug: str) -> dict[str, AgentRecord]:
+        return {SEAT: current()}
+
     def key(*parts: str) -> str:
         return ":".join(parts)
 
@@ -56,6 +59,8 @@ def _counted(word: str, successor: bool = False, ended: bool = False) -> bool:
     store.key.side_effect = key
     store.agents.side_effect = agents
     store.seats.left.return_value = False
+    store.seats.occupants.return_value = {SEAT: Occupancy(NAME, 1)}
+    store.execution_occupants.side_effect = heads
     store.put_agent.side_effect = registry.update
     store.revive_agent.side_effect = registry.revive
     seats: Any = Mock()

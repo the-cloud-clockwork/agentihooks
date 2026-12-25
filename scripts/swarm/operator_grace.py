@@ -202,10 +202,14 @@ def take_back(store: RedisStore, slug: str, name: str, now_ms: int) -> None:
 def _open_seat(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> AgentRecord:
     """Make a finished master his keep going took back a working one again, with its seat and its mail, so no reader
     of the record takes its seat for empty. Its handoff is held again, and his handoff word completes it. A record
-    with no execution stays finished, and ``sits`` holds its seat."""
+    with no execution stays finished, and so does one whose finished successor still heads the seat, until the tick
+    has archived that one; ``sits`` holds the seat of both."""
     if not withdrawn(store, slug, agent):
         return agent
-    if store.seats.left(agent.name, agent.seat):
+    head = store.execution_occupants(slug).get(agent.seat)
+    if head is not None and head.execution_id != agent.execution_id:
+        return agent
+    if store.seats.left(store.seats.occupants([agent.seat])[agent.seat].occupant, agent.seat):
         store.seats.occupy(agent.seat, agent.name, now_ms)
     held_key, left_key = (_key(store, slug, agent.name, kind) for kind in (HANDED, LEFT))
     store.redis.set(held_key, _handed_at(store, slug, agent) or now_ms)
