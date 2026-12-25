@@ -2,7 +2,7 @@
   "id": "bundle-skill-round-words",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-levers-round-words",
-  "behaviour": "A fresh session check, bundle-skill-round-words, passes when no skill text of the loaded bundle, in the .claude and .codex skills folders of its root and of each profile, says after two rounds or after three rounds, the retired review round words. It fails without a bundle or without any skill text.",
+  "behaviour": "A fresh session check, bundle-skill-round-words, passes when no skill text of the loaded bundle, a Markdown, JSON or YAML file in the .claude and .codex skills folders of its root and of each profile, says after two rounds or after three rounds, the retired review round words. It fails without a bundle or without any skill text.",
   "seam": "fresh_proof.CHECKS over the skills folders of the bundle named by the state file or the environment",
   "tests": [
     "tests/swarm/test_fresh_checks.py::test_the_skill_words_check_fails_once_a_bundle_skill_tells_of_review_rounds",
