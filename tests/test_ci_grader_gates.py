@@ -415,11 +415,12 @@ def test_each_semgrep_job_checks_out_the_caller_base_as_the_grader(job: str, gra
 @pytest.mark.feature("lint-gates-grade-from-grader")
 def test_the_semgrep_scan_grades_the_code_with_the_grader_rules_and_the_head_rules() -> None:
     steps = _steps("semgrep.yml", "scan")
-    own = _mode("own").splitlines()[-1].strip()
-    assert (
-        own
-        == 'semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .'
-    )
+    own = [line.strip() for line in _mode("own").splitlines()]
+    assert [line for line in own if "semgrep scan" in line] == [
+        'semgrep scan --error --strict --timeout 30 --metrics off --json-output="$report"'
+        ' --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" . || code=$?'
+    ]
+    assert own[-1] == 'return "$code"'
     findings = steps[PARALLEL]
     assert ".semgrep-incidents" in findings["env"]["CONFIGS"].split()
     baseline = [line.strip() for line in _mode("baseline").splitlines()]
