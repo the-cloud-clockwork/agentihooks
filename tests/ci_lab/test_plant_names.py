@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import plant_names, plant_proofs
+from scripts.feature_checks import plant_name_refused
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -80,7 +81,8 @@ def test_the_plan_command_runs_with_the_standard_library_alone(tmp_path: Path) -
 
 @pytest.mark.feature("lab-plants-proof-job")
 def test_the_fresh_session_check_fails_once_an_unknown_name_passes_or_the_default_changes() -> None:
-    check = fresh_proof.CHECKS["lab-plant-unknown-name-refused"]
+    check = plant_name_refused.refused_by_name
+    assert fresh_proof.CHECKS["lab-plant-unknown-name-refused"] is check
     assert check()
     with patch.object(plant_names, "main", return_value=0):
         assert not check()
