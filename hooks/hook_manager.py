@@ -824,16 +824,10 @@ def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> No
         if prompt := _opening_words(payload, typed):
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_release_signal(prompt):
                 set_release_signal(session_id)
-                log(
-                    "ci_manifesto: release-gate signal active this turn",
-                    {"session_id": session_id},
-                )
+                log("ci_manifesto: release-gate signal active this turn", {"session_id": session_id})
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(prompt):
                 set_hotfix_signal(session_id)
-                log(
-                    "ci_manifesto: hotfix signal active this session",
-                    {"session_id": session_id},
-                )
+                log("ci_manifesto: hotfix signal active this session", {"session_id": session_id})
             if contains_branch_signal(prompt):
                 set_branch_signal(session_id)
                 log(
