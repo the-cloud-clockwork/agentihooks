@@ -492,12 +492,14 @@ def test_a_crash_in_native_code_keeps_its_stack_in_the_log(tmp_path: Path) -> No
 def test_the_registered_check_fails_once_a_part_of_the_limit_is_gone(
     monkeypatch: pytest.MonkeyPatch, name: str, value: object
 ) -> None:
+    from scripts.feature_checks import lab_native_hang
     from scripts.swarm import fresh_proof
 
     if value is not None:
         monkeypatch.setattr(run_tests, name, value)
 
-    assert fresh_proof.CHECKS["lab-native-hang-ends"]() is (value is None)
+    assert fresh_proof.CHECKS["lab-native-hang-ends"] is lab_native_hang.ended
+    assert lab_native_hang.ended() is (value is None)
 
 
 def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_folder(tmp_path: Path) -> None:
