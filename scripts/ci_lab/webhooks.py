@@ -88,7 +88,7 @@ def _push(payload: Mapping[str, Any]) -> list[HeadEvent]:
     if payload["before"] == "0" * 40:
         return []
     sent = stated_ms(payload["repository"].get("pushed_at"))
-    return [HeadEvent("push", repo, payload["after"], payload["before"], actor, PUSHED, DEV, sent_ms=sent)]
+    return [HeadEvent("push", repo, payload["after"], payload["before"], actor, PUSHED, lane=DEV, sent_ms=sent)]
 
 
 def pull_lane(pull: Mapping[str, Any]) -> str:
@@ -103,8 +103,9 @@ def _pull_request(payload: Mapping[str, Any]) -> list[HeadEvent]:
         return []
     pull, repo = payload["pull_request"], payload["repository"]["html_url"]
     head, base, author = pull["head"]["sha"], pull["base"]["sha"], pull["user"]["login"]
-    number, sent = pull.get("number", 0), stated_ms(pull.get("updated_at"))
-    return [HeadEvent("pull_request", repo, head, base, author, payload["action"], pull_lane(pull), number, sent)]
+    number, sent, lane = pull.get("number", 0), stated_ms(pull.get("updated_at")), pull_lane(pull)
+    action = payload["action"]
+    return [HeadEvent("pull_request", repo, head, base, author, action, lane=lane, pull_number=number, sent_ms=sent)]
 
 
 def _merge_group(payload: Mapping[str, Any]) -> list[HeadEvent]:

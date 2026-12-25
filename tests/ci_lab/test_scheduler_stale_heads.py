@@ -241,6 +241,7 @@ def test_the_envelope_of_a_head_that_names_no_lane_holds_the_six_head_fields_onl
 def test_a_pull_request_head_keeps_the_time_github_states_from_the_delivery_and_the_listing_to_the_inbox() -> None:
     payload = _pull("opened", HEAD_A, second=7)
     [event] = webhooks.head_events("pull_request", payload)
+    assert isinstance(event, HeadEvent)
     [read] = scheduler.BusInbox(Consumer([Delivery(envelope(event))])).heads()
     listed = {**payload["pull_request"], "base": {**payload["pull_request"]["base"], "repo": {"html_url": REPO}}}
     [found] = intake.reconcile([listed], lambda repo, head: False)

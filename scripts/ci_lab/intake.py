@@ -131,7 +131,10 @@ def reconcile(open_pull_requests: Iterable[Mapping[str, Any]], graded: Callable[
         if not graded(repo, head):
             author, lane = pull["user"]["login"], pull_lane(pull)
             number, sent = pull.get("number", 0), stated_ms(pull.get("updated_at"))
+            base = pull["base"]["sha"]
             heads.append(
-                HeadEvent(PULL_REQUEST, repo, head, pull["base"]["sha"], author, RECONCILE, lane, number, sent)
+                HeadEvent(
+                    PULL_REQUEST, repo, head, base, author, RECONCILE, lane=lane, pull_number=number, sent_ms=sent
+                )
             )
     return heads
