@@ -3750,6 +3750,7 @@ release, or one whose claim thread stopped, is passed over with `hive <hive> doe
 on to the next hive. So is a hive whose login does not list the swarm, with `hive <hive> does not claim starts of swarm
 <swarm>`; when no other hive is left, the wait of the seat keeps that reason. The `member_swarms` field of the hub NATS
 signer record holds each member's list. A hive on a release that names no swarms is taken to claim every swarm's starts.
+The fresh session check `hive-start-listed-swarm` plays a start with and without a hive that lists the swarm.
 A placed start the hive does not answer within 300 seconds, or the longer time a master login has, ends its execution,
 and the seat is free for the next start.
 
