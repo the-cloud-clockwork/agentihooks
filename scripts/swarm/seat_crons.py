@@ -412,12 +412,25 @@ def _text(cron: SeatCron, where: Place) -> str:
     )
 
 
+def _carry(older: Document, row: Document) -> None:
+    """Give a cron that replaces an older text of itself the slot the older row claimed, receipt id included, or the
+    due time it already missed."""
+    if "pending" in older:
+        row.update(state="pending", pending=older["pending"])
+    else:
+        row["due"] = min(row["due"], older["due"])
+
+
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
     owner = SAFETY_OWNER if cron.master else OWNER
-    current = next((view for view in found if view["owner"] == owner and view["payload"] == text), None)
+    own = [view for view in found if view["owner"] == owner]
+    current = next((view for view in own if view["payload"] == text), None)
+    older = _typed(on).document()["entries"].get(own[0]["id"]) if own and current is None else None
     _drop(on, [view for view in found if view is not current])
     if current is None:
-        commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+        made: Document = commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+        if older is not None:
+            _typed(on).update(made["id"], partial(_carry, older))
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
@@ -426,7 +439,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     deliveries always stay with the master; every other cron is aimed at the front
     door's slave seat, and its copy on the front door seat is cancelled once the slave seat holds it. A ready cron
     keeps, on its schedule, the first live cron the code owns whose text is still the code's; the rest, one a master
-    made by hand included, are cancelled and a missing one is added. A cron this host lacks a payload file or
+    made by hand included, are cancelled and a missing one is added; it takes the claimed or overdue slot of one the
+    code owns with an older text. A cron this host lacks a payload file or
     executable for keeps every live cron on its schedule and adds none. A cron the swarm does not want, and every cron
     of a stopping or stopped swarm, is cancelled. A cron on a retired schedule on either seat, whoever made it, and the
     retired slave report cron the code aimed at the slave seat are cancelled. The folder of the task completion check
