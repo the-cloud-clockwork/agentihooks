@@ -105,7 +105,9 @@ def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
 
 
 @pytest.mark.feature("hive-rollout-halt-by-name")
-@pytest.mark.parametrize("fault", ["", "by namespace", "exact name only", "bare prefix", "first hive only", "never", "always"])
+@pytest.mark.parametrize(
+    "fault", ["", "by namespace", "exact name only", "bare prefix", "first hive only", "never", "always"]
+)
 def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hive(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
