@@ -31,7 +31,9 @@ NATIVE = {
 }
 GUARDS: dict[str, Callable[[], bool]] = {
     "release": lambda: prod_lockdown._has_release_signal(SESSION),  # pyright: ignore[reportPrivateUsage]
-    "branch": lambda: branch_guard._has_branch_signal(SESSION),  # pyright: ignore[reportPrivateUsage]
+    "branch": lambda: (
+        not controls_toggle.is_controls_disabled(SESSION) and branch_guard._has_branch_signal(SESSION)  # pyright: ignore[reportPrivateUsage]
+    ),
     "pull request": lambda: branch_guard._has_pr_signal(SESSION),  # pyright: ignore[reportPrivateUsage]
     "controls": lambda: controls_toggle.is_controls_disabled(SESSION),
     "gate": lambda: cast(Any, lift).lifted("demo", SESSION, "one-push"),
