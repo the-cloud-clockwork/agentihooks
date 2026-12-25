@@ -17,7 +17,7 @@ TEST = "tests/test_probe.py"
 NODE = f"{TEST}::test_probe"
 FUNCTION = "scripts.probe.x_probe"
 RECORD: dict[str, Any] = {"status": 0, "tests": {FUNCTION: [NODE]}, "durations": {NODE: 0.1}, "cpu": 0.1}
-CONTEXT = {"schema": 1, "sources": {}, "options": [], "runtime": None, "inventory": [TEST]}
+CONTEXT: dict[str, Any] = {"schema": 1, "sources": {}, "options": [], "runtime": None, "inventory": [TEST]}
 TEST_ONLY = ("pytest", "scripts.ci_lab.run_mutation")
 
 
