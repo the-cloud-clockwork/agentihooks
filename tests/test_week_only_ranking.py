@@ -50,7 +50,7 @@ def test_the_fable_week_still_ranks_when_asked_and_the_five_hour_window_does_not
 @pytest.mark.feature("week-only-account-ranking")
 def test_no_week_reading_ranks_last_behind_an_account_the_provider_refuses() -> None:
     no_week, refused = _probe("A", 0.0, None), _probe("B", 0.0, 0.10, status="rejected")
-    assert _order(no_week, refused, _probe("C", 0.99, 0.90)) == ["C", "B", "A"]
+    assert _order(no_week, refused, _probe("C", 0.99, 0.90), _probe("D", 0.0, 1.0)) == ["C", "D", "B", "A"]
     assert (refused.state, refused.margin) == ("BLOCKED", 0.0)
     assert (no_week.state, no_week.margin) == ("UNKNOWN", None)
 

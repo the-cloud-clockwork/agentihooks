@@ -159,6 +159,16 @@ def rank_results(results, include_fable=False):
     return sorted(results, key=lambda result: (-_metric(result.margin), -_metric(result.five_hour.remaining)))
 
 
+def _master_pick_on_five_hours(results):
+    # ruleid: week-only-worker-caps
+    return max(results, key=lambda result: result.five_hour.remaining)
+
+
+def _master_pick_on_the_week(results):
+    # ok: week-only-worker-caps
+    return max(results, key=lambda result: result.seven_day.remaining)
+
+
 def _shown_five_hour_window(result):
     # ok: week-only-worker-caps
     return _percent(result.five_hour.remaining)

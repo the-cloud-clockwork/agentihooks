@@ -73,6 +73,7 @@ rules:
                   ...
       - pattern: _state($STATUS, five_hour, ...)
       - pattern: balancer._state($STATUS, five, ...)
+      - pattern: $SORT(..., key=<... $RESULT.five_hour ...>, ...)
       - patterns:
           - pattern: $RESULT.five_hour
           - pattern-inside: |

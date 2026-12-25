@@ -774,6 +774,7 @@ def rank_results(results: list[ProbeResult], include_fable: bool = False) -> lis
         results,
         key=lambda result: (
             result.margin is None,
+            refused(result),
             -_metric(result.margin),
             -_metric(result.fable.remaining) if include_fable else 0,
             -_metric(result.seven_day.remaining),

@@ -4,7 +4,7 @@
   "operator_words": "Weekly quota only; no five hour gate.",
   "ordered_at": "2026-12-07",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-ranking",
-  "behaviour": "Claude accounts are ranked by the week left, and the Fable week where asked. An account with 99% of its five hour window and 20% of its week used ranks before one at 0% and 60%, in the balancer table, the master overflow and a forced master start. An account the provider refuses ranks behind every open one and one with no week reading ranks last. Five hour readings are only shown.",
+  "behaviour": "Claude accounts are ranked by the week left, and the Fable week where asked. An account with 99% of its five hour window and 20% of its week used ranks before one at 0% and 60%, in the balancer table, the master overflow and a forced master start. An account the provider refuses ranks behind every other account with a reading and one with no week reading ranks last. Five hour readings are only shown.",
   "seam": "scripts.claude_quota_balancer.rank_results, scripts.claude_quota_balancer.parse_probe, scripts.claude_usage.result, scripts.claude_quota_balancer.select_master_credential, scripts.claude_quota_balancer.forced_credential",
   "semgrep_rule": "week-only-worker-caps",
   "live_check": [
