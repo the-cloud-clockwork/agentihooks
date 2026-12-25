@@ -6487,9 +6487,8 @@ and placement see one hive.
   its load against its own earlier reading.
 - **Account seats and logins.** Each account holds one seat row per pod under the same ceiling. Each master login row
   names its pod.
-- **Launch orders.** A pod with no room, or without the login a master order names, leaves the order to a live sibling
-  that has it. When no pod has it, the pod that reads the order answers it. A start placed on the hive follows the same
-  rule before a pod claims it.
+- **Placed starts.** A pod with no room, or without the login a master start names, leaves the start to a live sibling
+  that has it. When no pod has it, the pod that reads the start claims and answers it.
 - **Metrics.** The hive gauges carry the pod as `hive.member`.
 - **Missing pod.** The hive records how many pods `HIVE_MEMBERS` gives it and since when it has fewer live ones. After
   10 minutes the status shows one `missing hive pod` finding, until the pod is back.
