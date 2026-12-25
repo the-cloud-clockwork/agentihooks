@@ -3754,8 +3754,8 @@ jobs:
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: |
-          timeout 90 uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]' \
-            || echo "::warning::The mutation gate was not installed in time, so its self plant grades what the job has."
+          timeout 180 uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]' \
+            || echo "::warning::The install of the mutation gate failed or ran past its time limit, so its self plant may fail for that reason alone."
 
       - name: Prove the mutation gate kills with the real test and fails with a weakened one
         if: ${{ !cancelled() && steps.self-plant.outputs.changed == 'true' }}
@@ -3769,7 +3769,7 @@ jobs:
             grader=tests/mutation_self_plant/plant.py
           fi
           for mode in kill survive; do
-            PYTHONPATH="$GITHUB_WORKSPACE" timeout 210 python "$grader" "$mode" "$RUNNER_TEMP/self-plant-$mode" > "$RUNNER_TEMP/self-plant-$mode.log" 2>&1 &
+            PYTHONPATH="$GITHUB_WORKSPACE" timeout 120 python "$grader" "$mode" "$RUNNER_TEMP/self-plant-$mode" > "$RUNNER_TEMP/self-plant-$mode.log" 2>&1 &
             echo "$!" > "$RUNNER_TEMP/self-plant-$mode.pid"
           done
           failed=0
