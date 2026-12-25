@@ -42,6 +42,7 @@ class Account:
     reserved: str = ""
     observed_at: float | None = field(default=None, compare=False)
     unreserved_cap: int | None = None
+    unanswered: bool = False
 
 
 def _left(window: balancer.QuotaWindow, now: float) -> float | None:
@@ -281,7 +282,14 @@ def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
     if held is None:
         return rows
     return [
-        replace(row, state=quota_state.CLOSED, cap=0, reserved=held.reason, unreserved_cap=row.cap)
+        replace(
+            row,
+            state=quota_state.CLOSED,
+            cap=0,
+            reserved=held.reason,
+            unreserved_cap=row.cap,
+            unanswered=not held.answered,
+        )
         if held.closes_row(row.harness, row.kind, row.name, row.week_left)
         else row
         for row in rows
@@ -295,6 +303,7 @@ def unreserved(rows: list[Account]) -> list[Account]:
             state=_state(row.unreserved_cap, quota_state.routing_left(row.harness, row.five_left, row.week_left)),
             cap=row.unreserved_cap,
             reserved="",
+            unanswered=False,
         )
         if row.reserved
         else row
@@ -708,6 +717,7 @@ def record(row: Account) -> dict[str, Any]:
     dropped = set() if row.kind == API else {"kind", "weight"}
     dropped |= {"unreserved_cap"}
     dropped |= set() if row.reserved else {"reserved"}
+    dropped |= set() if row.unanswered else {"unanswered"}
     dropped |= set() if row.observed_at is not None else {"observed_at"}
     return {key: value for key, value in row.__dict__.items() if key not in dropped}
 

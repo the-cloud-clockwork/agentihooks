@@ -1670,8 +1670,8 @@ class HeldInterval:
 
     built: list["HeldInterval"] = []
 
-    def __init__(self, callback: Callable[[], None], *, every: float) -> None:
-        self.callback, self.every = callback, every
+    def __init__(self, callback: Callable[[], None], *, every: float, at_once: bool = False) -> None:
+        self.callback, self.every, self.at_once = callback, every, at_once
         self.events: list[str] = []
         HeldInterval.built.append(self)
 
@@ -1734,6 +1734,7 @@ def test_a_hub_counts_the_waiting_root_tasks_of_every_swarm_on_an_interval_it_en
     ledger = ReadLedger()
     _copied_hub(monkeypatch, hive, ledger)
     [counter] = [each for each in HeldInterval.built if each.every == 40.0]
+    assert counter.at_once
     assert counter.events == ["start", "close"]
     ledger.reads.clear()
     counter.callback()

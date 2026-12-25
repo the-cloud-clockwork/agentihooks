@@ -1,7 +1,7 @@
 {
   "id": "hive-compare-host-tables",
   "origin": "inventory",
-  "behaviour": "Hive compare accepts a difference only by exact name: names no hive reads count on neither side, names only hives carry are accepted as an extra beside the workstation, and the Google sign in per master equals signed in. A name a hive reads, a name close to a table name, or a missing skill, rule, profile, tool server or dependency still turns it red.",
+  "behaviour": "Hive compare accepts a difference only by exact name: names no hive reads count on neither side, names only hives carry are accepted as an extra beside the workstation, and the Google sign in per master equals signed in. A name an env file sets to nothing is no setting. A name a hive reads, a name close to a table name, or a missing skill, rule, profile, tool server or dependency still turns it red.",
   "seam": "Hive compare output and exit status over published configuration snapshots",
   "tests": [
     "tests/hive/test_compare_parity.py::test_names_no_hive_reads_are_accepted_even_from_an_older_report",
@@ -12,6 +12,7 @@
     "tests/hive/test_compare_parity.py::test_names_only_hives_carry_are_accepted_whichever_side_is_the_base",
     "tests/hive/test_compare_parity.py::test_a_hive_lacking_a_hive_name_the_workstation_lists_is_red",
     "tests/hive/test_compare_parity.py::test_a_hive_name_one_of_two_hives_lacks_is_red_between_them",
-    "tests/hive/test_compare_parity.py::test_each_table_holds_exact_names_with_a_reason_and_none_a_hive_must_get"
+    "tests/hive/test_compare_parity.py::test_each_table_holds_exact_names_with_a_reason_and_none_a_hive_must_get",
+    "tests/hive/test_compare_parity.py::test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts"
   ]
 }

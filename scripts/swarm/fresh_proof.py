@@ -57,6 +57,7 @@ from scripts.feature_checks import (
     server_reload,
     sidecar_guard,
     slave_seat_mail,
+    type_gate_borders,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -1091,6 +1092,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
+    "type-gate-borders": type_gate_borders.kept,
     "unloaded-repo-fix-closes": _unloaded_repo_fix,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,

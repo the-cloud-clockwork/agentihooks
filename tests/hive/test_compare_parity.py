@@ -386,7 +386,7 @@ AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION AGENTIHOOKS_INSTRUCTION_REGISTE
 AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL AGENTIHOOKS_INSTRUCTION_REGISTER_KEY
 AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL AGENTIHOOKS_INSTRUCTION_REGISTER_URL AGENTIHOOKS_MCP_BEARER_ENV
 AGENTIHOOKS_MCP_URLS AGENTIHOOKS_METRICS_READ_PASSWORD AGENTIHOOKS_METRICS_READ_USER AGENTIHOOKS_PROFILE BRAIN_URL
-CI_LAB_CONTROL_TOKEN GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY HIVE_BUNDLE_REF HIVE_BUNDLE_URL
+CI_LAB_CONTROL_TOKEN GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY HIVE_BUNDLE_REF HIVE_BUNDLE_URL
 HIVE_GITHUB_AUTH_MODE HIVE_LINKED_PROFILES KB_ROUTER_TOKEN MCP_PROTOCOL_NEGOTIATION SWARM_ACCESS_CLIENT_ID
 SWARM_ACCESS_CLIENT_SECRET SWARM_URL
 """.split()
@@ -578,6 +578,18 @@ def test_a_member_counts_base_settings_its_environment_delivers(
     assert "  settings missing EMPTY_KEY\n" in output
     assert "DELIVERED_KEY" not in output
     assert "fixture-delivered" not in json.dumps(member) + output
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = "BARE_KEY=\nexport QUOTED_KEY=''\nUNCLOSED_KEY='fixture\nREFERRED_KEY=${ELSEWHERE_KEY}\n"
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": lines}, {"BARE_KEY": "process-value"})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["settings"] == ["REFERRED_KEY", "UNCLOSED_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    assert "  settings missing REFERRED_KEY\n" in capsys.readouterr().out
 
 
 @pytest.mark.feature("hive-compare-delivered-settings")

@@ -17145,6 +17145,16 @@
       ]
     },
     {
+      "id": "mutation-stats-one-module-closure",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-gate-grade-speed",
+      "behaviour": "One build of mutation statistics keys walks the closure of every module of the repository once and gives it to each test file whose imports reach a module loaded under a computed name, so building the keys of an agent branch no longer holds the lab scheduler's pass and the release gate heads behind it, while each test file keeps exactly the inputs a walk of its own finds, one that shares its module name with a package included.",
+      "seam": "scripts.ci_mutation.stats_cache.StatsInputs.for_test",
+      "tests": [
+        "tests/test_ci_mutation_stats_cache.py::test_test_files_that_load_modules_dynamically_share_one_walk_of_every_module"
+      ]
+    },
+    {
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
@@ -17243,6 +17253,7 @@
         "tests/test_type_gate.py::test_an_added_file_read_before_another_adds_no_error_to_it",
         "tests/test_type_gate.py::test_more_files_above_their_records_than_a_second_count_takes_keep_their_counts",
         "tests/test_type_gate.py::test_an_added_file_leaves_the_files_before_every_other_source_as_they_were",
+        "tests/swarm/test_type_gate_borders.py::test_the_borders_check_fails_once_the_runs_follow_the_number_of_sources",
         "tests/test_type_gate.py::test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_graded_source",
         "tests/test_type_gate.py::test_the_gate_checks_four_runs_at_once"
       ]
@@ -18217,7 +18228,7 @@
       "id": "lab-queue-report-event-scope",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-report-event-scope",
-      "behaviour": "The queue shadow acceptance report retains the selected Tests run and attempt, reads Actions jobs only from that attempt, reads all lab check attempts and chooses the newest queue grade before comparing verdicts. Promotion grades cannot supply or hide a queue verdict, genuine disagreement remains visible, and each comparison retains its run, attempt and lab check provenance without changing authority. Attempt jobs use ten item pages while commit checks keep hundred item pages, and the jobs read retains capacity for a thousand jobs.",
+      "behaviour": "The queue shadow acceptance report retains the selected Tests run and attempt, reads Actions jobs only from that attempt, reads all lab check attempts and chooses the newest queue grade before comparing verdicts. Promotion grades cannot supply or hide a queue verdict, genuine disagreement remains visible, and each comparison retains its run, attempt and lab check provenance without changing authority. Attempt jobs use fifty item pages, and ten item pages when GitHub fails that read, while commit checks keep hundred item pages, and the jobs read retains capacity for a thousand jobs. Up to four runs are read at once, reported newest first, and no run is read that the window does not need.",
       "seam": "scripts.ci_lab.shadow_report collect, heads_of, head, lab and report rows through the GitHub Actions and Checks API",
       "tests": [
         "tests/ci_lab/test_queue_report.py::test_queue_report_filters_events_before_choosing_the_newest_lab_grade",
@@ -18228,7 +18239,10 @@
         "tests/ci_lab/test_queue_report.py::test_the_public_head_iterator_still_returns_distinct_sha_strings",
         "tests/ci_lab/test_queue_report.py::test_authoritative_checks_cannot_replace_shadow_queue_provenance",
         "tests/ci_lab/test_queue_report.py::test_missing_lab_grade_identity_stays_missing_in_the_provenance",
-        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred"
+        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_pages_of_fifty_and_keep_the_final_shard_beyond_one_hundred",
+        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_github_cannot_list_fifty_at_a_time_are_read_ten_at_a_time",
+        "tests/ci_lab/test_queue_report.py::test_four_runs_are_read_at_once_and_reported_newest_first",
+        "tests/ci_lab/test_queue_report.py::test_a_run_that_leaves_the_window_is_replaced_by_the_next_older_run_and_no_other_run_is_read"
       ]
     },
     {

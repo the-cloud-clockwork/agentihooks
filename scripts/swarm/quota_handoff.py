@@ -1,5 +1,6 @@
 import os
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from hooks.context import quota_refresh
@@ -106,11 +107,27 @@ def directive(slug: str, account: capacity.Account, crossed: list[str]) -> str:
     )
 
 
-def warn(slug: str, store: RedisStore, environ: dict) -> list[str]:
+def unsettled(slug: str, store: RedisStore, accounts: Iterable[capacity.Account], now_ms: int) -> set[str]:
+    """The harnesses whose look up of the live masters fails for under two minutes since its last answer, so an account
+    it holds is no reason yet to warn a worker."""
+    from hooks.context.quota_policy import SILENT_S
+
+    key = store.key(slug, "quota-silence")
+    failing = {account.harness for account in accounts if account.unanswered}
+    since = quota_notice.marks(store, key, sorted(capacity.LABELS))
+    for harness in since.keys() - failing:
+        store.redis.hdel(key, harness)
+    for harness in failing - since.keys():
+        store.redis.hset(key, harness, str(now_ms))
+    return {harness for harness in failing if 0 <= now_ms - int(since.get(harness, now_ms)) < SILENT_S * 1000}
+
+
+def warn(slug: str, store: RedisStore, environ: dict, now_ms: int | None = None) -> list[str]:
     thresholds = Thresholds.from_env(environ)
     accounts = {
         (row["harness"], row["name"]): capacity.Account(**row) for row in capacity.read(store, slug).get("accounts", [])
     }
+    unsure = unsettled(slug, store, accounts.values(), int(time.time() * 1000) if now_ms is None else now_ms)
     key, actions = store.key(slug, "quota-warnings"), []
     lives_key, periods_key = store.key(slug, "quota-warning-lives"), store.key(slug, "quota-warning-periods")
     agents, inbox = store.agents(slug), InboxStore(store.redis)
@@ -126,8 +143,10 @@ def warn(slug: str, store: RedisStore, environ: dict) -> list[str]:
         life, due = str(agent.started_at), []
         limits = master_thresholds(thresholds) if front else thresholds
         crossed_now = windows(account, limits)
+        waiting = account.unanswered and account.harness in unsure
+        sure = windows(replace(account, reserved=""), limits) if waiting else crossed_now
         known_windows = observed(account)
-        for window in crossed_now:
+        for window in sure:
             field, period = f"{agent.name}:{window}", f"{life}:{_reset(account, window)}"
             if periods.get(field) != period:
                 due.append((window, field, period))

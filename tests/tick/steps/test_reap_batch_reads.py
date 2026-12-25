@@ -428,20 +428,21 @@ def test_a_pass_on_a_real_bus_reads_hub_owned_agents_in_as_many_requests_whateve
 
 
 @pytest.mark.feature("hub-starts-silent-bus")
+@pytest.mark.parametrize("failure", ["TimeoutError", "ConnectionClosedError"])
 def test_a_bus_that_gives_no_answer_to_the_start_records_reads_as_a_silent_store(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    from nats.errors import TimeoutError as BusTimeout
+    from nats import errors
 
     from scripts.storage.errors import StoreSilent
 
     closed: list[bool] = []
-    states = SimpleNamespace(get_many=Mock(side_effect=BusTimeout))
+    states = SimpleNamespace(get_many=Mock(side_effect=getattr(errors, failure)))
     opened = SimpleNamespace(
         for_swarm=lambda slug: SimpleNamespace(state=lambda name: states), close=lambda: closed.append(True)
     )
     monkeypatch.setattr(reconciler, "BusConfig", SimpleNamespace(from_environ=lambda: SimpleNamespace(backend="nats")))
     monkeypatch.setattr(reconciler, "open_bus", lambda config: opened)
-    with pytest.raises(StoreSilent, match="nats: timeout"):
+    with pytest.raises(StoreSilent, match="nats did not answer: nats: "):
         reconciler.hub_started(SLUG, [_agent(store)])
     assert closed == [True]

@@ -81,6 +81,7 @@ HIVE_ONLY_BY_REASON = {
         "HIVE_LINKED_PROFILES",
     ),
     "a hive signs in to GitHub as the App": (
+        "GITHUB_APP_ID",
         "GITHUB_APP_INSTALLATION_ID",
         "GITHUB_APP_PRIVATE_KEY",
         "HIVE_GITHUB_AUTH_MODE",
@@ -140,14 +141,23 @@ def _installed(path: Path) -> dict:
         return {}
 
 
-def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
+def _file_names(path: Path) -> list[str]:
+    """The names an env file sets. One it sets to nothing is left out; one the parser cannot read still counts."""
+    from dotenv import dotenv_values
+
     from hooks.context.credential_guard import dotenv_keys
+
+    held = dotenv_values(path, interpolate=False)
+    return [name for name in cast(list[str], dotenv_keys(path)) if held.get(name) != ""]
+
+
+def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
     from scripts import openbao_kv
     from scripts.hive import setup
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
     files = [home / ".env", *sorted(state.glob("*.env"))]
-    names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
+    names = {key for path in files if path.name != "hive-container.env" for key in _file_names(path)}
     bao = openbao_kv.from_env(environ)
     if bao:
         catalog, version = openbao_kv.read(bao, SETTINGS_PATH)

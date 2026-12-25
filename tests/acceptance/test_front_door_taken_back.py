@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 
 from scripts.inbox import cli as inbox_cli
+from scripts.inbox import exits
 from scripts.inbox.store import InboxError, InboxStore
-from scripts.swarm import fresh_proof, master_move, master_retire, master_stall, operator_grace, tick_master
+from scripts.swarm import fresh_proof, idle, master_move, master_retire, master_stall, operator_grace, tick_master
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import master_fence, masters
 from tests.acceptance.test_master_seat_words import GOES, SLUG, STAYS, Normal
@@ -118,6 +119,55 @@ def test_a_seated_successor_wins_over_his_keep_going(front: Front) -> None:
     assert front.master.state == "finished"
     assert masters.held(front.store.redis, SLUG, front.store.agents(SLUG))[LEAD] == successor
     _refused(front, LEAD, front.name)
+
+
+def _stored(front: Front) -> tuple[idle.Word, int | None]:
+    """His last word to the older master and the time he last typed to it, as the store holds them."""
+    redis = front.store.redis
+    return idle.last_order(redis, SLUG, front.name), idle.last_prompt(redis, SLUG, front.name)
+
+
+@pytest.mark.feature("front-door-taken-back")
+def test_his_word_and_its_time_are_stored_beside_a_successor_that_lives(front: Front) -> None:
+    front.hand_off()
+    front.seat(MASTER, MASTER, LEAD, front.master.execution_id)
+    front.types("keep going")
+    assert _stored(front) == ((front.now_ms, idle.KEEP), front.now_ms)
+    front.answers()
+    front.clock.seconds += 900
+    assert operator_grace.seats(front.store, SLUG, {front.name}, front.now_ms) == {}
+
+
+def _handed_off(front: Front, newer: AgentRecord) -> None:
+    operator_grace.hand_off(front.store, SLUG, newer, front.now_ms)
+
+
+def _ended_otherwise(front: Front, newer: AgentRecord) -> None:
+    operator_grace.end(front.store, SLUG, newer)
+
+
+@pytest.mark.feature("front-door-taken-back")
+@pytest.mark.parametrize("finish", [_handed_off, _ended_otherwise])
+def test_keep_going_to_an_older_master_counts_once_its_newer_one_finished(
+    front: Front, finish: Callable[[Front, AgentRecord], None]
+) -> None:
+    front.hand_off()
+    name = front.seat(MASTER, MASTER, LEAD, front.master.execution_id)
+    finish(front, next(agent for agent in front.store.agents(SLUG) if agent.name == name))
+    front.types("keep going")
+    assert _stored(front) == ((front.now_ms, idle.KEEP), front.now_ms)
+    front.answers()
+    front.clock.seconds += 900
+    assert front.reap() == STAYS
+    assert operator_grace.seats(front.store, SLUG, {front.name}, front.now_ms) == {LEAD: front.name}
+    exits.settle(InboxStore(front.store.redis), name, "", "exited")
+    assert front.store.drop_agent(SLUG, name)
+    assert front.reap() == STAYS
+    front.store.execution_registry.archive(SLUG)
+    assert front.reap() == STAYS
+    assert front.master.state == "working"
+    assert front.store.seats.occupant(LEAD).occupant == front.name
+    assert (front.seats().lead, front.message(), front.relay()) == (LEAD, "", [])
 
 
 @pytest.mark.feature("front-door-taken-back")

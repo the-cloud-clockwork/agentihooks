@@ -2,10 +2,11 @@
   "id": "root-slots-counted-before-the-claim",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "Every hub pod counts the waiting tasks only the root hive takes every 40 seconds, and a claim for the root hive uses the last count while it is younger than 120 seconds, so the claim does not wait for the ledger reads and the GitHub release tags that count needs. Without a fresh count the claim counts them itself. A count that fails leaves one line and keeps the hub serving.",
-  "seam": "Admission.count_waiting and Admission._reserved called by scripts.hub.runner.main and Admission.admit",
+  "behaviour": "Every hub pod counts the waiting tasks only the root hive takes once at its start and then every 40 seconds, and a claim for the root hive uses the last count while it is younger than 120 seconds, so the claim does not wait for the ledger reads and the GitHub release tags that count needs. Without a fresh count the claim counts them itself. A count that fails leaves one line and keeps the hub serving.",
+  "seam": "Admission.count_waiting and Admission._reserved called by scripts.hub.runner.main and Admission.admit; scripts.scheduler.process_interval.Interval with at_once",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_counts_the_waiting_root_tasks_of_every_swarm_on_an_interval_it_ends",
+    "tests/scheduler/test_process_interval.py::test_an_interval_asked_to_run_at_once_waits_only_after_its_first_round",
     "tests/swarm/test_events_placement.py::test_a_count_of_kept_slots_that_fails_leaves_a_line_and_the_claim_counts_itself",
     "tests/swarm/test_events_placement.py::test_a_root_claim_takes_the_count_of_kept_slots_the_hub_read_beforehand_while_it_is_fresh"
   ]

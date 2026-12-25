@@ -75,6 +75,22 @@ LEFT_OUT = (
 REASONS = {name: reason for name, _, reason in LEFT_OUT}
 WRITTEN = sorted([*LIVE_KEYS, "HIVE_BUNDLE_URL", "HIVE_BUNDLE_REF", "HIVE_LINKED_PROFILES"])
 MEMBER = "fixture-member"
+HOME_NAMES: tuple[str, ...] = (
+    "AGENTICORE_AGENT",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "MCP_KEY_PUBLISHER",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
+    "OTEL_LANGFUSE_ENABLED",
+    "OTEL_LANGFUSE_ENDPOINT",
+    "OTEL_LOGS_EXPORTER",
+    "OTEL_LOG_TOOL_DETAILS",
+    "OTEL_METRICS_EXPORTER",
+    "OTEL_RESOURCE_ATTRIBUTES",
+)
+NO_HOME_FILE = f"; the home env file lacks {', '.join(HOME_NAMES)}"
 
 
 def live_value(name):
@@ -166,7 +182,7 @@ def test_publish_merges_the_full_record_and_prints_only_key_names(tmp_path):
     report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
     assert report == (
         f"OpenBao secret/k8s/agentihooks-swarm-workstation-hive-settings: wrote {', '.join(WRITTEN)} "
-        f"({len(WRITTEN) + 1} keys total); left out {left_out_text()}; a bundle is linked"
+        f"({len(WRITTEN) + 1} keys total); left out {left_out_text()}; a bundle is linked{NO_HOME_FILE}"
     )
     assert BUNDLE_URL not in report
     assert fake.data == {"KEPT_BY_HAND": "fixture-kept"} | {name: live_value(name) for name in LIVE_KEYS} | {
@@ -186,7 +202,7 @@ def test_a_dry_run_prints_only_key_names_and_writes_nothing(tmp_path):
     report = setup.publish(environ, bundle_origin.SETTINGS_PATH, True, fake)
     assert report == (
         "dry run, nothing written to OpenBao secret/k8s/agentihooks-swarm-workstation-hive-settings: would write "
-        f"{', '.join(WRITTEN)}; left out {left_out_text()}; no bundle is linked"
+        f"{', '.join(WRITTEN)}; left out {left_out_text()}; no bundle is linked{NO_HOME_FILE}"
     )
     assert fake.data == {"KEPT_BY_HAND": "fixture-kept"}
     assert fake.version == 2
@@ -208,7 +224,7 @@ def test_a_dry_run_with_every_key_kept_leaves_out_nothing(tmp_path):
     report = setup.publish({"AGENTIHOOKS_HOME": str(home), "LITELLM_URL": "https://litellm.example.test"}, "x", True)
     assert report == (
         "dry run, nothing written to OpenBao secret/x: would write HIVE_BUNDLE_REF, HIVE_BUNDLE_URL, HIVE_LINKED_PROFILES, LITELLM_URL; "
-        "left out nothing; no bundle is linked"
+        f"left out nothing; no bundle is linked{NO_HOME_FILE}"
     )
 
 
@@ -268,3 +284,84 @@ def test_setup_still_publishes_the_names_compare_treats_as_host_only(tmp_path: P
     kept, left_out = setup.entries(environ, home)
     assert set(setup.HOST_ONLY) <= set(kept)
     assert left_out == REASONS
+
+
+def with_home_file(tmp_path: Path, environ: dict[str, str], lines: str) -> None:
+    folder = tmp_path / "home"
+    folder.mkdir()
+    (folder / ".env").write_text(lines)
+    environ["HOME"] = str(folder)
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_setup_publishes_the_fixed_names_from_the_home_file_and_never_shows_a_value(tmp_path: Path) -> None:
+    _, environ = workstation(tmp_path)
+    lines = "".join(f"export {name}='home-{name.lower()}'\n" for name in HOME_NAMES)
+    with_home_file(tmp_path, environ, f"{lines}SMTP_USER=home-mail\nANOTHER_NAME=home-other\n")
+    environ |= {"OTEL_RESOURCE_ATTRIBUTES": "agent-own-value", "SMTP_USER": "home-mail"}
+    fake = FakeBao({}, version=1, path=RECORD)
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert {name: fake.data[name] for name in HOME_NAMES} == {name: f"home-{name.lower()}" for name in HOME_NAMES}
+    assert not {"SMTP_USER", "ANOTHER_NAME"} & set(fake.data)
+    assert all(name in report for name in HOME_NAMES)
+    assert "home-" not in report and "agent-own-value" not in report
+    assert "home env file" not in report
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+@pytest.mark.parametrize("line", ["", "MCP_KEY_PUBLISHER=\n"])
+def test_a_name_the_home_file_lacks_is_named_and_the_others_are_still_published(tmp_path: Path, line: str) -> None:
+    _, environ = workstation(tmp_path)
+    present = [name for name in HOME_NAMES if name != "MCP_KEY_PUBLISHER"]
+    with_home_file(tmp_path, environ, line + "".join(f"{name}=home-value\n" for name in present))
+    fake = FakeBao({"MCP_KEY_PUBLISHER": "fixture-kept"}, version=1, path=RECORD)
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert set(present) <= set(fake.data)
+    assert fake.data["MCP_KEY_PUBLISHER"] == "fixture-kept"
+    assert report.endswith("; the home env file lacks MCP_KEY_PUBLISHER")
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_a_local_address_in_the_home_file_is_left_out_with_its_reason(tmp_path: Path) -> None:
+    _, environ = workstation(tmp_path)
+    lines = "".join(f"{name}=home-value\n" for name in HOME_NAMES if name != "OTEL_LANGFUSE_ENDPOINT")
+    with_home_file(tmp_path, environ, f"{lines}OTEL_LANGFUSE_ENDPOINT=http://localhost:3000\n")
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, True)
+    assert "OTEL_LANGFUSE_ENDPOINT (host local address)" in report
+    assert "localhost" not in report
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_the_home_file_wins_over_the_process_for_a_name_the_agentihooks_folder_also_lists(tmp_path: Path) -> None:
+    home, environ = workstation(tmp_path)
+    with (home / ".env").open("a") as env:
+        env.write("OTEL_LOGS_EXPORTER=file-value\nMCP_KEY_PUBLISHER=file-value\n")
+    environ |= {"OTEL_LOGS_EXPORTER": "process-value", "MCP_KEY_PUBLISHER": "process-value"}
+    lines = "".join(f"{name}=home-value\n" for name in HOME_NAMES if name != "MCP_KEY_PUBLISHER")
+    with_home_file(tmp_path, environ, lines)
+    fake = FakeBao({}, version=1, path=RECORD)
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert fake.data["OTEL_LOGS_EXPORTER"] == "home-value"
+    assert fake.data["MCP_KEY_PUBLISHER"] == "process-value"
+    assert "home env file lacks" not in report
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_a_home_value_that_refers_to_another_name_is_left_out_and_never_filled_from_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, environ = workstation(tmp_path)
+    monkeypatch.setenv("ELSEWHERE_KEY", "process-value")
+    lines = "".join(f"{name}=home-value\n" for name in HOME_NAMES if name != "OTEL_RESOURCE_ATTRIBUTES")
+    with_home_file(tmp_path, environ, f"{lines}OTEL_RESOURCE_ATTRIBUTES=team=${{ELSEWHERE_KEY}}\n")
+    fake = FakeBao({}, version=1, path=RECORD)
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert "OTEL_RESOURCE_ATTRIBUTES" not in fake.data
+    assert "OTEL_RESOURCE_ATTRIBUTES (refers to another name)" in report
+    assert "process-value" not in report and "ELSEWHERE_KEY" not in report
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_the_home_names_are_the_fixed_list_and_none_belongs_to_the_workstation_alone() -> None:
+    assert sorted(setup.HOME_SETTINGS) == sorted(HOME_NAMES)
+    assert not set(setup.HOME_SETTINGS) & set(setup.HOST_ONLY)

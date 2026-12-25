@@ -1,4 +1,6 @@
+import os
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -227,3 +229,201 @@ def test_a_failed_lookup_is_not_kept_for_the_rest_of_a_check(
         assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
         store.agents.side_effect = records.__getitem__
         assert reservation.slot_gate("claude", {}).accounts == frozenset({"second"})
+
+
+class Clock:
+    now = 1_800_000_000.0
+
+    def time(self) -> float:
+        return self.now
+
+
+class Seat:
+    """A worker on the login ``first`` with 70 percent of its week left, whose hook looks up the live masters."""
+
+    def __init__(self, store: Mock, records: dict[str, list[AgentRecord]], clock: Clock) -> None:
+        self.store, self.records, self.clock = store, records, clock
+
+    def master_on(self, account: str) -> None:
+        self.store.agents.side_effect = self.records.__getitem__
+        self.records["crew"] = [
+            AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account=account)
+        ]
+
+    def silent(self) -> None:
+        self.store.agents.side_effect = Unreachable("nats did not answer")
+
+    def ordered(self, after: float = 0.0, session: str = "worker") -> bool:
+        """Whether a tool call ``after`` seconds later gets the order to hand off."""
+        from hooks.context import quota_policy
+
+        self.clock.now += after
+        decision = quota_policy.evaluate(session)
+        return decision is not None and decision.action == "handoff"
+
+
+@pytest.fixture
+def seat(fleet: tuple[Mock, dict[str, list[AgentRecord]]], monkeypatch: pytest.MonkeyPatch) -> Seat:
+    from hooks.context import account_sessions, quota_policy
+    from scripts.quick import member
+    from scripts.swarm_v2 import quota
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@123456-2")
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.delenv("AH_ROUTE_API", raising=False)
+    monkeypatch.setattr(member, "explicit_authentication", lambda session_id, environ: False)
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 30.0, None, None))
+    monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: "first")
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kwargs: {})
+    monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
+    targets = [
+        quota_policy.Candidate("third", 10.0, 30.0, 0, 0.0, 6),
+        quota_policy.Candidate("spare", 10.0, 35.0, 0, 0.0, 6),
+    ]
+    monkeypatch.setattr(quota_policy, "_other_accounts", lambda sessions, observed: targets)
+    monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
+    monkeypatch.setattr(quota_policy, "_login_accounts", lambda environ: [])
+    monkeypatch.setattr(quota_policy, "push_active", lambda session_id: False)
+    clock = Clock()
+    monkeypatch.setattr(quota_policy, "time", clock)
+    return Seat(*fleet, clock)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+@pytest.mark.parametrize("answered_first", [True, False])
+def test_one_failed_look_up_orders_no_worker_away(seat: Seat, answered_first: bool) -> None:
+    seat.master_on("second")
+    if answered_first:
+        assert not seat.ordered()
+    seat.silent()
+    assert not seat.ordered(after=1)
+    assert not seat.ordered(after=118)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+@pytest.mark.parametrize("answered_first", [True, False])
+def test_two_minutes_without_an_answer_order_a_worker_away(seat: Seat, answered_first: bool) -> None:
+    seat.master_on("second")
+    if answered_first:
+        assert not seat.ordered()
+    seat.silent()
+    assert not seat.ordered()
+    assert seat.ordered(after=120)
+    assert seat.ordered(after=600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_masters_account_orders_a_worker_away_at_once_and_still_after_a_failed_look_up(seat: Seat) -> None:
+    seat.master_on("first")
+    assert seat.ordered()
+    seat.silent()
+    assert seat.ordered(after=1)
+    assert seat.ordered(after=600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_the_account_of_a_master_in_slot_two_orders_a_worker_away_at_once(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context import account_sessions
+    from scripts.routing import place
+    from scripts.routing.settings import FileSettings
+
+    monkeypatch.setattr(place, "_client", lambda environ: None)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: "second")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    declared = FileSettings(tmp_path / "routing-settings.json")
+    declared.set("master-account-claude", "first", "operator", 1.0)
+    declared.set("master-account-claude-2", "second", "operator", 1.0)
+    assert master_account.load(os.environ)["claude"].slug == "first"
+    seat.master_on("second")
+    assert seat.ordered()
+    seat.silent()
+    assert seat.ordered(after=1)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_an_answer_starts_the_two_minutes_again(seat: Seat) -> None:
+    seat.silent()
+    assert not seat.ordered()
+    seat.master_on("second")
+    assert not seat.ordered(after=100)
+    seat.silent()
+    assert not seat.ordered(after=100)
+    assert not seat.ordered(after=100)
+    assert seat.ordered(after=20)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_each_session_has_its_own_two_minutes(seat: Seat) -> None:
+    seat.silent()
+    assert not seat.ordered(session="old")
+    assert not seat.ordered(after=300, session="new")
+    assert seat.ordered(session="old")
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_an_account_only_the_last_answer_named_stays_held_through_the_silence(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seat.master_on("first")
+    assert seat.ordered()
+    monkeypatch.setattr(master_account, "load_logins", Mock(side_effect=OSError("settings unreadable")))
+    seat.silent()
+    assert seat.ordered(after=1)
+    assert seat.ordered(after=600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_clock_set_back_holds_every_login(seat: Seat) -> None:
+    seat.silent()
+    assert not seat.ordered()
+    assert seat.ordered(after=-3600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_session_whose_state_cannot_be_kept_holds_every_login(seat: Seat) -> None:
+    from hooks import config, state_file
+
+    seat.silent()
+    assert seat.ordered(session="")
+    config.AGENTIHOOKS_HOME.mkdir(parents=True, exist_ok=True)
+    (config.AGENTIHOOKS_HOME / state_file.FOLDER).write_text("a file where the folder belongs")
+    assert seat.ordered()
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_failed_look_up_still_closes_every_login_as_a_handoff_target(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import quota_policy
+
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 98.0, None, None))
+    seat.master_on("second")
+    seat.silent()
+    decision = quota_policy.evaluate("worker")
+    assert decision is not None and decision.target is not None
+    assert decision.target.account == "spare"
+    assert {each.account: each.reserved for each in decision.others} == {"third": True, "spare": False}
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_session_end_forgets_the_last_answer(seat: Seat) -> None:
+    from hooks.context import quota_policy
+
+    seat.silent()
+    assert not seat.ordered()
+    quota_policy.clear_session_state("worker")
+    assert not seat.ordered(after=600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_a_gate_tells_an_answer_from_the_wide_hold(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    seat.master_on("second")
+    assert reservation.slot_gate("claude", {}).answered
+    seat.silent()
+    assert not reservation.slot_gate("claude", {}).answered
+    monkeypatch.setattr(master_account, "load_logins", Mock(side_effect=OSError("settings unreadable")))
+    assert reservation.slot_gate("claude", {}) == reservation.SlotGate("claude", frozenset())
+    assert not reservation.slot_gate("claude", {}).answered

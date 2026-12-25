@@ -1,6 +1,6 @@
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -83,8 +83,12 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
 
 @dataclass(frozen=True)
 class SlotGate:
+    """The master accounts closed to workers at the worker line; ``answered`` is false when they are the wide hold of a
+    failed look up of the live masters."""
+
     harness: str
     accounts: frozenset[str]
+    answered: bool = field(default=True, compare=False)
 
     @property
     def reason(self) -> str:
@@ -102,14 +106,17 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
     from scripts.storage.errors import StoreError
     from scripts.swarm.store import Unreachable
 
+    answered = True
     try:
         try:
             accounts = master_account.load_live(environ)
         except (Unreachable, StoreError, *state.unavailable(environ)):
+            answered = False
             accounts = master_account.load_logins(environ)
-        return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
+        held = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
+        return SlotGate(harness, held, answered)
     except (OSError, StoreError):
-        return SlotGate(harness, frozenset())
+        return SlotGate(harness, frozenset(), answered=False)
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:

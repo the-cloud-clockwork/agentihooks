@@ -1103,6 +1103,8 @@ Three intended differences are accepted, each by exact name, so a new name alway
   does not, and between two hives.
 - `login=per master` in the `gws` section counts as `login=ok`. `login=signed out` stays a difference.
 
+A name an env file sets to nothing is no setting, so no hive has to carry it.
+
 Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
@@ -2421,7 +2423,7 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: th
 
 A `late:` line with a large `row`, `rows` or `parts` points at the ledger database. A large `parts` on a `plan` task
 is its whole document read. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
-pod reads that count every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
+pod reads that count at its start and every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
 seconds; until 25 December every root claim waited 4 to 7 seconds for a count of its own, 1.2 to 1.5 of them for the
 release tags of GitHub. A `hub: waiting root tasks not counted:` line names why a count is missing.
 
@@ -5078,6 +5080,12 @@ It takes every key the agentihooks env files define (`.env` and each `*.env` in 
 the environment does not hold is skipped. It leaves out account tokens, which the accounts records carry,
 `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values that are host paths and values that name localhost, a
 loopback, unspecified or link local address, naming each with its reason. It adds the bundle origin as `hive bundle-origin` does and keeps the record's other keys.
+
+It also takes the names in `HOME_SETTINGS` of `scripts/hive/setup.py` from the `.env` file of the home folder: the
+agent settings a hive reads that sit outside the agentihooks folder. The value comes from that file, never from the
+agent environment, since an agent launch sets some of these names for itself. The list is fixed, so nothing else of
+that file is published, a name it lacks is printed as `the home env file lacks <name>`, and a value that refers to
+another name is left out with that reason.
 
 To write only the origin, read from the `origin` remote and current branch of the linked bundle, else of
 `AGENTIHOOKS_BUNDLE_PATH`:

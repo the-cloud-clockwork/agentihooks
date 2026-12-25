@@ -18,8 +18,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from hooks import state_file
 from hooks.compat import fcntl
 from hooks.config import (
     AGENTIHOOKS_HOME,
@@ -42,6 +43,9 @@ if TYPE_CHECKING:
 MIN_ROUTING_LEFT = 5.0
 PUSH_SIGNALS = ["keep pushing", "push to 100", "push until 100", "burn it to 100"]
 RESET_TOLERANCE_S = 600
+LIVE_MASTERS = "live-masters"
+LIVE_MASTERS_KEPT_S = 86_400.0
+SILENT_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -262,7 +266,8 @@ def evaluate(session_id: str) -> Decision | None:
     if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
         return None
     gate = reservation.slot_gate(harness, os.environ)
-    ceiling = _own_ceiling(gate, account, reservation.is_master_session(os.environ), master_seat)
+    held = _held(gate, session_id)
+    ceiling = _own_ceiling(held, account, reservation.is_master_session(os.environ), master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)
     week_pct = QUOTA_HANDOFF_WEEK_PCT if ceiling is None else min(QUOTA_HANDOFF_WEEK_PCT, ceiling)
@@ -331,6 +336,30 @@ def _own_ceiling(gate: "SlotGate", account: str, master: bool, master_seat: bool
     return 100 - reservation.WORKER_WEEK_LEFT
 
 
+def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
+    """The gate a running worker is judged by. A failed look up of the live masters keeps the accounts of the session's
+    last answered one, for under two minutes from the first failure; from then on, or when the session can keep no
+    state, the gate's own wide hold counts with them."""
+    if not session_id:
+        return gate
+    now = time.time()
+
+    def note(kept: dict[str, Any]) -> None:
+        if gate.answered:
+            kept.clear()
+            kept["accounts"] = sorted(gate.accounts)
+        else:
+            kept.setdefault("silent_since", now)
+
+    state_file.update(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S, note)
+    if gate.answered:
+        return gate
+    kept = state_file.read(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S)
+    last = frozenset[str](kept.get("accounts", ()))
+    waiting = 0 <= now - kept.get("silent_since", -math.inf) < SILENT_S
+    return replace(gate, accounts=last if waiting else gate.accounts | last)
+
+
 def reserved(candidates: list[Candidate], gate: "SlotGate") -> list[Candidate]:
     return [
         replace(c, reserved=True) if c.week_used is not None and gate.closes(c.account, 100 - c.week_used) else c
@@ -361,6 +390,7 @@ def record_push_signal(session_id: str, prompt: str) -> bool:
 def clear_session_state(session_id: str) -> None:
     if session_id:
         _push_path(session_id).unlink(missing_ok=True)
+        state_file.drop(LIVE_MASTERS, session_id)
     quota_refresh.sweep(time.time())
 
 

@@ -1,7 +1,7 @@
 {
   "id": "herdr-native-resume",
   "origin": "inventory",
-  "behaviour": "herdr native agent resume stays on: herdr configure never forces it off unless AGENTIHOOKS_HERDR_RESUME is off, releases the forced false of earlier releases once and keeps that release when a choice is recorded, a session whose launcher exported AGENTIHOOKS_RESUME_LAUNCHER reports that launcher with the resume arguments, a routed non-swarm session in a herdr pane reports a resume command that reopens it through the agentihooks router, unrouted sessions keep herdr's own resume, and a swarm session reports a placeholder naming the agent so herdr never resumes it and the swarm alone reopens it.",
+  "behaviour": "herdr native agent resume stays on: herdr configure never forces it off unless AGENTIHOOKS_HERDR_RESUME is off, releases the forced false of earlier releases once and keeps that release when a choice is recorded, a session whose launcher exported AGENTIHOOKS_RESUME_LAUNCHER reports that launcher with the resume arguments, a routed non-swarm session in a herdr pane reports a resume command that reopens it through the agentihooks router, a herdr that knows no resume command gets the session id under its own source instead and never for a swarm session, unrouted sessions keep herdr's own resume, and a swarm session reports a placeholder naming the agent so herdr never resumes it and the swarm alone reopens it.",
   "seam": "scripts.herdr_setup apply_config and resume_off through configure; hooks.lifecycle.herdr_resume resume_argv, report and kick through the SessionStart handler",
   "tests": [
     "tests/test_herdr_setup.py::test_configure_keeps_agent_resume_the_operator_turned_on",
@@ -35,6 +35,11 @@
     "tests/test_herdr_resume.py::test_a_codex_session_reports_as_codex",
     "tests/test_herdr_resume.py::test_an_unrouted_session_never_calls_herdr",
     "tests/test_herdr_resume.py::test_a_refused_or_failed_report_is_logged_and_dropped",
+    "tests/test_herdr_resume.py::test_a_herdr_that_takes_no_command_keeps_the_session_id",
+    "tests/test_herdr_resume.py::test_a_start_without_a_source_names_none",
+    "tests/test_herdr_resume.py::test_a_swarm_pane_never_leaves_its_session_id_with_herdr",
+    "tests/test_herdr_resume.py::test_a_command_herdr_refuses_for_another_reason_is_not_reported_again",
+    "tests/test_herdr_resume.py::test_a_session_id_herdr_refuses_too_is_logged_once",
     "tests/test_herdr_resume.py::test_failures_reach_the_agentihooks_log",
     "tests/test_herdr_resume.py::test_the_kick_detaches_the_report",
     "tests/test_herdr_resume.py::test_the_kick_forks_nothing_when_herdr_keeps_its_own_resume",
