@@ -424,8 +424,9 @@ def test_the_kick_detaches_the_report(monkeypatch):
     ((func, args, kwargs),) = jobs
     assert func is herdr_resume.report
     assert args == ({"session_id": SESSION}, ROUTED)
-    assert kwargs == {"timeout_sec": 30, "task_name": "herdr-resume-report"}
-    assert herdr_resume.TRIES * herdr_resume.RETRY_S + 3 * herdr_resume.TIMEOUT_S < kwargs["timeout_sec"]
+    assert kwargs == {"timeout_sec": 90, "task_name": "herdr-resume-report"}
+    slowest = herdr_resume.TRIES * (herdr_resume.RETRY_S + herdr_resume.TIMEOUT_S) + 2 * herdr_resume.TIMEOUT_S
+    assert slowest < kwargs["timeout_sec"]
 
 
 @pytest.mark.feature("herdr-native-resume")

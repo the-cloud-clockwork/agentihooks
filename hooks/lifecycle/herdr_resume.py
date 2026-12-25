@@ -165,5 +165,5 @@ def kick(payload: Mapping[str, object], environ: Mapping[str, str] | None = None
         return False
     from hooks._async import fork_and_call
 
-    fork_and_call(report, dict(payload), dict(active), timeout_sec=30, task_name="herdr-resume-report")
+    fork_and_call(report, dict(payload), dict(active), timeout_sec=90, task_name="herdr-resume-report")
     return True
