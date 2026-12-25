@@ -685,11 +685,11 @@ def _live(tmp_path, *args):
 STEP = "Operator feature regressions and passing fixtures"
 
 
-def test_live_check_default_selects_the_latest_completed_pull_request_run(tmp_path):
+def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(tmp_path):
     _gh(
         tmp_path,
         'if "/workflows/test.yml/runs?" in sys.argv[2]:\n'
-        '    assert sys.argv[1:] == ["api", "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?event=pull_request&status=completed&per_page=1", "--jq", \'.workflow_runs[0].id // error("No completed pull request Tests run")\']\n'
+        '    assert sys.argv[1:] == ["api", "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=20", "--jq", \'[.workflow_runs[] | select(.conclusion != "cancelled")][0].id // error("No finished gate run on dev")\']\n'
         '    print("123")\nelse:\n'
         '    assert sys.argv[1:] == ["api", "repos/the-cloud-clockwork/agentihooks/actions/runs/123/jobs?per_page=100", "--paginate"]\n'
         f'    print(json.dumps({{"jobs": [{{"conclusion": "success", "steps": [{{"name": "{STEP}", "conclusion": "success"}}]}}]}}))\n',
