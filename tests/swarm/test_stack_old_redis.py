@@ -8,7 +8,6 @@ import pytest
 from scripts.swarm import stack_env, stack_init
 from tests.swarm.test_stack_init import Docker, page
 
-pytestmark = pytest.mark.feature("stack-starts-on-records")
 OLD = "SWARM_DEPLOYMENT=compose\nSWARM_PORT=8766\nSWARM_REDIS_PORT=6380\nSWARM_REDIS_PASSWORD=kept\n"
 
 
@@ -26,6 +25,7 @@ def init(home: Path, *argv: str) -> tuple[int, str, Docker]:
     return code, out.getvalue(), docker
 
 
+@pytest.mark.feature("stack-starts-on-records")
 @pytest.mark.parametrize("argv", [(), ("--no-start",), ("--adopt",)])
 def test_an_older_stack_on_redis_is_refused_and_left_as_it_was(home: Path, argv: tuple[str, ...]) -> None:
     folder = home / "swarm-stack"
@@ -41,6 +41,7 @@ def test_an_older_stack_on_redis_is_refused_and_left_as_it_was(home: Path, argv:
     assert not [call for call in docker.calls if "up" in call]
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis(home: Path) -> None:
     code, out, docker = init(home)
     assert code == 0, out
@@ -59,6 +60,7 @@ def test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis(home: Pa
     assert str(folder / "deploy/compose/host.yaml") in up
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_the_address_of_a_named_redis_is_still_followed(home: Path) -> None:
     named = "rediss://keys.example:6379/0"
     values = stack_env.settings(home / ".env", {"AGENTIHOOKS_SWARM_REDIS_URL": named})

@@ -12,7 +12,6 @@ STACK = ROOT / "scripts/swarm/stack"
 FILES = [ROOT / "compose.yaml", STACK / "compose.yaml"]
 OVERLAYS = [ROOT / "deploy/compose/host.yaml", STACK / "deploy/compose/host.yaml"]
 PROCESSES = ("swarm", "api", "controller", "hive")
-pytestmark = pytest.mark.feature("stack-starts-on-records")
 
 
 def read(path: Path) -> dict[str, Any]:
@@ -24,6 +23,7 @@ def unset(value: object) -> str:
     return re.sub(r"\$\{\w+:-([^{}]*)\}", r"\1", str(value))
 
 
+@pytest.mark.feature("stack-starts-on-records")
 @pytest.mark.parametrize("path", FILES, ids=["repository", "packaged"])
 def test_the_stack_holds_no_redis_service_volume_port_or_password(path: Path) -> None:
     stack = read(path)
@@ -34,6 +34,7 @@ def test_the_stack_holds_no_redis_service_volume_port_or_password(path: Path) ->
     assert ":?" not in path.read_text()
 
 
+@pytest.mark.feature("stack-starts-on-records")
 @pytest.mark.parametrize("path", FILES, ids=["repository", "packaged"])
 @pytest.mark.parametrize("service", PROCESSES)
 def test_every_process_of_the_stack_gets_the_store_and_the_nats_address(path: Path, service: str) -> None:
@@ -45,6 +46,7 @@ def test_every_process_of_the_stack_gets_the_store_and_the_nats_address(path: Pa
     assert set(read(path)["services"][service]["depends_on"]) >= {"nats"}
 
 
+@pytest.mark.feature("stack-starts-on-records")
 @pytest.mark.parametrize("path", OVERLAYS, ids=["repository", "packaged"])
 def test_the_nats_port_is_published_only_behind_a_required_login(path: Path) -> None:
     assert "ports" not in read(ROOT / "compose.yaml")["services"]["nats"]

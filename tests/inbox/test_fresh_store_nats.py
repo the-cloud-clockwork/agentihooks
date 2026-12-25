@@ -19,7 +19,6 @@ from tests.events.nats_server import running
 pytestmark = [
     pytest.mark.wall_clock,
     pytest.mark.xdist_group("nats-inbox"),
-    pytest.mark.feature("stack-starts-on-records"),
 ]
 CHECKOUT = Path(__file__).resolve().parents[2]
 ADDRESSES = ("REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL")
@@ -54,6 +53,7 @@ def plain(url: str) -> Answering:
     return Answering(open_bus(BusConfig(backend="nats", url=url, provision=False)), BUCKET, LOGIN_BUCKET)
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_the_first_process_makes_the_buckets_and_opens_the_gate(fresh: str) -> None:
     client = StoreClient(None, open_records)
     client.set("agentihooks:swarm:first", "kept")
@@ -62,6 +62,7 @@ def test_the_first_process_makes_the_buckets_and_opens_the_gate(fresh: str) -> N
     assert StoreClient(None, lambda: seen).get("agentihooks:swarm:first") == "kept"
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_a_gate_that_says_redis_is_left_alone(fresh: str) -> None:
     other = Answering(open_bus(BusConfig(backend="nats", url=fresh)), BUCKET, LOGIN_BUCKET)
     other.provision()
@@ -69,6 +70,7 @@ def test_a_gate_that_says_redis_is_left_alone(fresh: str) -> None:
     assert open_records().get(GATE).value == ON_REDIS.encode()
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_two_processes_that_start_at_once_end_with_one_open_store(fresh: str) -> None:
     opened = (
         "from scripts.inbox.record_client import GATE, open_records; print(open_records().get(GATE).value.decode())"
@@ -80,6 +82,7 @@ def test_two_processes_that_start_at_once_end_with_one_open_store(fresh: str) ->
     assert [each.communicate(timeout=60)[0].decode().strip() for each in both] == [ON_RECORDS, ON_RECORDS]
 
 
+@pytest.mark.feature("stack-starts-on-records")
 def test_a_controller_pass_runs_on_a_fresh_server_with_no_store_and_no_redis_named(fresh: str) -> None:
     done = subprocess.run(
         [sys.executable, "-c", PASS, "run", "--once"],
