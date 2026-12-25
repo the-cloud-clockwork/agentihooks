@@ -97,9 +97,10 @@ def forced(entry: Mapping[str, Any]) -> bool:
 
 def standing_end(entry: Mapping[str, Any]) -> int:
     """The end of a canon note, a register rule or a shipped condition, in epoch milliseconds: seven days after its
-    `at`, counted from STANDING_SHIPPED_AT_MS when it is older or undated. An earlier `ends_at` holds; a later one
-    holds only beside the operator's words in `forced`."""
-    limit = max(to_ms(entry.get("at")) or 0, STANDING_SHIPPED_AT_MS) + DEFAULT_TTL_MS
+    `renewed_at`, else its `at`, counted from STANDING_SHIPPED_AT_MS when that is older or missing. An earlier
+    `ends_at` holds; a later one holds only beside the operator's words in `forced`."""
+    written = to_ms(entry.get("renewed_at")) or to_ms(entry.get("at")) or 0
+    limit = max(written, STANDING_SHIPPED_AT_MS) + DEFAULT_TTL_MS
     explicit = to_ms(entry.get("ends_at"))
     if explicit is None:
         return limit
