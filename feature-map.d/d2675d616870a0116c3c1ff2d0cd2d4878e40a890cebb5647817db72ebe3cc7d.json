@@ -2,7 +2,7 @@
   "id": "stack-starts-on-records",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-records-default-on",
-  "behaviour": "With nothing set the swarm keeps its keys in NATS records. An explicit AGENTIHOOKS_SWARM_STORE wins, and a process that names a Redis address and no store keeps that Redis. The chart and the Compose stack with no value set start no Redis, give every swarm process the address of their own NATS, and turn on AGENTIHOOKS_SWARM_STORE_CREATE, with which the first process makes the record buckets and sets a missing gate to records; no other host does that, and neither does a process that names a Redis address. The Compose NATS is reached from the host only behind a login. swarm init refuses an older stack whose settings still hold a Redis password and changes nothing. The stack takes a new swarm on its own ledger folder with no Redis named, while any other scratch ledger folder still needs a store of its own.",
+  "behaviour": "With nothing set the swarm keeps its keys in NATS records. An explicit AGENTIHOOKS_SWARM_STORE wins, and a process that names a Redis address and no store keeps that Redis. The chart and the Compose stack with no value set start no Redis, give every swarm process the address of their own NATS, and turn on AGENTIHOOKS_SWARM_STORE_CREATE, with which the first process makes the record buckets and sets a missing gate to records; no other host does that, and neither does a process that names a Redis address. The Compose NATS is reached from the host only behind a login. swarm init refuses an older stack whose settings still hold a Redis password and changes nothing. With that password still set the Compose files turn the create setting off, so a plain docker compose up opens no empty store beside the old keys. The stack takes a new swarm on its own ledger folder with no Redis named, while any other scratch ledger folder still needs a store of its own.",
   "seam": "scripts.events.config.on_records and creates_store, scripts.inbox.record_client.open_records and scripts.swarm.controller.main over a fresh nats-server, compose.yaml and its packaged copy, scripts.swarm.stack_init.init, and helm template of the chart through tests/chart_records.py",
   "tests": [
     "tests/events/test_store_rule.py::test_nothing_set_means_nats_records",
@@ -18,6 +18,7 @@
     "tests/inbox/test_fresh_store_nats.py::test_a_controller_pass_runs_on_a_fresh_server_with_no_store_and_no_redis_named",
     "tests/test_stack_without_redis.py::test_the_stack_holds_no_redis_service_volume_port_or_password",
     "tests/test_stack_without_redis.py::test_every_process_of_the_stack_gets_the_store_and_the_nats_address",
+    "tests/test_stack_without_redis.py::test_a_stack_that_still_holds_a_redis_password_opens_no_empty_store",
     "tests/test_stack_without_redis.py::test_the_nats_port_is_published_only_behind_a_required_login",
     "tests/swarm/test_stack_old_redis.py::test_an_older_stack_on_redis_is_refused_and_left_as_it_was",
     "tests/swarm/test_stack_old_redis.py::test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis",

@@ -161,7 +161,7 @@ A standalone Claude Code or Codex session uses profiles and hooks without a swar
 
 ## Move an older stack off its Redis
 
-Older releases kept the swarm's keys in a `redis` service of the stack. The stack no longer starts one, so `swarm init` refuses a stack whose `.env` still holds `SWARM_REDIS_PASSWORD`, changes nothing and leaves it running. Move its keys into the stack's NATS once, while the old stack files are still in place:
+Older releases kept the swarm's keys in a `redis` service of the stack. The stack no longer starts one, so `swarm init` refuses a stack whose `.env` still holds `SWARM_REDIS_PASSWORD`, changes nothing and leaves it running. A plain `docker compose up` with that `.env` never opens an empty store in NATS either: the swarm's commands fail there until the keys are moved. Move its keys into the stack's NATS once, while the old stack files are still in place:
 
 1. Go to the stack, take the image that has the move command and stop everything but `redis` and `nats`. Stop hives and agents that use the stack too:
 
@@ -188,10 +188,11 @@ Older releases kept the swarm's keys in a `redis` service of the stack. The stac
    ```bash
    docker compose --project-name "$project" down
    sed -i '/^SWARM_REDIS_/d' .env
+   unset AGENTIHOOKS_SWARM_REDIS_URL
    agentihooks swarm init my-swarm
    ```
 
-   Source the new `client.env` in every shell that uses the stack. Keep the `redis-data` volume until the swarm has run on NATS for as long as you want a way back.
+   The `unset` matters: a shell that loaded the old `client.env` still names the old Redis, and a named Redis wins over the stack's NATS. Source the new `client.env` in every shell that uses the stack. Keep the `redis-data` volume until the swarm has run on NATS for as long as you want a way back.
 
 ## Adopt an existing workstation ledger
 
