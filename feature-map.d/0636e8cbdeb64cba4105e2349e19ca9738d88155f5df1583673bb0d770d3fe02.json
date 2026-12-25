@@ -2,14 +2,17 @@
   "id": "guard-words-outside-paste",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-words-outside-paste",
-  "behaviour": "Every word that opens a guard counts only when the operator typed it outside a pasted block: the release, branch and pull request signals, disable controls and its forms, lift the NAME gate, claude-md-max-lines=N, the quota push words, allow-master-coding and operator on. An inbox message, a swarm delivery, a message of another session, a cron or wakeup prompt and a pasted text open none of them; words typed beside a paste open their guard alone. The words that close a guard, enable controls, deny-master-coding and operator off, also work from inside a paste of a prompt he typed. Codex and Copilot mark no pasted text of their own, so there a paste reads as typed.",
-  "seam": "hooks.hook_manager.on_user_prompt_submit, observed through the state each guard reads",
+  "behaviour": "Every word that opens a guard counts only when the operator typed it outside a pasted block: the release, branch and pull request signals, disable controls and its forms, lift the NAME gate, claude-md-max-lines=N, the quota push words, allow-master-coding and operator on. An inbox message, a swarm delivery, a message of another session, a cron or wakeup prompt and a pasted text open none of them; words typed beside a paste open their guard alone. The words that close a guard, enable controls, deny-master-coding and operator off, also work from inside a paste of a prompt he typed. An answer to the question tool opens the release, hotfix, branch, pull request and controls guards on the option he chose and on his notes outside a pasted block, never on the preview or description an agent wrote. Codex and Copilot mark no pasted text of their own, so there a paste reads as typed.",
+  "seam": "hooks.hook_manager.on_user_prompt_submit and on_post_tool_use, observed through the state each guard reads",
   "tests": [
     "tests/context/test_guard_words_outside_paste.py::test_words_he_did_not_type_open_nothing",
     "tests/context/test_guard_words_outside_paste.py::test_a_cron_prompt_opens_nothing",
     "tests/context/test_guard_words_outside_paste.py::test_typed_words_beside_a_paste_of_every_word_open_their_guard_alone",
     "tests/context/test_guard_words_outside_paste.py::test_every_harness_opens_on_typed_words_alone",
     "tests/context/test_guard_words_outside_paste.py::test_a_closing_word_inside_a_paste_still_closes",
+    "tests/context/test_guard_words_outside_paste.py::test_words_the_agent_wrote_in_an_option_or_he_pasted_in_a_note_open_nothing",
+    "tests/context/test_guard_words_outside_paste.py::test_an_answer_opens_the_guard_he_chose_or_typed_and_no_other",
+    "tests/context/test_guard_words_outside_paste.py::test_a_note_with_the_closing_words_in_a_paste_still_restores_the_controls",
     "tests/context/test_lockdown_typed_words.py::test_the_check_fails_when_a_step_opens_nothing"
   ]
 }

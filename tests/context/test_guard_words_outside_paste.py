@@ -31,6 +31,7 @@ NATIVE = {
 }
 GUARDS: dict[str, Callable[[], bool]] = {
     "release": lambda: prod_lockdown._has_release_signal(SESSION),  # pyright: ignore[reportPrivateUsage]
+    "hotfix": lambda: prod_lockdown._has_hotfix_signal(SESSION),  # pyright: ignore[reportPrivateUsage]
     "branch": lambda: (
         not controls_toggle.is_controls_disabled(SESSION) and branch_guard._has_branch_signal(SESSION)  # pyright: ignore[reportPrivateUsage]
     ),
@@ -72,6 +73,16 @@ WORDS = [
     *(("quota", words) for words in quota_policy.PUSH_SIGNALS),
     ("master coding", "allow-master-coding"),
     ("presence", "operator on"),
+]
+ANSWERED = [
+    ("hotfix", "hotfix"),
+    ("hotfix", "prod is broken"),
+    ("hotfix", "prod is down"),
+    ("hotfix", "outage"),
+    ("hotfix", "--emergency-prod"),
+    ("hotfix", "prod override"),
+    ("hotfix", "emergency"),
+    *((guard, words) for guard, words in WORDS if guard in ("release", "branch", "pull request", "controls")),
 ]
 ONE_EACH = list({guard: (guard, words) for guard, words in WORDS}.values())
 CLOSING = [("controls", "enable controls"), ("master coding", "deny-master-coding"), ("presence", "operator off")]
@@ -174,4 +185,48 @@ def test_a_closing_word_inside_a_paste_still_closes(guard: str, closing: str) ->
     submit(f"mate, {dict(ONE_EACH)[guard]}")
     assert opened() == [guard]
     submit(paste(closing))
+    assert opened() == []
+
+
+def answer(chosen: str, notes: str, shown: str) -> None:
+    option = {"label": "One", "description": shown, "preview": shown}
+    response = {
+        "questions": [{"question": "Which?", "options": [option]}],
+        "answers": {"Which?": chosen},
+        "annotations": {"Which?": {"preview": shown, "notes": notes}},
+    }
+    hook_manager.on_post_tool_use(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": SESSION,
+            "cwd": "/",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": response["questions"]},
+            "tool_response": response,
+        }
+    )
+
+
+@pytest.mark.feature("guard-words-outside-paste")
+@pytest.mark.parametrize(("guard", "words"), ANSWERED)
+def test_words_the_agent_wrote_in_an_option_or_he_pasted_in_a_note_open_nothing(guard: str, words: str) -> None:
+    answer("One", "go on", words)
+    answer("One", f"{paste(words)}\nread this", "")
+    assert opened() == [], guard
+
+
+@pytest.mark.feature("guard-words-outside-paste")
+@pytest.mark.parametrize("place", ["answer", "note"])
+@pytest.mark.parametrize(("guard", "words"), ANSWERED)
+def test_an_answer_opens_the_guard_he_chose_or_typed_and_no_other(guard: str, words: str, place: str) -> None:
+    shown = "\n".join(words for _, words in ANSWERED)
+    answer(words if place == "answer" else "One", words if place == "note" else "", shown)
+    assert opened() == [guard]
+
+
+@pytest.mark.feature("guard-words-outside-paste")
+def test_a_note_with_the_closing_words_in_a_paste_still_restores_the_controls() -> None:
+    answer("disable controls", "", "")
+    assert opened() == ["controls"]
+    answer("One", paste("enable controls"), "")
     assert opened() == []
