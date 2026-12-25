@@ -1,11 +1,12 @@
 """The fresh session check that a session's own home holds a digest for every bundle section it loads."""
 
+import json
 from pathlib import Path
 
 import pytest
 import yaml
 
-from scripts.profiles import doctrine, render
+from scripts.profiles import doctrine, render, sources
 from scripts.swarm import fresh_proof
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
@@ -29,6 +30,25 @@ OWNED = (
     "ANTON-CORE-CI-MANIFESTO#2.1",
     "ANTON-CORE-CI-MANIFESTO#5",
 )
+
+
+def digested_home(root: Path, bundle: Path) -> Path:
+    """Write a home that loads one manifesto of the bundle and holds its digest."""
+    home, key = root / "engineer" / "claude", "ANTON-PLATFORM-SETUP"
+    files = {f"{key}#preamble": "doctrine/docs/000.md"}
+    docs = [
+        {"id": name, "group": key, "description": "", "place": "demand", "file": file} for name, file in files.items()
+    ]
+    section = {"digest": "What it holds.", "triggers": [], "enforcements": [], "assets": {}}
+    sidecar = {"instructions": "", "sections": dict.fromkeys(files, section)}
+    record = {"home": str(home), "aliases": {}, "load": {"role": [0, 0]}, "docs": docs, "sidecar": sidecar}
+    (home / "doctrine" / "docs").mkdir(parents=True)
+    (home / "doctrine" / "docs" / "000.md").write_text("Setup.\n")
+    (home / "doctrine" / "index.json").write_text(json.dumps(record))
+    (home / "CLAUDE.md").write_text("Persona.\n")
+    row = {"locator": {"repo": str(bundle.resolve()), "path": f"manifestos/{key}.md"}}
+    sources.write(sources.path("engineer", "claude", root), [row])
+    return home
 
 
 def _sidecar(**digests: str) -> str:
