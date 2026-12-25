@@ -111,4 +111,4 @@ def test_swarm_status_prints_each_agents_hive(monkeypatch, capsys):
     start = next(i for i, line in enumerate(lines) if line.startswith("Agent\t"))
     head, *rows = [line.split("\t") for line in lines[start : start + 3]]
     column = head.index("Hive")
-    assert {row[0]: row[column] for row in rows} == {names["desk"]: "desk", names[""]: "-"}
+    assert {row[0]: row[column] for row in rows} == {names["desk"]: "unnamed hive", names[""]: "-"}

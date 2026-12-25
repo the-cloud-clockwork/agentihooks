@@ -1119,6 +1119,47 @@ def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> N
     assert resolved("pull_request", "refs/pull/7/merge")["group"] == "tests-pull_request-7"
 
 
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize("change", [None, "group", "queue", "cancel", "push"])
+def test_the_tests_workflow_may_keep_a_dispatch_without_a_head_out_of_the_gate_group(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    updated = copy.deepcopy(baseline)
+    block: dict[str, Any] = {**lanes.NAMED_GATE_CONCURRENCY}
+    updated["concurrency"] = block
+    if change == "group":
+        block["group"] = block["group"].replace("inputs.head", "github.actor")
+    elif change == "queue":
+        block["queue"] = lanes.GATE_CONCURRENCY["queue"]
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "push":
+        updated["on" if "on" in updated else True]["push"] = {"branches": ["dev"]}
+    assert bool(lanes.problems(updated, baseline)) == (change is not None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    ("ref", "head", "group", "queue"),
+    [
+        ("refs/heads/dev", "a" * 40, "promotion-dev", "single"),
+        ("refs/heads/dev", "", "hosted-lane-a", "max"),
+        ("refs/heads/task", "", "hosted-lane-a", "max"),
+        ("refs/heads/task", "a" * 40, "hosted-lane-a", "max"),
+    ],
+)
+def test_only_a_dispatch_on_dev_that_names_a_head_joins_the_gate_group(
+    ref: str, head: str, group: str, queue: str
+) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    found = _resolve(
+        dict(lanes.NAMED_GATE_CONCURRENCY), {"head": head}, event_name="workflow_dispatch", ref=ref, run_id="42"
+    )
+    assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:

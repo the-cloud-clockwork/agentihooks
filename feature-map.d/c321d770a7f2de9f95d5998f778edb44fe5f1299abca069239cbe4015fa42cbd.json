@@ -4,6 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slow-test-worker-crash",
   "behaviour": "A test that runs out of its time limit in a parallel worker fails as a timeout with its name and limit, and the flake record and the run warnings count it apart from a worker crash; a worker that dies by itself stays a crash, and a test that replaced the process exit still ends at its limit.",
   "seam": "Crash report of a parallel pytest run, the flake record and the warnings of both unit jobs",
+  "semgrep_rule": "feature-unit-timeout-names-the-test",
   "tests": [
     "tests/test_ci_leg_evidence.py::test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout",
     "tests/test_ci_leg_evidence.py::test_the_limit_ends_the_worker_with_the_real_exit_when_a_test_replaced_it",

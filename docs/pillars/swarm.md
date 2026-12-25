@@ -75,7 +75,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   with its pane kept and the successor opens in the same pane with the seed and the handoff as its opening prompt.
 - A live master stays in its seat for 300 seconds after the operator's last typed message, and until the turn that
   message started ends, by the same rule as the master of a ledger swarm. A cron, a delivery, a text of the quick tick
-  and an opening prompt never restart the counter. A handoff given meanwhile is accepted and completes itself; a second
+  and an opening prompt never restart the counter. Text he wrote and has not sent holds the master too, see
+  [Keep going past the limit](#keep-going-past-the-limit). A handoff given meanwhile is accepted and completes itself; a second
   `quick handoff` is not needed. `--adopt` from the master's own pane takes the handoff back, and so does his
   `keep going`, until he types the handoff word (see [Keep going past the limit](#keep-going-past-the-limit)). `quick relaunch master
   --force` and `quick stop` are refused meanwhile. The close after a quota handoff waits too, a session refresh waits
@@ -4238,6 +4239,10 @@ the last capacity decision. A pool reading reports Pods, CPU and memory requeste
 against the declared budget and how many more fit. A zero room holds new spawns;
 manual scaling still obeys the host room gate.
 
+Both commands print each hive by its registry name, such as `hive-jr63`, or
+`unnamed hive` while it has none, in the host room, hive, binding limit, refusal and exit
+hold lines and the Hive column of the agent rows. `--json` keeps the hive id.
+
 The host pressure alert is always off in deployed mode, even when worker room is
 available. After the pressure check records that state, `status` prints:
 
@@ -4321,12 +4326,21 @@ to answer him. A dead master is replaced at once, whatever he typed, and the wor
 time are kept beside the time he last typed, in a file on the master's machine first and then in the swarm's store; a
 quick master keeps them in its seat folder.
 
+Text he wrote and has not sent holds a live master too, for as long as it stands in the input line and 300 seconds more,
+so the counter starts again when he deletes it. A faint suggestion of Claude Code, a choice on screen and a text the swarm
+typed hold nothing. A pane that cannot be read holds; one that is gone, and a master whose process ended, do not. The
+line is read on the master's machine, by whoever asks there and by the hive at each heartbeat, which sends the time to the
+store for a tick that runs elsewhere. No hook reads the pane. The exit record of a session, in
+`~/.agentihooks/session-exits/`, names what stood in the input line: `input_text` when he wrote it, `input_suggestion`
+when it was a faint suggestion.
+
 `tests/acceptance/test_master_seat_words.py` holds the table of every combination of the master's state, keep going, the
 hold, the reason for the end and the kind of swarm. `scripts.swarm.operator_grace` is the one place that decides, and a
 Semgrep rule refuses a second.
 
-`agentihooks swarm <id> seat-words-smoke [--kind normal|quick]` plays the chain live, in about fifteen minutes: a message,
-a handoff that is held, keep going, five quiet minutes, the handoff word, five quiet minutes and the successor. Then it
+`agentihooks swarm <id> seat-words-smoke [--kind normal|quick]` plays the chain live, in about twenty minutes: a message,
+a handoff that is held, keep going, five quiet minutes, the handoff word, six minutes with unsent text in the input line,
+five quiet minutes and the successor. Then it
 asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
 question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger

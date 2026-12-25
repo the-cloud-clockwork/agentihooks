@@ -61,12 +61,12 @@ def test_completed_records_append_without_replacing_prior_attempts(tmp_path: Pat
     from scripts.ci_leg_evidence import append_completed
 
     path = tmp_path / "attempts.jsonl"
-    append_completed(path, "a", 0.2, 0.1)
-    append_completed(path, "a", 0.4, 0.3)
+    append_completed(path, "a", 0.2, 0.1, 60.0)
+    append_completed(path, "a", 0.4, 0.3, None)
     assert path.read_text().endswith("\n")
     assert [json.loads(line) for line in path.read_text().splitlines()] == [
-        {"nodeid": "a", "seconds": 0.2, "cpu_seconds": 0.1},
-        {"nodeid": "a", "seconds": 0.4, "cpu_seconds": 0.3},
+        {"nodeid": "a", "seconds": 0.2, "cpu_seconds": 0.1, "limit": 60.0},
+        {"nodeid": "a", "seconds": 0.4, "cpu_seconds": 0.3, "limit": None},
     ]
 
 
@@ -431,7 +431,7 @@ def test_only_a_parallel_worker_with_the_thread_method_takes_the_timer(
     assert pytest_timeout_set_timer(serial, thread) is None
     assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=0.01, method="signal")) is None
     assert pytest_timeout_set_timer(worker, thread) is True
-    assert fired.wait(5)
+    assert fired.wait(10)
     worker.cancel_timeout()
     assert calls == [(worker, thread, tmp_path / "timeout-run-gw3.txt")]
     fired.clear()

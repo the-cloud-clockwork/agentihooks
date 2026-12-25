@@ -304,11 +304,11 @@ def _ensure_graded(pod: Pod, lease: Lease) -> None:
 
 def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     """Run the static gate the lease names over its head, with its base and grader trees and the context of its lease
-    fields and the secrets its steps read, on the venv of the head's lockfile, cutting every folder inside root; a
-    gate whose step rewrites its tree runs in a private tree of the head, dropped when it ends, and every other in
-    the shared one; the report counts the git and uv cache lookups it made, and each secret value the steps printed
-    reads *** in the log and the summary, as Actions masks it. A lease that names a graded commit reads and checks
-    out that test merge instead of the bare head."""
+    fields and the secrets its steps read, on a view of the venv of the head's lockfile that finds the project in the
+    tree it grades, cutting every folder inside root; a gate whose step rewrites its tree runs in a private tree of
+    the head, dropped when it ends, and every other in the shared one; the report counts the git and uv cache lookups
+    it made, and each secret value the steps printed reads *** in the log and the summary, as Actions masks it. A
+    lease that names a graded commit reads and checks out that test merge instead of the bare head."""
     take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
@@ -320,8 +320,9 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         found = gate(grader, lease.unit.members[0])
         venv, built = venvs.venv_for(lockfile_digest(head), head, pod.venvs, pod.build)
         context = _context(lease, found, pod.secrets)
-        options = run_static.Settings(root, venv, pod.ports, pod.whitelist, pod.timeout, context, slots=lease.slots)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
+        viewed = private.enter_context(venvs.graded(venv, tree, root))
+        options = run_static.Settings(root, viewed, pod.ports, pod.whitelist, pod.timeout, context, slots=lease.slots)
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)
         seconds = pod.clock() - started

@@ -181,10 +181,15 @@ def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> No
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     grade = jobs["launch-hotfix"]
     assert grade["name"] == "Launch hotfix grade"
-    assert set(grade["needs"]) == {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
-    assert enabled(grade["if"], "workflow_dispatch", {})
+    suite = {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
+    assert set(grade["needs"]) == suite | {"admission"}
+    needs = _graded_needs(grade)
+    needs["unit"].result = "failure"
+    assert enabled(grade["if"], "workflow_dispatch", needs)
     for event in ("pull_request", "merge_group", "push"):
-        assert not enabled(grade["if"], event, {})
+        assert not enabled(grade["if"], event, needs)
+    needs["admission"].result = "failure"
+    assert not enabled(grade["if"], "workflow_dispatch", needs)
     assert "launch-hotfix" not in jobs["gate-required"]["needs"]
     assert grade["permissions"] == {"contents": "read"}
     token = next(step for step in grade["steps"] if step.get("id") == "app-token")["with"]

@@ -1053,6 +1053,8 @@ def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_s
         assert not check()
     with patch.object(execution, "_resolve", unmoved):
         assert not check()
+    with patch.object(execution, "UNLAUNCHED_STATES", ("starting",)):
+        assert not check()
 
 
 @pytest.mark.feature("agent-record-older-copy-never-wins")

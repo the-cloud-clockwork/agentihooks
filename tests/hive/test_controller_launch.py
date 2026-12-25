@@ -1148,6 +1148,20 @@ def test_acknowledgement_preserves_the_complete_launch_metadata(setup, route):
     assert (live.launched_at, live.overlays, live.launch_timings) == (1234, ["tuner"], {"harness_at": 1300})
 
 
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_a_copy_listed_while_the_hive_launches_never_puts_launching_back(setup: SimpleNamespace) -> None:
+    _, order, ack = live_order(setup)
+    [copy] = setup.store.agents("fixture")
+    assert (copy.state, copy.launched_at) == ("launching", 0)
+    assert setup.launcher.complete(order, ack).ok
+
+    setup.store.put_agent("fixture", replace(copy, idle_ticks=2))
+
+    [agent] = setup.store.agents("fixture")
+    assert (agent.state, agent.pane_id, agent.launched_at, agent.idle_ticks) == ("working", "pane", 1234, 2)
+    assert setup.store.execution("fixture", order.execution_id).state == "working"
+
+
 @pytest.mark.feature("hive-admission-pending-launches")
 def test_a_live_acknowledgement_releases_its_admission_reservation(setup: SimpleNamespace) -> None:
     from scripts.hive import admission

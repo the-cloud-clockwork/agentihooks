@@ -14,9 +14,10 @@ import pytest
 from _pytest.faulthandler import fault_handler_stderr_fd_key
 
 
-def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float) -> None:
+def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float, limit: float | None) -> None:
     with path.open("a") as stream:
-        stream.write(json.dumps({"nodeid": nodeid, "seconds": seconds, "cpu_seconds": cpu_seconds}) + "\n")
+        row = {"nodeid": nodeid, "seconds": seconds, "cpu_seconds": cpu_seconds, "limit": limit}
+        stream.write(json.dumps(row) + "\n")
         stream.flush()
 
 
@@ -145,7 +146,7 @@ def pytest_handlecrashitem(crashitem: str, report: Any) -> None:
         return
     first, _, stacks = written.read_text(errors="replace").partition("\n")
     if first.startswith(timeout_label(crashitem)) and "+ Timeout +" in stacks:
-        report.longrepr = first
+        setattr(report, "longrepr", first)
 
 
 @pytest.hookimpl(optionalhook=True)

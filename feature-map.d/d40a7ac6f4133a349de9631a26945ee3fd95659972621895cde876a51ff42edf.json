@@ -1,0 +1,10 @@
+{
+  "id": "lab-static-unit-graded-project-view",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
+  "behaviour": "The steps of a lab static unit run on a view of the head's venv, made in the unit's run folder and removed when its gate ends, green or red. A step in any folder that imports hooks, scripts or profiles gets the graded head's module, a module only the copy installed in the shared venv holds is not found, that copy is absent from the site packages a type checker reads, and a file a step writes there never reaches the shared venv.",
+  "seam": "scripts.ci_lab.executors static over a real venv that holds an installed copy of the project",
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_static_steps_find_the_project_in_the_head_and_never_the_copy_installed_in_the_shared_venv"
+  ]
+}

@@ -111,6 +111,25 @@ def workflow_files(repository: str, commit: str) -> str:
     return next(str(entry["sha"]) for entry in entries if entry["path"] == ".github")
 
 
+def newer_round(repository: str, head: str, tip: str) -> bool:
+    """Whether a newer push starts the gate itself: its short set passed, it still runs, or GitHub lists none yet."""
+    runs = short_runs(repository)
+    own = max((run["run_number"] for run in runs if run["head_sha"] == head), default=0)
+    return all(run["head_sha"] != tip for run in runs) or any(
+        run["run_number"] > own and (run["status"] != "completed" or graded(repository, run["head_sha"]))
+        for run in runs
+    )
+
+
+def newer_gate(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
+    """The commit an unfinished gate run grades that is newer than the head and whose short set passed, else empty."""
+    for commit in dict.fromkeys(graded_head(run) for run in runs if run["status"] != "completed"):
+        order = _api(f"repos/{repository}/compare/{head}...{commit}?per_page=1")["status"]
+        if order == "ahead" and graded(repository, commit):
+            return commit
+    return ""
+
+
 def start(repository: str, head: str) -> str:
     """Start the gate on dev for the head, or say why there is nothing to grade."""
     base = gate_base(repository, head)
@@ -118,15 +137,18 @@ def start(repository: str, head: str) -> str:
         return f"{head} is already promoted; no gate run is due"
     tip = str(_api(f"repos/{repository}/commits/{BRANCH}")["sha"])
     if tip != head and workflow_files(repository, tip) != workflow_files(repository, head):
-        return (
-            f"{BRANCH} changed its workflow files after {head}, so no run can grade it; the next green push starts one"
-        )
+        refused = f"{BRANCH} changed its workflow files after {head}, so no run can grade it"
+        if newer_round(repository, head, tip):
+            return f"{refused}; the round of a newer push starts the gate"
+        raise SystemExit(f"{refused}, and no newer push is left to start a gate")
     query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
     runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
     if any(
         graded_head(run) == head and (run["status"] != "completed" or run["conclusion"] == "success") for run in runs
     ):
         return f"The gate already has a run for {head}"
+    if newer := newer_gate(repository, head, runs):
+        return f"The gate of the newer commit {newer} is not finished, so none starts for {head}"
     _run(
         "gh",
         "workflow",

@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 import pytest
 import yaml
 
-from scripts.ci_lab import lab_records, pods, relay, scheduler
+from scripts.ci_lab import lab_records, mutation_build, pods, relay, scheduler
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.digests import StaticInputs, Toolchain, static_key
 from scripts.ci_lab.intake import GradeRequest
@@ -176,6 +176,9 @@ def _expander(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: Mapping
     expander = built.ports.expander
     assert isinstance(expander, scheduler.MirrorExpander)
     expander.manifests = _no_tests
+    assert expander.builds.beside
+    assert built.builds is expander.builds
+    expander.builds = mutation_build.Builds()
     return expander
 
 

@@ -1198,6 +1198,8 @@ At 60 seconds pytest-timeout ends the worker process and the test fails with
 stacks go to a `timeout-` file in the leg evidence, and the job log shows them
 above that failure. The flake record counts it under `timeouts`, and under
 `crashes` only a worker that died by itself.
+A finished test that took more than nine tenths of its own limit raises the
+warning `Test close to its limit` on its unit leg.
 `pyproject.toml` sets no per test limit, so a local run has none.
 
 Before the split, one test replayed all fifteen scenarios through both entry

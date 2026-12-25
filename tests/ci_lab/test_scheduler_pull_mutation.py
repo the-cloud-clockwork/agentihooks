@@ -11,6 +11,7 @@ from scripts.ci_lab import scheduler
 from scripts.ci_lab.manifests import FetchPending, FetchUnanswered
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.worktrees import Mirror
+from scripts.ci_mutation import scope
 from scripts.dep_manifest import _git
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, plan, pull_plan, scrape, unit
@@ -126,7 +127,7 @@ def test_a_pull_request_head_whose_mutation_units_fail_to_build_expands_its_gate
     def failing(root: Path, base: str, head: str) -> dict[str, list[int]]:
         raise error
 
-    monkeypatch.setattr(scheduler.scope, "changes_since", failing)
+    monkeypatch.setattr(scope, "changes_since", failing)
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     found = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path).expand(suite.request(Priority.PULL_REQUEST))
     assert found == scheduler.frame(Priority.PULL_REQUEST, fixtures._tree(suite, suite.head), suite.base, {})

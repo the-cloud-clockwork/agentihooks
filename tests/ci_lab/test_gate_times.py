@@ -154,6 +154,22 @@ def test_a_grade_no_gate_run_asked_for_tells_no_times(
 
 
 @pytest.mark.feature("lab-gate-grade-times")
+@pytest.mark.parametrize("fault", ["", "no line", "a line for every grade"])
+def test_the_registered_check_fails_once_a_gate_grade_does_not_tell_its_times(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.ci_lab import gate_times
+    from scripts.feature_checks import gate_grade_times
+    from scripts.swarm import fresh_proof
+
+    if fault:
+        lines = [gate_grade_times.LINE] if fault == "a line for every grade" else []
+        monkeypatch.setattr(gate_times, "told", lambda *_: lines)
+    assert gate_grade_times.told() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-gate-grade-times"] is gate_grade_times.told
+
+
+@pytest.mark.feature("lab-gate-grade-times")
 def test_the_inbox_dates_a_gate_head_by_the_event_that_asked_for_it() -> None:
     delivery = recorded()
     [head] = scheduler.BusInbox(Consumer([delivery])).heads()

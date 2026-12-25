@@ -11,6 +11,9 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[1]
 START = "2026-10-09T07:00:00Z"
+ON_ADMITTED_DISPATCH = (
+    "${{ always() && github.event_name == 'workflow_dispatch' && needs.admission.result == 'success' }}"
+)
 
 
 def _job(name, created, completed, conclusion="success"):
@@ -222,7 +225,7 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
-        if job == ci_budget.SELF and jobs[job]["if"] == "${{ always() && github.event_name == 'workflow_dispatch' }}":
+        if job == ci_budget.SELF and jobs[job]["if"] == ON_ADMITTED_DISPATCH:
             return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
@@ -302,9 +305,9 @@ def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() ->
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
     beside = {"mutation-plan", "mutation-stats", "mutation"}
     graded = set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER} - beside
-    assert set(job["needs"]) == graded | {"sonar-after-unit"}
+    assert set(job["needs"]) == graded | {"sonar-after-unit", "admission"}
     assert ci_budget.SELF in gate["needs"]
-    assert job["if"] == "${{ always() && github.event_name == 'workflow_dispatch' }}"
+    assert job["if"] == ON_ADMITTED_DISPATCH
     assert "permissions" not in job and "continue-on-error" not in job
     mint, read, report = job["steps"][1:]
     assert mint["uses"] == "actions/create-github-app-token@v3.2.0"

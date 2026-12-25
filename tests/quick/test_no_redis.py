@@ -61,6 +61,8 @@ class Host:
         return seat
 
     def run(self, argv: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[1:3] == ["pane", "read"]:
+            return subprocess.CompletedProcess(argv, 0, "❯ \n", "")
         if argv[1:2] not in (["terminate-agent"], ["quick"]) and argv[1:3] != ["-m", "scripts.init_agent"]:
             return RUN(argv, **options)
         errors, code = io.StringIO(), 0

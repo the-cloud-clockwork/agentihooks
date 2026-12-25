@@ -1581,6 +1581,21 @@ def test_an_outage_never_hides_a_red_quality_gate(store: RedisStore, red_gate: b
     assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"] * red_gate
 
 
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_the_fresh_check_fails_once_the_watch_hides_a_red_gate_or_reports_missing_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import promotion_sonar_coverage
+
+    assert promotion_sonar_coverage.told_apart()
+    with monkeypatch.context() as hidden:
+        hidden.setattr(promotion_watch, "starves", lambda failed, lost: failed[0] == "sonar")
+        assert not promotion_sonar_coverage.told_apart()
+    with monkeypatch.context() as reported:
+        reported.setattr(promotion_watch, "coverage_consequence", lambda job, why, jobs: False)
+        assert not promotion_sonar_coverage.told_apart()
+
+
 def test_a_failed_unit_job_without_named_tests_keeps_its_job_cause(store):
     ledger = Ledger()
     refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], tests=()))

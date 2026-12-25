@@ -1,0 +1,10 @@
+{
+  "id": "promotion-names-unpublished-tag",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-release-notes-fit-limit",
+  "behaviour": "A promotion that finds an earlier stable tag of main without a GitHub release says so as a warning in its job, and still publishes its own release, also when the releases cannot be read.",
+  "seam": "the unpublished command of scripts/ci_release.sh, run by the release step of .github/workflows/promote.yml",
+  "tests": [
+    "tests/contracts/promotion/test_release.py::test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release"
+  ]
+}

@@ -408,6 +408,36 @@ def test_the_newest_pull_request_run_is_still_recovered(monkeypatch, no_sleep):
     assert api.posts() == [post(f"{RUNS}/cancel"), post(f"{RUNS}/rerun-failed-jobs")]
 
 
+GATE_RUN = {**RUN, "event": "workflow_dispatch", "workflow_id": 5, "head_branch": "dev", "run_number": 70}
+GATES = "repos/o/r/actions/workflows/5/runs?event=workflow_dispatch&branch=dev&per_page=100"
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize(
+    ("number", "status", "again"),
+    [(71, "pending", False), (71, "in_progress", False), (71, "completed", True), (69, "pending", True)],
+)
+def test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished(
+    monkeypatch: pytest.MonkeyPatch, no_sleep: None, number: int, status: str, again: bool
+) -> None:
+    pages = {
+        JOBS: lines(*stalled_run()),
+        RUNS: [json.dumps(GATE_RUN), json.dumps({**GATE_RUN, "status": "completed"})],
+        RUNNER_LIST: "anton-oss-light-live\n",
+        GATES: json.dumps({"workflow_runs": [{"run_number": number, "status": status}, GATE_RUN]}),
+    }
+    api = Api(pages)
+    monkeypatch.setattr(ci_lost_runner, "_api", api)
+    report = ci_lost_runner.watch("o/r", GATE_RUN, WORKFLOW, GRACE)
+    reruns = [post(f"{RUNS}/rerun-failed-jobs")] if again else []
+    assert api.posts() == [post(f"{RUNS}/cancel"), *reruns]
+    why = "first attempt lost its runner" if again else "a newer gate run is not finished"
+    assert (report["action"], report["reason"]) == (
+        "rerun" if again else "cancel",
+        f"runner lost on Gate — Required; {why}",
+    )
+
+
 def refused_cancel(monkeypatch, after):
     api = Api({JOBS: lines(*stalled_run()), RUNS: [json.dumps(RUN), json.dumps(after)], RUNNER_LIST: ""})
 

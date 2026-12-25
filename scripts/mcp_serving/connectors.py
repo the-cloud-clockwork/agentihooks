@@ -43,25 +43,35 @@ class CallerConnector(Provider):
         return await self._inner.list_tools() if await self._open() else []
 
     async def _get_tool(self, name: str, version: VersionSpec | None = None) -> Tool | None:
-        return await self._inner.get_tool(name, version) if await self._open() else None
+        if not await self._open():
+            return await super()._get_tool(name, version)
+        return await self._inner.get_tool(name, version)
 
     async def _list_resources(self) -> Sequence[Resource]:
         return await self._inner.list_resources() if await self._open() else []
 
     async def _get_resource(self, uri: str, version: VersionSpec | None = None) -> Resource | None:
-        return await self._inner.get_resource(uri, version) if await self._open() else None
+        if not await self._open():
+            return await super()._get_resource(uri, version)
+        return await self._inner.get_resource(uri, version)
 
     async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
-        return await self._inner.list_resource_templates() if await self._open() else []
+        if not await self._open():
+            return await super()._list_resource_templates()
+        return await self._inner.list_resource_templates()
 
     async def _get_resource_template(self, uri: str, version: VersionSpec | None = None) -> ResourceTemplate | None:
-        return await self._inner.get_resource_template(uri, version) if await self._open() else None
+        if not await self._open():
+            return await super()._get_resource_template(uri, version)
+        return await self._inner.get_resource_template(uri, version)
 
     async def _list_prompts(self) -> Sequence[Prompt]:
         return await self._inner.list_prompts() if await self._open() else []
 
     async def _get_prompt(self, name: str, version: VersionSpec | None = None) -> Prompt | None:
-        return await self._inner.get_prompt(name, version) if await self._open() else None
+        if not await self._open():
+            return await super()._get_prompt(name, version)
+        return await self._inner.get_prompt(name, version)
 
     @asynccontextmanager
     async def lifespan(self) -> AsyncGenerator[None]:

@@ -1,14 +1,19 @@
 """The gate run grades the commit its head input names: every checkout it reaches reads that commit, and its admission
 refuses a head that is not a commit of dev or whose workflow files dev has changed since."""
 
+import json
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
+
+from tests.contracts.ci_tiers.test_workflow import enabled
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -53,6 +58,47 @@ def test_every_checkout_the_gate_reaches_reads_the_graded_commit() -> None:
     assert len({file for file, _, _ in found}) >= 10
 
 
+class _Unset:
+    def __getattr__(self, name: str) -> str:
+        return ""
+
+
+def _ran(admitted: bool) -> set[str]:
+    """The jobs of a gate run that start when admission ends this way; one without a status function needs every need."""
+    jobs = _workflow("test.yml")["jobs"]
+    ended: dict[str, SimpleNamespace] = {}
+    while len(ended) < len(jobs):
+        before = len(ended)
+        for name, job in jobs.items():
+            needs = [job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", [])
+            if name in ended or not set(needs) <= ended.keys():
+                continue
+            held = {need: ended[need] for need in needs}
+            condition = job.get("if", True)
+            free = re.search(r"\b(always|cancelled|failure)\(\)", str(condition))
+            runs = (free or all(need.result == "success" for need in held.values())) and enabled(
+                condition, "workflow_dispatch", held
+            )
+            result = "failure" if name == "admission" and not admitted else "success" if runs else "skipped"
+            ended[name] = SimpleNamespace(result=result, outputs=_Unset())
+        assert len(ended) > before, jobs.keys() - ended.keys()
+    return {name for name, job in ended.items() if job.result == "success"}
+
+
+def _reads_head(job: dict[str, Any]) -> bool:
+    called = str(job.get("uses", ""))
+    text = (WORKFLOWS / called.rsplit("/", 1)[1]).read_text() if called.startswith("./") else json.dumps(job)
+    return "github.event.inputs.head" in text
+
+
+@pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
+def test_no_job_reads_the_sent_commit_after_admission_refused_it() -> None:
+    readers = {name for name, job in _workflow("test.yml")["jobs"].items() if _reads_head(job)}
+    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "hierarchy-cpu", "launch-hotfix"} <= readers
+    assert _ran(admitted=False) & readers == set()
+    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-stats-seed"} <= _ran(admitted=True)
+
+
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
 def test_the_promotion_code_comes_from_the_run_and_not_from_the_head_it_checks() -> None:
     steps = _workflow("promote.yml")["jobs"]["promote"]["steps"]
@@ -71,7 +117,8 @@ def test_the_run_title_names_the_graded_commit_only_when_it_is_not_the_runs_own(
     [
         (HEAD, "ahead", "same", "refs/heads/dev", ""),
         (TIP, "identical", "same", "refs/heads/dev", ""),
-        ("", "", "", "refs/heads/dev", ""),
+        ("", "", "", "refs/heads/dev", "name the proven commit"),
+        ("", "", "", "refs/heads/task", ""),
         (HEAD, "diverged", "same", "refs/heads/dev", "outside the history of dev"),
         (HEAD, "behind", "same", "refs/heads/dev", "outside the history of dev"),
         (HEAD, "ahead", "older", "refs/heads/dev", "workflow files of dev changed"),
