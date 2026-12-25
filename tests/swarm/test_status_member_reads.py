@@ -6,9 +6,9 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.gates import catalog, modes
+from scripts.gates import catalog, modes, progress
 from scripts.hive import auth, registry
-from scripts.swarm import capacity, cli, commands, idle, model_pick, status
+from scripts.swarm import capacity, cli, commands, idle, model_pick, stale_nudge, status
 from scripts.swarm.health import merge_stall
 from scripts.swarm.store import RedisStore
 from tests.swarm.test_status_batched_reads import opened, started
@@ -18,18 +18,21 @@ pytestmark = pytest.mark.unit
 
 NOW_S = 1_800_000_000
 NOW_MS = NOW_S * 1000
+MINUTE_MS = 60_000
 LAB = "https://github.com/the-cloud-clockwork/agentihooks/runs/123"
 EXPECTED = ""
 
 
-def swarm(monkeypatch: pytest.MonkeyPatch, count: int) -> RedisStore:
-    """A swarm seen from a host that is no hive member, with ``count`` agents over seven hives and two waits."""
+def swarm(monkeypatch: pytest.MonkeyPatch, count: int, age_s: int = 0) -> RedisStore:
+    """A swarm seen from a host that is no hive member, with ``count`` agents started ``age_s`` ago over seven hives and
+    two waits."""
     for name in ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "AGENTIHOOKS_HIVE_REDIS_URL"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(time, "time", lambda: float(NOW_S))
+    monkeypatch.setattr(time, "time", lambda: float(NOW_S - age_s))
     store = opened()
     store.update("sw", code="a1b2c3")
     agents = [started(store, number) for number in range(count)]
+    monkeypatch.setattr(time, "time", lambda: float(NOW_S))
     for hive, name in (("m1", "hive-jr63"), ("m2", "hive-k7m2")):
         registry.update(store.redis, hive, [f"name={name}"])
         registry.beat(store.redis, hive, {"heartbeat_at": NOW_MS, "beat_at": NOW_MS})
@@ -97,8 +100,17 @@ def test_plain_status_over_forty_agents_makes_no_more_requests_than_over_ten() -
 def test_plain_status_prints_every_line_for_agents_on_several_hives(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store = swarm(monkeypatch, 4)
-    config = store.config("sw")
+    store = swarm(monkeypatch, 6, age_s=3 * 3600)
+    names = [f"engineer@a1b2c3-000{number}" for number in range(1, 7)]
+    marks = progress.Progress(store.redis, "sw")
+    marks.outcome(names[0], "commit", NOW_MS - 50 * MINUTE_MS)
+    marks.outcome(names[3], "commit", NOW_MS - 5 * MINUTE_MS)
+    for _ in range(40):
+        marks.talk(names[3])
+    store.redis.set(idle.key("sw", stale_nudge.LAST, names[0]), NOW_MS - 9 * MINUTE_MS)
+    for name in names:
+        store.redis.set(store.key("sw", "pane-state", name), "working")
+    config: Any = store.config("sw")
     shown_modes = "  ".join(f"{name}={modes.label(mode)}" for name, mode in catalog.current(config.gates).items())
     capsys.readouterr()
 
