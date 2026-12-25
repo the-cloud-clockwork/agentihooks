@@ -44,13 +44,17 @@ class _Server:
         """Names no refusal, since this server refuses nothing."""
 
 
-def _told(loses: bool) -> bool:
-    """Whether the store tells a claim whose answer was lost as stored, over a server that loses it or stores it late."""
-    from nats.errors import TimeoutError as BusTimeout
+class _Prompt(_Server):
+    """Takes each message at once and keeps the last one of a subject."""
 
-    from scripts.inbox.records import Records, Step
+    async def request(self, subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> SimpleNamespace:
+        self.store(subject, headers)
+        return SimpleNamespace(data=b"{}")
 
-    server = _Server(loses)
+
+def _records(server: _Server) -> Any:
+    from scripts.inbox.records import Records
+
     bus: Any = SimpleNamespace(
         _config=SimpleNamespace(credentials=None),
         _loop=SimpleNamespace(run=asyncio.run),
@@ -60,10 +64,16 @@ def _told(loses: bool) -> bool:
     )
     records: Any = Records(bus, "probe")
     records._direct = False
+    return records
 
-    def claim(step: Step) -> None:
-        step.put("waiting", b"2")
-        step.put("item", b"claimed")
+
+def _claimed(records: Any, *keys: str) -> bool:
+    """Whether the store tells a claim that writes keys as stored."""
+    from nats.errors import TimeoutError as BusTimeout
+
+    def claim(step: Any) -> None:
+        for key in keys:
+            step.put(key, b"claimed")
 
     try:
         records.run(claim)
@@ -72,6 +82,34 @@ def _told(loses: bool) -> bool:
     return True
 
 
+def _told(loses: bool) -> bool:
+    """Whether the store tells a claim whose answer was lost as stored, over a server that loses it or stores it late."""
+    return _claimed(_records(_Server(loses)), "waiting", "item")
+
+
+def _told_in_shared_record(loses: bool) -> bool:
+    """The same for a claim held in one record alone, which another claimer writes before it is read back."""
+    from nats.errors import TimeoutError as BusTimeout
+
+    server = _Prompt(loses)
+    records, others = _records(server), _records(server)
+    publish = records._publish
+
+    async def unanswered(messages: Any, name: str) -> None:
+        if not loses:
+            await publish(messages, name)
+        await asyncio.to_thread(_claimed, others, "claims")
+        raise BusTimeout
+
+    records._publish = unanswered
+    return _claimed(records, "claims")
+
+
 def told_as_it_ends() -> bool:
     """Whether a claim the server stored after its answer was lost is told as stored, and one it lost as failed."""
     return _told(loses=False) and not _told(loses=True)
+
+
+def told_in_shared_record() -> bool:
+    """Whether a stored claim is told as stored though another writer changed its record since, and a lost one as failed."""
+    return _told_in_shared_record(loses=False) and not _told_in_shared_record(loses=True)
