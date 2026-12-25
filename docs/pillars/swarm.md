@@ -4304,6 +4304,11 @@ server. It keeps its record in the swarm and tells the front door master when it
 new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
 check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
 
+`python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, in about
+eight minutes: `master up` is killed once its session runs, and the hive that runs the session has to make the record
+whole in its next round after the launch lock ends. Then the slave has to sit within two ticks and the page has to count
+both under the hive `root` alone. No hive plays it by itself. It prints its record and ends with 1 when it is red.
+
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
 inside quotation marks, after an article ("the keep going") or spoken of ("this keep going is") is a mention, and one asked about ("why did you keep
