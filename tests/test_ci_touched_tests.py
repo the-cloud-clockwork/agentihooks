@@ -42,7 +42,9 @@ def run_in_a_worker(folder: Path, source: str) -> str:
     )
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
-    assert "crashed while running" in output
+    timed_out = source != DEATH
+    assert ("test_hung ran past its 1 second limit" in output) is timed_out, output
+    assert ("crashed while running" in output) is not timed_out, output
     assert "test_hung" in output
     return output
 

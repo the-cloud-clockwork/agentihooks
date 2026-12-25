@@ -361,6 +361,7 @@ def test_a_timed_out_worker_always_ends_and_writes_its_report(
     ended = Mock()
     capture = Mock()
     item = Mock()
+    item.nodeid = "t.py::test_slow"
     item.config.pluginmanager.get_plugin.side_effect = {"capturemanager": capture}.get
     settings = SimpleNamespace(timeout=60, method="thread")
 
@@ -376,6 +377,7 @@ def test_a_timed_out_worker_always_ends_and_writes_its_report(
     else:
         end_timed_out_worker(item, settings, report)
         assert copied == [(str(report), 1)]
+        assert report.read_text() == "Timeout: t.py::test_slow ran past its 60 second limit\n"
     capture.suspend_global_capture.assert_called_once_with()
     ended.assert_called_once_with(item, settings)
 
@@ -443,3 +445,34 @@ def test_the_report_of_a_worker_that_went_down_is_shown_once_it_exists(
     monkeypatch.delenv("CI_LEG_EVIDENCE")
     pytest_testnodedown(node, "Not properly terminated")
     terminal.write_line.assert_called_once()
+
+
+@pytest.mark.feature("test-timeout-reported-by-name")
+@pytest.mark.parametrize(
+    ("written", "named"),
+    [
+        ("Timeout: t.py::test_slow ran past its 60 second limit\n+++ Timeout +++\nstack \udcff\n", True),
+        ("Timeout: t.py::test_slow ran past its 60 second limit\n", False),
+        ("Timeout: t.py::test_other ran past its 60 second limit\n+++ Timeout +++\n", False),
+        (None, False),
+    ],
+    ids=["timed-out", "no-banner", "other-test", "no-report"],
+)
+def test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str | None, named: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.ci_leg_evidence import pytest_handlecrashitem
+
+    crash = "worker 'gw3' crashed while running 't.py::test_slow'"
+    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr=crash)
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    if written is not None:
+        (tmp_path / "timeout-run-gw3.txt").write_text(written, errors="surrogateescape")
+    pytest_handlecrashitem("t.py::test_slow", report)
+    assert report.longrepr == ("Timeout: t.py::test_slow ran past its 60 second limit" if named else crash)
+    report.longrepr = crash
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    pytest_handlecrashitem("t.py::test_slow", report)
+    assert report.longrepr == crash
