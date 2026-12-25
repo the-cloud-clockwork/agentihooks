@@ -14,6 +14,7 @@
     "tests/ci_lab/test_shared_stats.py::test_a_failing_trace_stays_red_and_stores_nothing",
     "tests/ci_lab/test_shared_stats.py::test_the_lab_stores_a_record_under_a_path_no_reindex_reads",
     "tests/ci_lab/test_shared_stats.py::test_the_store_calls_end_at_their_time_limit",
-    "tests/ci_lab/test_shared_stats.py::test_the_lease_api_signs_record_urls_only_for_the_holder_of_a_mutation_unit"
+    "tests/ci_lab/test_shared_stats.py::test_the_lease_api_signs_record_urls_only_for_the_holder_of_a_mutation_unit",
+    "tests/ci_lab/test_store.py::test_uploads_mint_a_get_and_a_put_url_for_a_shared_stats_record"
   ]
 }

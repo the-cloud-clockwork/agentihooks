@@ -112,6 +112,9 @@ class Signer:
     def upload_url(self, job: str, name: str) -> str:
         return f"{self.url}/{job}/{name}"
 
+    def record_url(self, method: str, name: str) -> str:
+        return f"{self.url}/{method}/{name}"
+
 
 class Slow:
     def __init__(self) -> None:
@@ -426,6 +429,9 @@ def test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_b
     class Presigned:
         def upload_url(self, job: str, name: str) -> str:
             return f"http://127.0.0.1:{port}/{job}/{name}?X-Amz-Credential=lab-access-key&X-Amz-Signature=f00dfeed"
+
+        def record_url(self, method: str, name: str) -> str:
+            raise NotImplementedError
 
     api = lease_api.serve("127.0.0.1", 0, lab, Presigned())
     _serving(api)

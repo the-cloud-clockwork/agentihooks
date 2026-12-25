@@ -22,6 +22,7 @@ __all__ = [
     "grade_prefix",
     "is_report",
     "manifest_folder",
+    "record_path",
     "unit_path",
     "upload_path",
 ]
@@ -45,6 +46,8 @@ class Objects(Protocol):
     def remove(self, path: str) -> None: ...
 
     def upload_url(self, path: str, expires_s: int) -> str: ...
+
+    def download_url(self, path: str, expires_s: int) -> str: ...
 
 
 def unit_path(kind: str, key: str, name: str) -> str:
@@ -82,6 +85,11 @@ def failed_path(job: str) -> str:
 def manifest_folder(slug: str) -> str:
     """Return the folder of a repository's packed dependency manifests, one <commit>.json per dev commit."""
     return f"{ROOT}manifests/{slug.replace('/', '--')}/"
+
+
+def record_path(name: str) -> str:
+    """Return the path of a mutation stats record the workers share, which no reindex reads as a verdict."""
+    return f"{ROOT}stats-records/{name}.json.gz"
 
 
 def is_report(path: str) -> bool:
@@ -137,6 +145,10 @@ class LocalObjects:
         """Return the file URL a local worker writes the object to; a local file never expires."""
         return contain(self.root, path).as_uri()
 
+    def download_url(self, path: str, expires_s: int) -> str:
+        """Return the file URL a local worker reads the object from; a local file never expires."""
+        return self.upload_url(path, expires_s)
+
 
 class S3Objects:
     """Objects in an S3 compatible bucket such as MinIO: conditional puts and presigned PUT URLs."""
@@ -172,6 +184,11 @@ class S3Objects:
         params = {"Bucket": self.bucket, "Key": self.prefix + path}
         return self.client.generate_presigned_url("put_object", Params=params, ExpiresIn=expires_s)
 
+    def download_url(self, path: str, expires_s: int) -> str:
+        """Return a presigned GET URL for the object."""
+        params = {"Bucket": self.bucket, "Key": self.prefix + path}
+        return self.client.generate_presigned_url("get_object", Params=params, ExpiresIn=expires_s)
+
 
 class Uploads:
     """The lease API upload signer: presigned PUT URLs for a leased job's report and log."""
@@ -183,3 +200,8 @@ class Uploads:
     def upload_url(self, job: str, name: str) -> str:
         """Return the URL a worker puts the job's report or log to."""
         return self.objects.upload_url(upload_path(job, name), self.expires_s)
+
+    def record_url(self, method: str, name: str) -> str:
+        """Return the URL a worker gets a shared stats record from, or puts it to."""
+        sign = self.objects.download_url if method == "get" else self.objects.upload_url
+        return sign(record_path(name), self.expires_s)

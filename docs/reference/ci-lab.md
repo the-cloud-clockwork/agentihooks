@@ -319,7 +319,7 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 
 | Port | Service | Serves |
 |---|---|---|
-| `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
+| `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle`, `POST /stats-urls` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
 | `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes`, and nothing else |
 | `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
@@ -1109,7 +1109,7 @@ The `ci-lab-worker` NetworkPolicy selects the worker pods by `app.kubernetes.io/
 |---|---|---|---|
 | Egress | `k8s-app: kube-dns` pods in `kube-system` | UDP and TCP 53 | Name lookups, such as `ci-lab-scheduler` |
 | Egress | The chart's scheduler pods in the release namespace | TCP 8800 | The lease API: lease polls, heartbeats, upload URLs and completions |
-| Egress | Pods matching `minio.pods`, `app: minio`, in the namespace `minio.namespace` | TCP `minio.port`, 9000 | The PUTs of each unit's report and log to the presigned URLs the scheduler hands out; see [Worker uploads](#worker-uploads) |
+| Egress | Pods matching `minio.pods`, `app: minio`, in the namespace `minio.namespace` | TCP `minio.port`, 9000 | The PUTs of each unit's report and log, and the GETs and PUTs of [shared stats records](#shared-stats-records), at the presigned URLs the scheduler hands out; see [Worker uploads](#worker-uploads) |
 | Ingress | `app.kubernetes.io/name: prometheus` pods in `monitoring` | TCP 9108 | The worker's `/metrics` |
 
 The policy has no `ipBlock`. GitHub, package indexes, the lab remote, the bus, Redis, the
@@ -3960,7 +3960,8 @@ before the runner starts: the scheduler and the worker disagree on the change, w
 as a surviving mutant.
 
 The stats request of a mutant unit reuses every record in `CI_LAB_MUTATION_CACHE` whose inputs
-still match, such as those the grade's stats units stored, and measures only the other test files.
+still match, such as those the grade's stats units stored, then takes the ones it lacks from the lab's
+object store, as [Shared stats records](#shared-stats-records) describes, and measures only the rest.
 A stats collection over test files that collect no test, such as a traced test module that holds no
 test, ends as a record with status 0 and no test: `run_mutation.collected_status` reads pytest's no
 tests collected exit code as 0 and keeps every other code, which still fails the collection.
@@ -4471,6 +4472,7 @@ redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
 |---|---|---|
 | `lab/<kind>/<digest>/report.json` | `Store.put` | `{"report": <report>, "verdict": <verdict>}` as JSON with sorted keys |
 | `lab/<kind>/<digest>/log.txt` | `Store.put` | The unit's log bytes as given |
+| `lab/stats-records/<digest>.json.gz` | A worker, through a [signed URL](#shared-stats-records) | One mutation stats record with the parts it refers to, as gzip JSON |
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
@@ -4706,6 +4708,45 @@ the host header, so a plain PUT of the bytes uploads the file:
 url="$(curl -fsS "$CI_LAB_SCHEDULER_URL/upload-url?job=$JOB&token=$TOKEN&name=log" | jq -r .url)"
 curl -fsS -X PUT --upload-file log.txt "$url"
 ```
+
+### Shared stats records
+
+`CI_LAB_MUTATION_CACHE` is private to a pod, so the workers share its records through the object store
+(`scripts.ci_lab.shared_stats`). A stats request, alone or before a mutant request, runs like this:
+
+1. The runner gets the request with `share` set. When the pod holds every record that fits, it answers the
+   stats and nothing else happens. When it lacks some, it traces nothing and names, per test file, the record's
+   key, the pointer the cache finds it by and the object's name.
+2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
+3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
+   and traces only the test files no record fits.
+4. The worker stores the records that run made and no object held.
+
+The key is the one of the test file's stats unit: the sha256 over the content of the test file and all it
+reaches, the configuration, the lockfile and the options. The object's name also covers the content of
+`run_mutation.py` and the Python version, so another runner or Python never meets an older record.
+
+The worker holds no store credentials and asks the lease API for the URLs, at most 500 names a call:
+
+```http
+POST /stats-urls
+{"job": "<job>", "token": "<lease token>", "method": "get", "names": ["<64 lowercase hex>"]}
+```
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"urls": {"<name>": "<signed URL>"}}` | The token holds the lease of a stats or mutant unit; `method` is `get` or `put`, and a URL allows only that |
+| 403 | `{"error": "lease token refused"}` | The token does not hold the lease |
+| 400 | `{"error": "bad request"}` | A unit of another kind, another method, or a name that is not 64 lowercase hex |
+
+The store only saves time. A missing object, a broken one, a refusal or no answer leaves the test file to be
+traced, and the unit's outcome is the one that trace gives. Fetching and storing each stop after 60 seconds, a
+call after 10, and the first call without an answer or with a server error ends that step. No unit waits for
+another, so two units that start together on two pods both trace. A broken object is replaced by the next worker
+that traces its file. The worker logs `ci-lab worker: stats records of <job>: <n> wanted, <m> from other workers`.
+
+Nothing in this package expires `lab/stats-records/`; give the prefix a lifecycle rule on the bucket. A record
+that expired is traced and stored again.
 
 ### Use the store
 

@@ -33,7 +33,7 @@ from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
-from scripts.ci_lab.shared_stats import Shared
+from scripts.ci_lab.shared_stats import CALL_SECONDS, Shared
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
@@ -175,7 +175,8 @@ class Pod:
     """What every adapter reads: the trees, the folder units run, report and keep venvs in, the sandbox ports and
     whitelist, the unit time limit, the clock that times a unit, the secrets static steps read, by name, and the
     scheduler's bundle port a static unit asks for a lease's graded commit its own store cannot fetch, when it
-    serves one, and the node's uv cache a venv build reads offline, when the worker names one."""
+    serves one, and the node's uv cache a venv build reads offline, when the worker names one, and the stats records
+    it shares with the lab's other workers, when it does."""
 
     trees: Trees
     root: Path
@@ -430,6 +431,24 @@ def _run(
     return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome.log
 
 
+def _recorded(
+    pod: Pod, settings: Mutation, lease: Lease, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
+) -> tuple[dict[str, Any] | None, Path]:
+    """Run a stats request. In a pod that shares records the runner first names the ones it lacks, which come from the
+    object store where another worker stored them, and the records this run makes are stored for the others; a run that
+    cannot name them, or a store that answers nothing, only leaves more to trace."""
+    if pod.records is None:
+        return _run(pod, root, grader, venv, request)
+    asked, log = _run(pod, root, grader, venv, {**request, "share": True})
+    if asked is not None and "wanted" not in asked:
+        return asked, log
+    lacking = pod.records.fetch(lease.job, lease.token, settings.cache, asked["wanted"] if asked else ())
+    result, log = _run(pod, root, grader, venv, request)
+    if result is not None:
+        pod.records.publish(lease.job, lease.token, settings.cache, lacking)
+    return result, log
+
+
 def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished:
     """Run a stats unit with the tree as root and the stats cache, or a mutant unit with the kill memory, budget, cap
     and the tests the stats records of the test files its manifest names show reaching its function, in a private
@@ -455,7 +474,7 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
         started = pod.clock()
         named = {"kind": unit.kind, "key": unit.key, "options": list(OPTIONS), "tree": str(tree)}
         stats = {**named, "kind": STATS, "root": str(tree), "cache": str(settings.cache)}
-        result, log = _run(pod, root, grader, venv, {**stats, "members": files})
+        result, log = _recorded(pod, settings, lease, root, grader, venv, {**stats, "members": files})
         if result is not None and unit.kind == MUTANT:
             tests = covering(result["stats"], function_of(unit.members[0]))
             graded = {"members": list(unit.members), "killers": str(settings.killers), "tests": tests}
@@ -491,7 +510,18 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     node_cache = Path(cache) if cache else None
     browsers = {contract.BROWSERS: allowed[contract.BROWSERS]} if contract.BROWSERS in allowed else {}
     whitelist = {**WHITELIST, **browsers}
-    pod = Pod(trees, root, ports, whitelist, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
+    records = Shared(worker.Client(allowed[contract.SCHEDULER_URL], CALL_SECONDS))
+    pod = Pod(
+        trees,
+        root,
+        ports,
+        whitelist,
+        UNIT_TIMEOUT_S,
+        secrets=secrets,
+        bundler=bundler,
+        node_cache=node_cache,
+        records=records,
+    )
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)
     suite = Suite(Path(allowed[contract.FLAKES]))
