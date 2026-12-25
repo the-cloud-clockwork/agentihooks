@@ -125,7 +125,8 @@ Python XML still covers `hooks` and `scripts`; JavaScript LCOV still includes
 node and browser captures. The optimization changes coverage preparation only:
 Sonar sensors, rules, scan inputs and Delivery L2 conditions remain enabled.
 
-For full gate runs whose admission succeeded, `Build the test dependency manifest` independently combines
+For full gate runs whose admission succeeded,
+`Build the test dependency manifest` independently combines
 the original per test contexts with `--keep` into
 `$RUNNER_TEMP/dep-manifest/.coverage`, outside the scanned checkout. The manifest
 builder needs those contexts to associate tests with code. Using the flattened
@@ -285,7 +286,8 @@ they reached a sensor before the quality gate reported supersession.
 table. `Build the test dependency manifest` in the independent `dep-manifest`
 job prints the manifest build log.
 The `sonar-report` artifact retains the XML, LCOV and scanner task receipt for
-seven days; full scope runs also retain `dep-manifest/manifest.json` as the
+seven days; full gate runs whose admission succeeded also retain
+`dep-manifest/manifest.json` as the
 `dep-manifest` artifact for seven days. For example:
 
 ```bash
