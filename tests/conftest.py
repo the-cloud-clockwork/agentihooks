@@ -336,9 +336,9 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(fake_home / ".agentibrain"))
     for _adopted in ("KB_ROUTER_TOKEN", "BRAIN_URL", "BRAIN_HTTP_TOKEN"):
         monkeypatch.delenv(_adopted, raising=False)
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"unix://{tmp_path / 'no-swarm-redis.sock'}")
-    # The workbench Redis on the default port holds live swarms and inboxes, and the shell's
-    # REDIS_URL names a remote one; a test that reaches either can wipe real state.
+    # With no NATS named, a store that is opened is refused, and a swarm on a scratch ledger folder may be created.
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE_CREATE", "1")
+    # A Redis of an older release may still hold keys on the default port; no test may reach one.
     monkeypatch.setattr(socket.socket, "connect", _refuse_redis_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _refuse_redis_connect_ex)
     monkeypatch.delenv("REDIS_URL", raising=False)

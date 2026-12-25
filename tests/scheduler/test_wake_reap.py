@@ -148,3 +148,18 @@ def test_expiry_gained_after_client_ttl_response_is_not_deleted(
     assert redis.lrange(key, 0, -1) == ["wake"]
     assert redis.ttl(key) > 0
 
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+@pytest.mark.parametrize("payload", ["42", '{"key": []}', "operator text"])
+def test_reap_accepts_arbitrary_timer_payloads(payload: str) -> None:
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    owner = Scheduler(RedisStateStore(redis, "scheduler"), machine="payloads")
+    timer = owner.timer(owner="operator", payload=payload, delay=10000, now=0)
+    timer.start(now=0)
+    key = owner.key("wake:orphan")
+    redis.rpush(key, "wake")
+    assert owner.run_due(now=0) == 0
+    assert redis.exists(key) == 0
+    assert timer.state == "active"
