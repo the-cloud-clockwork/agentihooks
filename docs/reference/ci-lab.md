@@ -1781,7 +1781,10 @@ the dev revision `main` names as promoted.
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
 promoted revision lists, against the same base the gate run compares with. It builds no mutation
 unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
-revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`.
+revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`. When
+git or the App token cannot answer the read of that base, the gate waits with an empty base and each
+start reads it again, under the limit of [unanswered fetches](#test-units), whose tenth in a row
+refuses the gate with that same line as its reason.
 The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
 only when its summary names the gate run's base, so the shadow grade of the same push never stands in
 for it.
@@ -1792,8 +1795,14 @@ keys the head's lane on it, so a newer head of the pull request supersedes the o
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
 replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
 the dev head it grades, then takes the newest. A repository holds at most one waiting head of a push
-to `dev`. No other
-head carries the key, and the scheduler reads an envelope without it as before. A `closed` head
+to `dev`. A push to `dev` and a pull request head also carry `sent_ms`, the time GitHub states for
+them: `pushed_at` of the repository or `updated_at` of the pull request. The scheduler keeps the
+newest one per repository, lane and pull request number at
+`agentihooks-ci:order:<repository>|<lane>|<number>` for seven days and prints `left out <head> on
+<lane>` for an older event, a close included, so a late repeat of an older push replaces neither the
+waiting head nor the live grade. Equal times are both taken. A rerequested check is ordered by the
+time its envelope was recorded, and the same envelope again asks for no second grade. No other
+head carries the lane key, and the scheduler reads an envelope without it as before. A `closed` head
 asks for no grade: it names the lane whose work the scheduler ends, described in
 [Scheduler loop](#scheduler-loop).
 
@@ -2613,7 +2622,9 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
-1. Intake reads new heads from the `ci.lab.head.>` lab heads stream and admits only actors on the
+1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the
+   pass has stored or closed each one, so a scheduler replaced in between leaves them to the next,
+   and admits only actors on the
    runner trust list of the repository's dev branch. A head on the fix branch of any swarm in
    panic grades in the hotfix class. An admitted plant head, a push to a branch under
    `refs/heads/diffcheck/lab-plant-`, then takes as its base the merge base of the head with the
@@ -2640,7 +2651,8 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    pass reaches steps 5 to 8 however many heads wait. A head's waiting entry stays in the hash while
    the head is checked and expanded, with the count of starts begun and not finished kept in it: a
    scheduler stopped or killed while it checks or expands the head finds it still waiting on the next
-   pass, in the same process or a new one, and starts it again. A head cut short this way five times
+   pass, in the same process or a new one, and starts it again. The entry leaves in the transaction
+   that stores the grade and makes it live, and a start the store fails keeps it. A head cut short this way five times
    in a row (`CUT_SHORT_STARTS`) is refused on the sixth pass instead of started again, with a failed
    `lab-shadow/required` check run naming the count, so a head whose expansion keeps killing the
    process cannot hold the scheduler in a crash loop.
@@ -3590,7 +3602,7 @@ A request GitHub never answered or answered with a server error, including token
 raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
 lane with the quiet window restarted, so the first pass after that window fetches again. The
 head's waiting entry counts these fetches in a row, and the `UNANSWERED_FETCHES`th (10) drops the
-head as `cannot expand <head>: 10 manifest fetches in a row got no answer or a server error, the
+head as `cannot expand <head>: 10 fetches in a row got no answer or a server error, the
 last: <error>` and posts its failed `lab-shadow/required` check run naming them, so a head GitHub
 keeps failing ends with a lab status. Any other refusal drops the head with its reason. The service
 runs each fetch off the scheduler pass through

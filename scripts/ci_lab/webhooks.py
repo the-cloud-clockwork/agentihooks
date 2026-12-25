@@ -9,7 +9,8 @@ import hashlib
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any, ClassVar, Protocol
 
 from scripts.events.envelope import Envelope
@@ -43,7 +44,7 @@ class HeadEvent:
     """One head the lab may grade: the event and action that named it, its repository, head and base, and the actor.
     A pull request head also names its lane, the pull request's head branch, a push to dev names dev, and a closed
     pull request names the lane whose work ends. A pull request head also keeps its pull request number, 0 for
-    every other event."""
+    every other event. A push to dev and a pull request also keep when GitHub says they happened, 0 when it does not."""
 
     event: str
     repo: str
@@ -53,6 +54,7 @@ class HeadEvent:
     action: str
     lane: str = ""
     pull_number: int = 0
+    sent_ms: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,13 @@ class CheckEvent:
     event: ClassVar[str] = CHECK_COMPLETED
 
 
+def stated_ms(stated: int | str | None) -> int:
+    """Return a time GitHub states, whole seconds or ISO 8601 text, in milliseconds, 0 for none."""
+    if isinstance(stated, str):
+        return int(datetime.fromisoformat(stated).timestamp() * 1000)
+    return (stated or 0) * 1000
+
+
 def _push(payload: Mapping[str, Any]) -> list[HeadEvent]:
     ref = str(payload["ref"])
     if payload["deleted"]:
@@ -78,7 +87,8 @@ def _push(payload: Mapping[str, Any]) -> list[HeadEvent]:
         return []
     if payload["before"] == "0" * 40:
         return []
-    return [HeadEvent("push", repo, payload["after"], payload["before"], actor, PUSHED, DEV)]
+    sent = stated_ms(payload["repository"].get("pushed_at"))
+    return [HeadEvent("push", repo, payload["after"], payload["before"], actor, PUSHED, DEV, sent_ms=sent)]
 
 
 def pull_lane(pull: Mapping[str, Any]) -> str:
@@ -93,10 +103,8 @@ def _pull_request(payload: Mapping[str, Any]) -> list[HeadEvent]:
         return []
     pull, repo = payload["pull_request"], payload["repository"]["html_url"]
     head, base, author = pull["head"]["sha"], pull["base"]["sha"], pull["user"]["login"]
-    number = pull.get("number", 0)
-    return [
-        HeadEvent("pull_request", repo, head, base, author, payload["action"], lane=pull_lane(pull), pull_number=number)
-    ]
+    number, sent = pull.get("number", 0), stated_ms(pull.get("updated_at"))
+    return [HeadEvent("pull_request", repo, head, base, author, payload["action"], pull_lane(pull), number, sent)]
 
 
 def _merge_group(payload: Mapping[str, Any]) -> list[HeadEvent]:
@@ -185,13 +193,12 @@ def notice_event(payload: Mapping[str, Any]) -> HeadEvent:
 
 
 def head_data(event: HeadEvent) -> dict[str, str | int]:
-    """Return the envelope data of a head: its six fields and, for a head that names one, its lane and pull request
-    number."""
+    """Return the envelope data of a head: its six fields and, for a head that names one, its lane, pull request
+    number and time."""
     data: dict[str, str | int] = asdict(event)
-    if not event.lane:
-        del data["lane"]
-    if not event.pull_number:
-        del data["pull_number"]
+    for name in ("lane", "pull_number", "sent_ms"):
+        if not data[name]:
+            del data[name]
     return data
 
 

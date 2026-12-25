@@ -238,6 +238,16 @@ def test_the_envelope_of_a_head_that_names_no_lane_holds_the_six_head_fields_onl
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")
+def test_a_pull_request_head_keeps_the_time_github_states_from_the_delivery_and_the_listing_to_the_inbox() -> None:
+    payload = _pull("opened", HEAD_A, second=7)
+    [event] = webhooks.head_events("pull_request", payload)
+    [read] = scheduler.BusInbox(Consumer([Delivery(envelope(event))])).heads()
+    listed = {**payload["pull_request"], "base": {**payload["pull_request"]["base"], "repo": {"html_url": REPO}}}
+    [found] = intake.reconcile([listed], lambda repo, head: False)
+    assert [event.sent_ms, read.event.sent_ms, found.sent_ms] == [1798106407000] * 3
+
+
+@pytest.mark.feature("lab-retire-stale-pull-request-heads")
 def test_the_bus_inbox_reads_the_lane_key_then_the_branch_then_the_head() -> None:
     laned = envelope(HeadEvent("pull_request", REPO, HEAD_A, BASE, ACTOR, "opened", "feature"))
     both = replace(laned, data={**laned.data, "branch": "pushed"})

@@ -2,7 +2,7 @@
   "id": "lab-promotion-grade-only-for-dev-push",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-  "behaviour": "The lab asks for a promotion grade only for a push to dev, on the dev lane: a newer push to dev replaces the one waiting and starts once the one being graded has ended, a push to any other branch names no head, a push whose lane is its own head is asked no grade, and the first pass of a scheduler retires the waiting heads and live grades of the promotion class with no grade ref that are stored under their own head as lane.",
+  "behaviour": "The lab asks for a promotion grade only for a push to dev, on the dev lane: a newer push to dev replaces the one waiting and starts once the one being graded has ended, a late repeat of an older push replaces neither the waiting push nor the live grade, a push to any other branch names no head, a push whose lane is its own head is asked no grade, and the first pass of a scheduler retires the waiting heads and live grades of the promotion class with no grade ref that are stored under their own head as lane.",
   "seam": "scripts.ci_lab.webhooks.head_events over a push delivery, and Scheduler.tick over its fakes through its actions, the waiting hash, the live grades and the pending units",
   "rules": [
     "lab-push-head-without-lane"
