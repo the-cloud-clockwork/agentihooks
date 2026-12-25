@@ -688,6 +688,17 @@ def test_a_second_push_to_dev_goes_at_once_and_still_needs_the_gate(repo: Path) 
         check_prepush(_bash("git push origin HEAD:dev HEAD:work", repo))
 
 
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("refspecs", ["HEAD:dev", "HEAD:refs/heads/dev", "HEAD:work HEAD:dev"])
+def test_a_pass_that_is_none_for_a_landing_goes_to_a_branch_and_not_to_dev(repo: Path, refspecs: str) -> None:
+    _stamp(repo)
+    ci_prepush.stamp_path(repo).with_name("ci_prepush.owed").write_text(_git(repo, "rev-parse", "HEAD"))
+
+    check_prepush(_bash("git push origin HEAD:work", repo))
+    with pytest.raises(BlockAction, match=r"python -m scripts\.ci_prepush --landing"):
+        check_prepush(_bash(f"git push origin {refspecs}", repo))
+
+
 def test_an_unpassed_push_names_the_gate_before_the_spacing(repo):
     _pushed(repo, "work", (prepush_guard.time.time(), "update by push"))
     with pytest.raises(BlockAction) as blocked:

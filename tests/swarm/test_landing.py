@@ -155,6 +155,17 @@ def test_a_head_already_checked_on_an_unmoved_dev_is_pushed_without_another_chec
     assert bench.dev() == git(bench.root, "rev-parse", "HEAD")
 
 
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_a_head_whose_pass_is_none_for_a_landing_is_checked_again_before_it_lands(bench: Bench) -> None:
+    subprocess.run([sys.executable, "-m", "scripts.ci_prepush"], cwd=bench.root, check=True)
+    folder = Path(git(bench.root, "rev-parse", "--absolute-git-dir"))
+    (folder / "ci_prepush.owed").write_text(git(bench.root, "rev-parse", "HEAD"))
+
+    bench.land()
+
+    assert [row["landing"] for row in bench.checks()] == [False, True]
+
+
 @pytest.mark.feature("one-landing-step")
 def test_the_attempts_are_bounded_and_nothing_lands_when_dev_never_rests(bench: Bench) -> None:
     with pytest.raises(SwarmError, match="dev moved during each of 3 attempts, so nothing landed"):
