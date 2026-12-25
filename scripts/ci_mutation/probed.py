@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.measured import budget_overrun, plan_shards
+from scripts.ci_mutation.measured import budget_overrun, files_together, plan_shards
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.probe import merge_probes, plan_fingerprint
 
@@ -23,6 +23,16 @@ def survivor_units(plan: dict[str, Any], name: str, memory: KillMemory | None) -
     return units
 
 
+def beside_files(settled: list[str], shards: dict[str, Any]) -> dict[str, int]:
+    """Place each mutant the early stage settled on a shard that holds its file, or a file of such mutants on one."""
+    homes: dict[str, int] = {}
+    for name, held in shards["assignments"].items():
+        homes.setdefault(name.rpartition(".")[0], held[0] if isinstance(held, list) else held)
+    others = sorted({name.rpartition(".")[0] for name in settled} - homes.keys())
+    homes.update({module: index % shards["shards"] for index, module in enumerate(others)})
+    return {name: homes[name.rpartition(".")[0]] for name in settled}
+
+
 def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None = None) -> dict[str, Any]:
     """Size shards of whole mutants and survivor slices for the lowest stage wall, six minutes per job when it fits."""
     results = plan["probe"]["results"]
@@ -35,13 +45,14 @@ def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
     remaining = budget - plan["probe"]["seconds"]
     wall = min(remaining, SHARD_WALL_SECONDS)
     shards = plan_shards(costs, splits=splits, unit_costs=unit_costs, budget=remaining, wall=wall)
+    spread = {name: index % shards["shards"] for index, name in enumerate(settled)}
+    if plan.get("by_file"):
+        shards = files_together(shards, remaining)
+        spread = beside_files(settled, shards)
     replanned = {
         **plan,
         **shards,
-        "assignments": {
-            **shards["assignments"],
-            **{name: index % shards["shards"] for index, name in enumerate(settled)},
-        },
+        "assignments": {**shards["assignments"], **spread},
         "costs": {**shards["costs"], **dict.fromkeys(settled, 0.0)},
         "unit_costs": unit_costs,
         "splits": plan["splits"],

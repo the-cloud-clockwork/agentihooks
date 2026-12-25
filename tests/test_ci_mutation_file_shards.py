@@ -115,6 +115,17 @@ def test_the_slices_of_one_mutant_stay_on_distinct_shards_while_other_files_stay
 
 
 @pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
+def test_a_plan_that_only_fits_its_budget_spread_out_stays_spread_out() -> None:
+    whole = {f"scripts.{name}.x_g__mutmut_{index}": 130.0 for name in "abc" for index in range(80)}
+    early = early_plan(whole, {}, [], 0.0)
+    plan = probed.probed_plan(early, SHARD_BUDGET)
+    assert plan["shard_worker_seconds"] == [2600.0] * 12
+    assert plan["assignments"] == probed.probed_plan({**early, "by_file": False}, SHARD_BUDGET)["assignments"]
+    roomy = probed.probed_plan(early_plan({**whole, "scripts.a.x_h__mutmut_1": 1.0}, {}, [], 0.0), SHARD_BUDGET + 100)
+    assert max(len(shards_of(roomy, f"scripts.{name}")) for name in "abc") < 12
+
+
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_a_mutant_the_early_stage_settled_goes_to_a_shard_of_its_file() -> None:
     whole = {f"scripts.{name}.x_g__mutmut_{index}": 500.0 for name in "abc" for index in range(3)}
     settled = [f"scripts.{name}.x_f__mutmut_{index}" for name in ("b", "only") for index in range(6)]

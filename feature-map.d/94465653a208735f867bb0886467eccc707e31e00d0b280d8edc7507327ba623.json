@@ -2,12 +2,13 @@
   "id": "mutation-gate-keeps-files-on-few-shards",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-rmb-kept-verdicts",
-  "behaviour": "A release gate that keeps its mutation results places the mutants of one file on as few shards as its share of the work fits, and a mutant the early stage settled on a shard of its file, so a lost shard leaves only the files it held incomplete. The shard count, the shard budget and the distinct shards of one mutant's slices stay, and a run that keeps no results places its mutants as before.",
+  "behaviour": "A release gate that keeps its mutation results places the mutants of one file on as few shards as its share of the work fits, and a mutant the early stage settled on a shard of its file, so a lost shard leaves only the files it held incomplete. The shard count, the shard budget and the distinct shards of one mutant's slices stay, a plan that only fits its budget spread out stays spread out, and a run that keeps no results places its mutants as before.",
   "seam": "scripts.ci_mutation.probed.probed_plan and scripts.ci_mutation.measured.refine_plan, read by scripts.ci_mutation.merge.whole_files",
   "tests": [
     "tests/test_ci_mutation_file_shards.py::test_a_lost_shard_leaves_only_the_few_files_it_held_incomplete",
     "tests/test_ci_mutation_file_shards.py::test_the_shards_of_a_gate_that_keeps_files_together_stay_inside_their_limit",
     "tests/test_ci_mutation_file_shards.py::test_the_slices_of_one_mutant_stay_on_distinct_shards_while_other_files_stay_together",
+    "tests/test_ci_mutation_file_shards.py::test_a_plan_that_only_fits_its_budget_spread_out_stays_spread_out",
     "tests/test_ci_mutation_file_shards.py::test_a_mutant_the_early_stage_settled_goes_to_a_shard_of_its_file",
     "tests/test_ci_mutation_file_shards.py::test_only_a_gate_that_keeps_results_places_mutants_by_file"
   ]

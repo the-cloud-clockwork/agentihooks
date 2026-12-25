@@ -10,6 +10,7 @@ from typing import Any
 
 from mutmut.utils.format_utils import get_mutant_name
 
+from scripts.ci_mutation import kept
 from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
@@ -17,6 +18,7 @@ from scripts.ci_mutation.plan import (
     MAX_RUNNER_WAVES,
     MAX_SHARD_CEILING,
     MUTANT_SECONDS,
+    SHARD_BUDGET,
     SHARD_SETUP_SECONDS,
     shard_capacity,
     shard_count,
@@ -234,6 +236,37 @@ def plan_shards(
     }
 
 
+def files_together(plan: dict[str, Any], budget: float) -> dict[str, Any]:
+    """Place the whole mutants of each file on as few shards as an even share of the work leaves room on, so a lost
+    shard costs few files; the plan stays as it is when that pushes a shard past the budget."""
+    units: dict[str, list[float]] = plan.get("unit_costs", {})
+    slices = [(cost, name, position) for name, unit in units.items() for position, cost in enumerate(unit)]
+    placed, loads = assign_units(slices, units, plan["shards"])
+    files: dict[str, list[tuple[float, str]]] = {}
+    for name, cost in sorted(plan["costs"].items(), key=lambda item: (-item[1], item[0])):
+        if name not in units:
+            files.setdefault(name.rpartition(".")[0], []).append((cost, name))
+    share = plan["estimated_worker_seconds"] / plan["shards"]
+    dearest = max((mutants[0][0] for mutants in files.values()), default=0.0)
+    room = share + min(dearest, share / 20)
+    for rest in sorted(files.values(), key=lambda mutants: (-sum(cost for cost, _ in mutants), mutants[0][1])):
+        while rest:
+            need = sum(cost for cost, _ in rest)
+            fitting = [index for index, load in enumerate(loads) if load + need <= room]
+            index = max(fitting, key=lambda index: loads[index]) if fitting else loads.index(min(loads))
+            left: list[tuple[float, str]] = []
+            for cost, name in rest:
+                if (cost, name) == rest[0] or loads[index] + cost <= room:
+                    placed[name] = index
+                    loads[index] += cost
+                else:
+                    left.append((cost, name))
+            rest = left
+    if max(loads) > shard_capacity(plan["workers"], budget):
+        return plan
+    return {**plan, "assignments": placed, "shard_worker_seconds": loads}
+
+
 def probe_shard_count(plan: dict[str, Any]) -> int:
     """Size the early stage so each job runs its share of split mutant heads within the early wall target."""
     heads = [
@@ -312,8 +345,11 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     planned = root / ".mutation-direct.json"
     found: dict[str, list[str]] = json.loads(planned.read_text()) if planned.is_file() else {}
     direct = {get_mutant_name(Path(path), ""): tests for path, tests in found.items()}
+    plan = measured_plan(measured, KillMemory(stats.folder / "killers"), direct=direct)
+    if (root / kept.PLAN).is_file():
+        plan = {**files_together(plan, SHARD_BUDGET), "by_file": True}
     return {
-        **measured_plan(measured, KillMemory(stats.folder / "killers"), direct=direct),
+        **plan,
         "keys": keys,
         "head": stats.head,
     }
