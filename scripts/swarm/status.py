@@ -53,6 +53,7 @@ from scripts.swarm.health import (
     checks,
     early_ends,
     focus_unclaimed,
+    fresh_wait,
     harness_pin,
     hive_writes,
     merge_stall,
@@ -146,7 +147,13 @@ class Gathered:
 
 
 def gather_findings(
-    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+    store: Any,
+    slug: str,
+    config: Any,
+    tasks: list[dict[str, Any]],
+    events: list[Any],
+    view: Any = None,
+    stamps: dict[str, dict[str, Any]] | None = None,
 ) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
@@ -208,6 +215,7 @@ def gather_findings(
         + missing_pods.findings(hives, now_ms())
         + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
+        + fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms())
         + operator_grace.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
@@ -223,9 +231,15 @@ def apply_findings(store: Any, slug: str, gathered: Gathered, found: list[health
 
 
 def findings(
-    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+    store: Any,
+    slug: str,
+    config: Any,
+    tasks: list[dict[str, Any]],
+    events: list[Any],
+    view: Any = None,
+    stamps: dict[str, dict[str, Any]] | None = None,
 ) -> list[Any]:
-    gathered = gather_findings(store, slug, config, tasks, events, view)
+    gathered = gather_findings(store, slug, config, tasks, events, view, stamps)
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
@@ -430,7 +444,7 @@ def status_report(
 
     config = store.config(slug)
     tasks = state.get("tasks", [])
-    events = state.get("_meta", {}).get("events", [])
+    events, stamps = state.get("_meta", {}).get("events", []), state.get("_meta", {}).get("stamps", {})
     agents = [a.__dict__ for a in store.agents(slug)]
     visible = live_agents(store.agents(slug), runtime or HerdrRuntime())
     held = front_door.held_seats(store, slug)
@@ -469,9 +483,9 @@ def status_report(
         "last_tick_activity": tick_activity.read(store, slug),
         "history": [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), -HISTORY_SHOWN, -1)],
         "tasks": task_counts(tasks),
-        "task_revisions": lifecycle.live_revisions(state.get("_meta", {}).get("stamps", {}), tasks),
+        "task_revisions": lifecycle.live_revisions(stamps, tasks),
         "spawns": store.spawns(slug),
-        "findings": found if found is not None else findings(store, slug, config, tasks, events, view),
+        "findings": found if found is not None else findings(store, slug, config, tasks, events, view, stamps),
         "launch_checks": launch_check.reports(store, slug),
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),

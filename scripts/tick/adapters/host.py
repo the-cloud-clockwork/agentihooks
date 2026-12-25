@@ -34,7 +34,13 @@ def _health_gather(slug: str, request: Mapping[str, Any]) -> object:
     from scripts.swarm import status
 
     return status.gather_findings(
-        request["store"], slug, request["config"], request["tasks"], request["events"], request["view"]
+        request["store"],
+        slug,
+        request["config"],
+        request["tasks"],
+        request["events"],
+        request["view"],
+        request["stamps"],
     )
 
 

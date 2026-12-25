@@ -193,6 +193,7 @@ def _health_findings(cli: Any, get: Get) -> None:
                 "config": get("config"),
                 "tasks": doc.get("tasks", []),
                 "events": doc.get("_meta", {}).get("events", []),
+                "stamps": doc.get("_meta", {}).get("stamps", {}),
                 "view": view,
             },
             deadline=deadline,
