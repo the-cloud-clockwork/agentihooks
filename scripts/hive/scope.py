@@ -1,4 +1,4 @@
-"""A hive member's Redis user writes only below its own hive key, so the inbox and the session readings of the agents
+"""A hive member's login writes only below its own hive key, so the inbox and the session readings of the agents
 it runs live there; the controller finds them below the member each agent's execution record places it on."""
 
 import os
@@ -76,7 +76,7 @@ def joined(redis: "StoreClient") -> list[str]:
 
 
 def members(redis: "StoreClient") -> list[str]:
-    """The hives in the index that joined as members; a member's own Redis user cannot read the member records."""
+    """The hives in the index that joined as members; a member's own login cannot read the member records."""
     from scripts.hive import auth
 
     memo = PASS.get()

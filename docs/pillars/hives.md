@@ -13,7 +13,7 @@ once, beats every fifteen seconds, and takes every agent type its `excluded` set
 
 Between beats the daemon sleeps in its own process, so a store that is slow or down never lengthens a wait.
 After `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` without a successful heartbeat (default 120 seconds), the daemon
-closes both Redis clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
+closes both clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
 
 For a first hive, follow the [single machine quick start](../getting-started/single-machine-quick-start.md) or the
 [Kubernetes quick start](../getting-started/kubernetes-quick-start.md), then [add a hive](../getting-started/add-hive-quick-start.md)
@@ -617,17 +617,6 @@ agentihooks hive list
 systemctl --user show agentihooks-hive -p NRestarts
 ```
 
-# On the swarm host: the hive's member id
-agentihooks hive list
-
-# As an admin user: that member's scheduler keys exist, and no other member's id carries this machine
-redis-cli --user <admin> --askpass --scan --pattern 'agentihooks:hive:<id>:scheduler:*'
-redis-cli --user <admin> --askpass --scan --pattern 'agentihooks:hive:*:scheduler:<machine>:*'
-
-# The hive service has not restarted since it started
-systemctl --user show agentihooks-hive -p NRestarts
-```
-
 ### Worker keys
 
 An engineer on a joined hive runs its swarm commands with the member's bus login. Those commands write swarm and seat
@@ -864,15 +853,6 @@ python -c 'from scripts.swarm.store import redis_client; redis_client().set("age
 `tests/hive/test_swarm_record_grants.py` checks the same scope on a real NATS server with signed logins: a hive reads
 every record and writes only its own. `scripts/packaging/hive-join-smoke.sh` adds a member and checks that its own inbox
 and readings work and that the relay refuses a sender the member does not run.
-`scripts/packaging/compose-hive-smoke.sh` relays a member agent's mail to the master and reads the host's reply from
-the member's own keys.
-
-# (error) NOPERM ...
-```
-
-The packaged smoke tests check the same scope end to end: `scripts/packaging/hive-join-smoke.sh` adds a member on
-Redis 7 and asserts that the shared inbox, shared session readings and another member's keys are refused, that the
-member's own inbox and readings are allowed, and that the relay refuses a sender the member does not run.
 `scripts/packaging/compose-hive-smoke.sh` relays a member agent's mail to the master and reads the host's reply from
 the member's own keys.
 
