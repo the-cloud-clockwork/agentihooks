@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, cast
+from typing import Any
 from unittest.mock import patch
 
 STACK = {
@@ -21,8 +21,9 @@ def _saved(settings: dict[str, str]) -> dict[str, str | None]:
 
     from scripts.hive import auth, cli, server
 
+    endpoint: Any = server
     with patch.dict(os.environ, settings), patch.object(auth, "refresh", return_value={"id": "probe", "name": ""}):
-        grant = server._grant(cast(Any, None), "probe", None)
+        grant = endpoint._grant(None, "probe", None)
     with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant):
         cli.refresh_env(
             {
