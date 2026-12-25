@@ -1,0 +1,14 @@
+{
+  "id": "measured-test-time-bound",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slow-test-worker-crash",
+  "behaviour": "Every time record of a unit leg carries the limit its test ran under, and a test that took more than nine tenths of its own limit is named after the tests of the leg; a leg without records is not graded as fast.",
+  "seam": "The time records of a pytest run and the grading step of the unit job",
+  "tests": [
+    "tests/test_ci_test_time_bound.py::test_a_test_close_to_its_own_limit_fails_the_leg_by_name",
+    "tests/test_ci_test_time_bound.py::test_a_report_names_every_close_test_and_does_not_fail_the_leg",
+    "tests/test_ci_test_time_bound.py::test_a_leg_without_records_is_not_graded_as_fast",
+    "tests/test_ci_test_time_bound.py::test_the_unit_legs_grade_the_time_of_every_test_that_ran",
+    "tests/test_cpu_record.py::test_each_record_carries_the_limit_the_test_ran_under"
+  ]
+}
