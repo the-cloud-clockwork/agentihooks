@@ -151,6 +151,7 @@ def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, Si
         "flake-budget",
         "sonar",
         "sonar-after-unit",
+        "ledger-equivalence",
         "hierarchy-cpu",
         "tick-scale",
         "tick-pattern-tree",

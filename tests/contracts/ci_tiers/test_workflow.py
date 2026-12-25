@@ -67,6 +67,7 @@ PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "brain-smoke",
     "writer-lock",
     "ledger-load",
+    "ledger-equivalence",
     "hierarchy-cpu",
     "tick-scale",
     "tick-pattern-tree",
