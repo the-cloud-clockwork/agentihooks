@@ -7,6 +7,9 @@
   "tests": [
     "tests/test_ci_touched_tests.py::test_a_hung_worker_fails_before_the_step_timeout",
     "tests/test_ci_touched_tests.py::test_a_busy_test_past_its_limit_shows_its_own_stack",
-    "tests/test_ci_touched_tests.py::test_a_worker_that_dies_by_itself_shows_no_timeout"
+    "tests/test_ci_touched_tests.py::test_a_worker_that_dies_by_itself_shows_no_timeout",
+    "tests/test_ci_leg_evidence.py::test_a_timed_out_worker_always_ends_and_writes_its_report",
+    "tests/test_ci_leg_evidence.py::test_only_a_parallel_worker_with_the_thread_method_takes_the_timer",
+    "tests/test_ci_leg_evidence.py::test_the_report_of_a_worker_that_went_down_is_shown_once_it_exists"
   ]
 }

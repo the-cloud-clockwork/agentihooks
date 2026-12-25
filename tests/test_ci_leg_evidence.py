@@ -339,3 +339,107 @@ def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
         ]
         assert uploads
         assert any("always()" in str(upload.get("if", "")) for upload in uploads)
+
+
+WORKER = {"testrunuid": "run", "workerid": "gw3"}
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_timed_out_worker_always_ends_and_writes_its_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: bool
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import end_timed_out_worker
+
+    report = tmp_path / "nested" / "evidence" / "timeout.txt"
+    if broken:
+        report.mkdir(parents=True)
+    copied: list[tuple[str, int]] = []
+    ended = Mock()
+    capture = Mock()
+    item = Mock()
+    item.config.pluginmanager.get_plugin.side_effect = {"capturemanager": capture}.get
+    settings = SimpleNamespace(timeout=60, method="thread")
+
+    def copy(source: int, target: int) -> None:
+        copied.append((os.readlink(f"/proc/self/fd/{source}"), target))
+
+    monkeypatch.setattr("pytest_timeout.timeout_timer", ended)
+    monkeypatch.setattr("scripts.ci_leg_evidence.os.dup2", copy)
+    if broken:
+        with pytest.raises(IsADirectoryError):
+            end_timed_out_worker(item, settings, report)
+        assert copied == []
+    else:
+        end_timed_out_worker(item, settings, report)
+        assert copied == [(str(report), 1)]
+    capture.suspend_global_capture.assert_called_once_with()
+    ended.assert_called_once_with(item, settings)
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+def test_only_a_parallel_worker_with_the_thread_method_takes_the_timer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    from types import SimpleNamespace
+    from typing import Any
+
+    from scripts.ci_leg_evidence import pytest_timeout_set_timer
+
+    calls: list[tuple[object, object, Path]] = []
+    fired = threading.Event()
+
+    def end(item: object, settings: object, report: Path) -> None:
+        calls.append((item, settings, report))
+        fired.set()
+
+    monkeypatch.setattr("scripts.ci_leg_evidence.end_timed_out_worker", end)
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    thread = SimpleNamespace(timeout=0.01, method="thread")
+    serial: Any = SimpleNamespace(config=SimpleNamespace())
+    worker: Any = SimpleNamespace(config=SimpleNamespace(workerinput=WORKER))
+    assert pytest_timeout_set_timer(serial, thread) is None
+    assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=0.01, method="signal")) is None
+    assert pytest_timeout_set_timer(worker, thread) is True
+    assert fired.wait(5)
+    worker.cancel_timeout()
+    assert calls == [(worker, thread, tmp_path / "timeout-run-gw3.txt")]
+    fired.clear()
+    assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=60, method="thread")) is True
+    worker.cancel_timeout()
+    assert not [timer for timer in threading.enumerate() if getattr(timer, "function", None) is end]
+    assert not fired.is_set()
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    assert pytest_timeout_set_timer(worker, thread) is None
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+def test_the_report_of_a_worker_that_went_down_is_shown_once_it_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import pytest_testnodedown
+
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    terminal = Mock()
+    plugins = {"terminalreporter": terminal}
+    config = SimpleNamespace(pluginmanager=SimpleNamespace(get_plugin=plugins.get))
+    node = SimpleNamespace(workerinput=WORKER, config=config)
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_not_called()
+    (tmp_path / "timeout-run-gw3.txt").write_bytes(b"Timeout \xff stack")
+    pytest_testnodedown(node, None)
+    terminal.write_line.assert_not_called()
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_called_once_with("Timeout \ufffd stack")
+    plugins.clear()
+    pytest_testnodedown(node, "Not properly terminated")
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_called_once()

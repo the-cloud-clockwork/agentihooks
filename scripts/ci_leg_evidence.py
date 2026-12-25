@@ -89,6 +89,7 @@ def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None
         capture = item.config.pluginmanager.get_plugin("capturemanager")
         if capture is not None:
             capture.suspend_global_capture()
+        report.parent.mkdir(parents=True, exist_ok=True)
         with report.open("w") as stream:
             os.dup2(stream.fileno(), 1)
     finally:
