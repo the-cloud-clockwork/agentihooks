@@ -17,6 +17,8 @@ from hooks.connectors.contract import Block, Event
 if TYPE_CHECKING:
     from fastmcp.server.providers import Provider
 
+__all__ = ["ProjectRules"]
+
 FOLDER = Path(".claude", "rules")
 DIGEST = "digest"
 

@@ -33,7 +33,6 @@ def register(mcp: Any) -> None:
 
     mount(mcp)
 
-    @tool(mcp, reads=True)
     def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
         """Tell which connectors are installed, which your profile home names, how often each refreshes and its state.
 
@@ -59,7 +58,6 @@ def register(mcp: Any) -> None:
         except (OSError, ValueError) as exc:
             return json.dumps({"success": False, "error": str(exc)})
 
-    @tool(mcp)
     def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         """Make one connector of your profile home read its source again and tell you what it says now.
 
@@ -84,3 +82,6 @@ def register(mcp: Any) -> None:
             return json.dumps({"success": True, "published": len(said.created), "text": text}, ensure_ascii=False)
         except (OSError, ValueError) as exc:
             return json.dumps({"success": False, "error": str(exc)})
+
+    tool(mcp, reads=True)(connector_status)
+    tool(mcp)(connector_refresh)
