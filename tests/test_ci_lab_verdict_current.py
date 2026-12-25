@@ -17,7 +17,7 @@ from scripts.dep_manifest import _git
 from tests.ci_lab.gate_required_cases import load, materialize
 
 ROOT = Path(__file__).resolve().parents[1]
-ANNOUNCED = "ee748418d833764c1940a5c64db3025422ccf212"
+ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
 GATES = ("lint", "test-count", "type-gate")
 HEAD = "a" * 40
 APP = "lab-app"
