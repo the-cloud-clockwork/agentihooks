@@ -18,7 +18,7 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hooks-read-own-agent-rows")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 FEW, MANY = 3, 60
@@ -76,6 +76,7 @@ def requests_of(store: RedisStore, run: Callable[[RedisStore], object], whole_re
     return server.requests - before
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 def test_a_list_read_whole_is_seen_here(whole_reads: list[str]) -> None:
     store, _ = swarm(MANY)
     whole_reads.clear()
@@ -83,6 +84,7 @@ def test_a_list_read_whole_is_seen_here(whole_reads: list[str]) -> None:
     assert len(whole_reads) == 2
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 def test_the_hook_after_a_tool_reads_only_its_own_row(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, whole_reads: list[str]
 ) -> None:
@@ -109,6 +111,7 @@ def test_the_hook_after_a_tool_reads_only_its_own_row(
         assert asked[report, MANY] == asked[report, FEW]
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 def test_the_live_master_look_up_before_a_tool_reads_only_the_master_rows(
     monkeypatch: pytest.MonkeyPatch, whole_reads: list[str]
 ) -> None:
@@ -127,6 +130,7 @@ def test_the_live_master_look_up_before_a_tool_reads_only_the_master_rows(
     assert asked[MANY] == asked[FEW]
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 @pytest.mark.parametrize(("state", "ended"), [("working", False), ("finished", True)])
 def test_the_stop_check_reads_only_the_row_of_the_agent_that_stops(
     whole_reads: list[str], state: str, ended: bool
@@ -142,6 +146,7 @@ def test_the_stop_check_reads_only_the_row_of_the_agent_that_stops(
     requests_of(store, stop, whole_reads)
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 @pytest.mark.parametrize("layout", [fencing.DOCUMENT, fencing.RECORDS])
 def test_the_rows_read_by_name_are_the_rows_of_the_list(layout: str) -> None:
     store, agents = swarm(FEW, layout)
@@ -184,6 +189,7 @@ def _row_dropped(store: RedisStore) -> None:
     store.redis.hdel(store.key(SLUG, "agents"), _lead_and_second(store).name)
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
 @pytest.mark.parametrize("layout", [fencing.DOCUMENT, fencing.RECORDS])
 @pytest.mark.parametrize(
     ("made", "seats"),
