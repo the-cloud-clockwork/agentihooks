@@ -23,8 +23,8 @@ from scripts.swarm.store import (
 ABSENT, REFUSED = 1, 2
 HIDDEN = "[hidden]"
 NAMES = r"(?:token|secret|password|passwd|credential|api_?key|private_?key|seed|nkey|jwt)"
-KEPT_APART = re.compile(rf"(?!t-)(?:.*[-_.])?{NAMES}s?(?:[-_.].*)?", re.IGNORECASE)
-PRIVATE_FIELD = re.compile(rf"\w*(?:{NAMES}|credentials)", re.IGNORECASE)
+KEPT_APART = re.compile(rf"(?!t-).*{NAMES}s?(?:[-_.].*)?", re.IGNORECASE)
+PRIVATE_FIELD = re.compile(rf"\w*(?:{NAMES}|credentials|auth|authorization|bearer|cookies?)", re.IGNORECASE)
 SEED = re.compile(r"\bS[ACNOUX][A-Z2-7]{56}\b")
 WHOLE: dict[str, Callable[[Any, str], Any]] = {
     "string": lambda redis, key: redis.get(key),
@@ -43,8 +43,8 @@ class Refused(Exception):
 
 def private(key: str) -> bool:
     """Whether the name alone says that a key holds logins or tokens."""
-    root, *parts = key.split(":")
-    return bucket_of(key) == LOGIN_BUCKET or root.endswith("-hive") or any(map(KEPT_APART.fullmatch, parts))
+    parts = key.split(":")
+    return bucket_of(key) == LOGIN_BUCKET or parts[0].endswith("-hive") or any(map(KEPT_APART.fullmatch, parts))
 
 
 def opened(value: Any, name: str = "") -> Any:
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("field", nargs="?", help="One field of a hash")
     asked = parser.add_mutually_exclusive_group()
     asked.add_argument(
-        "--count", dest="asked", action="store_const", const="count", help="How many members, or characters of a text"
+        "--count", dest="asked", action="store_const", const="count", help="How many members, or bytes of a text"
     )
     asked.add_argument(
         "--life", dest="asked", action="store_const", const="life", help="Milliseconds it still lives; -1 has no end"
