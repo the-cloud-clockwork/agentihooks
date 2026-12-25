@@ -7,8 +7,6 @@ import pytest
 
 from scripts.hive import auth, server
 
-PUBLIC = "redis://hive.example:6380/2"
-
 
 @pytest.fixture
 def admin():
@@ -19,7 +17,7 @@ def admin():
 
 @pytest.fixture
 def port(admin):
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield httpd.server_address[1]
     httpd.shutdown()
@@ -42,7 +40,7 @@ def test_signed_refresh_delivers_the_bus_address(admin: Any) -> None:
 
     from tests.hive.test_nats_grant import _offline_signer, _refresh
 
-    member = auth.mint(admin, "worker", PUBLIC)
+    member = auth.mint(admin, "worker")
     signer = replace(_offline_signer(), member_swarms={member["id"]: ("rig",)})
     grant = _refresh(admin, signer, member["ledger_credential"])
     assert grant["bus_url"] == "nats://hub:4222"
@@ -59,7 +57,7 @@ def _raises(error):
 
 def _wrapped(cause):
     try:
-        raise auth.HiveError("Redis refused the new member") from cause
+        raise auth.HiveError("the hive state store refused the new member") from cause
     except auth.HiveError as exc:
         return exc
 
@@ -72,7 +70,7 @@ def test_a_redis_that_does_not_answer_gets_a_fixed_503(port, kind, wrap, monkeyp
     error = getattr(exceptions, kind)("Timeout reading from socket")
     monkeypatch.setattr(auth, "refresh", _raises(_wrapped(error) if wrap else error))
 
-    assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.REDIS_STALLED})
+    assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})
 
 
 def test_a_refusal_with_another_cause_stays_a_403(port, monkeypatch):
@@ -80,7 +78,7 @@ def test_a_refusal_with_another_cause_stays_a_403(port, monkeypatch):
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (
         403,
-        {"error": "Redis refused the new member"},
+        {"error": "the hive state store refused the new member"},
     )
 
 
@@ -91,7 +89,7 @@ def test_any_redis_error_on_the_credential_lookup_is_a_refusal(admin, port, monk
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (
         403,
-        {"error": "Redis refused the refreshed member"},
+        {"error": "the hive state store refused the refreshed member"},
     )
 
 
@@ -101,23 +99,4 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
 
     monkeypatch.setattr(admin, "hget", _raises(getattr(exceptions, kind)("Timeout reading from socket")))
 
-    assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.REDIS_STALLED})
-
-
-def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound() -> None:
-    import fakeredis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    admin: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    admin.set_retry(Retry(NoBackoff(), 3))
-    early = admin.connection_pool.get_connection()
-    admin.connection_pool.release(early)
-
-    with server.make_server(admin, PUBLIC, "127.0.0.1", 0):
-        late = admin.connection_pool.get_connection()
-
-    assert late is not early
-    assert (late.socket_timeout, late.socket_connect_timeout) == (server.REDIS_TIMEOUT_S, server.REDIS_TIMEOUT_S)
-    assert late.retry.get_retries() == 0
-    assert admin.get_retry().get_retries() == 0
+    assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})

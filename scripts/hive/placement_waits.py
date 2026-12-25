@@ -6,8 +6,7 @@ from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import RedisStore
 
 if TYPE_CHECKING:
-    from redis import Redis
-    from redis.client import Pipeline
+    from scripts.inbox.record_client import StoreClient, StorePipeline
 
 WAIT_MS = 30 * 60_000
 FRESH_MS = 5 * 60_000
@@ -18,7 +17,7 @@ ADMITTED = "admitted"
 
 def admitted(store: RedisStore, slug: str, count: int = 1) -> None:
     """Count launches a hive admitted for this swarm; a negative count takes back a launch that failed."""
-    cast("Redis", store.redis).hincrby(store.key(slug, TOTALS), ADMITTED, count)  # pragma: no mutate
+    cast("StoreClient", store.redis).hincrby(store.key(slug, TOTALS), ADMITTED, count)  # pragma: no mutate
 
 
 def _category(reason: str) -> str:
@@ -48,7 +47,7 @@ def observe(store: RedisStore, slug: str, lane: str, task: str, reason: str, now
                     started = previous["started_at"]
                 pipe.multi()
                 if reason and not same:
-                    cast("Pipeline", pipe).hincrby(store.key(slug, TOTALS), _category(reason))  # pragma: no mutate
+                    cast("StorePipeline", pipe).hincrby(store.key(slug, TOTALS), _category(reason))  # pragma: no mutate
                 if reason:
                     row = {"lane": lane, "reason": reason, "started_at": started, "seen_at": now}
                     if workstation:

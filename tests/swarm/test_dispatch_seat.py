@@ -900,11 +900,11 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     from redis.exceptions import NoPermissionError
 
     from scripts.hive import auth
+    from tests.hive import member_login
     from tests.redis_key_guard import READS
 
-    grant = auth._acl_keys("m1")
-    readable = [pattern[3:] for pattern in grant if pattern.startswith("%R~")]
-    writable = [pattern[1:] for pattern in grant if pattern.startswith("~")]
+    readable = [pattern[3:] for pattern in member_login.keys("m1") if pattern.startswith("%R~")]
+    writable = [*auth.writable_keys("m1")]
 
     def validate(name: str, *args: Any) -> None:
         if name in ("SCAN", "KEYS", "PUBLISH"):
@@ -919,8 +919,8 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
                 raise NoPermissionError("No permissions to access a key")
 
     monkeypatch.setattr(store.redis.server, "on_command", validate)
-    for variable in ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL"):
-        monkeypatch.setenv(variable, "redis://hive.example:6380/0")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
 
 

@@ -10,8 +10,7 @@ from scripts.hive.auth import HiveError
 from scripts.swarm import agent_reads
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import AgentRecord
 
 LOST_MS = 10 * 60_000
@@ -104,7 +103,7 @@ def unlisted(report: dict[str, Any], agent: "AgentRecord", launched: int) -> boo
 
 
 class Reports:
-    def __init__(self, redis: "Redis") -> None:
+    def __init__(self, redis: "StoreClient") -> None:
         self.redis = redis
 
     def read(self, hive: str) -> dict[str, Any] | None:

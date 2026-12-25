@@ -1,4 +1,4 @@
-"""Lane work admission the hub answers for hive spokes: a member's Redis user cannot claim a task, mint an agent name
+"""Lane work admission the hub answers for hive spokes: a member's login cannot claim a task, mint an agent name
 or occupy a seat, and a remote hive makes no service ledger reads."""
 
 import json

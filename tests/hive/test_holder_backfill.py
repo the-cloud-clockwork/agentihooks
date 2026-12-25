@@ -12,7 +12,6 @@ pytestmark = pytest.mark.unit
 
 SLUG = "alpha"
 WORKER = "engineer@323133-7776"
-PUBLIC = "redis://hive.example:6380/2"
 
 
 @pytest.fixture
@@ -24,7 +23,7 @@ def client() -> Any:
 
 def _legacy(client: Any, name: str) -> dict[str, Any]:
     """A member minted the way members were before the auth service: no holder record."""
-    grant = auth.mint(client, name, PUBLIC)
+    grant = auth.mint(client, name)
     auth.hive_state.amend(auth._store(client), f"holder.{grant['id']}", lambda _: None)
     return grant
 
@@ -109,7 +108,7 @@ def test_the_backfill_lets_a_legacy_member_issue_without_reading_the_member_map(
 
 @pytest.mark.feature("hive-agent-token-holder-only")
 def test_the_backfill_leaves_held_and_unmapped_members_alone(client: Any) -> None:
-    held = auth.mint(client, "held", PUBLIC)
+    held = auth.mint(client, "held")
     auth.hive_state.amend(auth._store(client), f"holder.{held['id']}", lambda _: "stale")
     unmapped = _legacy(client, "unmapped")
     auth.hive_state.amend(auth._store(client), f"ledger.{auth._digest(unmapped['ledger_credential'])}", lambda _: None)

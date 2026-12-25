@@ -183,7 +183,7 @@ agentihooks hive remove <name>
 | Step | What it does |
 |---|---|
 | drain | marks the hive's registry record draining, so placement sends it no new agent, and orders each agent on it, through its inbox, to finish its step and hand off; its successor starts on another hive. Waits up to `--wait` (3600) seconds for them to end. Then every claim an unfinished agent on the hive still holds without a handoff is released; a finished agent closed through ready or done and keeps its task with the swarm, and its task reopens; every unfinished agent left on the hive is then retired, before any later step deletes the hive. A retirement the store refuses stops the remove, and a rerun retries it. It reports how many agents it ordered, how many handed off, which claims it released and which agents it retired |
-| member | revokes the hive's member credential and its Redis user, and its NATS credential when a NATS signer is configured |
+| member | revokes the hive's member credential, and its NATS credential when a NATS signer is configured |
 | herdr | deletes the herdr machine and its `known_hosts` entry |
 | registry | deletes the hive's registry records, keeping its wait history in the swarm, releases the hive name of every node holding that name and deletes the saved create when it names that hive |
 | manifests | opens one pull request into antoncore `dev` deleting the hive's ArgoCD application, manifests and values, and turns on auto merge; where the repository refuses auto merge, it prints that the pull request must be merged once its checks pass |
@@ -201,21 +201,20 @@ the OpenBao record of a hive whose GitOps values are already synced, for example
 agentihooks hive invite <name> --like k8s/agentihooks-swarm-workstation-hive
 ```
 
-It needs `OPENBAO_URL` and `OPENBAO_TOKEN` and reaches the swarm Redis this workstation uses. It mints one member named
+It needs `OPENBAO_URL` and `OPENBAO_TOKEN` and reaches the NATS server that holds the swarm's keys. It mints one member named
 `<label>` and merges these keys into the record:
 
 | Key | Value |
 |---|---|
-| `credential` | the member's `hive.env`: `AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, `AGENTIHOOKS_HIVE_REDIS_URL`; `AGENTIHOOKS_SWARM_URL` when a ledger address is known; with a NATS address also `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`, and with a bus grant `AGENTIHOOKS_BUS_CREDENTIALS`, `AGENTIHOOKS_BUS_BIND=1` and `AGENTIHOOKS_BUS_SWARMS` |
+| `credential` | the member's `hive.env`: `AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`; `AGENTIHOOKS_SWARM_URL` when a ledger address is known; with a NATS address also `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`, and with a bus grant `AGENTIHOOKS_BUS_CREDENTIALS`, `AGENTIHOOKS_BUS_BIND=1` and `AGENTIHOOKS_BUS_SWARMS` |
 | `swarm_url` | the ledger address the hive reaches |
 | `ca_pem` | the ledger CA |
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--path` | `k8s/agentihooks-hive-<label>` | the record under the `secret` mount that the hive's ExternalSecrets read |
-| `--like` | none | a working hive's record; the hive URL, Redis URL, NATS address, ledger address and CA are copied from it |
+| `--like` | none | a working hive's record; the hive URL, NATS address, ledger address and CA are copied from it |
 | `--url` | from `--like` | the hive endpoint the new hive reaches for `hive refresh`; required without `--like` |
-| `--redis-url` | from `--like`, else this workstation's | the Redis URL the new hive connects to |
 | `--swarm-url` | from `--like` | the ledger address the new hive reaches |
 | `--bus-url` | from `--like`, else the hub signer record when `AGENTIHOOKS_NATS_SIGNER` is set | the NATS address the new hive reaches |
 | `--swarm` | every swarm | a swarm the member's bus credential reaches; repeat for several. Applies only when the signer record already holds its member swarm listing (below) |
@@ -281,7 +280,7 @@ failed forced sync or rollout restart (the `kubectl` error).
 | `HIVE_STEP_TIMEOUT_S` | `900` | the limit of every step but `engineer working` |
 | `HIVE_ENGINEER_TIMEOUT_S` | `1800` | the limit of `engineer working` |
 | `HIVE_TIMING_FILE` | none | a file each run appends to: one line with the UTC time, the label and the outcome, then the step table |
-| `HIVE_PYTHON` | `python3` | the interpreter that reads the swarm Redis; it must import agentihooks |
+| `HIVE_PYTHON` | `python3` | the interpreter that reads the swarm's keys; it must import agentihooks |
 | `HIVE_KEEP` | `no` | `yes` keeps the invited member when the script exits |
 | `HIVE_REMOVE_WAIT_S` | `300` | the `--wait` passed to `hive remove` |
 
@@ -317,7 +316,7 @@ kubectl -n <name> logs deploy/<name>-agentihooks-swarm-worker-hive | grep worker
 | `hive create refuses <name>: it is already held by ...` | the name given with `--name` belongs to a hive, file, pull request or another run | leave `--name` out to take the next free name |
 | `has failed checks: <names>` | a check the base branch requires failed on the manifests pull request | fix that check on the pull request, then rerun hive create; it resumes at merge |
 | `timed out after <n>s waiting for pull request <url> checks to pass` | a required check has not passed within `--timeout` | rerun hive create; it resumes the same pull request |
-| `live` times out | the pod is not Ready or cannot reach the swarm Redis named in its credential | `kubectl -n <name> describe pod` and the pod log |
+| `live` times out | the pod is not Ready or cannot reach the NATS address named in its credential | `kubectl -n <name> describe pod` and the pod log |
 | the pod stays in `CreateContainerConfigError` | a Secret its ExternalSecrets write is missing | `kubectl -n <name> describe externalsecret`; check the record the invite step printed |
 | the pod stays in `ContainerCreating` | its NFS home folder does not mount on the node it landed on | the pod events name the mount; the node must reach the hive home NFS server |
 | `engineer` times out | placement is off, no engineer task is open, or the hive lacks the task's repo | `agentihooks hive show <id>` for repos and slots |

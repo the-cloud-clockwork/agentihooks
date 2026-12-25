@@ -164,9 +164,9 @@ class Store:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     registry.update(redis, "root", ["ui=yes", "name=hive-rt55"])
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 OPERATOR operator\n")
@@ -199,7 +199,6 @@ def world(tmp_path, monkeypatch):
         _bao(bao),
         environ,
         "root",
-        "redis://127.0.0.1:6379/0",
         run=run,
         clock=lambda: now[0],
         sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
@@ -583,7 +582,7 @@ def _keep_member(world):
     state = {"name": NAME, "record": RECORD, "ssh_port": 2225, "lan_ip": "10.10.30.207", "node": "worker-001"}
     (world.home / "agentihooks").mkdir(exist_ok=True)
     (world.home / "agentihooks" / create.STATE_FILE).write_text(json.dumps(state))
-    grant = auth.mint(world.tools.redis, NAME, "redis://127.0.0.1:6379/0")
+    grant = auth.mint(world.tools.redis, NAME)
     world.bao.records[RECORD] = {"credential": auth.env_text("https://hive.example:8770", grant)}
     world.bao.versions[RECORD] = 1
     return grant["id"]
@@ -730,7 +729,7 @@ def test_a_new_node_beside_live_hives_one_and_two_is_named_hive_three(world):
     redis = world.tools.redis
     redis.hset(machine.MACHINES, "worker-001", NAME)
     for name in (NAME, "hive-cd45"):
-        member = auth.mint(redis, name, "redis://hive.example:6380/2")["id"]
+        member = auth.mint(redis, name)["id"]
         redis.hset(registry.key(member), "heartbeat_at", NOW * 1000)
     world.run.machines = [
         {"id": "a1", "label": NAME, "target": "ssh://worker@10.10.30.207:2222"},
@@ -767,7 +766,7 @@ def test_a_name_only_herdr_or_the_registry_holds_is_skipped(world, machines, reg
 
 def test_a_name_only_a_hive_member_holds_is_skipped(world):
     world.tools.redis.hset(machine.MACHINES, "worker-001", NAME)
-    auth.mint(world.tools.redis, "hive-cd45", "redis://hive.example:6380/2")
+    auth.mint(world.tools.redis, "hive-cd45")
 
     done = create.create(world.tools, create.Options(node="worker-002", dry_run=True))
 
@@ -777,7 +776,7 @@ def test_a_name_only_a_hive_member_holds_is_skipped(world):
 def _live_hive_one(world):
     redis = world.tools.redis
     redis.hset(machine.MACHINES, "worker-001", NAME)
-    member = auth.mint(redis, NAME, "redis://hive.example:6380/2")["id"]
+    member = auth.mint(redis, NAME)["id"]
     redis.hset(registry.key(member), "heartbeat_at", NOW * 1000)
     world.run.tree = [f"k8s/manifests/{NAME}/ssh-lan.yaml", "k8s/manifests/other/ssh-lan.yaml"]
 
@@ -818,7 +817,7 @@ def test_an_explicit_name_held_only_by_an_antoncore_overlay_is_refused(world):
 
 
 def test_an_explicit_name_held_only_by_a_hive_is_refused(world):
-    auth.mint(world.tools.redis, "hive-gh78", "redis://hive.example:6380/2")
+    auth.mint(world.tools.redis, "hive-gh78")
 
     with pytest.raises(auth.HiveError, match=r"^hive create refuses hive-gh78: it is already held by a hive; "):
         create.create(world.tools, create.Options(name="hive-gh78", dry_run=True))
@@ -1211,7 +1210,7 @@ def test_a_resumed_create_revokes_the_member_it_saved_that_the_record_does_not_n
     monkeypatch.setattr(nats_grant, "revoke", revoked)
 
     kept = _keep_member(world)
-    stray = auth.mint(world.tools.redis, NAME, "redis://127.0.0.1:6379/0")["id"]
+    stray = auth.mint(world.tools.redis, NAME)["id"]
     world.bao.records[SIGNER]["member_swarms"][stray] = ["demo"]
     state = {**_state(world), "member": stray}
     (world.home / "agentihooks" / create.STATE_FILE).write_text(json.dumps(state))
@@ -1223,7 +1222,7 @@ def test_a_resumed_create_revokes_the_member_it_saved_that_the_record_does_not_n
     assert auth.member(world.tools.redis, stray) is None
     assert stray not in hive_state.index(world.tools.redis)
     assert auth.member(world.tools.redis, kept) is not None
-    assert f"hive create {NAME}: resume: revoked member {stray} and its Redis user" in world.lines
+    assert f"hive create {NAME}: resume: revoked member {stray}" in world.lines
     assert stray not in world.bao.records[SIGNER]["member_swarms"]
     assert bus == [(signer, stray)]
     assert f"hive create {NAME}: resume: unlisted {stray} from the hub signer record {SIGNER}" in world.lines

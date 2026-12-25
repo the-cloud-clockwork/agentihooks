@@ -28,7 +28,7 @@ printf '%s\n' "$cluster-registry" > "$out/registry.txt"
   docker network connect kind "$cluster-registry"
   docker exec "$cluster-control-plane" mkdir -p /etc/containerd/certs.d/localhost:5001
   printf '[host."http://%s:5000"]\n' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml
-  for warm in mirror.gcr.io/library/redis:7-alpine; do
+  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do
     docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"
   done
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=hive-join -addext subjectAltName=DNS:hive-join \
@@ -38,28 +38,29 @@ printf '%s\n' "$cluster-registry" > "$out/registry.txt"
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: hive-redis
+  name: hive-nats
 spec:
   selector:
-    matchLabels: {proof: redis}
+    matchLabels: {proof: nats}
   template:
     metadata:
-      labels: {proof: redis}
+      labels: {proof: nats}
     spec:
       containers:
-        - name: redis
-          image: mirror.gcr.io/library/redis:7-alpine
+        - name: nats
+          image: mirror.gcr.io/library/nats:2.15.1-alpine
+          args: [-js]
           readinessProbe:
-            tcpSocket: {port: 6379}
+            tcpSocket: {port: 4222}
             periodSeconds: 1
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: hive-redis
+  name: hive-nats
 spec:
-  selector: {proof: redis}
-  ports: [{port: 6379}]
+  selector: {proof: nats}
+  ports: [{port: 4222}]
 EOF
 } > "$out/cluster.log" 2>&1 &
 cluster_pid=$!
@@ -118,7 +119,10 @@ spec:
             tcpSocket: {port: 8770}
             periodSeconds: 1
           env:
-            - {name: AGENTIHOOKS_SWARM_REDIS_URL, value: "redis://hive-redis:6379/0"}
+            - {name: AGENTIHOOKS_SWARM_STORE, value: records}
+            - {name: AGENTIHOOKS_SWARM_STORE_CREATE, value: "1"}
+            - {name: AGENTIHOOKS_BUS, value: nats}
+            - {name: AGENTIHOOKS_BUS_URL, value: "nats://hive-nats:4222"}
           volumeMounts:
             - {name: tls, mountPath: /tls, readOnly: true}
       volumes:
@@ -133,13 +137,13 @@ spec:
   selector: {proof: join}
   ports: [{port: 8770}]
 EOF
-kubectl rollout status deployment/hive-redis --timeout=120s
+kubectl rollout status deployment/hive-nats --timeout=120s
 kubectl rollout status deployment/hive-join --timeout=120s
 member_env="$(kubectl exec deployment/hive-join -- python -c '
-import os
 from scripts.hive import auth
 from scripts.swarm.store import redis_client
-print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), "worker", os.environ["AGENTIHOOKS_SWARM_REDIS_URL"])), end="")
+print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), "worker")), end="")
+print("AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://hive-nats:4222")
 ')"
 printf '%s' "$member_env" | kubectl create secret generic hive-member --from-file=credential=/dev/stdin >/dev/null
 unset member_env

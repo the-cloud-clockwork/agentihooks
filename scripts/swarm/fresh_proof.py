@@ -690,7 +690,7 @@ def _hive_request_names_pod() -> bool:
 
     from scripts.hive import auth, cli, join, registry
 
-    grant = {"id": "probe", "redis_url": "redis://probe/0"}
+    grant = {"id": "probe", "redis_url": ""}
 
     def posted(switch: str) -> list[Any]:
         with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:

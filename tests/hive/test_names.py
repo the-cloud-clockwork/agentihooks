@@ -11,7 +11,6 @@ from scripts.hive import auth, cli, invite, machine, names, registry
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SHAPE = re.compile(r"hive-[a-z2-9]{4}")
 
 
@@ -118,11 +117,11 @@ def test_the_old_names_are_told_apart(name: str, counted: bool) -> None:
 def test_every_way_to_give_a_name_refuses_one_outside_the_rule(redis: Any, given: str) -> None:
     registry.update(redis, "root", ["max-agents=1"])
     redis.hset(registry.key("root"), "ui", "yes")
-    delivery = machine.Delivery("https://hive.example", PUBLIC)
+    delivery = machine.Delivery("https://hive.example")
     unread: Any = None
     for give in (
         lambda: registry.update(redis, "box", [f"name={given}"]),
-        lambda: invite.invite(redis, unread, invite.Request(given, "k8s/x"), PUBLIC),
+        lambda: invite.invite(redis, unread, invite.Request(given, "k8s/x")),
         lambda: machine.add(redis, "box", "ssh://worker@x", given, delivery, herdr()),
     ):
         registry.update(redis, "box", ["ui=yes"])
@@ -156,7 +155,7 @@ def test_a_name_another_hive_holds_is_refused_live_or_not(redis: Any, beating: b
 
 @pytest.mark.feature("hive-code-names")
 def test_a_created_hive_never_registers_a_name_another_member_or_a_removed_hive_holds(redis: Any) -> None:
-    other = auth.mint(redis, "hive-jr63", PUBLIC)["id"]
+    other = auth.mint(redis, "hive-jr63")["id"]
     machine.removal(redis, "hive-kt42", "hive removed")
     for name, holder in (("hive-jr63", f"hive {other}"), ("hive-kt42", "a removed hive")):
         with pytest.raises(auth.HiveError, match=f"{name} is already the name of {holder}"):
@@ -165,8 +164,8 @@ def test_a_created_hive_never_registers_a_name_another_member_or_a_removed_hive_
 
 @pytest.mark.feature("hive-code-names")
 def test_an_unnamed_hive_that_beats_is_named_once_and_a_member_takes_its_members_code(redis: Any) -> None:
-    member = auth.mint(redis, "hive-jr63", PUBLIC)["id"]
-    old = auth.mint(redis, "swarm-hive-003", PUBLIC)["id"]
+    member = auth.mint(redis, "hive-jr63")["id"]
+    old = auth.mint(redis, "swarm-hive-003")["id"]
     for hive_id in ("root", member, old):
         registry.beat(redis, hive_id, {"heartbeat_at": 5})
         registry.name_once(redis, hive_id)
@@ -219,9 +218,9 @@ def test_a_member_takes_the_name_its_credential_file_carries(redis: Any, monkeyp
 
 @pytest.mark.feature("hive-code-names")
 def test_the_credential_file_and_every_refresh_carry_the_name(redis: Any) -> None:
-    grant = auth.mint(redis, "hive-jr63", PUBLIC)
+    grant = auth.mint(redis, "hive-jr63")
     assert f"\n{auth.NAME_ENV}=hive-jr63\n" in auth.env_text("https://hive.example", grant)
-    assert auth.refresh(redis, grant["ledger_credential"], PUBLIC)["name"] == "hive-jr63"
+    assert auth.refresh(redis, grant["ledger_credential"])["name"] == "hive-jr63"
 
 
 @pytest.mark.feature("hive-code-names")
@@ -240,7 +239,7 @@ def test_invite_without_a_label_makes_the_code_itself(
     monkeypatch.delenv("AGENTIHOOKS_NATS_SIGNER", raising=False)
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr(invite, "invite", lambda client, bao, request, url: requests.append(request) or "invited")
+    monkeypatch.setattr(invite, "invite", lambda client, bao, request: requests.append(request) or "invited")
     monkeypatch.setattr(machine.subprocess, "run", herdr())
     assert cli.main(["invite"]) == 0
     assert capsys.readouterr().out == "invited\n"

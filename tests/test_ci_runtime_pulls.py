@@ -646,7 +646,7 @@ def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
 def test_hive_join_pulls_its_images_through_the_bounded_pull_before_starting_them():
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
     build = script.index('docker build --progress=plain -t "$image" .')
-    for image in {"mirror.gcr.io/library/redis:7-alpine", *dockerfile_bases()}:
+    for image in {"mirror.gcr.io/library/nats:2.15.1-alpine", *dockerfile_bases()}:
         pull = f"bash scripts/packaging/pull-runtime-image.sh {image}\n"
         assert pull in script
         assert script.index(pull) < build

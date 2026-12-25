@@ -76,10 +76,9 @@ docker run -d --name "$run-member" --network "${run}_default" -v "$tls/ca.pem:/t
   -e AGENTIHOOKS_SWARM_STORE=records -e AGENTIHOOKS_BUS=nats -e AGENTIHOOKS_BUS_URL=nats://nats:4222 \
   ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev sleep infinity >/dev/null
 grant="$(docker compose exec -T hive python -c '
-import os
 from scripts.hive import auth
-from scripts.swarm.store import redis_client, redis_url
-g = auth.mint(redis_client(), "member", redis_url(os.environ))
+from scripts.swarm.store import redis_client
+g = auth.mint(redis_client(), "member")
 print(g["id"])
 print(auth.env_text("https://hive:8770", g), end="")
 ')"

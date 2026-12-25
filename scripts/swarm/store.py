@@ -1274,55 +1274,24 @@ def redis_client(environ: Any = None) -> Any:
     import os
 
     import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
-    from scripts.storage.errors import LoginRefused
     from scripts.storage.redis_backend import redis
 
     environ = os.environ if environ is None else environ
     _adopt_saved_member(environ)
-    url = redis_url(environ)
-    try:
-        return _pinged(redis, url)
-    except LoginRefused:
-        if url != environ.get("AGENTIHOOKS_HIVE_REDIS_URL"):
-            raise
-    return _hive_recovered(redis, environ, url)
+    return _pinged(redis, redis_url(environ))
 
 
-def _adopt_saved_member(environ):
-    from urllib.parse import urlsplit
-
+def _adopt_saved_member(environ: Any) -> None:
+    """A rejoined hive keeps its old member in the process env, while hive.env holds the one it is now."""
     from scripts.hive import cli
     from scripts.swarm_ledger import ledger_link
 
     if ledger_link.local_mode(environ):
         return
     saved = cli.saved_member(environ)
-    url, current = saved.get("AGENTIHOOKS_HIVE_REDIS_URL"), environ.get("AGENTIHOOKS_HIVE_REDIS_URL")
-    # A rejoined hive keeps its old member in the process env, whose Redis user may still answer elsewhere.
-    if url and current and urlsplit(url).username != urlsplit(current).username:
+    now, before = (held.get("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL") for held in (saved, environ))
+    if now and before and now != before:
         environ.update(saved)
-
-
-def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
-    from scripts.hive import auth, cli
-    from scripts.storage.errors import LoginRefused
-
-    # One refresh per host: a second would retire the password the first just saved.
-    with cli.refresh_lock(environ):
-        saved = cli.saved_redis_url(environ)
-        if saved not in (None, refused):
-            try:
-                client = _pinged(redis, saved)
-            except LoginRefused:
-                pass
-            else:
-                environ.update(cli.saved_member(environ))
-                return client
-        try:
-            cli.refresh_env(environ)
-        except auth.HiveError as exc:
-            raise LoginRefused(f"the hive Redis credential was refused and the hive refused a refresh ({exc})") from exc
-    return _pinged(redis, environ["AGENTIHOOKS_HIVE_REDIS_URL"])
 
 
 @lru_cache(maxsize=8)

@@ -18,7 +18,6 @@ NAMES = (
     "AGENTIHOOKS_HIVE_ID",
     "AGENTIHOOKS_HIVE_URL",
     "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
-    "AGENTIHOOKS_HIVE_REDIS_URL",
 )
 
 
@@ -85,7 +84,6 @@ def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values
         "AGENTIHOOKS_HIVE_ID": "set",
         "AGENTIHOOKS_HIVE_URL": "set",
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "missing",
-        "AGENTIHOOKS_HIVE_REDIS_URL": "missing",
     }
     assert SENTINEL not in json.dumps(snapshot)
 

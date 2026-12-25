@@ -732,7 +732,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
       "behaviour": "An expert on a worker hive ends its lineage on a mission proof through the member's restricted Redis grant: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four Redis refuses the completion.",
-      "seam": "auth._acl_keys over the expert lineage keys; the swarm command expert complete through cli.main with a member credential on a Redis that enforces the member grant",
+      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a member credential on a Redis that enforces the member grant",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert_key",
         "tests/hive/test_auth.py::test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_of_its_keys"
@@ -7126,8 +7126,7 @@
         "tests/context/test_hook_redis_reuse.py::test_the_hook_client_uses_short_timeouts",
         "tests/context/test_hook_redis_reuse.py::test_a_slow_redis_costs_the_short_timeout_once_per_process",
         "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_redis",
-        "tests/context/test_hook_redis_reuse.py::test_a_refused_password_takes_the_store_hive_recovery_with_the_same_environment",
-        "tests/context/test_hook_redis_reuse.py::test_a_failed_hive_recovery_is_kept_for_the_process",
+        "tests/context/test_hook_redis_reuse.py::test_a_refused_password_is_kept_for_the_process",
         "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redis",
         "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten"
       ]
@@ -11495,7 +11494,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2555",
       "behaviour": "A hive member reads the pending admission count of every hive, its own included, with plain read commands that its read only grant on the admission keys allows, so swarm status on a hive worker shows each hive's admission room instead of failing on a Redis key permission refusal.",
-      "seam": "admission.pending under the hive member Redis grant from auth._acl_keys",
+      "seam": "admission.pending under the hive member grant from auth.writable_keys",
       "tests": [
         "tests/hive/test_admission.py::test_a_hive_member_reads_every_hives_pending_admission_through_its_read_only_grant"
       ]
@@ -19142,6 +19141,11 @@
       "id": "delivery-requirements-summary",
       "reason": "Hooks that only put text into a session go by the operator's replies of 14 December 2026, so no session start and no init ends with the delivery line; hook-modules-marked holds that the text is gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release"
+    },
+    {
+      "id": "hive-password-per-pod",
+      "reason": "Hive members have no Redis user or password any more, so no pod keeps one of its own; every pod of a hive signs in to NATS with a login of the one member, covered by hive-members-without-redis and hive-refresh-names-its-pod.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-hive-access-users"
     },
     {
       "id": "lab-manifest-compaction",

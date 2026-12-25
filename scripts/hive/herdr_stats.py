@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from scripts.hive import registry
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 EVERY_S = 10
 STALE_MS = 30_000
@@ -54,13 +54,13 @@ def key(hive: str) -> str:
     return f"{registry.key(hive)}:herdr"
 
 
-def publish(redis: "Redis", hive: str, now_ms: int, binary: str | None = None) -> None:
+def publish(redis: "StoreClient", hive: str, now_ms: int, binary: str | None = None) -> None:
     binary = binary or shutil.which("herdr")
     if binary is not None:
         redis.set(key(hive), json.dumps({**measure(binary), "measured_at": now_ms}), px=STALE_MS)
 
 
-def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
+def read(redis: "StoreClient", hive: str, now_ms: int) -> dict | None:
     raw = redis.get(key(hive))
     if raw is None:
         return None

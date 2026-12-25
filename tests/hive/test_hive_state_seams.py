@@ -11,10 +11,10 @@ from scripts.events.bus import StateConflict
 from scripts.events.config import BusConfig
 from scripts.hive import auth, hive_state, registry
 from scripts.swarm.keyspace import ROOT
+from tests.hive import member_login
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SOURCES = Path(__file__).resolve().parents[2] / "scripts" / "hive"
 
 
@@ -122,11 +122,11 @@ def test_a_redis_record_lives_in_the_hive_own_state_store_and_a_legacy_hash_stil
 
 
 def test_a_member_acl_user_may_write_its_own_state_store(client):
-    assert f"~{ROOT}:swarm:state:hive-abc:*" in auth._acl_keys("abc")
+    assert f"~{ROOT}:swarm:state:hive-abc:*" in member_login.keys("abc")
 
 
 def test_bus_credentials_resolve_through_the_state_store_and_keep_no_redis_keys(bus, client):
-    grant = auth.mint(client, "laptop", PUBLIC)
+    grant = auth.mint(client, "laptop")
 
     assert auth.member_of(client, grant["ledger_credential"]) == grant["id"]
     assert auth.ledger_member(client, grant["ledger_credential"]) == grant["id"]
@@ -174,7 +174,7 @@ def test_a_new_service_credential_deletes_the_lapsed_ones_from_the_bus(
 
 
 def test_redis_credentials_stay_outside_the_member_readable_keyspace(on_redis, client):
-    grant = auth.mint(client, "laptop", PUBLIC)
+    grant = auth.mint(client, "laptop")
 
     from scripts.events.redis_state import RedisStateStore
 
@@ -272,7 +272,7 @@ def test_redis_hive_records_live_in_the_member_writable_store_of_their_hive(on_r
 
 
 def test_bus_credentials_open_the_hive_credentials_bucket(bus, client):
-    grant = auth.mint(client, "laptop", PUBLIC)
+    grant = auth.mint(client, "laptop")
 
     assert bus.state(hive_state.CREDENTIALS).get(f"member.{grant['id']}") is not None
 
@@ -334,56 +334,28 @@ def test_a_service_credential_expires_at_its_recorded_instant(bus, client, monke
     assert not auth.controller(client, credential)
 
 
-@pytest.mark.parametrize(("redis_backend", "source"), [(True, "Redis"), (False, "the hive state store")])
-def test_a_refusal_names_the_backend_that_refused(monkeypatch, redis_backend, source):
-    monkeypatch.setattr(hive_state, "on_redis", lambda bucket=hive_state.RECORDS: redis_backend)
-
-    assert str(auth._refused(RuntimeError("down"), "the new member")) == f"{source} refused the new member (down)"
-
-
-def test_a_refused_mint_forgets_every_record_it_wrote(on_redis, client, monkeypatch):
-    from scripts.hive import redis_acl
-
+def test_a_refused_mint_forgets_every_record_it_wrote(
+    on_redis: None, client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(auth.secrets, "token_hex", lambda size: "m1")
-    issued = iter(["password", "ledger"])
-    monkeypatch.setattr(auth.secrets, "token_urlsafe", lambda: next(issued))
+    monkeypatch.setattr(auth.secrets, "token_urlsafe", lambda: "ledger")
+    member_login.refuse_index_once(monkeypatch, "no")
 
-    def refused(redis):
-        raise redis_acl.Refused("no")
-
-    monkeypatch.setattr(auth.redis_acl, "save", refused)
-    with pytest.raises(auth.HiveError, match=r"^Redis refused the new member \(no\)$"):
-        auth.mint(client, "laptop", PUBLIC)
+    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(no\)$"):
+        auth.mint(client, "laptop")
 
     assert auth.ledger_member(client, "ledger") is None
     assert auth.member(client, "m1") is None
     assert hive_state.index(client) == []
 
 
-@pytest.mark.parametrize("read", ["acl_whoami", "acl_getuser"])
-def test_a_mint_that_cannot_read_its_own_redis_rights_leaves_no_member(bus, client, monkeypatch, read):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    monkeypatch.setattr(auth.secrets, "token_hex", lambda size: "m1")
-
-    def down(*_):
-        raise RedisConnectionError("down")
-
-    monkeypatch.setattr(client, read, down)
-    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(down\)$"):
-        auth.mint(client, "laptop", PUBLIC)
-
-    assert auth.member(client, "m1") is None
-    assert hive_state.index(client) == []
-
-
 def test_a_refresh_that_loses_its_member_midway_leaves_it_unindexed(on_redis, client, monkeypatch):
-    grant = auth.mint(client, "laptop", PUBLIC)
+    grant = auth.mint(client, "laptop")
     owners = iter([grant["id"], None])
     monkeypatch.setattr(auth, "_ledger_member", lambda redis, held, credential: next(owners))
 
     with pytest.raises(auth.HiveError, match=r"^the ledger credential belongs to no hive member$"):
-        auth.refresh(client, grant["ledger_credential"], PUBLIC)
+        auth.refresh(client, grant["ledger_credential"])
 
     assert grant["id"] not in hive_state.index(client)
 

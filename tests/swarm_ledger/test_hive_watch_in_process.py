@@ -14,6 +14,7 @@ import pytest
 from scripts.hive import auth
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm_ledger import storage, watch_ledger
+from tests.hive import member_login as rights
 
 NAME = "engineer@323133-0901"
 OTHER = "engineer@323133-0902"
@@ -52,9 +53,9 @@ def member_login(server: Any, admin: Any, member_id: str) -> Any:
         enabled=True,
         nopass=True,
         reset=True,
-        categories=auth.ACL_CATEGORIES,
-        keys=auth._acl_keys(member_id),
-        channels=auth.ACL_PATTERNS,
+        categories=rights.CATEGORIES,
+        keys=rights.keys(member_id),
+        channels=rights.CHANNELS,
     )
     login = Member(server=server, decode_responses=True, username=user)
     login.auth("", username=user)
@@ -79,7 +80,7 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    grant = auth.mint(admin, "member", "redis://localhost:6379/0")
+    grant = auth.mint(admin, "member")
     member = member_login(server, admin, grant["id"])
     slug = f"hive-watch-{uuid.uuid4().hex[:8]}"
     storage.default().create(slug, CONTENT)

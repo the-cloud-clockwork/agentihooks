@@ -19,7 +19,6 @@ pytestmark = pytest.mark.unit
 
 RECORDS, LOGINS = hive_state.RECORDS, hive_state.CREDENTIALS
 MEMBER, GONE = "0123456789abcdef", "f" * 16
-PUBLIC = "rediss://hive.example:6380/0"
 
 
 @pytest.fixture
@@ -189,7 +188,7 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
         monkeypatch.setitem(copies, bucket, copy)
     since = time.monotonic()
 
-    grant = auth.mint(redis, "box", PUBLIC)
+    grant = auth.mint(redis, "box")
     member = grant["id"]
     token = auth.issue_agent(redis, member, "rig", "ci")
     for beat in (1000, 2000):
@@ -197,11 +196,11 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
 
     assert time.monotonic() - since < 4
     assert (len(silent[LOGINS].asked), len(silent[RECORDS].asked)) == (1, 1)
-    assert auth.refresh(redis, grant["ledger_credential"], PUBLIC)["id"] == member
+    assert auth.refresh(redis, grant["ledger_credential"])["id"] == member
     assert auth.agent_member(redis, token, "rig", "ci") == member
     assert {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(redis)}[member] == 2000
     said = capsys.readouterr().err
-    assert said.count("hive-credentials: a ") == 5
+    assert said.count("hive-credentials: a ") == 4
     assert said.count("hives: a record write reached Redis but not NATS") == 1
     for bucket, copy in working.items():
         assert not _same(redis, target, bucket)
@@ -231,7 +230,7 @@ def test_a_nats_that_answers_slowly_is_left_out_after_one_slow_write_that_landed
     monkeypatch.setattr(both_stores, "SLOW_S", 0.1, raising=False)
     monkeypatch.setitem(copies, LOGINS, Slow())
 
-    grant = auth.mint(redis, "box", PUBLIC)
+    grant = auth.mint(redis, "box")
 
     first = f"member.{grant['id']}"
     assert asked == {first}
@@ -297,7 +296,7 @@ def test_a_login_write_nats_missed_is_raised_only_while_readers_look_it_up_there
 @pytest.mark.feature("hive-both-stores")
 @pytest.mark.parametrize("accessor", ["", "accessor"])
 @pytest.mark.parametrize("readers", ["", LOGINS])
-def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_a_second_run_finishes_it(
+def test_a_revocation_nats_missed_ends_the_login_in_redis_says_it_is_incomplete_and_a_second_run_finishes_it(
     redis: Any,
     copies: dict[str, Any],
     target: state_copy.NatsTarget,
@@ -305,14 +304,15 @@ def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_
     readers: str,
     accessor: str,
 ) -> None:
-    grant = auth.mint(redis, "box", PUBLIC, accessor)
+    grant = auth.mint(redis, "box", accessor)
     member, credential = grant["id"], grant["ledger_credential"]
     working, ended = copies[LOGINS], list[str]()
-    users: list[list[str]] = []
+    digest = auth._digest(credential)  # pyright: ignore[reportPrivateUsage]
+    kept: list[Any] = []
 
     class Asked(Down):
         def get(self, key: str) -> Any:
-            users.append(redis.acl_users())
+            kept.append(hive_state.read(RedisStateStore(redis, "credentials", auth.PREFIX), f"ledger.{digest}"))
             return super().get(key)
 
     def end(_: object, held: str) -> None:
@@ -325,13 +325,12 @@ def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_
 
     with pytest.raises(auth.HiveError, match=f"revoking {member} is incomplete"):
         auth.revoke(redis, member, bao)
-    assert users == [["default"]]
+    assert kept == [None]
 
     monkeypatch.setitem(copies, LOGINS, working)
     assert not _same(redis, target, LOGINS)
     with pytest.raises(auth.HiveError, match="the ledger credential belongs to no hive member"):
-        auth.refresh(redis, credential, PUBLIC)
-    assert redis.acl_users() == ["default"]
+        auth.refresh(redis, credential)
 
     auth.revoke(redis, member, bao)
     assert auth.ledger_member(redis, credential) is None
@@ -344,7 +343,7 @@ def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_
 def test_a_revocation_that_only_missed_the_member_record_is_incomplete_until_a_second_run(
     redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
 ) -> None:
-    member = auth.mint(redis, "box", PUBLIC)["id"]
+    member = auth.mint(redis, "box")["id"]
     working = copies[LOGINS]
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
     monkeypatch.setitem(copies, LOGINS, DownFor(working, "member"))
@@ -425,8 +424,6 @@ def test_a_write_decides_from_redis_even_when_nats_holds_an_older_login(
     for key, value in held.items():
         copies[LOGINS].update(key, value, copies[LOGINS].get(key).revision)
     assert not _same(redis, target, LOGINS)
-    monkeypatch.setattr(auth.redis_acl, "drop", lambda *_: None)
-    monkeypatch.setattr(auth.redis_acl, "save", lambda *_: None)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
 
     auth.settle_masters(redis, {auth.MASTERS_ENV: MEMBER})
@@ -519,7 +516,7 @@ def test_writing_both_is_off_until_listed_and_refuses_another_store(
         both_stores.settle_all(redis, False)
     with pytest.raises(ValueError, match="cannot list routing"):
         both_stores.buckets({both_stores.BOTH_ENV: "hives,routing"})
-    grant = {"id": "a", "ledger_credential": "b", "redis_url": "c"}
+    grant = {"id": "a", "ledger_credential": "b"}
     assert both_stores.BOTH_ENV not in auth.env_text("https://hive", grant)
     listed = auth.env_text("https://hive", {**grant, "hive_write_both": "hives"})
     assert f"{both_stores.BOTH_ENV}=hives\n" in listed

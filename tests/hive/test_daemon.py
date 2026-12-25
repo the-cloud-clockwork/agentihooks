@@ -1489,8 +1489,8 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     report.assert_called_once_with(connections[8], "local", {"daemon_write_failures": []})
     assert sleeps == [1, 2, 4, 8, 16, 30, 30, 30, 1]
     lines = capsys.readouterr().err.splitlines()
-    assert lines[0] == "hive Redis connection lost (ConnectionError: refused); reconnecting in 1s"
-    assert lines[2] == "hive Redis connection lost (ConnectionError: lost); reconnecting in 4s"
+    assert lines[0] == "hive store connection lost (ConnectionError: refused); reconnecting in 1s"
+    assert lines[2] == "hive store connection lost (ConnectionError: lost); reconnecting in 4s"
     assert len(connections) == 10
 
 
@@ -1501,37 +1501,6 @@ def test_run_lets_errors_other_than_a_lost_connection_escape(monkeypatch: pytest
     _daemon_sleeps(monkeypatch, Mock(side_effect=AssertionError("retried")))
     with pytest.raises(ValueError, match="bad report"):
         daemon.run(_once(object()))
-
-
-@pytest.fixture
-def stalled():
-    import socket
-
-    import redis
-
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        yield lambda: redis.Redis(host="127.0.0.1", port=server.getsockname()[1], decode_responses=True)
-
-
-def test_clients_set_timeouts_keepalive_health_checks_and_no_retries(monkeypatch):
-    import redis
-    from redis.backoff import NoBackoff
-
-    source = redis.Redis(host="127.0.0.1", port=1, decode_responses=True)
-    monkeypatch.setattr(source, "close", Mock())
-    beat, waiter = daemon.clients(source)
-    source.close.assert_called_once_with()
-    for client, read_timeout in ((beat, daemon.READ_TIMEOUT_S), (waiter, daemon.BEAT_SECONDS)):
-        options = client.connection_pool.connection_kwargs
-        assert options["socket_timeout"] == read_timeout
-        assert options["socket_connect_timeout"] == daemon.CONNECT_TIMEOUT_S
-        assert options["socket_keepalive"] is True
-        assert options["health_check_interval"] == daemon.BEAT_SECONDS
-        assert options["retry"].get_retries() == 0
-        assert isinstance(options["retry"]._backoff, NoBackoff)
-        assert options["decode_responses"] is True
-        assert options["port"] == source.connection_pool.connection_kwargs["port"]
-    assert (daemon.CONNECT_TIMEOUT_S, daemon.READ_TIMEOUT_S, daemon.WAKE_SLACK_S) == (3, 5, 2)
 
 
 def test_back_off_logs_the_cause_and_sleeps_the_capped_delay(
@@ -1546,34 +1515,16 @@ def test_back_off_logs_the_cause_and_sleeps_the_capped_delay(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "hive Redis connection lost (TimeoutError: lost); reconnecting in 4s\n"
-        "hive Redis connection lost (TimeoutError: lost); reconnecting in 30s\n"
+        "hive store connection lost (TimeoutError: lost); reconnecting in 4s\n"
+        "hive store connection lost (TimeoutError: lost); reconnecting in 30s\n"
     )
     assert sleep.call_args_list == [((4,),), ((30,),)]
-
-
-def test_clients_keep_the_source_connection_class():
-    import redis
-
-    source = redis.Redis.from_url("rediss://127.0.0.1:1")
-    keys = set(source.connection_pool.connection_kwargs)
-    for client in daemon.clients(source):
-        assert client.connection_pool.connection_class is redis.SSLConnection
-        assert client.connection_pool.connection_kwargs["socket_keepalive"] is True
-        assert set(client.connection_pool.connection_kwargs) == keys | {
-            "socket_timeout",
-            "socket_connect_timeout",
-            "socket_keepalive",
-            "health_check_interval",
-            "retry",
-        }
 
 
 def _stall_run(
     monkeypatch: pytest.MonkeyPatch, connect: Callable[[], tuple[Any, Any]], beat: Callable[[Any, str], None]
 ) -> tuple[float, Mock]:
     monkeypatch.setattr(daemon, "BEAT_SECONDS", 0.5)
-    monkeypatch.setattr(daemon, "READ_TIMEOUT_S", 0.1)
     monkeypatch.setattr(daemon, "WAKE_SLACK_S", 0.1)
     _quiet_quota(monkeypatch)
     monkeypatch.setattr(daemon, "hive_id", lambda: "local")
@@ -1584,68 +1535,6 @@ def _stall_run(
     with pytest.raises(KeyboardInterrupt):
         daemon.run(connect)
     return started, sleep
-
-
-@pytest.mark.wall_clock
-def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
-) -> None:
-    from tests.store_double import StoreDouble
-
-    healthy = StoreDouble()
-    clients, beaten_at = [], []
-
-    def connect():
-        return (healthy, healthy) if clients else daemon.clients(stalled())
-
-    def beat(redis, hive):
-        if not clients:
-            assert redis.connection_pool.connection_kwargs["socket_timeout"] == 0.1
-        clients.append(redis)
-        redis.set("beat", hive)
-        beaten_at.append(time.monotonic())
-
-    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=KeyboardInterrupt))
-    started, sleep = _stall_run(monkeypatch, connect, beat)
-    assert clients[1] is healthy
-    assert beaten_at[0] - started < daemon.BEAT_SECONDS
-    assert healthy.get("beat") == "local"
-    err = capsys.readouterr().err
-    assert err.startswith("hive Redis connection lost (")
-    assert "TimeoutError" in err
-    assert err.endswith("); reconnecting in 1s\n")
-    sleep.assert_called_once_with(1)
-
-
-@pytest.mark.wall_clock
-def test_a_stalled_wait_socket_never_holds_a_beat(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
-) -> None:
-    import time
-
-    from tests.store_double import StoreDouble
-
-    healthy = StoreDouble()
-    beats, waiters = [], []
-
-    def connect():
-        if waiters:
-            return healthy, healthy
-        waiters.append(daemon.clients(stalled())[1])
-        return healthy, waiters[0]
-
-    def beat(redis, hive):
-        assert waiters[0].connection_pool.connection_kwargs["socket_timeout"] == 0.5
-        beats.append(time.monotonic())
-        if len(beats) == 2:
-            raise KeyboardInterrupt
-
-    from scripts.scheduler import process_timer
-
-    monkeypatch.setattr(process_timer.service, "ensure_running", lambda: None)
-    _stall_run(monkeypatch, connect, beat)
-    assert beats[1] - beats[0] < daemon.BEAT_SECONDS + 0.25
-    assert capsys.readouterr().err == ""
 
 
 def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(

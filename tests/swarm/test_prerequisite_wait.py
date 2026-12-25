@@ -2,11 +2,11 @@ from typing import Any
 
 import pytest
 
-from scripts.hive import auth
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, idle, merge_queue, prerequisite_wait
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
+from tests.hive import member_login
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 ME = "engineer@a1b2c3-0001"
@@ -491,9 +491,9 @@ def test_a_hive_member_credential_declares_checked_waits_under_claim_generation_
         "hive-m1",
         enabled=True,
         nopass=True,
-        categories=auth.ACL_CATEGORIES,
-        keys=auth._acl_keys("m1"),
-        channels=auth.ACL_PATTERNS,
+        categories=member_login.CATEGORIES,
+        keys=member_login.keys("m1"),
+        channels=member_login.CHANNELS,
     )
 
     # fakeredis drops %R~ read selectors, so direct reads go through the admin client; pipelines stay on the member.

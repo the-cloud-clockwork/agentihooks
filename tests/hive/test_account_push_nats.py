@@ -17,7 +17,7 @@ from scripts.hive import account_push, auth, cli, nats_grant
 from scripts.swarm.probe import ROOT as ROOT_HIVE
 from tests.events import nats_server
 from tests.hive.nats_answers import Answers, Told
-from tests.hive.test_nats_grant import PUBLIC, SYSTEM_LIMITS, _opens, _user_creds
+from tests.hive.test_nats_grant import SYSTEM_LIMITS, _opens, _user_creds
 
 NAMES = ("one", "two", "three")
 
@@ -132,7 +132,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> tuple[nats_grant.Signer, list[di
 @pytest.mark.feature("end-earlier-bus-logins")
 def test_earlier_logins_end_up_to_a_time_and_a_retirement_still_ends_all(admin: Any, offline: Any) -> None:
     signer, pushed = offline
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     key = nats_grant.member_user(signer, member).public
     now = int(time.time())
     for until in (now - 100, now - 50, now - 50):
@@ -152,7 +152,7 @@ def test_earlier_logins_end_up_to_a_time_and_a_retirement_still_ends_all(admin: 
 @pytest.mark.feature("end-earlier-bus-logins")
 def test_earlier_logins_need_a_past_time_a_member_and_a_signer(admin: Any, offline: Any) -> None:
     signer, pushed = offline
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     now = int(time.time())
     with pytest.raises(auth.HiveError, match="is in the future"):
         nats_grant.end_logins(admin, signer, member, now + 60)
@@ -171,7 +171,7 @@ def test_the_command_takes_a_name_and_requires_the_time(
     admin: Any, offline: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     signer, pushed = offline
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(nats_grant, "from_environ", lambda environ: signer)
     now = int(time.time())
@@ -300,7 +300,7 @@ def test_the_leader_counts_only_once_it_lists_both_others(offline: Any, monkeypa
 
 def login(cluster: Cluster, admin: Any) -> tuple[str, str]:
     """A member and its bus login, signed in a second that is over now."""
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     cluster.signer = replace(cluster.signer, member_swarms={member: ("rig",)})
     signed = nats_grant.mint(cluster.signer, member)
     time.sleep(1.01 - time.time() % 1)

@@ -1,6 +1,4 @@
-"""The hive endpoint: POST /hive/refresh {"ledger_credential": ..., "member": pod} answers with a new Redis credential.
-
-A request without member gets the hive's one unnamed password."""
+"""The hive endpoint: POST /hive/refresh {"ledger_credential": ...} answers with who the member is and its bus login."""
 
 import ipaddress
 import json
@@ -19,23 +17,16 @@ from scripts.hive import auth, both_stores
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from redis import Redis
-
     from scripts.hive.nats_grant import Signer
+    from scripts.inbox.record_client import StoreClient
 
 MAX_BODY = 4096
 REQUEST_TIMEOUT_S = 10
 MAX_HANDLERS = 32
 REQUEST_DEADLINE_S = 30
-REDIS_TIMEOUT_S = 5
-REDIS_STALLED = "the hive Redis did not answer; try again"
+STORE_STALLED = "the hive store did not answer; try again"
 REFRESH_PATH = "/hive/refresh"
 BAD_REFRESH_BODY = "the body must be a JSON object with a string ledger_credential"
-BAD_MEMBER = "member must be a string when the body holds one"
-POD_FIELD = "member"
-ROUTES = {
-    REFRESH_PATH: ("ledger_credential", BAD_REFRESH_BODY, "refresh"),
-}
 
 
 class Dropped(Exception):
@@ -63,37 +54,34 @@ class _TLSHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def _grant(
-    operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None", pod: str = auth.UNNAMED_POD
-) -> dict[str, Any]:
+def _grant(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:
     """The member's grant, carrying what the deployment sets: the stores read from NATS, those written to both, and
-    which store leads."""
-    granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer, pod)
+    which store leads. A host on an older release reads redis_url and fails when the field is missing, so it is sent empty."""
+    granted = _granted(redis, credential, signer)
     lists = {
         "state_bus_buckets": state.BUS_BUCKETS_ENV,
         "hive_write_both": both_stores.BOTH_ENV,
         "hive_write_lead": both_stores.LEAD_ENV,
     }
-    return {**granted, **{field: os.environ[name] for field, name in lists.items() if name in os.environ}}
+    settings = {field: os.environ[name] for field, name in lists.items() if name in os.environ}
+    return {**granted, "redis_url": "", **settings}
 
 
-def _granted(
-    operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None", pod: str
-) -> dict[str, Any]:
+def _granted(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:
     if signer is None:
-        return getattr(auth, operation)(redis, value, redis_url, pod)
+        return {**auth.refresh(redis, credential)}
     from scripts.hive import bus_revocations, nats_grant
 
-    if member := auth.member_of(redis, value):
+    if member := auth.member_of(redis, credential):
         nats_grant.require_listed(signer, member)
     bus_revocations.issued(redis)
-    grant = getattr(auth, operation)(redis, value, redis_url, pod)
+    grant = auth.refresh(redis, credential)
     swarms = nats_grant.require_listed(signer, grant["id"])
     master = grant["id"] in auth.masters(redis)
     state_admin = grant["id"] in auth.state_admins(os.environ)
     credentials = nats_grant.mint(signer, grant["id"], master, state_admin)
-    grant = {**grant, "nats_credentials": credentials, "bus_url": signer.url}
-    return {**grant, "bus_scoped": True, "bus_swarms": list(swarms)}
+    signed = {**grant, "nats_credentials": credentials, "bus_url": signer.url}
+    return {**signed, "bus_scoped": True, "bus_swarms": list(swarms)}
 
 
 def _reply(exc: auth.HiveError) -> str:
@@ -105,8 +93,7 @@ def _reply(exc: auth.HiveError) -> str:
 
 
 def _handler(
-    redis: "Redis",
-    redis_url: str,
+    redis: "StoreClient",
     context: ssl.SSLContext | None,
     ledger_ca: str | None = None,
     signer: "Signer | Callable[[], Signer | None] | None" = None,
@@ -116,27 +103,23 @@ def _handler(
         tls = context
 
         def do_POST(self) -> None:
-            if self.path not in ROUTES:
+            if self.path != REFRESH_PATH:
                 return self._answer(404, {"error": "not found"})
-            field, bad_body, operation = ROUTES[self.path]
-            body = self._body()
-            value, pod = body.get(field), body.get(POD_FIELD, auth.UNNAMED_POD)
-            if not isinstance(value, str):
-                return self._answer(400, {"error": bad_body})
-            if not isinstance(pod, str):
-                return self._answer(400, {"error": BAD_MEMBER})
+            credential = self._body().get("ledger_credential")
+            if not isinstance(credential, str):
+                return self._answer(400, {"error": BAD_REFRESH_BODY})
             from scripts.storage.errors import StoreGone, StoreSilent
 
             try:
                 current = signer() if callable(signer) else signer
-                grant = _grant(operation, redis, value, redis_url, current, pod)
+                grant = _grant(redis, credential, current)
                 return self._answer(200, {**grant, "ledger_ca": ledger_ca} if ledger_ca else grant)
             except auth.HiveError as exc:
                 if not isinstance(exc.__cause__, (StoreSilent, StoreGone)):
                     return self._answer(403, {"error": _reply(exc)})
             except (StoreSilent, StoreGone):
                 pass
-            return self._answer(503, {"error": REDIS_STALLED})
+            return self._answer(503, {"error": STORE_STALLED})
 
         def _body(self) -> dict[str, Any]:
             try:
@@ -225,8 +208,7 @@ def is_loopback(host: str | None) -> bool:
 
 
 def make_server(
-    redis: "Redis",
-    redis_url: str,
+    redis: "StoreClient",
     host: str,
     port: int,
     tls: tuple[str, str] | None = None,
@@ -242,14 +224,4 @@ def make_server(
             context.load_cert_chain(*tls)
         except (OSError, ssl.SSLError) as exc:
             raise auth.HiveError(f"the TLS certificate or key cannot be loaded ({exc})") from exc
-    return JoinServer((host, port), _handler(bounded(redis), redis_url, context, ledger_ca, signer))
-
-
-def bounded(redis: "Redis") -> "Redis":
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    redis.get_connection_kwargs()["socket_timeout"] = REDIS_TIMEOUT_S
-    redis.set_retry(Retry(NoBackoff(), 0))
-    redis.connection_pool.reset()
-    return redis
+    return JoinServer((host, port), _handler(redis, context, ledger_ca, signer))
