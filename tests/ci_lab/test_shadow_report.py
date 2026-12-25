@@ -393,7 +393,7 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
 ) -> None:
     runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event=merge_group&status=completed"
     checks = f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all"
-    jobs = f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1"
+    jobs = f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=50&page=1"
     answers = {
         f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}] * 100},
         f"{runs}&per_page=100&page=2": {"workflow_runs": []},
@@ -433,7 +433,9 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
         "heads 1 of 2\nlab verdict present 1 of at least 2\nmismatches 0 of at most 0\n"
         "lab verdict first 1 of at least 2\nrule fails\n"
     )
-    assert [args for args, _ in calls] == [first_page, job_page, first_checks, second_checks, second_page]
+    asked = [args for args, _ in calls]
+    assert sorted(asked) == sorted([first_page, job_page, first_checks, second_checks, second_page])
+    assert asked[0] == first_page
 
 
 @pytest.mark.feature("lab-shadow-acceptance-report")
@@ -491,7 +493,7 @@ def window_of(event: str, lab_minute: int) -> dict[str, dict[str, Any]]:
         f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=latest&per_page=100&page=1": {"check_runs": found},
     }
     if event == "merge_group":
-        result[f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1"] = {
+        result[f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=50&page=1"] = {
             "jobs": [found[0], found[2]]
         }
         result[f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1"] = {
@@ -545,7 +547,7 @@ def gate_window(title: str, graded_against: str, lab_name: str = "lab/lint") -> 
         f"{runs}&per_page=100&page=1": {
             "workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2, "display_title": title}]
         },
-        f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1": {
+        f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=50&page=1": {
             "jobs": [job("lint", minute=10), waiting(0)]
         },
         f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1": {"check_runs": [check, stale]},

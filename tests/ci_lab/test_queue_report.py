@@ -1,4 +1,6 @@
 import subprocess
+import threading
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -111,7 +113,7 @@ def test_actions_are_read_from_the_selected_run_and_attempt() -> None:
     assert heads[0].actions.outcome == "pass"
     assert getattr(heads[0], "run_id", None) == 91
     assert getattr(heads[0], "run_attempt", None) == 2
-    assert f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=10&page=1" in calls
+    assert f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=50&page=1" in calls
     assert getattr(heads[0], "lab_check_id", None) == 20
     assert getattr(heads[0], "lab_grade", None) == "grade-v1-queue-20"
     report = shadow_report.render("tests", "merge_group", heads, shadow_report.rule(1, "merge_group"))
@@ -162,32 +164,107 @@ def test_missing_lab_grade_identity_stays_missing_in_the_provenance() -> None:
     assert f"source {HEAD} actions run 91 attempt 2 lab check 20 grade missing" in report
 
 
-@pytest.mark.feature("lab-queue-report-event-scope")
-def test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred() -> None:
-    requests: list[str] = []
+SHARD_JOBS = f"repos/{REPO}/actions/runs/91/attempts/2/jobs"
+
+
+def collect_shards(
+    readable: int, error: subprocess.SubprocessError | None = None
+) -> tuple[list[shadow_report.Head], list[str]]:
+    """Collect one run of 102 unit shards whose last one failed, from a GitHub that raises error for a page of more
+    than readable jobs, and return the heads with the job pages asked for."""
+    asked: list[str] = []
     jobs = [{**action(), "name": f"unit (3.12, {index})"} for index in range(1, 103)]
     jobs[-1]["conclusion"] = "failure"
 
     def fetch(path: str) -> dict[str, Any]:
-        requests.append(path)
         if "/workflows/test.yml/runs?" in path:
             return {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}]}
         if "/check-runs?" in path:
             assert "filter=all&per_page=100&page=1" in path
             return {"check_runs": [grade(20, "queue", "failure")]}
+        asked.append(path)
         query = parse_qs(urlsplit(path).query)
         size = int(query["per_page"][0])
-        if size > 25:
-            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="gh: Server Error (HTTP 502)")
+        if error is not None and size > readable:
+            raise error
         page = int(query["page"][0])
         return {"jobs": jobs[(page - 1) * size : page * size]}
 
-    heads = shadow_report.collect(fetch, REPO, "merge_group", "tests", SOURCES, 1)
+    return shadow_report.collect(fetch, REPO, "merge_group", "tests", SOURCES, 1), asked
+
+
+def assert_final_shard_counts(heads: list[shadow_report.Head]) -> None:
     assert len(heads) == 1
     assert heads[0].actions.outcome == "fail"
     assert heads[0].lab is not None
     assert heads[0].lab.outcome == "fail"
     assert shadow_report.tally(heads).mismatches == 0
-    assert [path for path in requests if "/attempts/2/jobs?" in path] == [
-        f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=10&page={page}" for page in range(1, 12)
-    ]
+
+
+def test_attempt_jobs_use_pages_of_fifty_and_keep_the_final_shard_beyond_one_hundred() -> None:
+    heads, asked = collect_shards(readable=50)
+    assert_final_shard_counts(heads)
+    assert asked == [f"{SHARD_JOBS}?per_page=50&page={page}" for page in range(1, 4)]
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CalledProcessError(1, ["gh", "api"], stderr="gh: Server Error (HTTP 502)"),
+        subprocess.TimeoutExpired(["gh", "api"], 30.0),
+    ],
+    ids=["server-error", "timeout"],
+)
+def test_attempt_jobs_github_cannot_list_fifty_at_a_time_are_read_ten_at_a_time(
+    error: subprocess.SubprocessError,
+) -> None:
+    heads, asked = collect_shards(readable=25, error=error)
+    assert_final_shard_counts(heads)
+    small = [f"{SHARD_JOBS}?per_page=10&page={page}" for page in range(1, 12)]
+    assert asked == [f"{SHARD_JOBS}?per_page=50&page=1", *small]
+
+
+def collect_window(
+    count: int, cancelled: int | None = None, reading: Callable[[int], None] = lambda run: None
+) -> tuple[list[shadow_report.Head], set[int]]:
+    """Collect a window of count heads from six runs, newest first, and return it with the runs whose jobs were read."""
+    read: set[int] = set()
+
+    def fetch(path: str) -> dict[str, Any]:
+        if "/workflows/test.yml/runs?" in path:
+            return {"workflow_runs": [{"head_sha": f"{run}" * 40, "id": run, "run_attempt": 1} for run in range(1, 7)]}
+        if "/check-runs?" in path:
+            return {"check_runs": [grade(20, "queue")]}
+        run = int(path.split("/actions/runs/")[1].split("/")[0])
+        read.add(run)
+        reading(run)
+        return {"jobs": [action("cancelled" if run == cancelled else "success", run_id=run, attempt=1)]}
+
+    return shadow_report.collect(fetch, REPO, "merge_group", "tests", SOURCES, count), read
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_four_runs_are_read_at_once_and_reported_newest_first() -> None:
+    together = threading.Barrier(4)
+    oldest_read = threading.Event()
+
+    def reading(run: int) -> None:
+        together.wait(timeout=10)
+        if run == 4:
+            oldest_read.set()
+        assert oldest_read.wait(timeout=10)
+
+    heads, read = collect_window(4, reading=reading)
+    assert [found.run_id for found in heads] == [1, 2, 3, 4]
+    assert read == {1, 2, 3, 4}
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_a_run_that_leaves_the_window_is_replaced_by_the_next_older_run_and_no_other_run_is_read() -> None:
+    heads, read = collect_window(3, cancelled=2)
+    assert [found.run_id for found in heads] == [1, 3, 4]
+    assert read == {1, 2, 3, 4}
+    heads, read = collect_window(9, cancelled=2)
+    assert [found.run_id for found in heads] == [1, 3, 4, 5, 6]
+    assert read == {1, 2, 3, 4, 5, 6}
