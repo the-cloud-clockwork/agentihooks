@@ -14,6 +14,11 @@ from scripts.targets import _common, codex_target, copilot_target
 pytestmark = pytest.mark.unit
 
 
+def _drop_the_text_above(dst: Path, header: str) -> None:
+    if dst.exists():
+        dst.write_text(header + dst.read_text().partition(header)[2])
+
+
 @pytest.mark.feature("install-record-lock")
 def test_the_registered_check_passes_in_a_new_process() -> None:
     assert fresh_proof.CHECKS["install-record-lock"] is install_record_lock.held
@@ -68,8 +73,7 @@ def test_the_check_fails_once_a_repeated_install_drops_the_text_above(
     write = _common.write_persona
 
     def without_the_text_above(dst: Path, text: str, header: str, footer: str) -> str:
-        if dst.exists():
-            dst.write_text(header + dst.read_text().partition(header)[2])
+        _drop_the_text_above(dst, header)
         return write(dst, text, header, footer)
 
     monkeypatch.setattr(target, "write_persona", without_the_text_above)
@@ -82,8 +86,7 @@ def test_the_check_fails_once_an_uninstall_drops_the_text_above(target: Any, mon
     strip = _common.strip_persona
 
     def without_the_text_above(dst: Path, header: str, footer: str) -> None:
-        if dst.exists():
-            dst.write_text(header + dst.read_text().partition(header)[2])
+        _drop_the_text_above(dst, header)
         strip(dst, header, footer)
 
     monkeypatch.setattr(target, "strip_persona", without_the_text_above)

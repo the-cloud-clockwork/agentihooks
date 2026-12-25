@@ -371,7 +371,7 @@ def test_the_doctrine_command_finds_an_installed_home(
 
 
 def _install_beside_the_first_save(machine: Any, monkeypatch: pytest.MonkeyPatch, project: Path) -> threading.Thread:
-    """A project install that starts right before the first write of the install record and has two seconds to end."""
+    """A project install that starts right before the first write of the record and still waits two seconds later."""
     project.mkdir()
     arguments = argparse.Namespace(path=str(project), profile="engineer")
     beside = threading.Thread(target=machine.install_project, args=(arguments,), daemon=True)
