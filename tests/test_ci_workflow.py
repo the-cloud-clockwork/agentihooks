@@ -2419,6 +2419,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
                 "Check out the protected mutation grader",
                 "Grade the shard report from the protected grader",
                 "Restore the tests that killed this branch's earlier mutants",
+                "Mark the restored killers as older than this shard's own",
                 "Collect the tests that killed mutants",
             )
         )
