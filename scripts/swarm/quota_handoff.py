@@ -48,15 +48,11 @@ def trigger(account: capacity.Account, thresholds: Thresholds) -> str:
     return next(iter(windows(account, thresholds)), "")
 
 
-def _reset(account: capacity.Account, window: str) -> int | None:
-    return account.week_resets_at
-
-
 def _window_text(account: capacity.Account, window: str) -> str:
     from hooks.context.quota_policy import reset_when
 
     left = account.week_left
-    reset = _reset(account, window)
+    reset = account.week_resets_at
     when = f"it resets {reset_when(reset)}" if reset else "its reset time is unknown"
     return f"has used {100 - left:g}% of its {window} window, {left:g}% left; {when}"
 
@@ -122,7 +118,7 @@ def warn(slug: str, store: RedisStore, environ: dict, now_ms: int | None = None)
         sure = windows(replace(account, reserved=""), limits) if waiting else crossed_now
         known_windows = observed(account)
         for window in sure:
-            field, period = f"{agent.name}:{window}", f"{life}:{_reset(account, window)}"
+            field, period = f"{agent.name}:{window}", f"{life}:{account.week_resets_at}"
             if periods.get(field) != period:
                 due.append((window, field, period))
         for window in known_windows:
