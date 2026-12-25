@@ -474,6 +474,7 @@ def test_run_gives_hive_checkouts_the_lab_remote_once_the_operator_env_is_loaded
 
     monkeypatch.setattr(daemon, "fill_operator_env", lambda: events.append("env"))
     monkeypatch.setattr(daemon, "carry_lab", lambda environ: events.append(("lab", environ)))
+    monkeypatch.setattr(daemon, "start_holding", lambda: None)
     monkeypatch.setattr(daemon.quota_refresh, "refresh", refresh)
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: pytest.fail("connected before the lab remote"))
