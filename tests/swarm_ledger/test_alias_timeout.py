@@ -27,7 +27,7 @@ def ledger_page(monkeypatch, tmp_path):
     redis.mget.side_effect = StoreSilent("Timeout reading from socket")
     redis.hget.side_effect = StoreSilent("Timeout reading from socket")
     redis.hmget.side_effect = StoreSilent("Timeout reading from socket")
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()

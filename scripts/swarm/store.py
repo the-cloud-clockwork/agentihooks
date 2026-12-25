@@ -10,7 +10,7 @@ from functools import lru_cache
 from itertools import batched, compress
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.events.config import on_records
+from scripts.events.config import refuse_redis
 from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
@@ -1266,19 +1266,20 @@ def redis_url(environ):
 
 
 def child_environ(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
-    """environ for a child process, with the Redis this process uses named, unless its keys follow the gate to NATS."""
-    return dict(environ) if on_records(environ) else {**environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(environ)}
+    """environ for a child process, which opens the store the way this one does."""
+    return dict(environ)
 
 
 def redis_client(environ: Any = None) -> Any:
-    import os
-
-    import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
-    from scripts.storage.redis_backend import redis
+    """The client of the swarm's keys, which answered once; refused in a process whose keys may still be in a Redis."""
+    import hooks.config  # noqa: F401  loads the agentihooks env files into os.environ
 
     environ = os.environ if environ is None else environ
     _adopt_saved_member(environ)
-    return _pinged(redis, redis_url(environ))
+    refuse_redis({**os.environ, **environ})
+    client = _pooled_client(os.getpid())
+    client.ping()
+    return client
 
 
 def _adopt_saved_member(environ: Any) -> None:
@@ -1295,38 +1296,20 @@ def _adopt_saved_member(environ: Any) -> None:
 
 
 @lru_cache(maxsize=8)
-def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10), url)
-
-
-def following(client: Any, url: str = DEFAULT_URL) -> Any:
-    """client, or one that follows the swarm's keys to NATS in a process that is on the records. url is the address
-    client was opened at; one that is not the default was named, as the process's own settings may not say."""
-    if not on_records(os.environ if url == DEFAULT_URL else {**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": url}):
-        return client
+def _pooled_client(_pid: int) -> Any:
+    """The one client of this process, made anew after a fork."""
     if hook_process.active:
-        return hook_process.follow(client)
+        return hook_process.follow()
     try:
-        from scripts.inbox import record_client
+        from scripts.inbox.record_client import StoreClient, open_records
     except ImportError as error:
         raise hook_process.lacking(error) from error
 
-    return record_client.StoreClient(client, record_client.open_records)
-
-
-def _pinged(redis, url):
-    client = _pooled_client(redis.Redis.from_url, url, os.getpid())
-    client.ping()
-    return client
+    return StoreClient(open_records)
 
 
 def shared_client() -> Any:
-    """The client of a reader that goes on without the swarm's keys: the one at REDIS_URL, or the store's own, which
-    follows the keys to NATS, in a process that has the records switched on. None when nothing answers."""
-    if not on_records():
-        from hooks._redis import get_redis
-
-        return get_redis()
+    """The client of a reader that goes on without the swarm's keys; None when nothing answers."""
     from scripts.storage.errors import StoreError
 
     try:

@@ -524,13 +524,14 @@ def test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_cou
 
 @pytest.mark.feature("hook-state-without-redis")
 def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_are_gone() -> None:
-    from hooks import _redis, state_file
+    from hooks import state_file
     from hooks.context import file_read_cache
+    from scripts.swarm import store
 
     kept = state_file.read
 
-    def from_redis(kind: str, session_id: str, ttl: float) -> dict[str, Any]:
-        _redis.get_redis()
+    def from_the_store(kind: str, session_id: str, ttl: float) -> dict[str, Any]:
+        store.shared_client()
         return kept(kind, session_id, ttl)
 
     check = fresh_proof.CHECKS["hook-caches-without-redis"]
@@ -539,7 +540,7 @@ def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_ar
         assert not check()
     with patch.object(state_file, "live", return_value=True):
         assert not check()
-    with patch.object(state_file, "read", side_effect=from_redis):
+    with patch.object(state_file, "read", side_effect=from_the_store):
         assert not check()
     with patch.object(state_file, "update"):
         assert not check()

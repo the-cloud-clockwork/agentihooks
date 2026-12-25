@@ -67,7 +67,7 @@ def clients(request: pytest.FixtureRequest, clock: Clock, monkeypatch: pytest.Mo
     monkeypatch.setattr(records, "boot_s", lambda: time.time())
     monkeypatch.setattr(records, "CLOCK_S", float("inf"))
     with opened(url, f"double-{abs(hash(request.node.name))}") as client:
-        yield client, StoreClient(None, lambda: client.store.records)
+        yield client, StoreClient(lambda: client.store.records)
 
 
 def _strings(one: Any, two: Any) -> list[Any]:

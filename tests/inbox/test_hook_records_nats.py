@@ -80,7 +80,7 @@ def switched_on(url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     bus = open_bus(BusConfig(backend="nats", url=url))
     records = Answering(bus, BUCKET)
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    yield StoreClient(None, lambda: records)
+    yield StoreClient(lambda: records)
     bus.close()
 
 
@@ -237,7 +237,7 @@ def saved_login(
 def opened_by(way: str) -> Any:
     from scripts.inbox.record_client import StoreClient, open_records
 
-    return hook_records.follow(None) if way == "hook" else StoreClient(None, open_records)
+    return hook_records.follow(None) if way == "hook" else StoreClient(open_records)
 
 
 @pytest.mark.feature("hooks-follow-the-records")

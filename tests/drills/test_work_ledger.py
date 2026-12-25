@@ -44,7 +44,7 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[NatsB
             records = Answering(bus, "drill-records")
             records.provision()
             records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-            client = StoreClient(None, lambda: records)
+            client = StoreClient(lambda: records)
         else:
             client = fakeredis.FakeRedis(decode_responses=True)
         try:

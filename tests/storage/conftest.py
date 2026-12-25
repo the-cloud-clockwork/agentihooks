@@ -30,5 +30,5 @@ def store(request: pytest.FixtureRequest) -> Iterator[tuple[Any, Callable[[], No
     records = Answering(bus, f"swarm-{abs(hash(request.node.name))}")
     records.provision()
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    yield StoreClient(None, lambda: records), bus.close
+    yield StoreClient(lambda: records), bus.close
     bus.close()

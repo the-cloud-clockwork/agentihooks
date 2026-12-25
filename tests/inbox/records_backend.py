@@ -47,7 +47,7 @@ def opened(url: str, name: str) -> Iterator[Any]:
         records = Answering(bus, name)
         records.provision()
         records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        yield StoreClient(None, lambda: records)
+        yield StoreClient(lambda: records)
     finally:
         bus.close()
 

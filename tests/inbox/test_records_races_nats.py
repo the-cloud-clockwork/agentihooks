@@ -50,7 +50,7 @@ def gate(records: Answering, side: str) -> None:
 @pytest.fixture
 def client(records: Answering) -> StoreClient:
     gate(records, ON_RECORDS)
-    return StoreClient(None, lambda: records)
+    return StoreClient(lambda: records)
 
 
 class Quiet:
@@ -163,7 +163,7 @@ def test_a_claim_of_one_field_is_told_as_stored_though_others_changed_the_shared
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, held: int
 ) -> None:
     client.hset("claims", mapping={f"task-{number}": "1" for number in range(held)})
-    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+    other = StoreClient(lambda: Answering(records.bus, records.bucket))
 
     def change() -> None:
         for number in range(4):
@@ -179,7 +179,7 @@ def test_a_claim_that_was_never_stored_is_told_as_failed_though_another_wrote_th
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client.hset("claims", "task", "1")
-    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+    other = StoreClient(lambda: Answering(records.bus, records.bucket))
     lose_the_answer(records, monkeypatch, False, lambda: other.hsetnx("claims", "mine", "1"))
     with pytest.raises(StoreSilent):
         client.hsetnx("claims", "mine", "1")
@@ -337,7 +337,7 @@ def test_nats_down_at_the_start_is_a_store_error() -> None:
         raise NoServersError
 
     with pytest.raises(StoreGone):
-        StoreClient(None, down).get("a")
+        StoreClient(down).get("a")
 
 
 @pytest.mark.feature("swarm-record-store")

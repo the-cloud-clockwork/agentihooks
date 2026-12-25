@@ -53,7 +53,7 @@ def records(tmp_path: Path) -> Iterator[Any]:
         opened = [Answering(bus, "grades") for bus in buses]
         opened[0].provision()
         opened[0].run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        yield [StoreClient(None, lambda store=store: store) for store in opened]
+        yield [StoreClient(lambda store=store: store) for store in opened]
         for bus in buses:
             bus.close()
 

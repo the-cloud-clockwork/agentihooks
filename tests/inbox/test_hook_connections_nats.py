@@ -80,7 +80,7 @@ def door(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Counted]:
         records = Answering(bus, BUCKET)
         records.provision()
         records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        StoreClient(None, lambda: records).set(f"{ROOT}:swarm:sw:claim:t1", NAME)
+        StoreClient(lambda: records).set(f"{ROOT}:swarm:sw:claim:t1", NAME)
         counted = Counted(int(url.rpartition(":")[2]))
         counted.bus, counted.records = bus, records
         yield counted
@@ -255,7 +255,7 @@ def test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greet
     records = Answering(bus, BUCKET)
     records.provision()
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    StoreClient(None, lambda: records).set("probe", "seen")
+    StoreClient(lambda: records).set("probe", "seen")
     for name, value in settings(tls_url, tmp_path).items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(hook_redis, "client", hook_client)
@@ -407,7 +407,7 @@ def test_a_hook_reads_a_login_key_from_its_own_bucket(
     both = Answering(door.bus, BUCKET, LOGIN_BUCKET)
     both.logins.provision()
     key = f"{LOGIN_ROOT}:probe"
-    StoreClient(None, lambda: both).set(key, "kept apart")
+    StoreClient(lambda: both).set(key, "kept apart")
     for name, value in settings(door.url, tmp_path).items():
         monkeypatch.setenv(name, value)
     hook_records._opened.cache_clear()
@@ -417,7 +417,7 @@ def test_a_hook_reads_a_login_key_from_its_own_bucket(
     with client.pipeline() as pipe:
         pipe.watch(key)
         assert pipe.get(key) == "kept apart"
-        StoreClient(None, lambda: both).set(key, "changed")
+        StoreClient(lambda: both).set(key, "changed")
         pipe.multi()
         pipe.set(key, "overwritten")
         with pytest.raises(Changed):

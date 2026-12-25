@@ -14,7 +14,7 @@ REFUSED = f"this session is {ME} in swarm {SLUG} and cannot act as {OTHER}: run 
 
 @pytest.fixture(autouse=True)
 def no_redis():
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         yield
 
 

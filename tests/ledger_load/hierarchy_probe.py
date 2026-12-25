@@ -91,7 +91,7 @@ def test_hierarchy_http_cpu_and_exact_responses(tmp_path, monkeypatch):
     recorded = json.loads(gzip.decompress(corpus.read_bytes()))
     core = server.core
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     monkeypatch.setattr(server.Handler, "log_message", lambda *args: None)
     repo = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3", domain=core)
     monkeypatch.setattr(server, "HUB", Hub())

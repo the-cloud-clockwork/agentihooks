@@ -54,7 +54,7 @@ def held() -> Moving:
 
 @pytest.fixture
 def client(held: Moving) -> StoreClient:
-    found = StoreClient(None, lambda: held)
+    found = StoreClient(lambda: held)
     assert found.on_records()
     held.reads.clear()
     return found
@@ -235,7 +235,7 @@ def test_a_client_without_joined_steps_runs_the_commands_of_a_body_one_by_one() 
 
 @pytest.mark.feature("joined-record-step")
 def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored(client: StoreClient, held: Moving) -> None:
-    second = StoreClient(None, lambda: held)
+    second = StoreClient(lambda: held)
 
     def body() -> str | None:
         client.set(OTHER, "joined")

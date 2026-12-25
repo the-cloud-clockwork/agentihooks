@@ -420,8 +420,8 @@ def test_a_hive_uses_the_record_client_with_and_without_the_direct_get(
         everything = Answering(hub, record_names.BUCKET, record_names.LOGIN_BUCKET)
         everything.provision()
         everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        admin = StoreClient(None, lambda: everything)
-        client = StoreClient(None, lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
+        admin = StoreClient(lambda: everything)
+        client = StoreClient(lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
         large = {f"f{number}": "x" * 900 for number in range(9000)}
         admin.hset(f"{ROOT}:swarm:rig:seats", mapping=large)
         admin.set(f"{ROOT}:names:taken", "one")
@@ -464,8 +464,8 @@ def test_two_keys_a_hive_reads_one_by_one_are_never_of_two_steps(
         everything = Answering(hub, record_names.BUCKET, record_names.LOGIN_BUCKET)
         everything.provision()
         everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        admin = StoreClient(None, lambda: everything)
-        client = StoreClient(None, lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
+        admin = StoreClient(lambda: everything)
+        client = StoreClient(lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
 
         def write(value: str) -> None:
             with admin.pipeline() as pipe:

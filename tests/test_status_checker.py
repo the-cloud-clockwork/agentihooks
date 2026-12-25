@@ -133,23 +133,12 @@ class TestCheckPython:
             assert result["ok"] is False
 
 
-class TestCheckRedis:
-    def test_no_redis(self):
-        from scripts.status_checker import check_redis
+@pytest.mark.parametrize(("client", "connected"), [(None, False), (MagicMock(), True)])
+def test_the_store_is_connected_while_its_client_answers(client, connected):
+    from scripts.status_checker import check_store
 
-        with patch("hooks._redis.get_redis", return_value=None):
-            result = check_redis()
-            assert result["connected"] is False
-
-    def test_redis_connected(self):
-        from scripts.status_checker import check_redis
-
-        mock_redis = MagicMock()
-        mock_redis.ping.return_value = True
-        mock_redis.scan.return_value = (0, [])
-        with patch("hooks._redis.get_redis", return_value=mock_redis):
-            result = check_redis()
-            assert result["connected"] is True
+    with patch("scripts.swarm.store.shared_client", return_value=client):
+        assert check_store() == {"connected": connected, "ok": connected}
 
 
 class TestCheckGuardrails:
@@ -261,7 +250,7 @@ class TestFormatters:
     def test_format_cli_produces_string(self):
         from scripts.status_checker import format_cli, run_all_checks
 
-        with patch("hooks._redis.get_redis", return_value=None):
+        with patch("scripts.swarm.store.shared_client", return_value=None):
             results = run_all_checks()
             output = format_cli(results)
             assert isinstance(output, str)
@@ -271,7 +260,7 @@ class TestFormatters:
     def test_format_json_valid(self):
         from scripts.status_checker import format_json, run_all_checks
 
-        with patch("hooks._redis.get_redis", return_value=None):
+        with patch("scripts.swarm.store.shared_client", return_value=None):
             results = run_all_checks()
             output = format_json(results)
             parsed = json.loads(output)
@@ -330,7 +319,7 @@ class TestRunAllChecks:
     def test_without_session(self):
         from scripts.status_checker import run_all_checks
 
-        with patch("hooks._redis.get_redis", return_value=None):
+        with patch("scripts.swarm.store.shared_client", return_value=None):
             results = run_all_checks()
             assert "session" not in results
             assert "profile" in results
@@ -338,7 +327,7 @@ class TestRunAllChecks:
     def test_with_session(self):
         from scripts.status_checker import run_all_checks
 
-        with patch("hooks._redis.get_redis", return_value=None):
+        with patch("scripts.swarm.store.shared_client", return_value=None):
             results = run_all_checks(session_id="test-sess")
             assert "session" in results
 

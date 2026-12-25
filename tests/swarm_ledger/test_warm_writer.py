@@ -66,7 +66,7 @@ def twins(monkeypatch: pytest.MonkeyPatch) -> Iterator[Twins]:
         monkeypatch.setattr(api_service, hook, lambda slug, state, hook=hook: found.fired.append((hook, slug)))
     monkeypatch.setattr(ledger_server.authority, "fence", lambda slug, epoch: None)
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.gates.talk.Budget._marks", return_value=None),
     ):
         yield found

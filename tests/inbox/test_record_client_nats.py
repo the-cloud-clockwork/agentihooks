@@ -61,7 +61,7 @@ def gate(records: Answering, side: str) -> None:
 @pytest.fixture
 def client(records: Answering) -> StoreClient:
     gate(records, ON_RECORDS)
-    return StoreClient(None, lambda: records)
+    return StoreClient(lambda: records)
 
 
 class Recorder:
@@ -204,7 +204,7 @@ def test_the_sweep_drops_only_the_parts_no_key_uses(
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     assert sweeper.sweep() == record_sweep.Swept(600, 600, False)
     assert sweeper.sweep() == record_sweep.Swept(0, 0, False)
-    unread = StoreClient(None, lambda: records)
+    unread = StoreClient(lambda: records)
     assert (unread.hgetall("a:kept"), unread.lrange("a:list", 0, -1)) == whole
     assert len(records.notes(record_layout.PARTS)) == 600 + 2 + 400
 
@@ -216,7 +216,7 @@ def test_every_racing_change_of_one_split_hash_is_kept(url: str, client: StoreCl
     buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(4)]
 
     def add(bus: Any) -> None:
-        mine = StoreClient(None, lambda: Answering(bus, bucket))
+        mine = StoreClient(lambda: Answering(bus, bucket))
         for number in range(25):
             mine.hincrby("counts", f"f{number % 5}")
 

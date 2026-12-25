@@ -56,7 +56,7 @@ def on_records(url: str, request: pytest.FixtureRequest) -> Iterator[RedisRecord
     records = Answering(bus, f"fence-{abs(hash(request.node.name))}")
     records.provision()
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    yield RedisRecords(StoreClient(None, lambda: records), touched="shared")
+    yield RedisRecords(StoreClient(lambda: records), touched="shared")
     bus.close()
 
 

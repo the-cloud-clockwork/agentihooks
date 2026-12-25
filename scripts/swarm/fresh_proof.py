@@ -939,7 +939,7 @@ def _lab_queue_reads_changes() -> bool:
 
     records, waiting = _LabRecords(), 450
     records.put(GATE, ON_RECORDS.encode())
-    jobs = Queue(StoreClient(None, lambda: cast(Any, records)))
+    jobs = Queue(StoreClient(lambda: cast(Any, records)))
 
     def walk() -> tuple[list[str], int]:
         before = records.sent
@@ -965,7 +965,7 @@ def _lab_load_reads_changes() -> bool:
 
     records, waiting = _LabRecords(), 450
     records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(None, lambda: cast(Any, records))
+    client = StoreClient(lambda: cast(Any, records))
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
     units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
     names = engine.queue.enqueue(units, "head", {})

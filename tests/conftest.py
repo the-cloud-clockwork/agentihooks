@@ -1,7 +1,6 @@
 """Shared test fixtures for agentihooks."""
 
 import errno
-import importlib
 import json
 import os
 import re
@@ -192,9 +191,6 @@ def _shard_files(config: Any) -> frozenset[str]:
 
 
 def pytest_configure(config):
-    # A cold import that a request thread interrupts drops redis.asyncio but keeps its submodules, breaking fakeredis.
-    importlib.import_module("redis.asyncio")
-    importlib.import_module("scripts.storage.redis_backend")
     _reused(config)
     config.args.sort(key=lambda arg: (Path(arg.split("::", 1)[0]).parent.parts, arg))
     workers = getattr(config.option, "numprocesses", None)
@@ -340,16 +336,14 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(fake_home / ".agentibrain"))
     for _adopted in ("KB_ROUTER_TOKEN", "BRAIN_URL", "BRAIN_HTTP_TOKEN"):
         monkeypatch.delenv(_adopted, raising=False)
-    # Every PreToolUse delivers the running session's inbox from the swarm Redis.
-    # A missing socket file fails at once; some hosts drop a connect to an unbound port until the timeout.
+    # Every PreToolUse delivers the running session's inbox from the swarm's store.
+    # A named Redis with no store chosen is refused at once, so no test waits for a server or reaches one.
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"unix://{tmp_path / 'no-swarm-redis.sock'}")
     # The workbench Redis on the default port holds live swarms and inboxes, and the shell's
     # REDIS_URL names a remote one; a test that reaches either can wipe real state.
     monkeypatch.setattr(socket.socket, "connect", _refuse_redis_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _refuse_redis_connect_ex)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.setattr("hooks._redis._redis_client", None)
-    monkeypatch.setattr("hooks._redis._redis_checked", False)
     monkeypatch.setattr("hooks.context.operator_words._SHARED", [])
     monkeypatch.setattr("scripts.swarm.hook_redis.client", _store_client)
     monkeypatch.setattr("scripts.gates.modes.CACHE_S", 0)

@@ -103,7 +103,7 @@ def test_a_gate_that_is_held_during_a_sweep_stops_it(
 
 @pytest.mark.feature("swarm-record-sweep")
 def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering) -> None:
-    client, done = StoreClient(None, lambda: records), threading.Event()
+    client, done = StoreClient(lambda: records), threading.Event()
     value: dict[str, str] = {}
 
     def sweeping() -> int:
@@ -321,7 +321,7 @@ def test_two_sweeps_at_once_remove_the_unused_parts_and_no_other(
 ) -> None:
     monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 50)
     leave_parts(records, *"abcdef")
-    client = StoreClient(None, lambda: records)
+    client = StoreClient(lambda: records)
     buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(2)]
     ready = threading.Barrier(3)
 

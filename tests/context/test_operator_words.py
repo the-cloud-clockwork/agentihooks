@@ -241,7 +241,6 @@ def test_retained_json_words_relay_after_upgrade_and_are_removed_on_forget(tmp_p
 def test_upgrade_uses_the_registered_swarm_for_modern_agent_names(tmp_path, monkeypatch):
     import json
 
-    from hooks import _redis
     from scripts.swarm.naming import NameRegistry
 
     monkeypatch.setattr(hooks.config, "AGENTIHOOKS_HOME", tmp_path)
@@ -249,7 +248,7 @@ def test_upgrade_uses_the_registered_swarm_for_modern_agent_names(tmp_path, monk
     monkeypatch.setattr(
         NameRegistry, "slug_of", lambda self, name: {(redis, "master@abcdef-0001"): "demo"}[(self.redis, name)]
     )
-    monkeypatch.setattr(_redis, "get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     folder = tmp_path / "operator_words"
     folder.mkdir()
     path = folder / "master@abcdef-0001.json"
@@ -263,11 +262,10 @@ def test_upgrade_uses_the_registered_swarm_for_modern_agent_names(tmp_path, monk
 def test_upgrade_retries_modern_names_after_the_registry_recovers(tmp_path, monkeypatch):
     import json
 
-    from hooks import _redis
     from scripts.swarm.naming import NameRegistry
 
     monkeypatch.setattr(hooks.config, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(_redis, "get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     folder = tmp_path / "operator_words"
     folder.mkdir()
     path = folder / "master@abcdef-0001.json"
@@ -282,7 +280,7 @@ def test_upgrade_retries_modern_names_after_the_registry_recovers(tmp_path, monk
     monkeypatch.setattr(
         NameRegistry, "slug_of", lambda self, name: {(redis, "master@abcdef-0001"): "demo"}[(self.redis, name)]
     )
-    monkeypatch.setattr(_redis, "get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     assert operator_words.matching("master@abcdef-0001", "Unresolved words", now=102) == "Unresolved words"
     assert json.loads(path.read_text()) == {"sessions": ["old"]}
     operator_words.forget("demo")
@@ -359,10 +357,8 @@ def test_an_unavailable_shared_store_mirrors_nothing(monkeypatch):
 def test_upgrade_continues_past_empty_and_unresolved_files(tmp_path, monkeypatch):
     import json
 
-    from hooks import _redis
-
     monkeypatch.setattr(hooks.config, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(_redis, "get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     folder = tmp_path / "operator_words"
     folder.mkdir()
     (folder / "aaa.json").write_text(json.dumps({"sessions": ["first"], "rows": []}))
@@ -378,10 +374,8 @@ def test_upgrade_continues_past_empty_and_unresolved_files(tmp_path, monkeypatch
 def test_completed_upgrade_does_not_scan_legacy_files_again(tmp_path, monkeypatch):
     import json
 
-    from hooks import _redis
-
     monkeypatch.setattr(hooks.config, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(_redis, "get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     folder = tmp_path / "operator_words"
     folder.mkdir()
     (folder / "demo-master-1.json").write_text(json.dumps({"rows": [{"at": 100, "words": "Known"}]}))
@@ -485,11 +479,10 @@ class _FakeRedis:
 def _legacy_words(tmp_path, monkeypatch, slug_of, redis=None):
     import json
 
-    from hooks import _redis
     from scripts.swarm import naming
 
     monkeypatch.setattr(hooks.config, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(_redis, "get_redis", lambda: redis or _FakeRedis())
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis or _FakeRedis())
     monkeypatch.setattr(naming.NameRegistry, "slug_of", lambda self, name: slug_of(name))
     monkeypatch.setattr(naming, "addresses", lambda name: [name])
     folder = tmp_path / "operator_words"
@@ -536,13 +529,12 @@ def test_a_mid_turn_message_and_an_answer_are_recorded_while_the_registry_times_
 
 
 def test_words_are_recorded_while_the_upgrade_fails(tmp_path, monkeypatch):
-    from hooks import _redis
 
     def broken():
         raise RuntimeError("registry client failed")
 
     _legacy_words(tmp_path, monkeypatch, lambda name: "demo")
-    monkeypatch.setattr(_redis, "get_redis", broken)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", broken)
     env = {"AGENTIHOOKS_AGENT_NAME": "master@abcdef-0002", "AGENTIHOOKS_SWARM": "demo"}
     answer = {"tool_name": "AskUserQuestion", "tool_response": {"answers": {"Freeze?": "Refreeze until push lands"}}}
     assert not operator_words.heard({"prompt": "Launch prompt", "session_id": "s1"}, env, now=100)

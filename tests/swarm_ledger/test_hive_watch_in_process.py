@@ -98,7 +98,7 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", grant["ledger_credential"])
     monkeypatch.setenv("SWARM_URL", "http://127.0.0.1:9")
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.swarm.store.redis_client", return_value=member),
     ):
         yield {"slug": slug, "member": member}

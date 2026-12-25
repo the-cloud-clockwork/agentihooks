@@ -521,7 +521,7 @@ def test_the_binding_pass_fails_a_connected_record_whose_server_died_and_frees_i
         SLUG,
         replace(rig.record, state=CONNECTED, host_id=socket.gethostname(), account="alpha", active_turn_id="turn-1"),
     )
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: rig.store.redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: rig.store.redis)
     assert account_sessions.managed_held() == {(rig.agent.execution_id, "alpha")}
     monkeypatch.setattr(supervisor, "start_time", lambda pid: 999)
 

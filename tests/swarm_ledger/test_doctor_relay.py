@@ -11,7 +11,7 @@ def doctor(monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     store = RedisStore(redis)
     for slug, code, template in (("watched", "aa1111", ""), ("doctor", "bb2222", "doctor"), ("other", "cc3333", "")):
         store.names.adopt(slug, code, slug, "/repo")
@@ -75,7 +75,7 @@ def test_doctor_quote_sources_are_only_recorded_watched_masters(doctor):
 
 
 def test_quote_sources_remain_local_without_redis(monkeypatch):
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     assert ledger_relay.watched_masters("master@bb2222-0001") == []
 
 
