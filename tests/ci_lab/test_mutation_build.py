@@ -1,0 +1,252 @@
+import json
+import subprocess
+import threading
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from scripts.ci_lab import expand_mutation, mutation_build, scheduler
+from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.units import Priority, Unit
+from scripts.ci_lab.webhooks import GATE, HeadEvent
+from tests.ci_lab import test_scheduler as fixtures
+from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Run, pull_plan, unit
+from tests.ci_lab.test_scheduler import lab as lab
+from tests.ci_lab.test_scheduler import staticless as staticless
+
+STALL_S = 20.0
+
+
+def _asked(head: str = HEAD_A, tier: Priority = Priority.PULL_REQUEST, merge: str = "") -> GradeRequest:
+    return GradeRequest(REPO, head, BASE, tier, ACTOR, False, graded_commit=merge)
+
+
+def _begin(builds: mutation_build.Builds, request: GradeRequest, build: Callable[[], mutation_build.Gates]) -> None:
+    with pytest.raises(mutation_build.Preparing):
+        builds.prepare(request, lambda _stats: build())
+
+
+def _folder(path: Path) -> Path:
+    path.mkdir()
+    return path
+
+
+def _settled(builds: mutation_build.Builds) -> None:
+    builds.pool.submit(lambda: None).result(STALL_S)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+def test_a_waiting_gate_is_graded_while_the_mutation_units_of_an_agent_branch_are_prepared(
+    lab: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    expected = port.expander(_folder(tmp_path / "expected")).expand(suite.request(Priority.PULL_REQUEST))
+    reached, released = threading.Event(), threading.Event()
+    named = expand_mutation.mutant_units
+
+    def slow(*args: object, **kwargs: object) -> tuple[Unit, ...]:
+        reached.set()
+        released.wait(2 * STALL_S)
+        return named(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(expand_mutation, "mutant_units", slow)
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})})
+    expander, planned = port.expander(tmp_path), run.lab.expander.expand
+    run.engine.builds = expander.builds = mutation_build.Builds(beside=True)
+
+    def expand(request: GradeRequest) -> scheduler.Plan:
+        return expander.expand(request) if request.head == suite.head else planned(request)
+
+    monkeypatch.setattr(run.lab.expander, "expand", expand)
+    event = HeadEvent("pull_request", suite.remote, suite.head, suite.base, ACTOR, "pushed")
+    run.lab.inbox.pending.append(scheduler.Head(event, "agent"))
+    passes: list[list[str]] = []
+
+    def ticks() -> None:
+        passes.append(run.tick(1000))
+        reached.wait(STALL_S)
+        run.push(HEAD_A, lane=f"gate/{HEAD_A}", event=GATE)
+        passes.append(run.tick(2000))
+
+    ticking = threading.Thread(target=ticks, daemon=True)
+    ticking.start()
+    ticking.join(STALL_S)
+    stalled = ticking.is_alive()
+    released.set()
+    ticking.join()
+    assert not stalled
+    assert [grade.head for grade in run.grades()] == [HEAD_A]
+    assert f"holding {suite.head}: the mutation units of {suite.head} are still prepared" in passes[1]
+    _settled(run.engine.builds)
+    run.tick(3000)
+    wanted = {(item.kind, item.key) for units in expected.gates.values() for item in units}
+    assert {kind for kind, _ in wanted} == {"stats", "mutant"}
+    assert {(slot.kind, slot.key) for slot in run.grade(suite.head).units.values()} == wanted
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
+    assert run.engine.builds.builds == {}
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_a_waiting_gate_is_looked_at_before_the_older_heads_of_its_class(lab: Callable[..., Run]) -> None:
+    heads = [f"{number:040x}" for number in range(1, 11)]
+    run = lab({head: pull_plan({"lint": (unit(number),)}) for number, head in enumerate(heads)}, quiet_ms=500)
+    for number, head in enumerate(heads[:9]):
+        run.push(head, lane=f"lane-{number}", event="pull_request")
+    run.tick(1000)
+    run.push(heads[9], lane=f"gate/{heads[9]}", event=GATE)
+    run.tick(1100)
+    run.tick(1700)
+    assert [request.head for request in run.lab.expander.seen][:2] == [heads[9], heads[0]]
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+def test_the_units_prepared_beside_the_pass_are_the_units_prepared_in_place(tmp_path: Path) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    request = suite.request(Priority.PULL_REQUEST)
+    expected = port.expander(tmp_path).expand(request)
+    beside = port.expander(_folder(tmp_path / "beside"))
+    builds = beside.builds = mutation_build.Builds(beside=True)
+    with pytest.raises(mutation_build.Preparing):
+        beside.expand(request)
+    _settled(builds)
+    assert expected.gates["mutation-stats"]
+    assert expected.gates["mutation"]
+    assert beside.expand(request) == expected
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_a_child_that_cannot_read_the_checkout_raises_the_error_that_leaves_a_head_without_mutation_units(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        mutation_build.apart(tmp_path / "absent", ["tests/test_a.py"], [])
+    assert isinstance(failed.value, scheduler.MUTATION_BUILD_ERRORS)
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_a_head_asked_on_every_pass_is_prepared_once_and_keeps_the_merge_its_build_began_with() -> None:
+    builds, built = mutation_build.Builds(beside=True), list[str]()
+    gates: mutation_build.Gates = {"mutation": [unit(1, "mutant")]}
+    released = threading.Event()
+
+    def build() -> mutation_build.Gates:
+        built.append(HEAD_A)
+        released.wait(STALL_S)
+        return gates
+
+    assert builds.wait(_asked()) is None
+    assert builds.found(_asked()) is None
+    _begin(builds, _asked(merge="1" * 40), build)
+    for _ in range(3):
+        with pytest.raises(mutation_build.Preparing) as held:
+            builds.wait(_asked())
+        assert mutation_build.placeless(held.value)
+    assert builds.found(_asked()) is None
+    released.set()
+    _settled(builds)
+    moved = replace(_asked(), asked_ms=7)
+    assert builds.wait(moved) == (replace(moved, graded_commit="1" * 40), False)
+    assert builds.found(_asked(merge="2" * 40)) == gates
+    assert built == [HEAD_A]
+    builds.drop(_asked())
+    assert builds.wait(_asked()) is None
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.parametrize(("number", "merge", "fallback"), [(0, "", False), (7, "", True), (7, "1" * 40, False)])
+def test_a_build_begun_after_the_lab_gave_up_on_a_merge_is_read_as_the_bare_head(
+    number: int, merge: str, fallback: bool
+) -> None:
+    builds, request = mutation_build.Builds(beside=True), replace(_asked(), pull_number=number)
+    _begin(builds, replace(request, graded_commit=merge), dict)
+    _settled(builds)
+    assert builds.wait(request) == (replace(request, graded_commit=merge), fallback)
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_the_most_urgent_class_is_prepared_first_and_a_head_nobody_asks_for_is_never_begun() -> None:
+    now = [0.0]
+    builds, built = mutation_build.Builds(beside=True, clock=lambda: now[0], kept_s=10.0), list[str]()
+    running, released = threading.Event(), threading.Event()
+
+    def first() -> mutation_build.Gates:
+        running.set()
+        released.wait(STALL_S)
+        return {}
+
+    def named(head: str) -> Callable[[], mutation_build.Gates]:
+        return lambda: built.append(head) or {}
+
+    _begin(builds, _asked("0" * 40), first)
+    assert running.wait(STALL_S)
+    _begin(builds, _asked("3" * 40), named("superseded"))
+    now[0] = 9.0
+    _begin(builds, _asked(HEAD_A), named("agent"))
+    _begin(builds, _asked(HEAD_B, Priority.HOTFIX), named("hotfix"))
+    now[0] = 10.0
+    with pytest.raises(mutation_build.Preparing):
+        builds.wait(_asked(HEAD_A))
+    released.set()
+    _settled(builds)
+    assert built == ["hotfix", "agent"]
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_an_error_of_a_build_reaches_the_start_that_reads_it() -> None:
+    builds = mutation_build.Builds(beside=True)
+
+    def broken() -> mutation_build.Gates:
+        raise RuntimeError("no checkout")
+
+    _begin(builds, _asked(), broken)
+    _settled(builds)
+    with pytest.raises(RuntimeError, match="no checkout"):
+        builds.found(_asked())
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+def test_a_build_that_ends_the_process_still_counts_toward_the_refusal_of_its_head(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})})
+    begun = [True, False, False, True]
+
+    def expand(request: GradeRequest) -> scheduler.Plan:
+        raise mutation_build.Preparing(request.head, begun.pop(0))
+
+    monkeypatch.setattr(run.lab.expander, "expand", expand)
+    run.push(HEAD_A, event="pull_request")
+    starts: list[int] = []
+    for at in range(1000, 5000, 1000):
+        run.tick(at)
+        [held] = run.lab.client.hvals(scheduler.WAITING)
+        starts.append(json.loads(held)["starts"])
+    assert starts == [1, 1, 1, 2]
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.parametrize(("begun", "graded"), [(False, True), (True, False)])
+def test_heads_whose_units_are_already_being_prepared_take_no_place_among_the_heads_a_pass_looks_at(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, begun: bool, graded: bool
+) -> None:
+    heads = [f"{number:040x}" for number in range(1, scheduler.LOOKED_AT_PER_PASS + 2)]
+    run = lab({head: pull_plan({"lint": (unit(1),)}) for head in heads})
+    planned = run.lab.expander.expand
+
+    def expand(request: GradeRequest) -> scheduler.Plan:
+        if request.head != heads[-1]:
+            raise mutation_build.Preparing(request.head, begun)
+        return planned(request)
+
+    monkeypatch.setattr(run.lab.expander, "expand", expand)
+    for number, head in enumerate(heads):
+        run.push(head, lane=f"lane-{number:02}", event="pull_request")
+    run.tick(1000)
+    assert [grade.head for grade in run.grades()] == ([heads[-1]] if graded else [])
