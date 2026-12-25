@@ -8,13 +8,10 @@ from typing import Any
 
 import pytest
 
-from scripts.events.config import CREATE_ENV, STORE_ENV
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.core import Scheduler
 from scripts.swarm import scheduled_tick
-from scripts.swarm.store import RedisStore
-from tests.features.conftest import Swarm
-from tests.inbox import records_process
+from tests.features.conftest import CREATE_ENV, STORE_ENV, Swarm, second_records
 
 
 @pytest.mark.feature("scheduler-tick-delivery")
@@ -47,15 +44,14 @@ def test_scheduler_delivers_once_under_the_machine_lock_and_records_completion(
         assert scheduler.read(scheduled_tick.DELIVERED) == ""
         return subprocess.Popen(argv, env=env, pass_fds=pass_fds, start_new_session=start_new_session)
 
-    with records_process.served(tmp_path / "ticked") as (client, url):
-        store = RedisStore(client)
+    with second_records(home, swarm.store) as store:
         store.create(replace(swarm.store.config(slug), state="paused", repo=str(tmp_path), snapshot_minutes=0))
         settings = {
             **{
                 name: swarm.ledger.env[name]
                 for name in ("LEDGER_DIR", "LEDGER_PORT", "LEDGER_AUTOSTART", "AGENTIHOOKS_DEPLOYMENT")
             },
-            STORE_ENV: records_process.child_environ(home, url)[STORE_ENV],
+            STORE_ENV: "records",
             "AGENTIHOOKS_SWARM_DATABASE_URL": os.environ["AGENTIHOOKS_SWARM_DATABASE_URL"],
             "AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES": "0",
             "AGENTIHOOKS_MASTER_RETIRE_HANDOFF_MINUTES": "0",

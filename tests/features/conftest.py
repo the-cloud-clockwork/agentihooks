@@ -16,12 +16,12 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from scripts.events.config import CREATE_ENV
 from scripts.profiles import binding
 from scripts.swarm import lease
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
@@ -32,6 +32,8 @@ from tests.features import database_guard, scripted_agent
 database_guard.install()
 
 ENABLED = "AGENTIHOOKS_FEATURE_SUITE"
+STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
+CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
 FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 SERVER_WAIT_S = 30
@@ -62,6 +64,20 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+@contextmanager
+def second_records(home: Path, first: RedisStore) -> Iterator[RedisStore]:
+    """The empty records of a NATS server of its own, which a process whose agentihooks home is `home` opens too."""
+    script = [ROOT / ".github/scripts/on-records.sh", home, "cat"]
+    saved = home / "root-bus/bus.env"
+    with subprocess.Popen(["bash", *map(str, script)], stdin=subprocess.PIPE) as server:
+        deadline = time.monotonic() + SERVER_WAIT_S
+        while not (saved.is_file() and saved.read_text().endswith("BIND=1\n")):
+            assert server.poll() is None and time.monotonic() < deadline, "the second NATS server did not start"
+            time.sleep(0.1)
+        client = first.redis
+        yield RedisStore(type(client)(client.opens))
 
 
 @dataclass(frozen=True)
