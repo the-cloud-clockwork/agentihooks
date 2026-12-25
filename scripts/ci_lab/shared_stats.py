@@ -33,14 +33,25 @@ LANES = 16
 BATCH = 500
 FIELDS = frozenset({"status", "tests", "durations", "cpu", "key", "inputs", "scope", "measured", "discovery"})
 UNSIGNED = (*UNANSWERED, ValueError, KeyError)
-UNREADABLE = (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError)
+UNREADABLE = (
+    OSError,
+    EOFError,
+    zlib.error,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    RecursionError,
+    MemoryError,
+)
 
 Wanted = Mapping[str, str]
 
 
 def _parts(record: Mapping[str, Any]) -> set[str]:
     """Return the names of the parts a record refers to: its inputs and each test's dependencies."""
-    return {record["inputs"], *record.get("dependencies", {}).values()}
+    dependencies: Mapping[str, str] = record.get("dependencies", {})
+    return {record["inputs"], *dependencies.values()}
 
 
 def _sound(record: Mapping[str, Any], parts: Mapping[str, Any], key: str) -> bool:

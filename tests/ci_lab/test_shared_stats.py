@@ -261,6 +261,7 @@ def edited(data: bytes, change: Callable[[dict[str, Any]], object]) -> bytes:
         lambda data: data[: len(data) // 2],
         lambda data: gzip.compress(b"[]"),
         lambda data: gzip.compress(b"\xff"),
+        lambda data: gzip.compress(b"[" * 200_000),
         lambda data: edited(data, without("tests")),
         lambda data: edited(data, without("scope")),
         lambda data: edited(data, without("durations")),
