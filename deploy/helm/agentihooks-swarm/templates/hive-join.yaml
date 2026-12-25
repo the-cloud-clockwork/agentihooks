@@ -79,9 +79,11 @@ spec:
             - name: AGENTIHOOKS_HIVE_WRITE_LEAD
               value: {{ . | quote }}
             {{- end }}
-            {{- with $store }}
+            {{- if not $signer.secretName }}
+            {{- include "swarm.controllerStoreEnv" . | nindent 12 }}
+            {{- else if $store }}
             - name: AGENTIHOOKS_SWARM_STORE
-              value: {{ . | quote }}
+              value: {{ $store | quote }}
             {{- end }}
             {{- if include "swarm.onDefaultStore" . }}
             {{- include "swarm.recordsEnv" . | nindent 12 }}
@@ -94,7 +96,7 @@ spec:
               value: file:/nats-signer
             - name: AGENTIHOOKS_NATS_TRUSTED_OPERATOR
               value: {{ $signer.trustedOperator | quote }}
-            {{- else if .Values.hub.bus.scoped }}
+            {{- else if and .Values.hub.bus.scoped (not (hasKey (.Values.controller.env | default dict) "AGENTIHOOKS_BUS_SCOPED")) }}
             - name: AGENTIHOOKS_BUS_SCOPED
               value: "1"
             {{- end }}

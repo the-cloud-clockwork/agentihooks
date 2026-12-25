@@ -55,7 +55,11 @@ def container_problems(container: dict, values: dict) -> list[str]:
     if container["command"] != command(join):
         problems.append(f"the hive join command is {json.dumps(container['command'])}")
     both, lead = values.get("hiveWriteBoth"), values.get("hiveWriteLead")
-    store = (values["controller"].get("env") or {}).get("AGENTIHOOKS_SWARM_STORE")
+    controller = values["controller"].get("env") or {}
+    store = controller.get("AGENTIHOOKS_SWARM_STORE")
+    own_bus = (
+        [] if join["natsSigner"]["secretName"] else sorted(n for n in controller if n.startswith("AGENTIHOOKS_BUS"))
+    )
     expected_env = [
         {"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]},
         {"name": "AGENTIHOOKS_HIVE_MASTER_MEMBERS", "value": ",".join(join["masterMembers"] or [])},
@@ -64,6 +68,7 @@ def container_problems(container: dict, values: dict) -> list[str]:
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_BOTH", "value": both}] if both else []),
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_LEAD", "value": lead}] if lead else []),
         *([{"name": "AGENTIHOOKS_SWARM_STORE", "value": store}] if store else []),
+        *({"name": name, "value": str(controller[name])} for name in own_bus if store),
     ]
     if (ledger_tls := values["ledger"]["tls"]["secretName"]) and join["serveLedgerCa"]:
         expected_env.append(
@@ -76,7 +81,7 @@ def container_problems(container: dict, values: dict) -> list[str]:
             {"name": "AGENTIHOOKS_NATS_TRUSTED_OPERATOR", "value": join["natsSigner"]["trustedOperator"]},
         ]
         mounts.append({"name": "nats-signer", "mountPath": SIGNER_MOUNT, "readOnly": True})
-    elif values["hub"]["bus"]["scoped"]:
+    elif values["hub"]["bus"]["scoped"] and "AGENTIHOOKS_BUS_SCOPED" not in controller:
         expected_env.append({"name": "AGENTIHOOKS_BUS_SCOPED", "value": "1"})
     if container.get("env") != expected_env:
         problems.append(f"the hive join env is {json.dumps(container.get('env'), sort_keys=True)}")

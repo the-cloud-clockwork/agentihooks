@@ -1,3 +1,6 @@
+controller:
+  env:
+    AGENTIHOOKS_BUS_URL: tls://bus.example.internal:4222
 hive:
   join:
     natsSigner:
