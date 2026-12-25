@@ -26,7 +26,12 @@ sys.exit(not shell_script_trigger.played())
 
 def write_home(home: Path) -> None:
     """A profile home whose only doctrine section is told by the Argo CD script."""
-    section = {"digest": "Read the rule first.", "triggers": [TRIGGER], "enforcements": [], "assets": {}}
+    section: dict[str, object] = {
+        "digest": "Read the rule first.",
+        "triggers": [TRIGGER],
+        "enforcements": [],
+        "assets": {},
+    }
     (home / "doctrine").mkdir(parents=True)
     (home / "doctrine" / "index.json").write_text(json.dumps({"sidecar": {"sections": {RULE: section}}}))
 
