@@ -1,0 +1,13 @@
+{
+  "id": "lab-queue-reads-changes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-queue-reads-changes",
+  "behaviour": "On NATS records the lab scheduler keeps the waiting order and the jobs it read. An ask of a worker reads the head record of the order, and only when that moved the parts of the order written since and the records of jobs with a new score. The jobs come in the order a fresh read gives, whoever wrote the queue, and after a restart or a lost connection the whole queue is read again.",
+  "seam": "scripts.ci_lab.queue.Queue.waiting over a real nats-server, counting the messages its connection receives",
+  "tests": [
+    "tests/ci_lab/test_queue_reads_nats.py::test_a_hundred_asks_read_the_queue_once_and_then_only_what_changed",
+    "tests/ci_lab/test_queue_reads_nats.py::test_a_hundred_asks_of_an_unchanged_queue_read_one_record_each",
+    "tests/ci_lab/test_queue_reads_nats.py::test_the_kept_queue_equals_a_fresh_read_after_every_change_of_another_writer",
+    "tests/ci_lab/test_queue_reads_nats.py::test_the_whole_queue_is_read_again_after_a_restart_and_a_lost_connection"
+  ]
+}

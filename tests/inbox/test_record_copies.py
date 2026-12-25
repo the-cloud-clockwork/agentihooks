@@ -36,6 +36,11 @@ class Held:
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         return self.many([key for key in self.records if key.startswith(f"{root}.")])
 
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        found = {key: one for key, one in self.records.items() if key.startswith(f"{root}.") and one.revision > after}
+        self.asked += found
+        return found
+
     def now_ms(self) -> int:
         return 1_800_000_000_000
 
@@ -253,4 +258,76 @@ def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, h
     assert _rows(store) == ROWS
     assert len(held.asked) == 1
     assert _rows(store, key=others[0]) == ROWS
+    assert len(held.asked) > len(ROWS)
+
+
+def _parts(held: Held) -> dict[str, dict[str, float]]:
+    root = parts_root(f"{KEY}-waiting", "").rstrip(".")
+    return {
+        name: json.loads(record.value)
+        for name, record in held.records.items()
+        if record.value is not None and name.startswith(f"{root}.")
+    }
+
+
+def _waiting(held: Held, store: RecordStore) -> tuple[list[tuple[str, float]], int]:
+    held.asked.clear()
+    [rows] = store.read([("zrange", (f"{KEY}-waiting", 0, -1), {"withscores": True})])
+    return rows, len(held.asked)
+
+
+@pytest.fixture
+def waiting(store: RecordStore) -> list[tuple[str, float]]:
+    scores = {f"job-{number}": float(number) for number in range(500)}
+    store.transact([("zadd", (f"{KEY}-waiting", scores), {})])
+    return [*scores.items()]
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_sorted_set_that_changed_is_read_again_by_its_changed_parts_alone(
+    held: Held, store: RecordStore, waiting: list[tuple[str, float]]
+) -> None:
+    first, whole = _waiting(held, store)
+    assert first == waiting and whole > 200
+    assert _waiting(held, store) == (first, 1)
+    store.transact([("zadd", (f"{KEY}-waiting", {"new": -1.0}), {}), ("zrem", (f"{KEY}-waiting", "job-7"), {})])
+    changed, again = _waiting(held, store)
+    assert changed == [("new", -1.0), *(row for row in first if row[0] != "job-7")]
+    assert again <= 4
+    assert _waiting(held, store) == (changed, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_sorted_set_part_that_emptied_leaves_the_copy_even_when_its_mark_ended(
+    held: Held, store: RecordStore, waiting: list[tuple[str, float]], marked: bool
+) -> None:
+    assert _waiting(held, store)[0] == waiting
+    name, members = next(row for row in _parts(held).items() if len(row[1]) == 1)
+    store.transact([("zrem", (f"{KEY}-waiting", *members), {})])
+    if not marked:
+        del held.records[name]
+    assert _waiting(held, store)[0] == [row for row in waiting if row[0] not in members]
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_sorted_set_is_read_whole_when_no_server_tells_what_changed(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, waiting: list[tuple[str, float]]
+) -> None:
+    def untold(root: str, after: int, revision: int) -> None:
+        return None
+
+    _, whole = _waiting(held, store)
+    monkeypatch.setattr(held, "since", untold)
+    store.transact([("zadd", (f"{KEY}-waiting", {"new": 900.0}), {})])
+    rows, again = _waiting(held, store)
+    assert rows == [*waiting, ("new", 900.0)] and again >= whole
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_store_that_forgets_its_copies_reads_everything_again(held: Held, store: RecordStore) -> None:
+    assert _rows(store) == ROWS
+    store.forget()
+    held.asked.clear()
+    assert _rows(store) == ROWS
     assert len(held.asked) > len(ROWS)

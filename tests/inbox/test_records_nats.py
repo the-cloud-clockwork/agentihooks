@@ -65,6 +65,25 @@ def test_a_step_stores_all_its_records_or_none(records: Records) -> None:
     assert values(records, "item", "pool", "new") == [b"pending", b"2", None]
 
 
+@pytest.mark.feature("record-list-copies")
+def test_only_the_records_written_since_are_sent_and_the_dropped_ones_named(records: Records) -> None:
+    def drop(step: Step) -> None:
+        step.put("parts.a", b"changed")
+        step.drop("parts.b")
+
+    for name in ("parts.a", "parts.b", "parts.c"):
+        put(records, **{name: b"first"})
+    first = records.get("parts.c").revision
+    records.run(drop)
+    last = max(records.get(name).revision for name in ("parts.a", "parts.b"))
+    found = records.since("parts", first, last)
+    assert found is not None
+    assert {name: record.value for name, record in found.items()} == {"parts.a": b"changed", "parts.b": None}
+    assert records.since("parts", last, last) == {}
+    assert records.since("parts", first, last + 1) is None
+    assert records.since("nothing", first, last) is None
+
+
 def test_the_clock_of_a_store_the_server_does_not_hold_raises_the_servers_error(bus: Any) -> None:
     with pytest.raises(NotFoundError, match="stream not found"):
         Records(bus, "inbox-absent").now_ms()
