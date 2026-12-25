@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-type-check-room",
   "behaviour": "One lab worker at a time keeps room for the oldest waiting unit that its whole memory could hold but its free memory cannot, such as a type check: it takes no unit queued behind that unit, still takes the units queued ahead, and the other workers go on taking small units. The room ends when the unit is leased or dropped and passes to another worker fifteen seconds after its keeper last polled. No worker keeps room for a unit it could never take or a second type check beside the one it runs.",
-  "seam": "scripts.ci_lab.leases.Leases.lease over fakeredis",
+  "seam": "scripts.ci_lab.leases.Leases.lease over the store double",
   "tests": [
     "tests/ci_lab/test_leases.py::test_a_worker_keeping_room_still_takes_the_small_units_queued_ahead",
     "tests/ci_lab/test_leases.py::test_a_worker_keeps_no_room_for_a_unit_its_whole_memory_cannot_hold",

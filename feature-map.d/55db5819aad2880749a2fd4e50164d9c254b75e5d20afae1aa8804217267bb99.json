@@ -1,11 +1,11 @@
 {
- "id": "lab-tally-outside-writer-turn",
- "origin": "regression",
- "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-tally-no-writer-lock",
- "behaviour": "The lab scheduler counts a finished job without waiting for the queue's writer turn, which worker offers, claims, extends and finishes hold one after another, and of two callers that count one attempt at once exactly one is answered true, on Redis and on NATS records.",
- "seam": "scripts.ci_lab.queue.Queue.tally over fakeredis and over a real nats-server",
- "tests": [
-  "tests/ci_lab/test_queue_steps_nats.py::test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn",
-  "tests/swarm/test_fresh_checks.py::test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice"
- ]
+  "id": "lab-tally-outside-writer-turn",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-tally-no-writer-lock",
+  "behaviour": "The lab scheduler counts a finished job without waiting for the queue's writer turn, which worker offers, claims, extends and finishes hold one after another, and of two callers that count one attempt at once exactly one is answered true.",
+  "seam": "scripts.ci_lab.queue.Queue.tally over the store double and over a real nats-server",
+  "tests": [
+    "tests/ci_lab/test_queue_steps_nats.py::test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn",
+    "tests/swarm/test_fresh_checks.py::test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice"
+  ]
 }

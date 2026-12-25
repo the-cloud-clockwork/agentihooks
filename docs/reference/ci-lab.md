@@ -24,9 +24,9 @@ worker's PriorityClass is a cluster object outside that module;
 | `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
 | `agentihooks ci-lab-worker --self-test` | `python -m scripts.ci_lab worker --self-test` | Refuses any GitHub App variable, checks the worker contract offline and prints it as JSON |
 | `agentihooks ci-lab-worker` | `python -m scripts.ci_lab worker` | Runs the worker service: builds the pod from the worker environment, leases units from the scheduler and runs each through the adapter of its kind (see [Worker executors](#worker-executors)) until SIGTERM, then lets running units drain; serves `/metrics` on 9108 from its own registry until the drain ends, and exits at start when it cannot bind 9108 |
-| none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the Redis that `CI_LAB_REDIS_URL` names and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
+| none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the lab's records in NATS and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
 
-The self tests make no network, Redis, object store or GitHub calls. They exit 0 when the
+The self tests make no network, store, object store or GitHub calls. They exit 0 when the
 contract holds and 1 with the reason on standard error when it does not. A self test fails when
 a metric name is not a valid Prometheus name starting with `ci_lab_`, a port repeats or falls
 outside 1 to 65535, or the worker environment grants `GITHUB_APP_`. `-h` prints usage. The
@@ -57,8 +57,8 @@ two minutes, so a release whose worker cannot start in the lab pod never moves t
 ## Run the scheduler service
 
 `agentihooks ci-lab-scheduler` starts both HTTP listeners and the grading loop. Before starting
-it, provision the lab heads bus and its scheduler and relay consumers, Redis, the object store,
-and a readable shared git mirror. The scheduler also needs a writable private mirror store and
+it, provision the lab heads bus and its scheduler and relay consumers, the bucket of the
+[lab's records](#keep-the-queue-on-the-bus), the object store, and a readable shared git mirror. The scheduler also needs a writable private mirror store and
 access to the repository's `dev` branch to read its runner trust list and retry policy. Startup
 binds the listeners only after these clients and the scheduler have been built.
 A new pod keeps the git mirrors of the pod before it when a
@@ -133,7 +133,7 @@ scheduler keeps the names as the job's `crash`, ends the lease at once with the 
 
 The mounted file loader and validation command discard a legacy `budget` block before checking
 the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
-`delivery.runtime(document)` schema accepts only the new configuration. Historical daily Redis
+`delivery.runtime(document)` schema accepts only the new configuration. Historical daily
 counters expire through their existing TTL; the scheduler leaves them untouched.
 
 Validate the mounted file without connecting to the service dependencies:
@@ -146,7 +146,7 @@ python -m scripts.ci_lab runtime "$CI_LAB_RUNTIME_CONFIG"
 Valid input exits 0 without output. A schema error exits 1 and names the failing field on
 standard error, for example `runtime backfill: 'auditShare' is a required property`. An unreadable file
 or invalid YAML also prevents startup. The service reads and validates the file once, before
-creating its Redis, object store or bus clients; restart the service to apply a changed file.
+creating its store, object store or bus clients; restart the service to apply a changed file.
 
 ### Environment and launch
 
@@ -154,7 +154,6 @@ Set the nonsecret addresses and mounted paths for your deployment, for example:
 
 ```bash
 export CI_LAB_RUNTIME_CONFIG=/etc/ci-lab/runtime.yaml
-export CI_LAB_REDIS_URL=redis://redis:6379/0
 export CI_LAB_URL=http://lab:8800
 export CI_LAB_MINIO_ENDPOINT=http://minio:9000
 export CI_LAB_MINIO_BUCKET=ci-lab
@@ -267,7 +266,8 @@ with `{"error": "a grade lookup names one full commit sha"}`. See
 | The pod stays unready and its log repeats `reading <repository> again in 2s` | The remote does not answer git within the bound; check the network from the pod to the remote. A fetch that is cut starts from zero, so a whole repository that needs more than 300 seconds never arrives. The start goes on by itself once the remote answers |
 | Startup fails while reading the repository | Check `git` on `PATH`, the shared mirror mount, private mirror store permissions, repository authentication and access to `dev` |
 | Startup fails with a `jsonschema.ValidationError` | Dev's `delivery.yaml` breaks its schema; the retry policy read validates it. See the troubleshooting table of [Retry policy](#retry-policy) |
-| Startup cannot reach a dependency | Check the Redis and object store settings and bus authentication; provision the lab heads stream and consumers before starting the scheduler |
+| Startup ends with `CI_LAB_REDIS_URL names a Redis` or `set AGENTIHOOKS_BUS=nats` | The lab keeps its queue in NATS only; see [Leave a lab Redis behind](#leave-a-lab-redis-behind) |
+| Startup cannot reach a dependency | Check the bus and object store settings and bus authentication; provision the lab heads stream and consumers before starting the scheduler |
 | The scheduler port is reachable but metrics are not | Route port 9108 separately and request `/metrics`; port 8800 serves the scheduler API |
 | Capacity shows zero slots or an estimate differs from observed duration | Check worker lease polls and their free slot offers; the load discards stale offers and uses fixed unit estimates |
 | Grades returns an empty list | Confirm the full lowercase commit sha and that the lab received and graded that head |
@@ -284,11 +284,10 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_MINIO_*` | yes | yes | Object store endpoint, bucket and credentials, passed by reference |
 | `CI_LAB_SECRET_*` | no | yes | A secret a static unit's step reads by name: `CI_LAB_SECRET_<NAME>` is `${{ secrets.<NAME> }}`, passed by reference and given only to a step whose env reads it (see [What a gate's steps read](#what-a-gates-steps-read)) |
 | `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read gate run manifest artifacts; the App needs checks write, contents write and actions read |
-| `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store; not read while `CI_LAB_RECORDS` is `true` |
-| `CI_LAB_REDIS_GRACE_S` | yes | no | Seconds of Redis errors on every pass the scheduler rides out, 120 when unset or empty. A pass that a Redis error cuts short prints `pass N skipped on <error>` and the next pass runs on schedule; once every pass has failed for the whole window, the pass prints one line naming the grace window and the scheduler exits with code 1 so its pod restarts. A pass with no Redis error, one that fails only on the verdict index included, starts the window again, and a value of 0 or less ends the scheduler on its first failed pass |
-| `CI_LAB_RECORDS` | yes | no | Only the literal string `true` keeps the queue, leases and grades in the NATS bucket `ci-lab-records` instead of Redis; see [Keep the queue on the bus](#keep-the-queue-on-the-bus) |
+| `CI_LAB_REDIS_URL` | yes | no | Must be unset. Release 2.17.1581 is the last whose lab kept its queue in this Redis; a lab that still names one does not start. See [Leave a lab Redis behind](#leave-a-lab-redis-behind) |
+| `CI_LAB_REDIS_GRACE_S` | yes | no | Seconds of store errors on every pass the scheduler rides out, 120 when unset or empty. A pass that a store error cuts short prints `pass N skipped on <error>` and the next pass runs on schedule; once every pass has failed for the whole window, the pass prints one line naming the grace window and the scheduler exits with code 1 so its pod restarts. A pass with no store error, one that fails only on the verdict index included, starts the window again, and a value of 0 or less ends the scheduler on its first failed pass |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
-| `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
+| `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets of its own instead of the lab's records; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
 | `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>`; check runs link stored unit reports on port `9108` of its host |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
@@ -328,7 +327,7 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 The control port, `8801`, serves four routes a swarm calls with `Authorization: Bearer <token>`, the token being the
 scheduler's `CI_LAB_CONTROL_TOKEN`. The lease port does not serve them, so a network policy can open the control
 port to hive pods while the lease port stays closed. A head is a pull request head commit or its head branch. The
-state lives in the lab Redis.
+state lives in the lab's records.
 
 | Route | Body | Effect | Reply |
 |---|---|---|---|
@@ -463,11 +462,9 @@ waits until 15 seconds have passed since the failed one started.
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
 its grants leave when it returns (`Queue.offer`); each load forgets the offers older than the ready window with
-`Queue.prune`, one script that reads and deletes, so an offer a worker renews meanwhile stays.
-A queue job no live grade holds counts toward the busy slots only. On plain Redis the load reads only the slots
-and lease start of each pending and leased job, with `Queue.slots`: HMGET in one pipeline that
-opens no transaction, so it builds no job record however long the queue grows. On NATS records it reads
-the leased jobs the same way, and the slots of the pending jobs come from the queue the scheduler keeps in memory ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
+`Queue.prune`, one step that reads and deletes, so an offer a worker renews meanwhile stays.
+A queue job no live grade holds counts toward the busy slots only. The load reads the slots
+and lease start of each leased job with `Queue.slots`, HMGET in one pipeline that opens no transaction, and the slots of the pending jobs come from the queue the scheduler keeps in memory ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
 Until the lab records measured unit durations, every estimate is the fixed `UNIT_ESTIMATE_S`.
 
 ### Load snapshot
@@ -487,7 +484,7 @@ Until the lab records measured unit durations, every estimate is the fixed `UNIT
 | `overdue` | `0` | Leased units past their estimate |
 
 `python -m scripts.ci_lab.load_measure [--builds N]` measures what one load build costs. It runs
-`Scheduler.load` N times, 3 by default, on a scheduler over the Redis that `CI_LAB_REDIS_URL` names and prints
+`Scheduler.load` N times, 3 by default, on a scheduler over the lab's records and prints
 one JSON object:
 
 | Field | Meaning |
@@ -512,7 +509,7 @@ records it; a live grade with neither counts nowhere. No build reads or hashes a
 The first build runs on a cold demand cache and reads every live grade's record; builds after the first run on the
 warm demand cache, so the first `process_seconds` and `wall_seconds` entries are the cold cost and later entries
 the warm cost.
-To measure the live scheduler, run it in the scheduler pod, which carries `CI_LAB_REDIS_URL`, with few builds,
+To measure the live scheduler, run it in the scheduler pod, which carries the lab's NATS login, with few builds,
 since it shares the pod's memory limit:
 
 ```bash
@@ -1592,7 +1589,7 @@ Each unit the killed worker held goes through these steps:
 to its `worker.slots` (5), and `ci_lab_units_lost_total` stays where it was.
 
 `tests/ci_lab/test_redelivery.py`, under the feature `lab-worker-loss-redelivery`, runs these steps
-against the scheduler over fakeredis and the local object store with a 100 millisecond lease and two
+against the scheduler over the store double and the local object store with a 100 millisecond lease and two
 workers, and reads both counters through `GET /metrics`. The deployment repository's
 `tests/unit/ci_lab/test_chaos.py` pins the rendered drill: nothing by default, the Role rules and
 binding, the policy's match and label checks, and the Job's single run, script, selector and
@@ -2280,7 +2277,7 @@ once, for the more recently updated of them. A head the scheduler then
 refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
 so without that key every reconciliation would take it in and refuse it again, with a new failed
 `required` check run each time, and a head whose start ends the scheduler would end it again
-after every restart. The key lives in Redis, so a restarted scheduler keeps it.
+after every restart. The key lives in the lab's records, so a restarted scheduler keeps it.
 
 ### Troubleshooting
 
@@ -2706,11 +2703,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
    hash and its head's done set for `Settings.retention_ms`
-   (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
-   transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
-   most `DRAINED_PER_PASS` (500) of the jobs it still names, giving each done or lost one the same
-   expiry, and stops reading it once a read finds it empty. The set is read whole once per drain round,
-   since the lab's Redis user may not pop or scan a set. If a grade has not collected a settled job
+   (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. If a grade has not collected a settled job
    within the retention, its slot is marked `dropped`. That happens only when passes fail for longer
    than the retention while the lease API keeps accepting completions.
 7. Finished jobs are collected. A job whose outcome `retry.decide` allows another run under
@@ -3621,23 +3614,9 @@ never folds green on an empty unit job.
 
 A test batch's manifest, the dependency records of its tests, lives in the object store at
 `lab/test/<digest>/manifest.json` beside its verdict, written once when a grade start holds the batch
-for a job. Neither the grade state nor the job hash in Redis carries it, so neither grows with a
+for a job. Neither the grade state nor the job hash carries it, so neither grows with a
 batch's records, and the lease path reads it from there into the lease reply. Scheduler startup
 reads and rewrites no stored grade or job.
-
-Release 2.17.1095 copied each manifest into every grade slot and job hash and restored missing ones
-at startup over every live grade, which took the swarm Redis from about 4 GiB to 25 GiB.
-`python -m scripts.ci_lab compact`, run once with the scheduler environment before the scheduler
-starts on a release without that copy, moves every manifest a live grade's slot or a queued, leased
-or finished job hash still carries to its object store path and removes it from Redis. It finds those
-records through the live grade set and the queue's state sets, so the lab's Redis user, which may not
-SCAN, runs it. Finished job hashes are found through the old global done set until the scheduler has
-drained it; a job it names whose hash has expired is skipped. An unfinished test slot whose batch has no stored manifest gets the batch's slice of the
-packed manifest at its grade's commit. A grade the scheduler writes while the command runs stays as
-the scheduler wrote it, manifests included, so run the command again while `grades written meanwhile`
-reads above zero. The command prints its counts as
-JSON: `grade manifests moved`, `job manifests moved`, `grades stripped`, `jobs stripped`,
-`batches sliced`, `batches without a packed manifest` and `grades written meanwhile`.
 
 A batch verdict lists the files the batch opened outside its tests' manifest records. The expander
 puts the `commit` of the manifest it keyed a head's test units on in the plan's `manifest`, and the
@@ -4412,12 +4391,12 @@ agentihooks ci-lab-worker --self-test | python -c 'import json,sys; print(json.l
 verdict lives in two places:
 
 - A report object and a log object in the object store, each written once. They are the record.
-- An index entry in Redis, the only thing `get` reads. A lost index is rebuilt from the report
+- An index entry in the lab's records, the only thing `get` reads. A lost index is rebuilt from the report
   objects with `reindex`.
 
-The scheduler environment names the Redis and object store the lab uses, `CI_LAB_REDIS_URL` and
+The scheduler environment names the NATS and object store the lab uses, `AGENTIHOOKS_BUS*` and
 `CI_LAB_MINIO_*` (see [Environment](#environment)). The scheduler service builds its `Store` from them; any other
-caller constructs the Redis client and the object backend and passes both in, as in
+caller opens the lab's records and the object backend and passes both in, as in
 [Use the store](#use-the-store).
 
 ### Verdicts
@@ -4433,10 +4412,10 @@ caller constructs the Redis client and the object backend and passes both in, as
 | `seconds` | `float` | How long the unit took |
 
 A flaky verdict is always a pass. `Verdict(..., passed=False, flaky=True)` raises
-`ValueError: a flaky verdict is a pass: <key>`, and so does any stored verdict read back from Redis
+`ValueError: a flaky verdict is a pass: <key>`, and so does any stored verdict read back from the index
 or a report that breaks the rule.
 
-### Redis keys
+### Keys of the lab's records
 
 | Key | Type | Holds |
 |---|---|---|
@@ -4455,12 +4434,19 @@ The constants are `PREFIX` (`agentihooks-ci:`), `INDEX` (`agentihooks-ci:verdict
 {"flaky": false, "key": "test-v1-<64 hex digest>", "kind": "test", "passed": true, "seconds": 1.5}
 ```
 
-Read an entry and the disabled kinds from a shell, with `KEY` set to a unit key such as
+Read an entry and the disabled kinds with the scheduler's environment, with `KEY` set to a unit key such as
 `test-v1-<64 hex digest>`:
 
 ```bash
-redis-cli -u "$CI_LAB_REDIS_URL" GET "agentihooks-ci:verdict:test:$KEY"
-redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
+python - "$KEY" <<'PY'
+import os
+import sys
+
+from scripts.ci_lab import lab_records
+
+records = lab_records.opened(os.environ)
+print(records.get(f"agentihooks-ci:verdict:test:{sys.argv[1]}"), records.smembers("agentihooks-ci:disabled"))
+PY
 ```
 
 ### Object layout
@@ -4517,7 +4503,7 @@ already stored.
 | Situation | Result |
 |---|---|
 | A second put of a stored key, with any verdict | `False`; the report, the log and the index keep the first verdict |
-| A put after Redis lost the index | `False`; the index entry comes back holding the first verdict |
+| A put after the records lost the index | `False`; the index entry comes back holding the first verdict |
 | A put after the unit's objects were lost | `True`; the new verdict is written and replaces the old index entry |
 | A put that finds a report with no log, left by a writer that stopped between the two writes | `False`; no log is added, because a log of another run would not match the report |
 | A put while the kind is disabled | Stored and indexed as usual; `get` misses it until `enable` |
@@ -4525,12 +4511,12 @@ already stored.
 
 ### Look up a verdict
 
-`get(kind, key, *, bypass_negative=False)` reads Redis only and returns the stored `Verdict`, or
+`get(kind, key, *, bypass_negative=False)` reads the index only and returns the stored `Verdict`, or
 `None`:
 
 - when `kind` is in `agentihooks-ci:disabled`;
-- when the key has no index entry, including once a `static` or `test` entry expired and after a
-  Redis flush, until `reindex` or a put of that key restores it;
+- when the key has no index entry, including once a `static` or `test` entry expired and after the
+  records were lost, until `reindex` or a put of that key restores it;
 - with `bypass_negative=True`, when the stored verdict has `passed` false. A pass is still
   returned, so a caller can rerun red units while it reuses green ones.
 
@@ -4544,33 +4530,18 @@ expired is queued and run like a unit never graded: the run's own outcome decide
 follows finds the unit's report object and indexes the first stored verdict again for seven days, as the
 write once rule below says. A merge group head with fewer verdicts runs the same units or the whole suite.
 
-`verdict-expiry` handles the entries stored before that expiry existed. Its scan needs a Redis user that may
-`SCAN`, which the lab's own user may not:
-
-```bash
-python -m scripts.ci_lab verdict-expiry
-# static: 176894 verdicts, 176894 with no expiry, 0 expiring or gone; --apply would give 176894 an expiry of 604800 s
-# test: 384016 verdicts, 384016 with no expiry, 0 expiring or gone; --apply would give 384016 an expiry of 604800 s
-python -m scripts.ci_lab verdict-expiry --apply
-python -m scripts.ci_lab verdict-expiry --clear
-```
-
-With no flag it writes nothing. `--apply` gives every entry of the two kinds with no expiry seven days from
-that moment; a rerun renews none. `--clear` takes the expiry off every entry of the two kinds that still
-exists, those stored with it included. The command reads `CI_LAB_REDIS_URL` or `--redis`.
-
 ### Keep the index on the bus
 
 With `CI_LAB_VERDICTS_ON_BUS=true` the scheduler and the `audit` command read and write the index in two NATS key
-value buckets. With any other value nothing changes: the index is the Redis keys above and no bucket is opened.
+value buckets. With any other value the index is the keys above in the lab's records and neither bucket is opened.
 
 | Bucket | Kinds | Life | Cap |
 |---|---|---|---|
 | `ci-lab-verdicts` | `static`, `test` | The bucket's maximum age, seven days from the write | 512 MiB |
 | `ci-lab-verdicts-kept` | every other kind | No age | 128 MiB |
 
-An entry's key is `<kind>.<key>` and its value the same JSON as on Redis. The disabled set and the unfiled record stay
-on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put indexes it.
+An entry's key is `<kind>.<key>` and its value the same JSON as above. The disabled set and the unfiled record stay
+in the lab's records. Nothing copies the index from one to the other: a unit with no entry runs, and its put indexes it.
 
 A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
 about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
@@ -4596,7 +4567,7 @@ more than 256 keys it reads every entry of the bucket, which timed out on 561,44
 
 When the bus does not answer, no verdict counts as missing. A head that was starting stays in the waiting set with
 `holding <head>: verdict index: ...` and starts on a later pass, and a verdict that cannot be written ends its pass, as
-a Redis error does.
+a store error does.
 
 Entries of disabled kinds are not read, so a head whose units are all of disabled kinds starts even then. An entry that
 holds no verdict prints `verdict index: <entry> holds no verdict: <error type>` and counts as missing: its unit runs, and the
@@ -4607,10 +4578,9 @@ seven more days.
 
 ### Keep the queue on the bus
 
-With `CI_LAB_RECORDS=true` the scheduler and the `audit`, `shadow report` and `load_measure` commands keep and read the
-queue, leases, grades, disabled kinds and shadow rows in the NATS bucket `ci-lab-records`, and read no
-`CI_LAB_REDIS_URL`. Set `CI_LAB_VERDICTS_ON_BUS=true` with it. Nothing is copied from Redis: the lab starts with an empty
-queue. The hub creates the bucket when it starts and drops unused parts of large values from it every ten minutes. The
+The scheduler and the `audit`, `shadow report` and `load_measure` commands keep and read the queue, leases, grades,
+disabled kinds and shadow rows in the NATS bucket `ci-lab-records`. No setting chooses another store, and `CI_LAB_RECORDS`
+of earlier builds is not read. Set `CI_LAB_VERDICTS_ON_BUS=true` too. The hub creates the bucket when it starts and drops unused parts of large values from it every ten minutes. The
 scheduler's login needs `STREAM.INFO`, `STREAM.MSG.GET` and `DIRECT.GET` on `KV_ci-lab-records` and may publish
 `$KV.ci-lab-records.>`.
 
@@ -4618,6 +4588,24 @@ The scheduler keeps the waiting order and the jobs it read. Each ask of a worker
 when that moved, only the parts of the order written since and the records of jobs with a new place. Each load build
 takes the slots of the pending jobs from the same kept jobs. After a restart or a lost connection the scheduler reads the
 whole queue once more.
+
+### Leave a lab Redis behind
+
+Release 2.17.1581 is the last whose lab keeps its queue, leases and grades in a Redis of its own. No command copies them:
+`python -m scripts.inbox.records_move` of that release moves the swarm's keys and leaves the lab's `agentihooks-ci:` keys
+where they are. To move a lab to a later release:
+
+1. On 2.17.1581, stop sending the lab new heads and let it finish its queue.
+2. Start a hub on NATS, which creates `ci-lab-records` and the two verdict buckets.
+3. Set `AGENTIHOOKS_BUS=nats`, `AGENTIHOOKS_BUS_URL` and the lab's NATS credentials for the scheduler and remove
+   `CI_LAB_REDIS_URL`. A lab that still names it does not start:
+
+   ```text
+   CI_LAB_REDIS_URL names a Redis, and the CI lab keeps its queue and grades in NATS. Release 2.17.1581 is the last whose lab reads that Redis: let it finish its queue there, then remove CI_LAB_REDIS_URL; the lab starts with an empty queue in NATS
+   ```
+
+4. Set `CI_LAB_REINDEX_ON_START=true` for the first start, so the verdicts are indexed again from the report objects.
+   Disable each kind again that was disabled before; see [Disable and enable a kind](#disable-and-enable-a-kind).
 
 ### Disable and enable a kind
 
@@ -4630,8 +4618,8 @@ verdicts.disable("test")
 verdicts.enable("test")
 ```
 
-The disabled set lives only in Redis. A Redis flush enables every kind again, and `reindex` does
-not restore the set, so disable the kind again after a flush.
+The disabled set lives only in the lab's records. Losing them enables every kind again, and `reindex` does
+not restore the set, so disable the kind again after that.
 
 The [reuse audit](#reuse-audit) is the caller that disables a kind, when a regrade of one of its
 units differs from the cached verdict.
@@ -4645,7 +4633,7 @@ to request this operation at scheduler startup without writing code inside its p
 and indexes its verdict with `SET NX`. It returns how many entries it added. Entries already present
 stay unchanged and are not counted, so a second run returns `0`. Grade, head and upload objects are
 skipped. It reads every report once, so its time grows with the number of stored verdicts. Run it
-after Redis lost the verdict index, such as a flush or a new instance without persistence. With `client` and `verdicts` built as in
+after the lab's records lost the verdict index, such as a new bucket. With `client` and `verdicts` built as in
 [Use the store](#use-the-store), two verdicts stored, and `key` and `stored` set to the first one's
 key and verdict:
 
@@ -4756,11 +4744,9 @@ With a local directory:
 import os
 from pathlib import Path
 
-import redis
+from scripts.ci_lab import digests, lab_records, objects, store
 
-from scripts.ci_lab import digests, objects, store
-
-client = redis.Redis.from_url(os.environ["CI_LAB_REDIS_URL"], decode_responses=True)
+client = lab_records.opened(os.environ)
 verdicts = store.Store(client, objects.LocalObjects(Path("/srv/ci-lab")))
 
 key = digests.test_key(inputs)
@@ -4783,7 +4769,7 @@ signer = objects.Uploads(blobs)
 ```
 
 `inputs` is the unit's `digests.TestInputs` and `log` the batch log as bytes. The tests in
-`tests/ci_lab/test_store.py` run the store behaviours on fakeredis against both backends; the case
+`tests/ci_lab/test_store.py` run the store behaviours on the store double against both backends; the case
 of lost objects runs on `LocalObjects` only.
 
 ### Troubleshooting
@@ -4800,7 +4786,7 @@ of lost objects runs on `LocalObjects` only.
 
 ## Recovery
 
-The node mirror and uv cache can be rebuilt from the repository. The Redis verdict index can
+The node mirror and uv cache can be rebuilt from the repository. The verdict index can
 be rebuilt from report objects; a lost object bucket needs its backup restored first. The
 deployment repository owns the CI lab chart, node cache script and
 [bucket backup runbook](#deployment-recovery-runbook).
@@ -4894,7 +4880,7 @@ the report objects in the bucket.
 
 ### Recover the verdict index
 
-Restore access to Redis and the existing report bucket before starting the scheduler. Preserve
+Restore access to NATS and the existing report bucket before starting the scheduler. Preserve
 the [scheduler startup prerequisites](#run-the-scheduler-service), including bus consumers,
 repository access and `CI_LAB_URL`; reindexing runs after dependency construction and before
 either HTTP listener starts.
@@ -4935,8 +4921,8 @@ kubectl -n ci-lab rollout status deployment/ci-lab-scheduler
 After verification, deliver `scheduler.reindexOnStart: false` through git, or remove the
 environment override from the host service. Leaving it on reads every report on every start
 and delays readiness as the bucket grows. Reindexing restores verdict entries only: queued
-and leased units remain lost, and Redis-only disabled kinds become enabled after a Redis
-flush. Restore those disable decisions before resuming reuse; see [Disable and enable a kind](#disable-and-enable-a-kind).
+and leased units remain lost, and disabled kinds become enabled once the lab's
+records are lost. Restore those disable decisions before resuming reuse; see [Disable and enable a kind](#disable-and-enable-a-kind).
 
 ### Restore a lost bucket
 
@@ -4958,7 +4944,7 @@ mc mb --ignore-existing "lab-restore/$CI_LAB_MINIO_BUCKET"
 mc mirror --overwrite --preserve "lab-backup/$CI_LAB_MINIO_BUCKET" "lab-restore/$CI_LAB_MINIO_BUCKET"
 ```
 
-Restore the bucket before recovering its Redis index. Retain both the fresh-node metric sample
+Restore the bucket before recovering its index. Retain both the fresh-node metric sample
 and the deployed scheduler's `reindexed N verdicts` line to prove full recovery.
 
 ### Recovery troubleshooting
@@ -4991,7 +4977,7 @@ audit itself only detects the difference, not its cause.
 Both return the audit's `Regrade` and write nothing when every compared verdict agrees.
 
 The production command supplies the adapter and calls `promotion_audit` for an explicit development
-head and its completed promotion run. Run it with the scheduler's Redis, object storage, mirror and
+head and its completed promotion run. Run it with the scheduler's bus, object storage, mirror and
 GitHub App environment settings:
 
 ```bash
@@ -5159,7 +5145,7 @@ no service, command or workflow calls `Store.enable` yet. The call is:
 verdicts.enable("test")
 ```
 
-It removes the kind from `agentihooks-ci:disabled`. A Redis flush empties that set too, which
+It removes the kind from `agentihooks-ci:disabled`. Losing the lab's records empties that set too, which
 enables every kind again; see [Disable and enable a kind](#disable-and-enable-a-kind).
 
 `enable` leaves the kind's entry in `agentihooks-ci:unfiled`. A kind enabled before its task is
@@ -5194,7 +5180,7 @@ run both.
 ### Verify
 
 The tests in `tests/ci_lab/test_audit.py`, under the feature map entry `lab-reuse-audit`, run in CI
-on a fakeredis verdict store, a fake lab and a recording ledger. They cover a seeded mismatch that
+on a verdict store over the store double, a fake lab and a recording ledger. They cover a seeded mismatch that
 disables its kind, files the task with both runs and raises; matching verdicts that file nothing;
 the flaky pass rule; units with no verdict on either side; one task per differing kind; a ledger
 that refuses the task; the sample's share and class; and the sample's ranking from the day digest.
@@ -5203,7 +5189,7 @@ After an audit raised, read the disabled kinds and the task it filed, with `KIND
 differing kind, `RUN` to the audit run and `SLUG` to the ledger in `Ports.slug`:
 
 ```bash
-redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
+python -c 'import os; from scripts.ci_lab import lab_records; print(lab_records.opened(os.environ).smembers("agentihooks-ci:disabled"))'
 task="$(python - "$KIND" "$RUN" <<'PY'
 import sys
 
@@ -5776,7 +5762,7 @@ grader)` writes:
 
 | Where | What |
 |---|---|
-| Redis `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
+| The lab's records, `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
 | `lab/shadow/<gate>/<head>/<lab>-<actions>.json` | The row, written once per verdict pair |
 | ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. An error a flush raises is logged with its traceback and stops the flushes until the scheduler restarts. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
 | `ci_lab_verdict_mismatch_total{gate}` | Plus one each time a gate and head turn into a mismatch |
@@ -5784,10 +5770,10 @@ grader)` writes:
 ### Report
 
 ```bash
-python -m scripts.ci_lab shadow report --since "$GRADER_REVISION" --repo . --redis "$CI_LAB_REDIS_URL"
+python -m scripts.ci_lab shadow report --since "$GRADER_REVISION" --repo .
 ```
 
-`--redis` defaults to `CI_LAB_REDIS_URL` and `--repo` to the current directory, a git checkout
+Run it with the scheduler's environment. `--repo` defaults to the current directory, a git checkout
 that holds the grader revisions. A `--since` revision that names no commit in `--repo` exits 2.
 The report counts the rows whose grader revision is the given one or descends from it:
 
@@ -5810,7 +5796,7 @@ not these rows. See [CI lab shadow acceptance report](lab-shadow.md).
 | A gate never appears in the report | Only one side has a verdict for it, or its check runs were skipped or cancelled | `HGETALL agentihooks-ci:shadow:<gate>:<head>` shows which side is missing |
 | A job you expect to compare is listed unmapped | Its name matches no gate rule, or the static job is not in the workflow tree the recorder read | `python -m scripts.ci_lab.static_gates` lists the static jobs |
 | A row is left out of a report since a revision | Its grader revision does not descend from that revision in `--repo`, or is not fetched there | `git merge-base --is-ancestor <since> <grader>` in that checkout |
-| `error: --redis or CI_LAB_REDIS_URL names the lab Redis` | Neither the flag nor the variable is set | Pass `--redis` or export `CI_LAB_REDIS_URL` |
+| `the CI lab keeps its queue and grades in NATS: set AGENTIHOOKS_BUS=nats ...` | The command runs outside the scheduler's environment | Export `AGENTIHOOKS_BUS=nats`, `AGENTIHOOKS_BUS_URL` and the lab's NATS credentials |
 | `error: --since <revision> names no commit in <repo>` | The revision is mistyped or not fetched into `--repo`, or `--repo` is no git checkout | `git -C <repo> rev-parse --git-dir` succeeds; `git -C <repo> fetch origin dev`, then `git -C <repo> cat-file -t <revision>` prints `commit` |
 | Lab verdicts never land although `lab-shadow/` check runs exist | The runs come from an app other than `Sources.lab_app` | The check run's `app.slug` in the delivery |
 

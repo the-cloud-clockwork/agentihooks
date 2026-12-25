@@ -23,18 +23,6 @@ SEQUENCE = f"{PREFIX}merged:sequence:"
 CURSORS = f"{PREFIX}merged:cursors"
 REGISTERED = f"{PREFIX}merged:registered"
 LOOKUPS_PER_PASS = 8
-REGISTER = """
-local added = redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
-if added == 1 then
-  redis.call('ZADD', KEYS[2], -redis.call('INCR', KEYS[3]), ARGV[1])
-end
-redis.call('HSET', KEYS[4], ARGV[3], ARGV[4])
-return added
-"""
-UNLANE = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
-return 0
-"""
 
 
 def _register(redis: Commands, keys: Sequence[str], args: Sequence[Any]) -> int:
@@ -95,7 +83,7 @@ def register(engine: Scheduler, run: str, lane: str) -> None:
     if engine.client.get(f"{s.LANES}{state.repo}|{lane}|{state.tier}") != run:
         return
     proof = Replacement(run, state.repo, state.head)
-    Change(engine.client, REGISTER, _register)(
+    Change(engine.client, _register)(
         keys=[REPLACEMENTS, INDEX + state.repo, SEQUENCE + state.repo, REGISTERED],
         args=[f"{state.repo}|{state.head}", json.dumps(asdict(proof)), state.repo, run],
     )
@@ -196,7 +184,7 @@ def replay(ports: Ports) -> list[str]:
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
         ports.forget(run)
         lane = f"{s.LANES}{item.repo}|{item.lane}|{int(Priority.QUEUE)}"
-        Change(engine.client, UNLANE, _unlane)(keys=[lane], args=[run])
+        Change(engine.client, _unlane)(keys=[lane], args=[run])
         engine.client.hdel(RETIRING, run)
         actions.append(
             f"retired {run}: replaced by {item.replacement}, dropped {len(dropped)} pending units, kept {len(shared)} shared jobs"

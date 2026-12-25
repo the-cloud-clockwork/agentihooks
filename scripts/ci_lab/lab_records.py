@@ -1,5 +1,4 @@
-"""Where the lab keeps its queue, leases and grades: the Redis `CI_LAB_REDIS_URL` names, or the NATS bucket
-`ci-lab-records` once `CI_LAB_RECORDS` is the string true. Nothing is copied from one to the other."""
+"""Where the lab keeps its queue, leases and grades: the NATS bucket `ci-lab-records`."""
 
 import sys
 import time
@@ -7,7 +6,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from scripts.ci_lab import contract
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.record_names import LAB_BUCKET
@@ -19,12 +17,7 @@ STORE_WAIT_S = 2.0
 
 
 def opened(environ: Mapping[str, str]) -> Any:
-    """Return the client of the lab's keys. No Redis stands beside the bucket, so its gate is set before the first use."""
-    if not contract.on_records(environ):
-        from scripts.storage.redis_backend import redis
-
-        factory: Any = redis.Redis
-        return factory.from_url(environ[contract.REDIS_URL], decode_responses=True)
+    """Return the client of the lab's keys. Nothing stands beside the bucket, so its gate is set before the first use."""
     from scripts.events.factory import open_bus
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.inbox.record_store import Answering, as_redis

@@ -16,7 +16,7 @@ from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import scheduler, verdict_bus
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
-from scripts.ci_lab.store import DISABLED, INDEX, RedisIndex, Store, Verdict
+from scripts.ci_lab.store import DISABLED, INDEX, RecordsIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
 from scripts.events import factory, memory, nats
@@ -103,7 +103,7 @@ def _verdict(kind: str, number: int = 1, passed: bool = True) -> Verdict:
 
 @pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.parametrize("setting", [{}, {SWITCH: ""}, {SWITCH: "false"}, {SWITCH: "True"}, {SWITCH: "1"}])
-def test_without_the_switch_the_index_is_redis_and_no_bus_is_opened(
+def test_without_the_switch_the_index_is_in_the_labs_records_and_no_bus_is_opened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: dict[str, str]
 ) -> None:
     def refused(config: BusConfig) -> None:
@@ -112,7 +112,7 @@ def test_without_the_switch_the_index_is_redis_and_no_bus_is_opened(
     monkeypatch.setattr(factory, "open_bus", refused)
     client = fake_redis()
     found = verdict_bus.opened(setting, client, LocalObjects(tmp_path))
-    assert isinstance(found.index, RedisIndex)
+    assert isinstance(found.index, RecordsIndex)
     verdict = _verdict("test")
     assert found.put(verdict, {}, b"")
     assert client.exists(f"{INDEX}test:{verdict.key}") == 1
@@ -120,7 +120,7 @@ def test_without_the_switch_the_index_is_redis_and_no_bus_is_opened(
 
 
 @pytest.mark.feature("lab-verdict-bus")
-def test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass(tmp_path: Path) -> None:
+def test_the_records_lookup_reads_nothing_ahead_and_keeps_the_bypass(tmp_path: Path) -> None:
     client = fake_redis()
     found = Store(client, LocalObjects(tmp_path))
     red = _verdict("test", passed=False)
@@ -132,16 +132,10 @@ def test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass(tmp_path: Pat
 
 
 @pytest.mark.feature("lab-verdict-bus")
-def test_the_redis_lookup_asks_redis_only_when_it_is_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_records_lookup_asks_the_store_only_when_it_is_called(tmp_path: Path) -> None:
     client = fake_redis()
     asked: list[tuple[Any, ...]] = []
-    execute = client.execute_command
-
-    def record(*command: Any, **options: Any) -> Any:
-        asked.append(command)
-        return execute(*command, **options)
-
-    monkeypatch.setattr(client, "execute_command", record)
+    client.server.on_command = lambda *command: asked.append(command)
     lookup = Store(client, LocalObjects(tmp_path)).reader([unit(1, "test"), unit(2, "static")])
     assert asked == []
     assert lookup("test", key("test", 1)) is None
@@ -359,7 +353,7 @@ def test_a_service_grades_and_reads_ahead_through_the_index_its_environment_name
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
         scheduler.REPOSITORY: "repository",
     }
-    for setting, kind in (({}, RedisIndex), ({SWITCH: "true", "AGENTIHOOKS_BUS": "memory"}, BusIndex)):
+    for setting, kind in (({}, RecordsIndex), ({SWITCH: "true", "AGENTIHOOKS_BUS": "memory"}, BusIndex)):
         built = scheduler.build({**environ, **setting}, fake_redis(), LocalObjects(tmp_path), fixtures.Consumer([]))
         expander = built.ports.expander
         assert isinstance(built.store.index, kind)
