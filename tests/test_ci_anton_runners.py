@@ -35,7 +35,6 @@ def pool(label):
 MOVED = {
     (EXECUTOR_FILE, "admission"): LIGHT,
     ("pages.yml", "build"): STANDARD,
-    ("pages.yml", "deploy"): LIGHT,
     ("publish-pypi.yml", "verify"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
@@ -181,7 +180,7 @@ if (WORKFLOWS / "hive-join.yml").exists():
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = QUEUED
 
-OIDC = {("publish-pypi.yml", "publish")}
+OIDC = {("pages.yml", "deploy"), ("publish-pypi.yml", "publish")}
 
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
@@ -388,7 +387,7 @@ def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
 @pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"])
 def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
     pushed = event("push", ref="refs/heads/dev")
-    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}
+    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow and (name, job) not in OIDC}
     assert jobs
     assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == {
         job: MOVED[(workflow, job)] for job in jobs
