@@ -50,13 +50,40 @@ def test_a_static_job_of_the_type_proof_holds_nothing_and_is_waited_on_by_nothin
 
 @pytest.mark.feature("type-proof-names-static-findings")
 @pytest.mark.parametrize("name", JOBS)
-def test_a_static_job_of_the_type_proof_fetches_two_commits_and_grades_with_the_copy_of_dev(name: str) -> None:
-    checkout = _jobs()[name]["steps"][0]
-    assert checkout["with"] == {"ref": "${{ github.sha }}"}
-    trees = _step(name, "Check out dev's grader and the merge base with dev")["run"]
-    assert "compare/dev...$GITHUB_SHA" in trees
-    assert "git fetch --quiet --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev" in trees
-    assert 'git worktree add --detach "$RUNNER_TEMP/grader" origin/dev' in trees
+def test_a_static_job_of_the_type_proof_fetches_down_to_the_merge_base_and_grades_with_the_copy_of_dev(
+    tmp_path: Path, name: str
+) -> None:
+    assert _jobs()[name]["steps"][0]["with"] == {"ref": "${{ github.sha }}"}
+    origin, work, tools = tmp_path / "origin", tmp_path / "work", tmp_path / "bin"
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+
+    def git(tree: Path, *args: str) -> str:
+        return subprocess.run(
+            ["git", *who, "-C", str(tree), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    subprocess.run(["git", "init", "-q", "-b", "dev", str(origin)], check=True)
+    git(origin, "commit", "-q", "--allow-empty", "-m", "older")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "base")
+    base = git(origin, "rev-parse", "HEAD")
+    git(origin, "switch", "-q", "-c", "task")
+    for number in range(3):
+        git(origin, "commit", "-q", "--allow-empty", "-m", f"own {number}")
+    head = git(origin, "rev-parse", "HEAD")
+    git(origin, "switch", "-q", "dev")
+    git(origin, "commit", "-q", "--allow-empty", "-m", "newer")
+    clone = ["git", "clone", "-q", "--depth=1", "--single-branch", "-b", "task", origin.as_uri(), str(work)]
+    subprocess.run(clone, check=True)
+    tools.mkdir()
+    (tools / "gh").write_text(f'#!/usr/bin/env bash\necho "{base} 3"\n')
+    (tools / "gh").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_SHA": head}
+    script = _step(name, "Check out dev's grader and the merge base with dev")["run"]
+    env["GITHUB_REPOSITORY"] = "org/repo"
+    subprocess.run(["bash", "-e", "-c", script], cwd=work, env=env, check=True)
+    assert git(tmp_path / "grader", "log", "-1", "--format=%s") == "newer"
+    assert git(tmp_path / "base", "rev-parse", "HEAD") == base
+    assert git(work, "merge-base", base, "HEAD") == base
 
 
 def _dead_code(tmp_path: Path, output: str, code: int) -> tuple[subprocess.CompletedProcess[str], str]:

@@ -363,8 +363,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq .merge_base_commit.sha)"
-          git fetch --quiet --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev "$base"
+          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
+          base="${compared% *}"
+          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
+          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
           git worktree add --detach "$RUNNER_TEMP/base" "$base"
       - name: Install vulture
@@ -406,8 +408,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq .merge_base_commit.sha)"
-          git fetch --quiet --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev "$base"
+          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
+          base="${compared% *}"
+          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
+          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
           git worktree add --detach "$RUNNER_TEMP/base" "$base"
       - name: Install Semgrep
