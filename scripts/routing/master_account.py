@@ -139,7 +139,7 @@ def _live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
     found: dict[tuple[str, str], MasterAccount] = {}
     any_held = False
     for slug in store.slugs():
-        agents = cast(list[swarm_store.AgentRecord], store.agents(slug))
+        agents = masters.seat_holders(store, slug)
         records = {agent.name: agent for agent in agents}
         held = cast(dict[str, str], cast(Any, masters).held(store.redis, slug, agents))
         for name in held.values():

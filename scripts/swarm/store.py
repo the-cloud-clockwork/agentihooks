@@ -4,7 +4,7 @@ import contextlib
 import json
 import os
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched, compress
@@ -748,6 +748,9 @@ class RedisStore:
         from scripts.swarm import agent_reads
 
         return agent_reads.shared(self.redis, slug, lambda: self.execution_registry.agents(slug))
+
+    def agents_named(self, slug: str, names: Iterable[str]) -> "list[AgentRecord]":
+        return self.execution_registry.agents_named(slug, names)
 
     def drop_agent(
         self,

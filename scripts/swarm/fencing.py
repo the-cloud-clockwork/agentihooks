@@ -837,6 +837,18 @@ def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, A
     return found
 
 
+def head_rows(store: Any, slug: str, index: str, keys: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """The current execution that index, BY_NAME or BY_SEAT, holds for each of keys, without one that has none."""
+    port = records(store, slug)
+    found: dict[str, dict[str, Any]] = {}
+    for key in keys:
+        head = port.record(slug, index, key)
+        row = port.record(slug, "executions", cast(str, head.value)) if head is not None else None
+        if row is not None:
+            found[key] = cast(dict[str, Any], row.value)
+    return found
+
+
 def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) -> int:
     """Moves the fencing document onto per record keys once every live reader and writer has both layouts.
 
