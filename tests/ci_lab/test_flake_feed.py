@@ -1,5 +1,6 @@
 """A flake the CI lab stored reaches the flake budget the swarm tick keeps, over the lab's control port."""
 
+import subprocess
 import threading
 from collections.abc import Iterator
 from functools import partial
@@ -20,6 +21,10 @@ TOKEN = "tok"
 ENVIRON = {lab_control.TOKEN: TOKEN}
 NOW_MS = int(NOW_S * 1000)
 RUN = "31"
+NOW = "2027-01-15T08:00:00+00:00"
+WEEK_AGO = "2027-01-08T08:00:00+00:00"
+REPAIRED = "2027-01-15T07:00:00Z"
+REPAIRED_S = NOW_S - 3600
 
 
 @pytest.fixture
@@ -64,11 +69,12 @@ def test_a_flake_the_lab_stored_is_in_the_budget_the_tick_reads_with_source_lab_
     artifact = {"flaky_tests": 1, "over_budget": [], "retried": [actions_once]}
 
     assert lab_control.flakes(lab_url, ENVIRON) == [
-        {"test": f"{TEST}[dark]", "run": FIRST},
-        {"test": OTHER, "run": FIRST},
+        {"test": f"{TEST}[dark]", "run": FIRST, "at": WEEK_AGO},
+        {"test": OTHER, "run": FIRST, "at": WEEK_AGO},
     ]
-    both = {"test": TEST, "count": 2, "runs": [RUN, FIRST], "sources": {RUN: "actions", FIRST: "lab"}}
-    once = {"test": OTHER, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}}
+    times = {FIRST: WEEK_AGO}
+    both = {"test": TEST, "count": 2, "runs": [RUN, FIRST], "sources": {RUN: "actions", FIRST: "lab"}, "times": times}
+    once = {"test": OTHER, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}, "times": times}
     assert budget.dev_budget(swarm(lab_url), "dev", _gh([], artifact)) == {
         "flaky_tests": 2,
         "over_budget": [both],
@@ -117,7 +123,7 @@ def test_a_branch_with_no_artifact_still_counts_the_lab_rows(tmp_path: Path, lab
     stored(tmp_path, FIRST, rows(FIRST, TEST), NOW_S)
     empty = _gh([], artifact="")
     assert budget.dev_budget(swarm(lab_url), "dev", empty)["retried"] == [
-        {"test": TEST, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}}
+        {"test": TEST, "count": 1, "runs": [FIRST], "sources": {FIRST: "lab"}, "times": {FIRST: NOW}}
     ]
 
 
@@ -135,4 +141,56 @@ def test_the_lab_hands_its_flake_rows_only_to_the_control_token_and_a_swarm_with
 def test_the_week_drops_a_row_that_was_not_flaky(tmp_path: Path) -> None:
     failed = rows(SECOND, OTHER).replace(b'"flaky"', b'"failed"')
     stored(tmp_path, FIRST, rows(FIRST, TEST) + b"\n" + failed, NOW_S)
-    assert flakes.week(objects.LocalObjects(tmp_path), lambda: NOW_MS) == [{"test": TEST, "run": FIRST}]
+    assert flakes.week(objects.LocalObjects(tmp_path), lambda: NOW_MS) == [{"test": TEST, "run": FIRST, "at": NOW}]
+
+
+def refreshed_after_repair(lab_url: str) -> tuple[list[str], list[str]]:
+    from tests.store_double import StoreDouble
+
+    listing = _gh([], artifact="")
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        if "/actions/artifacts" in command[2]:
+            return listing(command, **kwargs)
+        answer = REPAIRED if command[2].endswith("/commits/fix-sha/pulls") else "fix-sha"
+        return subprocess.CompletedProcess(command, 0, f"{answer}\n", "")
+
+    filed: list[str] = []
+    ledger: Any = SimpleNamespace(followup=lambda slug, text: filed.append(text))
+    store: Any = SimpleNamespace(redis=StoreDouble())
+    actions = budget.refresh("sw", swarm(lab_url), store, ledger, defects.REFRESH_MS, run=run)
+    return filed, actions
+
+
+@pytest.mark.feature("lab-flakes-before-repair-dropped")
+@pytest.mark.parametrize(
+    ("first_s", "second_s", "counted"),
+    [
+        (REPAIRED_S - 1, REPAIRED_S + 1, 1),
+        (REPAIRED_S - 2, REPAIRED_S - 1, 0),
+        (REPAIRED_S, REPAIRED_S + 1, 2),
+    ],
+    ids=["one-before-one-after", "both-before", "at-repair-and-after"],
+)
+def test_a_lab_retry_from_before_the_repair_of_its_test_is_dropped_and_a_later_one_raises_it(
+    tmp_path: Path, lab_url: str, first_s: float, second_s: float, counted: int
+) -> None:
+    stored(tmp_path, FIRST, rows(FIRST, TEST), first_s)
+    stored(tmp_path, SECOND, rows(SECOND, TEST), second_s)
+
+    dropped = [f"{2 - counted} retry passes were before the newest test change"] if counted < 2 else []
+    raised = [f"filed a ledger follow up for a test flaky in {counted} dev runs within seven days"] if counted else []
+    assert refreshed_after_repair(lab_url) == (
+        [TEXT.replace("in 2 dev runs", f"in {counted} dev runs")] if counted else [],
+        dropped + raised,
+    )
+
+
+@pytest.mark.feature("lab-flakes-before-repair-dropped")
+def test_a_lab_retry_with_no_known_time_still_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    undated = [{"test": TEST, "run": FIRST}, {"test": TEST, "run": SECOND}]
+    monkeypatch.setattr(lab_control, "flakes", lambda url, environ: undated)
+    assert refreshed_after_repair("http://lab") == (
+        [TEXT],
+        ["filed a ledger follow up for a test flaky in 2 dev runs within seven days"],
+    )
