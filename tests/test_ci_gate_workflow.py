@@ -1137,7 +1137,7 @@ def test_chart_proof_is_due_only_when_its_input_key_has_no_passed_run():
         ("media/agentihooks-logo.png", True),
         ("docs/swarm-v2/schemas/x.json", True),
         ("tests/kind_request.py", True),
-        ("tests/chart_redis.py", True),
+        ("tests/chart_records.py", True),
         ("tests/fixtures/swarm_v2/pod-rendered.json", True),
         ("tests/test_x.py", False),
         ("docs/x.md", False),

@@ -397,8 +397,8 @@ jobs:
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py
 
-      - name: The state cutover hook renders only when enabled, before the sync, with the controller login
-        run: python tests/chart_state_copy.py
+      - name: The fleet state lists reach every workload and wrong lists are refused
+        run: python tests/chart_state_buckets.py
 
       - name: Check out the protected grader
         env:

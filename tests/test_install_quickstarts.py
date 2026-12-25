@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
                 "nats:",
                 "enabled: false",
                 "bus:",
-                "existingSecret:",
+                "agentihooks-swarm:2.17.1581",
                 "kubectl rollout status",
                 "helm test",
             ],

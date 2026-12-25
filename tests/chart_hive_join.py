@@ -22,19 +22,6 @@ PROBE = {"tcpSocket": {"port": "join"}}
 SIGNER_MOUNT = "/nats-signer"
 
 
-def redis_env(values: dict, fullname: str) -> dict | None:
-    redis = values["redis"]
-    name = "AGENTIHOOKS_SWARM_REDIS_URL"
-    secret = values["hive"]["join"]["redisSecret"]
-    if not secret["name"]:
-        secret = redis["existingSecret"]
-    if secret["name"]:
-        return {"name": name, "valueFrom": {"secretKeyRef": dict(secret)}}
-    if redis["url"]:
-        return {"name": name, "value": redis["url"]}
-    return None
-
-
 def command(join: dict) -> list[str]:
     return [
         "agentihooks",
@@ -42,7 +29,6 @@ def command(join: dict) -> list[str]:
         "serve",
         "--host=0.0.0.0",
         f"--port={join['port']}",
-        *([f"--redis-url={join['memberRedisUrl']}"] if join["memberRedisUrl"] else []),
         "--tls-cert=/tls/tls.crt",
         "--tls-key=/tls/tls.key",
     ]
@@ -61,7 +47,7 @@ def chart_fullname(release: str) -> str:
     return name[:50].rstrip("-")
 
 
-def container_problems(container: dict, values: dict, fullname: str) -> list[str]:
+def container_problems(container: dict, values: dict) -> list[str]:
     join = values["hive"]["join"]
     problems = []
     if container["image"] != f"{values['image']['repository']}:{values['image']['tag']}":
@@ -70,7 +56,6 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
         problems.append(f"the hive join command is {json.dumps(container['command'])}")
     both, lead = values.get("hiveWriteBoth"), values.get("hiveWriteLead")
     store = (values["controller"].get("env") or {}).get("AGENTIHOOKS_SWARM_STORE")
-    redis = redis_env(values, fullname)
     expected_env = [
         {"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]},
         {"name": "AGENTIHOOKS_HIVE_MASTER_MEMBERS", "value": ",".join(join["masterMembers"] or [])},
@@ -79,7 +64,6 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_BOTH", "value": both}] if both else []),
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_LEAD", "value": lead}] if lead else []),
         *([{"name": "AGENTIHOOKS_SWARM_STORE", "value": store}] if store else []),
-        *([redis] if redis else []),
     ]
     if (ledger_tls := values["ledger"]["tls"]["secretName"]) and join["serveLedgerCa"]:
         expected_env.append(
@@ -105,13 +89,13 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
     return problems
 
 
-def pod_problems(pod: dict, values: dict, fullname: str) -> list[str]:
+def pod_problems(pod: dict, values: dict) -> list[str]:
     join = values["hive"]["join"]
     problems = []
     if len(pod["containers"]) != 1:
         problems.append(f"the hive join pod runs {len(pod['containers'])} containers, expected one")
     if pod["containers"]:
-        problems += container_problems(pod["containers"][0], values, fullname)
+        problems += container_problems(pod["containers"][0], values)
     if pod.get("initContainers"):
         problems.append("the hive join pod runs init containers")
     volumes = [{"name": "tls", "secret": {"secretName": join["tlsSecretName"]}}]
@@ -133,20 +117,15 @@ def pod_problems(pod: dict, values: dict, fullname: str) -> list[str]:
     return problems
 
 
-def deployment_problems(deployment: dict, values: dict, fullname: str, labels: dict) -> list[str]:
+def deployment_problems(deployment: dict, values: dict, labels: dict) -> list[str]:
     join = values["hive"]["join"]
-    problems = pod_problems(deployment["spec"]["template"]["spec"], values, fullname)
+    problems = pod_problems(deployment["spec"]["template"]["spec"], values)
     if deployment["spec"]["selector"]["matchLabels"] != labels:
         problems.append("the hive join Deployment selects other pods")
     if not labels.items() <= deployment["spec"]["template"]["metadata"]["labels"].items():
         problems.append("the hive join pods lack the hive join labels")
     reload = set(deployment["metadata"].get("annotations", {}).get(RELOAD, "").split(",")) - {""}
-    env = redis_env(values, fullname) or {}
-    secrets = {
-        join["tlsSecretName"],
-        env.get("valueFrom", {}).get("secretKeyRef", {}).get("name", ""),
-        join["natsSigner"]["secretName"],
-    } - {""}
+    secrets = {join["tlsSecretName"], join["natsSigner"]["secretName"]} - {""}
     if reload != secrets:
         problems.append(f"the hive join Deployment reloads on {sorted(reload)}, not {sorted(secrets)}")
     return problems
@@ -199,7 +178,7 @@ def problems_in(release: str, values: dict, documents: list[dict]) -> list[str]:
     ]
     labels = selector(release)
     if "Deployment" in found:
-        problems += deployment_problems(found["Deployment"], values, fullname, labels)
+        problems += deployment_problems(found["Deployment"], values, labels)
     if "Service" in found:
         problems += service_problems(found["Service"], join, labels)
     if "NetworkPolicy" in found:
@@ -221,6 +200,7 @@ def _container(docs: dict) -> dict:
 
 PLANTS = (
     ("image", lambda d: _container(d).update(image="other/image:dev"), "not the chart image"),
+    ("command", lambda d: _container(d)["command"].append("--redis-url=redis://keys"), "the hive join command is"),
     (
         "mount",
         lambda d: _container(d)["volumeMounts"][0].update(readOnly=False),

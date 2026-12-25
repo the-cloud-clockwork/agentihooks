@@ -37,8 +37,6 @@ SERVICE_FLAGS = [
     "--set",
     "hive.join.tlsSecretName=hive-join-tls",
     "--set",
-    "hive.join.memberRedisUrl=rediss://redis.swarm:6379/0",
-    "--set",
     "hive.join.ingressFrom[0].ipBlock.cidr=10.0.0.0/8",
 ]
 
