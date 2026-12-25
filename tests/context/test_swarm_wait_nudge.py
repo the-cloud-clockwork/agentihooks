@@ -556,6 +556,9 @@ COUNTED_LOOPS = [
     "for i in 1 2 3; do gh pr checks 7; timeout 40 sleep 30; done",
     "for ((;;)); do gh pr checks 7; nohup sleep 30; done",
     "for i in 1 2 3; do gh pr checks 7; echo $((i * 30)); sleep 30; done",
+    "bash <<'E'\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE",
+    "cat <<E | sh\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE",
+    "for i in 1 2 3; do\ncat <<E > note\nround\nE\ngh pr checks 7; sleep 30; done",
 ]
 
 
@@ -586,6 +589,8 @@ def test_a_worker_cannot_repeat_a_check_read_in_a_counted_loop(
         "sleep 60; gh run view 7 --json status",
         "for i in 1 2 3; do echo $i; done; sleep 5; for r in 7 8; do gh run view $r --json status; done",
         "echo done; gh run view 7 --json status; sleep 5\ndone",
+        "cat > notes.md <<'E'\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE\ntail -1 notes.md",
+        "python3 - <<E\nseen = ['for i in 1 2 3; do gh pr checks 7; sleep 30; done']\nE",
     ],
 )
 def test_a_worker_keeps_a_pass_over_several_runs_and_other_for_loops(worker: Any, command: str) -> None:
