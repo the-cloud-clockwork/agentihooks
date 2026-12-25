@@ -380,18 +380,22 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
 
 
 def _released_map_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
-    """Return the step that compares the feature map with the released one, or none when the branch leaves the map alone,
-    the repository holds no validator, this clone names no release or the hold is retired. Its number is the red dev push
-    runs per landing, a weak sign: a map fault turns lint of the full gate red, not a dev push run."""
+    """Return the steps over the feature map, or none when the branch leaves the map alone or the repository holds no
+    validator. The entries the branch adds or changes are always checked, and that check does not retire. The comparison
+    with the released map is left out when this clone names no release or the hold is retired. The hold's number is the
+    red dev push runs per landing, a weak sign: a fault the comparison finds turns lint of the full gate red, not a dev
+    push run."""
     parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *parts)
-    if not touched or not (root / FEATURE_GRADER).is_file() or not (release := _release(root)):
+    if not touched or not (root / FEATURE_GRADER).is_file():
         return []
-    if not hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
-        return []
-    released = _snapshot(root, release, grade / "released-map", *parts)
-    command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--released", str(released)]
-    return [("released feature map", command)]
+    grader = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
+    before = _snapshot(root, _git(root, "merge-base", base, "HEAD"), grade / "merge-base-map", *parts)
+    steps = [("changed feature entries", [*grader, "--changed", str(before)])]
+    if (release := _release(root)) and hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
+        released = _snapshot(root, release, grade / "released-map", *parts)
+        steps.append(("released feature map", [*grader, "--released", str(released)]))
+    return steps
 
 
 def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:

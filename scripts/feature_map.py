@@ -396,6 +396,23 @@ def check_released(map_path: Path, released: Path) -> int:
     return len(ids)
 
 
+def check_changed(root: Path, map_path: Path, base: Path) -> int:
+    """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
+    files those entries name. Return the number of entries checked."""
+    held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
+    entries = [entry for entry in load(map_path)["features"] if held.get(_require(entry, "id")) != entry]
+    named = {node_id.partition("::")[0] for entry in entries for node_id in _nodes(entry, entry["id"])}
+    tests: dict[str, str | None] = {}
+    for name in sorted(filter(is_test_file, named)):
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
+    rules = _rules(root)
+    incidents = _rule_ids(root / ".semgrep-incidents") if any("rules" in entry for entry in entries) else []
+    for entry in entries:
+        _entry(entry, root, rules, rules.union(incidents), tests)
+    return len(entries)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -403,6 +420,7 @@ def main() -> None:
     parser.add_argument("--record")
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--released", type=Path)
+    parser.add_argument("--changed", type=Path)
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
@@ -414,6 +432,10 @@ def main() -> None:
     if args.released:
         count = check_released(args.root / "feature-map.json", args.released / "feature-map.json")
         print(f"Released feature map: {count} features keep what the release holds")
+        return
+    if args.changed:
+        count = check_changed(args.root, args.root / "feature-map.json", args.changed / "feature-map.json")
+        print(f"Changed feature entries: {count} entries pass the entry checks")
         return
     base = args.base / "feature-map.json" if args.base else None
     count = validate(args.root, args.root / "feature-map.json", base)

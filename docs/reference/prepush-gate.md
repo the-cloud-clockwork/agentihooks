@@ -140,8 +140,8 @@ files, reading only them and the map: a `@pytest.mark.feature` id that is not a
 quoted, nonempty string, a marker on a class, a marked test no feature entry
 lists, an entry test gone from its file (renamed or deleted files included) or
 carrying another marker, and a mapped test that is skipped, xfailed or returns
-early. The validator's checks on the entries themselves (provenance, rules,
-live checks, retired records) stay with CI. A pass prints
+early. The checks on the entries themselves belong to the
+[changed feature entries stage](#changed-feature-entries-stage). A pass prints
 `Feature markers: <n> tests in <m> test files match the feature map`. With no
 changed test file the stage is left out of the plan, so it costs nothing.
 
@@ -161,6 +161,32 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Changed feature entries stage
+
+When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `changed feature entries` stage. It gives
+each entry the push adds or changes since its merge base the entry checks of the full validator: its fields, the
+operator's words and date, its rules, its live check and its marked tests. It reads only the test files those entries
+name, and it runs whether or not the clone names a release:
+
+```bash
+python -m scripts.feature_map --root <repo root> --changed <folder with the map of the merge base>
+```
+
+This refusal is no hold. It does not retire by itself, and it stays when the hold of the released feature map stage is
+retired. A `Dev push` run checks the entries in the same way, so a broken entry that lands turns that run red.
+
+These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
+rule no entry owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
+not change, a wrong retired record where no release is known, and an unchanged entry whose rule or live check the push
+removes.
+
+| Refusal | Action |
+|---|---|
+| `<feature>: requires <field>` | Add the field. An entry of origin `operator` needs `operator_words`, `ordered_at`, `ledger_item`, `semgrep_rule` and `live_check`. |
+| `<feature>: missing rule <rule>` | Name a rule that exists under `.semgrep/features`, or for `rules` also under `.semgrep-incidents`. |
+| `<feature>: missing live check [...]` | Name a command whose target exists in the repository. |
+| `<feature>: missing behaviour test <test>` | List a test that exists in a test file. |
+
 ## Released feature map stage
 
 When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `released feature map` stage. It compares
@@ -169,8 +195,8 @@ keeps its released bytes, and an entry leaves only with a retired record. It rea
 clone that names no release runs no such stage.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
-landing, and is judged and left out in the same way. That number is a weak sign here: a map fault turns lint of the full
-gate red, not a `Dev push` run.
+landing, and is judged and left out in the same way. That number is a weak sign here: a fault this comparison finds turns
+lint of the full gate red, not a `Dev push` run.
 
 | Refusal | Action |
 |---|---|
