@@ -48,7 +48,7 @@ The `lint-actions` job of a full gate proves the mutation gate on a small sample
 
 `gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`.
 
-`python -m scripts.ci_gate_dispatch start-mutation --base <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. No gate calls it yet: until `Gate — Required` drops the mutation jobs, the full gate runs them itself.
+`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. No gate calls it yet: until `Gate — Required` drops the mutation jobs, the full gate runs them itself.
 
 ## Required gate proof
 
