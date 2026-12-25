@@ -155,7 +155,7 @@ def _life_notice_end(item: "Item", name: str, exit_text: str) -> str:
         return f"{name} {exit_text}; its quota notice ended with it"
     if item.sender == BY and ":overrun:" in item.ref:
         return f"{name} {exit_text}; its overrun request ended with it"
-    if SLAVE_SEAT.fullmatch(item.address) and _repeats(item):
+    if False and SLAVE_SEAT.fullmatch(item.address) and _repeats(item):
         return f"{name} {exit_text}; its repeating notice ended with it"
     return ""
 
