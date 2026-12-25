@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -120,6 +120,46 @@ def test_a_hub_that_does_not_answer_holds_no_other_start(
     launch.assert_not_called()
     assert bus.for_swarm.return_value.request.call_count == 2
     assert "hive start of task in swarm fixture not claimed (TimeoutError: no answer)" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-claims-its-placed-starts")
+@pytest.mark.parametrize("row", ["not json", "[]", '{"task": "broken"}', '{"unknown": 1}'])
+def test_a_row_that_reads_as_no_start_is_named_once_and_holds_no_other_start(
+    setup: SimpleNamespace, hub: Any, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    from scripts.hive import starts
+
+    setup.redis.hset(setup.store.key("fixture", starts.STARTS), "broken", row)
+    start = place(setup)
+    launch = Mock(side_effect=running)
+    hive = claimer(setup, hub, launch)
+    hive.claim_placed()
+    hive.claim_placed()
+    launch.assert_called_once_with(start)
+    assert capsys.readouterr().err.count("start of broken in swarm fixture left out") == 1
+
+
+@pytest.mark.feature("hive-claims-its-placed-starts")
+def test_a_start_still_launching_holds_no_later_start(setup: SimpleNamespace, hub: Any) -> None:
+    launch = Mock(side_effect=running)
+    hive = claimer(setup, hub, launch)
+    first = place(setup)
+    hive.claim_placed()
+    second = place(setup, task="second", execution_id="second-execution")
+    hive.claim_placed()
+    assert launch.call_args_list == [call(first), call(second)]
+
+
+@pytest.mark.feature("hive-claims-its-placed-starts")
+def test_a_start_begun_twice_by_one_pod_launches_once(setup: SimpleNamespace) -> None:
+    from scripts.swarm import lease
+
+    start = place(setup)
+    begun = {"started": str(lease.now_ms(setup.store)), "pod": setup.consumer.pod}
+    setup.redis.hset(setup.orders.receipt(start), mapping=begun)
+    setup.consumer.begin(start)
+    assert setup.orders.ack(start) is None
+    setup.runtime.spawn.assert_not_called()
 
 
 @pytest.mark.feature("hive-claims-its-placed-starts")
