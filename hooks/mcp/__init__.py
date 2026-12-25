@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from hooks.common import log
+from hooks.mcp import _current
 from hooks.mcp._registry import ALL_CATEGORIES, CATEGORY_MODULES
 from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES, set_env_fallback_allowed
 
@@ -121,7 +122,7 @@ def serve() -> None:
 
     The identity of the shell that started the process names one session, so the process drops it.
     """
-    from hooks.mcp._current import serve_state
+    from hooks.mcp._restart import OneCodeState
 
     set_env_fallback_allowed(False)
     for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
@@ -134,7 +135,8 @@ def serve() -> None:
             file=sys.stderr,
         )
     transport = resolve_transport()
-    serve_state(mcp, transport)
+    _current.serve_state(mcp, transport)
+    mcp.add_middleware(OneCodeState())
     mcp.run(transport=transport, show_banner=False, **network_settings(transport))
 
 

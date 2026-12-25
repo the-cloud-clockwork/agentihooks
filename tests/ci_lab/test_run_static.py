@@ -10,7 +10,7 @@ import pytest
 
 from scripts import ci_wiring
 from scripts.ci_lab import run_static, static_gates
-from scripts.ci_lab.sandbox import PortAllocator
+from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.dep_manifest import _git
 
@@ -456,6 +456,23 @@ def test_a_step_with_output_or_a_green_end_keeps_its_log(
 ) -> None:
     result = run_static.run(_step(script), *_folders(tmp_path), settings)
     assert (result.code, result.log.read_text()) == (code, log)
+
+
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize("silent", [False, True], ids=["told", "silent"])
+def test_the_registered_check_fails_once_a_silent_red_step_gives_no_reason(
+    monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    from scripts.feature_checks import lab_silent_end
+    from scripts.swarm import fresh_proof
+
+    def unexplained(gate: StaticGate, step: str, outcome: Outcome, folder: Path, timeout: float) -> run_static.Result:
+        return run_static.Result(gate.name, outcome.code, outcome.log, folder / run_static.SUMMARY)
+
+    if silent:
+        monkeypatch.setattr(run_static, "_ended", unexplained)
+    assert lab_silent_end.told() is not silent
+    assert fresh_proof.CHECKS["lab-silent-end-told"] is lab_silent_end.told
 
 
 @pytest.mark.feature("lab-static-step-env")

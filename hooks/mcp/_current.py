@@ -35,10 +35,24 @@ def _settings() -> dict[str, str]:
 
 
 def _rewritten(file: str) -> bool:
+    """A copy that keeps the date of its source still changes the inode, so both times count. One later than now does
+    not, or a file dated in the future would restart the server at every call."""
     try:
-        return Path(file).stat().st_mtime > STARTED
+        found = Path(file).stat()
     except OSError:
         return True
+    now = time.time()
+    return any(STARTED < changed <= now for changed in (found.st_mtime, found.st_ctime))
+
+
+def changed_modules() -> list[str]:
+    """The project modules this process loaded whose files were written or removed since."""
+    loaded = [
+        (name, module.__file__)
+        for name, module in list(sys.modules.items())
+        if name.partition(".")[0] in PROJECT and getattr(module, "__file__", None)
+    ]
+    return sorted(name for name, file in loaded if file and _rewritten(file))
 
 
 def watch(transport: str) -> Callable[[], dict[str, Any]]:
@@ -46,12 +60,7 @@ def watch(transport: str) -> Callable[[], dict[str, Any]]:
     packages, settings = _packages(), _settings()
 
     def report() -> dict[str, Any]:
-        loaded = [
-            (name, module.__file__)
-            for name, module in list(sys.modules.items())
-            if name.partition(".")[0] in PROJECT and getattr(module, "__file__", None)
-        ]
-        changed = sorted(name for name, file in loaded if file and _rewritten(file))
+        changed = changed_modules()
         changed += ["packages"] if _packages() != packages else []
         changed += ["settings"] if _settings() != settings else []
         return {"python": sys.executable, "transport": transport, "root": str(Path.cwd()), "changed": changed}

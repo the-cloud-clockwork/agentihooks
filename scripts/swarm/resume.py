@@ -13,6 +13,7 @@ from scripts.swarm import (
     agent_reads,
     deliberate_exit,
     expert_launch,
+    expert_lineage,
     fencing,
     idle,
     operator_grace,
@@ -189,7 +190,7 @@ def _attempt(
         try:
             placed = context.runtime.resume(
                 store.ensure_code(slug),
-                agent,
+                expert_lineage.resumed(store, slug, agent),
                 restored_text(slug, agent, context.ledger) + "\n" + continuity_text(slug, agent, transfer),
             )
         except Exception as exc:
@@ -505,7 +506,7 @@ def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any,
     try:
         if not why:
             try:
-                placed = context.runtime.resume(store.config(slug), agent, text)
+                placed = context.runtime.resume(store.config(slug), expert_lineage.resumed(store, slug, agent), text)
             except SpawnError as error:
                 if error.status != "unsupported":
                     raise

@@ -1,18 +1,20 @@
 """Live check of the expert launch pin: every working expert of every swarm that is not stopped runs Claude Code on
-the Fable model at effort xhigh. It prints one line per expert and never an account or a credential."""
+the Fable model at the effort of its lineage. It prints one line per expert and never an account or a credential."""
 
 import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.swarm import expert_launch
+from scripts.swarm import expert_launch, expert_lineage
+from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord
 
-PIN = f"{expert_launch.HARNESS} {expert_launch.MODEL} at {' or '.join(expert_launch.EFFORTS)}"
+PIN = f"{expert_launch.HARNESS} {expert_launch.MODEL}"
+UNKNOWN = "unknown effort"
 RUNS = "{slug} expert {name} runs {harness} {model} at {effort}"
-OFF = f"FAIL: {{line}}, off the pin {PIN}"
+OFF = f"FAIL: {{line}}, off the pin {PIN} at its lineage's {{saved}}"
 NONE = "no working expert"
 
 
@@ -37,9 +39,17 @@ def experts(store: Fleet) -> list[tuple[str, "AgentRecord"]]:
     ]
 
 
-def pinned(agent: "AgentRecord") -> bool:
-    """Whether the launch recorded for the agent is the expert pin."""
-    return expert_launch.on_pin(agent.harness, agent.model, agent.effort)
+def saved(store: Fleet, slug: str, agent: "AgentRecord") -> str:
+    """The effort saved with the expert's lineage; a swarm without that lineage answers an unknown effort."""
+    try:
+        return expert_lineage.get(store, slug, agent.task).effort
+    except SwarmError:
+        return UNKNOWN
+
+
+def pinned(agent: "AgentRecord", effort: str) -> bool:
+    """Whether the launch recorded for the agent is the expert pin at its lineage's effort."""
+    return agent.effort == effort and expert_launch.on_pin(agent.harness, agent.model, agent.effort)
 
 
 def main(store: Fleet | None = None) -> int:
@@ -51,11 +61,12 @@ def main(store: Fleet | None = None) -> int:
     failed = 0
     for slug, agent in found:
         line = RUNS.format(slug=slug, name=agent.name, harness=agent.harness, model=agent.model, effort=agent.effort)
-        if pinned(agent):
+        effort = saved(store, slug, agent)
+        if pinned(agent, effort):
             print(line)
         else:
             failed = 1
-            print(OFF.format(line=line))
+            print(OFF.format(line=line, saved=effort))
     if not found:
         print(NONE)
     return failed

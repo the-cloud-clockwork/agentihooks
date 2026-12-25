@@ -312,6 +312,11 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
     _report_multiline_values(multiline)
 
 
+def environ_without_files() -> dict[str, str]:
+    """The environment of this process without the values it read from settings files, for a process that replaces it."""
+    return {name: value for name, value in os.environ.items() if name not in _FILE_OWNED_KEYS}
+
+
 def _brain_http_configured() -> bool:
     """True when BRAIN_URL names a kernel to talk to.
 

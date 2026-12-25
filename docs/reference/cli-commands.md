@@ -550,7 +550,7 @@ agentihooks init-agent --handoff --dir "$PWD" --name repo-handoff --prompt-file 
 |---|---|
 | `--dir`, `--name`, `--prompt` / `--prompt-file` | Directory, session/tab name, opening prompt |
 | `--dry-run` | Print the launch without opening a terminal |
-| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max`: a `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
+| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max` but an expert whose lineage was started at it: any other `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
 | `--inbox-channel` | Claude: load the AgentiHooks [inbox channel](codex-inbox-transport.md#three-inbox-paths) and answer Claude's development channels warning in herdr. It first registers the `inbox` MCP server in the Claude config, also on `--dry-run`; see [Claude config lock](#claude-config-lock). A Claude launch in herdr loads the channel without the flag, so an inbox item reaches the session while it is idle; the flag asks for it on any other host. When herdr fails and the launch falls back to a native tab, the channel's warning waits there for the operator |
 | `--codex-transport legacy\|app_server`, `--seat` | Select the transport and admitted seat for a managed Codex swarm launch; see [Managed Codex terminals](codex-managed-terminal.md) for configuration and viewer behavior |
 | `--start-timeout` | Seconds to wait for the terminal to start (default 30) |
@@ -711,7 +711,7 @@ agentihooks select-profile engineer --home="$HOME/.agentihooks/profiles/.homes/e
 |---|---|
 | `name` | Profile to select |
 | `--agent claude\|codex\|copilot` | Harness (default `claude`); per-run profiles support `claude` and `codex` |
-| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh` |
+| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh`, except the harness arguments of an expert launch |
 | `--overlay <name>` | Wear this overlay; repeat for up to three |
 | `--bundle-revision <commit>` | Render only from this bundle commit; `<root commit>:<shared commit>:<user commit>` when a shared bundle is linked (`-` for a shared bundle with no commit), `<root commit>:<user commit>` when only a user bundle is |
 | `--home <dir>` | Mount this rendered home instead of rendering; refused unless its binding matches the profile and harness and its persona and sources are unchanged |
@@ -1951,6 +1951,30 @@ of Redis every key counts as used, so it ends none.
 
 A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
 host runs the release that stopped writing them.
+
+## `agentihooks pod-code`
+
+Says for each running service container whether it carries a code file as of a commit, and changes nothing. Use it
+instead of `kubectl exec POD -- sha256sum FILE`. Run it in a checkout that holds the commit, on a machine whose
+`kubectl` reaches the cluster.
+
+```bash
+agentihooks pod-code scripts/hub/admission.py --commit 34cd69785a             # every service pod
+agentihooks pod-code scripts/hub/admission.py --commit 34cd69785a --pod NAME  # one pod
+```
+
+It reads every container of an agentihooks image in namespace `agentihooks-swarm`; `--namespace` names another one.
+The file must be one the images install: code under `scripts`, `hooks` or `profiles`. A test or most of the docs read `absent`.
+
+| State | Meaning |
+|---|---|
+| `same` | The container carries the file as of the commit |
+| `differs` | The container carries other content |
+| `absent` | The container has no such file |
+| `unread` | The read failed, with the reason beside it |
+
+It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
+no container was found, or the commit, the file name or the cluster could not be used.
 
 ## `agentihooks lint-claude`
 
