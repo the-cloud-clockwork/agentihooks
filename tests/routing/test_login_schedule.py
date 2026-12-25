@@ -94,12 +94,12 @@ def test_an_install_leaves_the_schedule_alone_while_another_one_writes_it(
 @pytest.mark.feature("master-login-expiry-warning")
 @pytest.mark.parametrize("enabled", [True, False])
 def test_an_install_registers_the_login_check_whether_or_not_the_sweep_is_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+    scheduler: Scheduler, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
     monkeypatch.setattr(timer.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(timer, "install_timer", lambda python, root: "sweep")
     monkeypatch.setattr(timer, "remove_timer", lambda: "sweep")
     monkeypatch.setattr("hooks.lifecycle.reinstall.reconcile_units", lambda python, root, on: "reinstall")
     monkeypatch.setattr(sync, "reconcile", lambda home: "guard")
-    monkeypatch.setattr(login_schedule, "reconcile", lambda: "login check")
-    assert "  login check" in timer.reconcile_units("/venv/bin/python", "/opt/agentihooks", enabled).splitlines()
+    assert "[OK] Master login check" in timer.reconcile_units("/venv/bin/python", "/opt/agentihooks", enabled)
+    assert [row["owner"] for row in scheduler.records() if row["state"] == "active"] == [login_schedule.OWNER]
