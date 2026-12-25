@@ -1,6 +1,8 @@
 import os
 from collections.abc import Callable, Sequence
 
+__all__ = ["BODY_LIMIT", "GENERATED_ROOM", "fit"]
+
 BODY_LIMIT = 125_000
 GENERATED_ROOM = 5_000
 

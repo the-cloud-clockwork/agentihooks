@@ -146,7 +146,7 @@ def pytest_handlecrashitem(crashitem: str, report: Any) -> None:
         return
     first, _, stacks = written.read_text(errors="replace").partition("\n")
     if first.startswith(timeout_label(crashitem)) and "+ Timeout +" in stacks:
-        report.longrepr = first
+        setattr(report, "longrepr", first)
 
 
 @pytest.hookimpl(optionalhook=True)

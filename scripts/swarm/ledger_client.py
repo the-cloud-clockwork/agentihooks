@@ -191,7 +191,8 @@ class LedgerClient:
 
             error = _failure(slug, exc)
             view.stopped(exc.__context__)
-            if isinstance(error, LedgerUnreachable) and held_offline and ops:
+            unreachable = isinstance(error, LedgerUnreachable)
+            if unreachable and held_offline and ops:
                 return _offline_write(ledger, slug, ops, service)
             raise error from exc
         if state.get("rejected"):

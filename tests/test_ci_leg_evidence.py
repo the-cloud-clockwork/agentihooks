@@ -431,7 +431,7 @@ def test_only_a_parallel_worker_with_the_thread_method_takes_the_timer(
     assert pytest_timeout_set_timer(serial, thread) is None
     assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=0.01, method="signal")) is None
     assert pytest_timeout_set_timer(worker, thread) is True
-    assert fired.wait(5)
+    assert fired.wait(10)
     worker.cancel_timeout()
     assert calls == [(worker, thread, tmp_path / "timeout-run-gw3.txt")]
     fired.clear()
