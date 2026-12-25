@@ -175,10 +175,11 @@ def _apply_send(store, me, record):
     links.check_send(store, me, address)
     status = dispatcher_status(store, address) if not args["fyi"] else {}
     address = status.get("dispatch", {}).get("owner", address)
-    master_fence.check_send(store, me, address)
+    crossing = master_fence.check_send(store, me, address)
     hint = empty_seat(store, me, address)
     task = store.receiver_task(address)
     item = store.send(me, address, args["text"], fyi=args["fyi"], task=task, item_id=record["item"])
+    master_fence.crossed(store, crossing, item.id)
     result = {"id": item.id, "from": item.sender, "to": item.address, "state": item.state}
     return result | status | hint
 
@@ -201,10 +202,12 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
         close = {"kind": "done", "detail": args["text"]}
         return _apply_close(store, me, {**record, "item": args["id"], "args": close})
     check_address(store, me, sender)
+    crossing = None
     if not store.reached_through_pool(item, me):
-        master_fence.check_send(store, me, sender)
+        crossing = master_fence.check_send(store, me, sender)
     check_answer(store, args["id"], sender, args["text"], me)
     answer = store.reply(args["id"], me, args["text"], fyi=args["fyi"], answer_id=record["item"])
+    master_fence.crossed(store, crossing, answer.id)
     return {"id": answer.id, "to": answer.address, "closed": args["id"]}
 
 

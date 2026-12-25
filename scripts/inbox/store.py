@@ -12,12 +12,15 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry, legacy_slug, parse
 from scripts.ttl import DEFAULT_TTL_MS
+
+if TYPE_CHECKING:
+    from scripts.swarm_v2.master_fence import Crossing
 
 PREFIX = f"{ROOT}:inbox"
 NOTIFY = f"{PREFIX}:notify"
@@ -852,7 +855,8 @@ class InboxStore:
     def _closers(self, item: Item) -> tuple[str, str, str]:
         return item.address, item.sender, master_of(item.address, self.names)
 
-    def _handoff_task(self, pipe: Any, by: str, address: str) -> str | None:
+    def _handoff_task(self, pipe: Any, by: str, address: str) -> tuple[str, "Crossing | None"] | None:
+        """The task of the live receiver at address and the crossing the hand over makes, None with no such receiver."""
         from scripts.inbox import links
         from scripts.inbox.pool import unlaunched
         from scripts.swarm.store import MASTER, RedisStore
@@ -877,8 +881,8 @@ class InboxStore:
         if receiver.lane == MASTER and self.pool.empty(slug, address):
             return None
         links.check_send(self, by, address)
-        master_fence.check_send(self, by, address)
-        return "" if receiver.task == MASTER else receiver.task
+        crossing = master_fence.check_send(self, by, address)
+        return "" if receiver.task == MASTER else receiver.task, crossing
 
     def settle(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
         """None once another path closed the item or its record is gone."""
@@ -1523,9 +1527,14 @@ class InboxStore:
                 return None
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")
-            if handoff and (task := self._handoff_task(pipe, by, handoff.address)) is not None:
+            if handoff and (received := self._handoff_task(pipe, by, handoff.address)) is not None:
+                from scripts.swarm_v2 import master_fence
+
+                task, crossing = received
                 transfer = replace(item, task=task, delivery_session="")
-                return self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
+                moved = self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
+                master_fence.crossed(self, crossing, moved.id)
+                return moved
             return self._finish_move(pipe, item, by, state, reason)
 
     def _finish_move(self, pipe: Any, item: Item, by: str, state: str, reason: str) -> Item | None:

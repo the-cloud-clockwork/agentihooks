@@ -22,6 +22,7 @@
     "tests/swarm_v2/test_master_crossing.py::test_the_ledger_refuses_the_record_of_a_seat_that_is_not_live_or_no_master",
     "tests/swarm_v2/test_master_crossing.py::test_the_ledger_refuses_the_record_of_a_task_it_does_not_hold",
     "tests/swarm_v2/test_master_crossing.py::test_a_malformed_record_is_rejected",
-    "tests/swarm_v2/test_master_crossing.py::test_the_client_names_the_record_after_the_message"
+    "tests/swarm_v2/test_master_crossing.py::test_the_client_names_the_record_after_the_message",
+    "tests/swarm_v2/test_master_crossing.py::test_the_registered_check_fails_once_a_part_of_the_rule_is_gone"
   ]
 }

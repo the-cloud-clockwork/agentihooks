@@ -918,36 +918,34 @@ allows any live master seat to make covered ledger writes on another owner's ite
 | Operation by a master | Ownership check |
 |---|---|
 | `ledger task set`, a task comment, a task answer or a relay onto a task | The owner passes. Another live master also passes; its cross owner write is recorded. A master that is neither the owner nor a live seat is refused with the owner named. Other command permissions still apply. |
-| `swarm say` to a task claimant, or `msg send` / `msg reply` to that claimant | With at least two live masters, only the task owner passes. This checks the recipient's claimed task regardless of the message text. |
+| `swarm say` to a task claimant, `msg send` / `msg reply` to that claimant, or an item closed as a hand over to its seat | The owner passes. Any other live master seat also passes; the message is recorded and the owning seat gets one information line. A slave is judged as its own master. A master without a live seat, one whose seat a successor took and one replaced while it was silent are refused. |
+| A message to another master's slave | With at least two live masters, only the paired master passes, and the front door once an item that needs work sat unread at that master past the wake window. |
 | Ledger reads | Open to every master. |
 
 Accepted cross owner ledger writes keep routing with the owner. The ledger retains the latest 20 records per item
-in `_meta.master_cross_writes`, each with `owner`, `seat`, `by` and `rev`. Decision announcements on the masters
+in `_meta.master_cross_writes`, each with `owner`, `seat`, `by` and `rev`; the row of a message also holds `message`,
+the id of the inbox item. Decision announcements on the masters
 channel identify the writer and end with `for <owner>` when it differs from the owner.
 
-For a standalone task, a backend master can therefore read it and make a covered ledger write while live, but
-cannot send instructions directly to its claimant. For a task in that backend master's own phase, both its ledger
-rulings and claimant messages pass. Use the masters channel to ask the owner to deliver instructions:
+A backend master can therefore send a repair order straight to the engineer of any task, whichever seat owns its phase.
+The owning seat reads one line that names the writer, the task and the message id, and answers nothing. The line and
+the record are written after the message landed: when one of them fails, the message stays sent and the gate log of the
+swarm gets one `fail-open` row.
 
 ```bash
-# Run from a master session; read phase ownership and coordinate with the named owner.
-agentihooks swarm my-swarm masters-channel read
-agentihooks swarm my-swarm masters-channel say "Please ask the standalone task owner to confirm the staged turnover before instructing its engineer."
-
-# The owning master can record its ruling and message the claimant.
-# Replace t42 and engineer@my-swarm-0012 with the actual task and claimant.
+# Run from any live master seat. Replace t42 and engineer@my-swarm-0012 with the actual task and claimant.
 agentihooks api --slug my-swarm comment tasks/t42 "Use the agreed staged turnover."
 agentihooks msg send engineer@my-swarm-0012 "Keep the staged turnover; await its validation before cutover."
 ```
 
-A refused claimant message names both the task owner and the command to ask it, for example:
+A message from a master with no live seat is refused with the task owner and the command to ask it, for example:
 
 ```text
 tasks/t42 belongs to master@my-swarm, so master-2@my-swarm cannot message its claimant; ask master@my-swarm with agentihooks swarm my-swarm masters-channel say "<text>"
 ```
 
-The message check skips recipients with no claimed task and senders outside the master lane. With fewer than two
-live masters it returns without reading the ledger. A live master of a mutually linked Doctor swarm may also
+The message check skips recipients with no claimed task and senders outside the master and slave lanes. With fewer than
+two live masters it returns without reading the ledger, so nothing is recorded either. A live master of a mutually linked Doctor swarm may also
 message a live watched master seat for coordination; that exception does not permit instructions to an engineer
 claiming another master's task.
 
@@ -1017,9 +1015,9 @@ with `ledger` or `inbox` as the target and the exception as its reason. A refusa
 
 | Symptom | Action |
 |---|---|
-| A backend master cannot message a standalone task's engineer. | Ask the front door owner named in the refusal through `masters-channel say`. |
-| A master took the inbox item but its message is refused. | Pool delivery and task ownership are separate. Read the current phase owners and ask the task owner to deliver the instruction. |
-| Another live master successfully comments on an owned task. | This is the later live master write policy. The ledger records cross owner writes; claimant messages remain owner checked. |
+| A master's message to a task's engineer is refused. | The sender holds no live master seat: it was asked to retire, finished or a successor took its seat. The live master of that seat sends the message. |
+| The engineer has a master's message, but the ledger holds no cross write row for it. | Read the `fail-open` rows of `master-fence` in the gate log. An older ledger service refuses the `cross_message` op. |
+| Another live master successfully comments on an owned task. | This is the live master write policy. The ledger records cross owner writes and cross owner messages alike. |
 | A message passes despite an unexpected owner. | Check the sender's fence setting, the live master count, the recipient's claimed task and `fail-open` gate log rows. A linked Doctor master message to a watched master is also allowed. |
 
 #### Follow ups an agent adds on its task

@@ -454,7 +454,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger crew commands
 
-- `scripts/swarm_ledger`: `artifact_sanity`, `chat_ledger`, `chat_receipts`, `ledger`, `ledger_agent_ops`, `ledger_alerts`, `ledger_answer`, `ledger_artifacts`, `ledger_blockers`, `ledger_comments`, `ledger_gate`, `ledger_hook`, `ledger_media`, `ledger_notifications`, `ledger_priorities`, `ledger_relay`, `ledger_verdict`
+- `scripts/swarm_ledger`: `artifact_sanity`, `chat_ledger`, `chat_receipts`, `ledger`, `ledger_agent_ops`, `ledger_alerts`, `ledger_answer`, `ledger_artifacts`, `ledger_blockers`, `ledger_comments`, `ledger_crossings`, `ledger_gate`, `ledger_hook`, `ledger_media`, `ledger_notifications`, `ledger_priorities`, `ledger_relay`, `ledger_verdict`
 
 ### Ledger creation, life and closing
 

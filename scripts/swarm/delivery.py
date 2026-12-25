@@ -12,7 +12,7 @@ from typing import Any
 from scripts.inbox import links, outbox
 from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, Item
 from scripts.swarm.ledger_client import LedgerUnreachable
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_v2 import master_fence
 
 READY = ("idle", "done")
@@ -89,14 +89,23 @@ def recipients(store, slug, to, sender):
     return found
 
 
+def _admitted(
+    inbox: InboxStore, sender: str, found: list[AgentRecord]
+) -> list[tuple[AgentRecord, master_fence.Crossing | None]]:
+    """Each receiver with the crossing its message makes; one refused receiver refuses the whole send."""
+    admitted: list[tuple[AgentRecord, master_fence.Crossing | None]] = []
+    for agent in found:
+        links.check_send(inbox, sender, agent.name)
+        admitted.append((agent, master_fence.check_send(inbox, sender, agent.name)))
+    return admitted
+
+
 def send(store, slug, text, sender, to, fyi=False):
     found = recipients(store, slug, to, sender)
     inbox = InboxStore(store.redis)
-    for agent in found:
-        links.check_send(inbox, sender, agent.name)
-        master_fence.check_send(inbox, sender, agent.name)
-    for agent in found:
-        outbox.post(inbox, outbox.Post(sender, agent.name, text, fyi=fyi, task=agent.task))
+    for agent, crossing in _admitted(inbox, sender, found):
+        if item := outbox.post(inbox, outbox.Post(sender, agent.name, text, fyi=fyi, task=agent.task)):
+            master_fence.crossed(inbox, crossing, item.id)
     return [a.name for a in found]
 
 
@@ -113,13 +122,11 @@ def apply_say(inbox, sender, entry):
         found = recipients(store, slug, args["to"], sender)
     except SwarmError as exc:
         raise InboxError(str(exc)) from exc
-    for agent in found:
-        links.check_send(inbox, sender, agent.name)
-        master_fence.check_send(inbox, sender, agent.name)
-    for agent in found:
+    for agent, crossing in _admitted(inbox, sender, found):
         item = outbox.stable_id(entry["item"], agent.name)
         with contextlib.suppress(DuplicateItem):
             inbox.send(sender, agent.name, args["text"], fyi=args["fyi"], task=agent.task, item_id=item)
+            master_fence.crossed(inbox, crossing, item)
     return [a.name for a in found]
 
 

@@ -6,7 +6,7 @@ import pytest
 
 from scripts.inbox import cli as inbox_cli
 from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
-from scripts.swarm import delivery, seat_fence
+from scripts.swarm import delivery, fresh_proof, seat_fence
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, LedgerUnreachable
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_v2 import master_fence, masters
@@ -306,3 +306,29 @@ def test_the_client_names_the_record_after_the_message(monkeypatch: pytest.Monke
     LedgerClient().cross_message(SLUG, "t1", SECOND_NAME, "m1")
 
     assert sent == [(SLUG, [crossing(SECOND_NAME)])]
+
+
+@pytest.mark.parametrize("fault", ["", "refused", "unrecorded", "untold", "a slave named itself"])
+@pytest.mark.feature("live-master-messages-any-holder")
+def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def nothing(*_given: Any) -> None:
+        return None
+
+    def refuse(*_given: Any) -> None:
+        raise InboxError("cannot message its claimant")
+
+    def itself(seats: master_fence.Seats, by: str) -> str:
+        return seats.names.get(by, by)
+
+    if fault == "refused":
+        monkeypatch.setattr(master_fence, "check_send", refuse)
+    elif fault == "unrecorded":
+        monkeypatch.setattr(master_fence, "_record", nothing)
+    elif fault == "untold":
+        monkeypatch.setattr(master_fence, "_tell", nothing)
+    elif fault:
+        monkeypatch.setattr(master_fence.Seats, "writer", itself)
+
+    assert fresh_proof._observe("master-crossing-message") is not bool(fault)
