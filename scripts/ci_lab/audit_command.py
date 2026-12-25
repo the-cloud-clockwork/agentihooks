@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scripts.ci_lab import audit, contract, lab_records, scheduler, verdict_bus
+from scripts.ci_lab import audit, contract, lab_records, scheduler, verdict_bus, worker_image
 from scripts.ci_lab.audit_runtime import Execution, Lab
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.intake import GradeRequest
@@ -55,7 +55,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
             permissions={"contents": "read"},
         )
 
-    toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(scheduler.IMAGE, ""), {})
+    toolchain = Toolchain(sys.version.split()[0], {}, "", "", worker_image.WorkerImage(environ)(), {})
     expander = scheduler.MirrorExpander(
         Path(environ[contract.GIT_MIRROR]),
         Path(environ[scheduler.MIRROR_STORE]),
