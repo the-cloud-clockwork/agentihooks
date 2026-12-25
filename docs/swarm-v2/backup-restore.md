@@ -80,9 +80,10 @@ creates no consumer and never drains a work queue. Stream and consumer listings 
 adds no new name, and each stream is read for at most the message count its listing reported.
 
 A capture by names calls `stream_info` and `get_msg` for those streams only, so it records no consumer. It reads each
-stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A named stream
-that does not exist is refused. `agentihooks bus-backup` runs this mode against an object store and drills every copy;
-see `docs/reference/cli-commands.md`.
+stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A read the
+server does not answer in time is asked again, `TRIES` times in all. A named stream that does not exist is refused.
+`tell` is called with each step and its stream before the step starts. `agentihooks bus-backup` runs this mode against an
+object store and drills every copy; see `docs/reference/cli-commands.md`.
 
 The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
 durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
