@@ -4,19 +4,18 @@ from typing import Any
 
 import pytest
 
-import scripts.swarm_ledger.repository  # noqa: F401  puts the ledger folder on sys.path before ledger_core loads
 from scripts.inbox import cli as inbox_cli
 from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
 from scripts.swarm import delivery, seat_fence
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, LedgerUnreachable
 from scripts.swarm.store import AgentRecord
-from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_v2 import master_fence, masters
 from tests import sv2_mst04_cases as cases
 from tests.sv2_mst04_cases import ENGINEER, LEAD, LEAD_NAME, SECOND, SECOND_NAME, SLUG
 
 pytestmark = pytest.mark.unit
 
+core: Any = cases.core
 HOLDER = f"eng-1@{SLUG}"
 TASK = "tasks/t1"
 THIRD = f"master-3@{SLUG}"
