@@ -94,7 +94,7 @@ def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> N
     for master in (False, True):
         hive = nats_grant.member_claims("user", ("rig",), member="m1", master=master)
         assert logins not in json.dumps(hive)
-        assert "DIRECT.GET" not in json.dumps(hive)
+        assert [subject for subject in hive["pub"]["allow"] if ".DIRECT." in subject] == direct[:1]
     admin = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)
     for claims in (admin, nats_grant.hive_join_claims("user")):
         allow = claims["pub"]["allow"]
@@ -215,20 +215,77 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
 
     assert _violations(scoped, credentials, act) == []
     assert seen == [2, b"redis", 5, sorted([b"mine", b"taken"]), sorted([seat, own[0]]), b"ring"]
-    for refused in (
-        seat,
-        f"{BUCKET}_gate",
-        *_records(FOREIGN[1]),
-        _records(FOREIGN[-1])[0],
-        f"$JS.API.DIRECT.GET.{stream}",
-    ):
+    for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
         assert _publish_refusals(scoped, credentials, refused) == [
             f'nats: permissions violation for publish to "{refused.lower()}"'
         ]
 
 
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("master", [False, True])
+def test_the_direct_answers_of_a_hive_show_no_record_it_could_not_read_without_them(
+    signer: nats_grant.Signer, master: bool
+) -> None:
+    import nats as nats_client
+
+    from scripts.events.nats import auth_options
+
+    stream, logins = f"KV_{record_names.BUCKET}", f"KV_{record_names.LOGIN_BUCKET}"
+    claims = nats_grant.member_claims("reader", ("rig",), member="m1", master=master)
+    allow = claims["pub"]["allow"]
+    direct = f"$JS.API.DIRECT.GET.{stream}"
+    assert [subject for subject in allow if ".DIRECT." in subject] == [direct]
+    held = {f"{BUCKET}_gate", *(subject for key in (*OWN, *MASTERS, *FOREIGN) for subject in _records(key))}
+    seen: dict[str, set[str]] = {}
+
+    async def fill(js: Any) -> None:
+        await js.add_stream(name=stream, subjects=[f"{BUCKET}>"], allow_direct=True)
+        await js.add_stream(name=logins, subjects=[f"$KV.{record_names.LOGIN_BUCKET}.>"], allow_direct=True)
+        for subject in held:
+            await js.publish(subject, b"held")
+        await js.publish(f"$KV.{record_names.LOGIN_BUCKET}.k.secret", b"login")
+
+    async def before(nc: Any) -> None:
+        hub = await nats_client.connect(signer.url, **auth_options(_user_creds(signer.account, "hub")))
+        try:
+            await fill(hub.jetstream())
+        finally:
+            await hub.close()
+        seen["listed"] = {*await last_per_subject(nc.jetstream(), stream, [f"{BUCKET}>"])}
+        seen["single"] = {
+            subject for subject in held if (await nc.jetstream().get_last_msg(stream, subject)).data == b"held"
+        }
+
+    async def after(nc: Any) -> None:
+        replies = await nc.subscribe(nc.new_inbox())
+        await nc.publish(direct, json.dumps({"multi_last": [">"]}).encode(), reply=replies.subject)
+        answered: set[str] = set()
+        while (headers := (await replies.next_msg(timeout=5)).headers or {}).get("Status") is None:
+            answered.add(headers["Nats-Subject"])
+        seen["direct"] = answered
+
+    without = {**claims, "pub": {**claims["pub"], "allow": [subject for subject in allow if subject != direct]}}
+    old = _signed(signer, "before", {**nats_grant.user_claims(), **without, "sub": {}})
+    new = _signed(signer, "after", {**nats_grant.user_claims(), **claims, "sub": {}})
+    assert _violations(signer, old, before) == []
+    assert _violations(signer, new, after) == []
+    assert seen == {"listed": held, "single": held, "direct": held}
+    for refused in (f"$JS.API.DIRECT.GET.{logins}", f"$JS.API.DIRECT.GET.{logins}.$KV.swarm-login-records.k.secret"):
+        assert _publish_refusals(signer, new, refused) == [
+            f'nats: permissions violation for publish to "{refused.lower()}"'
+        ]
+
+
+def _signed_earlier() -> dict[str, Any]:
+    """The rights of a hive login signed before 25 December 2026, which it keeps until the hive is refreshed."""
+    claims = nats_grant.member_claims("reader", ("rig",), member="m1")
+    allow = [subject for subject in claims["pub"]["allow"] if ".DIRECT." not in subject]
+    return {**claims, "pub": {**claims["pub"], "allow": allow}}
+
+
 LOGINS = {
     "hive": lambda: nats_grant.member_claims("reader", ("rig",), member="m1"),
+    "hive signed earlier": _signed_earlier,
     "state admin": lambda: nats_grant.member_claims("reader", ("rig",), member="m1", state_admin=True),
     "hive endpoint": lambda: nats_grant.hive_join_claims("reader"),
     **{service: claims for service, (claims, _) in SERVICES.items()},
@@ -246,9 +303,10 @@ def test_a_login_reads_more_than_the_server_sends_ahead_on_a_real_server(signer:
 
     from scripts.events.nats import auth_options
 
-    held = (record_names.BUCKET, *([] if login == "hive" else [record_names.LOGIN_BUCKET]))
+    plain = login in ("hive", "hive signed earlier")
+    held = (record_names.BUCKET, *([] if plain else [record_names.LOGIN_BUCKET]))
     credentials = _signed(signer, login, {**nats_grant.user_claims(), **LOGINS[login]()})
-    inbox = "_INBOX.reader" if login in ("hive", "state admin", "hive endpoint") else "_INBOX"
+    inbox = "_INBOX.reader" if login not in SERVICES else "_INBOX"
     read: list[tuple[int, bool]] = []
 
     async def act(nc: Any) -> None:
@@ -338,8 +396,8 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
 
 
 @pytest.mark.feature("swarm-record-grants")
-@pytest.mark.parametrize(("login", "direct"), [("hive", False), ("state admin", True)])
-def test_a_hive_uses_the_record_client_and_only_a_state_admin_the_direct_get(
+@pytest.mark.parametrize(("login", "direct"), [("hive signed earlier", False), ("hive", True), ("state admin", True)])
+def test_a_hive_uses_the_record_client_with_and_without_the_direct_get(
     signer: nats_grant.Signer, login: str, direct: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.events import nats
@@ -397,7 +455,7 @@ def test_two_keys_a_hive_reads_one_by_one_are_never_of_two_steps(
     from scripts.inbox.record_store import Answering
 
     hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
-    credentials = _signed(signer, "hive", {**nats_grant.user_claims(), **LOGINS["hive"](), "sub": {}})
+    credentials = _signed(signer, "hive", {**nats_grant.user_claims(), **_signed_earlier(), "sub": {}})
     used = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=False))
     one, two = OWN[0], OWN[2]
     read, written = used._js.get_msg, list[str]()
