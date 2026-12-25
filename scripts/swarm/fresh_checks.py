@@ -219,7 +219,7 @@ def master_fence_before_fallback() -> bool:
         tick_master,
     )
     from scripts.swarm.naming import NameRegistry
-    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm.store import MASTER, AgentRecord, SwarmConfig, SwarmError
     from scripts.swarm_v2 import master_fence
 
     old, new = "master@abcdef-0001", "master@abcdef-0002"
@@ -255,7 +255,7 @@ def master_fence_before_fallback() -> bool:
     reads: dict[str, Any] = {
         "redis": redis,
         "agents.return_value": [],
-        "config.return_value": SimpleNamespace(state="running"),
+        "config.return_value": SwarmConfig("probe", "/repo", 1, 1),
     }
     store: Any = Mock(**reads)
     runtime: Any = SimpleNamespace(live_names=nobody)
