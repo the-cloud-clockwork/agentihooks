@@ -443,6 +443,7 @@ def test_static_drops_the_private_tree_of_a_gate_that_raises(
 
     private = baseline_trees.trees["own h1"]
     assert baseline_trees.calls == [*LEASED, ("own", "h1", "b1"), ("drop", private), *RELEASED]
+    assert not (pod.runs / "venv").exists()
 
 
 @pytest.fixture

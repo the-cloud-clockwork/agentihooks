@@ -6076,7 +6076,7 @@ Python, still resolves its real prefix through the interpreter link and runs as 
 import finder, loaded by a `.pth` file, that looks them up in the graded tree after the import path,
 as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
 copy of the project, imports the graded code and never the copy the worker image was built with. A static
-unit runs on such a view too, `<run folder>/venv`, which `venvs.graded` makes for the tree the unit grades and
+unit runs on such a view too, `venv` in the unit's own folder, which `venvs.graded` makes for the tree the unit grades and
 removes when its gate ends, so a type checker that reads the view's `site-packages` finds no installed copy of
 the project. Mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
 one inside a linked package folder, follows the link into the shared venv. `venvs.grade` writes each
