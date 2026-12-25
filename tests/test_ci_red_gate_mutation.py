@@ -116,9 +116,8 @@ def test_the_shards_stay_skipped_when_the_probes_were() -> None:
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_a_gate_whose_shards_were_skipped_ends_red() -> None:
     merge = _jobs()["mutation"]
-    results = dict.fromkeys(merge["needs"], "success") | dict.fromkeys(
-        ("mutation-probe", "mutation-replan", "mutation-shard"), "skipped"
-    )
+    skipped: dict[str, str] = dict.fromkeys(("mutation-probe", "mutation-replan", "mutation-shard"), "skipped")
+    results: dict[str, str] = dict.fromkeys(merge["needs"], "success") | skipped
     condition = merge["if"].partition(" && fromJSON(needs.lab-authority")[0] + " }}"
     assert _runs(condition, results, DEV_GATE)
     finish = next(step for step in merge["steps"] if step.get("name") == "Fail when a shard did not finish")
