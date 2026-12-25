@@ -1072,6 +1072,15 @@ def test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly(
     assert leases.late == []
 
 
+def _reads(store: StateStore, name: str, expires_ms: int) -> bool:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if lease.read(store, f"reactor.{name}") == lease.LeaseState("a", expires_ms):
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def _three_leases(bus: Bus, clock: Clock) -> runner.HubRunner:
     reactors = [
         registry.Reactor(name, "swarm.*.task.>", lambda _: None, singleton=True)
@@ -1114,9 +1123,8 @@ def test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_e
         for _ in range(2):
             clock.now += 50
             assert _ended(_started(hosted.renew))
-        kept = [cast(lease.LeaseState, lease.read(leases.store, f"reactor.{name}")) for name in ("second", "third")]
+            assert _reads(leases.store, "second", clock.now + 100) and _reads(leases.store, "third", clock.now + 100)
         assert leases.entered.is_set()
-        assert [state.expires_ms - clock.now for state in kept] == [100, 100]
     finally:
         leases.opened.set()
         hosted.stop()
