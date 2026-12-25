@@ -22,8 +22,8 @@ def kept() -> bool:
     environ = {f"{balancer.TOKEN_PREFIX}{ACCOUNT}": ACCOUNT}
 
     def read(five_left: float, week_left: float) -> tuple[str, int | None, bool, bool]:
-        windows = [balancer.QuotaWindow(100 - left, RESET_S) for left in (five_left, week_left)]
-        result = balancer.ProbeResult(ACCOUNT, "allowed", "NORMAL", None, *windows)
+        five, week = balancer.QuotaWindow(100 - five_left, RESET_S), balancer.QuotaWindow(100 - week_left, RESET_S)
+        result = balancer.ProbeResult(ACCOUNT, "allowed", "NORMAL", None, five, week)
         with (
             patch.object(balancer, "cached_observations", return_value=[(NOW_S, result)]),
             patch.object(capacity, "_master_snapshot", return_value={}),
