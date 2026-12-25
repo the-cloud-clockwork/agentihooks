@@ -5,13 +5,10 @@ import pytest
 from scripts.feature_checks import mcp_changed_code
 from scripts.swarm import fresh_proof
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.xdist_group("mcp-sdk"),
-    pytest.mark.feature("mcp-server-one-code-state"),
-]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
+@pytest.mark.feature("mcp-server-one-code-state")
 def test_a_call_after_a_pull_says_the_server_restarts_and_the_next_ones_run_the_new_code() -> None:
     first, later = mcp_changed_code.replayed()
     assert "cannot import name" not in first
@@ -20,6 +17,7 @@ def test_a_call_after_a_pull_says_the_server_restarts_and_the_next_ones_run_the_
     assert later
 
 
+@pytest.mark.feature("mcp-server-one-code-state")
 @pytest.mark.parametrize(
     ("answers", "holds"),
     [
