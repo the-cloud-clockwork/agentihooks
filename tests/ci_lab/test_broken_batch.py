@@ -141,13 +141,13 @@ def test_the_registered_check_fails_once_the_record_of_a_run_is_not_read(monkeyp
 @pytest.mark.feature("lab-broken-batch-is-red")
 def test_the_record_names_each_collected_test_that_never_ended_in_order(tmp_path: Path) -> None:
     path = tmp_path / "record.json"
-    record = batch_record.Record(path)
-    record.pytest_sessionfinish()
+    plugin = batch_record.Record(path).plugin()
+    plugin.pytest_sessionfinish()
     assert json.loads(path.read_text()) == {"collected": False, "unfinished": []}
 
     for ids in (["t::a", "t::b", "t::c"], ["t::a", "t::b", "t::c"]):
-        record.pytest_xdist_node_collection_finished(ids)
-    record.pytest_runtest_logfinish("t::b")
-    record.pytest_sessionfinish()
+        plugin.pytest_xdist_node_collection_finished(ids)
+    plugin.pytest_runtest_logfinish("t::b")
+    plugin.pytest_sessionfinish()
 
     assert json.loads(path.read_text()) == {"collected": True, "unfinished": ["t::a", "t::c"]}

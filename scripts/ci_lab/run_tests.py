@@ -164,10 +164,11 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     shutil.copyfile(batch_record.__file__, folder / "site" / f"{RECORDER}.py")
     recorded = ("-p", RECORDER, batch_record.OPTION, str(folder / RECORD))
     command = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, *LIMIT, "-n", str(slots)]
+    argv = [*command, *COVERAGE, *outputs, *durations, *recorded]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
-    outcome = box.run([*command, *COVERAGE, *outputs, *durations, *recorded, f"@{selection}"], lab.timeout, lab.net)
+    outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
     _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
     broken = _broken(folder) if outcome.code in (0, NO_TESTS) else ""

@@ -8,6 +8,7 @@ it imports only the standard library and pytest.
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -25,15 +26,28 @@ class Record:
         self.collected: dict[str, None] = {}
         self.ended: set[str] = set()
 
+    def plugin(self) -> ModuleType:
+        """Return the pytest plugin that keeps this record, a module since pytest hashes the plugins it registers."""
+        plugin = ModuleType("lab_batch_record")
+        vars(plugin).update(
+            pytest_xdist_node_collection_finished=self.collect,
+            pytest_runtest_logfinish=self.end,
+            pytest_sessionfinish=self.write,
+        )
+        return plugin
+
     @pytest.hookimpl(optionalhook=True)
-    def pytest_xdist_node_collection_finished(self, ids: Iterable[str]) -> None:
+    def collect(self, ids: Iterable[str]) -> None:
+        """Note that a worker finished collecting these tests."""
         self.reported = True
         self.collected.update(dict.fromkeys(ids))
 
-    def pytest_runtest_logfinish(self, nodeid: str) -> None:
+    def end(self, nodeid: str) -> None:
+        """Note that a test ended."""
         self.ended.add(nodeid)
 
-    def pytest_sessionfinish(self) -> None:
+    def write(self) -> None:
+        """Write whether a worker finished collecting and the collected tests that never ended."""
         unfinished = [test for test in self.collected if test not in self.ended]
         self.path.write_text(json.dumps({"collected": self.reported, "unfinished": unfinished}))
 
@@ -45,4 +59,4 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     path = config.getoption(OPTION)
     if path and not hasattr(config, "workerinput"):
-        config.pluginmanager.register(Record(Path(path)), "lab-batch-record")
+        config.pluginmanager.register(Record(Path(path)).plugin(), "lab-batch-record")
