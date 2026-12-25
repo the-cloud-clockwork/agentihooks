@@ -4301,7 +4301,9 @@ a handoff that is held, keep going, five quiet minutes, the handoff word, five q
 asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
 question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
-server. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
+server. Its masters start on the stored claude ai login that is valid longest, an hour at least, without the part that
+renews it, and never reach the secret store, so a run cannot renew or publish a login a live master holds. Without such
+a login it plays nothing, says so and tries again later. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
 new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
 check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
 

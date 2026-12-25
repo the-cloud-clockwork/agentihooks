@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hooks.context.account_sessions import TOKEN_PREFIX
+from scripts import master_claude_login as login
+from scripts import openbao_kv
 from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
@@ -55,7 +58,21 @@ RED = (
 checked_at = 0.0
 ROOT = Path(__file__).resolve().parents[2]
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
-DROPPED = ("AGENTIHOOKS_", "CLAUDE", "HERDR", "ANTHROPIC", "XDG_", "HIVE_", "GITHUB_", "GH_", "LEDGER_", "SWARM_")
+DROPPED = (
+    "AGENTIHOOKS_",
+    "CLAUDE",
+    "HERDR",
+    "ANTHROPIC",
+    "XDG_",
+    "HIVE_",
+    "GITHUB_",
+    "GH_",
+    "LEDGER_",
+    "SWARM_",
+    "OPENBAO_",
+)
+LOGIN_S = 3600
+NO_LOGIN = "nothing was played: no stored claude ai login is valid for an hour more; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
 STORE = """
 import sys
@@ -82,16 +99,17 @@ LIMITED = """
 import json, sys
 from hooks.config import COMPACT_LIMIT, HANDOFF_MARGIN
 from hooks.context import context_recycle, context_usage, keep_going
-from scripts.terminate_agent import sessions
+from scripts.terminate_agent import agent_environ, sessions
 name, session, seat = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-own = (one.session_id for one in sessions() if one.name == name and len(one.session_id) == 36)
-session = session or next(own, "")
+live = sessions()
+session = session or next((one.session_id for one in live if one.name == name and len(one.session_id) == 36), "")
+quota = [agent_environ(one.process.pid, ("CLAUDE_CODE_OAUTH_TOKEN",))[0] for one in live if one.session_id == session]
 full = COMPACT_LIMIT + HANDOFF_MARGIN
 def refused(size):
     window = {"context_window_size": size * 1000, "used_percentage": 100}
     context_usage.record_context_usage(session, window)
     return context_recycle.gate("Bash", {"command": "true"}, session, seat) is not None
-found = {"session": session, "going": keep_going.held(session)}
+found = {"session": session, "quota": any(quota), "going": keep_going.held(session)}
 if session:
     found |= {"below": refused(full - 1), "at": refused(full)}
     context_usage.forget(session)
@@ -215,8 +233,11 @@ def listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
-def _environ(folder: Path, base: Mapping[str, str]) -> dict[str, str]:
-    kept = {key: value for key, value in base.items() if not key.startswith(DROPPED)}
+def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str, str]:
+    """What programs of the throwaway computer see. With no quota token the quick master starts on the seeded login;
+    the ledger master takes that login by its route, which asks for a token to be there for its workers."""
+    dropped = (*DROPPED, TOKEN_PREFIX) if kind == "quick" else DROPPED
+    kept = {key: value for key, value in base.items() if not key.startswith(dropped)}
     home = folder / "home"
     return {
         **kept,
@@ -257,15 +278,42 @@ def _furnish(rig: Rig) -> None:
     rig.run("git", *author, "commit", "--quiet", "--allow-empty", "-m", "Start")
 
 
+def seed(environ: Mapping[str, str], now: float) -> dict[str, dict[str, Any]]:
+    """The stored claude ai login that stays valid longest, for an hour at least, without the part that renews it, so
+    no session of the run can renew or publish a login a live master may hold; empty when there is none."""
+    bao, found = openbao_kv.from_env(environ), list[dict[str, dict[str, Any]]]()
+    for copy in (login.stored(bao, number) for number in login.numbers()):
+        grant: dict[str, Any] = json.loads(copy.get("grant") or "{}")
+        if grant.get("accessToken") and int(grant.get("expiresAt") or 0) >= (now + LOGIN_S) * 1000:
+            short = {key: value for key, value in grant.items() if not key.startswith("refreshToken")}
+            found.append({login.GRANT: short, login.ACCOUNT: json.loads(copy.get("account") or "{}")})
+    return max(found, key=lambda one: one[login.GRANT]["expiresAt"], default={})
+
+
+def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
+    """Put the seeded login where the quick master's ordinary start and the ledger master's route read it."""
+    home = Path(rig.environ["HOME"])
+    slot = Path(rig.environ["AGENTIHOOKS_HOME"]) / "master-login" / "claude"
+    for folder, config in ((home / ".claude", home / login.CONFIG), (slot, slot / login.CONFIG)):
+        folder.mkdir(mode=login.PRIVATE_DIR, parents=True, exist_ok=True)
+        (folder / login.CREDENTIALS).touch(login.PRIVATE_FILE)
+        (folder / login.CREDENTIALS).write_text(json.dumps({login.GRANT: seeded[login.GRANT]}))
+        held = json.loads(paths.read_text(config) or "{}")
+        config.write_text(json.dumps({**held, login.ACCOUNT: seeded[login.ACCOUNT]}))
+
+
 @contextlib.contextmanager
-def computer(kind: str, base: Mapping[str, str]) -> Generator[Rig]:
-    """A throwaway computer with a herdr server and one pane, ended and removed at the end."""
+def computer(kind: str, base: Mapping[str, str], seeded: Mapping[str, dict[str, Any]] | None = None) -> Generator[Rig]:
+    """A throwaway computer with a herdr server and one pane, signed in with ``seeded``, ended and removed at the
+    end."""
     parent = Path(base.get("HOME") or Path.home()) / "scratchpad"
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"words-{kind[0]}-", dir=parent))
-    rig = Rig(folder, _environ(folder, base))
+    rig = Rig(folder, _environ(folder, base, kind))
     try:
         _furnish(rig)
+        if seeded:
+            sign_in(rig, seeded)
         rig.serve("herdr", "herdr", "server")
         listing = ["herdr", "workspace", "list"]
         wait(
@@ -458,7 +506,10 @@ class Play:
             found = self.master.limit()
             return found if found["session"] else {}
 
-        return wait("the session of the master in the seat", SETTLE_S, known)
+        found = wait("the session of the master in the seat", SETTLE_S, known)
+        if found["quota"]:
+            raise Red("the master runs on a quota token, not on the seeded claude ai login")
+        return found
 
     def lifted(self) -> None:
         """Red when keep going lifts no context limit; it also shows that the probe can see a lifted one."""
@@ -518,12 +569,14 @@ def alive(pid: int) -> bool:
 BROKEN = (Red, OSError, ValueError, LookupError, subprocess.SubprocessError)
 
 
-def play(kind: str, base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
+def play(
+    kind: str, base: Mapping[str, str], say: Callable[[str], None], seeded: Mapping[str, dict[str, Any]]
+) -> dict[str, Any]:
     """The record of one live run: whether it passed, the second each stage came at, and for a red one the stage that
     did not come, why, and what the pane showed."""
     record: dict[str, Any] = {"kind": kind, "passed": False, "stage": "throwaway computer", "times": {}}
     try:
-        with computer(kind, base) as rig:
+        with computer(kind, base, seeded) as rig:
             run = Play(MASTERS[kind](rig), lambda text: say(f"{kind:6} {text}"))
             try:
                 run.run()
@@ -553,14 +606,14 @@ def _scene(rig: Rig) -> dict[str, Any]:
     return {"screen": shown, "logs": logs}
 
 
-def played(kinds: Sequence[str]) -> dict[str, Any]:
-    """One live run of each kind side by side, with the code it proved and when it ended."""
+def played(kinds: Sequence[str], seeded: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """One live run of each kind side by side on the seeded login, with the code it proved and when it ended."""
 
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
 
     def one(kind: str) -> dict[str, Any]:
-        return play(kind, os.environ, say)
+        return play(kind, os.environ, say, seeded)
 
     proved = digest()
     with ThreadPoolExecutor(len(kinds)) as pool:
@@ -608,10 +661,14 @@ def proven() -> bool:
 
 def command(store: Any, args: argparse.Namespace) -> None:
     """agentihooks swarm SLUG seat-words-smoke: play the live run, keep its record in the swarm and tell its front
-    door master when it is red."""
+    door master when it is red. Without a login for it nothing is played or told, and the image may start one again."""
     from scripts.swarm.store import SwarmError
 
-    record = played(args.kind or KINDS)
+    if not (seeded := seed(os.environ, time.time())):
+        store.redis.delete(store.key(args.slug, KEY, image()))
+        print(NO_LOGIN)
+        return
+    record = played(args.kind or KINDS, seeded)
     print(json.dumps(record, indent=1))
     report(store, args.slug, record)
     if not record["passed"]:
