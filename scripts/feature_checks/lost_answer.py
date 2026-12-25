@@ -94,7 +94,8 @@ def _told_in_shared_record(loses: bool) -> bool:
     async def unanswered(messages: Any, name: str) -> None:
         if not loses:
             await publish(messages, name)
-        await asyncio.to_thread(_claimed, others, "claims")
+        if not await asyncio.to_thread(_claimed, others, "claims"):
+            raise RuntimeError("the other claimer did not write the record")
         raise BusTimeout
 
     records._publish = unanswered
