@@ -243,10 +243,12 @@ def loaded_inputs(
 @dataclass
 class StatsInputs:
     root: Path
-    modules: dict
+    modules: dict[str, str]
     resources: dict[str, set[str]]
     changes: dict
-    records: dict = field(default_factory=lambda: {True: {}, False: {}})
+    records: dict[bool, dict[str, tuple[str, set[str], list[ast.AST]]]] = field(
+        default_factory=lambda: {True: {}, False: {}}
+    )
     traced: dict[tuple[str, bool], dict[str, str]] = field(default_factory=dict)
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
