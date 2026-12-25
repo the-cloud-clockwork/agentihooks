@@ -34,6 +34,7 @@ from scripts.inbox.store import (
     connect,
     handoff_address,
 )
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import seat_fence
 from scripts.swarm.naming import lane_of
 from scripts.swarm_ledger import ledger_comments
@@ -109,8 +110,6 @@ def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
 
 def of_another(store: InboxStore, address: str) -> list[Item]:
     """The items of address from every store that can hold them, which one line on stderr names."""
-    from scripts.storage.errors import NotPermitted
-
     try:
         stores = store.holders(address)
         items = store.mailbox_across(address, stores)

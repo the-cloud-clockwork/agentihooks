@@ -652,14 +652,14 @@ class InboxStore:
         return self._with_seat(me, self.inbox)
 
     def mailbox_across(self, address: str, stores: list["InboxStore"]) -> list[Item]:
-        """address's items in stores, one per id with the earlier store winning, without the copies passed on."""
+        """address's items in stores, one per id with the earlier store winning, without the copies passed on. The
+        controller's store is first in stores and read last: the relay writes an item there before it withdraws the
+        copy, so an item passed on meanwhile is found."""
         from scripts.inbox.relay import RELAYED
 
         items: dict[str, Item] = {}
-        for held in stores:
-            for item in held.mailbox(address):
-                if item.reason != RELAYED:
-                    items.setdefault(item.id, item)
+        for held in reversed(stores):
+            items.update((item.id, item) for item in held.mailbox(address) if item.reason != RELAYED)
         return sorted(items.values(), key=_order)
 
     def unsettled(self, receiver: str, before: int) -> list[Item]:
