@@ -1,7 +1,7 @@
 {
   "id": "dev-log-page",
   "origin": "inventory",
-  "behaviour": "The docs site publishes a Dev Log page at /devlog/ listing every commit on dev from the last 31 days, newest first and grouped by day, each with its time, plain title, changelog note when the commit added one, commit link and release status (which stable tag shipped it, or unreleased), unreleased changes called out in their own section at the top; the GitHub Pages workflow regenerates and publishes it on every push to dev or main, the build on home runners, reading dev's git history and its stable tags with no model calls.",
+  "behaviour": "The docs site publishes a Dev Log page at /devlog/ listing every commit on dev from the last 31 days, newest first and grouped by day, each with its time, plain title, changelog note when the commit added one, commit link and release status (which stable tag shipped it, or unreleased), unreleased changes called out in their own section at the top; the GitHub Pages workflow regenerates and publishes it on every push to dev or main, both jobs on home runners, reading dev's git history and its stable tags with no model calls.",
   "seam": "scripts.dev_changelog.build_entries and render_page over a real git repository's commit log, changelog.d fragments and release tag trailers",
   "tests": [
     "tests/test_dev_changelog.py::test_build_entries_orders_newest_first_strips_titles_and_marks_releases",

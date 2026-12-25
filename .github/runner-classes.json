@@ -31,7 +31,7 @@
   "ledger-load.yml/load": "standard",
   "lost-runner.yml/watch": "light",
   "pages.yml/build": "standard",
-  "pages.yml/deploy": "hosted",
+  "pages.yml/deploy": "light",
   "promote.yml/promote": "light",
   "proofs.yml/branch-type-gate": "standard",
   "proofs.yml/lab-plants": "light",
