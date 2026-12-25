@@ -287,7 +287,8 @@ def seed(environ: Mapping[str, str], now: float) -> dict[str, dict[str, Any]]:
         if grant.get("accessToken") and int(grant.get("expiresAt") or 0) >= (now + LOGIN_S) * 1000:
             short = {key: value for key, value in grant.items() if not key.startswith("refreshToken")}
             found.append({login.GRANT: short, login.ACCOUNT: json.loads(copy.get("account") or "{}")})
-    return max(found, key=lambda one: one[login.GRANT]["expiresAt"], default={})
+    found.sort(key=lambda one: int(one[login.GRANT]["expiresAt"]))
+    return found[-1] if found else {}
 
 
 def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
