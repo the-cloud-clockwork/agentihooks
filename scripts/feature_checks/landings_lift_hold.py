@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 FLOOR = 300
 FEATURE: dict[str, Any] = {"territory": ["scripts/swarm/probe.py"], "claimed_by": ""}
@@ -49,7 +49,7 @@ def _held(landed: int, repairs: int) -> bool:
 
     no_pulls: list[dict[str, Any]] = [{"issueCount": 0, "nodes": []}]
     no_runs: list[dict[str, Any]] = []
-    reads = SimpleNamespace(_gh=answer, _search=lambda *_: no_pulls, read_runs=lambda *_: no_runs)
+    reads = SimpleNamespace(_gh=answer, _search=Mock(return_value=no_pulls), read_runs=Mock(return_value=no_runs))
     kept = _Kept()
     with patch.object(delivery_week, "READS", reads):
         delivery_week.finalize(kept, "o/r", now)
