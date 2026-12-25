@@ -118,6 +118,7 @@ from scripts.feature_checks import (
     type_gate_borders,
     urgent_fresh_wait,
     urgent_hold_names,
+    wait_ends_leases,
     worker_tools_copy,
 )
 from scripts.storage.errors import NotPermitted
@@ -1262,6 +1263,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "urgent-fresh-wait-named": urgent_fresh_wait.named,
     "urgent-hold-hive-names": urgent_hold_names.named,
+    "wait-ends-own-leases": wait_ends_leases.taken,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,

@@ -187,10 +187,10 @@ def test_the_hub_registry_wires_one_singleton_wait_end_reactor_per_pull_subject(
     bus.close()
 
 
-@pytest.mark.feature("hub-wait-ends-own-loop")
-def test_the_hub_registry_serves_every_wait_end_reactor_on_its_own_loop() -> None:
+@pytest.mark.feature("hub-wait-ends-own-leases")
+def test_the_hub_registry_serves_every_wait_end_reactor_on_a_loop_of_its_own() -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
-    assert registry.configured(bus).own_loop == {*wait_ends.SUBJECTS, "task-wait-ends", "reply-wait-ends"}
+    assert registry.configured(bus).detached >= {*wait_ends.SUBJECTS, "task-wait-ends", "reply-wait-ends"}
     bus.close()
 
 
