@@ -41,7 +41,7 @@ def seated(found: RedisStore, runtime: Any) -> AgentRecord:
     """Launch the expert of the started lineage and give it the conversation a resume needs."""
     expert_seat.run("sw", found.config("sw"), found, runtime, NOW)
     [expert] = [agent for agent in found.agents("sw") if agent.lane == "expert"]
-    known = replace(expert, conversation_id="conversation", profile="expert")
+    known = replace(expert, conversation_id="conversation", profile="expert", effort="xhigh")
     found.put_agent("sw", known)
     runtime.live.discard(known.name)
     return known
