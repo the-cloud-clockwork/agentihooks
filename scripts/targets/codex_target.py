@@ -28,7 +28,7 @@ import re
 import shlex
 import shutil
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -449,12 +449,12 @@ def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | N
     return entry, ""
 
 
-def repository_limit(cwd: Path, config: Mapping[str, Any]) -> tuple[bool, str] | None:
-    """Whether the instruction files Codex reads from the repository root down to *cwd* fit project_doc_max_bytes
-    together, or None when there are none."""
+def repository_limit(cwd: Path, limit: int, fallback_names: Sequence[str] = ()) -> tuple[bool, str] | None:
+    """Whether the instruction files Codex reads from the repository root down to *cwd* fit the limit together, or
+    None when there are none."""
     from hooks.context.conditions import repo_root
 
-    names = ("AGENTS.override.md", "AGENTS.md", *config.get("project_doc_fallback_filenames", ()))
+    names = ("AGENTS.override.md", "AGENTS.md", *fallback_names)
     root = repo_root(cwd) or cwd
     folders = [folder for folder in (cwd, *cwd.parents) if folder.is_relative_to(root)]
     found = [next((folder / name for name in names if (folder / name).is_file()), None) for folder in folders]
@@ -462,7 +462,6 @@ def repository_limit(cwd: Path, config: Mapping[str, Any]) -> tuple[bool, str] |
     if not files:
         return None
     size = sum(path.stat().st_size for path in files)
-    limit = int(config.get("project_doc_max_bytes", 32768))
     sign = "<=" if size <= limit else ">"
     return size <= limit, f"repository instruction files {size}B {sign} project_doc_max_bytes {limit}"
 
@@ -1047,7 +1046,12 @@ class CodexAdapter:
             checks.append((_MANAGED_HEADER in agents_md.read_text(), "AGENTS.md is agentihooks-managed"))
         else:
             checks.append((False, "AGENTS.md missing"))
-        limit_check = repository_limit(Path.cwd(), doc or {})
+        settings: Any = doc or {}
+        limit_check = repository_limit(
+            Path.cwd(),
+            int(settings.get("project_doc_max_bytes", 32768)),
+            settings.get("project_doc_fallback_filenames", ()),
+        )
         if limit_check is not None:
             checks.append(limit_check)
 

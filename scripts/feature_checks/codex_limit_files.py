@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 GLOBAL_SIZE = 54321
-LIMIT = {"project_doc_max_bytes": 1000}
+LIMIT = 1000
 
 
 def named() -> bool:
@@ -19,7 +19,7 @@ def named() -> bool:
     with TemporaryDirectory() as folder:
         home, repo = Path(folder, "home"), Path(folder, "repo")
         home.mkdir()
-        (home / "config.toml").write_text("project_doc_max_bytes = 1000\n")
+        (home / "config.toml").write_text(f"project_doc_max_bytes = {LIMIT}\n")
         (home / "AGENTS.md").write_text("g" * GLOBAL_SIZE)
         (repo / ".git").mkdir(parents=True)
         (repo / "sub").mkdir()
