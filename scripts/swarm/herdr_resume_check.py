@@ -1,5 +1,7 @@
-"""The fresh session check that a herdr which takes no resume command still gets the session id it reopens a pane with."""
+"""The fresh session checks that a herdr which takes no resume command still gets the session id it reopens a pane with,
+and that one which takes it gets the pane's own account and profile."""
 
+import json
 import subprocess
 from collections.abc import Callable
 from typing import Any
@@ -43,4 +45,38 @@ def herdr_resume_reported() -> bool:
         left(AH_CC_TOKEN_probe="1") == [("probe:p1", "herdr:claude", "probe")]
         and left(AGENTIHOOKS_TARGET="codex", AH_CX_TOKEN_probe="1") == [("probe:p1", "herdr:codex", "probe")]
         and left(AH_CC_TOKEN_probe="1", AGENTIHOOKS_SWARM="probe") == []
+    )
+
+
+def herdr_pane_own_account() -> bool:
+    """Whether the shared herdr release takes a resume command, and the session start hook, refused once as herdr
+    refuses before it detects the agent, leaves the account and the profile home of a routed Claude and Codex pane."""
+    from hooks.lifecycle import herdr_resume
+    from scripts import herdr_policy
+
+    version = herdr_policy.load()["artifact"]["version"]
+
+    def kept(**environ: str) -> list[list[str]]:
+        asked: list[list[str]] = []
+
+        def herdr(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if command[1] == "status":
+                return subprocess.CompletedProcess(command, 0, json.dumps({"version": version}), "")
+            asked.append(command[command.index("--") + 1 :] if "--" in command else [])
+            early = len(asked) == 1
+            return subprocess.CompletedProcess(command, int(early), "resume_not_accepted" if early else "", "")
+
+        def at_once(report: Callable[..., bool], *args: Any, **_: object) -> None:
+            report(*args, herdr, lambda _: None)
+
+        with patch("hooks._async.fork_and_call", at_once), patch.object(herdr_resume, "log"):
+            herdr_resume.kick({"session_id": "probe", "source": "startup"}, {**PANE, **environ})
+        return asked[1:]
+
+    claude = ["env", "CLAUDE_CONFIG_DIR=/probe", "agentihooks", "claude", "--route", "own", "--resume", "probe"]
+    codex = ["env", "CODEX_HOME=/probe", "agentihooks", "codex", "--route", "own", "resume", "probe"]
+    return (
+        tuple(int(part) for part in version.split(".")) >= (0, 9, 2)
+        and kept(AH_CC_TOKEN_own="1", CLAUDE_CONFIG_DIR="/probe") == [claude]
+        and kept(AGENTIHOOKS_TARGET="codex", AH_CX_TOKEN_own="1", CODEX_HOME="/probe") == [codex]
     )

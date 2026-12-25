@@ -1478,6 +1478,23 @@ def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pan
         assert not check()
 
 
+@pytest.mark.feature("herdr-native-resume")
+def test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry_or_release() -> None:
+    from hooks.lifecycle import herdr_resume
+    from scripts import herdr_policy
+
+    check = fresh_proof.CHECKS["herdr-pane-own-account"]
+    assert check()
+    with patch.object(herdr_resume, "own_route", return_value=[]):
+        assert not check()
+    with patch.object(herdr_resume, "HOMES", {"claude": "OTHER_HOME", "codex": "OTHER_HOME"}):
+        assert not check()
+    with patch.object(herdr_resume, "TRIES", 1):
+        assert not check()
+    with patch.object(herdr_policy, "load", return_value={"artifact": {"version": "0.9.1"}}):
+        assert not check()
+
+
 @pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
 def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_reopens() -> None:
     from scripts.swarm import prerequisite_wait

@@ -51,6 +51,7 @@
     "tests/test_herdr_resume.py::test_the_kick_forks_nothing_when_herdr_keeps_its_own_resume",
     "tests/test_hook_manager.py::test_session_start_reports_the_herdr_resume_command",
     "tests/test_hook_manager.py::test_a_failing_herdr_resume_report_never_breaks_session_start",
-    "tests/swarm/test_fresh_checks.py::test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one"
+    "tests/swarm/test_fresh_checks.py::test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one",
+    "tests/swarm/test_fresh_checks.py::test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry_or_release"
   ]
 }

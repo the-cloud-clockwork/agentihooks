@@ -1085,6 +1085,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
+    "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
