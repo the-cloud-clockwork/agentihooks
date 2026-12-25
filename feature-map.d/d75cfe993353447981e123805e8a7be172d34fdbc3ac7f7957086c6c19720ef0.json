@@ -6,6 +6,7 @@
   "seam": "scripts.hub.admission.Admission.admit",
   "tests": [
     "tests/hub/test_claim_one_write_nats.py::test_a_whole_claim_makes_few_requests_one_after_another",
+    "tests/hub/test_claim_one_write_nats.py::test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives_there_are",
     "tests/hub/test_claim_one_write_nats.py::test_one_task_asked_for_by_two_hives_at_once_is_granted_once",
     "tests/hub/test_claim_one_write_nats.py::test_the_last_place_of_a_swarm_goes_to_one_of_two_claims_at_once",
     "tests/hub/test_claim_one_write_nats.py::test_a_claim_reads_once_more_when_the_agent_list_moved_and_is_refused_when_it_moved_again",
