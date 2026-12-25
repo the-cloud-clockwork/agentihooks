@@ -270,7 +270,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Dev and promotion watch
 
-- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
+- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `fixer_pin`, `lost_runner`, `promotion_owner`, `promotion_watch`
 
 ### Weekly delivery report
 
