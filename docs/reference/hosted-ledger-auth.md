@@ -300,15 +300,6 @@ agentihooks ledger \
 A landed relay prints `{"relayed": true, "item": "tasks/t747"}`. Queued for replay while the server is unreachable,
 it prints `"relayed": false` with `"queued": true`.
 
-Check that a master's words reached the shared Redis without printing them:
-
-```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" SISMEMBER agentihooks:swarm:operator-words master@a1b2c3-0001
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ZCARD agentihooks:swarm:operator-words:master@a1b2c3-0001:entries
-```
-
-Use `AGENTIHOOKS_HIVE_REDIS_URL` instead when the workstation is not in local mode.
-
 ### Relay limitations
 
 - The hosted server sees only words the workstation mirrored. While the workstation cannot reach Redis, its new
@@ -322,9 +313,9 @@ Use `AGENTIHOOKS_HIVE_REDIS_URL` instead when the workstation is not in local mo
 | Symptom | Cause | Fix |
 |---|---|---|
 | `relay refused: the quote is not in an operator prompt or answer …` from the command | The quote is under three words, the operator never typed it in a master or planner pane of this swarm, or it spans two separate prompts | Quote at least three consecutive words from one prompt or answer the operator gave in that pane |
-| The command passes, then the server refuses with `could not verify at least three quoted operator words` | The workstation and the server resolve different Redis URLs, the mirror has not published the words yet, or the key prefix differs | Compare the Redis URL and `AGENTIHOOKS_SWARM_KEY_PREFIX` on both sides; run the `SISMEMBER` and `ZCARD` checks above against the server's Redis |
+| The command passes, then the server refuses with `could not verify at least three quoted operator words` | The workstation and the server resolve different Redis URLs, the mirror has not published the words yet, or the key prefix differs | Compare the Redis URL and `AGENTIHOOKS_SWARM_KEY_PREFIX` on both sides |
 | `is not an orchestrator of this ledger` | The relaying session joined the ledger as a member, or is not the master | Relay from the master session, which joins as orchestrator |
-| `SISMEMBER` returns `0` for a master with recorded words | The words carry no swarm, or Redis refused the write | Check `AGENTIHOOKS_SWARM` in that session and the Redis user's write permission on `agentihooks:swarm:operator-words*` |
+| The server knows no words of a master that has recorded words | The words carry no swarm, or Redis refused the write | Check `AGENTIHOOKS_SWARM` in that session and the Redis user's write permission on `agentihooks:swarm:operator-words*` |
 
 ## Evidence
 

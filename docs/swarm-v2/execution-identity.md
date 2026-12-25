@@ -201,15 +201,13 @@ Compare `revision` with `published`, and the size of a swarm's copy with its who
 ```bash
 K="${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm:state:fencing"
 SLUG=rig-grade-swarm
-URL="$AGENTIHOOKS_SWARM_REDIS_URL"
-redis-cli -u "$URL" GET "$K:revision"
-redis-cli -u "$URL" GET "$K:published"
-redis-cli -u "$URL" HSTRLEN "$K:projected" "$SLUG"
-redis-cli -u "$URL" HSTRLEN "$K:current" "$SLUG"
+agentihooks swarm-key "$K:revision"
+agentihooks swarm-key "$K:published"
+agentihooks swarm-key "$K:projected" "$SLUG" --count
+agentihooks swarm-key "$K:current" "$SLUG" --count
 ```
 
-On a hive outside local mode, the swarm talks to `AGENTIHOOKS_HIVE_REDIS_URL` when it is set; use that URL there.
-Equal `revision` and `published` mean every swarm with a copy reads it. A missing copy (`HSTRLEN` of `0`) or a lower
+Equal `revision` and `published` mean every swarm with a copy reads it. A copy that is not kept or a lower
 `published` means reads of that swarm fall back to the whole document until its next fenced write. Never write these
 keys by hand; a fenced write such as the tick's next pass republishes the copy.
 
@@ -403,10 +401,9 @@ Read only:
 ```bash
 P="${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm"
 SLUG=rig-grade-swarm
-URL="$AGENTIHOOKS_SWARM_REDIS_URL"
-redis-cli -u "$URL" HLEN "$P:$SLUG:hosts"
-redis-cli -u "$URL" HLEN "$P:$SLUG:agents"
-redis-cli -u "$URL" HGET "$P:$SLUG:hosts" "<agent name>"
+agentihooks swarm-key "$P:$SLUG:hosts" --count
+agentihooks swarm-key "$P:$SLUG:agents" --count
+agentihooks swarm-key "$P:$SLUG:hosts" "<agent name>"
 ```
 
 The two lengths match when every projected agent has a host field. A field missing for a live agent is filled by that

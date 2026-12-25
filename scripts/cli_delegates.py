@@ -44,6 +44,7 @@ DELEGATED_CLIS = {
     "state-bus": "scripts.events.state_bus_cli",
     "state-copy": "scripts.events.state_copy",
     "unread-keys": "scripts.swarm.unread_keys",
+    "swarm-key": "scripts.swarm_key",
     "pod-code": "scripts.pod_code",
     "bus-backup": "scripts.bus_backup",
 }
@@ -54,6 +55,7 @@ def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> Non
     add_parser(
         "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
     )
+    add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:

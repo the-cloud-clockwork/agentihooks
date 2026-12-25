@@ -940,14 +940,11 @@ the timer retracts only ids missing from the current window's groups.
 
 To see the groups the timer holds and their windows, read the record, a JSON
 string under `<prefix>:swarm:<doctor>:ci-speed`, where the prefix is
-`AGENTIHOOKS_SWARM_KEY_PREFIX` or `agentihooks`. The command needs `jq`; the
-Redis URL defaults to the one the swarm store uses when
-`AGENTIHOOKS_SWARM_REDIS_URL` is unset:
+`AGENTIHOOKS_SWARM_KEY_PREFIX` or `agentihooks`. The command needs `jq`:
 
 ```bash
 doctor=rig-grade-swarm-doctor
-redis-cli -u "${AGENTIHOOKS_SWARM_REDIS_URL:-redis://127.0.0.1:6379/0}" --raw \
-  GET "${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm:$doctor:ci-speed" \
+agentihooks swarm-key "${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm:$doctor:ci-speed" \
   | jq '.groups | to_entries[] | {id: .key, window: .value.window, runs: [.value.members[].run]}'
 ```
 

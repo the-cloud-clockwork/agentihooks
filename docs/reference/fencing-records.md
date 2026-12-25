@@ -184,17 +184,16 @@ Read only:
 ```bash
 P="${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm"
 SLUG=rig-grade-swarm
-URL="$AGENTIHOOKS_SWARM_REDIS_URL"
-redis-cli -u "$URL" HGET "$P:{$SLUG}:fence:meta" layout
-redis-cli -u "$URL" GET "$P:{$SLUG}:fence:revision"
-redis-cli -u "$URL" HGET "$P:state:fencing:current" "$SLUG:records"
-redis-cli -u "$URL" HLEN "$P:{$SLUG}:fence:executions"
-redis-cli -u "$URL" XLEN "$P:{$SLUG}:fence:log"
-redis-cli -u "$URL" XREVRANGE "$P:{$SLUG}:fence:log" + - COUNT 5
+agentihooks swarm-key "$P:{$SLUG}:fence:meta" layout
+agentihooks swarm-key "$P:{$SLUG}:fence:revision"
+agentihooks swarm-key "$P:state:fencing:current" "$SLUG:records"
+agentihooks swarm-key "$P:{$SLUG}:fence:executions" --count
+agentihooks swarm-key "$P:{$SLUG}:fence:log" --count
+agentihooks swarm-key "$P:{$SLUG}:fence:log" | jq '.[-5:]'
 ```
 
-On a hive outside local mode, use `AGENTIHOOKS_HIVE_REDIS_URL` when it is set. A migrated swarm answers
-`{"r":<n>,"v":"records"}` for `layout`, and the record revision equals the `<slug>:records` stamp. An empty `layout`
+A migrated swarm answers
+`{"r":<n>,"v":"records"}` for `layout`, and the record revision equals the `<slug>:records` stamp. A `layout` that is not kept
 means the swarm still writes the whole document. The newest log entries name the controller that wrote them; an
 entry with an empty `owner` came from an unfenced write or a bare epoch fence.
 
