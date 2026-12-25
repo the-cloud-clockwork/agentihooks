@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -17,6 +18,7 @@ from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
+from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import naming, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
@@ -30,6 +32,13 @@ WAIT_S = 30
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
 EMAIL_ROOT = ".swarm-progress-notification-email"
+EMAIL_CHECK = "13,43 * * * *"
+EMAIL_READ: dict[str, float] = {}
+OVERDUE_S = 1800
+OVERDUE = (
+    "The progress email to the operator is overdue: the due check of {at:%Y-%m-%d %H:%M} UTC should have sent it and "
+    "none went out since. Find out what kept the slave from sending it, then have it sent now. Its state is in {folder}."
+)
 DOCUMENT = "seat-crons"
 TICKED = "tick"
 SERVED = "seat_docs"
@@ -81,11 +90,56 @@ def _email(place: Place) -> list[str] | None:
     return [] if enabled is True else [f"an enabled {place.email}"]
 
 
+def missed_check(where: Place, now: float) -> float | None:
+    """When the due check ran that should have sent the progress email, once OVERDUE_S passed after it with none sent;
+    None while the email is on time, off or not kept on this computer. An email never sent counts from the time its
+    state was written."""
+    try:
+        state = json.loads(where.email.read_text())
+        written, every = where.email.stat().st_mtime, float(state["cadence_hours"]) * 3600
+        if state["enabled"] is not True:
+            return None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    try:
+        sent = json.loads((where.email.parent / "history.json").read_text())["last_sent"]
+        due = datetime.fromisoformat(sent).timestamp() + every
+    except (OSError, ValueError, TypeError, KeyError):
+        due = written
+    check = next_due(EMAIL_CHECK, "UTC", due)
+    return check if now - check >= OVERDUE_S else None
+
+
+def _alarm(store: RedisStore, slug: str, now: float) -> None:
+    """Give the front door master one item per progress email that is overdue; the ref keeps it from the live slave,
+    which is the one that did not send it."""
+    from scripts.inbox.outbox import stable_id
+    from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
+
+    if now - EMAIL_READ.get(slug, 0) < STAMP_S:
+        return
+    EMAIL_READ[slug] = now
+    try:
+        config = store.config(slug)
+        where = place(config, Path.home())
+        check = None if config.state in ENDED else missed_check(where, now)
+        if check is None:
+            return
+        key = f"progress-email:{slug}:{check:.0f}"
+        text = OVERDUE.format(at=datetime.fromtimestamp(check, UTC), folder=where.email.parent)
+        inbox = InboxStore(store.redis)
+        inbox.send("swarm", front_door.seat(slug), text, ref=f"inbox-escalation:{key}", item_id=stable_id(key))
+    except DuplicateItem:
+        return
+    except (SwarmError, InboxError) as exc:
+        print(f"warning: the progress email of {slug} was not checked: {exc}", file=sys.stderr)
+
+
 RETIRED = ("7,37 * * * *", "11,41 * * * *", "3,23,53 * * * *", "5,35 * * * *")
 SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
     SeatCron(
-        "13,43 * * * *",
+        EMAIL_CHECK,
         "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
         "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
         _email,
@@ -308,8 +362,8 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
 
 def serve(host: Scheduler, now: float | None = None) -> None:
     """Move this host's seat crons into their swarms' documents before the host claims them, then fire each swarm
-    document this host wrote while no tick stamped it for BACKUP_S seconds. A cron with any target other than a seat
-    inbox of one known swarm stays on the host."""
+    document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue
+    progress email. A cron with any target other than a seat inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
     hosted = _typed(host).document()
     rows: list[Document] = list(hosted["entries"].values())
@@ -326,6 +380,7 @@ def serve(host: Scheduler, now: float | None = None) -> None:
                 _move(host, document(store, slug), slug, entry_id, lease)
         served = _typed(host).document().get(SERVED) or {}
     for slug in served:
+        _alarm(store, slug, now)
         on = document(store, slug)
         if now - _ticked(on) >= BACKUP_S and _due(on, now):
             with suppress(Busy, LostLock):

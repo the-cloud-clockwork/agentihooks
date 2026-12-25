@@ -17,6 +17,7 @@ UNKNOWN_OWNER = "the agent it was sent to is unknown, so no branch was checked"
 LANE_SEAT = re.compile(r"(eng|ci|plan|review)-(\d+)@.+")
 MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|slave(-\d+)?|dispatcher)@.+")
 SLAVE_SEAT = re.compile(r"slave(-\d+)?@.+")
+COUNT_OPENING = "Health findings on swarm "
 
 
 def settle(inbox: "InboxStore", name: str, seat: str, exit_text: str, worlds: "_WorldPass | None" = None) -> None:
@@ -108,6 +109,9 @@ def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes
     for item in inbox.open_items(held):
         if item.state != "pending" and _taker(inbox, item) == name:
             _settle_taken(inbox, item, held, name, exit_text, goes_on)
+        elif item.state == "pending" and SLAVE_SEAT.fullmatch(held) and _owner(inbox, item, held) == name:
+            if ended := _life_notice_end(item, name, exit_text):
+                inbox.settle(item.id, item.sender, "done", ended)
 
 
 def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_text: str, goes_on: bool) -> None:
@@ -151,7 +155,31 @@ def _life_notice_end(item: "Item", name: str, exit_text: str) -> str:
         return f"{name} {exit_text}; its quota notice ended with it"
     if item.sender == BY and ":overrun:" in item.ref:
         return f"{name} {exit_text}; its overrun request ended with it"
+    if SLAVE_SEAT.fullmatch(item.address) and _repeats(item):
+        return f"{name} {exit_text}; its repeating notice ended with it"
     return ""
+
+
+def _repeats(item: "Item") -> bool:
+    """A notice that comes again by itself or needs no answer: a cron's delivery, the duty reminder of the tick, a rise
+    of the health counts or the swarm's own information."""
+    if item.scheduler_cron or ":master-loop:" in item.ref:
+        return True
+    return item.sender == BY and (item.fyi or item.text.startswith(COUNT_OPENING))
+
+
+def replace_cron(inbox: "InboxStore", item_id: str) -> None:
+    """Close the older open items of the cron that sent item_id at the seat that got it, so the seat holds one."""
+    from scripts.inbox.seats import is_seat
+
+    item = inbox.locate(item_id)
+    if not is_seat(item.address):
+        return
+    home = inbox.home_store(item.address)
+    for old in home.open_items(item.address):
+        same = old.scheduler_cron and (old.sender, old.text) == (item.sender, item.text)
+        if same and old.id != item.id and old.created_at <= item.created_at:
+            home.settle(old.id, BY, "done", f"replaced by {item.id}, the next one of its cron")
 
 
 def _taker(inbox, item):

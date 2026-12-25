@@ -1472,6 +1472,12 @@ For the startup log and exit reason a refused worker Pod leaves after removal, s
 For grouped CI stage counts, worst times, run links and report retention, see
 [Standing CI budget report](../ci-timing.md#standing-ci-budget-report).
 
+### Overdue progress email
+
+When the progress email is on and no email went out 30 minutes after the due check that should have sent it, the front door
+master gets one inbox item for that email. The scheduler of the computer that holds the email's state reads it once a
+minute; a computer without that state reports nothing.
+
 ### Task completion check
 
 Every 30 minutes, paused or not, a seat cron has the front door's slave check that the swarm's tasks are really
@@ -8544,6 +8550,11 @@ exited between ticks are settled at the start of the next tick.
 A slave holds no task of the ledger, so its mail goes on at its seat whichever way it ends: the next slave of the seat
 receives it, on whatever hive that one runs. The mail is withdrawn only once the seat is closed for good: its swarm is
 gone, stopping or stopped, or its master seat is retired or no longer counted.
+
+Notices that come again by themselves or need no answer end with the slave that held them: the deliveries of a cron, the
+duty reminder of the tick, the rises of the health counts and the swarm's own information. The next slave gets the mail of
+agents, masters and the operator and the swarm's one time notices. A seat holds one open item per cron, since each firing
+closes the older one.
 
 ## Master orders for its Doctor
 

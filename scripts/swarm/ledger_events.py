@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
 
+from scripts.inbox.exits import COUNT_OPENING
 from scripts.inbox.store import CLOSED, InboxError
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
@@ -873,7 +874,7 @@ def findings_pass(
     before = {kind: int(count) for kind, count in store.redis.hgetall(key).items()}
     for kind in sorted(kind for kind, count in counted.items() if count > before.get(kind, 0)):
         text = (
-            f"Health findings on swarm {slug}: {kind} rose from {before.get(kind, 0)} to {counted[kind]}. Read "
+            f"{COUNT_OPENING}{slug}: {kind} rose from {before.get(kind, 0)} to {counted[kind]}. Read "
             f"agentihooks swarm {slug} status and act on the rise."
         )
         inbox.send(SENDER, mail.master, text)
