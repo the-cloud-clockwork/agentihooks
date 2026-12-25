@@ -263,6 +263,33 @@ def test_main_pull_requests_keep_their_nonmutation_checks() -> None:
     }
 
 
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free() -> None:
+    folder = ROOT / ".github/workflows"
+    gate = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
+    beside = yaml.safe_load((folder / "mutation-gate.yml").read_text())["jobs"]
+    assert set(beside) == {name for name in gate if name.startswith("mutation")}
+    outside = {"needs", "if", "strategy"}
+    for name, job in beside.items():
+        assert {key: value for key, value in job.items() if key not in outside} == {
+            key: value for key, value in gate[name].items() if key not in outside
+        }
+        needed = gate[name].get("needs", [])
+        kept = {need for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
+        assert set(job.get("needs", [])) == kept
+        strategy = {key: value for key, value in job.get("strategy", {}).items() if key != "max-parallel"}
+        assert strategy.items() <= gate[name].get("strategy", {}).items()
+    assert beside["mutation-shard"]["strategy"]["max-parallel"] == 8
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_the_mutation_run_holds_no_shared_lane_when_another_workflow_calls_it() -> None:
+    concurrency = yaml.safe_load((ROOT / ".github/workflows/mutation-gate.yml").read_text())["concurrency"]
+    assert concurrency["group"].startswith("${{ github.workflow == 'Mutation gate' && ")
+    assert concurrency["group"].endswith(" || format('mutation-gate-{0}', github.run_id) }}")
+    assert "cancel-in-progress" not in concurrency
+
+
 def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_promotion_form() -> None:
     from scripts import ci_reuse, gate_protected
 
