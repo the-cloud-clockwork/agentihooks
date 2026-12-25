@@ -23,8 +23,9 @@ Timing does not change what a write does.
 ## Command-line write baselines
 
 `agentihooks ledger time-writes` measures the comment writes an agent makes from
-the command line. Each write runs in a fresh process, one after another, using
-the timer's Python interpreter and `python -m scripts.entry api`. It includes
+the command line. Each write runs in a fresh process, one after another, by the
+`agentihooks` console script installed beside the timer's Python interpreter, so
+a checkout the timer is started in lends it no code. It includes
 process startup and the ledger copy work a fresh agent command pays for.
 Pull request [13144](https://github.com/the-cloud-clockwork/agentihooks/pull/13144)
 added this command and command-line request timing.
@@ -220,7 +221,7 @@ occur after the underlying write succeeded. Inspect the task before retrying.
 | Identity refused | Use the pinned agent's own name and a permitted identity on the target ledger; see [Who a call acts as](ledger-write-path.md#who-a-call-acts-as) |
 | File permission or missing directory error | Create the report or timing file's parent directory and check it is writable; raw timing output does not create parent directories |
 | No final JSON | Read the child's stderr and exit code; a failed child stops the run immediately |
-| Process timings exist but request timings are empty | Verify the installed code includes command-line request timing and that the child can write its private timing file; the timer runs children with its own interpreter |
+| Process timings exist but request timings are empty | Verify the installed code includes command-line request timing and that the child can write its private timing file; the timer runs the `agentihooks` command installed beside its own interpreter |
 | A copy substep is missing | It was not observed on that path; compare the copy substeps together and the saved-copy state before concluding a whole rebuild happened |
 
 ## Reading timings
