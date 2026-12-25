@@ -12,6 +12,11 @@ from scripts.instruction_register import operator_rules
 HOST = "https://example.invalid/owner/"
 
 
+@pytest.fixture(autouse=True)
+def no_clone_thread() -> None:
+    """These tests run the real background clone, which every other test of a hive leaves out."""
+
+
 def _git(*args: str) -> str:
     done = subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=30)
     return done.stdout.strip()
