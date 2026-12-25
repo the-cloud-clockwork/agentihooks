@@ -10,11 +10,12 @@ from typing import Any, cast
 import pytest
 
 from scripts.doctor import loop, priming
+from scripts.storage.errors import StoreError
 from scripts.swarm import cli
 from scripts.swarm.health import focus_check
 from scripts.swarm.ledger_client import LedgerClient, LedgerOffline
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_ledger import ledger, ledger_freezes
+from scripts.swarm_ledger import ledger, ledger_freezes, ledger_server
 from scripts.swarm_ledger.api import resources, routes
 from scripts.swarm_ledger.api.errors import APIError
 from tests.swarm.test_freeze import ELSEWHERE, doc, record, task
@@ -184,6 +185,28 @@ def test_the_fix_phase_comes_from_the_swarm_config_and_is_empty_without_a_swarm(
     assert routes.fix_phase(services(SwarmConfig("demo", "/repo", max_eng=1, max_ci=1)), "demo") == ""
     assert routes.fix_phase(services(None), "demo") == ""
     assert slugs == ["demo", "demo", "demo"]
+
+
+@pytest.mark.feature("claim-gate-read-asks-no-store")
+def test_the_claim_gate_reads_of_a_swarm_ask_the_message_store_for_its_settings_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doctor = SwarmConfig("demo", "/repo", max_eng=1, max_ci=1, template=priming.TEMPLATE)
+    answers: list[Any] = [StoreError("stalled"), SwarmError("no swarm demo"), doctor]
+    asked: list[str] = []
+
+    def config(slug: str) -> SwarmConfig:
+        asked.append(slug)
+        found = answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    store = SimpleNamespace(config=config)
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    phases = [routes.fix_phase(ledger_server.api_services(), "demo") for _ in range(5)]
+    assert phases == ["", "", loop.FIX_PHASE, loop.FIX_PHASE, loop.FIX_PHASE]
+    assert asked == ["demo", "demo", "demo"]
 
 
 class Context:
