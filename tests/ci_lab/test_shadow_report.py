@@ -538,19 +538,22 @@ def test_only_a_report_with_a_gate_is_the_acceptance_rule_report() -> None:
     assert shadow_report.claims([]) is False
 
 
-def gate_window(title: str, graded_against: str, lab_name: str = "lab/lint") -> dict[str, dict[str, Any]]:
+def gate_window(
+    title: str, graded_against: str, lab_name: str = "lab/lint", started_on: str = HEAD
+) -> dict[str, dict[str, Any]]:
     runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event=workflow_dispatch&status=completed&branch=dev"
     summary = f"14 units of lint on {HEAD} against {graded_against}\n\nRun: r"
     stale = {**lab("lint", "failure", 4, run_id=9), "output": {"summary": f"1 units of lint on {HEAD} against {THIRD}"}}
     check = {**lab("lint", minute=6), "name": lab_name, "external_id": "g", "output": {"summary": summary}}
     return {
         f"{runs}&per_page=100&page=1": {
-            "workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2, "display_title": title}]
+            "workflow_runs": [{"head_sha": started_on, "id": 91, "run_attempt": 2, "display_title": title}]
         },
         f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=50&page=1": {
             "jobs": [job("lint", minute=10), waiting(0)]
         },
         f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1": {"check_runs": [check, stale]},
+        f"repos/{REPOSITORY}/commits/{THIRD}/check-runs?filter=all&per_page=100&page=1": {"check_runs": []},
     }
 
 
@@ -581,6 +584,31 @@ def test_a_gate_run_counts_a_lab_verdict_only_on_its_own_base(
     out = capsys.readouterr().out
     assert f"lab verdict present {present} of at least 1\nmismatches 0 of at most 0\n" in out
     assert ("grade g\n" if present else "lab check missing grade missing\n") in out
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+def test_the_report_judges_the_commit_the_title_of_a_gate_run_names(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(shadow, "static_jobs", lint_is_static)
+    argv = ["--gate", "lint", "--heads", "1", "--app", APP, "--event", "workflow_dispatch"]
+    fetch = gate_window(f"Tests of {HEAD} since {OTHER}", OTHER, started_on=THIRD).__getitem__
+    assert shadow_report.main(argv, {"GITHUB_REPOSITORY": REPOSITORY}, fetch) == 0
+    out = capsys.readouterr().out
+    assert f"source {HEAD} actions run 91 attempt 2 lab check 2 grade g\n" in out
+    assert "lab verdict present 1 of at least 1\nmismatches 0 of at most 0\n" in out
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+@pytest.mark.parametrize(
+    ("event", "heads"),
+    [("workflow_dispatch", [HEAD, OTHER, THIRD]), ("pull_request", [THIRD]), ("merge_group", [THIRD])],
+)
+def test_only_gate_runs_are_told_apart_by_the_commit_their_title_names(event: str, heads: list[str]) -> None:
+    since = f"since {'d' * 40}"
+    titles = [f"Tests of {HEAD} {since}", f"Tests of {OTHER} {since}", f"Tests {since}", f"Tests of {HEAD} {since}"]
+    runs = [{"head_sha": THIRD, "display_title": title} for title in titles]
+    assert list(shadow_report.heads_of(lambda _: {"workflow_runs": runs}, REPOSITORY, event)) == heads
 
 
 @pytest.mark.feature("lab-shadow-acceptance-report")

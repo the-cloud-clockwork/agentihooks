@@ -182,7 +182,7 @@ These scripts live in the operator's bundle repository.
 | `no_page_overwrite` | Refuses overwriting a published page | Played on 25 December: refused a render into an existing folder, and let one into a new folder through | works |
 | `own_tab_first` | Refuses browser work in the operator's own tab | 2 live refusals, last on 7 December, and 2 on the workstation, last on 23 December | works |
 | `own_tab_mark` | Marks the tab a session opened, so `own_tab_first` lets it work there | Played on 25 December: `own_tab_first` refused a browser call, and let it through after the session opened its own tab | works |
-| `prompt_guard` | Adds the bundle's folders to the package guard of the same name | Played on 25 December: under the profile `anton`, where only this copy is loaded, it refused a forced removal of a variable path | works |
+| `prompt_guard` | Adds the bundle's folders to the package guard of the same name | Played on 25 December: under a profile that loads only this copy, it refused a forced removal of a variable path | works |
 | `review_keyword_guard` | Refuses review comments with the reserved words | Played on 25 December: refused a pull request comment with the keyword, and let one without it through | works |
 | `review_resolve_guard` | Refuses resolving a review thread | Played on 25 December: refused the GraphQL call that resolves a thread, and let a read query through | works |
 | `root_search_guard` | Refuses recursive searches outside the home folder | 82 live refusals, last on 24 December | works |

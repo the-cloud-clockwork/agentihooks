@@ -442,6 +442,8 @@ def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | N
     entry.update({key: list(spec[key]) for key in _TOOL_FILTERS if spec.get(key)})
     if spec.get("default_tools_approval_mode"):
         entry["default_tools_approval_mode"] = spec["default_tools_approval_mode"]
+    if approvals := spec.get("tool_approvals"):
+        entry["tools"] = {tool: {"approval_mode": mode} for tool, mode in approvals.items()}
     _carry_native_keys(name, entry, spec)
     _carry_oauth(entry, spec)
     return entry, ""

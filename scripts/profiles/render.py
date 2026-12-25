@@ -26,6 +26,7 @@ from scripts.claude_config import claude_home, claude_json
 from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
+    brain_server,
     browser,
     bundle_copy,
     connectors,
@@ -229,6 +230,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
         **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
+        **({brain_server.KEY: tools} if (tools := _proxied_brain(bundle, dirs)) else {}),
     }
 
 
@@ -360,6 +362,13 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
     return cast(Callable[[dict[str, Any], Mapping[str, str]], dict[str, Any]], brain_binding.apply)(
         browser.configure(servers, [name for name, _ in dirs]), os.environ
     )
+
+
+def _proxied_brain(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[str]:
+    """The brain tools the shared server serves a home of this chain in place of the direct brain server."""
+    if brain_server.NAME not in profile_chain.connectors(dirs):
+        return []
+    return brain_server.proxied(_mcp_servers("claude", bundle, dirs), os.environ, rendered_root().parent)
 
 
 def _seed(src: Path) -> dict[str, Any]:
@@ -664,7 +673,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     key = home_key(name, overlays)
     current = _stamp(bundle, dirs)
     missing = _absent(name, bundle, dirs, current, strict)
-    declared = _mcp_servers("claude", bundle, dirs)
+    declared = brain_server.without_direct(_mcp_servers("claude", bundle, dirs), current.get(brain_server.KEY, ()))
     connectors.require_environment(declared)
     required = {server for server, spec in declared.items() if spec.get("enabled_tools") is not None}
     prior = profile_dir(name, overlays)
@@ -887,7 +896,8 @@ def render_codex(
     size = persona_path.stat().st_size
     if doctrine.KEY not in stamp or size > 32_768:
         doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
-    servers, mounts = connectors.codex(_mcp_servers("codex", bundle, dirs))
+    declared = brain_server.without_direct(_mcp_servers("codex", bundle, dirs), stamp.get(brain_server.KEY, ()))
+    servers, mounts = connectors.codex(declared)
     connectors.write(connectors.path(root.name, "codex", root.parent), mounts, name, "codex")
     if servers:
         doc["mcp_servers"] = servers
