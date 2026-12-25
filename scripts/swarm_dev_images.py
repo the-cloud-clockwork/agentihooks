@@ -44,6 +44,7 @@ CLOCK = "%Y%m%d%H%M%S"
 WINDOW = timedelta(minutes=35)
 HIVE_WINDOW = timedelta(hours=3)
 PAUSE = timedelta(minutes=2)
+FAILED_ROUNDS = 15
 HISTORY = 2000
 TIMEOUT_S = 60
 ACCEPT = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"
@@ -273,22 +274,28 @@ def _attempt[T](call: Callable[[], T]) -> T | None:
 
 def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Callable[[float], None]) -> None:
     """Publish again until no chart waits for its window and no image is being built, or a newer push takes over."""
+    failures = 0
     while True:
         runs = _attempt(partial(short_runs, repository))
         own = max((run["run_number"] for run in runs or [] if run["head_sha"] == head), default=None)
         if own is not None and any(run["run_number"] > own for run in runs or []):
             print("A newer push publishes from here")
             return
+        failed = runs is None
         pending = runs is None or any(run["status"] != "completed" for run in runs)
         wait = PAUSE
         for send in (publish, publish_hive):
             outcome = _attempt(partial(send, repository, now()))
             if outcome:
                 print(outcome.text, flush=True)
-            if outcome is None or outcome.due:
-                pending = True
-            if outcome and outcome.due:
-                wait = min(wait, outcome.due - now())
+                if outcome.due:
+                    pending = True
+                    wait = min(wait, outcome.due - now())
+            else:
+                pending = failed = True
+        failures = failures + 1 if failed else 0
+        if failures == FAILED_ROUNDS:
+            raise SystemExit(f"{failures} rounds in a row failed")
         if not pending:
             return
         sleep(max(wait.total_seconds(), 1))

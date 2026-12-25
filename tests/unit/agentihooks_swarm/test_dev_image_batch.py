@@ -298,6 +298,19 @@ def test_a_failed_read_does_not_end_the_follow(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_a_failure_that_stays_turns_the_run_red_within_the_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(), green=True, newer=False)
+
+    def refuse() -> images.Batch:
+        raise OSError("the registry is unreachable")
+
+    monkeypatch.setattr(images, "last_batch", refuse)
+    with pytest.raises(SystemExit, match="rounds in a row failed"):
+        dev.follow()
+    assert timedelta(minutes=10) < dev.time - NOW < timedelta(hours=1)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
 def test_the_one_publisher_job_follows_a_quiet_dev_last() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
     assert workflow["concurrency"] == {
