@@ -20,7 +20,9 @@ EVERY += ["--set", "workers.replicas=1", "--set", "workers.credentialSecret.name
 EVERY += ["--set", "workers.credentialSecret.key=credential"]
 OWN = {STORE: "records", BUS: "nats", BUS_URL: "tls://bus.example:4222"}
 LOGIN = "AGENTIHOOKS_BUS_CREDENTIALS"
+SCOPED = "AGENTIHOOKS_BUS_SCOPED"
 OTHERS = ["--set", "auth.enabled=true", "--set", "worker.enabled=true", "--set", "worker.replicas=1"]
+OTHERS += ["--set", "worker.command={agentihooks}"]
 FULL = f"{RELEASE}-agentihooks-swarm"
 OPENERS = (
     f"Deployment {FULL}-controller wait",
@@ -32,9 +34,9 @@ OPENERS = (
 )
 
 
-def in_secret(*names: str) -> list[str]:
+def in_secret(*names: str, path: str = "controller.secretEnv") -> list[str]:
     rows = [{"name": name, "secretName": "bus", "key": name} for name in names]
-    return ["--set-json", f"controller.secretEnv={json.dumps(rows)}"]
+    return ["--set-json", f"{path}={json.dumps(rows)}"]
 
 
 HELD_URL, HELD_LOGIN = {"name": "bus", "key": BUS_URL}, {"name": "bus", "key": LOGIN}
@@ -56,6 +58,11 @@ BY_HAND: list[tuple[str, list[str], dict[str, Any]]] = [
         "the hub's address with its login in a Secret",
         [*OUTSIDE, "--set", f"hub.bus.url={OWN[BUS_URL]}", *in_secret(LOGIN)],
         {**OWN, LOGIN: HELD_LOGIN},
+    ),
+    (
+        "an address and login in a Secret of every part",
+        [*OUTSIDE, *in_secret(BUS_URL, LOGIN, path="secretEnv")],
+        {STORE: "records", BUS: "nats", BUS_URL: HELD_URL, LOGIN: HELD_LOGIN},
     ),
 ]
 HIVE_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
@@ -134,7 +141,11 @@ def named_problems(chart: str) -> list[str]:
                 wanted = [expected[key]] if key in expected else []
                 if (given := told.get(part, {}).get(key)) != wanted:
                     found.append(f"{label}: {part} has {key} {given}, expected {wanted}")
-        for name in sorted(set(told) - set(OPENERS)):
+        join = containers(result.stdout).get(OPENERS[5], [])
+        if (scoped := [row.get("value") for row in join if row["name"] == SCOPED]) != ["1"]:
+            found.append(f"{label}: {OPENERS[5]} without a signer has {SCOPED} {scoped}, expected once 1")
+        shared = any(option.startswith("secretEnv=") for option in options)
+        for name in [] if shared else sorted(set(told) - set(OPENERS)):
             if any(isinstance(value, dict) for values in told[name].values() for value in values):
                 found.append(f"{label}: {name} gets the login of the store and does not open it")
         if "controller.env" in " ".join(options) and f"name: {CREATE}" in result.stdout:
