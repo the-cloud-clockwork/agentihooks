@@ -70,8 +70,7 @@ def seed_archive(store: RedisStore, started_ms: int) -> None:
 
 
 def seed_store(redis: Any, started_ms: int) -> RedisStore:
-    """Return a fresh swarm store on ``redis`` on the per record layout, holding the seeded execution archive."""
-    redis.flushdb()
+    """Return a swarm store on the empty ``redis`` on the per record layout, holding the seeded execution archive."""
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", max_eng=SEATS - CI_SEATS, max_ci=CI_SEATS))
     fencing.migrate_records(store, SLUG, writers_upgraded=True)

@@ -11,15 +11,11 @@ import time
 import urllib.request
 from pathlib import Path
 
-import pytest
-
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import request_metrics
 from scripts.swarm_ledger.events import Hub
 from scripts.swarm_ledger.events.publishing import Publishing
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
-
-pytestmark = pytest.mark.xdist_group("fakeredis")
 
 SLUG = "hierarchy-cpu-proof"
 

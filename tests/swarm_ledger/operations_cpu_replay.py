@@ -24,7 +24,6 @@ from scripts.swarm_ledger.repository import fragments, rows
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger import operations_relay
 
-pytestmark = pytest.mark.xdist_group("fakeredis")
 SLUG = "operations-replay"
 
 

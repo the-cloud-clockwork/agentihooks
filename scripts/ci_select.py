@@ -60,8 +60,8 @@ CONFTEST = "conftest.py"
 PYPROJECT = "pyproject.toml"
 # Only the full suite ran these checks, so a new or edited test module could pass its own tier and fail the queue.
 SUITE_SPEED = "tests/test_suite_speed.py"
-REDIS_DOUBLE_GATE = "tests/test_redis_double_gate.py"
-STORE_DOUBLES = ("fakeredis", "store_double")
+NO_REDIS_CLIENT = "tests/test_no_redis_client.py"
+STORE_DOUBLES = ("store_double",)
 # The manifest names its locked tests through a constant, so neither file name selects its agreement check.
 LOCKED_CHECK = f"{TESTS}/test_locked_tests.py"
 # Only the queue ran these whole tree checks, so a pull request adding, removing or moving a file passed its own tier.
@@ -234,7 +234,7 @@ def selected_tests(
     if tests and (root / TICK_CATALOGUE).is_file() and any(path.startswith(TICK_STEPS) for path in changed):
         tests.add(TICK_CATALOGUE)
     if tests and (any(is_test(path) for path in changed) or any(_names_a_double(root / path) for path in tests)):
-        tests |= {path for path in (SUITE_SPEED, REDIS_DOUBLE_GATE) if (root / path).is_file()}
+        tests |= {path for path in (SUITE_SPEED, NO_REDIS_CLIENT) if (root / path).is_file()}
     return tests
 
 

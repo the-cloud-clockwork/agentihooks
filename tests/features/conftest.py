@@ -1,8 +1,8 @@
-"""Feature suite fixtures: a swarm on the real Redis service, a ledger on the real Postgres service served by a
-ledger server subprocess, and scripted agents launched as their own processes with the real launch env.
+"""Feature suite fixtures: a swarm in the NATS records of a real server, a ledger on the real Postgres service served by
+a ledger server subprocess, and scripted agents launched as their own processes with the real launch env.
 
-The suite runs only with AGENTIHOOKS_FEATURE_SUITE=1 and without the unit suite's conftest, which refuses Redis:
-python -m pytest tests/features --confcutdir=tests/features
+The suite runs only with AGENTIHOOKS_FEATURE_SUITE=1 and without the unit suite's conftest, which opens no real store:
+bash .github/scripts/on-records.sh HOME python -m pytest tests/features --confcutdir=tests/features
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.events.config import CREATE_ENV
 from scripts.profiles import binding
 from scripts.swarm import lease
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
@@ -31,7 +32,6 @@ from tests.features import database_guard, scripted_agent
 database_guard.install()
 
 ENABLED = "AGENTIHOOKS_FEATURE_SUITE"
-REDIS = "AGENTIHOOKS_SWARM_REDIS_URL"
 FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 SERVER_WAIT_S = 30
@@ -161,8 +161,8 @@ def ledger(tmp_path: Path) -> Iterator[Ledger]:
 
 @pytest.fixture
 def swarm(ledger: Ledger) -> Swarm:
-    """A running swarm in the Redis service named after the ledger."""
-    assert os.environ.get(REDIS), f"{REDIS} must name the Redis service"
+    """A running swarm in the NATS records, named after the ledger."""
+    assert os.environ.get(CREATE_ENV) == "1", "run the suite through .github/scripts/on-records.sh, which starts NATS"
     store = connect()
     store.create(SwarmConfig(ledger.slug, str(ROOT), 1, 0, lanes={LANE: {"agent": "claude", "profile": PROFILE}}))
     return Swarm(store, ledger)

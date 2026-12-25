@@ -441,20 +441,27 @@ def test_the_load_job_runs_one_pair_together_and_only_the_head_gate_fails_it(tmp
         "  sleep 0.01\n"
         "done\n"
         '[[ -f "$GITHUB_WORKSPACE/load-evidence/base.started" && -f "$GITHUB_WORKSPACE/load-evidence/head.started" ]] || exit 21\n'
-        'echo "$side window ran $REDIS_URL"\n'
+        'echo "$side window ran $AGENTIHOOKS_HOME ${REDIS_URL-on no Redis}"\n'
         '[[ "$FAIL_SIDE" != "$side" ]]\n'
     )
     python.chmod(0o755)
+    server = binary / "nats-server"
+    server.write_text(
+        '#!/usr/bin/env bash\nwhile [[ "$1" != --ports_file_dir ]]; do shift; done\n'
+        'printf \'{"nats":["nats://127.0.0.1:1"]}\' > "$2/nats-server_$$.ports"\nexec sleep 60\n'
+    )
+    server.chmod(0o755)
+    (workspace / ".github").symlink_to(ROOT / ".github")
+    settings = {"HOME": str(tmp_path), "GITHUB_WORKSPACE": str(workspace), "FAIL_SIDE": failed_side}
     result = subprocess.run(
         ["bash", "-e", "-c", command],
         cwd=workspace,
-        env={**os.environ, "HOME": str(tmp_path), "GITHUB_WORKSPACE": str(workspace), "FAIL_SIDE": failed_side},
+        env={**os.environ, **settings, "PATH": f"{binary}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,
         timeout=15,
     )
     assert (result.returncode == 0) is (failed_side != "head"), result.stdout + result.stderr
-    for database, side in enumerate(paired.SIDES, 1):
-        assert (workspace / f"load-evidence/{side}.log").read_text() == (
-            f"{side} window ran redis://127.0.0.1:6379/{database}\n"
-        )
+    for side in paired.SIDES:
+        home = workspace / "load-home" / side
+        assert (workspace / f"load-evidence/{side}.log").read_text() == f"{side} window ran {home} on no Redis\n"

@@ -400,7 +400,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/swarm_ledger/test_warm_writer_parity.py",
         "tests/store_double.py",
         "tests/store_double_client.py",
-        "tests/test_redis_double_gate.py",
+        "tests/test_no_redis_client.py",
         "tests/ci_lab/test_sandbox.py",
         "tests/ci_lab/test_run_static.py",
         "tests/ci_lab/test_run_tests.py",

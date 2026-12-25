@@ -92,7 +92,7 @@ jobs:
           EVENTS_INPUTS: >-
             scripts/hub/* scripts/hive/* scripts/tick/* scripts/events/* tests/events_smoke/*
             scripts/swarm/readiness.py scripts/swarm/execution*.py scripts/swarm/tick*.py scripts/swarm/engine_migration.py
-            scripts/swarm/fleet_red.py
+            scripts/swarm/fleet_red.py tests/inbox/records_process.py
             .github/workflows/events-smoke.yml .github/workflows/writer-lock.yml
         run: |
           base=$(git merge-base "$PR_BASE" "$PR_HEAD")
@@ -118,8 +118,8 @@ jobs:
             scripts/tick/* scripts/swarm/tick*.py scripts/swarm/scheduled_tick.py scripts/swarm/controller.py scripts/scheduler/*
             scripts/swarm/cli.py scripts/swarm/idle.py scripts/swarm/launch_check.py scripts/swarm/promotion_watch.py
             scripts/events/redis_state.py scripts/hive/headroom.py scripts/init_agent.py scripts/profiles/binding.py
-            scripts/install.py scripts/handoff/* tests/features/* tests/swarm/test_tick.py
-            .github/workflows/feature-suite.yml .github/workflows/writer-lock.yml
+            scripts/install.py scripts/handoff/* tests/features/* tests/swarm/test_tick.py scripts/events/config.py
+            tests/inbox/records_process.py .github/scripts/on-records.sh .github/workflows/feature-suite.yml .github/workflows/writer-lock.yml
         run: |
           base=$(git merge-base "$PR_BASE" "$PR_HEAD")
           git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/features-changed"

@@ -19,15 +19,14 @@ one store for the swarm's keys, NATS records or a named Redis, which every ledge
 
 | Mode | Set up with | Controller | Ledger and swarm store | Where agents launch |
 |---|---|---|---|---|
-| `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; NATS records, or the Redis `AGENTIHOOKS_SWARM_REDIS_URL` names | On the workstation, in herdr panes, inside its host capacity. |
-| `compose` | `compose.yaml`: services `swarm`, `api`, `front`, `controller`, `nats`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the swarm's keys in the stack's NATS, or in a Redis `.env` names | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
+| `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; NATS records | On the workstation, in herdr panes, inside its host capacity. |
+| `compose` | `compose.yaml`: services `swarm`, `api`, `front`, `controller`, `nats`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the swarm's keys in the stack's NATS | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
 | `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica, or the hosted ledger through `SWARM_URL`; the swarm's keys in the NATS of the chart or of `hub.bus.url` | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
 
 - With `distributed` set on a workstation the hub runs the swarm engine: `agentihooks swarm tick` ticks no swarm, and
   the swarm user services hold only the `agentihooks-spoke` service, which takes master work from the bus. The tick,
   wait, waker, prober and tick watch units are retired and no scheduled tick is registered.
-- In any mode other than `local`, `AGENTIHOOKS_HIVE_REDIS_URL` wins over the swarm Redis URL, and the workstation
-  host capacity checks are off.
+- In any mode other than `local` the workstation host capacity checks are off.
 - A client with `SWARM_URL` set, with `LEDGER_URL` set and no mode, or in a mode other than `local`, uses the
   remote ledger and never starts a local ledger server. See [Client mode resolution](#client-mode-resolution). The
   hosted service's auth is in [Hosted ledger auth](hosted-ledger-auth.md).

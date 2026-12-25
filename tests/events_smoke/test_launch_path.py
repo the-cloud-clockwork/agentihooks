@@ -1,4 +1,4 @@
-"""Smoke of the events launch path: a hub, hive spokes and a scratch swarm on a real nats-server and Redis."""
+"""Smoke of the events launch path: a hub, hive spokes and a scratch swarm on a real nats-server."""
 
 import time
 from dataclasses import dataclass
