@@ -9,6 +9,7 @@ import pytest
 from scripts.ci_mutation import links
 from scripts.feature_checks import mutation_copy_links
 from scripts.swarm import fresh_proof
+from tests.swarm.hold_discovery import tracked
 
 ROOT = Path(__file__).resolve().parents[1]
 WITHOUT_ENGINE = """
@@ -54,7 +55,8 @@ def test_the_link_check_needs_the_link_back_and_the_plain_file_kept(
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 def test_the_link_check_runs_in_a_session_without_the_mutation_engine() -> None:
+    source = tracked(ROOT / "scripts", ROOT).parent
     done = subprocess.run(
-        [sys.executable, "-c", WITHOUT_ENGINE], cwd=ROOT, capture_output=True, text=True, timeout=60, check=False
+        [sys.executable, "-c", WITHOUT_ENGINE], cwd=source, capture_output=True, text=True, timeout=60, check=False
     )
     assert (done.stdout, done.returncode) == ("True\n", 0), done.stderr
