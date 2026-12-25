@@ -122,6 +122,20 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
     assert run.times["left after five quiet minutes"] - run.times["still there with unsent text"] >= 300
 
 
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_the_live_run_waits_as_long_as_the_hold_lasts(monkeypatch: pytest.MonkeyPatch) -> None:
+    scene = Scene(monkeypatch, "")
+    scene._keep("typed")
+    typed = scene.now
+    scene.now += 40
+    scene._keep("answered")
+    assert scene.released() == pytest.approx(typed + 340, abs=0.01)
+    scene.moments["phone"] = scene.moments["typed"]
+    assert scene.released() == pytest.approx(typed + 940, abs=0.01)
+    scene.moments["word"] = f"{scene.moments['typed']} {idle.HANDOFF}"
+    assert scene.released() == pytest.approx(typed + 300, abs=0.01)
+
+
 @pytest.mark.parametrize(
     ("wrong", "stage"),
     [

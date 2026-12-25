@@ -39,8 +39,6 @@ def _terminal() -> dict[str, Any]:
         "profile": "engineer",
         "follow_up": True,
         "ordered": {"at": 5},
-        "applied_at": 20,
-        "after_release": "v1.5.0",
     }
 
 
@@ -89,9 +87,7 @@ def test_seven_thousand_completed_tasks_fit_the_actual_worker_job_and_keep_paren
         [pinned.task(f"old-{i}", state="done", description=f"{i}:" + "x" * 10000) for i in range(7000)]
         + pinned.ladder()
     )
-    found = dispatcher.Gathered(
-        pinned.SLUG, store.config(pinned.SLUG), source, pinned.NOW, None, None, {}, [], frozenset()
-    )
+    found = dispatcher.Gathered(pinned.SLUG, store.config(pinned.SLUG), source, pinned.NOW, None, None, {}, frozenset())
     assert len(pickle.dumps((cpu_worker.RANK, found))) > cpu_worker.PAYLOAD_LIMIT
     parents = []
 
@@ -136,7 +132,6 @@ def test_projected_and_full_rank_plans_are_equal(store: RedisStore, autonomy: st
         json.dumps({"eng": ["c"], "ci": []}),
         "capacity",
         {},
-        ["v1.6.0"],
         frozenset({("a", "y")}),
     )
     projected = getattr(dispatcher, "rank_payload")(found)
@@ -149,9 +144,7 @@ def test_projected_and_full_rank_plans_are_equal(store: RedisStore, autonomy: st
 def test_payload_retains_terminal_relationships_and_only_consumed_document_fields(store: RedisStore) -> None:
     source = _document()
     original = deepcopy(source)
-    found = dispatcher.Gathered(
-        pinned.SLUG, store.config(pinned.SLUG), source, pinned.NOW, None, None, {}, [], frozenset()
-    )
+    found = dispatcher.Gathered(pinned.SLUG, store.config(pinned.SLUG), source, pinned.NOW, None, None, {}, frozenset())
     projected = getattr(dispatcher, "rank_payload")(found).doc
     assert projected["tasks"][0] == _terminal()
     assert projected["tasks"][1:] == source["tasks"][1:]

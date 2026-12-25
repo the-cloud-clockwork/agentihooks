@@ -46,7 +46,6 @@ def workflow(name: str) -> dict[Any, Any]:
         ("scripts/swarm/execution.py", "true"),
         ("scripts/swarm/tick.py", "true"),
         ("scripts/swarm/engine_migration.py", "true"),
-        ("scripts/swarm/fleet_red.py", "true"),
         ("scripts/swarm/store.py", "false"),
         ("tests/hub/test_admission.py", "false"),
     ],

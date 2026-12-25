@@ -8,11 +8,12 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import commands, controller, idle, lease
+from scripts.swarm import commands, controller, fresh_proof, idle, lease
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import revive_requests, slave_seats
 from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.steps import agents as agent_steps
 from scripts.tick.steps import masters as master_steps
 
 pytestmark = pytest.mark.unit
@@ -351,3 +352,45 @@ def test_only_the_waiting_requests_are_remembered(swarm: RedisStore) -> None:
     assert revive_requests.fresh(swarm, [SLUG], seen) and not revive_requests.fresh(swarm, [SLUG], seen)
     revive_requests.take(swarm, SLUG, START_MS)
     assert not revive_requests.fresh(swarm, [SLUG], seen) and seen == set()
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+@pytest.mark.parametrize("fault", ["", "led here", "unstored", "unserved", "kept", "unbudgeted"])
+def test_the_registered_check_fails_once_a_part_of_the_hand_over_is_gone(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def keep(store: Any, slug: str, now_ms: int) -> list[str]:
+        return sorted(store.redis.hgetall(store.key(slug, revive_requests.KEY)))
+
+    def nothing(*_given: Any) -> Any:
+        return []
+
+    if fault == "led here":
+        monkeypatch.setattr(lease, "led_elsewhere", lambda *_given: "")
+    elif fault == "unstored":
+        monkeypatch.setattr(revive_requests, "ask", nothing)
+    elif fault == "unserved":
+        monkeypatch.setattr(slave_seats, "_serve_requests", nothing)
+    elif fault == "kept":
+        monkeypatch.setattr(revive_requests, "take", keep)
+    elif fault:
+        monkeypatch.setattr(night_watch, "take_respawn", lambda *_given: 0)
+
+    assert fresh_proof._observe("master-revive-elsewhere") is not bool(fault)
+
+
+@pytest.mark.feature("reap-finished-and-left-over-first")
+@pytest.mark.parametrize("fault", ["", "finished late", "left over forgotten"])
+def test_the_registered_check_fails_once_the_reap_order_is_gone(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    judge_all = agent_steps._judge_all
+
+    def forgetting(judging: Any, *given: Any) -> list[str]:
+        agent_steps._LEFT[judging.slug].clear()
+        return judge_all(judging, *given)
+
+    if fault == "finished late":
+        monkeypatch.setattr(agent_steps, "_still_running", lambda *_given: [])
+    elif fault:
+        monkeypatch.setattr(agent_steps, "_judge_all", forgetting)
+
+    assert fresh_proof._observe("master-revive-elsewhere") is not bool(fault)

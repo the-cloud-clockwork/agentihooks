@@ -49,6 +49,7 @@ CHAIN = (
     "scripts/quick/handoff.py",
     "scripts/swarm/idle.py",
     "scripts/swarm/operator_grace.py",
+    "scripts/swarm/remote_control.py",
     "scripts/swarm/seat_words_smoke.py",
     "scripts/swarm/typed_time.py",
     "scripts/swarm/unsent.py",
@@ -398,9 +399,8 @@ class Master(ABC):
         return int(first) / 1000 if first.isdigit() else 0.0
 
     def released(self) -> float:
-        """When his last message stops holding the master: 300 seconds after it, and not before its answer ended."""
-        typed, answered = self.at("typed"), self.at("answered")
-        return max(typed + operator_grace.GRACE_S, answered if answered >= typed else time.time())
+        """When his last message stops holding the master, by the rule of the hold itself."""
+        return operator_grace.let_go_at(self.kept, int(time.time() * 1000)) / 1000
 
 
 class Ledger(Master):

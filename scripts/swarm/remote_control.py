@@ -4,11 +4,13 @@ import json
 import os
 import time
 from collections.abc import Mapping
+from pathlib import Path
 
 from scripts.swarm import hash_pages
 from scripts.swarm.store import MASTER, RedisStore, connect
 
 FAILURES = "remote-control-failures"
+FLAG = "--remote-control"
 FALLBACK = "fallback auth"
 GATEWAY = "gateway"
 OFF = "flag"
@@ -58,7 +60,15 @@ def landed(decided: dict[str, str], placement: str) -> dict[str, str]:
 def arguments(decided: Mapping) -> list[str]:
     if decided.get("state") != "on":
         return []
-    return ["--remote-control", decided["detail"], "--remote-control-session-name-prefix", name_prefix()]
+    return [FLAG, decided["detail"], "--remote-control-session-name-prefix", name_prefix()]
+
+
+def in_use(pid: int) -> bool:
+    """Whether the session process ``pid`` was started with Remote Control. Nothing tells whether he reads there."""
+    try:
+        return FLAG.encode() in Path("/proc", str(pid), "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
 
 
 def line(agent: Mapping) -> str:

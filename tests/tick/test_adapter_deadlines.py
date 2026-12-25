@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import fleet_red, github_reads
+from scripts.swarm import github_reads
 from scripts.tick.adapters.github import GitHubSourceControl
 from scripts.tick.adapters.host import JobHost
 from scripts.tick.adapters.inbox import StoreInbox
@@ -264,47 +264,3 @@ def test_llm_classify_gives_the_backend_the_live_seconds() -> None:
     request = {"state": {}, "questions": {}}
     assert ApiLlm("m", "u", backend).classify(request, deadline=LIVE) == "decided"
     assert built == [("m", "u", 6.0)]
-
-
-class _Listing:
-    """A source control port recording the deadline its open pull request listing was given."""
-
-    def __init__(self) -> None:
-        self.deadlines: list[Deadline] = []
-
-    def open_changes(self, *, deadline: Deadline) -> tuple[()]:
-        self.deadlines.append(deadline)
-        return ()
-
-
-def _read(deadline: Deadline | None) -> Deadline:
-    port = _Listing()
-    repos: list[str] = []
-
-    def ports(repo: str) -> _Listing:
-        repos.append(repo)
-        return port
-
-    assert fleet_red.read("o/r", ports, deadline=deadline) == ()  # pyright: ignore[reportArgumentType]
-    assert repos == ["o/r"]
-    return port.deadlines[0]
-
-
-def test_fleet_red_read_keeps_a_caller_deadline_shorter_than_its_own() -> None:
-    assert _read(Deadline(5.0, clock=lambda: 1.0)).expires_at == 5.0
-
-
-def test_fleet_red_read_caps_a_long_caller_deadline_at_its_own() -> None:
-    assert _read(Deadline(1000.0, clock=lambda: 1.0)).expires_at == 1.0 + fleet_red.SECONDS
-
-
-def test_fleet_red_read_without_a_caller_deadline_gives_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked: list[float] = []
-
-    def after(seconds: float) -> Deadline:
-        asked.append(seconds)
-        return Deadline(3.0 + seconds, clock=lambda: 3.0)
-
-    monkeypatch.setattr(fleet_red.Deadline, "after", after)
-    assert _read(None).expires_at == 3.0 + fleet_red.SECONDS
-    assert asked == [fleet_red.SECONDS]

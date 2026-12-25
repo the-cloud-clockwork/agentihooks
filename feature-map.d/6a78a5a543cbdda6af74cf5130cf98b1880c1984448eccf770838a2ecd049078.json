@@ -2,7 +2,7 @@
   "id": "hub-admission-composed-admits-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-admit-gate-direct-test",
-  "behaviour": "The admits gate a hub admission composes by default, a running swarm with release wait, apply wait and fleet red all clear, judges every offer with no checker stubbed; a paused swarm admits neither lane.",
+  "behaviour": "The admits gate a hub admission composes by default judges every offer with no checker stubbed: a running swarm admits, a paused swarm admits neither lane.",
   "seam": "scripts.swarm.admission_view.admits over a real RedisStore and SwarmConfig, and scripts.hub.admission.Admission.admit built with its readiness source and the default narrow view, as the hub runner builds it",
   "tests": [
     "tests/hub/test_admission_gates.py::test_a_paused_swarm_admits_neither_lane_through_the_production_admission"

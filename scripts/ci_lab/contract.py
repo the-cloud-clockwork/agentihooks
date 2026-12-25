@@ -13,6 +13,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
+from urllib.parse import urlsplit, urlunsplit
 
 from scripts.ci_lab.remote import checkout
 
@@ -105,6 +106,14 @@ class Service(NamedTuple):
     prefixes: tuple[str, ...]
     names: tuple[str, ...]
     metrics: Mapping[str, tuple[str, ...]]
+
+
+def at_port(url: str, port: int) -> str:
+    """The address of ``port`` on the host of the lab url, without the url's own port and path; a url naming no valid
+    port raises ValueError."""
+    parts = urlsplit(url)
+    host = parts.netloc.rsplit(":", 1)[0] if parts.port is not None else parts.netloc.removesuffix(":")
+    return urlunsplit((parts.scheme, f"{host}:{port}", "", "", ""))
 
 
 SCHEDULER = Service(

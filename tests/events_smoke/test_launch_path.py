@@ -13,7 +13,7 @@ from scripts.events.envelope import Envelope
 from scripts.hive import execution_stop, presence, registry
 from scripts.hub import admission, claims, hive_loss, reconciler, runner
 from scripts.hub import registry as hub_registry
-from scripts.swarm import fleet_red, launch_check
+from scripts.swarm import launch_check
 from scripts.swarm import tick as swarm_tick
 from scripts.swarm.store import EVENTS_ENGINE, MASTER, AgentRecord
 from scripts.swarm.tick import IDLE_KILL_MS
@@ -58,11 +58,6 @@ def exits(smoke: Smoke) -> list[Any]:
     return smoke.bus.for_swarm(SLUG).events.consumer("smoke-exits", f"swarm.{SLUG}.execution.exited").fetch(5, 1_000)
 
 
-def offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A tick pass reads no live pull request listing."""
-    monkeypatch.setattr(fleet_red, "read", lambda repo: [])
-
-
 @pytest.mark.wall_clock
 @pytest.mark.feature("events-smoke-pull-request-admission")
 def test_a_pull_request_task_is_admitted_well_under_the_hive_wait_with_no_live_github_listing(
@@ -74,7 +69,6 @@ def test_a_pull_request_task_is_admitted_well_under_the_hive_wait_with_no_live_g
         listed.append(repo)
         raise AssertionError(f"admission listed {repo} on GitHub")
 
-    monkeypatch.setattr(fleet_red, "read", live)
     monkeypatch.setattr(GitHubSourceControl, "open_changes", lambda self, **kwargs: live(self.repository))
     answered: list[float] = []
     admit = smoke.admitter.admit
@@ -130,7 +124,6 @@ def test_the_admitted_agent_record_carries_the_harness_account_model_and_effort_
 def test_a_claimed_task_with_no_live_agent_is_reopened_by_the_tick_on_the_events_engine(
     smoke: Smoke, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    offline(monkeypatch)
     hive = smoke.spoke("hive-a", "eng")
     smoke.offer("t1")
     assert hive.spoke.poll(TAKE_MS) == "started"
@@ -181,7 +174,6 @@ def test_no_legacy_launch_path_runs_while_the_spoke_launches_the_work(
     [agent] = smoke.store.agents(SLUG)
     ledger = FakeLedger([dict(row) for row in smoke.ledger.rows.values()])
     runtime = FakeRuntime()
-    offline(monkeypatch)
 
     swarm_tick.tick(SLUG, smoke.store, ledger, runtime, now_ms=presence.now_ms())
 
@@ -229,7 +221,6 @@ def seated(smoke: Smoke, monkeypatch: pytest.MonkeyPatch) -> Seated:
     monkeypatch.delenv(BIND_ENV, raising=False)
     for name, value in ((BACKEND_ENV, "nats"), (URL_ENV, smoke.url), (SCOPED_ENV, "1")):
         monkeypatch.setenv(name, value)
-    offline(monkeypatch)
     hive = smoke.spoke("hive-a", "eng")
     smoke.offer("t1")
     assert hive.spoke.poll(TAKE_MS) == "started"

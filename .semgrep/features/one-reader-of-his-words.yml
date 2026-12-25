@@ -12,6 +12,7 @@ rules:
       - pattern: $M.last_order(...)
       - pattern: $M.last_word(...)
       - pattern: $M.last_unsent(...)
+      - pattern: $M.last_phone(...)
       - pattern: unsent.stands(...)
       - pattern: $M.nobodys(...)
       - pattern: idle.said(...)
@@ -24,6 +25,7 @@ rules:
       - pattern: operator_grace.lifted_at(...)
       - pattern: operator_grace.withdraws(...)
       - pattern: operator_grace.GRACE_MS
+      - pattern: operator_grace.PHONE_MS
       - patterns:
           - pattern-either:
               - pattern: re.$FIND($WORDS, ...)

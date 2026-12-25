@@ -14,7 +14,6 @@ from scripts.swarm import (
     grouping,
     prerequisite_wait,
     promotion_watch,
-    release_wait,
 )
 from scripts.tick import engine, registry
 from scripts.tick.deadline import Deadline
@@ -91,18 +90,18 @@ def test_the_task_steps_sit_at_their_sites_in_legacy_order() -> None:
     ]
     assert [step.name for step in engine.group_steps(tasks.CLOSE) if step in tasks.STEPS] == ["settle", "close space"]
     assert [step.group for step in tasks.STEPS] == (
-        [tasks.DRAINED] * 2 + [tasks.REOPENS] * 5 + [tasks.TASK_PASSES] * 3 + [tasks.CLOSE] * 2
+        [tasks.DRAINED] * 2 + [tasks.REOPENS] * 3 + [tasks.TASK_PASSES] * 3 + [tasks.CLOSE] * 2
     )
     registered = [step for wave in registry.waves() for step in wave]
     for step in tasks.STEPS:
         assert step in registered
-        slow = {"fleet red notice", "promotion refresh", "release alert"}
+        slow = {"promotion refresh"}
         lane = engine.SLOW if step.name in slow else CallStep.lane
         assert (step.lane, step.budget_s) == (lane, budgets.timing_of(step.name)[0])
 
 
 def test_a_write_step_runs_in_the_lane_it_is_given() -> None:
-    step = tasks.WriteStep("fleet red notice", tasks.REOPENS, lambda tick, get: [], lane=engine.SLOW)
+    step = tasks.WriteStep("quota notice", tasks.REOPENS, lambda tick, get: [], lane=engine.SLOW)
     assert (step.lane, tasks.WriteStep("rank pass", tasks.REOPENS, lambda tick, get: []).lane) == (
         engine.SLOW,
         CallStep.lane,
@@ -124,14 +123,12 @@ def test_the_task_passes_run_their_calls_with_the_pass_state(monkeypatch: pytest
 def test_the_reopen_passes_run_their_calls_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
     found = _run(tasks.REOPENS, _tick(calls), _pass(), monkeypatch)
-    assert found == ["ran 1", "ran 2", "ran 3", "ran 4", "ran 5", "ran 6", "ran 7"]
+    assert found == ["ran 1", "ran 2", "ran 3", "ran 4", "ran 5"]
     assert calls == [
         (dev_red.reopen_pass, "sw", "config", "store", "ledger", "rows"),
         (prerequisite_wait.reopen_pass, "sw", "store", "ledger", "rows"),
         (promotion_watch.refresh, "sw", "config", "store", "ledger", "doc", 7),
         (dev_push_watch.refresh, "sw", "config", "store", "doc", 7),
-        (release_wait.alert_pass, "sw", "config", "ledger", "doc"),
-        (tasks.fleet_red_writes, "sw", "store", "rows", 7),
         (autoscaler_watch.alert_pass, "sw", "store", "ledger", "doc"),
     ]
 

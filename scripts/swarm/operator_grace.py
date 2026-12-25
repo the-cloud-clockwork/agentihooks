@@ -1,9 +1,11 @@
-"""The operator's 300 second grace: a live master keeps its seat and its pane while the operator talks to it.
+"""The operator's grace: a live master keeps its seat and its pane while the operator talks to it.
 
-The counter is ``idle.last_prompt``, which only words he typed restart; a swarm delivery, a cron, a wake or a task
-notification never does. Past 300 seconds the master still stays until the turn his message started ends, unless its
-session shows no tool call for the minutes after which the stall check calls a master stalled. Every path that would
-end or replace a live master asks this module first; a dead one is replaced at once.
+It stays while his last message waits for its answer, unless its session shows no tool call for the minutes after which
+the stall check calls a master stalled, and 300 seconds from that answer, or 900 when he typed to a session that runs
+with Remote Control, because nothing tells that he still reads on his phone. After his handoff word the 300 seconds count
+from that word. Only words he typed count, and the answer is the end of the first turn after them: a swarm delivery, a
+cron, a wake or a task notification makes nothing longer. Every path that would end or replace a live master asks this
+module first; a dead one is replaced at once.
 
 Text he wrote and has not sent holds the master as long as it stands in the input line, and 300 seconds more. It is read
 on the master's machine; a tick elsewhere counts from the time the hive there sent to the store.
@@ -13,7 +15,7 @@ word after it makes the same handoff count again.
 """
 
 import time
-from collections.abc import Container, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -27,17 +29,18 @@ if TYPE_CHECKING:
 
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
+PHONE_MS = 900_000
 LATE_MS = 120_000
 KIND = "held handoff"
 HANDED_OFF = "handed off its seat"
 HANDED, LEFT = "operator-grace-handoff", "operator-grace-left"
-TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
+TALKING = "the operator talks to it: his message waits for its answer, or he had no time yet to read that answer"
 STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
     "handoff-held",
     "continue as master and answer the operator; your handoff is accepted and completes itself once he has been quiet "
-    f"{GRACE_S} seconds and your answer is finished, with no second handoff command",
+    f"{GRACE_S} seconds after your answer, {PHONE_MS // 1000} with Remote Control, with no second handoff command",
 )
 
 
@@ -63,7 +66,7 @@ def talks(slug: str, name: str, redis: Any = None) -> bool:
         last, silent = typed_time.last(slug, name), {"state": idle.IDLE, "at": 0}
         if now_ms < unsent_until(typed_time.last_unsent(slug, name)):
             return True
-        return last is not None and now_ms < released_at(last, typed_time.answered(slug, name), silent)
+        return last is not None and now_ms < _kept_here(slug, name, last, silent)
     return held(redis, slug, name, now_ms)
 
 
@@ -74,7 +77,20 @@ def freed_at(redis: Any, slug: str, name: str) -> int:
     last = max((at for at in times if at is not None), default=None)
     if last is None:
         return written
-    return max(written, released_at(last, idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)))
+    phones = (idle.last_phone(redis, slug, name), typed_time.last_phone(slug, name))
+    phone = max((at for at in phones if at is not None), default=None)
+    answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
+    return max(written, released_at(last, answered, beat, phone, _last_word(redis, slug, name)))
+
+
+def _kept_here(slug: str, name: str, last: int, beat: dict[str, Any]) -> int:
+    """``released_at`` of a message typed at ``last``, from what this machine kept alone."""
+    answered, phone = typed_time.answered(slug, name), typed_time.last_phone(slug, name)
+    return released_at(last, answered, beat, phone, typed_time.last_word(slug, name))
+
+
+def _last_word(redis: Any, slug: str, name: str) -> idle.Word:
+    return max(idle.last_order(redis, slug, name), typed_time.last_word(slug, name))
 
 
 def unsent_until(*seen: int | None) -> int:
@@ -83,19 +99,39 @@ def unsent_until(*seen: int | None) -> int:
     return max((at + GRACE_MS for at in seen if at is not None), default=0)
 
 
-def released_at(last: int, answered: int | None, beat: dict[str, Any] | None) -> int:
-    """The rule for the master of a ledger swarm and of a quick one: a message typed at ``last`` holds it for 300
-    seconds, and not less than until its answer ended or its session hung."""
+def released_at(
+    last: int,
+    answered: int | None,
+    beat: dict[str, Any] | None,
+    phone: int | None = None,
+    word: idle.Word = idle.NO_WORD,
+) -> int:
+    """The rule for the master of a ledger swarm and of a quick one. A message typed at ``last`` holds it until its
+    answer ended or its session hung, and 300 seconds from the answer, 900 when he typed it at ``phone`` with Remote
+    Control on. When it was his handoff word, the 300 seconds count from it and the answer adds none."""
     from scripts.swarm.health import findings as health
 
+    quiet = PHONE_MS if phone is not None and phone >= last else GRACE_MS
+    if word[1] == idle.HANDOFF and word[0] >= last:
+        quiet = 0
     if answered is not None and answered >= last:
-        ended = answered
+        ended = answered + quiet
     elif beat is None or (beat["state"] == idle.IDLE and beat["at"] >= last):
-        ended = last
+        ended = last + quiet
     else:
-        quiet: int = health.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
-        ended = (last if beat["state"] == idle.IDLE else beat["at"]) + quiet * health.MINUTE_MS
+        stalled: int = health.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
+        ended = (last if beat["state"] == idle.IDLE else beat["at"]) + stalled * health.MINUTE_MS
     return max(last + GRACE_MS, ended)
+
+
+def let_go_at(kept: Callable[[str], str], now_ms: int) -> int:
+    """``released_at`` of his last message for a master whose hooks keep each moment as a text ``kept`` reads."""
+
+    def at(moment: str) -> int | None:
+        return idle.said(kept(moment))[0] or None
+
+    typed, worked = at("typed") or 0, {"state": idle.WORKING, "at": now_ms}
+    return released_at(typed, at("answered"), worked, at("phone"), idle.said(kept("word")))
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:
@@ -133,7 +169,7 @@ def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Co
 
 def lifted_at(redis: Any, slug: str, name: str) -> int:
     """When he last typed keep going to ``name``; 0 when his handoff word came after it or he said neither."""
-    at, word = max(idle.last_order(redis, slug, name), typed_time.last_word(slug, name))
+    at, word = _last_word(redis, slug, name)
     return at if word == idle.KEEP else 0
 
 
@@ -190,7 +226,7 @@ def answering(slug: str, name: str, now_ms: int) -> bool:
     at, word = typed_time.last_word(slug, name)
     if handed is None or typed is None or (word == idle.KEEP and withdraws(at, handed)):
         return False
-    return now_ms < released_at(typed, typed_time.answered(slug, name), {"state": idle.WORKING, "at": now_ms})
+    return now_ms < _kept_here(slug, name, typed, {"state": idle.WORKING, "at": now_ms})
 
 
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:

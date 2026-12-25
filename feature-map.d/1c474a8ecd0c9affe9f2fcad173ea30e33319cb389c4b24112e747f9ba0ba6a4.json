@@ -29,6 +29,7 @@
     "tests/routing/test_login_schedule.py::test_the_check_warns_each_open_swarm_and_no_ended_or_proof_swarm",
     "tests/routing/test_login_schedule.py::test_a_check_with_no_open_swarm_is_still_recorded_and_warns_nobody",
     "tests/routing/test_login_schedule.py::test_an_install_leaves_the_schedule_alone_while_another_one_writes_it",
-    "tests/routing/test_login_schedule.py::test_an_install_registers_the_login_check_whether_or_not_the_sweep_is_on"
+    "tests/routing/test_login_schedule.py::test_an_install_registers_the_login_check_whether_or_not_the_sweep_is_on",
+    "tests/routing/test_login_schedule.py::test_the_registered_check_fails_once_the_job_or_the_warning_is_gone"
   ]
 }

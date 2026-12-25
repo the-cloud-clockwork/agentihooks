@@ -9,11 +9,13 @@ import pytest
 from hooks.lifecycle import timer
 from scripts.events import state
 from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import login_end_warned
 from scripts.host_guard import sync
 from scripts.routing import login_expiry, login_schedule
 from scripts.scheduler import service
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.lease import held
+from scripts.swarm import fresh_proof
 from tests.store_double import StoreDouble
 
 
@@ -65,6 +67,19 @@ def test_the_check_warns_each_open_swarm_and_no_ended_or_proof_swarm(monkeypatch
     monkeypatch.setattr(login_expiry, "warn_ahead", warned)
     assert login_schedule.main() == 0
     warned.assert_called_once_with(["one", "two"])
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+@pytest.mark.parametrize("broken", ["", "unscheduled", "silent"])
+def test_the_registered_check_fails_once_the_job_or_the_warning_is_gone(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    if broken == "unscheduled":
+        monkeypatch.setattr(login_schedule, "reconcile", lambda: "[--]")
+    if broken == "silent":
+        monkeypatch.setattr(login_expiry, "WARN_MS", 0)
+    assert fresh_proof.CHECKS["login-end-warned"] is login_end_warned.warned
+    assert login_end_warned.warned() is not bool(broken)
 
 
 @pytest.mark.feature("master-login-expiry-warning")

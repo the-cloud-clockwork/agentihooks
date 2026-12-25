@@ -1273,7 +1273,7 @@ def test_a_hub_shortens_the_thread_switch_interval_before_it_answers_claims(
     monkeypatch.delenv("LEDGER_URL", raising=False)
     monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
     serving: list[float] = []
-    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: serving.append(sys.getswitchinterval()))
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: serving.append(sys.getswitchinterval()))
     sys.setswitchinterval(0.005)
     assert runner.main(["run", "--once"]) == 0
     assert serving == [pytest.approx(0.0005)]
@@ -1291,7 +1291,7 @@ def test_the_hub_marks_itself_serving_only_after_its_slots_and_exits_responders_
     monkeypatch.setenv("AGENTIHOOKS_HUB_SERVING_FILE", str(mark))
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
     monkeypatch.delenv("LEDGER_URL", raising=False)
-    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: seen.append(("slots", mark.exists())))
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: seen.append(("slots", mark.exists())))
     monkeypatch.setattr(runner.exits, "serve", lambda bus: seen.append(("exits", mark.exists())))
     monkeypatch.setattr(runner.master_grants, "serve", lambda bus: seen.append(("grants", mark.exists())))
     monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
@@ -1844,7 +1844,7 @@ def test_one_hub_process_hands_one_ledger_copy_to_admission_readiness_and_preemp
     built: list[registry.Registry] = []
     configured = registry.configured
 
-    def serve(bus: Any, admitter: Any = None) -> None:
+    def serve(bus: Any, admitter: Any = None, free: Any = None) -> None:
         served.append(admitter)
 
     def configure(bus: Any, **wiring: Any) -> registry.Registry:
@@ -1925,7 +1925,7 @@ def _copied_hub(monkeypatch: pytest.MonkeyPatch, redis: Any, ledger: ReadLedger)
     monkeypatch.setattr(readiness, "LedgerClient", lambda service: ledger)
     monkeypatch.setattr(admission, "LedgerClient", lambda service: ledger)
     monkeypatch.setattr(runner, "Interval", HeldInterval)
-    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: before.extend(ledger.reads))
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: before.extend(ledger.reads))
     monkeypatch.setattr(runner.exits, "serve", lambda bus: None)
     monkeypatch.setattr(runner.master_grants, "serve", lambda bus: None)
     monkeypatch.setattr(runner.HubRunner, "run_once", stop_after(iter([{"page": ["handled"]}])))

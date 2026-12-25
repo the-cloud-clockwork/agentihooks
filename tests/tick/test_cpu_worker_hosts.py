@@ -37,7 +37,7 @@ if __name__ == "__main__":
         }, Deadline.after(30))
         rank = worker.run(RANK, dispatcher.Gathered(
             "host", dispatcher.SwarmConfig("host", "/repo", 0, 0, autonomy="observe"),
-            {"tasks": []}, 123, None, None, {}, [], frozenset()
+            {"tasks": []}, 123, None, None, {}, frozenset()
         ), Deadline.after(30))
         health = worker.run(HEALTH, Snapshot(
             {"tasks": [], "_meta": {"events": []}}, [], {}, Limits(),

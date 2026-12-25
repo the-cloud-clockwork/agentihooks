@@ -98,6 +98,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_bundle_digests import digested_home
     from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_google_secret_skipped_check import SKIPS, bundle
+    from tests.test_operator_words_check import with_operator_rules
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
@@ -105,7 +106,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(digested_home(tmp_path / "homes", tmp_path / "bundle")))
+    home = with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]

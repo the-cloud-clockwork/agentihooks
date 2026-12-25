@@ -80,6 +80,18 @@ def last_unsent(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
+def phoned(redis: Any, slug: str, name: str, at: int) -> None:
+    """Record when he last typed to ``name`` while its session ran with Remote Control."""
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "phone", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def last_phone(redis: Any, slug: str, name: str) -> int | None:
+    name, prefix = _resolved(redis, slug, name)
+    raw = redis.get(key(slug, "phone", name, prefix))
+    return int(raw) if raw else None
+
+
 def said(text: str | None) -> Word:
     """A kept word as its time and what it was; no word when there is none or it cannot be read."""
     at, _, word = (text or "").partition(" ")

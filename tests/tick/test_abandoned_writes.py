@@ -138,12 +138,12 @@ def test_a_write_step_running_past_an_expired_lane_journals_its_write_domains_on
 @pytest.mark.feature("swarm-tick-cost-report")
 def test_a_step_left_with_only_its_actions_domain_journals_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     store, release = Store(), Event()
-    step = CallStep("release alert", "planted", waiting(release))
+    step = CallStep("lost runner", "planted", waiting(release))
     step.floor_s = 0.05
     try:
         with recording(store):
             engine.run_group("planted", Context(View(), Deadline.after(60.0)), [step])
     finally:
         release.set()
-        joined("release alert")
+        joined("lost runner")
     assert journal(capsys.readouterr().err) == []

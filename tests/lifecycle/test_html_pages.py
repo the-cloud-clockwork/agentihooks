@@ -115,6 +115,30 @@ def test_render_cli_keeps_pages_with_or_without_an_output_path(
 
 
 @pytest.mark.feature("durable-html-pages")
+def test_render_keeps_the_page_and_succeeds_where_no_service_manager_runs(repository: Path, tmp_path: Path) -> None:
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "title": "Saved on a hive",
+                "conclusion": "Stored",
+                "panels": [{"type": "stat", "title": "Total", "value": 4}],
+            }
+        )
+    )
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(str(shutil.which("git")))
+    script = Path(__file__).resolve().parents[2] / "profiles/package/skills/create-html-artifact/scripts/render.py"
+    command = [sys.executable, str(script), "--spec", str(spec), "--repository", str(repository)]
+    result = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "PATH": str(tools)})
+    assert result.returncode == 0, result.stderr
+    saved = json.loads(result.stdout)
+    assert saved["url"] == html_pages.list_pages(repository)[0]["url"]
+    assert saved["scope"] == "saved on this machine, which runs no page service"
+
+
+@pytest.mark.feature("durable-html-pages")
 def test_concurrent_pages_keep_distinct_addresses_and_repository_groups(repository: Path, tmp_path: Path) -> None:
     page = tmp_path / "index.html"
     page.write_text("<title>Same title</title><p>Report</p>")

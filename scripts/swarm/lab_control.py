@@ -7,10 +7,9 @@ from collections.abc import Iterable, Mapping
 from http.client import HTTPException
 from typing import Any, NamedTuple, TypeGuard
 from urllib.error import HTTPError
-from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from scripts.ci_lab.contract import CONTROL_PORT, CONTROL_TOKEN
+from scripts.ci_lab.contract import CONTROL_PORT, CONTROL_TOKEN, at_port
 
 TOKEN = CONTROL_TOKEN
 TIMEOUT_S = 3
@@ -41,13 +40,10 @@ def lab(url: str, environ: Mapping[str, str]) -> Lab:
     token = environ.get(TOKEN) or ""
     if not token:
         raise LabError(f"{TOKEN} is not set on this host")
-    parts = urlsplit(url)
     try:
-        port = parts.port
+        return Lab(at_port(url, CONTROL_PORT), token)
     except ValueError as error:
         raise LabError(f"the swarm lab url {url} names no valid port") from error
-    host = parts.netloc.rsplit(":", 1)[0] if port is not None else parts.netloc
-    return Lab(urlunsplit((parts.scheme, f"{host}:{CONTROL_PORT}", "", "", "")), token)
 
 
 def _is_map(value: object) -> TypeGuard[dict[str, Any]]:
