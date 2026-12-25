@@ -404,9 +404,13 @@ def master_slot_kept() -> bool:
     second: dict[str, object] = {"slot": 2, "account": "two"}
 
     def settled(used: float) -> object:
-        week = {"one": 0.0, "two": used, "three": 10.0}
-        reading = patch.object(master_logins, "usage", lambda account, now: (99.0, week[account], now))
-        with reading, patch.object(master_claude_login, "failed", return_value=False):
+        def read(account: str, now: float) -> tuple[float, float, float]:
+            return 99.0, {"one": 0.0, "two": used, "three": 10.0}[account], now
+
+        with (
+            patch.object(master_logins, "usage", read),
+            patch.object(master_claude_login, "failed", return_value=False),
+        ):
             return master_claude_login.settle(named, second, set(), 1.0).get("slot")
 
     return [settled(80.0), settled(98.0)] == [2, 3]
