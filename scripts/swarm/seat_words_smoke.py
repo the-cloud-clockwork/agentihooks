@@ -34,6 +34,7 @@ from scripts.herdr_host import CLEAR_INPUT
 from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
+from scripts.swarm.execution import TERMINAL_STATES
 
 KINDS = ("normal", "quick")
 KEY = "seat-words-smoke"
@@ -81,7 +82,6 @@ HELD = (
     "nothing was played: every stored claude ai login valid for an hour more, {logins}, is held by a live master or "
     "may be held by one that is starting; the hive tries again later"
 )
-GONE = ("finished", "ended")
 MODEL, MASTER_MODEL = "haiku", "sonnet"
 STORE = """
 import sys
@@ -321,7 +321,7 @@ def held(store: Any) -> set[str]:
     for every hive; an empty name stands for a master whose login is not known yet."""
     here = {login.login_account(number) for number in login.numbers() if login.holders(login.root(number))}
     agents: list[Any] = [agent for slug in store.slugs() for agent in store.agents(slug)]
-    masters = [agent for agent in agents if agent.lane == login.LANE and agent.state not in GONE]
+    masters = [agent for agent in agents if agent.lane == login.LANE and agent.state not in TERMINAL_STATES]
     return here | {str(agent.account) for agent in masters if agent.harness in ("", "claude")}
 
 
