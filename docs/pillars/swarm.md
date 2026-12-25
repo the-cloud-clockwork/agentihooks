@@ -4239,6 +4239,10 @@ the last capacity decision. A pool reading reports Pods, CPU and memory requeste
 against the declared budget and how many more fit. A zero room holds new spawns;
 manual scaling still obeys the host room gate.
 
+Both commands print each hive by its registry name, such as `hive-jr63`, or
+`unnamed hive` while it has none, in the host room, hive, binding limit and exit
+hold lines and the Hive column of the agent rows. `--json` keeps the hive id.
+
 The host pressure alert is always off in deployed mode, even when worker room is
 available. After the pressure check records that state, `status` prints:
 

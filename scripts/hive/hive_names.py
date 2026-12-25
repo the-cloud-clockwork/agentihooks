@@ -10,7 +10,7 @@ from scripts.hive.auth import HiveError
 
 UNNAMED = "unnamed hive"
 CODED = re.compile(r"[0-9a-f]{16}")
-LEADS = (" on ", ": ", "; ", ", ")
+LEADS = (" on ", " across ", ": ", "; ", ", ")
 
 
 def called(client: Any, record: Mapping[str, Any]) -> str:
