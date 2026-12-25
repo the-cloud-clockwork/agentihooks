@@ -103,6 +103,81 @@ def test_a_feed_binds_each_seat_once_and_rebinds_when_its_receiver_changes_seat(
     assert set(feed.held) == {"moved"}
 
 
+ORDERS = pytest.mark.parametrize("order", [("settle", "wait"), ("wait", "settle")], ids="-".join)
+
+
+def run_round(feed: SeatFeed, order: tuple[str, str]) -> None:
+    steps = {"settle": feed.settle, "wait": lambda: feed.wait(0)}
+    for step in order:
+        steps[step]()
+
+
+@ORDERS
+def test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds(seated, monkeypatch, order):
+    shared = memory.open_bus(BusConfig())
+    asked: list[str] = []
+    left = seated.seats.left
+    monkeypatch.setattr(seated.seats, "left", lambda name, seat: asked.append(name) or left(name, seat))
+    feed = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
+    for number in range(20):
+        mailed(shared, "eng-1@sw", f"item-{number}")
+    asks = []
+    for _ in range(4):
+        asked.clear()
+        run_round(feed, order)
+        asks.append(len(asked))
+    assert len(feed.held) > 1
+    assert asks == [1, 1, 1, 1]
+
+
+@ORDERS
+def test_a_round_without_a_seat_asks_once(order):
+    asked: list[str] = []
+    feed = SeatFeed(lambda: None, Items(), "bob", "session-1", seat=lambda: asked.append("bob") or "")
+    run_round(feed, order)
+    run_round(feed, order)
+    assert len(asked) == 2
+
+
+@ORDERS
+def test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_gets_the_item_once(seated, order):
+    shared = memory.open_bus(BusConfig())
+    leaving = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
+    run_round(leaving, order)
+    seated.seats.record_exit("sw-eng-1", "eng-1@sw", "left")
+    mailed(shared, "eng-1@sw", "work")
+    run_round(leaving, order)
+    assert leaving.held == {}
+    seated.seats.occupy("eng-1@sw", "sw-eng-2", 2)
+    following = SeatFeed(lambda: shared, seated, "sw-eng-2", "session-2")
+    run_round(following, order)
+    assert set(following.held) == {"work"}
+    assert not following.wait(0)
+    run_round(leaving, order)
+    assert leaving.held == {}
+
+
+def test_a_wait_asks_afresh_after_a_cooldown_that_ended_before_the_settle_of_the_last_round(monkeypatch):
+    clock = Clock(0.5)
+    monkeypatch.setattr(bus.time, "monotonic", clock)
+    shared = memory.open_bus(BusConfig())
+    seat = [SEAT]
+    feed = SeatFeed(lambda: shared, Items(), "bob", "session-1", seat=lambda: seat[0])
+    feed.wait(0)
+    monkeypatch.setattr(shared, "close", lambda: None)
+    with monkeypatch.context() as broken:
+        broken.setattr(bus.SeatConsumer, "fetch", lambda consumer, batch, timeout_ms: 1 / 0)
+        with pytest.raises(FeedError):
+            feed.wait(0)
+    assert not feed.wait(0)
+    clock.now += bus.REOPEN_S
+    feed.settle()
+    seat[0] = OTHER
+    mailed(shared, OTHER, "moved")
+    assert feed.wait(0)
+    assert set(feed.held) == {"moved"}
+
+
 def test_settle_confirms_received_items_and_keeps_unconfirmed_or_missing_items():
     from dataclasses import replace
 
