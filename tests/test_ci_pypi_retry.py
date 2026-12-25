@@ -1,4 +1,5 @@
 import os
+import platform
 import shutil
 import socket
 import subprocess
@@ -305,7 +306,10 @@ def _wheel(folder: Path, name: str) -> None:
 def test_a_package_the_cut_attempt_left_half_written_is_whole_after_the_retry(tmp_path: Path, system: bool) -> None:
     for name in ("earlier", "halfpkg"):
         _wheel(tmp_path, name)
-    env = {"UV_CACHE_DIR": str(tmp_path / "cache")}
+    managed = tmp_path / f"managed/cpython-{platform.python_version()}-linux-{platform.machine()}-gnu/bin"
+    managed.mkdir(parents=True)
+    (managed / f"python3.{sys.version_info.minor}").symlink_to(sys.executable)
+    env = {"UV_CACHE_DIR": str(tmp_path / "cache"), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "managed")}
     python = tmp_path / "venv/bin/python"
     source = ["--no-index", "--find-links", str(tmp_path)]
     for command in (["venv", str(tmp_path / "venv")], ["pip", "install", "--python", str(python), *source, "earlier"]):
@@ -316,7 +320,7 @@ def test_a_package_the_cut_attempt_left_half_written_is_whole_after_the_retry(tm
     uv = bin_dir / "uv"
     uv.write_text(
         "#!/usr/bin/env bash\n"
-        f'[[ "$*" != "python find --system"* ]] || {{ echo "{python}"; exit 0; }}\n'
+        f'[[ "$1" != python ]] || {{ "{_uv()}" "$@" > "{tmp_path}/found"; echo "{python}"; exit; }}\n'
         f'"{_uv()}" "${{@/#--system/--python={python}}}" || exit\n'
         f'[[ ! -e "{tmp_path}/cut" ]] || exit 0\n'
         f'touch "{tmp_path}/cut"\n'
@@ -333,6 +337,13 @@ def test_a_package_the_cut_attempt_left_half_written_is_whole_after_the_retry(tm
     imported = subprocess.run([python, "-c", "import halfpkg, earlier"], capture_output=True, text=True, timeout=30)
     assert imported.returncode == 0, imported.stderr
     assert (site / "earlier-1.0.dist-info").stat().st_ctime_ns == before
+    if system:
+        found = (tmp_path / "found").read_text().strip()
+        assert not found.startswith(str(tmp_path / "managed"))
+        prefix = subprocess.check_output([found, "-c", "import sys; print(sys.prefix)"], text=True, timeout=30).strip()
+        install = [_uv(), "pip", "install", "--system", "--dry-run", *source, "halfpkg"]
+        chosen = subprocess.run(install, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
+        assert f"environment at: {prefix}\n" in chosen.stderr
 
 
 def _install_steps() -> dict[str, dict[str, Any]]:

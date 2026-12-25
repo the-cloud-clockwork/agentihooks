@@ -23,7 +23,7 @@ forget_cut_packages() {
     [[ "$previous" != --python ]] || python="$word"
     previous="$word"
   done
-  [[ -n "$python" ]] || python=$("$1" python find --system --no-project)
+  [[ -n "$python" ]] || python=$("$1" python find --system --no-project --no-managed-python)
   "$python" -I -c '
 import pathlib, shutil, sys, sysconfig
 
