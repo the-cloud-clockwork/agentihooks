@@ -88,6 +88,8 @@ MOVED = {
     ("proofs.yml", "tests-leg"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
+    ("proofs.yml", "branch-dead-code"): LIGHT,
+    ("proofs.yml", "branch-own-rules"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): QUEUED,
