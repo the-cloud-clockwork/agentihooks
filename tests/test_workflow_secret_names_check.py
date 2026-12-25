@@ -18,7 +18,7 @@ def test_the_check_passes_on_the_guard_as_it_is() -> None:
 
 
 @pytest.mark.feature("guardrails.workflow-secret-names")
-@pytest.mark.parametrize("fault", ["declaration-refused", "values-pass"])
+@pytest.mark.parametrize("fault", ["declaration-refused", "nothing-refused"])
 def test_the_check_refuses_a_guard_that_gets_a_side_wrong(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     check = fresh_proof.CHECKS[CHECK]
     if fault == "declaration-refused":

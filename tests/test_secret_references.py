@@ -148,6 +148,9 @@ DECLARED = f"    secrets:\n      {NAME}:\n        required: true\n"
         f"{DECLARED}jobs:\n  build:\n    secrets:\n      {NAME}: {REFERENCE}\n",
         f"{NAME}: ${{{{ secrets.{NAME} || secrets.{OTHER} }}}}\n",
         f"curl -d {OTHER}={REFERENCE}&grant_type=client_credentials",
+        f"{OTHER}={REFERENCE} ./deploy-everything.sh",
+        f"      {NAME}: ${{{{ secrets['{NAME}'] }}}}\n",
+        f"      {NAME}: ${{{{ secrets.{NAME} || '' || secrets.{OTHER} || '' }}}}\n",
     ],
 )
 def test_a_workflow_line_that_only_names_a_secret_passes(text: str, mode: str) -> None:
@@ -166,6 +169,9 @@ def test_a_workflow_line_that_only_names_a_secret_passes(text: str, mode: str) -
         f"      {NAME}: {REFERENCE}\n      {OTHER}: {LITERAL}\n",
         f"{{{NAME}: {REFERENCE}, {OTHER}: {LITERAL}}}",
         f"      {NAME}: {REFERENCE}{LITERAL}\n",
+        f"      {NAME}: {REFERENCE}-{LITERAL}\n",
+        f"      {NAME}: '{REFERENCE}''{LITERAL}'\n",
+        f"      {NAME}: ${{{{ secrets['{NAME}'] }}}}{LITERAL}\n",
         f"      {NAME}: {LITERAL}{REFERENCE}\n",
         f'      {NAME}: "{REFERENCE}{LITERAL}"\n',
         f"      {NAME}: ${{{{ secrets.{NAME} || '{LITERAL}' }}}}\n",

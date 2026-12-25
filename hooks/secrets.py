@@ -89,7 +89,7 @@ _STANDARD_PATTERNS: list[_Pattern] = [
             rf"""(?P<reference_quote>["'])(?P<reference>(?-i:{_SECRET_REFERENCE_RE.pattern}))(?P=reference_quote)(?!\s*:)|"""
             r"(?:PASSWORD|(?<!/)PASSWD|SECRET|API_KEY|PRIVATE_KEY|ACCESS_TOKEN)(?:\s*(?:=(?!=)|:)\s*"
             r"""(?:(?P<quote>["'])(?P<quoted>[^\s"'$<{]{8,})|(?P<bare>[^\s"'$<{]{8,})"""
-            r"""|["']?\$\{\{\s*secrets\.\w+\s*(?:\}\}[a-z0-9][^\s"'$<{]{7,}|\|\|[^}\n]{0,200}?'[^\s']{8,}'))"""
+            r"""|["']?\$\{\{\s*secrets(?:\.\w+|\['\w+'\])\s*(?:\}\}["']{0,2}[\w.+~-][^\s"'$<{]{7,}|\|\|[^}\n]{0,200}?'[^\s']{8,}'))"""
             r"""|["']\s*:\s*(?P<json_quote>["'])(?P<json_quoted>[^\s"'$<{]{8,}))""",
             re.IGNORECASE,
         ),
