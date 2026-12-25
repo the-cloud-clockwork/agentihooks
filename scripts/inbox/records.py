@@ -620,8 +620,8 @@ class Records:
                 raise
 
     def _holds(self, step: Step, name: str) -> bool:
-        found, _ = self._run(self._last_all([*step.writes]))
-        return any(last is not None and (last.headers or {}).get(STEP) == name for last in found)
+        found: list[nats_batch.Last | None] = self._run(self._last_all([*step.writes]))[0]
+        return any(last is not None and last.headers.get(STEP) == name for last in found)
 
     def _holds_after_all(self, step: Step, name: str) -> bool:
         """Whether step is stored once the server took every message sent before now, the last of step's too: it takes
