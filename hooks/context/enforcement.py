@@ -505,7 +505,7 @@ def _enforcement_message(msg: dict) -> str:
         try:
             message = doctrine_triggers.section_message(str(msg.get("section", "")))
         except ValueError as e:
-            message = f"SECTION UNAVAILABLE: {e}"
+            message = message or f"SECTION UNAVAILABLE: {e}"
     return message
 
 

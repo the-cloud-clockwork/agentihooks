@@ -318,7 +318,9 @@ and `path` fields but requires an absolute path.
 
 `--type section --section <id>` names a [doctrine](progressive-disclosure.md) section. It is told as the section's digest
 and the command that reads it whole, both taken from the session's own home at delivery. A section the home does not
-hold, or one without a digest, is refused; a home that loses it later says `SECTION UNAVAILABLE`.
+hold, or one without a digest, is refused; a home that loses it later says `SECTION UNAVAILABLE`. An entry of a bundle or
+profile file may carry a `message` beside its `section`: a home that keeps no digest for the section, such as one whose
+profile declares no disclosure, is then told that message.
 
 ---
 
