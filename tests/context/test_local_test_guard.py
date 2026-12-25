@@ -803,7 +803,6 @@ def test_the_quoted_text_of_a_message_is_not_a_command(command: str, monkeypatch
         'agentihooks cron add "$(pytest -q)"',
         'agentihooks cron add "$(echo "a b"; pytest -q)"',
         'agentihooks cron add "$(echo $(pytest -q))"',
-        "agentihooks cron add \"$(cat <<E\nrun `pytest -q` now\nE\n)\"",
         "python3 -c \"$(cat <<'E'\nimport pytest; pytest.main()\nE\n)\"",
         "agentihooks cron add 'one; two'; pytest -q",
         "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\"; pytest -q",
@@ -819,11 +818,18 @@ def test_a_real_run_beside_or_behind_quoted_text_stays_blocked(command: str, mon
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c \"$(cat <<'E'\npytest -q\nE\n)\"",
+        'agentihooks cron add "$(cat <<E\nrun `pytest -q` now\nE\n)"',
+        "cat <<E\nit's $(pytest -q)\nE",
+    ],
+)
 @pytest.mark.feature("local-test-guard-quoted-text")
-def test_a_shell_given_a_heredoc_as_its_script_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_a_heredoc_really_starts_is_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    command = "bash -c \"$(cat <<'E'\npytest -q\nE\n)\""
     with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
