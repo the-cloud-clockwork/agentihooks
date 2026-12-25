@@ -580,6 +580,18 @@ def test_a_member_counts_base_settings_its_environment_delivers(
     assert "fixture-delivered" not in json.dumps(member) + output
 
 
+@pytest.mark.feature("hive-compare-host-tables")
+def test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = "BARE_KEY=\nexport QUOTED_KEY=''\nUNCLOSED_KEY='fixture\nREFERRED_KEY=${ELSEWHERE_KEY}\n"
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": lines})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["settings"] == ["REFERRED_KEY", "UNCLOSED_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    assert "  settings missing REFERRED_KEY\n" in capsys.readouterr().out
+
+
 @pytest.mark.feature("hive-compare-delivered-settings")
 def test_an_environment_name_no_base_list_holds_is_never_published(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

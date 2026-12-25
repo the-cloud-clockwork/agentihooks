@@ -140,13 +140,22 @@ def _installed(path: Path) -> dict:
 
 
 def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
+    from dotenv import dotenv_values
+
     from hooks.context.credential_guard import dotenv_keys
     from scripts import openbao_kv
     from scripts.hive import setup
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
     files = [home / ".env", *sorted(state.glob("*.env"))]
-    names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
+    names = {
+        key
+        for path in files
+        if path.name != "hive-container.env"
+        for held in [dotenv_values(path, interpolate=False)]
+        for key in cast(list[str], dotenv_keys(path))
+        if held.get(key) != "" or environ.get(key)
+    }
     bao = openbao_kv.from_env(environ)
     if bao:
         catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
