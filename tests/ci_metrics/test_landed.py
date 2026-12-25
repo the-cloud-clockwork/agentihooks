@@ -42,6 +42,8 @@ class Github:
         self.pulls: dict[str, list[dict[str, Any]]] = {}
         self.broken: set[str] = set()
         self.since: dict[str, str] = {}
+        self.asked: set[str] = set()
+        self.last_merge = UNTIL
 
     def add(self, name: str, branch: str, commits: list[Any], default: str = "main") -> None:
         self.defaults[name] = default
@@ -60,10 +62,26 @@ class Github:
         assert "email" not in given["query"]
         if given["name"] in self.broken:
             raise subprocess.CalledProcessError(1, command, "", "HTTP 502")
-        found = self.history(given) if "history(" in given["query"] else self.named(given["query"])
+        if "history(" in given["query"]:
+            found = self.history(given)
+        elif "states:MERGED" in given["query"]:
+            found = self.merged(given["branch"])
+        else:
+            found = self.named(given["query"])
         return subprocess.CompletedProcess(command, 0, json.dumps({"data": {"repository": found}}), "")
 
+    def merged(self, branch: str) -> dict[str, Any]:
+        when = self.last_merge.isoformat()
+        nodes = [
+            {"mergedAt": when, "updatedAt": when}
+            for pulls in self.pulls.values()
+            for pull in pulls
+            if pull["merged"] and pull["baseRefName"] == branch
+        ]
+        return {"pullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}
+
     def named(self, query: str) -> dict[str, Any]:
+        self.asked.update(sha for _, sha in ALIASED.findall(query))
         return {
             alias: {"associatedPullRequests": {"nodes": self.pulls.get(sha, [])}}
             for alias, sha in ALIASED.findall(query)
@@ -172,8 +190,20 @@ def test_a_direct_push_carries_no_pull_request(github: Github, store: Store) -> 
         {"number": 8, "merged": True, "baseRefName": "main"},
         {"number": 9, "merged": False, "baseRefName": "dev"},
     ]
+    github.pulls["elsewhere"] = [{"number": 10, "merged": True, "baseRefName": "dev"}]
     assert entry.main(ARGS) == 0
     assert {row["sha"]: row["pull_request"] for row in store.rows()} == {"bb1": 0, "bb2": 0}
+    assert github.asked == {"bb1", "bb2"}
+
+
+@pytest.mark.feature("ci-landed-commits")
+def test_github_is_asked_only_about_commits_up_to_the_last_merge(github: Github, store: Store) -> None:
+    github.add("agentihub", "dev", [commit("cc2", "Pushed later", 1), commit("cc1", "Merge the branch", 5)])
+    github.pulls["cc1"] = [{"number": 11, "merged": True, "baseRefName": "dev"}]
+    github.last_merge = UNTIL - timedelta(hours=4)
+    assert entry.main(ARGS) == 0
+    assert {row["sha"]: row["pull_request"] for row in store.rows()} == {"cc1": 11, "cc2": 0}
+    assert github.asked == {"cc1"}
 
 
 @pytest.mark.feature("ci-landed-commits")

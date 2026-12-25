@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_metrics/test_landed.py::test_a_squash_merge_carries_the_number_that_ends_its_subject",
     "tests/ci_metrics/test_landed.py::test_a_direct_push_carries_no_pull_request",
+    "tests/ci_metrics/test_landed.py::test_github_is_asked_only_about_commits_up_to_the_last_merge",
     "tests/ci_metrics/test_landed.py::test_a_commit_without_a_squash_number_takes_the_merged_pull_request_github_names",
     "tests/ci_metrics/test_landed.py::test_a_repository_without_dev_counts_its_default_branch",
     "tests/ci_metrics/test_landed.py::test_a_repeated_run_reads_from_the_newest_stored_commit_and_builds_the_same_ids",
