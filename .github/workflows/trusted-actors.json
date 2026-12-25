@@ -1,8 +1,0 @@
-{
-  "actors": [
-    "nestorcolt",
-    "agenticore-app[bot]",
-    "tcc-main-ci[bot]"
-  ],
-  "queue_actor": "github-merge-queue[bot]"
-}

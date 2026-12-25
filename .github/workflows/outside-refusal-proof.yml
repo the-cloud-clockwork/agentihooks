@@ -1,0 +1,18 @@
+name: Outside refusal proof
+on: pull_request
+permissions: {}
+jobs:
+  proof:
+    name: ${{ matrix.set }}
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [anton-oss, anton-oss-queue]
+    runs-on: ${{ matrix.set }}
+    timeout-minutes: 5
+    steps:
+      - name: A step marked to run always
+        if: always()
+        run: echo "a step ran on ${{ matrix.set }}"
+      - name: A plain step
+        run: echo "a plain step ran on ${{ matrix.set }}"
