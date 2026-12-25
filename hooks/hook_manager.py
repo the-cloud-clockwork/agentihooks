@@ -1503,15 +1503,6 @@ def _fit_pretool(blocks: list[tuple[str, str]]) -> str:
     return fit(blocks, budget_chars(), sep="\n\n")
 
 
-def _record_broadcasts(payload: dict[str, Any], context: str) -> None:
-    try:
-        from hooks.context.broadcast import record_told
-
-        record_told(payload.get("session_id", ""), context, payload.get("agent_id", ""))
-    except Exception as e:
-        log("broadcast delivery record failed", {"error": str(e)})
-
-
 def on_pre_tool_use(payload: dict[str, Any]) -> None:
     """Handle PreToolUse event.
 
@@ -1861,7 +1852,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     from hooks.config import (
         BRAIN_ENABLED,
-        BROADCAST_ENABLED,
         QUOTA_USAGE_INJECTION_ENABLED,
     )
     from hooks.targets.capabilities import can_inject_context
@@ -1911,17 +1901,9 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("brain_adapter tool-call refresh failed", {"error": str(e)})
 
-    if BROADCAST_ENABLED:
-        try:
-            from hooks.context.broadcast import context_kind, get_pretool_context
+    from hooks.context import broadcast as _broadcast
 
-            _broadcast_ctx = get_pretool_context(
-                session_id, claim_unseen=_can_inject_pretool, agent_id=payload.get("agent_id", "")
-            )
-            if _broadcast_ctx:
-                _pretool_blocks.append((context_kind(_broadcast_ctx), _broadcast_ctx))
-        except Exception as e:
-            log("broadcast pretool failed", {"error": str(e)})
+    _pretool_blocks.extend(_broadcast.pretool_blocks(payload, session_id, _can_inject_pretool))
 
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
@@ -1935,7 +1917,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     _pretool_context = _fit_pretool(_pretool_blocks)
     _enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
     if _can_inject_pretool:
-        _record_broadcasts(payload, _pretool_context)
+        _broadcast.record_told(session_id, _pretool_context, payload.get("agent_id", ""))
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -2079,14 +2061,15 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
             if project_context:
                 inject_context(project_context, also_log=False, skip_compression=True)
             if BROADCAST_ENABLED:
-                from hooks.context.broadcast import get_posttool_context
+                from hooks.context.broadcast import get_posttool_context, record_told
+                from hooks.targets import emitter
 
                 broadcast_context = get_posttool_context(_trace_session_id)
                 if broadcast_context:
-                    from hooks.targets import emitter
-
                     inject_context(broadcast_context, also_log=False, skip_compression=True)
-                    emitter.when_last_sent(partial(_record_broadcasts, payload, broadcast_context))
+                    emitter.when_last_sent(
+                        partial(record_told, _trace_session_id, broadcast_context, payload.get("agent_id", ""))
+                    )
             if ENFORCEMENT_INJECTION_ENABLED:
                 from hooks.context.enforcement import get_posttool_enforcements
 
@@ -2719,7 +2702,7 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
         from hooks.context.broadcast import forget_told
 
         forget_told(payload.get("agent_id") or session_id)
-    except Exception as e:
+    except (ImportError, OSError) as e:
         log("broadcast compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
