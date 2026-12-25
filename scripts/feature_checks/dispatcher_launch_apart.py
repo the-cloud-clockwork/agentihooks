@@ -10,9 +10,10 @@ SEAT = "dispatcher@probe"
 FAILED = "dispatcher spawn failed: probe"
 
 
-def _pass(held: bool) -> tuple[list[str], bool, bool]:
+def _pass(held: bool = False, taken: bool = False) -> tuple[list[str], bool, bool]:
     """The lines of one pass, whether it left one launch to a process it did not wait for, and whether it placed the
-    dispatcher or reserved the seat itself beside a reservation already ``held``."""
+    dispatcher or reserved the seat itself beside a reservation already ``held``. Another pass wins the reservation
+    where it is ``taken``."""
     from scripts.swarm import dispatch_seat, master_fallback, seat_launch, seat_spawn
 
     def key(*parts: str) -> str:
@@ -21,10 +22,14 @@ def _pass(held: bool) -> tuple[list[str], bool, bool]:
     def members(name: str) -> set[str]:
         return {SEAT} if held and name == seat_launch.index(store, "probe") else set()
 
+    def reserve(name: str, value: str, nx: bool = False, px: int = 0) -> bool | None:
+        return None if nx and taken else True
+
     store: Any = MagicMock()
     store.key.side_effect = key
     store.agents.return_value = []
     store.redis.smembers.side_effect = members
+    store.redis.set.side_effect = reserve
     store.redis.mget.return_value = ["reservation"]
     store.redis.lrange.return_value = [f'["{FAILED}"]']
     found = [{"id": "probe"}]
@@ -42,15 +47,16 @@ def _pass(held: bool) -> tuple[list[str], bool, bool]:
     ):
         process.Popen.return_value.pid = 1
         lines = dispatch_seat.run("probe", MagicMock(), store, MagicMock(held=None), {}, 1)
-    starts = [one.kwargs.get("start_new_session") for one in process.Popen.call_args_list]
-    apart = starts == [True] and not process.Popen.return_value.mock_calls
+    detached = [one.kwargs.get("start_new_session") for one in process.Popen.call_args_list] == [True]
+    apart = detached and [name for name, _, _ in process.mock_calls] == ["Popen"]
     return lines, apart, place.called or (held and store.redis.set.called)
 
 
 def apart() -> bool:
-    """Whether a pass leaves the launch to its own process after a failed one, and only tells the lines of the last
-    launch while the seat is reserved."""
+    """Whether a pass tells a failed launch and leaves the next one to its own process, and starts none while the seat
+    is reserved or once another pass reserved it first."""
     from scripts.swarm import seat_launch
 
     started = seat_launch.STARTED.format(lane="dispatch", pid=1, seat=SEAT)
-    return _pass(held=False) == ([FAILED, started], True, False) and _pass(held=True) == ([FAILED], False, False)
+    quiet = ([FAILED], False, False)
+    return _pass() == ([FAILED, started], True, False) and _pass(held=True) == quiet == _pass(taken=True)
