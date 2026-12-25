@@ -36,6 +36,7 @@ def stored_in_one_step() -> bool:
     lab.grade.return_value = lab._merge_group.return_value = None
     lab._supersede.return_value = lab._replace_others.return_value = {}
     lab._merge_resolution.side_effect = resolution
+    lab.builds.wait.return_value = None
     lab.ports.expander.expand.return_value = scheduler.Plan(HEAD, BASE, {})
     installed: Any = scheduler.Scheduler
     installed._start(lab, _request(BASE), "probe", "", 0, "probe", 0)
