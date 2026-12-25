@@ -15,6 +15,16 @@ LINK = "https://github.com/owner/repo/actions/runs/{}/job/{}"
 GITHUB_CALL_SECONDS = 0.4
 
 
+@pytest.fixture(autouse=True)
+def tests_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Work in a checkout whose Tests workflow starts on pull requests, and return that workflow file."""
+    workflow = tmp_path / ".github/workflows/test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(yaml.safe_dump({"on": {"pull_request": {"branches": ["dev"]}}, "jobs": {}}))
+    monkeypatch.chdir(tmp_path)
+    return workflow
+
+
 def _verify(monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]], jobs: dict[str, Any]) -> tuple[str, list[str]]:
     from scripts import ci_tests_start
 
@@ -293,7 +303,7 @@ def test_command_passes_the_started_run_wait(monkeypatch: pytest.MonkeyPatch) ->
     ids=["no-trigger", "trigger", "other-event"],
 )
 def test_the_start_check_waits_only_for_a_run_the_checked_out_branch_can_start(
-    tmp_path: Path,
+    tests_workflow: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     on: dict[str, Any],
@@ -303,10 +313,7 @@ def test_the_start_check_waits_only_for_a_run_the_checked_out_branch_can_start(
     """The protected grade checks out the base branch, so a head that drops its own trigger is still waited for."""
     from scripts import ci_tests_start
 
-    workflow = tmp_path / ".github/workflows/test.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(yaml.safe_dump({"on": on, "jobs": {}}))
-    monkeypatch.chdir(tmp_path)
+    tests_workflow.write_text(yaml.safe_dump({"on": on, "jobs": {}}))
     calls: list[str] = []
 
     def verify(*args: str, **kwargs: object) -> str:

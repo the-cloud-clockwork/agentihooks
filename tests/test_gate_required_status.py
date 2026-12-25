@@ -143,8 +143,16 @@ def test_an_aggregator_from_another_tests_run_on_the_head_never_decides(monkeypa
     assert _report(monkeypatch, runs).state() == "failure"
 
 
+def _checkout(root: Path, monkeypatch: pytest.MonkeyPatch, *events: str) -> None:
+    workflow = root / ".github/workflows/test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(yaml.safe_dump({"on": dict.fromkeys(events), "jobs": {}}))
+    monkeypatch.chdir(root)
+
+
 @pytest.mark.feature("gate-required-waits-for-aggregator")
-def test_no_pull_request_tests_run_holds_gate_required_pending(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_pull_request_tests_run_holds_gate_required_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _checkout(tmp_path, monkeypatch, "pull_request", "merge_group")
     runs = [_run("Gate — Protected", 2), _run("Gate — Required", 15, suite=71)]
     assert _report(monkeypatch, runs, pull_runs=0).state() == "pending"
 
@@ -169,10 +177,7 @@ def test_the_protected_grade_decides_alone_only_when_no_pull_request_run_can_exi
     pull_runs: int,
     state: str,
 ) -> None:
-    workflow = tmp_path / ".github/workflows/test.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(yaml.safe_dump({"on": {"merge_group": None, "workflow_dispatch": None}, "jobs": {}}))
-    monkeypatch.chdir(tmp_path)
+    _checkout(tmp_path, monkeypatch, "merge_group", "workflow_dispatch")
     monkeypatch.setattr(gate_required_status.ci_jobs, "protected_job", lambda *args: None)
     runs = [_run("Gate — Required", 9, conclusion=aggregator)] if aggregator else []
     github = _report(monkeypatch, runs, "--protected", protected, pull_runs=pull_runs)
