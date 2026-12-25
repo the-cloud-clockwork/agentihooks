@@ -2635,8 +2635,8 @@ class MirrorExpander:
 
     def _manifest(self, mirror: Mirror, request: GradeRequest) -> dict[str, Any]:
         """Return the dependency manifest of the nearest commit on the base's first parent chain that has one stored."""
-        ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
-        manifest = self.manifests(request.repo, ancestry)
+        ancestry = self._git(mirror, "rev-list", "--first-parent", request.base)
+        manifest = self.manifests(request.repo, ancestry.split())
         if manifest is None:
             raise ValueError(f"no dependency manifest at or before {request.base}")
         return manifest
