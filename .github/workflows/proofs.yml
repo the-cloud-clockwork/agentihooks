@@ -1,5 +1,4 @@
 name: Proofs
-run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
 
 on:
   workflow_dispatch:
@@ -9,9 +8,9 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
+        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox]
       base:
-        description: Base revision for mutation, mutation gate or Semgrep scope, or the dev commit the lab plants are cut from
+        description: Base revision for mutation or Semgrep scope, or the dev commit the lab plants are cut from
         required: true
         default: origin/dev
       tests:
@@ -48,11 +47,6 @@ on:
         type: string
         required: false
         default: ''
-      head:
-        description: Commit of dev the mutation gate grades; empty grades the commit the run starts on
-        type: string
-        required: false
-        default: ''
 
 concurrency:
   group: ${{ format('focused-proof-{0}', github.run_id) }}
@@ -75,12 +69,6 @@ jobs:
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  mutation-gate:
-    if: inputs.proof == 'mutation-gate'
-    uses: ./.github/workflows/mutation-gate.yml
-    with:
-      base: ${{ inputs.base }}
 
   mutation-stats:
     if: inputs.proof == 'mutation-stats'
