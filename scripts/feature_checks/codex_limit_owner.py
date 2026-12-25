@@ -1,16 +1,25 @@
 """Live check that a Codex install and its removal keep a start file limit the operator set and handle only their own,
-played by the installed adapter in temporary homes."""
+played by the installed adapter in a new process and new homes."""
 
+import os
+import subprocess
+import sys
 from collections.abc import Callable
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any
-from unittest.mock import patch
 
+ROOT = Path(__file__).resolve().parents[2]
+SECONDS = 60
 LIMIT = "project_doc_max_bytes"
 LEAST, HIS = 65_536, 20_000
+PLAY = """
+import sys
+from pathlib import Path
+from scripts.feature_checks import codex_limit_owner
+
+sys.exit(not codex_limit_owner.played(Path(sys.argv[1])))
+"""
 Step = Callable[[Path], None]
 
 
@@ -46,29 +55,36 @@ def _adapter(home: Path) -> Any:
     return Probe()
 
 
-def _left(*steps: Step) -> int | None:
-    """The limit a new home holds after these steps."""
-    with TemporaryDirectory() as folder:
-        home = Path(folder)
+def played(folder: Path) -> bool:
+    """Whether his limit stays through installs and a removal, and an install sets and removes its own, each time in a
+    new home under ``folder``."""
+
+    def left(*steps: Step) -> int | None:
+        home = Path(mkdtemp(dir=folder))
         for step in steps:
             step(home)
         return _adapter(home)._load_toml(home / "config.toml").get(LIMIT)
 
+    return (
+        left(_install) == LEAST
+        and left(_install, _install, _remove) is None
+        and left(_install, _forget, _install, _remove) is None
+        and left(_install, _set(HIS), _install, _remove) == HIS
+        and all(
+            left(_set(value), _install, _install) == value == left(_set(value), _install, _install, _remove)
+            for value in (HIS, LEAST)
+        )
+    )
+
 
 def kept() -> bool:
-    """Whether his limit stays through installs and a removal, and an install sets and removes its own."""
-    with (
-        patch("scripts.targets.codex_target.clear_managed_mcp"),
-        patch("scripts.targets._common.managed_mcp_names", return_value=[]),
-        redirect_stdout(StringIO()),
-    ):
-        return (
-            _left(_install) == LEAST
-            and _left(_install, _install, _remove) is None
-            and _left(_install, _forget, _install, _remove) is None
-            and _left(_install, _set(HIS), _install, _remove) == HIS
-            and all(
-                _left(_set(value), _install, _install) == value == _left(_set(value), _install, _install, _remove)
-                for value in (HIS, LEAST)
-            )
+    """Whether all of it holds in a new process that knows only an empty home."""
+    with TemporaryDirectory() as folder:
+        done = subprocess.run(
+            [sys.executable, "-c", PLAY, folder],
+            cwd=ROOT,
+            env={"HOME": folder, "PATH": os.defpath},
+            capture_output=True,
+            timeout=SECONDS,
         )
+    return done.returncode == 0

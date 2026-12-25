@@ -13,7 +13,8 @@
     "tests/test_codex_target.py::TestStartFileLimit::test_the_limit_alone_on_record_keeps_the_warning_about_the_posture",
     "tests/test_codex_target.py::TestStartFileLimit::test_the_doctor_accepts_a_limit_below_the_start_file",
     "tests/profiles/test_native_install.py::test_an_install_and_an_uninstall_keep_the_limit_the_operator_set",
-    "tests/test_codex_limit_owner_check.py::test_the_registered_check_passes_and_leaves_the_real_home_alone",
+    "tests/test_codex_limit_owner_check.py::test_the_registered_check_passes_in_a_new_process",
+    "tests/test_codex_limit_owner_check.py::test_the_check_passes_in_this_process_too",
     "tests/test_codex_limit_owner_check.py::test_the_check_fails_once_a_step_always_writes_or_always_removes_the_limit",
     "tests/test_codex_limit_owner_check.py::test_the_check_fails_once_the_record_is_lost"
   ]
