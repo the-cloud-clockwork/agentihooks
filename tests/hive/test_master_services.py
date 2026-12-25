@@ -121,6 +121,19 @@ def test_a_declared_gws_needs_the_address_and_deletes_the_shared_sign_in_without
 
 
 @pytest.mark.feature("hive-master-services-restored")
+@pytest.mark.parametrize(("declared", "kept"), [(("gws",), False), (("openbao",), True)])
+def test_only_a_declared_gws_deletes_the_kept_program_that_hides_the_wrapper(
+    tmp_path: Path, services: dict[str, object], declared: tuple[str, ...], kept: bool
+) -> None:
+    program, other = (tmp_path / ".local" / "bin" / name for name in ("gws", "gh"))
+    program.parent.mkdir(parents=True)
+    for path in (program, other):
+        path.write_text("fixture")
+    assert master_services.restore(declared, _trusted(tmp_path), tmp_path) == []
+    assert (program.exists(), other.exists()) == (kept, True)
+
+
+@pytest.mark.feature("hive-master-services-restored")
 def test_an_absent_or_disabled_login_is_reported(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
