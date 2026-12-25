@@ -308,7 +308,8 @@ def test_a_handoff_successor_launches_on_the_desired_harness_with_the_original_p
         },
     }
     argv, placed = _spawn(tmp_path, monkeypatch, {MASTER: {"agent": new}}, task)
-    assert argv[argv.index("--agent") + 1] == new and placed.harness == new and placed.choice == "forced"
+    assert argv[argv.index("--agent") + 1] == new and placed.harness == new
+    assert placed.choice == ("other" if new == "claude" else "forced")
     assert argv[argv.index("--profile") + 1] == "master-overlay"
     passed = argv[argv.index("--") + 1 :]
     assert passed[-len(FRONTIER[new]) :] == FRONTIER[new]
