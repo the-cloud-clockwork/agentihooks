@@ -267,6 +267,7 @@ def progress_email_bundle(
     rules = f"def spelled(link):\n    return {spelled}\n\n\ndef timed_out(text):\n    return {timed_out}\n"
     names = f"READS = {reads}\nrepo_name_from_cwd = read_state = read_history = None\n"
     (folder / "_state.py").write_text(f"{names}\n\n{rules}")
+    (folder.parent / "SKILL.md").write_text("Send the progress email.\n")
     return {"bundle": {"path": str(root)}}
 
 
@@ -2067,3 +2068,44 @@ def test_the_compare_refusal_check_fails_once_the_one_line_is_lost(monkeypatch: 
         monkeypatch.setattr(cli, "_compare", lambda base, required, sections: len(scope.members(cli.redis_client())))
     assert hive_compare_refusal.probe() is not bool(fault)
     assert fresh_proof._observe("hive-compare-refusal")
+
+
+@pytest.mark.feature("bundle-skill-round-words")
+@pytest.mark.parametrize(
+    ("path", "text", "expected"),
+    [
+        (".claude/skills/trim/reference/levers.md", "What stayed after three passes.", True),
+        (".claude/skills/trim/reference/levers.md", "What stayed after three rounds.", False),
+        (".codex/skills/trim/agents/openai.yaml", "prompt: Merge after\n  two rounds.", False),
+        ("profiles/master/.claude/skills/trim/evals/evals.json", '["After Three Rounds"]', False),
+        ("profiles/master/.codex/skills/trim/SKILL.md", "Merge after two rounds.", False),
+        ("docs/history.md", "Merged after two rounds.", True),
+    ],
+)
+def test_the_skill_words_check_fails_once_a_bundle_skill_tells_of_review_rounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, text: str, expected: bool
+) -> None:
+    clean, told = tmp_path / ".claude/skills/clean/SKILL.md", tmp_path / path
+    for file, words in ((clean, "Land on dev at once."), (told, text)):
+        file.parent.mkdir(parents=True)
+        file.write_text(words)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path)}})
+    assert fresh_proof.CHECKS["bundle-skill-round-words"]() is expected
+
+
+@pytest.mark.feature("bundle-skill-round-words")
+def test_the_skill_words_check_fails_without_a_bundle_or_a_skill_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state: dict[str, Any] = {}
+    monkeypatch.delenv("AGENTIHOOKS_BUNDLE_PATH", raising=False)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    check = fresh_proof.CHECKS["bundle-skill-round-words"]
+    assert check() is False
+    state["bundle"] = {"path": str(tmp_path)}
+    assert check() is False
+    monkeypatch.setenv("AGENTIHOOKS_BUNDLE_PATH", str(tmp_path))
+    state.clear()
+    (tmp_path / ".claude/skills/clean").mkdir(parents=True)
+    (tmp_path / ".claude/skills/clean/SKILL.md").write_text("Land on dev at once.")
+    assert check() is True
