@@ -26,9 +26,11 @@ LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch
 QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
 DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
+GATE_DOCKER_ROUTED = DOCKER_ROUTED.replace("needs.mutation-plan", "needs.gate-mutation-plan")
+
 
 def pool(label):
-    route = label if label in (QUEUED, DOCKER_ROUTED) else f"'{label}'"
+    route = label if label in (QUEUED, DOCKER_ROUTED, GATE_DOCKER_ROUTED) else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
@@ -60,6 +62,14 @@ MOVED = {
     ("ci-lab-image.yml", "refresh"): LIGHT,
     ("proofs.yml", "mutation"): BATCH,
     ("proofs.yml", "mutation-stats"): BATCH,
+    ("proofs.yml", "gate-mutation"): LIGHT,
+    ("proofs.yml", "gate-mutation-plan"): QUEUED,
+    ("proofs.yml", "gate-mutation-probe"): BATCH,
+    ("proofs.yml", "gate-mutation-refine"): LIGHT,
+    ("proofs.yml", "gate-mutation-replan"): LIGHT,
+    ("proofs.yml", "gate-mutation-shard"): BATCH,
+    ("proofs.yml", "gate-mutation-stats"): GATE_DOCKER_ROUTED,
+    ("proofs.yml", "gate-mutation-stats-seed"): LIGHT,
     ("test.yml", "docs"): QUEUED,
     ("access-audit.yml", "audit"): LIGHT,
     ("branch-lanes.yml", "grade"): LIGHT,
