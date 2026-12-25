@@ -11,8 +11,6 @@ import yaml
 from scripts.swarm_v2 import worker_image
 from tests.carried_jobs import carried
 
-pytestmark = pytest.mark.feature("worker-tools-registry-copy")
-
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = ROOT / "docker/swarm-node"
 REPOSITORY = "ghcr.io/the-cloud-clockwork/agentihooks-worker-base"
@@ -99,6 +97,7 @@ def copy_tools(tmp_path: Path, private: str = "") -> tuple[subprocess.CompletedP
     return result, store, tools
 
 
+@pytest.mark.feature("worker-tools-registry-copy")
 def test_the_locked_tools_are_uploaded_under_one_manifest_keyed_by_their_checksums(tmp_path: Path) -> None:
     result, store, tools = copy_tools(tmp_path)
     assert result.returncode == 0, result.stderr
@@ -117,6 +116,7 @@ def test_the_locked_tools_are_uploaded_under_one_manifest_keyed_by_their_checksu
     assert "job-token" not in result.stdout + result.stderr + (store / "calls").read_text()
 
 
+@pytest.mark.feature("worker-tools-registry-copy")
 def test_a_present_tools_copy_is_left_alone(tmp_path: Path) -> None:
     assert copy_tools(tmp_path)[0].returncode == 0
     store = tmp_path / "store"
@@ -128,12 +128,14 @@ def test_a_present_tools_copy_is_left_alone(tmp_path: Path) -> None:
     assert {line.split()[0] for line in (store / "calls").read_text().splitlines()} == {"GET", "HEAD"}
 
 
+@pytest.mark.feature("worker-tools-registry-copy")
 def test_a_tools_copy_anonymous_reads_cannot_open_fails_the_job(tmp_path: Path) -> None:
     result, _, _ = copy_tools(tmp_path, private="yes")
     assert result.returncode == 1
     assert "make the package public" in result.stderr
 
 
+@pytest.mark.feature("worker-tools-registry-copy")
 def test_every_locked_tool_is_named_by_the_copy_and_read_from_its_repository() -> None:
     lock = json.loads((INPUTS / "versions.lock").read_text())
     named = {tool["sha256"] for tool in lock["tools"].values() if "sha256" in tool}
@@ -144,6 +146,7 @@ def test_every_locked_tool_is_named_by_the_copy_and_read_from_its_repository() -
     assert f"--copies {REPOSITORY}\n" in (INPUTS / "Dockerfile").read_text()
 
 
+@pytest.mark.feature("worker-tools-registry-copy")
 def test_dev_copies_the_locked_tools_whenever_a_lock_changes() -> None:
     workflow = carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-base.yml").read_text()))
     assert {
