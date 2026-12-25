@@ -1459,8 +1459,10 @@ def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_muc
 @pytest.mark.feature("herdr-native-resume")
 def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one() -> None:
     from hooks.lifecycle import herdr_resume
+    from scripts.swarm import herdr_resume_check
 
     check, report = fresh_proof.CHECKS["herdr-resume-reported"], herdr_resume.report
+    assert check is herdr_resume_check.herdr_resume_reported
 
     def swarm_forgotten(payload: Mapping[str, object], environ: Mapping[str, str], run: Callable[..., Any]) -> bool:
         return report(payload, {name: value for name, value in environ.items() if name != "AGENTIHOOKS_SWARM"}, run)
