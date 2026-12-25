@@ -335,7 +335,7 @@ state lives in the lab Redis.
 | `POST /priority` | `{"heads": [...], "class": "hotfix"}` | Marks the heads hotfix for six hours; a marked head is received in the hotfix class, with no quiet window | `{"priority": [...], "class": "hotfix", "expires_ms": <ms>}` |
 | `POST /pause` | `{"class": "<class>", "except": [...]}` | Holds every waiting head of the class but the excepted ones until resume | `{"paused": "<class>", "except": [...]}` |
 | `POST /resume` | none | Lifts every pause and answers the classes it held | `{"resumed": [...]}` |
-| `POST /flakes` | none | Changes nothing; reads the flaky rows of the last 168 hours from the lab object store, as [the export](#export-the-lab-flake-rows) does, and answers each row's test and unit key alone | `{"flakes": [{"test": "<test id>", "run": "<unit key>"}, ...]}` |
+| `POST /flakes` | none | Changes nothing; reads the flaky rows of the last 168 hours from the lab object store, as [the export](#export-the-lab-flake-rows) does, and answers each row's test, unit key and the UTC time its flakes object was written alone | `{"flakes": [{"test": "<test id>", "run": "<unit key>", "at": "<ISO time>"}, ...]}` |
 
 A control route answers only `POST` on its exact path. Every refusal changes nothing:
 

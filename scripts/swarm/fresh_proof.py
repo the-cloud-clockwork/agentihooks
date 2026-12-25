@@ -1018,6 +1018,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-gate-head-base": gate_head_base.matched,
     "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
+    "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,

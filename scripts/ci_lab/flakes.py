@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -32,21 +33,25 @@ def modified(objects: Objects, prefix: str) -> dict[str, float]:
     return _listed(cast(S3Objects, objects), prefix)
 
 
-def _rows(objects: Objects, since_s: float) -> bytes:
+def _written(objects: Objects, since_s: float) -> list[tuple[float, bytes]]:
     written = modified(objects, PREFIX)
-    return b"".join(objects.read(path) for path in sorted(written) if written[path] >= since_s)
+    return [(written[path], objects.read(path)) for path in sorted(written) if written[path] >= since_s]
 
 
 def week(objects: Objects, clock_ms: Callable[[], int]) -> list[dict[str, str]]:
-    """Return the test and unit key of every flaky row the export of the last 168 hours holds, in its order."""
-    lines = _rows(objects, clock_ms() / 1000 - WINDOW_HOURS * HOUR_S).splitlines()
-    rows = [json.loads(line) for line in lines if line.strip()]
-    return [{"test": row["test"], "run": row["run"]} for row in rows if row["outcome"] == "flaky"]
+    """Return the test, unit key and UTC write time of every flaky row the export of the last 168 hours holds, in its
+    order."""
+    return [
+        {"test": row["test"], "run": row["run"], "at": datetime.fromtimestamp(at, UTC).isoformat()}
+        for at, body in _written(objects, clock_ms() / 1000 - WINDOW_HOURS * HOUR_S)
+        for row in map(json.loads, filter(bytes.strip, body.splitlines()))
+        if row["outcome"] == "flaky"
+    ]
 
 
 def export(objects: LocalObjects | S3Objects, since_s: float, out: Path) -> Path:
     """Write the rows of every flakes object written at or after a time to out/lab-flakes.jsonl, in path order."""
-    rows = _rows(objects, since_s)
+    rows = b"".join(body for _, body in _written(objects, since_s))
     out.mkdir(parents=True, exist_ok=True)
     target = out / NAME
     target.write_bytes(rows)

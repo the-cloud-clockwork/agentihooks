@@ -60,7 +60,7 @@ def read_budget(repo: str, branch: str, run: Callable) -> dict | None:
 
 def with_lab(found: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, Any]:
     """The Actions budget ``found`` with the runs of the lab's flake rows counted in it, each named lab in the sources
-    of its test."""
+    of its test and each known time of a lab run in its times."""
     if not rows:
         return found
     tests = {test["test"]: test for name in ("over_budget", "retried") for test in found.get(name, [])}
@@ -69,6 +69,8 @@ def with_lab(found: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, Any
         test = tests.get(name, {"test": name, "runs": []})
         sources = {**dict.fromkeys(test["runs"], "actions"), **test.get("sources", {}), row["run"]: "lab"}
         tests[name] = {**test, "count": len(sources), "runs": sorted(sources), "sources": sources}
+        if row.get("at"):
+            tests[name]["times"] = {**test.get("times", {}), row["run"]: row["at"]}
     retried = list(tests.values())
     over = [test for test in retried if len(test["runs"]) >= BUDGET_RUNS]
     return {**found, "flaky_tests": len(retried), "over_budget": over, "retried": retried}
@@ -120,12 +122,14 @@ def _since_fix(repo: str, branch: str, test: dict[str, Any], run: Callable) -> t
     )
     repaired = merged or _github(repo, f"commits/{commit}", ".commit.committer.date", run)
     sources: dict[str, str] = test.get("sources") or {}
+    times: dict[str, str] = test.get("times") or {}
     current, before = [], []
     for run_id in test["runs"]:
-        if sources.get(run_id) == "lab":
+        lab = sources.get(run_id) == "lab"
+        if lab and run_id not in times:
             current.append(run_id)
             continue
-        created = _github(repo, f"actions/runs/{run_id}", ".created_at", run)
+        created = times[run_id] if lab else _github(repo, f"actions/runs/{run_id}", ".created_at", run)
         (before if seconds(created) < seconds(repaired) else current).append(run_id)
     return current, before
 

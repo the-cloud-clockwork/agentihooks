@@ -5,6 +5,7 @@ import io
 import json
 import os
 import time
+from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -56,3 +57,28 @@ def counted() -> bool:
     that refuses the token leaves the Actions budget as it is."""
     sources = [test.get("sources") for test in _budget(TOKEN)["over_budget"]]
     return sources == [{RUN: "actions", UNIT: "lab"}] and _budget("other")["over_budget"] == []
+
+
+def dated() -> bool:
+    """Whether a lab retry stored before the landed repair of its test is dropped, and one stored after it and one with
+    no known time still count."""
+    from scripts.ci_budget import flakes as budget
+    from scripts.ci_lab import flakes, objects
+
+    now_s = int(time.time())
+    repaired = datetime.fromtimestamp(now_s - 60, UTC).isoformat()
+
+    def github(command: list[str], **_: Any) -> Mock:
+        return Mock(stdout=repaired if command[2].endswith("/pulls") else "sha")
+
+    with TemporaryDirectory() as folder:
+        lab = objects.LocalObjects(Path(folder))
+        for unit, at in (("after", now_s), ("before", now_s - 120)):
+            path = f"{flakes.PREFIX}{unit}.jsonl"
+            lab.write_once(path, json.dumps({"test": TEST, "run": unit, "outcome": "flaky"}).encode())
+            os.utime(lab.root / path, (at, at))
+        rows = [*flakes.week(lab, lambda: now_s * 1000), {"test": TEST, "run": "undated"}]
+    over = budget.with_lab({}, rows)["over_budget"]
+    return [cast(Any, budget)._since_fix("/gone", "dev", test, github) for test in over] == [
+        (["after", "undated"], ["before"])
+    ]
