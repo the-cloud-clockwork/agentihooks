@@ -34,6 +34,7 @@ __all__ = [
     "gate_commit_ids",
     "main",
     "ungradable",
+    "within",
 ]
 
 COMMIT_ID_FIELDS: tuple[str, ...] = (
@@ -391,6 +392,14 @@ def gate_commit_ids(gate: StaticGate, graded_commit: str, head: str, base: str) 
     COMMIT_ID_FIELDS it reads; empty for a gate that reads none."""
     resolved = commit_ids(graded_commit, head, base)
     return {name: resolved[name] for name in COMMIT_ID_FIELDS if name in gate.reads}
+
+
+def within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
+    """Return the files under the paths, each a file or a folder; `.` names the whole tree."""
+    if "." in paths:
+        return dict(files)
+    folders = tuple(path.removesuffix("/") + "/" for path in paths)
+    return {path: blob for path, blob in files.items() if path in paths or path.startswith(folders)}
 
 
 def ci_only(workflow_text: str, reusable: Mapping[str, Any] | None = None) -> tuple[CiOnly, ...]:

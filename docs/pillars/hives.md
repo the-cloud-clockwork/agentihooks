@@ -4204,6 +4204,11 @@ Fencing stops a superseded agent or controller from acting after its replacement
   its hive.
 - **Returning hive.** Before it writes its first heartbeat, a hive that comes back terminates every fenced
   execution by its recorded process group. While one still runs it claims no starts.
+- **A pod of the hive is gone.** With `AGENTIHOOKS_HIVE_POD_IDENTITY` on, each pod ends its own fenced executions. The
+  pod that stays cannot see the processes of a gone one, so it clears that pod's fence only after 10 minutes on end with
+  no heartbeat and no headroom reading of the pod and no hook beat of the agent. A return of the pod, or a gap in the
+  watch, starts the 10 minutes again. A pod back under its name clears the fence of its former agent once nothing runs
+  under that name in it.
 - **Controller epoch.** Each controller holds a lease with an epoch. Starts and ledger writes carry it, and a
   write from an older epoch is refused with "the controller lease is stale". Release a lease by hand with
   `agentihooks swarm <id> controller release`.
@@ -6070,8 +6075,8 @@ above. 2 renders:
 - Half of the hive's CPU and memory requests and limits per pod. `ephemeral-storage` stays per pod, and `maxAgents`
   stays the hive's.
 
-Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller,
-the hive endpoint and the hive before a hive gets its second pod.
+Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller and
+the hive before a hive gets its second pod. The hive endpoint needs no setting: it honours a pod name in any request.
 
 Per pod sizes, by the values of two hives:
 

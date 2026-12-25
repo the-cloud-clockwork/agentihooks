@@ -4,7 +4,7 @@
   "evidence_class": "mocked: a recording stand in for the Anton herdr client answers herdr machine list, add, rename and remove with the 0.9.1 reply shapes captured in the SV2-HDR-01 live proof, and its status and schema replies are the SV2-HDR-01 captures; no herdr process, SSH connection or cluster runs in these cases",
   "input_sha256": {
     "herdr-registrations.json": "a5c5e29cfd985e820df102f0cdd0428f887ad397b288436a2d4874a03c56e8c0",
-    "herdr-capabilities.json": "c15bb685e5bb4e2f53aa9a51a8ee80701aebe75a222093d120787b4839c45940"
+    "herdr-capabilities.json": "051259bc451ce64fd054f2720cce8c20a63f25b8eafdb564d3e1e1de3ae84446"
   },
   "observed": {
     "checks": {

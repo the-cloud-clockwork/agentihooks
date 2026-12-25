@@ -3412,7 +3412,7 @@ grades each refused grade of the head again as a rerequest does.
 
 | Case | What happens |
 |---|---|
-| The head is a pull request head from a fork, or only a merge queue branch or no ref of the repository names it | Nothing is loaded and the refusal stands. A head counts as the repository's own when it is the tip of one of its branches, merge queue branches left out, or was pushed to a lab grade ref and no GitHub ref names it |
+| The head is a pull request head from a fork, or only a merge queue branch or no ref of the repository names it | Nothing is loaded and the refusal stands. A head counts as the repository's own when it is the tip of one of its branches, merge queue branches left out, when it is the head of a gate run and the dev branch reaches it, however far dev has moved on, or was pushed to a lab grade ref and no GitHub ref names it |
 | Its lock or `pyproject.toml` cannot be read | Nothing is loaded and the refusal stands |
 | A node could not load the packages, or not every node answered within 15 minutes | The try is spent; the pass prints `loading the packages of <head> once more` |
 | The second try failed too | `gave up loading the packages of <head>: its refusal stands`. `agentihooks ci lab rerequest` or a new push grades the head once dev carries the packages |
@@ -4127,6 +4127,18 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
 | `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
 | `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
+| `timing` | Only on the closed grade of a gate run on dev: the seconds of each part, `to start` from the gate run's ask to the start of the grade, `for a worker` until a worker took the unit that finished last, `running` while that unit ran, and `preparing or waiting to be read` for the rest: the preparation of the unit's tree and the wait for the pass that read its result |
+
+The pass that closes a gate run's grade also prints those seconds and names the longest part:
+
+```text
+gate <head> took 99 s: 60 s to start, 10 s for a worker, 9 s running, 20 s preparing or waiting to be read; longest: to start
+```
+
+A long `to start` or `preparing or waiting to be read` points at the scheduler's own pass, which starts heads, reads
+results and posts checks one after the other; a long `for a worker` at the queue. After a [refusal for its
+packages](#a-head-whose-packages-the-cache-lacks) the second grade's `to start` holds the refusal and the load. `tests/ci_lab/test_gate_times.py`
+covers this as `lab-gate-grade-times`.
 
 A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one
 per head and class: a second failure replaces its error. It shows beside any earlier grade of the head, is

@@ -28,7 +28,7 @@ class Runner:
             path.write_bytes(data)
         out = self.status if command[1:] == ["integration", "status"] else ""
         if command[1:] == ["--version"]:
-            out = "herdr 0.9.1"
+            out = "herdr 0.9.5"
         return subprocess.CompletedProcess(command, 0, out, "")
 
 

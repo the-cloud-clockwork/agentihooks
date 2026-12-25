@@ -1273,14 +1273,14 @@ def test_a_quota_notice_a_slave_took_from_its_seat_ends_with_that_slave(redis: A
     assert (inbox.get(item.id).state, inbox.pending_mail(slave_seated(store).name)) == ("done", [])
 
 
-def close_slave_seat(store: RedisStore, how: str) -> str:
-    """Close the second slave seat for good and return why it gets no next slave."""
+def close_slave_seat(store: RedisStore, how: str, master: str = "master-2@sw") -> str:
+    """Close the slave seat of a master seat for good and return why it gets no next slave."""
     from scripts.swarm.store import PREFIX
     from scripts.swarm_v2.masters import MasterSeats
 
     seats = MasterSeats(store.redis)
     if how == "retired":
-        seats.retire("sw", "master-2@sw", 1)
+        seats.retire("sw", master, 1)
     elif how == "count":
         seats.set_count("sw", 1)
     elif how == "gone":
@@ -1289,7 +1289,7 @@ def close_slave_seat(store: RedisStore, how: str) -> str:
     else:
         store.update("sw", state=how)
         return f"the swarm is {how}"
-    return "its master seat master-2@sw is retired or no longer counted"
+    return f"its master seat {master} is retired or no longer counted"
 
 
 def second_slave(redis: Any) -> tuple[InboxStore, RedisStore, AgentRecord]:
@@ -1445,6 +1445,55 @@ def test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live
     exits.sweep(inbox, "sw", store, dict)
     assert (inbox.get(old.id).state, inbox.get(fresh.id).state) == ("done", "pending")
     assert [item.id for item in inbox.pending_mail(live)] == [fresh.id]
+
+
+def told_on(inbox: InboxStore) -> list[str]:
+    """The ids of the messages whose sender was told that they are closed, one entry for each time it was told."""
+    prefix = inbox.key("item", "")
+    texts = [inbox.get(key[len(prefix) :]).text for key in inbox.redis.scan_iter(match=prefix + "*")]
+    return sorted(text.split("your message ", 1)[1].split(":", 1)[0] for text in texts if "your message " in text)
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("how", ["retired", "stopping", "stopped"])
+@pytest.mark.parametrize("way", ["settle", "lost"])
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_slave_seat_closed_for_good_ends_its_notices_and_answers_its_work_mail_once(
+    redis: Any, how: str, way: str, taken: bool
+) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    work, notices = pile_up(redis, 5)
+    if taken:
+        for item in work + [notice for notice in notices if not inbox.get(notice).fyi]:
+            inbox.deliver(item, slave.name)
+    close_slave_seat(store, how, "master@sw")
+    if way == "lost":
+        store.drop_agent("sw", slave.name)
+    else:
+        slave_leaves(store, inbox, slave, way)
+    exits.sweep(inbox, "sw", store, dict)
+    exits.sweep(inbox, "sw", store, dict)
+    assert {inbox.get(notice).state for notice in notices} == {"done"}
+    assert {inbox.get(item).state for item in work} == {"cancelled"}
+    assert told_on(inbox) == sorted(item for item in work if inbox.get(item).sender != "swarm")
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("how", ["retired", "stopping", "stopped"])
+def test_a_notice_left_at_an_empty_slave_seat_ends_with_the_seat(redis: Any, how: str) -> None:
+    inbox, store = InboxStore(redis, keep_seat=True), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave_leaves(store, inbox, slave_seated(store))
+    exits.sweep(inbox, "sw", store, dict)
+    crons = InboxStore(redis, scheduler_cron=True, keep_seat=True)
+    notice = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    work = inbox.send("engineer@323133-28063", SLAVE_SEAT, "please answer")
+    close_slave_seat(store, how, "master@sw")
+    exits.sweep(inbox, "sw", store, dict)
+    assert (inbox.get(notice.id).state, inbox.get(work.id).state) == ("done", "cancelled")
+    assert told_on(inbox) == [work.id]
 
 
 @pytest.mark.feature("slave-mail-flood")

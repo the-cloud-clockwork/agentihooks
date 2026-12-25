@@ -53,7 +53,7 @@ function ceilingBox(hive) {
 }
 
 function nameCell(hive) {
-  const pods = Object.keys(hive.members || {}).sort(), name = h("span", { class: "sw-id", title: called(hive), text: called(hive) });
+  const pods = Object.keys(hive.members || {}).sort((a, b) => (a < b ? -1 : 1)), name = h("span", { class: "sw-id", title: called(hive), text: called(hive) });
   return !(hive.members_wanted > 1) ? name : h("span", {}, name, h("span", { class: "sw-sub", title: pods.join(" · "), text: pods.join(" · ") }));
 }
 

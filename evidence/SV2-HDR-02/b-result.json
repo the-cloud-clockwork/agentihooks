@@ -1,8 +1,8 @@
 {
   "case": "T-SV2-HDR-02-B",
-  "evidence_class": "mocked: a recording runner stands in for ssh and herdr; it admits a connection only when the client's pinned known_hosts key matches the key the fixture server serves and the client certificate, verified against the fixture user CA, names the server's execution principal; herdr status and schema replies are the SV2-HDR-01 captures of the pinned 0.9.1 binary. No sshd, herdr process or cluster runs in these cases.",
+  "evidence_class": "mocked: a recording runner stands in for ssh and herdr; it admits a connection only when the client's pinned known_hosts key matches the key the fixture server serves and the client certificate, verified against the fixture user CA, names the server's execution principal; herdr status and schema replies are the SV2-HDR-01 captures of the pinned 0.9.5 binary. No sshd, herdr process or cluster runs in these cases.",
   "input_sha256": {
-    "herdr-capabilities.json": "c15bb685e5bb4e2f53aa9a51a8ee80701aebe75a222093d120787b4839c45940",
+    "herdr-capabilities.json": "051259bc451ce64fd054f2720cce8c20a63f25b8eafdb564d3e1e1de3ae84446",
     "herdr-terminal-objects.json": "14bedb92d7b8d06eec222780bd5ae9ae5e3f29b6c4e1286218801ca631b1f83f",
     "herdr-terminal.json": "096cb6a1bc81149885ad765e80d3d42536bcd01982f41b2c21eea22b2fd4ecfe"
   },

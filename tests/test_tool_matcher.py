@@ -1,5 +1,7 @@
 """Tests for the tool matcher grammar shared by conditions and enforcements."""
 
+import time
+
 import pytest
 
 from hooks.context.tool_matcher import command_heads, parse
@@ -130,3 +132,11 @@ class TestCommandHeads:
     @pytest.mark.feature("tool-matcher-script-behind-shell")
     def test_another_program_does_not_give_its_first_operand(self) -> None:
         assert command_heads("python3 x.sh") == {"python3"}
+
+    @pytest.mark.wall_clock
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
+    @pytest.mark.parametrize("letter", ["n", "o"])
+    def test_a_long_shell_option_is_read_in_linear_time(self, letter: str) -> None:
+        started = time.perf_counter()
+        assert command_heads(f"bash -{letter * 50_000}1 x.sh") == {"bash", "x.sh"}
+        assert time.perf_counter() - started < 1

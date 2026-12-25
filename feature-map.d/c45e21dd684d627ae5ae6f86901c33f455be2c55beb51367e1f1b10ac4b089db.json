@@ -8,6 +8,7 @@
     "tests/test_tool_matcher.py::TestMatches::test_cli_matches_a_script_behind_bash",
     "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_also_gives_its_script_file",
     "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_without_a_script_file_gives_only_itself",
-    "tests/test_tool_matcher.py::TestCommandHeads::test_another_program_does_not_give_its_first_operand"
+    "tests/test_tool_matcher.py::TestCommandHeads::test_another_program_does_not_give_its_first_operand",
+    "tests/test_tool_matcher.py::TestCommandHeads::test_a_long_shell_option_is_read_in_linear_time"
   ]
 }

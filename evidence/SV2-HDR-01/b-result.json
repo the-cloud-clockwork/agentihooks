@@ -1,8 +1,8 @@
 {
   "case": "T-SV2-HDR-01-B",
-  "evidence_class": "mocked: status and schema replies captured from the pinned herdr 0.9.1 binary over saved machine forwarding, replayed through a recording command runner; no herdr process or SSH connection runs in these cases",
+  "evidence_class": "mocked: status and schema replies captured from the pinned herdr 0.9.5 binary over saved machine forwarding, replayed through a recording command runner; no herdr process or SSH connection runs in these cases",
   "input_sha256": {
-    "herdr-capabilities.json": "c15bb685e5bb4e2f53aa9a51a8ee80701aebe75a222093d120787b4839c45940"
+    "herdr-capabilities.json": "051259bc451ce64fd054f2720cce8c20a63f25b8eafdb564d3e1e1de3ae84446"
   },
   "observed": {
     "missing_surface_interest": {

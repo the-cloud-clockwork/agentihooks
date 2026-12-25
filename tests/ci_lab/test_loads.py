@@ -256,6 +256,29 @@ def test_a_head_only_a_grade_ref_holds_loads_and_one_no_ref_names_does_not(repo:
     assert packages(repo)(str(repo), head, "", [head]) == {}
 
 
+@pytest.mark.feature("lab-gate-head-packages-loaded")
+def test_a_gate_head_the_dev_branch_moved_past_loads_and_one_dev_does_not_reach_does_not(repo: Path) -> None:
+    commit(repo, "tree-sitter==1.0")
+    gate = commit(repo, "tree-sitter==9.9")
+    tip = commit(repo, "tree-sitter==9.10")
+    git(repo, "update-ref", scheduler.DEV_REF, tip)
+    git(repo, "checkout", "--quiet", "--detach", gate)
+    fork = commit(repo, "tree-sitter==6.6")
+    git(repo, "update-ref", "refs/pull/7/head", fork)
+    git(repo, "checkout", "--quiet", "work")
+    [texts] = packages(repo)(str(repo), gate, scheduler.DEV_REF, [gate]).values()
+    assert texts["lock"] == "tree-sitter==9.9\n"
+    assert packages(repo)(str(repo), gate, "", [gate]) == {}
+    assert packages(repo)(str(repo), fork, scheduler.DEV_REF, [fork]) == {}
+
+
+@pytest.mark.feature("lab-gate-head-packages-loaded")
+def test_a_gate_head_of_a_repository_without_a_dev_branch_loads_nothing(repo: Path) -> None:
+    gate = commit(repo, "tree-sitter==9.9")
+    commit(repo, "tree-sitter==9.10")
+    assert packages(repo)(str(repo), gate, scheduler.DEV_REF, [gate]) == {}
+
+
 @pytest.mark.feature("lab-head-packages-loaded")
 def test_an_unreadable_repository_or_project_gives_nothing(repo: Path, tmp_path: Path) -> None:
     head = commit(repo, "tree-sitter==9.9", project="dependencies = [")

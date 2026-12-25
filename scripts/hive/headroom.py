@@ -34,6 +34,7 @@ def key(hive: str) -> str:
 
 
 def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """What the machine has free now; pending stays 0 because the hive list of an older install stops without it."""
     try:
         load1, load5 = (float(load) for load in (proc / "loadavg").read_text().split()[:2])
         available_mb, swap_used_mb, swap_total_mb = host_budget._memory_mb(proc)
@@ -59,6 +60,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
         "agents": {harness: len(pids) for harness, pids in account_sessions.local_processes().items()},
+        "pending": 0,
         "measured_at": now_ms,
     }
 

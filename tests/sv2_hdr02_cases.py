@@ -33,7 +33,7 @@ EVIDENCE_CLASS = (
     "mocked: a recording runner stands in for ssh and herdr; it admits a connection only when the client's pinned "
     "known_hosts key matches the key the fixture server serves and the client certificate, verified against the "
     "fixture user CA, names the server's execution principal; herdr status and schema replies are the SV2-HDR-01 "
-    "captures of the pinned 0.9.1 binary. No sshd, herdr process or cluster runs in these cases."
+    "captures of the pinned 0.9.5 binary. No sshd, herdr process or cluster runs in these cases."
 )
 
 

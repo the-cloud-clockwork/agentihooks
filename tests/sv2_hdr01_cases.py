@@ -22,7 +22,7 @@ ONE_WINDOW = (
     "workspace_close",
 )
 EVIDENCE_CLASS = (
-    "mocked: status and schema replies captured from the pinned herdr 0.9.1 binary over saved machine forwarding, "
+    "mocked: status and schema replies captured from the pinned herdr 0.9.5 binary over saved machine forwarding, "
     "replayed through a recording command runner; no herdr process or SSH connection runs in these cases"
 )
 
