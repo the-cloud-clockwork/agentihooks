@@ -678,14 +678,13 @@ def test_a_hung_unit_shard_fails_near_twice_the_slowest_shard():
     assert unit["timeout-minutes"] >= browser + timeout + 2
 
 
-def test_a_hung_unit_test_dumps_every_thread_stack_within_a_minute():
+def test_a_hung_unit_test_dumps_every_thread_stack_within_a_minute() -> None:
     command = _pytest_command()
-    slowest_test = _slowest_committed_test()
-    timeout = int(re.search(r"-o faulthandler_timeout=(\d+)", command).group(1))
-    assert slowest_test < timeout <= 60
-    assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) < int(
-        re.search(r"--timeout=(\d+)", command).group(1)
-    )
+    limit = re.search(r"--timeout=(\d+)", command)
+    assert limit is not None
+    assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) < int(limit.group(1)) <= 60
+    assert "--timeout-method=thread" in command
+    assert "faulthandler_timeout" not in command
     assert "no:faulthandler" not in command
     assert "faulthandler_exit_on_timeout" not in command
 
