@@ -151,14 +151,40 @@ def test_a_refusal_without_a_session_is_still_recorded() -> None:
     assert (row["event"], row["tool"]) == ("Stop", "")
 
 
-@pytest.mark.feature("guard-refusal-record")
 def test_a_record_that_cannot_be_written_never_stops_the_refusal(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     occupied = tmp_path / "a-file"
     occupied.write_text("")
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(occupied))
     refusal_trace.block("PreToolUse", _blocked())
-    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
     _prompt_guard()
+    assert (refused.decisions, _rows()) == (["deny"], [])
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.parametrize("part", ["_write", "_raised_in", "_named"])
+def test_a_record_that_breaks_in_any_way_leaves_the_refusal_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("the record broke")
+
+    monkeypatch.setattr(refusal_trace, part, broken)
+    refusal_trace.block("PreToolUse", _blocked())
+    refusal_trace.begin(dict(PAYLOAD))
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refusal_trace.begin(dict(PAYLOAD))
+    _prompt_guard()
+    assert refused.decisions == ["deny"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none() -> None:
+    owner = {"file": "pre-bash.owner.sh", "path": "/x/pre-bash.owner.sh"}
+    refused = {"returncode": 2, "stderr": "no"}
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, refused), (owner, refused)])
+    refusal_trace.block("PreToolUse", _blocked())
+    assert [row["guard"] for row in _rows()] == ["condition pre-bash.guard.sh", "condition pre-bash.owner.sh"]
 
 
 @pytest.mark.feature("guard-refusal-record")
