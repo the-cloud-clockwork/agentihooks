@@ -16,7 +16,7 @@ def _settled(state: str) -> tuple[list[str], int]:
     from scripts.swarm import store as swarm_store
     from scripts.swarm_v2 import masters
 
-    item = Item("probe", "swarm", SEAT, "read the live figures", "delivered", 1, 1)
+    item = Item("probe", "engineer@abcdef-0002", SEAT, "read the live figures", "delivered", 1, 1)
 
     def open_items(address: str) -> list[Item]:
         return [item] if address == SEAT else []

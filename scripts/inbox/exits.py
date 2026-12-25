@@ -5,6 +5,9 @@ import re
 import sys
 from typing import TYPE_CHECKING
 
+from scripts.inbox import notices
+from scripts.swarm.naming import lane_of
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from types import SimpleNamespace
@@ -69,11 +72,13 @@ def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> 
     successor = names.successor(name) if names.entry(name).get("type") == "master" else ""
     if names.entry(name).get("type") == "master":
         _return_pool_mail(inbox, name, exit_text)
+    if SLAVE_SEAT.fullmatch(seat):
+        _end_slave_notices(inbox, name, seat, exit_text)
     for item in inbox.open_items(name):
         if item.state in CLOSED:
             continue
         if ended := _life_notice_end(item, name, exit_text):
-            inbox.settle(item.id, item.sender, "done", ended)
+            _end(inbox, item, name, exit_text, ended)
         elif successor:
             inbox.redirect(item.id, BY, successor, f"{name} {exit_text}; passed to {successor}, its successor", name)
         elif seat and _task_continues(inbox, item, seat):
@@ -86,6 +91,27 @@ def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> 
             inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
     if names.entry(name).get("type") != "master":
         _settle_taken_seat_mail(inbox, name, exit_text, bool(seat))
+
+
+def _end_slave_notices(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> None:
+    """End what the next slave does not need: of each cron all but the newest item, and the notices nobody took yet,
+    unless that slave already sits there and they may be its own; the sweep then ends the old ones by their date."""
+    mail = inbox.open_items(name) + inbox.open_items(seat)
+    for item in notices.replaced(mail):
+        inbox.settle(item.id, item.sender, "done", f"{name} {exit_text}; a newer item of the same cron stays")
+    if inbox.seats.occupant(seat).occupant != name:
+        return
+    for item in mail:
+        if ended := _life_notice_end(item, name, exit_text):
+            _end(inbox, item, name, exit_text, ended)
+
+
+def _end(inbox: "InboxStore", item: "Item", name: str, exit_text: str, ended: str) -> None:
+    """Close a notice that ends with the life it was sent to; an agent that wrote it and still works is told, since only
+    it knows whether the notice asked something."""
+    closed = inbox.settle(item.id, item.sender, "done", ended)
+    if closed and lane_of(item.sender) and notice_address(inbox, item) == item.sender:
+        inbox.send(BY, item.sender, _told(item, name, exit_text), fyi=True)
 
 
 def _return_pool_mail(inbox: "InboxStore", name: str, exit_text: str) -> None:
@@ -116,7 +142,7 @@ def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_
         exit_text = f"left its seat and task {item.task}"
         goes_on = False
     if ended := _life_notice_end(item, name, exit_text):
-        inbox.settle(item.id, item.sender, "done", ended)
+        _end(inbox, item, name, exit_text, ended)
     elif goes_on:
         inbox.redirect(item.id, BY, held, f"{name} {exit_text}; back to {held} for its next occupant", held, name)
     elif (
@@ -151,6 +177,8 @@ def _life_notice_end(item: "Item", name: str, exit_text: str) -> str:
         return f"{name} {exit_text}; its quota notice ended with it"
     if item.sender == BY and ":overrun:" in item.ref:
         return f"{name} {exit_text}; its overrun request ended with it"
+    if SLAVE_SEAT.fullmatch(item.address) and notices.repeats(item):
+        return f"{name} {exit_text}; the next notice of its kind comes by itself"
     return ""
 
 
@@ -384,7 +412,7 @@ def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
                     if push_stop.is_notice(item)
                     else _life_notice_end(item, owner, outcome.get("reason", "left its seat"))
                 )
-            inbox.settle(item.id, BY, "done", reason)
+            _end(inbox, item, owner, "left its seat", reason)
 
 
 def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> None:

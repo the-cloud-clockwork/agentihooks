@@ -10,6 +10,7 @@ manual one and the tick still fills its seats.
 import json
 from typing import Any
 
+from scripts.inbox import notices
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
@@ -141,7 +142,8 @@ def _retire(slug: str, store: RedisStore, address: str, asked: list[Any] | None,
     masters.MasterSeats(store.redis).retire(slug, address, now_ms)
     text = store.handoff(slug, seat_name)
     if text:
-        controller.send(SENDER, lead, HANDED.format(address=address, slug=slug) + text)
+        handed = HANDED.format(address=address, slug=slug) + text
+        controller.send(SENDER, lead, handed, ref=f"{notices.HANDOFF_REF}{address}")
         store.clear_handoff(slug, seat_name)
     reason = f"master seat {address} retired"
     for inbox in controller.worlds():

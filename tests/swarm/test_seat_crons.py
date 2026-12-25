@@ -67,9 +67,7 @@ def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         seat_crons, "scheduler", lambda slug=SLUG: Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     )
-    monkeypatch.setattr(
-        seat_crons, "this_host", lambda: Scheduler(RedisStateStore(redis, "scheduler"), machine="host"), raising=False
-    )
+    monkeypatch.setattr(seat_crons, "this_host", lambda: Scheduler(RedisStateStore(redis, "scheduler"), machine="host"))
     monkeypatch.setattr(seat_crons, "swarms", lambda: RedisStore(redis))
 
 
