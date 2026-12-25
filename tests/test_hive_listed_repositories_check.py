@@ -39,17 +39,25 @@ def _failure_unnamed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _folder_unnamed(monkeypatch: pytest.MonkeyPatch) -> None:
-    def none(folders: list[Path]) -> list[str]:
-        return []
+    def remote(folder: Path) -> bool:
+        return False
 
-    monkeypatch.setattr(repositories, "without_remote", none)
+    monkeypatch.setattr(repositories, "_no_origin", remote)
+
+
+def _gone_folder_unnamed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def without(folders: list[Path]) -> list[str]:
+        return sorted(folder.name for folder in folders if repositories._no_origin(folder))
+
+    monkeypatch.setattr(repositories, "without_remote", without)
 
 
 @pytest.mark.feature("hive-holds-listed-repositories")
-@pytest.mark.parametrize("broken", [_no_clone, _gone_unread, _failure_unnamed, _folder_unnamed])
+@pytest.mark.parametrize("broken", [_no_clone, _gone_unread, _failure_unnamed, _folder_unnamed, _gone_folder_unnamed])
 def test_the_check_fails_once_a_part_of_it_breaks(
-    monkeypatch: pytest.MonkeyPatch, broken: Callable[[pytest.MonkeyPatch], None]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broken: Callable[[pytest.MonkeyPatch], None]
 ) -> None:
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "another"))
     assert hive_listed_repositories.probe() is True
     broken(monkeypatch)
     assert hive_listed_repositories.probe() is False
