@@ -29,7 +29,7 @@
     "tests/test_host_guard_sync.py::test_scheduling_the_guard_opens_no_redis_of_its_own",
     "tests/inbox/test_no_redis_nats.py::test_the_event_relay_script_sends_its_events_to_nats",
     "tests/test_host_guard_sync.py::test_a_host_with_its_keys_in_nats_hands_the_scheduler_no_redis_address",
-    "tests/inbox/test_swarm_without_redis_check.py::test_a_host_without_the_records_passes_and_opens_nothing",
-    "tests/inbox/test_swarm_without_redis_check.py::test_the_keys_are_read_past_a_redis_that_is_nowhere_once_nats_holds_them"
+    "tests/inbox/test_swarm_without_redis_check.py::test_the_keys_are_read_from_nats_with_no_redis",
+    "tests/inbox/test_swarm_without_redis_check.py::test_a_store_that_cannot_be_read_is_named_and_fails"
   ]
 }

@@ -8615,9 +8615,9 @@
       "behaviour": "A ledger watch on a remote host, such as a hive worker with no agent token, asks the shared database in process every interval and reads the ledger when it changed, and prints each operator event once; it fetches no agent token, so the hive member Redis login never meets the hive credential store its ACL refuses, while a watch on a local host still follows the ledger server's event stream with its credentials.",
       "seam": "scripts.swarm_ledger.watch_ledger.credentials, stream and polled, driven by scripts.swarm_ledger.watch_ledger.main",
       "tests": [
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_cannot_read_the_credential_store",
         "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_an_event_written_between_its_reads_once",
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream"
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream",
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_reaches_no_credential_store"
       ]
     },
     {
@@ -11107,7 +11107,6 @@
         "tests/test_swarm_chart_controller_probes.py::test_api_disabled_liveness_runs_the_controller_live_command",
         "tests/test_swarm_chart_controller_probes.py::test_kind_checks_the_rendered_http_probes",
         "tests/test_swarm_v2_readiness.py::test_readiness_is_open_and_reports_redis_without_deep_diagnostics",
-        "tests/test_swarm_v2_readiness.py::test_readiness_redis_uses_bounded_sockets_without_retries",
         "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks",
         "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_calls_share_one_ping",
         "tests/test_swarm_v2_readiness.py::test_readiness_checks_start_a_fresh_generation",
@@ -12595,7 +12594,7 @@
         "tests/tick_scale/test_gate.py::test_a_step_that_did_not_end_ok_is_a_miss",
         "tests/tick_scale/test_gate.py::test_a_gated_step_that_only_rested_never_ran",
         "tests/tick_scale/test_gate.py::test_steps_outside_the_gate_are_ignored",
-        "tests/tick_scale/test_gate.py::test_the_gate_refuses_a_redis_that_is_not_loopback_before_flushing_it"
+        "tests/tick_scale/test_gate.py::test_the_gate_seeds_a_server_of_its_own_and_takes_no_address_of_another"
       ]
     },
     {
@@ -15460,7 +15459,7 @@
       "tests": [
         "tests/test_ci_events_smoke_pr.py::test_events_smoke_selection",
         "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests",
-        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_and_redis_service"
+        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_alone"
       ]
     },
     {
@@ -18450,7 +18449,6 @@
         "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
         "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
         "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
-        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
         "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
@@ -18462,7 +18460,8 @@
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
-        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_arbitrary_timer_payloads"
       ]
     },
     {

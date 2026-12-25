@@ -2,8 +2,8 @@
   "id": "store-test-double",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-redis-test-double",
-  "behaviour": "Tests that need the swarm's store run on the production store client over records held in memory, which gives the same answers as over a real nats-server: a key ends on a patched clock, a watched key that changed raises our watch error and stores nothing, and a store that is cut off raises our connection error. Only the listed files may load the Redis fake, the list never grows, and each module with a Lua script has a listed proof.",
-  "seam": "tests/store_double.py StoreDouble and StoreServer; tests/redis_double_allowed.txt read by tests/test_redis_double_gate.py; scripts.ci_select.selected_tests",
+  "behaviour": "Tests that need the swarm's store run on the production store client over records held in memory, which gives the same answers as over a real nats-server: a key ends on a patched clock, a watched key that changed raises our watch error and stores nothing, and a store that is cut off raises our connection error.",
+  "seam": "tests/store_double.py StoreDouble and StoreServer; scripts.ci_select.selected_tests",
   "tests": [
     "tests/test_store_double.py::test_the_double_gives_the_answers_of_the_production_client",
     "tests/test_store_double.py::test_a_key_is_gone_once_its_life_has_passed_on_a_patched_clock",
@@ -26,11 +26,6 @@
     "tests/test_store_double.py::test_a_dump_changes_with_the_value_of_a_key_and_with_nothing_else",
     "tests/test_store_double.py::test_a_login_key_lives_beside_the_others_and_no_step_changes_both",
     "tests/test_store_double.py::test_a_file_rerun_on_nats_records_keeps_the_keys_of_the_double_there",
-    "tests/test_redis_double_gate.py::test_only_the_listed_files_load_the_redis_fake",
-    "tests/test_redis_double_gate.py::test_every_module_with_a_lua_script_has_a_listed_proof",
-    "tests/test_redis_double_gate.py::test_the_gate_prints_the_path_of_an_unlisted_file_that_loads_the_fake",
-    "tests/test_redis_double_gate.py::test_the_gate_refuses_a_stale_entry_and_one_with_no_reason",
-    "tests/test_redis_double_gate.py::test_the_gate_refuses_a_list_longer_than_its_base",
     "tests/test_ci_select.py::test_a_source_a_test_of_the_store_double_imports_selects_the_suite_speed_checks_and_the_gate"
   ]
 }

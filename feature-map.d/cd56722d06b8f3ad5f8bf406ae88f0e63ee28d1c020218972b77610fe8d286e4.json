@@ -5,8 +5,8 @@
   "seam": "scripts.swarm.store.RedisStore.remove and scripts.swarm.cli list and remove, over a real nats-server and over Redis",
   "tests": [
     "tests/swarm/test_restore_neighbours_nats.py::test_a_removal_whose_lease_ended_leaves_the_swarm_that_was_restored_meanwhile",
-    "tests/swarm/test_restore_neighbours_nats.py::test_a_restore_on_redis_ends_a_removal_that_still_holds_its_lease",
     "tests/swarm/test_restore_neighbours_nats.py::test_a_removal_that_stopped_part_way_leaves_a_stopped_swarm_the_next_one_removes",
-    "tests/swarm/test_restore_neighbours_nats.py::test_list_names_a_swarm_without_a_config_and_remove_finishes_it"
+    "tests/swarm/test_restore_neighbours_nats.py::test_list_names_a_swarm_without_a_config_and_remove_finishes_it",
+    "tests/swarm/test_restore_neighbours_nats.py::test_a_restore_in_memory_ends_a_removal_that_still_holds_its_lease"
   ]
 }
