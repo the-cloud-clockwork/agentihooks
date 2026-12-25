@@ -27,6 +27,7 @@ from hooks.context import profile_chain
 from scripts.feature_checks import (
     backend_master_attach,
     brain_server_once,
+    broadcast_held,
     browser_build,
     browser_rules,
     bundle_digests,
@@ -1302,6 +1303,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slave-mail-flood": slave_seat_mail.notices_end,
     "slave-seat-mail-kept": slave_seat_mail.kept,
     "smoke-job-holds-slow-checkout": smoke_limit.held,
+    "standing-broadcast-sent-once": broadcast_held.sent_once,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
