@@ -45,10 +45,14 @@ class Requirement:
     slots: int = 1
     capabilities: frozenset[str] = frozenset()
     memory_bytes: int = 0
+    gate: bool = False
 
 
-def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
-    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind, unit.members)) for unit in units}
+def charged(units: Sequence[Unit], gate: bool = False) -> dict[str, Requirement]:
+    """What each unit takes of a worker, and whether a release gate waits for it."""
+    return {
+        unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind, unit.members), gate=gate) for unit in units
+    }
 
 
 DEFAULT = Requirement()
@@ -173,7 +177,6 @@ class Queue:
         grader: str = "",
         rank: int = UNRANKED,
         graded_commit: str = "",
-        gate: bool = False,
     ) -> list[str]:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
@@ -182,8 +185,8 @@ class Queue:
         known job that ended without a verdict, lost, crashed, unable to run or missing its manifest, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
         it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. In the pull
-        request class a stats or mutant job takes that lag, a type check a lead of LEAD places and, with gate, every
-        job of a release gate the lead GATE, atomically on enqueue, replacement or rerank; a pending job of the class
+        request class a stats or mutant job takes that lag, a type check a lead of LEAD places and a job whose
+        requirement names a release gate the lead GATE, atomically on enqueue, replacement or rerank; a pending job of the class
         asked for again with a greater lead moves to it."""
         named: dict[str, Unit] = {}
         for unit in units:
@@ -209,7 +212,7 @@ class Queue:
                 "rank": rank,
                 "graded_commit": graded_commit,
             }
-            lag = _lag(unit, rank, gate)
+            lag = _lag(unit, rank, need.gate)
             if lag:
                 record["lag"] = lag
             fields = [item for pair in record.items() for item in pair]

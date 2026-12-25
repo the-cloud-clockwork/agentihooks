@@ -2,7 +2,6 @@
 and the units of a release gate ahead of every branch's."""
 
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 
 import pytest
@@ -27,8 +26,7 @@ def names(*wanted: tuple[str, str]) -> list[str]:
 
 def ask(jobs: queue.Queue, head: str, *gates: str, rank: int = PULL, release: bool = False) -> list[str]:
     units = [gate(name) for name in gates]
-    asked = partial(jobs.enqueue, units, head, queue.charged(units), rank=rank)
-    return asked(gate=True) if release else asked()
+    return jobs.enqueue(units, head, queue.charged(units, gate=release), rank=rank)
 
 
 def skip_places(jobs: queue.Queue, places: int) -> None:
