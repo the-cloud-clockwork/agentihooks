@@ -22,7 +22,7 @@ def named() -> bool:
     from scripts.swarm.store import SwarmConfig
 
     waiting = _row(WAITING, awaiting=fresh_proof.FRESH, fresh_check="fresh-receipt-rule")
-    phases = [{"id": "p", "title": "p", "depends_on": []}]
+    phases: list[dict[str, Any]] = [{"id": "p", "title": "p", "depends_on": []}]
     doc: dict[str, Any] = {"overview": "", "tasks": [waiting, _row(READY)], "phases": phases}
     kept: dict[str, str] = {}
     store: Any = MagicMock()
