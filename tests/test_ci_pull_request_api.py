@@ -602,6 +602,7 @@ def test_a_repeated_token_probes_no_path_again(tmp_path: Path) -> None:
     _, once_probes, _, repeated_probes = _scanned_with_repeats(tmp_path)
     assert repeated_probes == once_probes
 
+
 @pytest.mark.feature("workflow-api-scan-probes-each-path-once")
 def test_a_word_that_names_no_file_is_asked_for_once_and_never_resolved(tmp_path: Path) -> None:
     _, once_probes, _, _ = _scanned_with_repeats(tmp_path)
