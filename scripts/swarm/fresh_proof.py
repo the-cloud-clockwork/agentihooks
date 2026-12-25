@@ -54,6 +54,7 @@ from scripts.feature_checks import (
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
+    coverage_ruling_check,
     fresh_checks,
     hash_pages,
     lab_backlog_check,
@@ -1064,7 +1065,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "removed-hook-text": removed_hook_text.silent,
     "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
-    "coverage-ruling-verdict": fresh_checks.coverage_ruling_verdict,
+    "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
