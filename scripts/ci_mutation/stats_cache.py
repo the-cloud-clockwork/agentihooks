@@ -134,9 +134,11 @@ def test_inputs(
     modules: dict[str, str],
     records: dict[str, tuple[str, set[str], list[ast.AST]]],
     resources: dict[str, set[str]],
-    dynamic_imports: bool = True,
+    dynamic_imports: bool | Callable[[], dict[str, str]] = True,
     discovered: dict[str, set[str]] | None = None,
 ) -> dict[str, str]:
+    """Return the sha256 of every file the starts reach. A file that loads a module under a computed name reaches every
+    module when dynamic_imports is set; given as a function, it answers the closure of every module, merged once."""
     dynamic_modules = modules.values() if dynamic_imports else ()
     starts = [path] if isinstance(path, str) else path
     known = set(modules.values())
@@ -196,8 +198,12 @@ def test_inputs(
             if unresolved:
                 dependencies.update(dynamic_modules)
             records[current] = (hashlib.sha256(content).hexdigest(), dependencies, unresolved)
-        digest, dependencies, _ = records[current]
+        digest, dependencies, unresolved = records[current]
         inputs[current] = digest
+        if unresolved and callable(dynamic_imports):
+            inputs.update(dynamic_imports())
+            pending -= inputs.keys()
+            dynamic_imports = True
         pending.update(dependencies - inputs.keys())
     return inputs
 
@@ -245,6 +251,21 @@ class StatsInputs:
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
+    modules_closure: dict[str, str] | None = None
+
+    def every_module(self) -> dict[str, str]:
+        """Return the unmeasured closure of every module, walked once."""
+        if self.modules_closure is None:
+            self.modules_closure = test_inputs(
+                self.root,
+                list(self.modules.values()),
+                self.modules,
+                self.records[False],
+                self.resources,
+                True,
+                self.discovered,
+            )
+        return self.modules_closure
 
     def for_test(
         self,
@@ -260,7 +281,13 @@ class StatsInputs:
         group = (name, measured)
         if group not in self.traced:
             self.traced[group] = test_inputs(
-                self.root, name, self.modules, self.records[measured], self.resources, not measured, self.discovered
+                self.root,
+                name,
+                self.modules,
+                self.records[measured],
+                self.resources,
+                False if measured else self.every_module,
+                self.discovered,
             )
         inputs = dict(self.traced[group])
         if covered == [] and fresh is not None and any(self.records[measured][name][2] for name in inputs):
