@@ -782,6 +782,51 @@ def test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work(
         held.set()
 
 
+@pytest.mark.feature("hub-stop-bounded-beside-working-wait-end")
+def test_no_second_hub_does_the_wait_end_a_stopping_hub_is_still_at(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.2)
+    held, polling = threading.Event(), threading.Event()
+    beside: list[bool] = []
+
+    def interrupted(*_: object) -> None:
+        raise Stop
+
+    def second(_: Callable[[], bool]) -> None:
+        beside.append(not held.is_set())
+
+    def hub(holder: str, poll: Callable[[Callable[[], bool]], None]) -> runner.HubRunner:
+        declared = registry.Registry(own_loop=[replace(_waiting(), poll=poll)])
+        return runner.HubRunner(bus, declared, holder, clock=Clock(), lease_ttl_ms=100)
+
+    leaving, taking = hub("a", _held_at(held, polling)), hub("b", second)
+    leases = bus.state(lease.BUCKET)
+    previous = signal.signal(signal.SIGALRM, interrupted)
+    giving_up = threading.Timer(10, held.set)
+    giving_up.start()
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.5)
+        with pytest.raises(Stop):
+            leaving.run_once(timeout_ms=0)
+        assert polling.is_set()
+        leaving.stop()
+        taking.run_once(timeout_ms=0)
+        assert not held.is_set()
+        assert beside == []
+        held.set()
+        deadline = time.monotonic() + 10
+        while lease.read(leases, "reactor.wait-ends-checks") != lease.LeaseState("a", 0):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        taking.run_once(timeout_ms=0)
+        assert beside
+        assert not any(beside)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        giving_up.cancel()
+        held.set()
+
+
 @pytest.mark.feature("hub-main-reactors-own-loops")
 def test_a_loop_goes_on_after_anything_its_reactor_raises(
     bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
