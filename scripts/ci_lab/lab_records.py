@@ -17,7 +17,7 @@ STORE_WAIT_S = 2.0
 
 
 def opened(environ: Mapping[str, str]) -> Any:
-    """Return the client of the lab's keys. Nothing stands beside the bucket, so its gate is set before the first use."""
+    """Return the client of the lab's keys. The bucket stands alone, so its gate is set before the first use."""
     from scripts.events.factory import open_bus
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.inbox.record_store import Answering, as_redis

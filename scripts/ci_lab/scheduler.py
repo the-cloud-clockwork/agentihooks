@@ -617,8 +617,7 @@ def stage_fields(pipe: Any, key: str, stored: StoredGrade | None, fields: Mappin
 
 
 def _parse(raw: StoredGrade) -> State:
-    """Read a stored grade state, its hash fields or a JSON string written whole, without the batch manifest a slot
-    stored before manifests moved to the object store."""
+    """Read a stored grade state, its hash fields or a JSON string written whole."""
     data = grade_document(raw)
     data["flags"] = Flags(**data["flags"])
     if "required" not in data:
@@ -627,8 +626,6 @@ def _parse(raw: StoredGrade) -> State:
             if data["tier"] < Priority.PROMOTION
             else []
         )
-    for slot in data["units"].values():
-        slot.pop("manifest", None)
     data["units"] = {ref: Slot(**slot) for ref, slot in data["units"].items()}
     return State(**data)
 
@@ -954,8 +951,10 @@ class Scheduler:
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then
-        advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
+        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, give a
+        batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units
+        the budget admits, then advance every live grade, counting each finished job in the most urgent tier
+        of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )

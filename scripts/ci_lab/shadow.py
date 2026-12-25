@@ -199,7 +199,7 @@ class Shadow:
         return self.record(head, gate, lab_verdict, actions_verdict, stored["grader"])
 
     def record(self, head: str, gate: str, lab_verdict: str, actions_verdict: str, grader: str) -> Row:
-        """Write one gate and head's row to the lab's records, the object store and lab_shadow; count a turn into a mismatch."""
+        """Write one gate and head's row to the records, object store and lab_shadow; count a turn into a mismatch."""
         row = Row(head, gate, grader, lab_verdict, actions_verdict, lab_verdict != actions_verdict)
         key = f"{PREFIX}{gate}:{head}"
         before = self.client.hget(key, "mismatch")

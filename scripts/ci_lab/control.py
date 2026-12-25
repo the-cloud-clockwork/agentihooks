@@ -1,6 +1,6 @@
-"""The CI lab's control state in its records: hotfix priority for named heads, which lapses after PRIORITY_MS, and paused
-scheduling classes with the heads each pause excepts, which hold until resume. A head is a pull request head commit or
-its head branch. The lease API's control routes write it; the scheduler reads it."""
+"""The CI lab's control state in its records: hotfix priority for named heads, which lapses after PRIORITY_MS, and
+paused scheduling classes with the heads each pause excepts, which hold until resume. A head is a pull request head
+commit or its head branch. The lease API's control routes write it; the scheduler reads it."""
 
 import json
 from collections.abc import Callable, Iterable, Mapping
