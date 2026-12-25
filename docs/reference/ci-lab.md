@@ -4136,7 +4136,8 @@ gate <head> took 99 s: 60 s to start, 10 s for a worker, 9 s running, 20 s prepa
 ```
 
 A long `to start` or `preparing or waiting to be read` points at the scheduler's own pass, which starts heads, reads
-results and posts checks one after the other; a long `for a worker` at the queue. `tests/ci_lab/test_gate_times.py`
+results and posts checks one after the other; a long `for a worker` at the queue. After a [refusal for its
+packages](#a-head-whose-packages-the-cache-lacks) the second grade's `to start` holds the refusal and the load. `tests/ci_lab/test_gate_times.py`
 covers this as `lab-gate-grade-times`.
 
 A failed grade with an `error` has no units, an empty `tree` and the grader `unknown`, and there is one

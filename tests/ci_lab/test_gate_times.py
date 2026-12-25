@@ -92,6 +92,57 @@ def test_a_gate_grade_the_cache_answers_needs_no_worker(
 
 
 @pytest.mark.feature("lab-gate-grade-times")
+def test_a_unit_another_grade_of_the_head_began_counts_from_the_start_of_the_gate_grade(
+    runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = runs({HEAD_A: pull_plan({"lint": UNITS})})
+    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: "c" * 40, raising=False)
+    run.push(HEAD_A, event="notice")
+    run.tick(1_000)
+    [first] = run.lease(ttl_ms=600_000)
+    [second] = run.lease(ttl_ms=600_000)
+    head = HeadEvent(webhooks.GATE, REPO, HEAD_A, "", ACTOR, "completed")
+    run.lab.inbox.pending.append(scheduler.Head(head, f"gate/{HEAD_A}", asked_ms=50_000))
+    run.tick(60_000)
+    run.finish(first, "passed", {"seconds": 71.0})
+    run.finish(second, "passed", {"seconds": 5.0})
+    run.tick(80_000)
+    [timing] = [found["timing"] for found in run.engine.grades_of(HEAD_A) if "timing" in found]
+    assert timing == {START: 10, WORKER: 0, RUNNING: 12, REST: 8}
+
+
+@pytest.mark.feature("lab-gate-grade-times")
+def test_a_unit_that_reports_more_seconds_than_passed_leaves_no_part_below_zero(
+    runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = asked(runs, monkeypatch)
+    graded(run, 62_000, 300.0)
+    graded(run, 62_000, 0.0)
+    run.tick(70_000)
+    assert shown(run)["timing"] == {START: 60, WORKER: 1, RUNNING: 8, REST: 0}
+
+
+@pytest.mark.feature("lab-gate-grade-times")
+def test_a_store_that_fails_while_the_times_are_read_leaves_the_grade_live_for_the_next_pass(
+    runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = asked(runs, monkeypatch)
+    graded(run, 62_000, 1.0)
+    graded(run, 62_000, 1.0)
+
+    def refuse(kind: str, key: str) -> None:
+        raise RuntimeError("the store is gone")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(run.engine.store, "get", refuse)
+        with pytest.raises(RuntimeError, match="the store is gone"):
+            run.tick(100_000)
+    assert run.lab.client.smembers(scheduler.LIVE) == {run.grade(HEAD_A).run}
+    run.tick(110_000)
+    assert shown(run)["timing"][START] == 60
+
+
+@pytest.mark.feature("lab-gate-grade-times")
 def test_a_grade_no_gate_run_asked_for_tells_no_times(
     runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:

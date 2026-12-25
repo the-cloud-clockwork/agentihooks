@@ -1918,6 +1918,7 @@ class Scheduler:
             return self._regrade(state, loads.request(state, again=False), now_ms)
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
+            told = gate_times.told(self.queue, self.store, state, now_ms)
             self._drop(run)
             state.conclusion = refused_posts.conclusion(state, REQUIRED)
             if state.tier == Priority.QUEUE and state.conclusion == "success":
@@ -1925,7 +1926,7 @@ class Scheduler:
             evidence.record(self.objects, _evidence(state))
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
-            actions += [f"completed {run} {state.conclusion}", *gate_times.told(self.queue, self.store, state, now_ms)]
+            actions += [f"completed {run} {state.conclusion}", *told]
         if quiet is None or not quiet.revision or grade_fields(asdict(state)) != raw:
             self._keep(state)
         return actions
