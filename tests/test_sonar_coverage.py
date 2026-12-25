@@ -127,7 +127,7 @@ def test_a_gate_whose_selection_failed_still_runs_its_unit_readers(name: str, ad
         "unit": SimpleNamespace(result="success"),
         "admission": SimpleNamespace(result=admitted),
     }
-    assert set(job["needs"]) == set(needs)
+    assert {"unit", "admission"} <= set(job["needs"]) <= set(needs)
     assert enabled(job["if"], "workflow_dispatch", needs) is expected
 
 

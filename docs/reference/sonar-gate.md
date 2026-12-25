@@ -157,7 +157,9 @@ It flattens each downloaded database into `flat-<name>` beside it.
 A push to `dev` runs the analysis in `sonar-after-unit`, which also needs
 `unit` and shows as `sonar` on that push. It runs the same steps once every unit
 leg has finished, so the coverage wait lists all twenty legs on its first poll
-and the analysis never holds a runner while the legs wait for one. The `sonar`
+and the analysis never holds a runner while the legs wait for one. It needs
+admission to succeed but not `select`: after a failed `select` it still runs
+over the full suite and names its faults in a gate that stays red. The `sonar`
 job still runs on that push as `sonar hand off`: it skips its checkout and
 evidence upload and marks the run test only. Promotion reads the analysis of
 `sonar-after-unit`. Pull requests prepare reused coverage in `sonar-prepare`
