@@ -237,6 +237,7 @@ def test_inventory_names_every_checklist_duty() -> None:
     )
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_seat_cron_added_to_the_one_list_becomes_a_required_duty(monkeypatch: pytest.MonkeyPatch) -> None:
     record = proven("silence")
     assert grade(record, live=True)["accepted"] is True
