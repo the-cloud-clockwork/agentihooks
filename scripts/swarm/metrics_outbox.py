@@ -40,6 +40,7 @@ BASE_NAMES = tuple(name for name, _ in BASE)
 RESERVED = (*BASE_NAMES, "ts")
 REQUIRED = ("event_id", "ledger")
 TIME_COLUMN = "ts DateTime64(3, 'UTC') DEFAULT fromUnixTimestamp64Milli(ts_ms, 'UTC')"
+TIME_INDEX = "INDEX by_time ts TYPE minmax GRANULARITY 1"
 SPOOL = (
     "CREATE TABLE IF NOT EXISTS spool (tbl TEXT NOT NULL, event_id TEXT NOT NULL, ts_ms INTEGER NOT NULL,"
     " row TEXT NOT NULL, shipped INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tbl, event_id))",
@@ -88,6 +89,7 @@ class Settings:
 class Table:
     name: str
     columns: tuple = ()
+    time_index: bool = False
 
     def __post_init__(self):
         names = [column for column, _ in self.columns]
@@ -99,10 +101,11 @@ class Table:
         if len(set(names)) != len(names):
             raise ValueError(f"metrics table {self.name} names a column twice")
 
-    def ddl(self):
+    def ddl(self) -> str:
         columns = ", ".join(f"{column} {kind}" for column, kind in (*BASE, *self.columns))
+        index = f", {TIME_INDEX}" if self.time_index else ""
         return (
-            f"CREATE TABLE IF NOT EXISTS {DATABASE}.{self.name} ({columns}, {TIME_COLUMN})"
+            f"CREATE TABLE IF NOT EXISTS {DATABASE}.{self.name} ({columns}, {TIME_COLUMN}{index})"
             " ENGINE = ReplacingMergeTree ORDER BY (ledger, event_id)"
         )
 

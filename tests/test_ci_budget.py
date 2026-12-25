@@ -312,8 +312,7 @@ def test_cli_requires_both_files(tmp_path, dropped):
 def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() -> None:
     jobs = _workflow_jobs()
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
-    beside = {"mutation-plan", "mutation-stats", "mutation"}
-    graded = set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER} - beside
+    graded = set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}
     assert set(job["needs"]) == graded | {"sonar-after-unit", "admission"}
     assert ci_budget.SELF in gate["needs"]
     assert _runs_only_on_an_admitted_dispatch(job["if"])

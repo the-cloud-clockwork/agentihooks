@@ -1,6 +1,5 @@
 import asyncio
 import base64
-import datetime
 import functools
 import hashlib
 import logging
@@ -709,7 +708,6 @@ class NatsStateStore:
         self._loop = loop
         self._js = js
         self._bucket = bucket
-        self._swept = None
         self._refusals = refusals
         self._chunked = chunked
         self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
@@ -781,12 +779,8 @@ class NatsStateStore:
         except KeyWrongLastSequenceError as err:
             await nats_payload.discard(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", value)
             raise StateConflict(conflict) from err
-        if not self._chunked:
-            return revision
-        await self._reclaim(key, revision)
-        if now := nats_payload.due(self._swept, datetime.datetime.now(datetime.UTC)):
-            self._swept = now
-            await nats_payload.sweep(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", self._key_history, now)
+        if self._chunked:
+            await self._reclaim(key, revision)
         return revision
 
     async def _reclaim(self, key: str, below: int) -> None:
@@ -796,14 +790,7 @@ class NatsStateStore:
         )
 
     async def _history(self, subject: str) -> list[bytes]:
-        values, sequence = [], 1
-        while (msg := await self._next(subject, sequence)) is not None:
-            sequence = msg.seq + 1
-            values.append(msg.data or b"")
-        return values
-
-    async def _key_history(self, key: str) -> list[bytes]:
-        return await self._history(f"$KV.{self._bucket}.{key}")
+        return await nats_payload.history(self._js, f"KV_{self._bucket}", subject)
 
     def watch(self, key: str, from_revision: int = 1) -> Iterator[StateEntry]:
         subject = f"$KV.{self._bucket}.{key}"

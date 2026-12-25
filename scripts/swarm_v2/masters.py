@@ -6,8 +6,9 @@ from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox.seats import SeatRegistry, seat_address
+from scripts.swarm import fencing
 from scripts.swarm.naming import seat_label
-from scripts.swarm.store import MASTER, PREFIX, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmError
 
 DEFAULT_COUNT = 1
 SAVE_ATTEMPTS = 5
@@ -105,6 +106,22 @@ def held(redis: Any, slug: str, agents: list) -> dict[str, str]:
     found = {address: name for address, name in named.items() if name and name not in asked}
     lead = seat_address(slug, MASTER)
     return dict(sorted(found.items(), key=lambda pair: (pair[0] != lead, _number(slug, pair[0]))))
+
+
+def seat_holders(store: RedisStore, slug: str) -> list[AgentRecord]:
+    """The rows ``held`` judges, read by name: the occupant of each master seat the swarm counts or ever seated, and
+    for a seat with no occupant the agent of its newest execution."""
+    registry = SeatRegistry(store.redis)
+    seated = [address for address in registry.swarm_seats(slug) if _is_master_seat(slug, address)]
+    occupied = registry.occupants([*seats(slug, MasterSeats(store.redis).count(slug)), *seated])
+    unseated = [address for address, seat in occupied.items() if not seat.occupant]
+    newest = fencing.head_rows(store, slug, fencing.BY_SEAT, unseated)
+    names = [seat.occupant for seat in occupied.values()] + [row["name"] for row in newest.values()]
+    return store.agents_named(slug, names)
+
+
+def _is_master_seat(slug: str, address: str) -> bool:
+    return address == seat_address(slug, MASTER) or _number(slug, address) != UNNUMBERED
 
 
 def assign(

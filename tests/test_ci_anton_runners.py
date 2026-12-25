@@ -52,6 +52,7 @@ MOVED = {
     ("swarm-dev-images.yml", "batch"): LIGHT,
     ("test.yml", "promotion-ready"): LIGHT,
     ("proofs.yml", "lab-plants"): LIGHT,
+    ("proofs.yml", "lab-plants-plan"): LIGHT,
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,

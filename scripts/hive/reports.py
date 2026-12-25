@@ -71,12 +71,12 @@ def census(
 
 
 def sessions_on(store: "RedisStore", hive: str, reading: Mapping[str, Any] | None) -> int:
-    agents = [
-        agent if agent.hive or agent.runtime_target else replace(agent, hive=hive)
-        for slug in store.slugs()
-        for agent in store.agents(slug)
-    ]
-    return sum(census({hive: reading}, agents)[hive].values())
+    return sessions_among([agent for slug in store.slugs() for agent in store.agents(slug)], hive, reading)
+
+
+def sessions_among(agents: "Iterable[AgentRecord]", hive: str, reading: Mapping[str, Any] | None) -> int:
+    placed = [agent if agent.hive or agent.runtime_target else replace(agent, hive=hive) for agent in agents]
+    return sum(census({hive: reading}, placed)[hive].values())
 
 
 def pane_key(agent: "AgentRecord") -> str:

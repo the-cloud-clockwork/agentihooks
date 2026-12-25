@@ -1,4 +1,3 @@
-import datetime
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -27,9 +26,8 @@ class LegacyStateUnowned(RuntimeError):
 
 
 class ScopedStateStore:
-    def __init__(self, root: "NatsBus", swarm: str, bucket: str, *, importing: bool = False):
+    def __init__(self, root: "NatsBus", swarm: str, bucket: str, *, importing: bool = False) -> None:
         self._root, self._swarm, self._bucket = root, swarm, bucket
-        self._swept = None
         self._stream = root._loop.run(
             existing_stream(
                 root._js, stream_name(swarm, f"STATE_{bucket}"), legacy_stream_name(swarm, f"STATE_{bucket}")
@@ -117,13 +115,8 @@ class ScopedStateStore:
                 prefix = f"{subject(self._swarm, 'state', self._bucket)}."
                 await nats_payload.discard(self._root._js, self._stream, prefix, value)
             raise
-        if not pages:
-            return revision
-        await self._reclaim(key, revision - self._revision_base)
-        if now := nats_payload.due(self._swept, datetime.datetime.now(datetime.UTC)):
-            self._swept = now
-            prefix = f"{subject(self._swarm, 'state', self._bucket)}."
-            await nats_payload.sweep(self._root._js, self._stream, prefix, self._history, now)
+        if pages:
+            await self._reclaim(key, revision - self._revision_base)
         return revision
 
     async def _reclaim(self, key: str, below: int) -> None:
@@ -131,11 +124,7 @@ class ScopedStateStore:
         await nats_payload.reclaim(self._root._js, self._stream, prefix, key, lambda: self._history(key), below)
 
     async def _history(self, key: str) -> list[bytes]:
-        values, sequence = [], 1
-        while (message := await self._next(key, sequence)) is not None:
-            sequence = message.seq + 1
-            values.append(message.data or b"")
-        return values
+        return await nats_payload.history(self._root._js, self._stream, self._subject(key))
 
     async def _write_raw(self, key: str, value: bytes, last: int) -> int:
         ack = await nats_payload.publish(

@@ -49,6 +49,7 @@ SHARD_BUDGET = 1080.0
 EARLY_STAGE_SECONDS = 240.0
 STATS_BUCKET_SECONDS = 240.0
 MAX_STATS_PARTS = 2 * BATCH_RUNNERS
+GATE_STATS_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
@@ -76,9 +77,9 @@ def estimate(
     manifest: dict | None = None,
     everything: bool = False,
     direct: dict[str, list[str]] | None = None,
-    counts: dict[str, int] | None = None,
+    sized: bool = True,
 ) -> tuple[float, int, list[str]]:
-    mutants, tests, counts = 0, set(), {} if counts is None else counts
+    mutants, tests = 0, set()
     drift = record_drift(root, manifest) if manifest is not None else None
     if drift is not None:
         stale, drifted, paths = drift
@@ -107,12 +108,17 @@ def estimate(
                 raise SystemExit(refusal)
             continue
         tests.update(chosen)
-        found, ungraded = mutation_counts(path, (root / path).read_text(), lines)
-        if ungraded:
-            raise SystemExit(f"{path}: not mutated, changed functions produce no mutants: {', '.join(ungraded)}")
-        mutants += found
-        counts[path] = found
+        if sized:
+            mutants += graded_mutants(root, path, lines)
     return mutants * MUTANT_SECONDS, mutants, sorted(tests)
+
+
+def graded_mutants(root: Path, path: str, lines: set[int]) -> int:
+    """Count the mutants of a file's changed lines, and refuse a changed function that has none."""
+    found, ungraded = mutation_counts(path, (root / path).read_text(), lines)
+    if ungraded:
+        raise SystemExit(f"{path}: not mutated, changed functions produce no mutants: {', '.join(ungraded)}")
+    return found
 
 
 def every_test(root: Path) -> list[str]:
@@ -702,45 +708,60 @@ def main() -> int:
     return 0
 
 
+def lap(phase: str, since: float) -> float:
+    """Print the seconds a phase of the plan took since the given clock reading and return the reading now."""
+    now = time.monotonic()
+    print(f"Mutation plan seconds, {phase}: {now - since:.1f}", flush=True)
+    return now
+
+
 def plan_rest(
     root: Path,
     repository: str,
     changes: dict[str, set[int]],
     selection: dict[str, list[str]],
     direct: dict[str, list[str]],
-    counts: dict[str, int],
 ) -> tuple[float, int, list[str]]:
     """Empty the selection of every file an earlier gate graded or this one has no room for, and size the others."""
     from scripts.ci_mutation.measured import HEAD_SECONDS
 
+    clock = time.monotonic()
     mutable = {
         path: lines
         for path, lines in changes.items()
         if selection[path] and kept.holds_functions((root / path).read_text())
     }
     wanted = kept.keys(root, mutable, selection)
+    clock = lap("keys of the changed files", clock)
     rows = kept.load(repository, wanted)
+    clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
-    costs: dict[str, float] = {}
-    for path, tests in chosen.items():
-        spent = sum(seconds[test] for test in tests)
-        costs[path] = counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
+    clock = lap("stored test timings", clock)
+    counts: dict[str, int] = {}
+
+    def price(path: str) -> float:
+        counts[path] = graded_mutants(root, path, changes[path])
+        spent = sum(seconds[test] for test in chosen[path])
+        return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
+
+    costs = kept.Prices(chosen, price)
     shard_room = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
-    stats_room = MAX_STATS_PARTS * shard_workers() * STATS_BUCKET_SECONDS
+    stats_room = GATE_STATS_FILL * BATCH_RUNNERS * shard_workers() * STATS_BUCKET_SECONDS
     batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
+    priced = sum(costs[path] for path in batch)
+    lap(f"mutant counts of {len(counts)} files", clock)
     left = kept.write_plan(root, wanted, rows, batch)
     selection.update({path: [] for path in [*rows, *left]})
     mutants = sum(counts[path] for path in batch)
-    print(
-        f"Files of this gate: {len(batch)}, {mutants} mutants priced at {sum(costs[path] for path in batch):.0f} seconds"
-    )
+    print(f"Files of this gate: {len(batch)}, {mutants} mutants priced at {priced:.0f} seconds")
     return mutants * MUTANT_SECONDS, mutants, sorted({test for path in batch for test in chosen[path]})
 
 
 def planned(args: argparse.Namespace, root: Path) -> None:
     """Size the mutation shards and stats parts for the change from base to head and write them to the outputs."""
     manifest, failure = None, ""
+    clock = time.monotonic()
     with ThreadPoolExecutor() as pool:
         if args.repository and touches_code(root, args.base, args.head):
             record = pool.submit(read_record, args.repository)
@@ -765,12 +786,16 @@ def planned(args: argparse.Namespace, root: Path) -> None:
                 print(f"Recorded coverage from dev run {run['id']} adds the tests that executed a changed function.")
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
-    counts: dict[str, int] = {}
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, counts)
+    clock = lap("changes and recorded coverage", clock)
+    keeps = bool(args.repository) and os.environ.get("MUTATION_KEPT") == "true"
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, not keeps)
+    clock = lap("test selection" if keeps else "test selection and mutant counts", clock)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
-    if args.repository and os.environ.get("MUTATION_KEPT") == "true":
-        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct, counts)
+    clock = lap("first tests", clock)
+    if keeps:
+        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct)
+        clock = time.monotonic()
     validate_tests(root, tests)
     files = sorted({test_file(test) for test in tests})
     browser = str(needs_browser(root, files)).lower()
@@ -779,6 +804,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     (root / ".mutation-direct.json").write_text(json.dumps(direct) + "\n")
     count = shard_count(seconds, mutants, args.target, args.limit)
     parts, stats = stats_part_count(root, tests, args.stats_target, args.limit)
+    lap("test checks and statistics parts", clock)
     (root / ".mutation-plan.json").write_text(json.dumps({"shards": count, "stats_parts": parts}) + "\n")
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"

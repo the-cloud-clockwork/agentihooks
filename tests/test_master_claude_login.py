@@ -1124,6 +1124,7 @@ def test_launch_preparation_emails_once_when_no_slot_can_take_the_browser(ah, re
         )
     ]
     folder = login._alert_folder(env)
+    assert folder.parent == ah / "master-token"
     assert folder.stat().st_mode & 0o777 == 0o700
     assert [json.loads(line) for line in (folder / "login-notifications.jsonl").read_text().splitlines()] == [
         {"step": "refusal", "outcome": "failure", "transport": "email", "agent": "master@a-1"}
@@ -1422,7 +1423,9 @@ def test_prepare_launch_refuses_without_touching_fully_held_logins(ah, rendered,
             login.root(number) / login.OWNER, {"epoch": 3, "alone": "other", "holders": {"other": os.getppid()}}
         )
     monkeypatch.setattr(chain, "authorize", lambda *_: pytest.fail("there is no free browser slot"), raising=False)
-    assert _refused(_environ(rendered), tmp_path).startswith(login.ALL_HELD_PREFIX)
+    refusal = _refused(_environ(rendered), tmp_path)
+    assert refusal.startswith(login.ALL_HELD_PREFIX)
+    assert refusal.endswith("; the browser login ended in failure")
     assert all(login.holders(login.root(number)) == {"other": os.getppid()} for number in login.numbers())
 
 

@@ -27,6 +27,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from hooks._async import leave
 from hooks.common import log
 from hooks.connectors import lifecycle as connectors
-from hooks.context import file_read_cache, master_checkpoints, tool_end
+from hooks.context import file_read_cache, master_checkpoints, refusal_trace, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -669,7 +670,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
-    run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
+    run("claude_md_cap", _prompt_claude_md_cap, payload, session_id, typed)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
     if connectors.active():
@@ -696,7 +697,7 @@ def _prompt_quota_usage(session_id: str) -> None:
         log("quota usage user prompt failed", {"error": str(e)})
 
 
-def _prompt_quota_policy(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     if sys.platform == "win32":
         return
     try:
@@ -709,7 +710,7 @@ def _prompt_quota_policy(payload: dict, session_id: str, typed: bool) -> None:
             if (
                 typed
                 and session_id not in _KNOWN_SUBAGENT_IDS
-                and record_push_signal(session_id, payload.get("prompt", ""))
+                and record_push_signal(session_id, _opening_words(payload, typed))
             ):
                 log("quota policy: operator push-to-100 signal", {"session_id": session_id})
             _policy_text = prompt_context(session_id, payload.get("cwd", ""))
@@ -741,12 +742,11 @@ def _prompt_secrets(payload: dict) -> None:
         log("Secrets scanning skipped (mode=off)")
 
 
-def _prompt_claude_md_cap(payload: dict, session_id: str) -> None:
+def _prompt_claude_md_cap(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.claude_md_sanity import parse_max_lines_signal, set_session_max_lines
 
-        requested_max_lines = parse_max_lines_signal(payload.get("prompt", ""))
-        if requested_max_lines is not None:
+        if (requested_max_lines := parse_max_lines_signal(_opening_words(payload, typed))) is not None:
             active_max_lines = set_session_max_lines(session_id, requested_max_lines)
             if active_max_lines is not None:
                 from hooks.common import inject_banner
@@ -792,12 +792,18 @@ def _prompt_amygdala(session_id: str) -> None:
         log("amygdala_hook failed", {"error": str(e)})
 
 
+def _opening_words(payload: dict[str, Any], typed: bool) -> str:
+    """The words of a prompt that may open a guard: those the operator typed outside a pasted block."""
+    from scripts.swarm.order_limits import typed_only
+
+    return typed_only(payload.get("prompt") or "") if typed else ""
+
+
 def _prompt_prod_bypass(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.prod_lockdown import contains_bypass_phrase, set_bypass
-        from scripts.swarm.order_limits import typed_only
 
-        if typed and contains_bypass_phrase(typed_only(payload.get("prompt", ""))):
+        if contains_bypass_phrase(_opening_words(payload, typed)):
             set_bypass(session_id)
             log("prod_lockdown: bypass active this turn", {"session_id": session_id})
     except Exception as e:
@@ -814,22 +820,14 @@ def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> No
             contains_release_signal,
         )
         from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
-        from scripts.swarm.order_limits import typed_only
 
-        prompt = payload.get("prompt", "")
-        if prompt and typed:
+        if prompt := _opening_words(payload, typed):
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_release_signal(prompt):
                 set_release_signal(session_id)
-                log(
-                    "ci_manifesto: release-gate signal active this turn",
-                    {"session_id": session_id},
-                )
-            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(typed_only(prompt)):
+                log("ci_manifesto: release-gate signal active this turn", {"session_id": session_id})
+            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(prompt):
                 set_hotfix_signal(session_id)
-                log(
-                    "ci_manifesto: hotfix signal active this session",
-                    {"session_id": session_id},
-                )
+                log("ci_manifesto: hotfix signal active this session", {"session_id": session_id})
             if contains_branch_signal(prompt):
                 set_branch_signal(session_id)
                 log(
@@ -895,7 +893,7 @@ def _prompt_voice(payload: dict, session_id: str, typed: bool) -> None:
         log("voice_output signal detection failed", {"error": str(e)})
 
 
-def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_controls(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.config import CONTROLS_BYPASS_ENABLED
 
@@ -916,7 +914,7 @@ def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
             if prompt:
                 from hooks.common import inject_banner
 
-                if typed and _ctl_disable(prompt):
+                if _ctl_disable(_opening_words(payload, typed)):
                     set_controls_disabled(session_id)
                     log(
                         "controls_toggle: bypass mode ACTIVE",
@@ -1327,13 +1325,13 @@ def _screen_prompt(payload: dict[str, Any]) -> str:
         return ""
 
 
-def _arm_gate_lifts(payload: dict) -> None:
+def _arm_gate_lifts(payload: dict[str, Any]) -> None:
     try:
         from scripts.gates.base import Who
         from scripts.gates.entry import GATES
         from scripts.gates.lift import arm_from_prompt
 
-        armed = arm_from_prompt(payload["prompt"], payload.get("session_id"), Who.from_env(), GATES)
+        armed = arm_from_prompt(_opening_words(payload, True), payload.get("session_id"), Who.from_env(), GATES)
     except Exception as e:
         log("gate lift: arming or its ledger record failed", {"error": str(e)})
         return
@@ -1851,7 +1849,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     from hooks.config import (
         BRAIN_ENABLED,
-        BROADCAST_ENABLED,
         QUOTA_USAGE_INJECTION_ENABLED,
     )
     from hooks.targets.capabilities import can_inject_context
@@ -1901,15 +1898,9 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("brain_adapter tool-call refresh failed", {"error": str(e)})
 
-    if BROADCAST_ENABLED:
-        try:
-            from hooks.context.broadcast import context_kind, get_pretool_context
+    from hooks.context.broadcast import pretool_blocks, record_told
 
-            _broadcast_ctx = get_pretool_context(session_id, claim_unseen=_can_inject_pretool)
-            if _broadcast_ctx:
-                _pretool_blocks.append((context_kind(_broadcast_ctx), _broadcast_ctx))
-        except Exception as e:
-            log("broadcast pretool failed", {"error": str(e)})
+    _pretool_blocks.extend(pretool_blocks(payload, session_id, _can_inject_pretool))
 
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
@@ -1955,6 +1946,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
                 "pretool context dropped — no PreToolUse context channel on this target",
                 {"blocks": len(_pretool_blocks)},
             )
+    if _can_inject_pretool and (_emitter.forced() or _emitter.has_buffered()):
+        _emitter.when_last_sent(partial(record_told, session_id, _pretool_context, payload.get("agent_id", "")))
 
 
 _NEAR_CREDENTIAL = re.compile(
@@ -2065,11 +2058,15 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
             if project_context:
                 inject_context(project_context, also_log=False, skip_compression=True)
             if BROADCAST_ENABLED:
-                from hooks.context.broadcast import get_posttool_context
+                from hooks.context.broadcast import get_posttool_context, record_told
+                from hooks.targets import emitter
 
                 broadcast_context = get_posttool_context(_trace_session_id)
                 if broadcast_context:
                     inject_context(broadcast_context, also_log=False, skip_compression=True)
+                    emitter.when_last_sent(
+                        partial(record_told, _trace_session_id, broadcast_context, payload.get("agent_id", ""))
+                    )
             if ENFORCEMENT_INJECTION_ENABLED:
                 from hooks.context.enforcement import get_posttool_enforcements
 
@@ -2096,14 +2093,13 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 contains_pr_signal,
                 contains_release_signal,
             )
-            from hooks.context.prod_lockdown import (
-                set_hotfix_signal,
-                set_release_signal,
-            )
+            from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
+            from scripts.swarm.order_limits import typed_only
 
             session_id = payload.get("session_id", "")
             resp = payload.get("tool_response") or payload.get("tool_output") or {}
             texts: list[str] = []
+            shown: list[str] = []
             if isinstance(resp, dict):
                 answers = resp.get("answers") or {}
                 if isinstance(answers, dict):
@@ -2115,28 +2111,28 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                             if a.get("notes"):
                                 texts.append(str(a["notes"]))
                             if a.get("preview"):
-                                texts.append(str(a["preview"]))
-            combined = " ".join(texts).lower()
-            if combined and session_id:
-                if contains_release_signal(combined):
+                                shown.append(str(a["preview"]))
+            opening, closing = " ".join(map(typed_only, texts)), " ".join([*texts, *shown])
+            if closing and session_id:
+                if contains_release_signal(opening):
                     set_release_signal(session_id)
                     log(
                         "ci_manifesto: release-gate signal via AskUserQuestion answer",
                         {"session_id": session_id},
                     )
-                if contains_hotfix_signal(combined):
+                if contains_hotfix_signal(opening):
                     set_hotfix_signal(session_id)
                     log(
                         "ci_manifesto: hotfix signal via AskUserQuestion answer (session-scoped)",
                         {"session_id": session_id},
                     )
-                if contains_branch_signal(combined):
+                if contains_branch_signal(opening):
                     set_branch_signal(session_id)
                     log(
                         "ci_manifesto: branch signal via AskUserQuestion answer",
                         {"session_id": session_id},
                     )
-                if contains_pr_signal(combined):
+                if contains_pr_signal(opening):
                     set_pr_signal(session_id)
                     log(
                         "ci_manifesto: PR signal via AskUserQuestion answer",
@@ -2157,13 +2153,13 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                             contains_enable_signal as _ctl_enable,
                         )
 
-                        if _ctl_disable(combined):
+                        if _ctl_disable(opening):
                             set_controls_disabled(session_id)
                             log(
                                 "controls_toggle: bypass via AskUserQuestion",
                                 {"session_id": session_id},
                             )
-                        elif _ctl_enable(combined):
+                        elif _ctl_enable(closing):
                             clear_controls_disabled(session_id, force=True)
                             log(
                                 "controls_toggle: cleared via AskUserQuestion",
@@ -2693,11 +2689,13 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
+        from hooks.context.broadcast import forget_told
         from hooks.context.quota_usage import forget_bands
 
         forget_bands(session_id)
+        forget_told(payload.get("agent_id") or session_id)
     except (ImportError, OSError) as e:
-        log("quota band compact reset failed", {"error": str(e)})
+        log("quota band or broadcast compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
 
@@ -2775,6 +2773,7 @@ def emit_permission_decision(
     from hooks.targets import current_target
     from hooks.targets.capabilities import allowed_permission_decisions, arg_mutation_field, supports_arg_mutation
 
+    refusal_trace.decision(event_name, decision, reason)
     target = current_target()
     if decision is not None and decision not in allowed_permission_decisions(target):
         log(
@@ -2891,6 +2890,7 @@ def main() -> None:
         from hooks.targets.normalizer import normalize_payload
 
         payload = normalize_payload(payload)
+        refusal_trace.begin(payload)
 
         from hooks.observability.token_monitor import record_lifecycle_context
 
@@ -2941,6 +2941,7 @@ def main() -> None:
             emitter.drain()
 
     except BlockAction as e:
+        refusal_trace.block(_blocked_event, e)
         try:
             from hooks.targets.capabilities import requires_envelope_block
 

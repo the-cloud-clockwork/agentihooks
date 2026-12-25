@@ -381,6 +381,22 @@ def test_the_measure_pool_starts_its_children_with_spawn(tmp_path: Path, monkeyp
     assert started == ["spawn"]
 
 
+@pytest.mark.feature("size-measure-pool-holds-four")
+def test_the_measure_pool_holds_four_processes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    held: list[int | None] = []
+    real = size_limits.ProcessPoolExecutor
+
+    def recording(**options: Any) -> Any:
+        held.append(options.get("max_workers"))
+        return real(**options)
+
+    monkeypatch.setattr(size_limits, "ProcessPoolExecutor", recording)
+    long = _function("method", size_limits.FUNCTION_LINES + 1)
+    tree = _tree(tmp_path, {"long.py": long})
+    assert size_limits.measure(tree) == {"long.py::method": {"function-lines": size_limits.FUNCTION_LINES + 1}}
+    assert held == [4]
+
+
 class _SerialPool:
     def __init__(self, **_: object) -> None:
         pass

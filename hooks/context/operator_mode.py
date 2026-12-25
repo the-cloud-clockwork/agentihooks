@@ -84,9 +84,16 @@ def _on(state, now):
     return bool(state.get("on"))
 
 
-def switch(prompt):
-    words = SWITCH.findall(" ".join(str(prompt).lower().split()))
-    return "off" if "off" in words else "on" if words else ""
+def switch(prompt: str | None) -> str:
+    """The word the prompt switches presence with: operator off anywhere in it, operator on only outside a paste."""
+    from scripts.swarm.order_limits import typed_only
+
+    def words(text: str) -> list[str]:
+        return SWITCH.findall(" ".join(text.lower().split()))
+
+    if "off" in words(str(prompt)):
+        return "off"
+    return "on" if words(typed_only(str(prompt))) else ""
 
 
 def observe(session_id, prompt, typed, now=None):

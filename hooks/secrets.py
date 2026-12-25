@@ -36,8 +36,16 @@ _SECRET_REFERENCE_RE = re.compile(
 )
 
 
+_DECLARATION_RE = re.compile(
+    r"(?P<indent>[ \t]*)[\w-]+:[ \t]*\r?\n(?P=indent)[ \t]+required:[ \t]+(?:true|false)[ \t]*(?:\r?\n|\Z)"
+    r"(?!(?:[ \t]*\r?\n)*(?P=indent)[ \t]+\S)"
+)
+
+
 def _is_literal_secret(match: re.Match[str]) -> bool:
     if match.group("reference") is not None:
+        return False
+    if _DECLARATION_RE.match(match.string, match.string.rfind("\n", 0, match.start()) + 1):
         return False
     quoted = match.group("quoted") or match.group("json_quoted")
     quote = match.group("quote") or match.group("json_quote")
@@ -80,7 +88,8 @@ _STANDARD_PATTERNS: list[_Pattern] = [
         re.compile(
             rf"""(?P<reference_quote>["'])(?P<reference>(?-i:{_SECRET_REFERENCE_RE.pattern}))(?P=reference_quote)(?!\s*:)|"""
             r"(?:PASSWORD|(?<!/)PASSWD|SECRET|API_KEY|PRIVATE_KEY|ACCESS_TOKEN)(?:\s*(?:=(?!=)|:)\s*"
-            r"""(?:(?P<quote>["'])(?P<quoted>[^\s"'$<{]{8,})|(?P<bare>[^\s"'$<{]{8,}))"""
+            r"""(?:(?P<quote>["'])(?P<quoted>[^\s"'$<{]{8,})|(?P<bare>[^\s"'$<{]{8,})"""
+            r"""|["']?\$\{\{\s*secrets(?:\.\w+|\['\w+'\])\s*(?:\}\}["']{0,2}[\w.+~-][^\s"'$<{]{7,}|\|\|[^}\n]{0,200}?'[^\s']{8,}'))"""
             r"""|["']\s*:\s*(?P<json_quote>["'])(?P<json_quoted>[^\s"'$<{]{8,}))""",
             re.IGNORECASE,
         ),

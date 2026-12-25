@@ -99,7 +99,7 @@ The secrets scanner intercepts credentials before they can enter tool calls, log
 | `private_key` | PEM-encoded RSA, EC, OPENSSH, PGP private keys |
 | `bearer_token` | `Authorization: Bearer <token>` headers |
 | `db_url_creds` | `postgres://user:pass@host`, `mysql://`, `mongodb://` URLs |
-| `generic_secret` | `PASSWORD=`, `API_KEY=`, `SECRET=` assignments with 8+ char literal values (quotes excluded); comparisons (`==`, `===`) and code values such as `settings.x`, `get_secret()` or `Optional[str]` are not flagged |
+| `generic_secret` | `PASSWORD=`, `API_KEY=`, `SECRET=` assignments with 8+ char literal values (quotes excluded); comparisons (`==`, `===`) and code values such as `settings.x`, `get_secret()` or `Optional[str]` are not flagged, and neither is a workflow line that only declares a secret (`required: true` or `false` alone below its name) or passes it as `secrets.NAME`; a value glued to that reference or given as its quoted fallback is |
 
 In `strict` mode, three additional patterns activate:
 
@@ -195,6 +195,8 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: a gh that predates merge queues, or a current one with `--admin`, lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
 The words `emergency`, `prod override` and `--emergency-prod` lift the refusal of a docker push, tag or build with a production tag (`latest`, `prod`, `stable`): for five minutes by themselves, and for four hours as hotfix signals, unless a CI manifesto names other hotfix signals. They count only in a prompt he typed, outside a pasted block: an inbox message, a swarm delivery, a cron prompt or a pasted text leaves the lockdown closed. Codex and Copilot mark no pasted text, so a paste there counts as typed.
+
+Every other word that opens a guard is read the same way: the release, branch and pull request signals, `disable controls`, `lift the <name> gate`, `claude-md-max-lines=<number>`, `keep pushing`, `allow-master-coding` and `operator on`. Words he types beside a paste count. The words that close a guard, `enable controls`, `deny-master-coding` and `operator off`, also work from inside a paste. An answer to the question tool opens the release, hotfix, branch, pull request and controls guards on the option he chose and on his notes, never on the preview or description an agent wrote.
 
 All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agents push green work straight to `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
 
@@ -353,7 +355,7 @@ The flag is global (single file at `~/.agentihooks/controls_flags/active.flag`, 
 | `disable controls`, `turn off controls`, `deactivate controls`, `kill controls` | Activate bypass |
 | `enable controls`, `turn on controls`, `activate controls`, `restore controls` | Restore gates |
 
-The phrases count only in a prompt the operator typed. A prompt the swarm sends (an opening or handoff prompt, a learned note, the culture, a wake nudge, an inbox delivery) never flips bypass or voice, even when it quotes a phrase.
+The phrases count only in a prompt the operator typed, and an activating phrase only outside a pasted block. A prompt the swarm sends (an opening or handoff prompt, a learned note, the culture, a wake nudge, an inbox delivery) never flips bypass or voice, even when it quotes a phrase.
 
 A `CONTROLS` banner is injected on every transition and on each turn while bypass is active, so the operator (and the agent) can never silently forget the gates are down.
 

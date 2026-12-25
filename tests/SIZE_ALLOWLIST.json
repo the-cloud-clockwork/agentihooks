@@ -40,9 +40,9 @@
   "PLR0912": 51
  },
  "hooks/hook_manager.py::on_pre_tool_use": {
-  "C901": 72,
-  "PLR0912": 77,
-  "function-lines": 453
+  "C901": 70,
+  "PLR0912": 75,
+  "function-lines": 448
  },
  "hooks/hook_manager.py::on_session_end": {
   "C901": 18,

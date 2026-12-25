@@ -1,0 +1,25 @@
+{
+  "id": "standing-broadcast-sent-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-text-sent-once",
+  "behaviour": "A standing broadcast below critical goes into a session once. The same text of the same origin is not sent again, also when the feed republishes it under a new id; changed text is sent at once, also inside the minimum interval; after a compaction the text is sent once more. Only text that left the hook whole counts as held, so text the event budget cut comes with the next prompt, and text only a sub agent saw still reaches its session. Critical and nuclear messages and fleet messages waiting for an acknowledgement keep their repeat.",
+  "seam": "hooks.context.broadcast._should_skip, check_and_inject_broadcasts, get_pretool_context, get_broadcast_context, record_told, forget_told; hooks.targets.emitter.when_last_sent; hooks.hook_manager.on_pre_compact",
+  "tests": [
+    "tests/context/test_broadcast_held.py::test_the_same_text_is_sent_once",
+    "tests/context/test_broadcast_held.py::test_the_same_text_under_a_new_id_is_not_sent_again",
+    "tests/context/test_broadcast_held.py::test_changed_text_is_sent_at_once_and_so_is_the_text_that_returns",
+    "tests/context/test_broadcast_held.py::test_a_compaction_sends_the_text_once_more",
+    "tests/context/test_broadcast_held.py::test_the_compaction_of_a_sub_agent_keeps_what_its_session_holds",
+    "tests/context/test_broadcast_held.py::test_a_critical_message_keeps_its_repeat",
+    "tests/context/test_broadcast_held.py::test_a_fleet_message_repeats_until_it_is_acknowledged",
+    "tests/context/test_broadcast_held.py::test_either_switch_brings_the_repeat_back",
+    "tests/context/test_broadcast_held.py::test_text_the_event_budget_left_out_comes_with_the_next_prompt",
+    "tests/context/test_broadcast_held.py::test_text_a_tool_call_brought_is_not_repeated_by_the_prompt",
+    "tests/context/test_broadcast_held.py::test_text_cut_from_a_tool_call_comes_with_the_prompt",
+    "tests/context/test_broadcast_held.py::test_text_only_a_sub_agent_saw_still_reaches_its_session",
+    "tests/context/test_broadcast_held.py::test_a_tool_call_records_what_its_context_carried",
+    "tests/context/test_broadcast_held.py::test_text_the_host_cut_from_a_tool_call_comes_with_the_prompt",
+    "tests/test_broadcast_held_check.py::test_the_check_passes_on_the_installed_code",
+    "tests/test_broadcast_held_check.py::test_the_check_fails_when_text_repeats_or_stays_away"
+  ]
+}

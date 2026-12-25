@@ -13,6 +13,7 @@ RUFF_VERSION = "0.15.12"
 RULES = {"C901": 12, "PLR0912": 12, "PLR0913": 7, "PLR0915": 300}
 FUNCTION_LINES = 300
 FILE_LINES = 3000
+PARSERS = 4
 ALLOWLIST = Path("tests/SIZE_ALLOWLIST.json")
 _SETTINGS = (
     f"lint.mccabe.max-complexity={RULES['C901']}",
@@ -119,7 +120,7 @@ def measure(tree: Path, names: Collection[str] | None = None) -> dict[str, dict[
     hits = _ruff(list(sources))
     reported = {Path(hit["filename"]) for hit in hits}
     needed = [path for path, text in sources.items() if path in reported or len(text.splitlines()) > FUNCTION_LINES]
-    with ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn")) as pool:
+    with ProcessPoolExecutor(max_workers=PARSERS, mp_context=multiprocessing.get_context("spawn")) as pool:
         parsed = dict(zip(needed, pool.map(functions, [sources[path] for path in needed])))
     defs = {path: parsed.get(path, {}) for path in sources}
     measured = {}

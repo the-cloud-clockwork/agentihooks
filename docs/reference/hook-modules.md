@@ -99,6 +99,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/quota_refresh.py` | Tells a session once that its quota was refreshed, so older quota warnings no longer count | None seen. Proof: one `QUOTA REFRESHED` message in a transcript | unknown |
 | `hooks/context/quota_usage.py` | Stores the quota reading of a session and swaps a model that hit its limit | None seen. Proof: one swapped model in a transcript | unknown |
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
+| `hooks/context/refusal_trace.py` | Records each refusal a guard makes, by guard | Proof: `tests/context/test_refusal_trace.py` and the blocked call case of `tests/test_hook_manager.py` | unknown |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | None seen. Proof: one hard stop in a transcript | unknown |
 | `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules` | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after each run of the refresh command | works |
 | `hooks/context/scheduled_broadcasts.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |

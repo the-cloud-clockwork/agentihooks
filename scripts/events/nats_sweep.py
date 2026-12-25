@@ -1,0 +1,108 @@
+"""Removes the stored parts of large values that no kept revision names, from every state stream of the account.
+
+Only the hub calls it, in a poll it holds a lease for, so two hubs never do it at once."""
+
+import datetime
+import json
+import re
+import sys
+from collections.abc import Callable
+from contextlib import suppress
+from typing import TYPE_CHECKING
+
+from nats.errors import Error as NatsError
+from nats.js import JetStreamContext
+from nats.js.api import StreamConfig
+from nats.js.errors import NotFoundError
+
+from . import nats_batch, nats_payload
+from .nats_state import IMPORT_PENDING
+from .subjects import PREFIX
+
+if TYPE_CHECKING:
+    from .nats import NatsBus
+
+STATE = re.compile(rf"((?:\$KV\.[^.*>]+|{PREFIX}\.[^.*>]+\.state\.[^.*>]+)\.)>")
+
+
+def sweep(bus: "NatsBus", may_go_on: Callable[[], bool]) -> None:
+    """Sweep one stream after the other, asking may_go_on before each one and before each part that goes. A stream that
+    fails is named and passed over."""
+    js, run = bus._js, bus._loop.run  # pyright: ignore[reportPrivateUsage]
+    streams: list[tuple[StreamConfig, str]] = run(_state_streams(js))
+    for config, prefix in streams:
+        if not may_go_on():
+            return
+        gone = 0
+        try:
+            stale: list[str] = run(_stale(js, config.name or "", prefix))
+            for name in stale:
+                if not may_go_on():
+                    return
+                run(_drop(js, config, name))
+                gone += 1
+        except (NatsError, OSError) as error:
+            print(f"part sweep: {config.name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        finally:
+            if gone:
+                print(f"part sweep: {config.name} removed {gone} parts", flush=True)
+
+
+async def _state_streams(js: JetStreamContext) -> list[tuple[StreamConfig, str]]:
+    """The streams that hold state, each with what its keys' names begin with. One that is still imported may hold parts
+    whose key is not there yet, so it is left out."""
+    found: list[tuple[StreamConfig, str]] = []
+    offset = 0
+    while page := await js.streams_info(offset=offset):
+        offset += len(page)
+        for config in (info.config for info in page):
+            state = STATE.fullmatch(next(iter(config.subjects or []), ""))
+            if state and not (config.metadata or {}).get(IMPORT_PENDING):
+                found.append((config, state[1]))
+    return found
+
+
+async def _stale(js: JetStreamContext, stream: str, prefix: str) -> list[str]:
+    """The parts to remove. The names of all keys are asked for only when a group of parts is old enough to go."""
+    groups: dict[str, list[str]] = {}
+    for name in await nats_batch.subjects_under(js, stream, f"{prefix}_chunks.>"):
+        if part := nats_payload.STAGED.fullmatch(name.removeprefix(prefix)):
+            groups.setdefault(part[1], []).append(name)
+    idle = [token for token, names in groups.items() if await _idle(js, stream, names)]
+    if not idle:
+        return []
+    named = await _named(js, stream, prefix, {token.split(".")[0] for token in idle})
+    return [name for token in idle if token not in named for name in groups[token]]
+
+
+async def _idle(js: JetStreamContext, stream: str, names: list[str]) -> bool:
+    """Whether the last part of a group is old enough that no writer is still about to name the group."""
+    newest = max(names, key=lambda name: int(name.rsplit(".", 1)[1]))
+    try:
+        stored = (await js.get_last_msg(stream, newest)).time
+    except NotFoundError:
+        return False
+    return stored is not None and datetime.datetime.now(datetime.UTC) - stored >= nats_payload.IDLE
+
+
+async def _named(js: JetStreamContext, stream: str, prefix: str, owners: set[str]) -> set[str]:
+    """The groups of parts that the kept revisions of these owners' keys name."""
+    named: set[str] = set()
+    for name in await nats_batch.subjects_under(js, stream, f"{prefix}>"):
+        if nats_payload.owner(name.removeprefix(prefix)) in owners:
+            for value in await nats_payload.history(js, stream, name):
+                if value.startswith(nats_payload.PAGED):
+                    named.add(json.loads(value[len(nats_payload.PAGED) :])[0])
+    return named
+
+
+async def _drop(js: JetStreamContext, config: StreamConfig, name: str) -> None:
+    """Remove one part, or nothing when a write of its key did. The hub's login may purge its own buckets, which deny
+    deletes, but no stream of a swarm; there it may delete a message."""
+    stream = config.name or ""
+    if config.deny_delete:
+        await js.purge_stream(stream, subject=name)
+        return
+    with suppress(NotFoundError):
+        if sequence := (await js.get_last_msg(stream, name)).seq:
+            await js.delete_msg(stream, sequence)

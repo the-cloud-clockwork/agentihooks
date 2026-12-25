@@ -2,7 +2,7 @@
   "id": "lockdown-typed-words-only",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lockdown-typed-words-only",
-  "behaviour": "The words that lift the production lockdown count only when the operator typed them. A prompt that holds emergency, prod override or --emergency-prod sets the five minute lift and the hotfix signal of four hours, on claude, codex and copilot, when he typed the prompt and the words stand outside a pasted block. An inbox message, a swarm delivery, a message of another session, a task notification, a cron or wakeup prompt and a pasted text set neither. The words of the controls toggle are outside this entry. Codex and Copilot mark no pasted text, so there a paste reads as typed.",
+  "behaviour": "The words that lift the production lockdown count only when the operator typed them. A prompt that holds emergency, prod override or --emergency-prod sets the five minute lift and the hotfix signal of four hours, on claude, codex and copilot, when he typed the prompt and the words stand outside a pasted block. An inbox message, a swarm delivery, a message of another session, a task notification, a cron or wakeup prompt and a pasted text set neither. The words of every other guard are in the entry guard-words-outside-paste, and one fresh session check asks for all of them. Codex and Copilot mark no pasted text, so there a paste reads as typed.",
   "seam": "hooks.hook_manager._prompt_prod_bypass and _prompt_signals, observed through hooks.context.prod_lockdown.check_prod_lockdown",
   "tests": [
     "tests/context/test_lockdown_typed_words.py::test_a_message_of_another_agent_leaves_the_lockdown_closed",

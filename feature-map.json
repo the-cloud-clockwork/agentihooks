@@ -14764,6 +14764,7 @@
         "tests/swarm/test_time_left.py::test_refresh_sends_the_lab_reading_once_the_tick_has_read_one",
         "tests/swarm/test_ledger_probe.py::test_the_probe_s_write_carries_the_stored_lab_reading_the_page_draws",
         "tests/swarm/test_ledger_watchdog.py::test_the_writes_after_a_stale_restart_carry_the_stored_lab_reading",
+        "tests/swarm/test_page_keeps_lab.py::test_the_lab_check_fails_once_an_estimate_loses_the_lab_reading",
         "tests/swarm_ledger/test_time_left.py::TestTimeLeftOp::test_the_op_takes_the_lab_reading_and_the_calculation_carries_its_block",
         "tests/swarm_ledger/test_time_left.py::TestTimeLeftOp::test_check_accepts_every_optional_key_at_once",
         "tests/swarm_ledger/test_ledger_stats.py::test_the_lab_block_keeps_pending_units_and_predicted_wait_per_class_in_the_lab_order",

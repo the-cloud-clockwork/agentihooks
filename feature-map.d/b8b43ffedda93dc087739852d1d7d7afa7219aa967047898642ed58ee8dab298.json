@@ -1,0 +1,23 @@
+{
+  "id": "hive-spoke-leaves-offers-at-its-cap",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-full-hive-takes-no-offer",
+  "behaviour": "A lane spoke counts its hive's live workers against the max agents of the hive record before it takes an offer, as the hub does, and takes nothing with no slot left, so the offer stays on the queue for a hive that has one. On the root hive the slots the hub keeps leave only the tasks no other hive may run. The last slot also stays free while a hold the hub began for a waiting expert runs. A hive with no max agents is not counted, and the lanes of one pass share one agent list per swarm.",
+  "seam": "Spoke._room before the take, over a scoped memory bus with the hub admission",
+  "tests": [
+    "tests/hive/test_hive_cap.py::test_a_hive_at_its_limit_leaves_the_offer_and_the_hive_with_a_slot_starts_it_at_once",
+    "tests/hive/test_hive_cap.py::test_a_hive_one_below_its_limit_takes_the_offer",
+    "tests/hive/test_hive_cap.py::test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it",
+    "tests/hive/test_hive_cap.py::test_a_launch_that_fills_the_hive_stops_the_next_lane_of_the_same_pass",
+    "tests/hive/test_hive_cap.py::test_the_lanes_of_a_pass_share_one_agent_list_per_swarm",
+    "tests/hive/test_hive_cap.py::test_root_takes_only_the_task_no_other_hive_may_run_once_its_last_slots_are_kept",
+    "tests/hive/test_hive_cap.py::test_root_counts_its_open_sessions_outside_the_swarms",
+    "tests/hive/test_hive_cap.py::test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes",
+    "tests/hive/test_hive_cap.py::test_a_root_hive_with_no_record_gets_none_from_the_count",
+    "tests/hive/test_hive_cap.py::test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs",
+    "tests/hive/test_hive_cap.py::test_root_takes_any_task_again_once_the_hub_stopped_counting_the_slots_it_keeps",
+    "tests/hive/test_hive_cap.py::test_a_count_that_cannot_be_recorded_says_so_and_still_serves_the_hub",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_registered_check_passes_on_the_spoke_as_it_is",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_check_fails_once_every_hive_takes_or_none_does"
+  ]
+}

@@ -1345,7 +1345,7 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
     assert {
-        *("unit", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
+        *("unit", "mutation-plan", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
         *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
     } <= set(partial)
     for name, found in partial.items():
@@ -2358,6 +2358,8 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     assert checkout["with"] == {
         "fetch-depth": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
         " && 2147483647 || 0 }}",
+        "filter": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && 'blob:none' || '' }}",
         "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
     assert mutation["strategy"] == {
@@ -2477,7 +2479,7 @@ def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
         "(needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
         in mutation["if"]
     )
-    assert jobs["gate-required"]["steps"][0]["env"]["INLINE"] == "${{ " + single + " }}"
+    assert "INLINE" not in jobs["gate-required"]["steps"][-1]["env"]
     names = [step.get("name") for step in stats["steps"]]
     mutate = stats["steps"][names.index("Mutate the only shard in the statistics job")]
     assert mutate["id"] == "mutate"

@@ -74,7 +74,7 @@ agentihooks broadcast -s alert -t 8h \
   "Deploy freeze in effect until 06:00 UTC. Do NOT push, deploy, or restart any service."
 ```
 
-Every agent — whether working on frontend, backend, or infra — sees the banner on their next turn. Alert severity means it re-injects every turn until the TTL expires. You don't have to remember to cancel it.
+Every agent — whether working on frontend, backend, or infra — sees the banner on their next turn. An alert stands until its TTL expires: each session gets it once, sessions that start later get it too, and it comes once more after a compaction. You don't have to remember to cancel it.
 
 ---
 
@@ -172,7 +172,7 @@ agentihooks broadcast emit "prod is down, stop everything"
 | Severity | When agents see it | Persistent | Default TTL | Use for |
 |----------|--------------------|------------|-------------|---------|
 | `critical` | Every turn + every tool call | Yes | 30 min | Production incidents, credential rotation, emergency stops |
-| `alert` | Every turn | Yes | 1 hour | Deploy freezes, maintenance windows, policy changes |
+| `alert` | Once per session, again when its text changed or after a compaction | Yes | 1 hour | Deploy freezes, maintenance windows, policy changes |
 | `info` | Once per session | No | 4 hours | FYI notices, status updates, reminders |
 
 **Critical** is the most aggressive. The agent sees the message before every user turn AND before every tool call. An agent making 5 tool calls per turn sees the critical message 6 times. It cannot miss it.
@@ -193,7 +193,7 @@ agentihooks broadcast [OPTIONS] MESSAGE
 |------|---------|-------------|
 | `-s`, `--severity` | `alert` | Severity level: `critical`, `alert`, `info` |
 | `-t`, `--ttl` | (per severity) | Time-to-live: `30m`, `1h`, `4h`, `24h`, or integer seconds |
-| `--persistent` | (per severity) | Force persistent re-injection on every applicable event |
+| `--persistent` | (per severity) | Keep the message standing until its TTL: a session gets it once and again after a compaction, or on every applicable event when it is critical |
 | `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
 | `--list` | | Show all active broadcasts with IDs and expiry times |
 | `--clear` | | Clear all active broadcasts |
@@ -246,7 +246,7 @@ Location: `~/.agentihooks/broadcast.json`
 | `id` | string (UUID) | Unique message identifier |
 | `message` | string | The broadcast content seen by each agent |
 | `severity` | string | `critical`, `alert`, or `info` |
-| `persistent` | boolean | If true, re-inject every applicable event until TTL. If false, inject once per session. |
+| `persistent` | boolean | If true, the message stands until its TTL: a session gets it once and again after a compaction, or on every applicable event when it is critical. If false, inject once per session. |
 | `source` | string | Who sent it: `operator`, `system`, `cron`, `api` |
 | `created_at` | ISO 8601 | When the message was created |
 | `ttl_seconds` | integer | Time-to-live in seconds |
@@ -447,7 +447,7 @@ In a K8s environment with hundreds of agent pods:
 1. Operator sends broadcast via `agentihooks broadcast` (or API endpoint)
 2. Message lands in Redis (shared across all pods)
 3. Every agent pod's hook processes read from the same Redis
-4. Delivery tracking per session ensures each agent sees it exactly once (or on every turn for persistent)
+4. Delivery tracking per session ensures each agent sees it exactly once (again after a compaction for persistent, on every turn for critical)
 5. `agentihooks broadcast --list` shows delivery status across all sessions
 
 ---

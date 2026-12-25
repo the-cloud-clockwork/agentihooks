@@ -111,7 +111,8 @@ decision.
 | Any other prompt the operator types while off | Stays off. A typed prompt is not a presence signal on its own |
 
 The phrase matches as whole words, ignoring case and extra spaces, anywhere in
-the typed prompt. When a prompt holds both phrases, `operator off` wins.
+the typed prompt; inside a pasted block only `operator off` counts. When a
+prompt holds both phrases, `operator off` wins.
 
 Only the operator's own typed words switch the state. Inbox items, cross
 session messages, tick wake prompts and the launch prompt never do, even when

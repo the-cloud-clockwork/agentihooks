@@ -101,6 +101,6 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             LaunchChecks(bus, clock=clock).reactor(),
             *([grants.reactor()] if grants.configured else []),
             Reconciler(bus, clock=clock, grants=grants).reactor(),
-            RecordSweep(clock).reactor(),
+            RecordSweep(bus, clock).reactor(),
         ],
     )

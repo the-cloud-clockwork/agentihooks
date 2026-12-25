@@ -199,7 +199,7 @@ agentihooks broadcast [OPTIONS] MESSAGE
 |------|---------|-------------|
 | `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
 | `-t`, `--ttl` | per severity | Time-to-live: `5m`, `30m`, `1h`, `8h`, `24h` |
-| `--persistent` | per severity | Re-inject on every hook event until TTL expires |
+| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
 | `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
 | `--list` | | Show all active broadcasts |
 | `--clear [ID]` | | Clear all broadcasts, or a specific one by ID |
@@ -2023,7 +2023,12 @@ The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `
 Each copy has a folder of its own under `message-server/`, named after its UTC time.
 
 It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
-with `FAILED: <reason>` and exit 1. It never prints content, a key or a login.
+with `FAILED: <reason>` and exit 1. Before each step it names the step and its stream on standard error, so the last of
+those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
+all. It never prints content, a key or a login.
+
+Every message is one request to the live server, so the streams named must be small enough to read, restore and compare
+in the time the run has.
 
 ## `agentihooks lint-claude`
 
