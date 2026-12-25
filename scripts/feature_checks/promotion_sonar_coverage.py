@@ -3,7 +3,7 @@ Sonar job that is red for the missing coverage alone."""
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 SHARD = "unit (3.12, 9)"
@@ -17,6 +17,8 @@ def _causes(sonar_steps: list[str], leg_step: str, leg_error: str, tests: set[st
     """The names the watch reports for a failed test leg and a Sonar job that failed at ``sonar_steps``."""
     from scripts.swarm import github_reads, promotion_watch
 
+    watch = cast(Any, promotion_watch)
+
     def job(name: str, steps: list[str]) -> dict[str, Any]:
         failed = [{"name": step, "conclusion": "failure"} for step in steps]
         return {"id": 9, "name": name, "conclusion": "failure", "check_run_url": f"check-runs/{name}", "steps": failed}
@@ -28,9 +30,9 @@ def _causes(sonar_steps: list[str], leg_step: str, leg_error: str, tests: set[st
     jobs = {SHARD: job(SHARD, [leg_step]), "sonar": job("sonar", sonar_steps)}
     logs = {SHARD: tests}
     with patch.object(github_reads, "rest", side_effect=rest):
-        found = [(name, promotion_watch.cause("/repo", each)) for name, each in jobs.items()]
-    kept = promotion_watch.outages(found, jobs, logs)
-    return [name for name, _ in promotion_watch.test_causes(kept, jobs, logs)]
+        found = [(name, watch.cause("/repo", each)) for name, each in jobs.items()]
+    kept = watch.outages(found, jobs, logs)
+    return [name for name, _ in watch.test_causes(kept, jobs, logs)]
 
 
 def told_apart() -> bool:
