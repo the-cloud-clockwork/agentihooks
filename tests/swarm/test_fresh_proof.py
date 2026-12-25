@@ -60,10 +60,12 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.context import enforcement, profile_chain
+    from scripts.feature_checks import chart_refuses_redis
     from scripts.hive import hive_state, join_report, registry
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
+    from tests.swarm.test_chart_refuses_redis import helm as published_chart
     from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
     from tests.swarm.test_lab_start_check import pod
     from tests.swarm.test_progress_email_store_check import with_email_skill
@@ -87,6 +89,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
+    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
