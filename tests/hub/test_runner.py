@@ -770,6 +770,11 @@ def test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work(
         assert not held.is_set()
         assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
         assert lease.read(leases, "reactor.wait-ends-checks") == lease.LeaseState("a", Clock().now + 100)
+        held.set()
+        deadline = time.monotonic() + 10
+        while lease.read(leases, "reactor.wait-ends-checks") != lease.LeaseState("a", 0):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
