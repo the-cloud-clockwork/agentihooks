@@ -200,6 +200,28 @@ def test_both_workers_read_the_protected_grader_rules_and_the_head_rules(repo: P
     assert "scan --error --strict --verbose --timeout 30 --metrics off" in baseline
 
 
+@pytest.mark.feature("semgrep-own-scan-names-its-errors")
+def test_a_failed_own_scan_names_the_file_line_and_message_of_each_error(repo: Path) -> None:
+    error = {
+        "type": ["PartialParsing", []],
+        "path": "scripts/a.py",
+        "message": "`1` was unexpected",
+        "spans": [{"start": {"line": 201}}],
+    }
+    report = json.dumps({"results": [], "errors": [error, {"type": "Timeout"}]})
+    code, output = _run(repo, "own", FAKE_OWN_EXIT="3", FAKE_REPORT_1=report)
+    assert code == 3, output
+    assert "Semgrep error: PartialParsing in scripts/a.py line 201: `1` was unexpected" in output
+    assert "Semgrep error: Timeout in no file line unknown: no message" in output
+
+
+@pytest.mark.feature("semgrep-own-scan-names-its-errors")
+def test_a_failed_own_scan_without_a_readable_report_keeps_its_exit_code_and_says_so(repo: Path) -> None:
+    code, output = _run(repo, "own", FAKE_OWN_EXIT="2", FAKE_REPORT_1="cut {")
+    assert code == 2, output
+    assert "Semgrep left no readable report in" in output
+
+
 def _with_helper(repo: Path) -> str:
     (repo / ".github" / "workflows").mkdir(parents=True)
     (repo / ".github" / "workflows" / "ci.yml").write_text("run: python -m tests.shards\nrun: python -m tests.kept\n")
