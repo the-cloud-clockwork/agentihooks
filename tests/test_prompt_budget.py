@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -457,7 +458,7 @@ def test_a_queued_delivery_runs_none_of_the_slow_prompt_steps(
 ) -> None:
     from hooks import hook_manager as hm
 
-    budget = _Recorder(False)
+    budget: Any = _Recorder(False)
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())
     monkeypatch.setattr(hm, "_operator_words", Mock(return_value=False))
     monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=False))
