@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -13,9 +14,11 @@ from typing import Any, cast
 import pytest
 
 from scripts.hive import admission as hive_admission
+from scripts.hive import registry
 from scripts.hub import admission
 from scripts.inbox import records, store_calls
-from scripts.swarm import admission_view, launch_check
+from scripts.swarm import admission_view, launch_check, offer_quota
+from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.helpers.narrow_ledger import DocLedger
@@ -24,6 +27,7 @@ from tests.inbox.records_backend import opened
 from tests.swarm.test_readiness import doc, snapshot, task
 
 MOST_IN_A_ROW = 25
+MOST_FOR_ACCOUNTS = 14
 _names = itertools.count()
 
 
@@ -86,6 +90,50 @@ def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatc
         with store_calls.into(count):
             assert hub.admit(SLUG, ask()) is not None
         assert count.in_row <= MOST_IN_A_ROW, "\n".join(asked)
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives_there_are(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The account rows are read on a thread of their own, so the count of the claim's own thread misses them."""
+    run, asked = records.Records._run, list[str]()
+    rows: list[Any] = []
+    accounts = offer_quota.accounts
+
+    def named(self: Any, call: Any) -> Any:
+        callers = [frame.name for frame in extract_stack() if "/scripts/inbox/record" not in frame.filename]
+        if "_accounts" in callers:
+            asked.append(" < ".join(reversed(callers[-6:-1])))
+        return run(self, call)
+
+    def read(*args: Any, **fields: Any) -> Any:
+        rows.append(accounts(*args, **fields))
+        return rows[-1]
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    monkeypatch.setattr(offer_quota, "accounts", read)
+    with swarm(url) as rig:
+        store, now = rig.store, int(time.time() * 1000)
+        monkeypatch.setattr(swarm_store, "connect", lambda environ=None: store)
+        slot = {"harness": "claude", "account": "one", "kind": "subscription", "cap": 5}
+        for hive in ("hive-a", "hive-b", "hive-c", "hive-d"):
+            registry.beat(store.redis, hive, {"heartbeat_at": now, "slots": [slot]})
+            store.redis.set(f"{registry.key(hive)}:sessions", json.dumps({"claude:one": 1}))
+        for slug in (SLUG, "second", "third"):
+            if slug != SLUG:
+                store.create(SwarmConfig(slug, "/repo", 2, 2))
+            master = AgentRecord(
+                f"master@{slug}-1", "master", "", seat=f"master@{slug}", harness="claude", account="two"
+            )
+            store.seats.occupy(master.seat, master.name, now)
+            store.put_agent(slug, master)
+        hub = rig.hub()
+        monkeypatch.setattr(records.Records, "_run", named)
+        hub.admit(SLUG, ask())
+
+    assert [(row.harness, row.name, row.sessions) for row in rows[0]] == [("claude", "one", 4)]
+    assert 0 < len(asked) <= MOST_FOR_ACCOUNTS, "\n".join([f"{len(asked)} requests", *asked])
 
 
 @pytest.mark.feature("hub-claim-one-write")
