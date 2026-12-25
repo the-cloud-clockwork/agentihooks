@@ -147,8 +147,10 @@ def test_the_shipped_sidecar_fits() -> None:
 
 @pytest.mark.feature("sidecar-size-guard")
 def test_the_registered_check_fails_once_the_guard_lets_a_long_digest_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import sidecar_guard
     from scripts.swarm import fresh_proof
 
+    assert fresh_proof.CHECKS["sidecar-size-guard"] is sidecar_guard.held
     assert fresh_proof._observe("sidecar-size-guard") is True
     monkeypatch.setitem(sidecar_size.BUDGETS, "digest", 401)
     assert fresh_proof._observe("sidecar-size-guard") is False
