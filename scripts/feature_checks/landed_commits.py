@@ -81,7 +81,10 @@ def counted() -> bool:
         patch.object(metrics_outbox, "post", post),
         redirect_stdout(StringIO()),
     ):
-        ended = [entry.main(ARGS), entry.main(ARGS)]
+        try:
+            ended = [entry.main(ARGS), entry.main(ARGS)]
+        except SystemExit:
+            return False
     rows = kept.values()
     merges = Counter(row["ledger"] for row in rows if row["pull_request"])
     return ended == [0, 0] and Counter(row["ledger"] for row in rows) == COMMITS and merges == MERGES
