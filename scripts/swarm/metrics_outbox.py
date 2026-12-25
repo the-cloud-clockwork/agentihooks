@@ -101,7 +101,7 @@ class Table:
         if len(set(names)) != len(names):
             raise ValueError(f"metrics table {self.name} names a column twice")
 
-    def ddl(self):
+    def ddl(self) -> str:
         columns = ", ".join(f"{column} {kind}" for column, kind in (*BASE, *self.columns))
         index = f", {TIME_INDEX}" if self.time_index else ""
         return (
