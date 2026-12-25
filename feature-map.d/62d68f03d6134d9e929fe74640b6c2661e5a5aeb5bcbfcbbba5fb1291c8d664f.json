@@ -1,0 +1,11 @@
+{
+  "id": "local-test-guard-hidden-forms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-test-guard-hidden-forms",
+  "behaviour": "The local test guard refuses a test runner behind eval, behind xargs, in a variable the same command sets to literal text, as echo or printf text piped into a shell, behind coverage run and on a line continued with a backslash. A command that only looks like one of these passes: a runner named as an argument or in a message, a shell fed from a download, a variable or an eval whose text the command does not spell out.",
+  "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload",
+  "tests": [
+    "tests/context/test_local_test_guard.py::test_a_run_behind_a_hidden_form_is_blocked",
+    "tests/context/test_local_test_guard.py::test_a_command_that_looks_like_a_hidden_run_passes"
+  ]
+}
