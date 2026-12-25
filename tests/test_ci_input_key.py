@@ -214,6 +214,7 @@ def test_the_chart_proof_key_covers_every_test_file_its_scripts_run():
     assert {
         "tests/chart_hub.py",
         "tests/chart_nats.py",
+        "tests/chart_records.py",
         "tests/chart_hive_only.py",
         "tests/chart_github_auth.py",
     } <= used

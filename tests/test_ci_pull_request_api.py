@@ -335,6 +335,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_ledger_rollout.py",
         "tests/chart_nats.py",
         "tests/chart_network.py",
+        "tests/chart_records.py",
         "tests/chart_redis.py",
         "tests/chart_scheduler_state.py",
         "tests/chart_scratch_swarms.py",
