@@ -11,6 +11,7 @@
     "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_ledger_that_goes_away_between_the_two_checks_skips_only_its_own_swarm",
     "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_ledger_that_is_down_still_ends_the_pass",
     "tests/swarm_ledger/test_controller_lost_ledger.py::test_any_other_refusal_still_leaves_the_loop",
-    "tests/swarm_ledger/test_controller_lost_ledger.py::test_only_a_missing_ledger_reads_as_gone_on_the_lifecycle_route"
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_only_a_missing_ledger_reads_as_gone_on_the_lifecycle_route",
+    "tests/swarm/test_controller_lost_ledger_check.py::test_the_lost_ledger_check_needs_the_skip_the_other_tick_and_the_finding"
   ]
 }
