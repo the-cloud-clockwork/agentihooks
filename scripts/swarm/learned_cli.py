@@ -2,6 +2,7 @@ import argparse
 import json
 from typing import Any
 
+from scripts import ttl
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import DEFAULT_MATURITY, SeatError, is_seat, seat_address
 from scripts.instruction_register.model import Outcome
@@ -12,6 +13,8 @@ ONE_LINE = "a learned note is one line: write it with no tab and no line break"
 UNLISTED = "learned notes left out of the listing, each holds a tab or a line break: {notes}; retire each one"
 UNLISTED_RETIRED = "retired notes left out of the listing, each holds a tab or a line break: {notes}"
 ONLY_MASTER_DEMOTE = "only the master or the operator demotes a learned note"
+ONLY_MASTER_RENEW = "only the master or the operator renews a canon note"
+UNRECORDED = "the quote is not in the operator's recorded words: quote at least three of them as he typed them"
 RETIRED_LISTS = "learned --retired lists the retired notes: it takes no note and no --prune"
 
 
@@ -99,6 +102,30 @@ def retire(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: 
         raise SwarmError(str(exc)) from exc
     result = {"seat": seat, "number": args.number, "retired": True}
     print(json.dumps(result | ({} if args.successor is None else {"successor": args.successor})))
+
+
+def _forced(by: str, quote: str) -> str:
+    """The operator's words behind a longer end: the operator's own quote, or a master's quote as his recorded words
+    hold it."""
+    from scripts.swarm_ledger import ledger_relay
+
+    held = warrant.clean(quote)
+    if not held or by == "operator":
+        return held
+    if words := ledger_relay.verified(by, held):
+        return words
+    raise SwarmError(UNRECORDED)
+
+
+def renew(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+    """Give the canon note the arguments name on the seat a new end and print its seat, its number and that end."""
+    try:
+        length = ttl.parse_ttl(args.ttl) if args.ttl else None
+        words = _forced(by, args.quote)
+        entry = store.memory.renew(seat, args.number, by, args.reason, at, ttl_ms=length, forced=words)
+    except (SeatError, ttl.TtlError) as exc:
+        raise SwarmError(str(exc)) from exc
+    print(json.dumps({"seat": seat, "number": args.number, "ends": ttl.iso(ttl.standing_end(entry))}))
 
 
 def row(note: dict[str, Any], now: int) -> str:
