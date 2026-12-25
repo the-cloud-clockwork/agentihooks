@@ -80,7 +80,13 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.feature_checks import chart_refuses_redis, hive_image_claude, ledger_light_imports, pages_from_home
+    from scripts.feature_checks import (
+        chart_refuses_redis,
+        controller_herdr_copy,
+        hive_image_claude,
+        ledger_light_imports,
+        pages_from_home,
+    )
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
@@ -141,6 +147,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
+    dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
+    monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
