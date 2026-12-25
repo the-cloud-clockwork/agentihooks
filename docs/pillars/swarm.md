@@ -423,7 +423,7 @@ Check a held master and its ask:
 
 ```bash
 # The retire request: at, reason, item and world
-redis-cli HGET agentihooks:swarm:<slug>:master-retire-requests 'master@<code>-<n>'
+agentihooks swarm-key agentihooks:swarm:<slug>:master-retire-requests 'master@<code>-<n>'
 
 # The ask item and its state, from the master's inbox
 agentihooks msg inbox --of 'master@<code>-<n>'
@@ -1183,15 +1183,15 @@ front door gate reads the seat registry too: a master writes page chat only whil
 names the lead seat or names no seat, as for a master that predates seats. A registry read that fails lets the write
 through and records it in the gate log.
 
-Inspect a pool with the inbox commands and, for the raw state, Redis (the key prefix is
+Inspect a pool with the inbox commands and, for the raw state, its keys (the key prefix is
 `AGENTIHOOKS_SWARM_KEY_PREFIX`, default `agentihooks`):
 
 ```bash
 agentihooks msg inbox --of master@<id>
 agentihooks msg inbox --of master-2@<id>
-redis-cli ZRANGE agentihooks:inbox:pool:<id> 0 -1 WITHSCORES
-redis-cli GET agentihooks:inbox:pool:<id>:last
-redis-cli SMEMBERS agentihooks:inbox:pool:<id>:holders
+agentihooks swarm-key agentihooks:inbox:pool:<id>
+agentihooks swarm-key agentihooks:inbox:pool:<id>:last
+agentihooks swarm-key agentihooks:inbox:pool:<id>:holders
 ```
 
 The sorted set lists the item ids still waiting, scored by arrival sequence number; `last` is the seat served last
@@ -1297,12 +1297,12 @@ already waiting there whatever the live count, provided a live master has recent
 questions change nothing, since that master takes every item, yet they still appear in the decision log and the
 `tokens` counters.
 
-Inspect grouping in Redis (prefix `AGENTIHOOKS_SWARM_KEY_PREFIX`, default `agentihooks`) and in the classifier decision
+Inspect grouping in its keys (prefix `AGENTIHOOKS_SWARM_KEY_PREFIX`, default `agentihooks`) and in the classifier decision
 log, where every question is recorded under purpose `master-inbox-intent`:
 
 ```bash
-redis-cli LRANGE agentihooks:inbox:pool:<id>:recent:master-2@<id> 0 -1
-redis-cli HGETALL agentihooks:inbox:pool:<id>:intent:<item id>
+agentihooks swarm-key agentihooks:inbox:pool:<id>:recent:master-2@<id>
+agentihooks swarm-key agentihooks:inbox:pool:<id>:intent:<item id>
 agentihooks classifier stats --purpose master-inbox-intent
 ```
 
@@ -3116,7 +3116,7 @@ When a red dev gate run files no fixer while its alert is open, compare the held
 ```bash
 SLUG="<swarm id>"
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli HGETALL "$P:swarm:$SLUG:promotion:jobs"   # task id, then its held cause
+agentihooks swarm-key "$P:swarm:$SLUG:promotion:jobs"   # task id, then its held cause
 agentihooks ledger --slug "$SLUG" show | jq -r '.tasks[] | select(.id | startswith("promo-")) | [.id, .state] | @tsv'
 ```
 
@@ -3320,7 +3320,7 @@ Run the commands from the swarm's `repo` checkout so `gh` resolves the repositor
 
 ```bash
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli HGETALL "$P:swarm:<id>:promotion:jobs"   # an outage holds no entry
+agentihooks swarm-key "$P:swarm:<id>:promotion:jobs"   # an outage holds no entry
 agentihooks ledger --slug "<id>" show | jq -r --arg run "promo-$RUN-" \
   '.tasks[] | select(.id | startswith($run)) | [.id, .state, .title] | @tsv'
 ```
@@ -3374,8 +3374,8 @@ COMMON=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev
 COMMON=$(realpath "$COMMON")
 ID=$(printf %s "$COMMON" | sha256sum | cut -d' ' -f1)
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli HGETALL "$P:swarm:promotion-owner:$ID"
-redis-cli TTL "$P:swarm:promotion-owner:$ID:lock"   # -2 when no pass holds the lock
+agentihooks swarm-key "$P:swarm:promotion-owner:$ID"
+agentihooks swarm-key "$P:swarm:promotion-owner:$ID:lock" --life   # nothing is kept when no pass holds the lock
 ```
 
 | Field | Meaning |
@@ -3391,8 +3391,8 @@ keeps it until it leaves the running state. Its ledger holds the repository's pr
 Read the causes a swarm holds, keyed by task id, and the newest run it handled:
 
 ```bash
-redis-cli HGETALL "$P:swarm:<id>:promotion:jobs"
-redis-cli GET "$P:swarm:<id>:promotion:seen"
+agentihooks swarm-key "$P:swarm:<id>:promotion:jobs"
+agentihooks swarm-key "$P:swarm:<id>:promotion:seen"
 ```
 
 To count fixer records for one run across linked ledgers, list the promotion tasks in each one:
@@ -5250,7 +5250,7 @@ The `recover` wait lives in the swarm's ready record in Redis, and its due time 
 Every dequeue and requeue the pass sends writes a [queue journal](../reference/delivery-tiers.md#the-queue-journal) record that carries `swarm`, `task`, `timer` (the tick process ID) and `by: "merge watcher"`. To see where a held task stands, read its ready record, the pass's queue records for its pull request, and its swarm comments and alerts on the ledger page:
 
 ```bash
-redis-cli HGET "agentihooks:swarm:<id>:ready" "<task id>" | jq '{url, head, on, retry_at, recoveries, requeues}'
+agentihooks swarm-key "agentihooks:swarm:<id>:ready" "<task id>" | jq '{url, head, on, retry_at, recoveries, requeues}'
 jq -c --arg pull "<url>" 'select(.by == "merge watcher" and .pull == $pull) | {at, action, task, timer, expected_head, errors}' \
   ~/.agentihooks/merge-queue-events.jsonl
 ```
@@ -6885,11 +6885,11 @@ TZ=UTC journalctl --user -u agentihooks-swarm.service --since "1 hour ago" --unt
 systemctl --user show -p TimeoutStartUSec agentihooks-swarm.service
 
 # No lock is left after a stopped tick
-redis-cli GET agentihooks:swarm:<id>:tick-lock
+agentihooks swarm-key agentihooks:swarm:<id>:tick-lock
 ```
 
 A stopped tick prints its line with the number of locks it released. The second command prints nothing, the unit
-reports `TimeoutStartUSec=11min 50s`, and the lock is empty or names the pass that started after the stop.
+reports `TimeoutStartUSec=11min 50s`, and the lock is not kept or names the pass that started after the stop.
 
 ##### Troubleshooting a stopped tick
 
@@ -6931,8 +6931,8 @@ The journal shows the next tick's actions with the master spawn, and `status` li
 When every tick of one swarm returns `another tick is running` in a few milliseconds, read the lock record:
 
 ```bash
-redis-cli GET agentihooks:swarm:<id>:tick-lock
-redis-cli PTTL agentihooks:swarm:<id>:tick-lock
+agentihooks swarm-key agentihooks:swarm:<id>:tick-lock
+agentihooks swarm-key agentihooks:swarm:<id>:tick-lock --life
 ps -o pid,lstart,cmd -p <pid from the record>
 ```
 
@@ -6943,7 +6943,7 @@ ps -o pid,lstart,cmd -p <pid from the record>
   lock over.
 - A record with no `host`, `pid` and `start` fields, or a `host` other than this machine's and no `pod`, is never replaced
   early. Update the installed agentihooks to current `dev` so later ticks write holder records; the held lock
-  frees itself when its `PTTL` reaches zero.
+  frees itself when its life, the `--life` milliseconds, ends.
 
 `tests/swarm/test_cli.py` pins this behavior. `test_a_binned_swarm_reopened_by_a_tick_that_died_holding_the_lock_spawns_its_master_at_the_next_tick`
 bins a swarm, checks the binned tick left no lock, reopens it through a tick that dies holding the lock, and
@@ -8620,7 +8620,7 @@ There is no setting. The limit is the constant `REPORT_MINUTES` in `scripts.swar
 
 ```bash
 agentihooks msg inbox --of master@<slug>
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGETALL agentihooks:swarm:<slug>:overrun
+agentihooks swarm-key agentihooks:swarm:<slug>:overrun
 ```
 
 The first command lists the master's open items. The second shows which agents were already reported, with the time

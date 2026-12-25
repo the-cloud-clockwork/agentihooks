@@ -130,15 +130,14 @@ agentihooks doctor rig-grade-swarm verdict-log \
 
 ## Inspect the stored log
 
-Read the raw keys with the Redis the swarm connects to:
-`AGENTIHOOKS_HIVE_REDIS_URL` when set outside local mode, else
-`AGENTIHOOKS_SWARM_REDIS_URL`. The examples use the latter:
+Read the raw keys: how many events are kept, the milliseconds the log still
+lives, its newest three events and one finding:
 
 ```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ZCARD agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" PTTL agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ZRANGE agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts -3 -1 WITHSCORES
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET agentihooks:swarm:rig-grade-swarm-doctor:doctor-findings context-overrun/master@323133-0175
+agentihooks swarm-key agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts --count
+agentihooks swarm-key agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts --life
+agentihooks swarm-key agentihooks:swarm:rig-grade-swarm-doctor:doctor-verdicts | jq '.[-3:]'
+agentihooks swarm-key agentihooks:swarm:rig-grade-swarm-doctor:doctor-findings context-overrun/master@323133-0175
 ```
 
 Each member is a JSON pair `["<random id>", {event}]`. The random id keeps two
