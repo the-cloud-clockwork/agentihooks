@@ -9122,6 +9122,13 @@ card. The swarm writes these values:
 | `fresh` | `swarm done --commit`, when a fix landed straight on `dev` still waits for its fresh session check, and the merge pass, when the pull request of such a fix merged; the task is `open` with no claimant and held from claims | The merge pass closes the task once a session started after the release passes the check |
 | `recovery_pending` | The Kubernetes controller, while a fenced attempt's replacement has not launched or not yet reported its recovery outcome | The replacement reports; the controller writes back the value the task held before, so a `merge` or `approval` wait returns |
 
+A task that waits on `fresh` too long is raised by a `fresh check overdue` health finding, which goes to the master
+like every other finding. The first session that starts on a build holding the landing notes that build in the
+`fresh-proof:builds` hash, once per landing. The finding shows more than eight hours after that build went live, or,
+while no session has seen such a build, more than one day after the wait began. It names the task, its check, the
+minutes waited, the landing, the build and what the last session that ran the check answered. It changes nothing: the
+task still closes only on a passing receipt, and no agent or seat is held for it.
+
 The master can also set or clear the field by hand:
 
 ```bash

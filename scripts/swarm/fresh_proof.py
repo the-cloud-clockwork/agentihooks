@@ -6,6 +6,7 @@ agentihooks or loaded bundle checkout moved to the running revision, whose revis
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
+import contextlib
 import copy
 import http.client
 import json
@@ -74,6 +75,7 @@ PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
 RECEIPTS = f"{ROOT}:fresh-proof:receipts"
+BUILDS = f"{ROOT}:fresh-proof:builds"
 FRESH = "fresh"
 STARTUP = "startup"
 SOURCE = Path(__file__).resolve().parents[2]
@@ -1303,6 +1305,30 @@ def _answer(check: str) -> dict[str, Any]:
         return {"passed": False, "cannot_tell": str(reason)}
 
 
+def _note_builds(redis: Any, held: dict[str, dict[str, Any]]) -> None:
+    """Keep, once per landing, the first running build a session start saw holding a pending fix. A login that may not
+    write it proves no fix either, so its build is left out."""
+    noted = hash_pages.picked(redis, BUILDS, held)
+    with contextlib.suppress(NotPermitted):
+        for key, build in held.items():
+            if _load(noted.get(key)).get("pr_url") != build["pr_url"]:
+                redis.hset(BUILDS, key, json.dumps(build))
+
+
+def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """By task id, the first running build noted for the task's landing and the last receipt of its check on that
+    landing, each empty when there is none."""
+    keys = {task["id"]: field_key(slug, task["id"]) for task in tasks}
+    builds, receipts = (hash_pages.picked(redis, name, keys.values()) for name in (BUILDS, RECEIPTS))
+    found: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for task in tasks:
+        build, receipt = (_load(kept.get(keys[task["id"]])) for kept in (builds, receipts))
+        landed = task.get("pr_url") or ""
+        answered = receipt.get("pr_url") == landed and receipt.get("check") == task.get(FIELD)
+        found[task["id"]] = (build if build.get("pr_url") == landed else {}, receipt if answered else {})
+    return found
+
+
 def record(
     redis: Any,
     session: str,
@@ -1311,7 +1337,8 @@ def record(
     source: Path = SOURCE,
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
-    """At a session start, write a receipt for every pending fix this fresh session can prove."""
+    """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
+    running build that holds each one still pending."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1320,25 +1347,22 @@ def record(
     )
     loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
+    held: dict[str, dict[str, Any]] = {}
     for key, raw in pending.items():
         entry = _load(raw)
         if entry.get("check") not in CHECKS:
             continue
-        found = next(
-            (
-                found
-                for root, found in loaded
-                if admits(found, started_ms) and contains(root, found, entry.get("pr_url", ""), run)
-            ),
-            None,
-        )
+        landed: str = entry.get("pr_url", "")
+        found = next((found for root, found in loaded if contains(root, found, landed, run)), None)
         if found is None:
+            continue
+        build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
+        held[key] = {"pr_url": landed, **build}
+        if not admits(found, started_ms):
             continue
         receipt = {
             **entry,
-            "repo": found.repo,
-            "revision": found.revision,
-            "published_ms": found.published_ms,
+            **build,
             "session": session,
             "started_ms": started_ms,
             **_answer(entry["check"]),
@@ -1347,7 +1371,10 @@ def record(
         redis.hset(RECEIPTS, key, json.dumps(receipt))
         if receipt["passed"]:
             redis.hdel(PENDING, key)
+            redis.hdel(BUILDS, key)
+            del held[key]
         written.append(receipt)
+    _note_builds(redis, held)
     return written
 
 
