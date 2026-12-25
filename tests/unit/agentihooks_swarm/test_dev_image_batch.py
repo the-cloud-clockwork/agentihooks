@@ -311,6 +311,17 @@ def test_a_failure_that_stays_turns_the_run_red_within_the_hour(monkeypatch: pyt
 
 
 @pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_an_image_that_never_comes_ends_the_follow_before_the_job_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(days=1), green=True, newer=False)
+    with pytest.raises(SystemExit, match="still waits"):
+        dev.follow()
+    workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
+    [job] = workflow["jobs"].values()
+    assert dev.pushed == []
+    assert images.HIVE_WINDOW < dev.time - NOW < timedelta(minutes=job["timeout-minutes"] - 10)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
 def test_the_one_publisher_job_follows_a_quiet_dev_last() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
     assert workflow["concurrency"] == {

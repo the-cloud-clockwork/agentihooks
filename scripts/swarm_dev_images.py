@@ -45,6 +45,7 @@ WINDOW = timedelta(minutes=35)
 HIVE_WINDOW = timedelta(hours=3)
 PAUSE = timedelta(minutes=2)
 FAILED_ROUNDS = 15
+FOLLOW_LIMIT = timedelta(hours=5)
 HISTORY = 2000
 TIMEOUT_S = 60
 ACCEPT = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"
@@ -275,8 +276,8 @@ def _attempt(call: Callable[[], T]) -> T | None:
 
 def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Callable[[float], None]) -> None:
     """Publish again until no chart waits for its window and no image is being built, or a newer push takes over."""
-    failures = 0
-    while True:
+    failures, end = 0, now() + FOLLOW_LIMIT
+    while now() < end:
         runs = _attempt(partial(short_runs, repository))
         own = max((run["run_number"] for run in runs or [] if run["head_sha"] == head), default=None)
         if own is not None and any(run["run_number"] > own for run in runs or []):
@@ -300,6 +301,7 @@ def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Calla
         if not pending:
             return
         sleep(max(wait.total_seconds(), 1))
+    raise SystemExit(f"A chart or an image still waits after {FOLLOW_LIMIT}")
 
 
 def last_lab_move() -> LabMove | None:

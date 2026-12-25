@@ -2,7 +2,7 @@
   "id": "dev-chart-published-on-quiet-dev",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-chart-quiet-publish",
-  "behaviour": "The publisher run of the last push to dev stays until no dev chart is held by its waiting time and no image is being built, so the newest green image is published once although no push follows. A newer push takes over, a failed read is tried again and turns the run red when it stays, and an image that was not built or whose short set is red is never published.",
+  "behaviour": "The publisher run of the last push to dev stays until no dev chart is held by its waiting time and no image is being built, so the newest green image is published once although no push follows. It ends by itself after five hours. A newer push takes over, a failed read is tried again and turns the run red when it stays, and an image that was not built or whose short set is red is never published.",
   "seam": "scripts.swarm_dev_images.follow, .github/workflows/swarm-dev-images.yml",
   "tests": [
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_last_push_inside_the_waiting_time_is_published_once_without_a_further_push",
@@ -10,6 +10,7 @@
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_follow_leaves_the_charts_to_a_newer_push",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failed_read_does_not_end_the_follow",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failure_that_stays_turns_the_run_red_within_the_hour",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_an_image_that_never_comes_ends_the_follow_before_the_job_is_cut",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_one_publisher_job_follows_a_quiet_dev_last"
   ]
 }
