@@ -1473,6 +1473,13 @@ For the startup log and exit reason a refused worker Pod leaves after removal, s
 For grouped CI stage counts, worst times, run links and report retention, see
 [Standing CI budget report](../ci-timing.md#standing-ci-budget-report).
 
+### Who holds the scheduler
+
+The seat crons fire under a lease held only while one is due. `agentihooks cron holder` prints one row for this
+computer's schedules and one per swarm: the machine that holds the lease, the front door seat it is held for, and until
+when, or the last holder and when it let go. The workstation failover check reads the same record, and its required
+duties are the standing seat crons themselves.
+
 ### Overdue progress email
 
 When the progress email is on and no email went out 30 minutes after the due check that should have sent it, the front door
