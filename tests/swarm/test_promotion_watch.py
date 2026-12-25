@@ -1443,6 +1443,22 @@ def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> 
     assert "the jobs shard-check (3.12) failed for want of their unit shard output" in outage_alert(ledger)
 
 
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_the_fresh_check_fails_once_the_watch_forgets_the_closing_step_or_folds_it_always(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import shard_check_closing
+
+    assert shard_check_closing.folded()
+    with monkeypatch.context() as forgotten:
+        signs = tuple(sign for sign in promotion_watch.MISSING_SHARD_SIGNS if sign != shard_check_closing.CLOSING)
+        forgotten.setattr(promotion_watch, "MISSING_SHARD_SIGNS", signs)
+        assert not shard_check_closing.folded()
+    with monkeypatch.context() as always:
+        always.setattr(promotion_watch, "runner_lost", lambda job, why: job["name"].startswith("unit"))
+        assert not shard_check_closing.folded()
+
+
 def test_a_shard_wait_failure_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store):
     ledger = Ledger()
     wait = ("shard-check (3.12)", failed_steps("Wait for every planned shard"), [])
