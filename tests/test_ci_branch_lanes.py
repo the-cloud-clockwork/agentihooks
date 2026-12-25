@@ -1682,11 +1682,13 @@ def test_a_new_dispatched_mutation_workflow_takes_its_own_slot_on_dev_and_a_shar
 
 
 @pytest.mark.feature("mutation-run-slot")
-@pytest.mark.parametrize("change", ["name", "push", "pull_request", "group", "queue", "cancel"])
+@pytest.mark.parametrize("change", ["name", "push", "pull_request", "group", "queue", "cancel", "job"])
 def test_the_mutation_slot_is_refused_to_any_other_workflow_event_or_form(change: str) -> None:
     head = _mutation_run()
     if change == "name":
         head["name"] = "Other mutation"
+    elif change == "job":
+        head["jobs"]["replay"]["concurrency"] = head.pop("concurrency")
     elif change in ("push", "pull_request"):
         head["on"] = {**head["on"], change: {"branches": ["dev"]}}
     elif change == "group":

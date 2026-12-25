@@ -246,7 +246,8 @@ def dispatched_proofs(workflow: object) -> bool:
 
 def mutation_group(block: object, workflow: object) -> bool:
     """Whether the block is the one slot of the Mutation run on dev, where the newest waiting commit goes next."""
-    return dispatched(workflow, "Mutation") and block == MUTATION_CONCURRENCY
+    held = mapping(workflow).get("concurrency")
+    return dispatched(workflow, "Mutation") and block == held == MUTATION_CONCURRENCY
 
 
 def focused_proof_group(name: str, block: object, job: dict[str, Any], trusted: dict[Any, Any]) -> bool:
