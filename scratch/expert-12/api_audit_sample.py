@@ -5,6 +5,8 @@ import os
 import re
 import sys
 
+from nats.aio.msg import Msg
+
 from scripts.events import nats as bus_nats
 from scripts.events.config import BusConfig, store_environ
 
@@ -38,7 +40,7 @@ async def main(seconds: float) -> None:
 
     client._error_cb = failed
 
-    async def got(message) -> None:
+    async def got(message: Msg) -> None:
         nonlocal total
         try:
             event = json.loads(message.data)
