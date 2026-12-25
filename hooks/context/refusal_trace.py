@@ -52,7 +52,7 @@ def _write(payload: dict[str, Any], guard: str, event: str, step: str, reason: o
         with (folder() / f"{session}.jsonl").open("a", encoding="utf-8") as file:
             file.write(json.dumps(row) + "\n")
     except (OSError, TypeError, ValueError) as error:
-        from hooks.common import log
+        from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 
         log("refusal trace record failed", {"error": str(error)})
 
