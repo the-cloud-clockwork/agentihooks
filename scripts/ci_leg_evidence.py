@@ -146,6 +146,7 @@ def pytest_testnodedown(node: Any, error: object) -> None:
         terminal.write_line(report.read_text(errors="replace"))
 
 
+@pytest.hookimpl(optionalhook=True)
 def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
     """Name the crash of a worker that ended a test at its limit a timeout; one with no timeout banner died later.
     A timed out test with no retries leaves the queue, where a scope scheduler puts it back for another worker."""
