@@ -9,6 +9,7 @@ import pytest
 
 from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
+from scripts.routing.reservation import SlotGate
 from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -966,6 +967,81 @@ def test_warn_spares_the_master_lane_on_a_reserved_account():
     reserved = replace(account("main", five=10, week=70), reserved=CEILING_REASON)
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": [capacity.record(reserved)]}))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to worker"]
+
+
+class Passes:
+    """Tick passes over one worker on ``main`` at the worker line of its week."""
+
+    def __init__(self) -> None:
+        from tests.store_double import StoreDouble
+
+        self.store = RedisStore(StoreDouble())
+        self.store.put_agent("sw", AgentRecord("worker", "eng", "w", harness="claude", account="main", started_at=1))
+
+    def run(self, now_s: int, answered: bool, accounts: frozenset[str], week: int = 70) -> list[str]:
+        gate = SlotGate("claude", accounts, answered=answered)
+        rows = capacity.reserve([account("main", five=10, week=week)], gate)
+        stored = json.dumps({"accounts": [capacity.record(row) for row in rows]})
+        self.store.redis.set(self.store.key("sw", "quota-capacity"), stored)
+        return quota_handoff.warn("sw", self.store, {}, now_s * 1000)
+
+    def mail(self) -> list[str]:
+        return [item.state for item in InboxStore(self.store.redis).inbox("worker")]
+
+
+HELD, FREE = frozenset({"main"}), frozenset[str]()
+SENT = ["early quota handoff warning sent to worker"]
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_failed_look_up_warns_a_worker_only_after_two_minutes() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(1_060, False, HELD) == []
+    assert passes.mail() == []
+    assert passes.run(1_120, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_an_answer_between_failures_starts_the_two_minutes_again() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(1_060, True, FREE) == []
+    assert passes.run(1_120, False, HELD) == []
+    assert passes.run(1_240, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_failed_look_up_withdraws_no_true_warning_and_repeats_none() -> None:
+    passes = Passes()
+    assert passes.run(1_000, True, HELD) == SENT
+    assert passes.run(1_060, False, HELD) == []
+    assert passes.mail() == ["pending"]
+    assert passes.run(1_120, True, HELD) == []
+    assert passes.mail() == ["pending"]
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_spent_week_warns_through_a_failed_look_up() -> None:
+    assert Passes().run(1_000, False, HELD, week=90) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_clock_set_back_does_not_hold_the_warning_longer() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(400, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_stored_row_names_a_failed_look_up_only_while_it_is_held() -> None:
+    silent = SlotGate("claude", HELD, answered=False)
+    held, free = capacity.reserve([account("main", week=70), account("spare", week=70)], silent)
+    assert capacity.record(held)["unanswered"] is True
+    assert "unanswered" not in capacity.record(free)
+    (known,) = capacity.reserve([account("main", week=70)], SlotGate("claude", HELD))
+    assert "unanswered" not in capacity.record(known)
+    assert not capacity.unreserved([held])[0].unanswered
 
 
 @pytest.mark.parametrize("five", [None, 0.0, 100.0])
