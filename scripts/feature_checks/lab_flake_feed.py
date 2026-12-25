@@ -5,9 +5,10 @@ import io
 import json
 import os
 import time
+from email.message import Message
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -37,7 +38,7 @@ def _budget(held: str) -> dict[str, Any]:
             assert isinstance(raw, bytes)
             status, reply = lease_api.answer_control(routes, request.get_method(), request.selector, raw, sent)
             if status != 200:
-                raise HTTPError(request.full_url, status, "refused", request.headers, None)
+                raise HTTPError(request.full_url, status, "refused", Message(), None)
             return io.BytesIO(json.dumps(reply).encode())
 
         artifact = {"flaky_tests": 1, "over_budget": [], "retried": [{"test": TEST, "count": 1, "runs": [RUN]}]}
@@ -46,7 +47,8 @@ def _budget(held: str) -> dict[str, Any]:
             patch.object(lab_control, "urlopen", ask),
             patch.dict(os.environ, {lab_control.TOKEN: held}),
         ):
-            return budget.dev_budget(SwarmConfig("probe", "/gone", 1, 0, lab_url="http://lab"), "dev", Mock())
+            config = SwarmConfig("probe", "/gone", 1, 0, lab_url="http://lab")
+            return cast(Any, budget).dev_budget(config, "dev", Mock())
 
 
 def counted() -> bool:
