@@ -5,6 +5,7 @@ declare -A began=() ended=() codes=() running=()
 groups=()
 script=""
 work=""
+modes="${MODES-own baseline}"
 
 source "$(dirname "${BASH_SOURCE[0]}")/semgrep-concurrency.sh"
 
@@ -92,8 +93,8 @@ cgroup() {
 
 report() {
   local mode zero first last
-  zero="$(micros "${began[own]:-$EPOCHREALTIME}")"
-  for mode in own baseline; do
+  zero="$(micros "${began[own]:-${began[baseline]:-$EPOCHREALTIME}}")"
+  for mode in $modes; do
     if [[ -z "${began[$mode]:-}" ]]; then
       echo "$mode worker: not started"
       continue
@@ -138,15 +139,27 @@ finish() {
 }
 
 parallel() {
-  local pid code
+  local mode pid code
   script="$(realpath "${BASH_SOURCE[0]}")"
   work="$(mktemp -d -p "$RUNNER_TEMP")"
   trap finish EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   git worktree add --quiet --detach "$work/tree" HEAD
-  start own "$PWD"
-  start baseline "$work/tree"
+  for mode in $modes; do
+    case "$mode" in
+      own) start own "$PWD" ;;
+      baseline) start baseline "$work/tree" ;;
+      *)
+        echo "MODES names no scan $mode" >&2
+        exit 2
+        ;;
+    esac
+  done
+  if ((${#running[@]} == 0)); then
+    echo "MODES names no scan" >&2
+    exit 2
+  fi
   while ((${#running[@]})); do
     pid=""
     code=0
@@ -155,7 +168,9 @@ parallel() {
     codes[${running[$pid]}]="$code"
     unset "running[$pid]"
   done
-  [[ "${codes[own]}" == 0 && "${codes[baseline]}" == 0 ]]
+  for code in "${codes[@]}"; do
+    [[ "$code" == 0 ]] || return 1
+  done
 }
 
 case "${1:-}" in
