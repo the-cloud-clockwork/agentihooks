@@ -1,10 +1,13 @@
 """The Codex doctor and install text name repository instruction files as what project_doc_max_bytes bounds."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from scripts.targets.codex_target import CodexAdapter, codex_home
+
+Doctor = Callable[[Path], list[str]]
 
 
 @pytest.fixture
@@ -13,113 +16,89 @@ def adapter(monkeypatch: pytest.MonkeyPatch) -> CodexAdapter:
     return CodexAdapter()
 
 
-def _limited_home(limit: int, global_size: int = 10) -> None:
+@pytest.fixture
+def doctor(adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Doctor:
+    def lines(cwd: Path) -> list[str]:
+        monkeypatch.chdir(cwd)
+        adapter.doctor()
+        return [line.strip() for line in capsys.readouterr().out.splitlines()]
+
+    return lines
+
+
+def _limited_home(
+    config: str = 'project_doc_max_bytes = 1000\nproject_doc_fallback_filenames = ["CLAUDE.md"]\n',
+) -> None:
     home = codex_home()
     home.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text(
-        f'project_doc_max_bytes = {limit}\nproject_doc_fallback_filenames = ["CLAUDE.md"]\n'
-    )
-    (home / "AGENTS.md").write_text("g" * global_size)
+    (home / "config.toml").write_text(config)
+    (home / "AGENTS.md").write_text("g" * 54321)
 
 
-def _limit_lines(adapter: CodexAdapter, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    adapter.doctor()
-    return [line.strip() for line in capsys.readouterr().out.splitlines() if "project_doc_max_bytes" in line]
+def _repository(root: Path, files: dict[str, int]) -> Path:
+    (root / ".git").mkdir(parents=True)
+    for name, length in files.items():
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text("r" * length)
+    return root
+
+
+def _on_limit(lines: list[str]) -> list[str]:
+    return [line for line in lines if "project_doc_max_bytes" in line]
 
 
 class TestLimitBoundsRepositoryFiles:
     @pytest.mark.feature("codex-limit-bounds-repository-files")
-    def test_a_long_global_file_is_no_finding(
-        self,
-        adapter: CodexAdapter,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        _limited_home(1000, global_size=54321)
-        repo = tmp_path / "repo"
-        (repo / ".git").mkdir(parents=True)
-        monkeypatch.chdir(repo)
+    def test_a_long_global_file_is_no_finding(self, doctor: Doctor, tmp_path: Path) -> None:
+        _limited_home()
 
-        adapter.doctor()
+        lines = doctor(_repository(tmp_path / "repo", {}))
 
-        out = capsys.readouterr().out
-        assert "54321" not in out
-        assert "project_doc_max_bytes" not in out
+        assert not [line for line in lines if "54321" in line]
+        assert not _on_limit(lines)
 
     @pytest.mark.feature("codex-limit-bounds-repository-files")
     @pytest.mark.parametrize(
-        ("files", "folder", "size", "verdict"),
+        ("files", "folder", "line"),
         [
-            pytest.param({"AGENTS.md": 1000}, ".", 1000, "OK", id="exact-limit"),
-            pytest.param({"AGENTS.md": 1001}, ".", 1001, "!!", id="over"),
-            pytest.param({"AGENTS.md": 600, "sub/AGENTS.md": 600}, "sub", 1200, "!!", id="added-together"),
-            pytest.param({"AGENTS.md": 600, "sub/AGENTS.md": 600}, ".", 600, "OK", id="below-not-read"),
-            pytest.param({"AGENTS.md": 2000, "AGENTS.override.md": 10}, ".", 10, "OK", id="override"),
-            pytest.param({"CLAUDE.md": 1001}, ".", 1001, "!!", id="fallback-name"),
-            pytest.param({"AGENTS.md": 10, "CLAUDE.md": 2000}, ".", 10, "OK", id="fallback-unused"),
+            pytest.param({"AGENTS.md": 1000}, ".", "[OK] {} 1000B <= {} 1000", id="exact-limit"),
+            pytest.param({"AGENTS.md": 1001}, ".", "[!!] {} 1001B > {} 1000", id="over"),
+            pytest.param({"AGENTS.md": 600, "sub/AGENTS.md": 600}, "sub", "[!!] {} 1200B > {} 1000", id="added"),
+            pytest.param({"AGENTS.md": 600, "sub/AGENTS.md": 600}, ".", "[OK] {} 600B <= {} 1000", id="below-unread"),
+            pytest.param({"AGENTS.md": 2000, "AGENTS.override.md": 10}, ".", "[OK] {} 10B <= {} 1000", id="override"),
+            pytest.param({"CLAUDE.md": 1001}, ".", "[!!] {} 1001B > {} 1000", id="fallback-name"),
+            pytest.param({"AGENTS.md": 10, "CLAUDE.md": 2000}, ".", "[OK] {} 10B <= {} 1000", id="fallback-unused"),
         ],
     )
     def test_repository_files_are_compared_as_codex_adds_them(
-        self,
-        adapter: CodexAdapter,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-        files: dict[str, int],
-        folder: str,
-        size: int,
-        verdict: str,
+        self, doctor: Doctor, tmp_path: Path, files: dict[str, int], folder: str, line: str
     ) -> None:
-        _limited_home(1000)
-        repo = tmp_path / "repo"
-        (repo / ".git").mkdir(parents=True)
-        for name, length in files.items():
-            (repo / name).parent.mkdir(exist_ok=True)
-            (repo / name).write_text("r" * length)
-        monkeypatch.chdir(repo / folder)
+        _limited_home()
 
-        lines = _limit_lines(adapter, capsys)
+        lines = doctor(_repository(tmp_path / "repo", files) / folder)
 
-        sign = "<=" if verdict == "OK" else ">"
-        assert lines == [f"[{verdict}] repository instruction files {size}B {sign} project_doc_max_bytes 1000"]
+        assert _on_limit(lines) == [line.format("repository instruction files", "project_doc_max_bytes")]
 
     @pytest.mark.feature("codex-limit-bounds-repository-files")
-    def test_outside_a_repository_only_the_working_folder_counts(
-        self,
-        adapter: CodexAdapter,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        _limited_home(1000)
+    def test_outside_a_repository_only_the_working_folder_counts(self, doctor: Doctor, tmp_path: Path) -> None:
+        _limited_home()
         work = tmp_path / "plain" / "work"
         work.mkdir(parents=True)
         (work.parent / "AGENTS.md").write_text("r" * 900)
         (work / "AGENTS.md").write_text("r" * 200)
-        monkeypatch.chdir(work)
 
-        assert _limit_lines(adapter, capsys) == ["[OK] repository instruction files 200B <= project_doc_max_bytes 1000"]
+        assert _on_limit(doctor(work)) == ["[OK] repository instruction files 200B <= project_doc_max_bytes 1000"]
 
     @pytest.mark.feature("codex-limit-bounds-repository-files")
     @pytest.mark.parametrize(("config", "limit"), [("", 32768), ("project_doc_max_bytes = 0\n", 0)])
     def test_the_limit_codex_applies_is_the_one_compared(
-        self,
-        adapter: CodexAdapter,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-        config: str,
-        limit: int,
+        self, doctor: Doctor, tmp_path: Path, config: str, limit: int
     ) -> None:
-        _limited_home(1000)
-        (codex_home() / "config.toml").write_text(config)
-        (tmp_path / "AGENTS.md").write_text("r" * 40000)
-        monkeypatch.chdir(tmp_path)
+        _limited_home(config)
 
-        assert _limit_lines(adapter, capsys) == [
-            f"[!!] repository instruction files 40000B > project_doc_max_bytes {limit}"
-        ]
+        lines = doctor(_repository(tmp_path / "repo", {"AGENTS.md": 40000}))
+
+        assert _on_limit(lines) == [f"[!!] repository instruction files 40000B > project_doc_max_bytes {limit}"]
 
     @pytest.mark.feature("codex-limit-bounds-repository-files")
     def test_the_install_line_names_the_repository_files(
