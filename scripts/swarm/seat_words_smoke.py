@@ -341,14 +341,20 @@ def _account(copy: Mapping[str, str]) -> str:
     return aicode_tokens.slug(email) if email and copy.get("grant") else ""
 
 
+def _renews(number: int, copy: Mapping[str, str], now: float) -> bool:
+    """Whether a master can still renew the login of slot ``number``; one with no known end counts as renewable."""
+    ends = login.refresh_expires(number) or json.loads(copy.get("grant") or "{}").get("refreshTokenExpiresAt")
+    return not isinstance(ends, int) or ends > now * 1000
+
+
 def seeds(environ: Mapping[str, str], now: float) -> list[Seed]:
     """The stored claude ai logins valid for an hour at least, the longest first, without the part that renews them, so
     no session of the run can renew or publish one."""
     bao, here = openbao_kv.from_env(environ), login.logins()
     copies = {number: login.stored(bao, number) for number in login.numbers()}
     names = {number: {here.get(number, ""), _account(copy)} - {""} for number, copy in copies.items()}
-    known = {name for number, found in names.items() if not login.failed(number) for name in found}
-    roomy = {name for name in known if not login.drained(name, now)}
+    usable = [number for number, copy in copies.items() if not login.failed(number) and _renews(number, copy, now)]
+    roomy = {name for number in usable for name in names[number] if not login.drained(name, now)}
     valid = list[Seed]()
     for copy in copies.values():
         grant: dict[str, Any] = json.loads(copy.get("grant") or "{}")
