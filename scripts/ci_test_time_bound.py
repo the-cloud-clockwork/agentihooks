@@ -1,4 +1,4 @@
-"""Name the tests of a unit leg that came close to their own time limit."""
+"""Fail when a test in the cpu.jsonl of a unit leg came close to its own time limit; --report only warns."""
 
 import argparse
 import json
@@ -8,9 +8,9 @@ SHARE = 0.9
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="fail when a test took more than nine tenths of its own time limit")
-    parser.add_argument("records", type=Path, help="the cpu.jsonl of the leg")
-    parser.add_argument("--report", action="store_true", help="warn on a test close to its limit instead of failing")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("records", type=Path)
+    parser.add_argument("--report", action="store_true")
     args = parser.parse_args(argv)
     records: Path = args.records
     report: bool = args.report
