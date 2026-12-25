@@ -44,6 +44,6 @@ def holds() -> bool:
         if not runs:
             raise CannotTell("GitHub lists no green push run of dev")
         ran = [job for job in _jobs(runs[0]["id"]) if job["conclusion"] != "skipped"]
-    except SwarmError as error:
+    except (SwarmError, KeyError, TypeError) as error:
         raise CannotTell(f"GitHub did not answer about the last dev push: {error}") from error
     return bool(ran) and all(map(ci_minutes.on_anton, ran))
