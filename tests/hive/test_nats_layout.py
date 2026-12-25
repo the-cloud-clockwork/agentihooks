@@ -188,7 +188,7 @@ def test_a_moved_member_keeps_its_rights_under_the_names_of_its_account(master: 
     before = nats_grant.member_claims(user.public, ("rig",), member=MEMBER, master=master)
     left_out = ("$JS.API.CONSUMER.CREATE", "$JS.API.STREAM.CREATE", "$JS.FC.")
     kept = [one for one in before["pub"]["allow"] if not one.startswith(left_out)]
-    kept.append("$JS.API.DIRECT.GET.KV_swarm-records")
+    assert kept.count("$JS.API.DIRECT.GET.KV_swarm-records") == 1
     records = "$KV.swarm-records."
     assert held["pub"]["allow"] == [
         here for one in kept for here in ([one] if one.startswith(records) else _names(one))

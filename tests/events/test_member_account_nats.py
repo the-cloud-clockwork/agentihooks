@@ -92,7 +92,7 @@ class Accounts:
         if not own_account:
             return nkey.creds(nkey.encode_jwt(self.streams, user.public, name, claims), user.seed)
         allowed = [here(one) for one in claims["pub"]["allow"] if "CREATE" not in one and not one.startswith("$JS.FC.")]
-        claims |= {"pub": {**claims["pub"], "allow": [*allowed, f"{API}.DIRECT.GET.KV_{RECORDS}"]}}
+        claims |= {"pub": {**claims["pub"], "allow": allowed}}
         claims |= {"sub": {"allow": [f"{inbox(user.public)}.>", f"{BELL}*"]}, "tags": [f"{nkey.API_TAG}{API}"]}
         return nkey.creds(nkey.encode_jwt(self.members, user.public, name, claims), user.seed)
 
@@ -284,8 +284,8 @@ def test_a_hive_does_its_whole_work(hive: Callable[[str, bool], Hive], own_accou
     named = {one.split(".API.")[0] for one in member.asked if ".API." in one}
     assert named == ({"JS.swarm"} if own_account else {"$JS"})
     made = {verb for verb in member.verbs() if any(word in verb for word in MAKES)}
-    assert made == (set() if own_account else {"CONSUMER.CREATE"})
-    assert ("DIRECT.GET" in member.verbs()) is own_account
+    assert made == set()
+    assert "DIRECT.GET" in member.verbs()
     written = [one for one in member.asked if f"$KV.{RECORDS}." in one]
     assert written and all(one.startswith(f"$KV.{RECORDS}.") for one in written)
     assert member.listened and all(one.startswith(("_INBOX", BELL)) for one in member.listened)
