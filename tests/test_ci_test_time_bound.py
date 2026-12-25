@@ -1,5 +1,4 @@
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -46,11 +45,10 @@ def test_a_report_names_every_close_test_and_does_not_fail_the_leg(
 
     path = _records(tmp_path, ("t.py::test_a", 55.0, 60.0), ("t.py::test_a", 56.0, 60.0), ("t.py::test_b", 59.0, 60.0))
     assert main([str(path), "--report"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert [re.findall(r"^::warning .*::(t\S+) took (\S+) of", line) for line in lines] == [
-        [("t.py::test_a", "55.0")],
-        [("t.py::test_a", "56.0")],
-        [("t.py::test_b", "59.0")],
+    assert capsys.readouterr().out.splitlines() == [
+        "::warning title=Test close to its limit::t.py::test_a took 55.0 of its 60 seconds",
+        "::warning title=Test close to its limit::t.py::test_a took 56.0 of its 60 seconds",
+        "::warning title=Test close to its limit::t.py::test_b took 59.0 of its 60 seconds",
     ]
 
 
