@@ -2457,6 +2457,9 @@ All threads of a hub share one interpreter, so a busy loop slows the claim answe
 `hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
 used, largest first; `ended` is what threads that are gone used.
 A `hub: bus calls in 60 s:` line beside it counts the calls each of them made to the message bus.
+Calls are not bytes: the timers index is one document the lease holder reads and writes at every deadline, so an ended
+deadline stays in it only ten minutes (`timers.KEEP_MS`). On 25 December, with an hour, it was 600 KB, written 110 times
+a minute.
 
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
