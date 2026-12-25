@@ -1,0 +1,10 @@
+{
+  "id": "ledger-export-pages-hash-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "A ledger list that changed between two pages is read from the export with each row hashed once, not once per page, and gives the same rows and revisions.",
+  "seam": "scripts.swarm_ledger.api.client.ResourceClient.collection",
+  "tests": [
+    "tests/swarm_ledger/test_collection_reads.py::test_a_changed_collection_read_from_the_export_hashes_each_row_once"
+  ]
+}
