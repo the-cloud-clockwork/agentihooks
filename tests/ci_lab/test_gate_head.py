@@ -422,3 +422,26 @@ def test_the_registered_check_fails_once_a_gate_head_or_its_verdict_takes_anothe
         monkeypatch.setattr(shadow_report, "gate_checks", lambda run: lambda check: fault == "every verdict")
     assert gate_head_base.matched() is not bool(fault)
     assert fresh_proof.CHECKS["lab-gate-head-base"] is gate_head_base.matched
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("fault", ["", "confirmed at the read", "never confirmed"])
+def test_the_registered_check_fails_once_a_gate_event_is_not_confirmed_after_the_store(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import gate_stored_first
+    from scripts.swarm import fresh_proof
+
+    heads, confirm = scheduler.BusInbox.heads, scheduler.BusInbox.confirm
+
+    def confirming(inbox: scheduler.BusInbox) -> list[scheduler.Head]:
+        found = heads(inbox)
+        confirm(inbox)
+        return found
+
+    if fault:
+        monkeypatch.setattr(scheduler.BusInbox, "confirm", lambda inbox: None)
+    if fault == "confirmed at the read":
+        monkeypatch.setattr(scheduler.BusInbox, "heads", confirming)
+    assert gate_stored_first.kept() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-gate-stored-first"] is gate_stored_first.kept
