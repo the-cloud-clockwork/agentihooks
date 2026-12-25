@@ -97,6 +97,18 @@ def _present(folder: Path, kind: str) -> set[str]:
     }
 
 
+def _on_demand(home: Path, kind: str) -> set[str]:
+    from scripts.profiles import doctrine
+
+    if kind == "skills":
+        return _present(home / doctrine.DIR / "skills", kind)
+    try:
+        ids = doctrine.texts(home)
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    return {f"{doc_id.removeprefix('rule/')}.md" for doc_id in ids if doc_id.startswith("rule/")}
+
+
 def _profile(path: Path) -> bool:
     if not path.is_dir():
         return False
@@ -204,7 +216,7 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     for kind in ("rules", "skills"):
         expected = _features(sources, chain, kind) if chain else set[str]()
         actual = _names(home / ".claude" / kind)
-        present = _present(home / ".claude" / kind, kind)
+        present = _present(home / ".claude" / kind, kind) | _on_demand(home / ".claude", kind)
         found[kind] = sorted(present & expected)
         errors.extend(f"global {kind} missing {name}" for name in sorted(expected - present))
         for name in sorted(actual - expected):
