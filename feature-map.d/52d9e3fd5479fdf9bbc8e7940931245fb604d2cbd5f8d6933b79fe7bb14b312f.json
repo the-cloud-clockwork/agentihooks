@@ -1,0 +1,12 @@
+{
+  "id": "smoke-job-holds-slow-checkout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-jobs-survive-slow-download",
+  "behaviour": "The smoke job of the gate may run longer than its slowest measured checkout and the slowest measured rest of the job together, so one slow download of the commit does not cut it.",
+  "seam": "The time limit of the smoke job in brain-smoke.yml",
+  "tests": [
+    "tests/test_ci_smoke_limit.py::test_the_smoke_job_outlasts_its_slowest_measured_checkout_and_work",
+    "tests/test_ci_smoke_limit.py::test_the_live_check_is_registered",
+    "tests/test_ci_smoke_limit.py::test_the_live_check_fails_on_a_limit_the_slow_checkout_uses_up"
+  ]
+}
