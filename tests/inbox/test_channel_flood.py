@@ -53,6 +53,7 @@ def test_an_item_that_leaves_the_inbox_and_returns_is_not_pushed_again(channel_b
     assert session.shown == [item.id]
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_a_burst_waits_pending_while_the_session_holds_ten_unconfirmed_pushes(channel_backend, monkeypatch):
     _, inbox = channel_backend
     session, pushed = Session(), channel.Pushed()

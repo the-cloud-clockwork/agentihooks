@@ -6,7 +6,11 @@ from scripts.inbox import channel, seen
 from scripts.inbox.store import InboxStore, Item, now_ms, redelivery_ms
 from scripts.swarm.control_notifications import CONTROL_REF
 
-pytestmark = [pytest.mark.xdist_group("mcp-sdk"), pytest.mark.usefixtures("mcp_sdk")]
+pytestmark = [
+    pytest.mark.feature("inbox-backlog-one-list"),
+    pytest.mark.xdist_group("mcp-sdk"),
+    pytest.mark.usefixtures("mcp_sdk"),
+]
 
 
 class Session:
