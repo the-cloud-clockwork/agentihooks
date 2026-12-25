@@ -68,6 +68,7 @@ from scripts.ci_lab import (
     open_pulls,
     reconciliation,
     refused_posts,
+    release_gate,
     removed_steps,
     rerun_rows,
     service,
@@ -82,7 +83,7 @@ from scripts.ci_lab import (
 )
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
-from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime, posts_gate
+from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
@@ -405,8 +406,8 @@ class Plan:
     of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
     class, the merge base of the head and its base that its static units diff against, empty when the base is
     that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved, whether its required check posts as `Gate — Required`, and the base's steps it
-    leaves out because the graded commit removed them with their scripts."""
+    named none or none was resolved, whether its required check posts as `Gate — Required`, the base's steps it
+    leaves out because the graded commit removed them with their scripts, and the steps only GitHub's own run grades."""
 
     tree: str
     grader: str
@@ -422,6 +423,7 @@ class Plan:
     required: tuple[str, ...] = ()
     posts_gate: bool = False
     left_out: tuple[str, ...] = ()
+    elsewhere: tuple[str, ...] = ()
 
 
 class Inbox(Protocol):
@@ -549,8 +551,8 @@ class State:
     promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
     the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
     conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
-    0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, and the
-    steps of its base it leaves out."""
+    0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, the
+    steps of its base it leaves out, and the steps only GitHub's own run grades."""
 
     run: str
     repo: str
@@ -590,6 +592,7 @@ class State:
     started_ms: int = 0
     timing: dict[str, int] = field(default_factory=dict[str, int])
     left_out: list[str] = field(default_factory=list[str])
+    elsewhere: list[str] = field(default_factory=list[str])
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
@@ -1718,6 +1721,7 @@ class Scheduler:
             promotion=request.promotion,
             posts_gate=plan.posts_gate,
             left_out=list(plan.left_out),
+            elsewhere=list(plan.elsewhere),
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -2050,6 +2054,7 @@ class Scheduler:
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
+        summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2505,6 +2510,10 @@ class MirrorExpander:
         if request.tier < Priority.PROMOTION:
             listed = authoritative_gates(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
             listed = frozenset(static_exclusions.authority(listed, excluded))
+        decided = release_gate.ready(listed, gates, discovered, left_out)
+        posts = decided and release_gate.flagged(request, mirror.fetch, partial(self._git, mirror))
+        held = [gate for gate in discovered if gate.name not in left_out]
+        gates, elsewhere = release_gate.share(held, gates, excluded, listed if posts else None)
         tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
             request.tier,
@@ -2514,12 +2523,8 @@ class MirrorExpander:
             sorted(listed),
             request.plant,
         )
-        plan = replace(plan, left_out=left_out)
-        merged = replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
-        if not request.promotion:
-            return merged
-        mirror.fetch(request.promotion)
-        return replace(merged, posts_gate=posts_gate(partial(self._git, mirror), request.head, request.promotion))
+        plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts)
+        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
