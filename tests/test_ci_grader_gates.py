@@ -480,9 +480,7 @@ def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on
 
 @pytest.mark.feature("type-gate-grader-from-the-released-base")
 @pytest.mark.parametrize("run,graded_by", [("gate", "event"), ("default base", "tip"), ("pull request", "event")])
-def test_the_type_gate_grader_is_the_released_base_never_the_newest_dev(
-    tmp_path: Path, run: str, graded_by: str
-) -> None:
+def test_the_type_gate_grader_is_the_revision_the_run_compares_with(tmp_path: Path, run: str, graded_by: str) -> None:
     repo, revisions = _pull_request(tmp_path, moved=True, merged=False)
     runner = tmp_path / "runner"
     runner.mkdir()

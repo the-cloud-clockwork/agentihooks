@@ -97,7 +97,8 @@ git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
 The Tests `type-gate` job, which runs when the lab does not hold the type gate, fetches its grader instead: the pull
 request base sha, or the `base` input of a dispatched run. The gate sets that input to the `dev` revision `main` carries,
-so a change to the type checker is graded by the released checker, never by itself.
+so a change to the type checker is graded by the released checker, never by itself. A run started by hand with the
+default base `origin/dev` compares with `dev` and takes its grader from there.
 
 Each of the jobs in the table checks out with `fetch-depth: 0`, so `origin/dev` and its
 history are local and no step fetches the grader. A protected rule or grader script
