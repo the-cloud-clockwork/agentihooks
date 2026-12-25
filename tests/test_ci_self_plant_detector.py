@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -53,3 +54,49 @@ def test_a_test_requirements_lock_change_still_plants(tmp_path: Path) -> None:
 @pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
 def test_a_test_excludes_or_constraints_change_plants(tmp_path: Path, path: str) -> None:
     assert _self_plant_changed(tmp_path, path) == "changed=true\n"
+
+
+def _grade(tmp_path: Path, now: str, code: int) -> subprocess.CompletedProcess[str]:
+    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
+    [step] = [step for step in steps if "self-plant-$mode" in step.get("run", "")]
+    grader = tmp_path / "grader/tests/mutation_self_plant/plant.py"
+    grader.parent.mkdir(parents=True)
+    grader.write_text(f"print('planted fault')\nraise SystemExit({code})\n")
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    (commands / "date").write_text(f"#!/bin/sh\necho {now}\n")
+    (commands / "date").chmod(0o755)
+    (commands / "python").symlink_to(sys.executable)
+    env = {
+        **os.environ,
+        **step["env"],
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(_ROOT),
+        "PATH": f"{commands}:{os.environ['PATH']}",
+    }
+    return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.feature("mutation-self-plant-on-the-gate")
+def test_a_failed_plant_is_only_reported_on_the_first_day(tmp_path: Path) -> None:
+    result = _grade(tmp_path, "2026-12-25T23:00:00Z", 1)
+    assert result.returncode == 0, result.stdout
+    assert "planted fault" in result.stdout
+    assert "::error::The mutation gate self plant failed in kill mode." in result.stdout
+    assert "::warning::" in result.stdout
+
+
+@pytest.mark.feature("mutation-self-plant-on-the-gate")
+def test_a_failed_plant_fails_the_job_after_the_first_day(tmp_path: Path) -> None:
+    result = _grade(tmp_path, "2026-12-27T00:00:00Z", 1)
+    assert result.returncode == 1, result.stdout
+    assert "planted fault" in result.stdout
+
+
+@pytest.mark.feature("mutation-self-plant-on-the-gate")
+@pytest.mark.parametrize("now", ["2026-12-25T23:00:00Z", "2026-12-27T00:00:00Z"])
+def test_a_clean_plant_passes_without_a_warning(tmp_path: Path, now: str) -> None:
+    result = _grade(tmp_path, now, 0)
+    assert result.returncode == 0, result.stdout
+    assert "The survive self plant passed." in result.stdout
+    assert "::warning::" not in result.stdout
