@@ -26,6 +26,7 @@ QUEUE_FILES = (
     "tests/ci_lab/test_queue_retention.py",
     *shares("tests/ci_lab/test_queue_retirement.py", 5),
     "tests/ci_lab/test_retirement_boundaries.py",
+    "tests/ci_lab/test_type_check_order.py",
     *shares("tests/ci_lab/test_scheduler_obsolete_merged.py", 5),
 )
 
