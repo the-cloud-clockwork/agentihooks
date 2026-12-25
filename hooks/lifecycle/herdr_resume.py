@@ -12,6 +12,7 @@ from scripts.herdr_setup import resume_off
 SOURCE = "agentihooks"
 TIMEOUT_S = 3.0
 FAILED = "herdr resume report failed"
+NO_COMMAND = "unknown option: --"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 RESUME = {"claude": ["--resume"], "codex": ["resume"]}
 LAUNCHER = "AGENTIHOOKS_RESUME_LAUNCHER"
@@ -60,23 +61,33 @@ def report(
     environ: Mapping[str, str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> bool:
+    """Tell herdr how to reopen this pane; a herdr before 0.9.2 takes no command, so it gets the session id."""
     active = os.environ if environ is None else environ
     command = report_command(payload, active)
     if command is None:
         return False
+    refused = refusal(command, run)
+    if refused is not None and refused.startswith(NO_COMMAND) and not active.get("AGENTIHOOKS_SWARM"):
+        refused = refusal(session_command(payload, active), run)
+    if refused is not None:
+        log(FAILED, {"error": refused})
+    return refused is None
+
+
+def refusal(command: list[str], run: Callable[..., subprocess.CompletedProcess[str]]) -> str | None:
     try:
         done = run(command, capture_output=True, text=True, timeout=TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        log(FAILED, {"error": type(exc).__name__})
-        return False
-    if done.returncode != 0:
-        log(FAILED, {"error": (done.stdout or done.stderr).strip()[:200]})
-        return False
-    return True
+        return type(exc).__name__
+    return (done.stdout or done.stderr).strip()[:200] if done.returncode != 0 else None
+
+
+def harness(environ: Mapping[str, str]) -> str:
+    return environ.get("AGENTIHOOKS_TARGET", "").strip().lower() or "claude"
 
 
 def report_command(payload: Mapping[str, object], environ: Mapping[str, str]) -> list[str] | None:
-    target = environ.get("AGENTIHOOKS_TARGET", "").strip().lower() or "claude"
+    target = harness(environ)
     session_id = payload.get("session_id")
     argv = resume_argv(environ, session_id, target) if isinstance(session_id, str) else None
     if argv is None:
@@ -85,6 +96,17 @@ def report_command(payload: Mapping[str, object], environ: Mapping[str, str]) ->
     pane = environ["HERDR_PANE_ID"]
     flags = ["--source", SOURCE, "--agent", target, "--seq", seq]
     return [environ["HERDR_BIN_PATH"], "pane", "report-agent-session", pane, *flags, "--", *argv]
+
+
+def session_command(payload: Mapping[str, object], environ: Mapping[str, str]) -> list[str]:
+    """The report herdr 0.9.1 takes: it keeps a session id only under its own source."""
+    target = harness(environ)
+    flags = ["--source", f"herdr:{target}", "--agent", target, "--seq", str(time.time_ns())]
+    flags += ["--agent-session-id", str(payload["session_id"])]
+    started = payload.get("source")
+    if isinstance(started, str) and started:
+        flags += ["--session-start-source", started]
+    return [environ["HERDR_BIN_PATH"], "pane", "report-agent-session", *flags, environ["HERDR_PANE_ID"]]
 
 
 def kick(payload: Mapping[str, object], environ: Mapping[str, str] | None = None) -> bool:

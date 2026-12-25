@@ -115,7 +115,7 @@ that machine's herdr entries, to the codes the registry already holds.
 
 The fresh session check `hive-code-names` and `python -m scripts.hive.code_names` fail while any live hive, any row of
 the page or any saved herdr entry carries an old name, or a saved herdr entry carries a code no hive has. Such an entry
-had a counted name no record knew: `herdr machine rename --label <code> <id>` gives it the name its hive has on the page.
+had a counted name no record knew: `herdr machine rename <id> --label <code>` gives it the name its hive has on the page.
 
 ### One machine, one hive
 
