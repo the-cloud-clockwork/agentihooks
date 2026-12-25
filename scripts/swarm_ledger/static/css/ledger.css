@@ -493,6 +493,7 @@ input, textarea { caret-color: var(--accent-2); }
 .sw-doctor { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-tight) var(--space-row); font-size: var(--fs-meta); color: var(--muted); }
 .sw-doctor-name { font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text); }
 .sw-doctor a { color: var(--accent); text-decoration: none; }
+#doctor-state:empty { display: none; }
 .sw-head .sw-btn { min-height: 32px; padding: 4px 8px; }
 .sw-modes { padding-left: var(--space-row); border-left: 1px solid var(--rule); }
 .sw-btn.sw-mode { color: var(--muted); }
