@@ -3075,7 +3075,8 @@ Every promotion task the watch files maps its id to its cause in the swarm's pro
 in every former owner's ledger. A cause counts as held while its record entry survives and its task is not done in that
 ledger. A failed job whose cause is held files no task, so a fixer already at work is not filed twice.
 
-A green dev gate run clears that hold. For the owner and for each former owner, the watch:
+A green dev gate run clears that hold. A run whose `promote` job succeeded counts as green when its only red jobs are
+mutation jobs and the `Gate — Required` summary. For the owner and for each former owner, the watch:
 
 1. Closes every promotion task that is `open` or `blocked` and needs no further test, with the comment `A later dev gate
    run of Tests passed, so the swarm closed this promotion task.`, and clears the live promotion alerts.

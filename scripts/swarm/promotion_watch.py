@@ -507,8 +507,9 @@ def _refresh(
         if last is None or int(redis.get(key(slug, "seen")) or 0) >= last["id"]:
             return []
         found = jobs(repo, last["id"], run)
-        failed = failed_jobs(found)
         red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
+        released = promoted(found) and all(name == GATE or dev_red.beside(name) for name in red_names)
+        failed = [] if released else failed_jobs(found)
         stale = bool(failed) and all(superseded(repo, j, run) for j in found if j["name"] in failed)
         named = {j["name"]: j for j in found}
         red = bool(failed) and not stale and last["conclusion"] == "failure"
@@ -525,7 +526,7 @@ def _refresh(
         actions = [f"dev gate run {last['id']} was superseded before Sonar analysis"]
     elif held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
-    elif last["conclusion"] == "failure" and not dev_red.only_beside(red_names):
+    elif last["conclusion"] == "failure" and not (released or dev_red.only_beside(red_names)):
         actions = _red(slug, store, ledger, doc, last, causes, config.repo)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
