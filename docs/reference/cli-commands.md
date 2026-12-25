@@ -199,7 +199,7 @@ agentihooks broadcast [OPTIONS] MESSAGE
 |------|---------|-------------|
 | `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
 | `-t`, `--ttl` | per severity | Time-to-live: `5m`, `30m`, `1h`, `8h`, `24h` |
-| `--persistent` | per severity | Re-inject on every hook event until TTL expires |
+| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
 | `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
 | `--list` | | Show all active broadcasts |
 | `--clear [ID]` | | Clear all broadcasts, or a specific one by ID |

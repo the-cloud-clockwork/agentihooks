@@ -101,7 +101,7 @@ The system has three severity levels. Choose the one that matches how urgently e
 | Severity | Agents see it | Default TTL | Persistent | Use for |
 |----------|--------------|-------------|------------|---------|
 | `critical` | Every turn + every tool call | 30 min | Yes | Production incidents, emergency stops, credential rotation |
-| `alert` | Every turn | 1 hour | Yes | Deploy freezes, maintenance windows, policy changes |
+| `alert` | Once per session, again when its text changed or after a compaction | 1 hour | Yes | Deploy freezes, maintenance windows, policy changes |
 | `info` | Once per session | 4 hours | No | FYI notices, status updates, reminders |
 
 ### Critical — Maximum Saturation
@@ -117,9 +117,9 @@ agentihooks broadcast -s critical \
   "INCIDENT: DB-PROD degraded. Read-only mode — do NOT write, migrate, or deploy."
 ```
 
-### Alert — Every Turn
+### Alert — Standing
 
-Alert re-injects at the start of every turn until the TTL expires. The agent is reminded on every interaction but is not interrupted mid-tool-call. Right for sustained constraints like deploy freezes.
+An alert goes into a session once and stays in its context. It is sent again only when its text changed or after a compaction removed it, until the TTL expires. A session that starts later gets it at its start. Right for sustained constraints like deploy freezes.
 
 ```bash
 agentihooks broadcast -s alert -t 8h \
@@ -167,7 +167,7 @@ agentihooks broadcast --clear f47ac10b-58cc-4372-a567-0e02b2c3d479
 |------|---------|-------------|
 | `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
 | `-t`, `--ttl` | per severity | Duration: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
-| `--persistent` | per severity | Force re-injection on every applicable event |
+| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
 | `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
 | `--list` | | Show all active broadcasts with IDs and expiry |
 | `--clear [ID]` | | Clear all broadcasts, or a specific one |
@@ -308,7 +308,7 @@ agentihooks broadcast -s alert -t 8h \
   "Deploy freeze until 06:00 UTC. Do NOT push, deploy, or restart any service."
 ```
 
-Every agent sees the banner on their next turn. Alert severity means it re-injects every turn until 6am. You do not have to remember to cancel it — the TTL handles cleanup automatically.
+Every agent sees the banner on their next turn. An alert stands until 6am: it stays in each session's context, comes once more after a compaction, and reaches sessions that start later. You do not have to remember to cancel it — the TTL handles cleanup automatically.
 
 ---
 
