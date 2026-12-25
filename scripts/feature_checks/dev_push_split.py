@@ -13,7 +13,7 @@ ON_DEV = "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref
 
 
 def _events(workflow: dict[Any, Any]) -> set[str]:
-    found = workflow.get("on", workflow.get(True))
+    found: str | dict[str, Any] | list[str] = workflow["on"] if "on" in workflow else workflow[True]
     return {found} if isinstance(found, str) else set(found)
 
 
