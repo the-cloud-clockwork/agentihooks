@@ -328,3 +328,23 @@ def test_a_leaving_pod_takes_its_siblings_names_from_the_siblings_part(
     leaving = remove.Leaving("pod-0", "space-pod-0", NOW, LAUNCHED - 1)
 
     assert remove._sibling_names(pods.redis, HIVE, leaving) == left
+
+
+@pytest.mark.feature("hive-pod-parts")
+@pytest.mark.parametrize("fault", ["", "hides its sibling", "counts a dead pod", "always on"])
+def test_the_fresh_session_check_fails_once_a_pod_hides_its_sibling_or_a_dead_pod_counts_for_ever(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import hive_pod_parts
+    from scripts.swarm import fresh_proof
+
+    if fault == "hides its sibling":
+        monkeypatch.setattr(parts, "joined", lambda redis, hive, document, own, join: own)
+    if fault == "counts a dead pod":
+        kept = {"names": ["one"], "observed_at": NOW, "started_at": NOW}
+        monkeypatch.setattr(parts, "read", lambda redis, document, pod: kept)
+    if fault == "always on":
+        monkeypatch.setattr(pod_identity, "enabled", lambda *args: True)
+
+    assert fresh_proof.CHECKS["hive-pod-parts"] is hive_pod_parts.read_as_one
+    assert hive_pod_parts.read_as_one() is not bool(fault)

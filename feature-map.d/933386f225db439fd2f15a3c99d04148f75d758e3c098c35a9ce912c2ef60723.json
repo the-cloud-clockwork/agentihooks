@@ -2,7 +2,7 @@
   "id": "hive-pod-parts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-05-parts-merged",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, each pod of a hive keeps its own part of the hive report, the session counts, the headroom reading and the task folder lines, and writes the document joined from every live pod's part under the hive's key. An agent that names its pod is judged by that part alone: a live pod that reported nothing yet ends nobody, a pod that left the hive ends its agents. A pod reports, counts and publishes only the agents it runs, measures its load against its own earlier reading, holds its own seat row and login rows, names itself on the hive gauges, and leaves a launch order or a placed start it has no room or master login for to a live sibling that has it. Off, the default, nothing of this is written, sent or decided.",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, each pod of a hive keeps its own part of the hive report, the session counts, the headroom reading and the task folder lines, and writes the document joined from every live pod's part under the hive's key. An agent that names its pod is judged by that part alone: a live pod that reported nothing yet ends nobody, a pod that left the hive ends its agents. A pod reports, counts and publishes only the agents it runs, measures its load against its own earlier reading, holds its own seat row and login rows, names itself on the hive gauges, and leaves a launch order or a placed start it has no room or master login for to a live sibling that has it. Off, the default, nothing of this is written, sent or decided. The fresh session check hive-pod-parts plays the reports of two pods, of a pod that is gone and of a hive with the switch off.",
   "seam": "scripts.hive.parts, scripts.hive.reports.joined and judged, daemon.execution_report, _executions and _pod_logins, headroom.publish and earlier, account_slots.Slots.heartbeat, Consumer.sync_workspaces, Orders.left, pod_room.sibling_takes, Claimer.claim_placed, aggregate.elsewhere, remove._sibling_names, reconciler._settle and presence.hive",
   "tests": [
     "tests/hive/test_account_slots_pods.py::test_the_sessions_of_two_pods_add_up_and_the_ceiling_holds",
@@ -42,6 +42,7 @@
     "tests/hive/test_reports_pods.py::test_the_sessions_of_both_pods_add_up_for_every_reader",
     "tests/hive/test_reports_pods.py::test_the_sessions_of_the_own_hive_are_not_counted_elsewhere_with_the_switch_off",
     "tests/hive/test_reports_pods.py::test_a_leaving_pod_takes_its_siblings_names_from_the_siblings_part",
+    "tests/hive/test_reports_pods.py::test_the_fresh_session_check_fails_once_a_pod_hides_its_sibling_or_a_dead_pod_counts_for_ever",
     "tests/observability/test_presence_pods.py::test_the_hive_gauges_name_the_pod_only_while_the_switch_is_on",
     "tests/swarm_ledger/test_hives_panel.py::test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one"
   ]
