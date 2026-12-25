@@ -5,8 +5,9 @@ from typing import Any
 import pytest
 
 from scripts.inbox import cli as inbox_cli
+from scripts.inbox import store as inbox_store
 from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
-from scripts.swarm import delivery, fresh_proof, seat_fence
+from scripts.swarm import delivery, fresh_proof, ledger_client, seat_fence
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, LedgerUnreachable
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_crossings
@@ -98,7 +99,7 @@ def test_ten_crossings_within_a_minute_start_no_turn_and_one_read_names_all_ten_
         send(world, SECOND_NAME, seat, f"i-{task}")
 
     assert lines(world) == []
-    [*posts] = MastersChannel(world.redis).unread(SLUG, LEAD_NAME)
+    posts = MastersChannel(world.redis).unread(SLUG, LEAD_NAME)
     assert [post.text for post in posts] == [
         f"{SECOND} messaged the holder of tasks/{task} for {LEAD} in message i-{task}" for task in tasks
     ]
@@ -357,8 +358,8 @@ def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
         return None
 
     def told_too(store: Any, crossing: master_fence.Crossing, message: str) -> None:
-        InboxStore(store.redis, keep_seat=True).send(crossing.by, crossing.owner, "told", fyi=True)
-        LedgerClient().cross_message(crossing.slug, crossing.task, crossing.by, message)
+        inbox_store.InboxStore(store.redis, keep_seat=True).send(crossing.by, crossing.owner, "told", fyi=True)
+        ledger_client.LedgerClient().cross_message(crossing.slug, crossing.task, crossing.by, message)
 
     def refuse(*_given: Any) -> None:
         raise InboxError("cannot message its claimant")
