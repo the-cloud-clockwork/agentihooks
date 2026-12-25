@@ -314,6 +314,8 @@ class Queue:
         self.client = client
         self.turn = Lock()
         self._taken: dict[str, float] = {}
+        self._read: dict[str, tuple[float, Job]] = {}
+        self._cuts = 0
         self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue, self.turn)
         self._drop = Change(client, DROP, queue_steps.drop, self.turn)
         self._retire = Change(client, RETIRE, queue_steps.retire, self.turn)
@@ -454,18 +456,34 @@ class Queue:
             after = f"({rows[-1][1]}"
 
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
-        """Yield the pending jobs in lease order, each with the call that reads its record. On records every page of the
-        order reads the whole pending set, so the order is read once and the jobs a page at a time, and a job claimed
-        since is left out."""
+        """Yield the pending jobs in lease order, each with the call that reads its record. On records the order is
+        taken once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
+        claimed since is left out."""
         if not on_records(self.client):
             for job in self.ordered():
                 yield job, partial(self.job, job)
             return
         began = time.monotonic()
-        for page in batched(self.pending(), PAGE):
-            for job, record in zip(page, list(self.jobs(page))):
+        order, read = self._order()
+        for page in batched(order, PAGE):
+            unread = [(job, score) for job, score in page if job not in read]
+            for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
+                if record is not None:
+                    read[job] = (score, record)
+            for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
-                    yield job, partial(_same, record)
+                    yield job, partial(_same, read[job][1] if job in read else None)
+
+    def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
+        """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
+        holds of a pending record changes only together with its score. A lost connection drops all that was kept."""
+        if (cuts := self.client.cuts()) != self._cuts:
+            self.client.forget()
+            self._cuts, self._read = cuts, {}
+        order = self.client.zrange(_key("pending"), 0, -1, withscores=True)
+        before = self._read
+        self._read = {job: before[job] for job, score in order if job in before and before[job][0] == score}
+        return order, self._read
 
     def members(self, head: str, state: str) -> set[str]:
         return set(self.client.smembers(_head(head, state)))

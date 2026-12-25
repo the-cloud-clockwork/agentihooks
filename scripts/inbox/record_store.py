@@ -16,7 +16,7 @@ from typing import Any, Protocol, cast
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, Items, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, ZSET, Items, Parts, Table, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
@@ -28,7 +28,7 @@ LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
 COPIES_BYTES = 32 * 1024 * 1024
-KEPT_READS = ("lrange", "hgetall")
+KEPT_READS = ("lrange", "hgetall", "zrange")
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
@@ -80,6 +80,10 @@ class Answering(Records):
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         with as_redis():
             return super().below(root, beside, revision)
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        with as_redis():
+            return super().since(root, after, revision)
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         with as_redis():
@@ -141,8 +145,8 @@ class Copy:
 
 
 class Copies:
-    """The split lists and hashes this process read whole, each good while its head keeps the revision it was read at.
-    The one used longest ago goes first once they hold more than COPIES_BYTES."""
+    """The split lists, hashes and sorted sets this process read whole, each good while its head keeps the revision it
+    was read at. The one used longest ago goes first once they hold more than COPIES_BYTES."""
 
     def __init__(self) -> None:
         self._held: OrderedDict[str, Copy] = OrderedDict()
@@ -168,6 +172,12 @@ class Copies:
             for name in body.rewritten[copy.rewritten :]:
                 parts.held.pop(name, None)
         return parts.whole
+
+    def older(self, root: str, revision: int) -> Copy | None:
+        """The copy of the value below root when it was read before its head came to revision."""
+        with self._lock:
+            copy = self._held.get(root)
+        return copy if copy is not None and copy.revision < revision else None
 
     def keep(self, body: Items | Table, revision: int) -> None:
         """Keep the elements of body when it read them all."""
@@ -324,8 +334,31 @@ class RecordStore:
             if isinstance(body, Items | Table) and body.parts is not None:
                 revision = step.read[body.parts.head].revision
                 if not self._copies.lend(body, revision):
+                    if isinstance(body, Table):
+                        self._follow(step, body, revision)
                     unlent.append((body, revision))
         return unlent
+
+    def _follow(self, step: Step, body: Table, revision: int) -> None:
+        """Give a sorted set its older copy joined with the parts written since. When the head counts another number of
+        members, as after the mark of an emptied part ended, the set is left to be read whole."""
+        parts = cast(Parts, body.parts)
+        if body.kind != ZSET or (copy := self._copies.older(parts.root, revision)) is None:
+            return
+        if (found := self.records.since(parts.root, copy.revision, revision)) is None:
+            return
+        written = {
+            name.removeprefix(f"{parts.root}."): None if one.value is None else json.loads(one.value)
+            for name, one in found.items()
+        }
+        held = {name: row for name, row in {**copy.elements, **written}.items() if row}
+        moved = any(one.revision > revision for one in found.values())
+        if moved or sum(map(len, held.values())) == len(body):
+            parts.held, parts.whole, step.split = held, True, True
+
+    def forget(self) -> None:
+        """Drop every copy, so the next read of each value reads all of it."""
+        self._copies = Copies()
 
     def _unmoved(self, lists: list[tuple[Items | Table, int]]) -> list[tuple[Items | Table, int]]:
         """The lists and hashes whose heads are still at the revision they were read at, so a read that runs again asks for the

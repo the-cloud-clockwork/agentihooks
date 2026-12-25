@@ -69,6 +69,9 @@ class Brief:
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         return self.records.below(root, beside, revision)
 
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        return self.records.since(root, after, revision)
+
     def now_ms(self) -> int:
         return self.records.now_ms()
 

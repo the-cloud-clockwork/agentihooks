@@ -131,6 +131,9 @@ class MemoryRecords(Answering):
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, Last]:
         return self._matching(self._prefix + wanted)
 
+    async def _since(self, wanted: str, after: int, revision: int) -> dict[str, Last] | None:
+        return {name: last for name, last in self._matching(wanted).items() if last.seq > after}
+
     async def _headers(self, wanted: str) -> dict[str, Last]:
         return self._matching(wanted)
 

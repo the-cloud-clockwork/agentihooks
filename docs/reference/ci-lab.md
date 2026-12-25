@@ -4587,6 +4587,10 @@ queue. The hub creates the bucket when it starts and drops unused parts of large
 scheduler's login needs `STREAM.INFO`, `STREAM.MSG.GET` and `DIRECT.GET` on `KV_ci-lab-records` and may publish
 `$KV.ci-lab-records.>`.
 
+The scheduler keeps the waiting order and the jobs it read. Each ask of a worker reads the head record of the order, and
+when that moved, only the parts of the order written since and the records of jobs with a new place. After a restart or a
+lost connection it reads the whole queue once more.
+
 ### Disable and enable a kind
 
 `disable(kind)` adds the kind to `agentihooks-ci:disabled` and `enable(kind)` removes it. While a

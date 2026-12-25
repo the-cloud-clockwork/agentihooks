@@ -106,6 +106,14 @@ class StoreClient:
         """Whether NATS answers for the keys now, whatever was read before; None while Redis holds them."""
         return True if side_of(self.store.records.get(GATE).value) == ON_RECORDS else None
 
+    def cuts(self) -> int:
+        """How often the connection to NATS was lost."""
+        return record_bell.cuts(self.store.records.bus)
+
+    def forget(self) -> None:
+        """Drop what was kept of earlier reads of the records."""
+        self.store.forget()
+
     def _on_the_server(self, name: str) -> Callable[..., Any]:
         """A command on Redis itself while the keys are in NATS. A Redis that is gone has no users and no settings, and
         is asked again after GONE_S. One that answers with a refusal, a wrong login, loading or full, is not gone."""

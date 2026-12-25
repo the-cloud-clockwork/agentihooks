@@ -34,6 +34,10 @@ class Stores:
     def step(self) -> Step:
         return self._main.step()
 
+    def forget(self) -> None:
+        for store in dict.fromkeys((self._main, self._logins)):
+            store.forget()
+
     def as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
         """body as one step on the bucket of the swarm's other keys; a login key it names is read and stored apart."""
         return self._main.as_one(body, keys, checked)
