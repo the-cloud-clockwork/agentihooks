@@ -233,7 +233,8 @@ def test_the_registered_check_sees_a_direct_start_and_keeps_to_its_own_home(
     homes = list[set[Path]]()
 
     def starts(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-        homes.append({Path(environ["HOME"]), Path.home(), claude_home().parent, router._cache_path(environ).parents[1]})
+        process, cache = Path(os.environ["HOME"]), router._cache_path(environ)
+        homes.append({Path(environ["HOME"]), process, claude_home().parent, cache.parents[1]})
         os.execvpe("no-such-claude", ["no-such-claude"], dict(environ))
         raise router.RoutingError(login.NO_LOGIN)
 
