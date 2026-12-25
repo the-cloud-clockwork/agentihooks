@@ -30,8 +30,8 @@ def _beside() -> Tree:
     workflows, config = copy.deepcopy(_required())
     gate = _gate(workflows)
     gate["needs"] = [name for name in gate["needs"] if name not in BESIDE]
-    gate["steps"][0]["env"]["MUTATION"] = "false"
-    del gate["steps"][0]["env"]["INLINE"]
+    gate["steps"][-1]["env"]["MUTATION"] = "false"
+    del gate["steps"][-1]["env"]["INLINE"]
     for name in BESIDE:
         config["not_gates"][f"{FILE}/{name}"] = {"reason": "worked off beside a release", "owner": "ci-1@swarm"}
     return workflows, config
@@ -76,11 +76,11 @@ def _drop_lint(head: Tree) -> None:
 
 
 def _pin_kind(head: Tree) -> None:
-    _gate(head[0])["steps"][0]["env"]["KIND"] = "false"
+    _gate(head[0])["steps"][-1]["env"]["KIND"] = "false"
 
 
 def _accept_all(head: Tree) -> None:
-    _gate(head[0])["steps"][0]["run"] = "exit 0"
+    _gate(head[0])["steps"][-1]["run"] = "exit 0"
 
 
 @pytest.mark.feature("protected-grader-mutation-beside")
