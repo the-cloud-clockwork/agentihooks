@@ -13,6 +13,7 @@
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files",
     "tests/test_ci_gate_workflow.py::test_the_run_of_a_base_is_the_one_that_graded_it_and_not_the_one_that_started_on_it",
     "tests/contracts/ci_tiers/test_graded_head.py::test_no_job_reads_the_sent_commit_after_admission_refused_it",
+    "tests/contracts/ci_tiers/test_graded_head.py::test_sonar_names_the_graded_commit_as_the_one_it_scanned",
     "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_a_refused_start_ends_the_same_with_and_without_a_newer_round",
     "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_a_job_reads_the_sent_commit_before_admission_or_admission_takes_a_run_without_one"
   ]

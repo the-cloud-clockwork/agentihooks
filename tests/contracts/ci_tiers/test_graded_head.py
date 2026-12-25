@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import test_ci_sonar_speed
 from tests.contracts.ci_tiers.test_workflow import enabled
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -158,3 +159,17 @@ def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     ran = subprocess.run([bash, "-e", "-c", admit["run"]], capture_output=True, text=True)
     assert (ran.returncode == 0) == (said == ""), ran.stdout + ran.stderr
     assert said in ran.stdout
+
+
+@pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
+@pytest.mark.parametrize("graded", [HEAD, ""])
+def test_sonar_names_the_graded_commit_as_the_one_it_scanned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, graded: str
+) -> None:
+    [scan] = [step for step in _workflow("test.yml")["jobs"]["sonar"]["steps"] if step.get("name") == "SonarQube Scan"]
+    assert scan["env"]["GRADED"] == "${{ github.event.inputs.head }}"
+    monkeypatch.setenv("GRADED", graded)
+    ran, *_ = test_ci_sonar_speed._scan(tmp_path, cached=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    named = [word for word in (tmp_path / "scan").read_text().split() if word.startswith("-Dsonar.scm.revision=")]
+    assert named == ([f"-Dsonar.scm.revision={graded}"] if graded else [])
