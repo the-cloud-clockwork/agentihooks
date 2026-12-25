@@ -124,9 +124,10 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import RoutingError, model_launch_args
+    from scripts.claude_quota_balancer import RoutingError
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing.model_route import settled
 
     forced = front_door_route.FORCED in args
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
@@ -144,13 +145,12 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
             return login.launch_token(binary, args, environ, report, forced=forced)
         raise RoutingError(str(exc)) from exc
-    _write_route_report(report, status="routed", account=found, placement="forced")
+    args, swap = settled([*login.SETTINGS, *args], found, child)
+    _write_route_report(report, status="routed", account=found, placement="forced", **swap)
     print(f"[agenti] account={found} route={ROUTE} slot={number}", flush=True)
     execute(
         "claude",
         found,
         child,
-        lambda env: launch_override.execvpe(
-            "claude", _claude_command(binary, model_launch_args([*login.SETTINGS, *args], found, env)), env
-        ),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, args), env),
     )

@@ -4,8 +4,9 @@ An expert lineage runs one harness and one model whatever the swarm, a lane sett
 recorded session says. Its effort is the lineage's own: xhigh unless its start asked for max. No other lane runs at max.
 """
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.swarm import session_model
 
@@ -19,6 +20,8 @@ EFFORTS = ("xhigh", "max")
 DEFAULT_EFFORT = EFFORTS[0]
 EFFORT_KEY = "expert_effort"
 SOURCE = "expert"
+NO_FABLE = "no Claude account can run Fable for this expert"
+RETRY_MS = 15 * 60 * 1000
 
 
 def pin(lane: str, picked: "ModelPick", harness: str, effort: str | None) -> "ModelPick":
@@ -43,3 +46,9 @@ def holds(lane: str, harness: str, effort: str) -> bool:
 def on_pin(harness: str, model: str, effort: str) -> bool:
     """Whether a recorded launch is the expert pin, a full Fable model name counting as the Fable alias."""
     return harness == HARNESS and session_model.same(MODEL, model) and effort in EFFORTS
+
+
+def waits(failure: Mapping[str, Any], now_ms: int) -> str:
+    """Why the next start waits: the last one was refused for Fable under a quarter hour ago. Empty otherwise."""
+    reason = str(failure.get("reason", ""))
+    return reason if NO_FABLE in reason and now_ms - int(failure["at"]) < RETRY_MS else ""

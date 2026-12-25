@@ -140,6 +140,13 @@ A launch waits, and says why, while the swarm has no session slot, the host is
 full, no hive has room or the lineage is placed elsewhere. The reason is kept
 beside the lineage for `expert status` until a launch succeeds or fails.
 
+An expert is never moved to another model. When its account has no recent
+reading of its Fable week, the launch reads it again at once. When that account
+cannot run Fable, the launch takes the next account that can. When none can, the
+start is refused, the reason names the accounts, and the lineage waits fifteen
+minutes before the next try. In every other lane a launch may still fall back to
+the swarm's model, and the agent's record then holds the swap as `model_swap`.
+
 While a lineage waits, the hub keeps the next free room for its expert on every
 hive that takes experts and holds ordinary agents back there: it counts both the
 slots under the hive's max agents and the room measured on the machine. The hold

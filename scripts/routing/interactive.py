@@ -40,18 +40,18 @@ def account(harness: str, environ: Mapping[str, str], run: Callable = subprocess
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import model_launch_args
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing.model_route import settled
 
     declared = account("claude", environ)
-    _write_route_report(report, status="routed", account=declared.slug, placement="forced")
+    child = envs.claude_interactive_child(environ, declared.slug)
+    args, swap = settled(args, declared.slug, child)
+    _write_route_report(report, status="routed", account=declared.slug, placement="forced", **swap)
     print(f"[agenti] account={declared.slug} route=interactive", flush=True)
     execute(
         "claude",
         declared.slug,
-        envs.claude_interactive_child(environ, declared.slug),
-        lambda env: launch_override.execvpe(
-            "claude", _claude_command(binary, model_launch_args(args, declared.slug, env)), env
-        ),
+        child,
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, args), env),
     )

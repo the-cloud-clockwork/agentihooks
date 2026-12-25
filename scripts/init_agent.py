@@ -1377,12 +1377,8 @@ def main(
     route, harness_at = _take_route_report(route_path)
     report.append(f"route_status={route.get('status', 'pending')}")
     report.append(f"harness_at={harness_at or ''}")
-    if route.get("account"):
-        report.append(f"account={route['account']}")
-    if route.get("placement"):
-        report.append(f"placement={route['placement']}")
-    if route.get("error"):
-        report.append(f"route_error={route['error']}")
+    told = (("account", "account"), ("placement", "placement"), ("route_error", "error"), ("model_swap", "model_swap"))
+    report += [f"{name}={route[field]}" for name, field in told if route.get(field)]
     pane = next((line.split("=", 1)[1] for line in report if line.startswith("pane_id=")), "")
     herdr_panes.mark(pane, active_env, route_status=route.get("status", "pending"))
     if pane and _names_pane(route, launcher, agent):
