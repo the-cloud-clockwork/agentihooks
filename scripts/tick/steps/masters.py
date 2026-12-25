@@ -436,13 +436,12 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     name = occupant if occupant in candidates else candidates[0]  # pyright: ignore[reportUnknownVariableType]
     record = store.execution_occupants(slug).get(seat)
     if record and record.name == name:
-        placed = tick.placed_record(record, runtime.recover(name))
         adopted = replace(
-            placed,
+            tick.placed_record(record, runtime.recover(name)),
             account=record.account,
             placement=record.placement,
             route_kind=record.route_kind,
-            launched_at=relaunched_at(record, record.started_at) if record.launched_at else placed.launched_at,
+            launched_at=relaunched_at(record, record.started_at) if record.launched_at else record.started_at,
         )
     else:
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]
