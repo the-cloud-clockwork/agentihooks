@@ -13,6 +13,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
+from scripts.feature_checks import worker_tools_copy
 from scripts.swarm import fresh_proof
 from scripts.swarm_v2 import worker_image
 
@@ -1026,7 +1027,8 @@ def test_the_registered_copy_check_fails_once_the_downloader_skips_the_copy(
 ) -> None:
     if skipped:
         monkeypatch.setattr(worker_image, "fetch_copy", lambda *_: None)
-    assert fresh_proof.CHECKS["worker-tools-registry-copy"]() is not skipped
+    assert worker_tools_copy.read_first() is not skipped
+    assert fresh_proof.CHECKS["worker-tools-registry-copy"] is worker_tools_copy.read_first
 
 
 @pytest.mark.parametrize("action", ["install", "download"])
