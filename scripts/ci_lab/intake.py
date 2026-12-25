@@ -42,7 +42,8 @@ class GradeRequest:
     """One head of one repository the lab is asked to grade against its base, in a tier, for an actor. A pull
     request head carries its pull request number, 0 for every other event, and, once resolved, the test merge
     GitHub built for it, empty until then. A promotion pull request into main names the graded dev revision it
-    carries, empty for every other head. A gate request is the head of a gate run on dev."""
+    carries, empty for every other head. A gate request is the head of a gate run on dev and keeps when that run asked
+    for it, 0 for every other head."""
 
     repo: str
     head: str
@@ -55,6 +56,7 @@ class GradeRequest:
     graded_commit: str = ""
     promotion: str = ""
     gate: bool = False
+    asked_ms: int = 0
 
 
 def request_from(event: HeadEvent) -> GradeRequest:
@@ -77,10 +79,14 @@ def trusted_actors(root: Path) -> frozenset[str]:
     return frozenset(validate_actors(json.loads((root / ACTORS).read_text())))
 
 
-def admit(event: HeadEvent, trusted: Collection[str], lane: str = "") -> GradeRequest | None:
+def admit(event: HeadEvent, trusted: Collection[str], lane: str = "", asked_ms: int = 0) -> GradeRequest | None:
     """Return the grade request for a trusted actor's head, and none for an untrusted head, which stays recorded only.
-    The lane is the head's branch, which names the graded revision of a promotion."""
-    return replace(request_from(event), promotion=promoted(event, lane)) if event.actor in trusted else None
+    The lane is the head's branch, which names the graded revision of a promotion, and asked_ms is when a gate run
+    asked for its head."""
+    if event.actor not in trusted:
+        return None
+    asked = asked_ms if event.event == GATE else 0
+    return replace(request_from(event), promotion=promoted(event, lane), asked_ms=asked)
 
 
 def promoted(event: HeadEvent, lane: str) -> str:

@@ -82,15 +82,21 @@ class Packages:
             return {}
 
     def _own(self, mirror: Mirror, repo: str, head: str, ref: str) -> bool:
-        """Return whether a head is the repository's own: the tip of one of its branches, or a push to a lab grade ref
-        that is no pull request's head. A merge queue branch may hold a fork's commits, so it counts for none."""
+        """Return whether a head is the repository's own: the tip of one of its branches, the head of a gate run the
+        dev branch reaches, or a push to a lab grade ref that is no pull request's head. A merge queue branch may hold
+        a fork's commits, so it counts for none."""
         argv = ["git", "ls-remote", repo, f"{BRANCHES}*", PULLS]
         listing = subprocess.run(
             argv, env=mirror.environ, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_S
         )
-        named = [name for sha, name in map(str.split, listing.stdout.splitlines()) if sha == head]
+        tips = {name: sha for sha, name in map(str.split, listing.stdout.splitlines())}
+        named = [name for name, sha in tips.items() if sha == head]
         if any(name.startswith(BRANCHES) and not name.startswith(MERGE_QUEUE) for name in named):
             return True
+        if ref == DEV_REF and DEV_REF in tips:
+            mirror.fetch(tips[DEV_REF])
+            reached = ["git", "-C", str(mirror.store), "merge-base", "--is-ancestor", head, tips[DEV_REF]]
+            return subprocess.run(reached, capture_output=True, timeout=GIT_TIMEOUT_S).returncode == 0
         return ref.startswith(GRADE_REFS) and not named
 
     def _read(self, mirror: Mirror, commit: str) -> tuple[str, dict[str, str]]:
@@ -121,6 +127,7 @@ def request(state: State, again: bool) -> GradeRequest:
         pull_number=state.pull_number,
         promotion=state.promotion,
         gate=state.ref == DEV_REF,
+        asked_ms=state.asked_ms,
     )
 
 

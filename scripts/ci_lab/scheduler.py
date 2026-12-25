@@ -49,6 +49,7 @@ from scripts.ci_lab import (
     expand_tests,
     failure_logs,
     flakes,
+    gate_times,
     git_auth,
     grade_expiry,
     head_bases,
@@ -79,7 +80,7 @@ from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime, posts_gate
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
-from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
+from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
 from scripts.ci_lab.manifest_cache import Bases, noted, shared_values
@@ -387,12 +388,13 @@ def fold(event: str, needs: Needs, flags: Flags) -> bool:
 
 @dataclass(frozen=True)
 class Head:
-    """One head the inbox read: its event, its lane, the branch whose newer head supersedes it, and the grade ref a
-    lab remote push wrote it to, empty for a head GitHub delivered."""
+    """One head the inbox read: its event, its lane, the branch whose newer head supersedes it, the grade ref a lab
+    remote push wrote it to, empty for a head GitHub delivered, and when the event of a gate head was recorded."""
 
     event: HeadEvent
     lane: str
     ref: str = ""
+    asked_ms: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True)
@@ -539,8 +541,9 @@ class State:
     instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
     required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
     promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
-    the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, and
-    the conclusion and refusal text of each completed check run GitHub answered as invalid."""
+    the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
+    conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
+    0 for every other grade, when it started and, once a gate's grade closed, the seconds each part of it took."""
 
     run: str
     repo: str
@@ -576,19 +579,9 @@ class State:
     refusal: str = ""
     loading: int = 0
     refused_checks: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
-
-
-StoredGrade = str | bytes | Mapping[str, str]
-
-
-def grade_document(stored: StoredGrade) -> dict[str, Any]:
-    """Return the state document a stored grade holds: a JSON string written whole, or the hash fields of grade_fields
-    with the units in the order the `units` field names, whatever order the hash returns its fields in."""
-    if isinstance(stored, str | bytes):
-        return json.loads(stored)
-    document = {key: json.loads(value) for key, value in stored.items() if not key.startswith(UNIT_FIELD)}
-    document["units"] = {ref: json.loads(stored[UNIT_FIELD + ref]) for ref in document["units"]}
-    return document
+    asked_ms: int = 0
+    started_ms: int = 0
+    timing: dict[str, int] = field(default_factory=dict[str, int])
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
@@ -722,6 +715,7 @@ def _request(data: Mapping[str, Any]) -> GradeRequest:
         pull_number=int(data.get("pull_number", 0)),
         promotion=str(data.get("promotion", "")),
         gate=bool(data.get("gate", False)),
+        asked_ms=int(data.get("asked_ms", 0)),
     )
 
 
@@ -926,6 +920,7 @@ def summary(state: State) -> dict[str, Any]:
         **({"error": state.error} if state.error else {}),
         **({"refusal": state.refusal} if state.refusal else {}),
         **({"refused_checks": state.refused_checks} if state.refused_checks else {}),
+        **({"timing": state.timing} if state.timing else {}),
     }
 
 
@@ -1144,7 +1139,7 @@ class Scheduler:
             if head.event.action == CLOSED:
                 actions.append(self._close(head.event, head.lane))
                 continue
-            request = admit(head.event, self.settings.trusted, head.lane)
+            request = admit(head.event, self.settings.trusted, head.lane, head.asked_ms or now_ms)
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
@@ -1718,6 +1713,8 @@ class Scheduler:
             pull_number=request.pull_number,
             promotion=request.promotion,
             posts_gate=plan.posts_gate,
+            asked_ms=request.asked_ms,
+            started_ms=now_ms,
         )
         source = self._merge_group(request, plan.tree)
         misses: list[Unit] = []
@@ -1928,7 +1925,7 @@ class Scheduler:
             evidence.record(self.objects, _evidence(state))
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
-            actions.append(f"completed {run} {state.conclusion}")
+            actions += [f"completed {run} {state.conclusion}", *gate_times.told(self.queue, self.store, state, now_ms)]
         if quiet is None or not quiet.revision or grade_fields(asdict(state)) != raw:
             self._keep(state)
         return actions
@@ -2127,7 +2124,8 @@ class BusInbox:
         none; terminate one it cannot read with a logged reason."""
         try:
             self.observe(check)
-            gates = [Head(event, f"{event.event}/{event.head}") for event in gate_heads(check, delivery.event.author)]
+            asking = gate_heads(check, delivery.event.author)
+            gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except (KeyError, TypeError) as error:
             logging.getLogger(__name__).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
