@@ -62,7 +62,7 @@ import json, pathlib, sys
 with open({record!r}, "a") as record:
     record.write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "venv":
-    pathlib.Path(sys.argv[-1]).mkdir(parents=True, exist_ok=True)
+    pathlib.Path(sys.argv[-1], "bin").mkdir(parents=True, exist_ok=True)
 """
 GIT = ("git", "-c", "user.name=lab", "-c", "user.email=lab@example.invalid")
 RUNNER = """import json
@@ -224,6 +224,7 @@ def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
 
 @pytest.fixture
 def venv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Recorder:
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
     recorder = Recorder((tmp_path / "venv", False))
     monkeypatch.setattr(executors.venvs, "venv_for", recorder)
     return recorder
@@ -264,7 +265,7 @@ def test_static_runs_the_gate_the_grader_tree_names_over_the_head_with_its_base_
     assert venv.calls == [
         (hashlib.sha256(b"lock-h").hexdigest(), head, pod.root / "venvs", venvs.Build(pod.ports, WHITELIST, 30.0))
     ]
-    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT, slots=3)
+    settings = run_static.Settings(pod.runs, pod.runs / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT, slots=3)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert set(LEASE_CONTEXT) == static_gates.LEASE_FIELDS
     assert finished == Finished(PASSED, finished.report, tmp_path / "log.txt")
@@ -315,7 +316,7 @@ def test_a_head_without_a_uv_lock_builds_its_venv_from_the_tracked_test_lock_and
         ["venv", "--clear", "--python", sys.executable, str(venv)],
         ["pip", "install", "--python", str(venv / "bin" / "python"), *install, "--extra", "dev", "--extra", "all"],
     ]
-    settings = run_static.Settings(pod.runs, venv, pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
+    settings = run_static.Settings(pod.runs, pod.runs / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert finished.outcome == PASSED
 
@@ -422,7 +423,7 @@ def test_static_runs_only_a_gate_that_rewrites_its_tree_in_a_private_tree_of_the
     finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
 
     trees = baseline_trees.trees
-    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
+    settings = run_static.Settings(pod.runs, pod.runs / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], trees[tree], trees["b1"], trees["g1"], settings)]
     assert [call[1] for call in venv.calls] == [trees["h1"]]
     assert finished.outcome == PASSED
@@ -856,7 +857,7 @@ def answering(tree: Path, code: int, status: str) -> Path:
 
 def python_in(venv: Path) -> None:
     python = venv / "bin" / "python"
-    python.parent.mkdir(parents=True)
+    python.parent.mkdir(parents=True, exist_ok=True)
     python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     python.chmod(0o755)
 
@@ -1908,7 +1909,7 @@ def test_static_cuts_its_run_and_report_folders_inside_the_root_the_worker_hands
     finished = executors.static(pod, lease("static", "k", (name,)), root)
 
     head, base, grader = (static_trees.trees[sha] for sha in ("h1", "b1", "g1"))
-    settings = run_static.Settings(root, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
+    settings = run_static.Settings(root, root / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == root
