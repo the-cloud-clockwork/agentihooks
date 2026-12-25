@@ -264,7 +264,7 @@ APPLY = {
 }
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentihooks msg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

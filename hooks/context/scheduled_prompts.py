@@ -12,6 +12,8 @@ from typing import Any, cast
 
 SCHEDULERS = ("CronCreate", "ScheduleWakeup")
 KEPT = 50
+NOTIFICATION = "<task-notification>"
+CHANNEL = "<channel source="
 AUTOMATED = (
     "Automated prompt: a session cron, scheduled task, nudge or swarm delivery fired this, not the operator. "
     "Act on it and write nothing to the operator."
@@ -20,6 +22,12 @@ AUTOMATED = (
 
 def _norm(text: object) -> str:
     return " ".join(str(text or "").split())
+
+
+def queued(prompt: object) -> bool:
+    """Whether the prompt is a channel item or a task notification. The harness queues these and runs the prompt hook
+    for each one before the model gets a step, so the hook leaves out what the next tool call or stop runs too."""
+    return str(prompt or "").lstrip().startswith((CHANNEL, NOTIFICATION))
 
 
 def _path(session_id: str) -> Path:

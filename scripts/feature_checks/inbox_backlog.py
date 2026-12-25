@@ -24,14 +24,13 @@ def _pushed(passes: int) -> list[dict[str, Any]]:
     def claim(store: Any, me: str, limit: int, skip: Any, choose: Callable[[list[Item]], list[Item]]) -> list[Item]:
         return choose(waiting)[:limit]
 
-    class Session:
-        async def send(self, note: Any) -> None:
-            sent.append(note.params)
+    async def send(note: Any) -> None:
+        sent.append(note.params)
 
     async def run() -> None:
-        pushed = channel.Pushed()
+        session, pushed = SimpleNamespace(send=send), channel.Pushed()
         for _ in range(passes):
-            await channel._deliver(MagicMock(), SEAT, Session(), pushed)  # pyright: ignore[reportPrivateUsage]
+            await channel._deliver(MagicMock(), SEAT, session, pushed)  # pyright: ignore[reportPrivateUsage]
 
     types = SimpleNamespace(JSONRPCNotification=SimpleNamespace)
     message = SimpleNamespace(SessionMessage=lambda note: note)  # pyright: ignore[reportUnknownLambdaType]

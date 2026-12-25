@@ -25,7 +25,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -644,10 +644,8 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
-    """Run the steps of one prompt. A queued delivery leaves out the four that wait on a store longest, since the
-    session runs each again at its next tool call or stop, and a queue of deliveries runs this once for each."""
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going
+    from hooks.context import keep_going, scheduled_prompts
 
     run = budget.run
     his = _keep_typed_time(payload)
@@ -657,7 +655,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
-    queued = not typed and _queued_delivery(payload)
+    slow: Callable[..., Any] = run if typed or not scheduled_prompts.queued(payload.get("prompt")) else lambda *_: None
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -665,16 +663,13 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
     run("amygdala", _prompt_amygdala, session_id)
-    if not queued:
-        run("confirm_inbox", _confirm_inbox, session_id)
+    slow("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
-    if not queued:
-        run("swarm_ledger", _swarm_ledger, payload)
+    slow("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
-    if not queued:
-        run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
+    slow("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
@@ -684,16 +679,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("controls", _prompt_controls, payload, session_id, typed)
     if BROADCAST_ENABLED:
         run("broadcasts", _prompt_broadcasts, session_id)
-    if not queued:
-        run("refocus", _inject_refocus, session_id, "prompt")
-
-
-def _queued_delivery(payload: dict[str, Any]) -> bool:
-    if sys.platform == "win32":
-        return False
-    from hooks.context.swarm_heartbeat import is_queued_delivery
-
-    return is_queued_delivery(str(payload.get("prompt") or ""))
+    slow("refocus", _inject_refocus, session_id, "prompt")
 
 
 def _prompt_quota_usage(session_id: str) -> None:

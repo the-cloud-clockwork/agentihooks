@@ -7,10 +7,9 @@ from typing import Any
 
 from hooks.common import log
 from hooks.context import master_coding
+from hooks.context.scheduled_prompts import CHANNEL, NOTIFICATION
 from scripts.swarm import idle, session_model, typed_time
 
-NOTIFICATION = "<task-notification>"
-CHANNEL = "<channel source="
 PEER = ("Another Claude session sent a message:", "<cross-session-message ", "<agent-message ")
 QUICK = ("Quick swarm nudge:", "Quick swarm room:")
 _TYPED_AT: dict[str, int] = {}
@@ -65,11 +64,6 @@ def is_operator_prompt(prompt: str, slug: str) -> bool:
         and text not in (WAKE_TEXT, NUDGE.format(slug=slug))
         and not text.startswith((NOTIFICATION, CHANNEL, MARK, *PEER, *QUICK))
     )
-
-
-def is_queued_delivery(prompt: str) -> bool:
-    """Whether the prompt is a channel item or a task notification, which the harness queues and hands over one by one."""
-    return prompt.lstrip().startswith((CHANNEL, NOTIFICATION))
 
 
 def keep_typed(
