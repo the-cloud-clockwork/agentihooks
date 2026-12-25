@@ -443,8 +443,8 @@ class HiveLaunch:
         """The hives a lane may place on, with the wait when the swarm's master hive list has no live hive.
 
         The front door may place only on the first open hive of the master hive list, every other master on the next
-        one, and a slave pinned to a listed hive only on that one, because its master runs there. A front door moved off a claude ai login passes a listed hive
-        that offers none while another listed hive offers one."""
+        one, and a slave pinned to a listed hive only on that one, because its master runs there. A front door moved
+        off a claude ai login passes a listed hive that offers none while another listed hive offers one."""
         hives, listed = self.hives(), config.master_hives
         if lane == SLAVE and task.get("hive") in listed:
             listed = [task["hive"]]
