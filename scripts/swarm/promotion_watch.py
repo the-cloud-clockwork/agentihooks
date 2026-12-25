@@ -1,8 +1,8 @@
 """Dev promotion watch: the newest finished gate run, Tests dispatched on dev, files one urgent ci task per failed job and
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
-outage that the alert names and that files no task. The next green run whose promote job succeeded closes those
-tasks and the alert. A run whose only failure is the Sonar job finding dev already moved
+outage that the alert names and that files no task. The next green run whose promote job succeeded clears the alert and
+closes the tasks a test pins (`fixer_pin`). A run whose only failure is the Sonar job finding dev already moved
 past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev gate run that no
 runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
 
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from scripts import ci_jobs
 from scripts.ci_budget import GATE
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, dev_red, done_gate, github_reads, naming, promotion_owner, release_wait
+from scripts.swarm import capacity, dev_red, done_gate, fixer_pin, github_reads, naming, promotion_owner, release_wait
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.ledger_events import Mail, iso_ms
 from scripts.swarm.store import PREFIX
@@ -390,10 +390,18 @@ def _red(
         description = (
             f"The dev gate run {run_id} of Tests failed in the job {job} at commit {sha}: {url}. "
             + (f"Its cause: {detail}. " if detail else "")
-            + "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+            + "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+            + "task when a later dev gate run passes."
         )
         lane = lane or _lane(store, slug)
-        fields = {"task": task_id, "title": title(job), "lane": lane, "kind": "ci", "rank": "urgent"}
+        fields = {
+            "task": task_id,
+            "title": title(job),
+            "lane": lane,
+            "kind": "ci",
+            "rank": "urgent",
+            "contract": dict(fixer_pin.CONTRACT),
+        }
         redis.hset(key(slug, "jobs"), task_id, normal(job, why))
         ledger.add_task(slug, {**fields, "description": description, "not_duplicate": NOT_DUPLICATE}, SENDER)
         actions.append(f"filed {task_id} for the failed dev job {job}")
@@ -430,33 +438,53 @@ def _lane(store, slug: str) -> str:
     return "eng" if seats == 0 else "ci"
 
 
-def _green(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any]) -> list[str]:
+def _green(
+    slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any], pins: fixer_pin.Pins
+) -> tuple[list[str], set[str]]:
+    """Close the fixers a test pins and the alerts; return the actions and the fixers left open."""
     run_id = last["id"]
     actions: list[str] = []
+    left: set[str] = set()
     for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE]:
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            left.add(task["id"])
+            if verdict.text:
+                ledger.comment(slug, task["id"], verdict.text, by=SENDER)
+                actions.append(f"left {task['id']} open, no test pins it")
+            continue
         live = ledger.update_task(slug, task["id"], dict(done_gate.DONE), by=SENDER, if_state=CLOSABLE)
         if live.get("state") == "done":
-            ledger.comment(slug, task["id"], CLEARED, by=SENDER)
+            ledger.comment(slug, task["id"], verdict.text or CLEARED, by=SENDER)
             actions.append(f"closed {task['id']}, dev gate run {run_id} passed")
     for alert in _live_alerts(doc):
         ledger.close_alert(slug, alert["id"], f"Dev gate run {run_id} of Tests passed.")
         actions.append(f"cleared the promotion alert, dev gate run {run_id} passed")
-    return actions
+    return actions, left
 
 
-def _recover(slug, redis, ledger, doc, last, repo):
-    actions = _green(slug, ledger, doc, last)
-    _release(redis, slug, doc)
+def _recover(
+    slug: str,
+    redis: Redis,
+    ledger: LedgerClient,
+    doc: dict[str, Any],
+    last: dict[str, Any],
+    repo: str,
+    pins: fixer_pin.Pins,
+) -> list[str]:
+    actions, left = _green(slug, ledger, doc, last, pins)
+    _release(redis, slug, doc, left)
     for previous in promotion_owner.history(repo, redis) - {slug}:
         state = pass_state(ledger, previous)
-        actions.extend(_green(previous, ledger, state, last))
-        _release(redis, previous, state)
+        found, left = _green(previous, ledger, state, last, pins)
+        actions.extend(found)
+        _release(redis, previous, state, left)
     return actions
 
 
-def _release(redis, slug, doc):
-    working = {t["id"] for t in _promotion_tasks(doc) if t.get("state") in WORKING}
-    if gone := [task_id for task_id in redis.hkeys(key(slug, "jobs")) if task_id not in working]:
+def _release(redis: Redis, slug: str, doc: dict[str, Any], left: set[str]) -> None:
+    held = left | {t["id"] for t in _promotion_tasks(doc) if t.get("state") in WORKING}
+    if gone := [task_id for task_id in redis.hkeys(key(slug, "jobs")) if task_id not in held]:
         redis.hdel(key(slug, "jobs"), *gone)
 
 
@@ -502,7 +530,11 @@ def _refresh(
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
     else:
-        actions = _recover(slug, redis, ledger, doc, last, config.repo)
+        site = last["html_url"].partition("/actions/")[0]
+        pins = fixer_pin.Pins(last["head_sha"], site, lambda url, jq, pages: _read(repo, url, jq, run, pages))
+        actions = _recover(slug, redis, ledger, doc, last, config.repo, pins)
+        if pins.unread and redis.hincrby(key(slug, "unread-logs"), f"{last['id']}:pins", 1) < UNREAD_PASSES:
+            return actions
         actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
     redis.set(key(slug, "seen"), last["id"])
     redis.delete(key(slug, "unread-logs"))

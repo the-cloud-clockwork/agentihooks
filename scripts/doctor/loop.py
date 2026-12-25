@@ -336,6 +336,7 @@ def fix_tasks(watched, finding, verdict, fix, tasks):
             "must": f"the root cause of {finding['summary']} is shown by evidence",
             "check": "the evidence in the task proof",
             "judge": "the Standards reader",
+            "regression": "yes",
         },
     }
     fixed = {
@@ -351,6 +352,7 @@ def fix_tasks(watched, finding, verdict, fix, tasks):
             "must": f"{number} falls, measured the same way before and after",
             "check": f"{measure}, run before and after the fix",
             "judge": "the Doctor master",
+            "regression": "yes",
         },
     }
     if kind in WORKSTATION_KINDS:

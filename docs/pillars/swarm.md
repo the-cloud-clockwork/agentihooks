@@ -3036,9 +3036,9 @@ the repository elects a new owner with no command from anyone. The new owner con
   own ledger and in the ledger of every swarm in the history. A cause is the failed job and its failure text with
   hashes and numbers masked, so the same failure on a later run matches. A cause already held by such a task in a
   former owner's ledger is not filed again. That task, its claim, comments and proof stay where they are.
-- **Green runs.** A green run closes every open or blocked task whose id starts with `promo-`, and the live
-  promotion alerts, in the owner's ledger and in every former owner's ledger. It then releases every held cause that
-  is not claimed or in `pr`, so the next red run with the same cause files a fresh task
+- **Green runs.** A green run closes the open or blocked tasks whose id starts with `promo-` and whose failure a test
+  pins, and the live promotion alerts, in the owner's ledger and in every former owner's ledger. It then releases every
+  held cause that is not claimed, in `pr` or left open, so the next red run with the same cause files a fresh task
   ([Held causes and the green run](#held-causes-and-the-green-run)).
 
 ### Repeated observations and failed writes
@@ -3077,10 +3077,28 @@ ledger. A failed job whose cause is held files no task, so a fixer already at wo
 
 A green dev gate run clears that hold. For the owner and for each former owner, the watch:
 
-1. Closes every promotion task that is `open` or `blocked`, with the comment `A later dev gate run of Tests passed, so
-   the swarm closed this promotion task.`, and clears the live promotion alerts.
-2. Removes from the promotion jobs record every task id that is not `claimed` or `pr` in the ledger as the watch read
-   it at the start of the pass.
+1. Closes every promotion task that is `open` or `blocked` and needs no further test, with the comment `A later dev gate
+   run of Tests passed, so the swarm closed this promotion task.`, and clears the live promotion alerts.
+2. Removes from the promotion jobs record every task id that it did not leave open and that is not `claimed` or `pr` in
+   the ledger as the watch read it at the start of the pass.
+
+Every fixer carries the regression contract (`contract.regression` is `yes`), and so do both tasks the Doctor files for
+a health finding. A fixer with that contract closes on a green run in one of these cases:
+
+- **A commit of its own.** A commit on `dev` after the red commit names the fixer or its issue and adds or changes a
+  test file.
+- **The failed test itself.** A unit test failed, and any commit on `dev` after the red commit changed that very test.
+- **No new test is due.** The `lint` job or the Sonar quality gate found it, so the check that found it stays, or no
+  runner took the job, so no code failed. The comment says which.
+
+Any other fixer stays open with a comment that names the missing test, and keeps its cause. Lost coverage lines, a
+missing coverage shard and a failure the watch cannot tell apart are among those. A fixer without the contract was filed
+before it and closes on any green run. No release waits on a fixer: the alert clears and the release is announced
+either way.
+
+The watch reads at most the newest 1,000 commits for this (`PAGES` in `scripts.swarm.fixer_pin`), since an earlier green
+run judged the older ones. When GitHub does not answer, no fixer that needs the read closes, and the watch judges the
+run again on the next pass, for at most three passes.
 
 The removal does not depend on the close. A task the ledger keeps `blocked` through the close, or one closed by hand,
 keeps its state and its comments but no longer holds its cause. The next red run that fails on the same cause files a

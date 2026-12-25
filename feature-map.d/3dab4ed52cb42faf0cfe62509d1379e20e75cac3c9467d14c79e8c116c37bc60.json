@@ -18,7 +18,8 @@
     "tests/swarm/test_fixer_pin.py::test_a_run_read_after_a_failed_pass_closes_its_pinned_fixer",
     "tests/swarm/test_fixer_pin.py::test_the_commits_are_read_once_for_all_fixers_and_no_further_than_the_bound",
     "tests/swarm/test_fixer_pin.py::test_a_red_run_then_green_runs_close_the_fixer_only_once_a_test_landed",
-    "tests/doctor/test_loop.py::test_both_tasks_of_a_finding_carry_the_regression_flag"
+    "tests/doctor/test_loop.py::test_both_tasks_of_a_finding_carry_the_regression_flag",
+    "tests/test_fixer_pinned_check.py::test_the_fresh_check_passes_on_this_code_and_fails_once_every_or_no_fixer_closes"
   ],
   "semgrep_rule": "promotion-fixer-closes-pinned",
   "smoke": [
