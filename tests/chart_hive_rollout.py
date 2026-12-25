@@ -112,7 +112,8 @@ def test_no_sync_deletes_the_account_or_the_rights_of_a_running_hook_job() -> No
     assert wave < min(int(value) for value in waves)
     environments = {name: job["spec"]["template"]["spec"]["containers"][0].get("env") for name, job in jobs.items()}
     pod_name = [{"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}}]
-    assert environments == {"acquire": pod_name, "release": pod_name, "abandon": None}
+    wait = [{"name": "SERVING_WAIT_SECONDS", "value": "2100"}]
+    assert environments == {"acquire": pod_name, "release": pod_name + wait, "abandon": None}
 
 
 def test_hives_in_one_release_have_distinct_sync_waves():
@@ -447,23 +448,22 @@ def test_a_closed_window_fails_the_acquire_job_on_its_first_pod_and_other_failur
         )
         if item["kind"] == "Job"
     }
-    acquire = jobs["acquire"]
-    assert acquire["podFailurePolicy"] == {
-        "rules": [
-            {
-                "action": "FailJob",
-                "onExitCodes": {
-                    "containerName": acquire["template"]["spec"]["containers"][0]["name"],
-                    "operator": "In",
-                    "values": [ROLLOUT.WINDOW_CLOSED_EXIT],
-                },
-            }
-        ]
-    }
-    assert ROLLOUT.WINDOW_CLOSED_EXIT not in (0, 1, 2)
+    for action, code in {"acquire": ROLLOUT.WINDOW_CLOSED_EXIT, "release": ROLLOUT.NEVER_SERVED_EXIT}.items():
+        assert jobs[action]["podFailurePolicy"] == {
+            "rules": [
+                {
+                    "action": "FailJob",
+                    "onExitCodes": {
+                        "containerName": jobs[action]["template"]["spec"]["containers"][0]["name"],
+                        "operator": "In",
+                        "values": [code],
+                    },
+                }
+            ]
+        }
+        assert code not in (0, 1, 2)
     assert {name: job["backoffLimit"] for name, job in jobs.items()} == {"acquire": 3, "release": 3, "abandon": 3}
     assert {job["template"]["spec"]["restartPolicy"] for job in jobs.values()} == {"Never"}
-    assert "podFailurePolicy" not in jobs["release"]
     assert "podFailurePolicy" not in jobs["abandon"]
 
 
@@ -622,6 +622,28 @@ def test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods() ->
     )
 
 
+def test_the_release_hook_waits_out_the_drain_of_every_pod_within_its_own_deadline() -> None:
+    def waited(*settings: str) -> int:
+        objects = render(*NODE, *settings)
+        container = one(objects, "Job", "-release")["spec"]["template"]["spec"]["containers"][0]
+        release = container["command"]
+        wait = int(next(item["value"] for item in container["env"] if item["name"] == "SERVING_WAIT_SECONDS"))
+        probe = int(release[release.index("--start-probe-seconds") + 1])
+        workers = [item for item in objects if item["metadata"]["name"].endswith("-worker-hive")]
+        grace = max(
+            item["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
+            for item in workers
+            if item["kind"] in ("Deployment", "StatefulSet")
+        )
+        assert wait >= grace + 600
+        assert one(objects, "Job", "-release")["spec"]["activeDeadlineSeconds"] > wait + probe
+        return wait
+
+    assert waited() == 2100
+    assert waited("workers.rollout.drainSeconds=1500", "workers.rollout.startProbeSeconds=1200") == 2400
+    assert waited("workers.members=2") == 4200
+
+
 def test_the_rollout_hooks_may_read_only_the_workers_the_release_renders() -> None:
     def rules(*settings: str) -> list[tuple[str, list[str] | None, list[str]]]:
         role = next(
@@ -714,6 +736,7 @@ if __name__ == "__main__":
     test_every_hive_job_lands_on_its_hive_worker_node()
     test_a_hive_that_names_one_member_renders_todays_deployment_and_hooks()
     test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods()
+    test_the_release_hook_waits_out_the_drain_of_every_pod_within_its_own_deadline()
     test_the_rollout_hooks_may_read_only_the_workers_the_release_renders()
     test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
     test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
