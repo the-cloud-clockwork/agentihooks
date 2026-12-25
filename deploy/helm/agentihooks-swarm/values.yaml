@@ -1,31 +1,19 @@
 deployment: distributed
 
-# Fleet state buckets that live in their root NATS KV bucket instead of Redis, comma separated; empty keeps them on
-# Redis. Rendered on every swarm.env workload and hive-join, which hands it to every hive in its refresh grant.
+# Fleet state buckets that live in their root NATS KV bucket instead of the swarm's own store, comma separated; empty
+# keeps them there. Rendered on every swarm.env workload and hive-join, which hands it to every hive in its refresh grant.
 stateBusBuckets: ""
 
-# Hive stores written to both Redis and NATS, comma separated: hives, hive-credentials. Redis stays the write
-# authority and stateBusBuckets still names the store readers use, so that list then moves readers only. Empty is off.
+# Hive stores written to both the swarm's own store and their buckets, comma separated: hives, hive-credentials. The own
+# store stays the write authority and stateBusBuckets still names the store readers use, so that list then moves readers
+# only. Empty is off.
 hiveWriteBoth: ""
 
-# Which store the stores of hiveWriteBoth are written to first and read before a write: empty is Redis, nats is NATS
-# with Redis following. nats needs their readers on NATS. It is the step between writing both stores and writing NATS
-# alone, in either direction, so processes that roll one after the other never bring an older value back.
+# Which store the stores of hiveWriteBoth are written to first and read before a write: empty is the swarm's own store,
+# nats is their buckets with the own store following. nats needs their readers on NATS. It is the step between writing
+# both stores and writing the buckets alone, in either direction, so processes that roll one after the other never bring
+# an older value back.
 hiveWriteLead: ""
-
-# A cutover adds buckets to that list. With enabled, an Argo CD PreSync hook first reads the live list of the
-# controller Deployment and, when this release adds a bucket to it, copies every store the live list lacks from Redis
-# into NATS with the controller's NATS login and verifies each added one; a failed copy stops the sync before any
-# workload takes the new list. Once live, a later sync copies nothing.
-stateBusCutover:
-  enabled: false
-  buckets: ""
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
 
 # Render only the worker hive, so one release per hive installs into its own namespace beside a swarm elsewhere.
 hiveOnly: false
@@ -40,17 +28,13 @@ hive:
   join:
     enabled: false
     port: 8770
-    memberRedisUrl: ""
     tlsSecretName: ""
-    # Hive member ids whose Redis login gets the keys master commands write; every other member keeps the worker keys.
+    # Hive member ids whose login gets the keys master commands write; every other member keeps the worker keys.
     masterMembers: []
     # Hive member ids whose bus credential writes every fleet state bucket, hive credentials included.
     stateAdminMembers: []
     # Hand this release's ledger CA to refreshing members; off for hives that trust another ledger.
     serveLedgerCa: true
-    redisSecret:
-      name: ""
-      key: ""
     # Secret with one key per field of the hub NATS signer record, and the operator public key NATS trusts:
     # with both set the endpoint mints each refreshing member its own signed NATS credential.
     natsSigner:
@@ -140,25 +124,8 @@ api:
       memory: 1Gi
       ephemeral-storage: 256Mi
 
-# With neither a Redis named here nor AGENTIHOOKS_SWARM_STORE in controller.env, every swarm container keeps the swarm's
-# keys in NATS records: the bundled NATS, or the one hub.bus.url names. The chart starts no Redis.
-redis:
-  url: ""
-  existingSecret:
-    name: ""
-    key: ""
-  # Set all three or none; once set, existingSecret (the administrator credential) reaches no container.
-  roles:
-    ledger:
-      name: ""
-      key: ""
-    controller:
-      name: ""
-      key: ""
-    worker:
-      name: ""
-      key: ""
-
+# With no AGENTIHOOKS_SWARM_STORE in controller.env every swarm container keeps the swarm's keys in NATS records: the
+# bundled NATS, or the one hub.bus.url names. The chart starts no Redis and refuses values that name one.
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
   replicas: 1
@@ -176,7 +143,7 @@ controller:
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
   serviceAccountName: ""
-  # Swarms in this Redis that their own host ticks; the controller never ticks them or probes their lease.
+  # Swarms in this store that their own host ticks; the controller never ticks them or probes their lease.
   hostSwarms: []
   # Proof swarms {swarm, agent, task, repo} the controller creates with their ledger beside the live swarm, and removes once dropped.
   scratchSwarms: []

@@ -68,58 +68,29 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end -}}
 
-{{- define "swarm.redisEnv" -}}
-{{- $roles := .Values.redis.roles | default dict -}}
+{{- define "swarm.refuseRedis" -}}
+{{- $redis := .Values.redis | default dict -}}
+{{- $join := .Values.hive.join -}}
+{{- $values := toJson .Values -}}
 {{- $named := list -}}
-{{- range $role := list "ledger" "controller" "worker" }}
-{{- if (get $roles $role | default dict).name }}
-{{- $named = append $named $role -}}
-{{- end }}
-{{- end }}
-{{- if and $named (ne (len $named) 3) }}
-{{- fail "redis.roles sets every role or none: ledger, controller and worker each name their own Secret" }}
-{{- end }}
-{{- if and $named (ne (toString .role) "hive-join") }}
-{{- $ref := get $roles (required "swarm.redisEnv needs a role when redis.roles is set" .role) }}
-{{- if eq $ref.name .Values.redis.existingSecret.name }}
-{{- fail (printf "redis.roles.%s must not name the administrator Redis Secret %s" .role $ref.name) }}
-{{- end }}
-- name: AGENTIHOOKS_SWARM_REDIS_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ $ref.name }}
-      key: {{ required (printf "redis.roles.%s.key names the key holding the Redis URL" .role) $ref.key }}
-{{- else if .Values.redis.existingSecret.name }}
-- name: AGENTIHOOKS_SWARM_REDIS_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.redis.existingSecret.name }}
-      key: {{ required "redis.existingSecret.key names the key holding the Redis URL" .Values.redis.existingSecret.key }}
-{{- else if .Values.redis.url }}
-{{- if contains "@" .Values.redis.url }}
-{{- fail "redis.url must not carry credentials; put a credentialed URL in a Secret and set redis.existingSecret" }}
-{{- end }}
-- name: AGENTIHOOKS_SWARM_REDIS_URL
-  value: {{ .Values.redis.url | quote }}
-{{- else if .Values.redis.enabled }}
-{{- fail "redis.enabled asks for a Redis the chart no longer starts; unset it to keep the keys in NATS records, or set redis.url or redis.existingSecret" }}
-{{- else if not (include "swarm.store" .) }}
-{{- include "swarm.recordsEnv" . }}
-{{- else if ne (include "swarm.store" .) "records" }}
-{{- fail "set redis.url or redis.existingSecret, or leave AGENTIHOOKS_SWARM_STORE unset to keep the keys in NATS records" }}
-{{- end }}
+{{- if eq (toString $redis.enabled) "true" }}{{ $named = append $named "redis.enabled" }}{{ end -}}
+{{- if $redis.url }}{{ $named = append $named "redis.url" }}{{ end -}}
+{{- if ($redis.existingSecret | default dict).name }}{{ $named = append $named "redis.existingSecret" }}{{ end -}}
+{{- range $redis.roles }}{{ if (. | default dict).name }}{{ $named = append $named "redis.roles" }}{{ end }}{{ end -}}
+{{- if $join.memberRedisUrl }}{{ $named = append $named "hive.join.memberRedisUrl" }}{{ end -}}
+{{- if ($join.redisSecret | default dict).name }}{{ $named = append $named "hive.join.redisSecret" }}{{ end -}}
+{{- if eq (toString (.Values.stateBusCutover | default dict).enabled) "true" }}{{ $named = append $named "stateBusCutover.enabled" }}{{ end -}}
+{{- $named = concat $named (regexFindAll "AGENTIHOOKS_(SWARM|HIVE)_REDIS_URL" $values -1) -}}
+{{- range regexFindAll "\"AGENTIHOOKS_SWARM_STORE\":\"[^\"]+\"" $values -1 -}}
+{{- if not (hasSuffix ":\"records\"" .) }}{{ $named = append $named "AGENTIHOOKS_SWARM_STORE" }}{{ end -}}
 {{- end -}}
-
-{{- define "swarm.redisNamed" -}}
-{{- $redis := .Values.redis -}}
-{{- $roles := $redis.roles | default dict -}}
-{{- if or $redis.url $redis.existingSecret.name ($roles.controller | default dict).name -}}
-true
+{{- with $named | uniq -}}
+{{- fail (printf "%s names a Redis, and the chart keeps the swarm's keys in NATS records only: move the keys with release 2.17.1581, the last one that carries python -m scripts.inbox.records_move, as docs/getting-started/kubernetes-quick-start.md says, then take the setting out of the values" (join ", " .)) -}}
 {{- end -}}
 {{- end -}}
 
 {{- define "swarm.onDefaultStore" -}}
-{{- if not (or (include "swarm.store" .) (include "swarm.redisNamed" .)) -}}
+{{- if not (include "swarm.store" .) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -127,11 +98,11 @@ true
 {{- define "swarm.recordsEnv" -}}
 {{- $old := printf "%s-redis" (include "swarm.fullname" .) -}}
 {{- if lookup "apps/v1" "StatefulSet" .Release.Namespace $old }}
-{{- fail (printf "this release keeps its keys in Redis: move them with python -m scripts.inbox.records_move, delete the StatefulSet %s, then upgrade" $old) }}
+{{- fail (printf "this release keeps its keys in Redis: move them with release 2.17.1581, the last one that carries python -m scripts.inbox.records_move, as docs/getting-started/kubernetes-quick-start.md says, delete the StatefulSet %s, then upgrade" $old) }}
 {{- end }}
 {{- $own := splitList "," (include "swarm.ownNames" (append (.sets | default list) .Values.secretEnv)) -}}
 {{- $url := (.Values.controller.env | default dict).AGENTIHOOKS_BUS_URL | default (include "swarm.busUrl" .) -}}
-{{- $url = required "with no store and no Redis named the swarm keeps its keys in NATS: enable nats, or set hub.bus.url to one" $url -}}
+{{- $url = required "with no store named the swarm keeps its keys in NATS: enable nats, or set hub.bus.url to one" $url -}}
 {{- $defaults := dict "AGENTIHOOKS_SWARM_STORE" "records" "AGENTIHOOKS_SWARM_STORE_CREATE" "1" -}}
 {{- $defaults = merge $defaults (dict "AGENTIHOOKS_BUS" "nats" "AGENTIHOOKS_BUS_URL" $url) -}}
 {{- range $name, $value := $defaults }}
@@ -179,7 +150,6 @@ true
 {{- end -}}
 
 {{- define "swarm.stateBusBuckets" -}}
-{{- $cutover := .Values.stateBusCutover | default dict -}}
 {{- range $name := splitList "," (.Values.hiveWriteBoth | default "") -}}
 {{- if and (trim $name) (not (has (trim $name) (list "hives" "hive-credentials"))) -}}
 {{- fail (printf "hiveWriteBoth cannot list %s; known: hives, hive-credentials" (trim $name)) -}}
@@ -187,46 +157,31 @@ true
 {{- end -}}
 {{- $lead := .Values.hiveWriteLead | default "" -}}
 {{- if and $lead (ne $lead "nats") -}}
-{{- fail (printf "hiveWriteLead cannot be %s; it is empty for Redis, or nats" $lead) -}}
+{{- fail (printf "hiveWriteLead cannot be %s; it is empty for the swarm's own store, or nats" $lead) -}}
 {{- end -}}
 {{- if $lead -}}
 {{- if not (trim (.Values.hiveWriteBoth | default "")) -}}
 {{- fail "hiveWriteLead needs hiveWriteBoth: with one store written there is none to follow" -}}
 {{- end -}}
 {{- $read := list -}}
-{{- $added := ternary ($cutover.buckets | default "") "" (and (eq (toString $cutover.enabled) "true") (not .Values.hiveOnly)) -}}
-{{- range $name := splitList "," (printf "%s,%s" (.Values.stateBusBuckets | default "") $added) -}}
+{{- range $name := splitList "," (.Values.stateBusBuckets | default "") -}}
 {{- $read = append $read (trim $name) -}}
 {{- end -}}
 {{- range $name := splitList "," .Values.hiveWriteBoth -}}
 {{- if and (trim $name) (not (has (trim $name) $read)) -}}
-{{- fail (printf "hiveWriteLead nats needs the readers of %s on NATS: list it in stateBusBuckets or stateBusCutover.buckets first" (trim $name)) -}}
+{{- fail (printf "hiveWriteLead nats needs the readers of %s on NATS: list it in stateBusBuckets first" (trim $name)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- range $name := splitList "," (printf "%s,%s" (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
+{{- range $name := splitList "," (.Values.stateBusBuckets | default "") -}}
 {{- if has (trim $name) (list "fencing" "counters") -}}
-{{- fail (printf "stateBusBuckets and stateBusCutover.buckets cannot list %s; it stays on Redis" (trim $name)) -}}
+{{- fail (printf "stateBusBuckets cannot list %s; it stays in the swarm's own store" (trim $name)) -}}
 {{- end -}}
 {{- end -}}
-{{- if and $cutover.enabled (not .Values.hiveOnly) -}}
-{{- $listed := list -}}
-{{- range $source := (list (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
-{{- range $name := splitList "," $source -}}
-{{- $name = trim $name -}}
-{{- if and $name (not (has $name $listed)) -}}
-{{- $listed = append $listed $name -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- join "," $listed -}}
-{{- else -}}
 {{- .Values.stateBusBuckets | default "" -}}
-{{- end -}}
 {{- end -}}
 
 {{- define "swarm.env" -}}
-{{- $role := .role -}}
 {{- $sets := .sets -}}
 {{- with .root -}}
 - name: AGENTIHOOKS_DEPLOYMENT
@@ -246,7 +201,9 @@ true
 - name: AGENTIHOOKS_HIVE_WRITE_LEAD
   value: {{ . | quote }}
 {{- end }}
-{{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role "sets" $sets) }}
+{{- if include "swarm.onDefaultStore" . }}
+{{- include "swarm.recordsEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "sets" $sets) }}
+{{- end }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}
   valueFrom:

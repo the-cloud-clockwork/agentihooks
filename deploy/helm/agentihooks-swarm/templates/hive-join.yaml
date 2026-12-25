@@ -4,12 +4,6 @@
 {{- fail "hive.join.tlsSecretName is required: the join endpoint hands out credentials, so it serves only TLS" }}
 {{- end }}
 {{- $store := include "swarm.store" . }}
-{{- if and (not $join.memberRedisUrl) (ne $store "records") (include "swarm.redisNamed" .) }}
-{{- fail "hive.join.memberRedisUrl is required: it is the Redis URL members connect to" }}
-{{- end }}
-{{- if contains "@" ($join.memberRedisUrl | default "") }}
-{{- fail "hive.join.memberRedisUrl must not carry credentials; each member gets its own Redis user" }}
-{{- end }}
 {{- if not $join.ingressFrom }}
 {{- fail "hive.join.ingressFrom needs at least one peer: an empty peer list would admit every source to the join port" }}
 {{- end }}
@@ -20,9 +14,6 @@
 {{- $fullname := include "swarm.fullname" . }}
 {{- $reload := list $join.tlsSecretName }}
 {{- with $signer.secretName }}
-{{- $reload = append $reload . }}
-{{- end }}
-{{- with ($join.redisSecret.name | default .Values.redis.existingSecret.name) }}
 {{- $reload = append $reload . }}
 {{- end }}
 apiVersion: apps/v1
@@ -69,9 +60,6 @@ spec:
             - serve
             - --host=0.0.0.0
             - --port={{ $join.port }}
-            {{- with $join.memberRedisUrl }}
-            - --redis-url={{ . }}
-            {{- end }}
             - --tls-cert=/tls/tls.crt
             - --tls-key=/tls/tls.key
           env:
@@ -95,14 +83,8 @@ spec:
             - name: AGENTIHOOKS_SWARM_STORE
               value: {{ . | quote }}
             {{- end }}
-            {{- if $join.redisSecret.name }}
-            - name: AGENTIHOOKS_SWARM_REDIS_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $join.redisSecret.name }}
-                  key: {{ required "hive.join.redisSecret.key names the key holding the administrator Redis URL" $join.redisSecret.key }}
-            {{- else }}
-            {{- include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" "hive-join") | nindent 12 }}
+            {{- if not $store }}
+            {{- include "swarm.recordsEnv" . | nindent 12 }}
             {{- end }}
             {{- if $join.serveLedgerCa }}
             {{- include "swarm.ledgerCa" . | nindent 12 }}
