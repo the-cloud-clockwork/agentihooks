@@ -4,7 +4,8 @@ x-swarm-env: &swarm-env
   AGENTIHOOKS_BUS: ${SWARM_BUS:-nats}
   AGENTIHOOKS_BUS_URL: ${SWARM_BUS_URL:-nats://nats:4222}
   AGENTIHOOKS_SCHEDULER_STATE_BACKEND: ${SWARM_SCHEDULER_STATE_BACKEND:-bus}
-  AGENTIHOOKS_SWARM_REDIS_URL: ${AGENTIHOOKS_SWARM_REDIS_URL:-${SWARM_REDIS_SCHEME:-redis}://swarm:${SWARM_REDIS_PASSWORD:?set SWARM_REDIS_PASSWORD, see deploy/compose/.env.example}@redis:6379/0}
+  AGENTIHOOKS_SWARM_REDIS_URL: ${AGENTIHOOKS_SWARM_REDIS_URL:-}
+  AGENTIHOOKS_SWARM_STORE_CREATE: "1"
   SSL_CERT_FILE: ${SWARM_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
 
 services:
@@ -24,8 +25,6 @@ services:
       - swarm-data:/data
       - ${SWARM_TLS_DIR:-./deploy/compose/tls}:/tls:ro
     depends_on:
-      redis:
-        condition: service_healthy
       nats:
         condition: service_healthy
     restart: unless-stopped
@@ -52,8 +51,6 @@ services:
       start_period: 10s
       start_interval: 1s
     depends_on:
-      redis:
-        condition: service_healthy
       nats:
         condition: service_healthy
     restart: unless-stopped
@@ -90,7 +87,6 @@ services:
         && exec agentihooks controller run
     environment:
       <<: *swarm-env
-      AGENTIHOOKS_SWARM_REDIS_URL: ${SWARM_REDIS_SCHEME:-redis}://swarm:${SWARM_REDIS_PASSWORD:?set SWARM_REDIS_PASSWORD, see deploy/compose/.env.example}@redis:6379/0
       LEDGER_URL: http://swarm:8765
       SWARM_HIVE_ID: ${SWARM_HIVE_ID:-compose-controller}
       LEDGER_DIR: /data
@@ -112,8 +108,6 @@ services:
       start_period: 70s
       start_interval: 1s
     depends_on:
-      redis:
-        condition: service_healthy
       nats:
         condition: service_healthy
       swarm:
@@ -127,14 +121,12 @@ services:
       - hive
       - serve
       - --host=0.0.0.0
-      - --redis-url=${SWARM_MEMBER_REDIS_URL:-${SWARM_REDIS_SCHEME:-redis}://redis:6379/0}
       - --tls-cert=/tls/cert.pem
       - --tls-key=/tls/key.pem
     ports:
       - "${SWARM_BIND:-127.0.0.1}:${SWARM_HIVE_PORT:-8770}:8770"
     environment:
       <<: *swarm-env
-      AGENTIHOOKS_SWARM_REDIS_URL: ${SWARM_REDIS_SCHEME:-redis}://swarm:${SWARM_REDIS_PASSWORD:?set SWARM_REDIS_PASSWORD, see deploy/compose/.env.example}@redis:6379/0
     volumes:
       - ${SWARM_TLS_DIR:-./deploy/compose/tls}:/tls:ro
     healthcheck:
@@ -145,32 +137,8 @@ services:
       start_period: 30s
       start_interval: 1s
     depends_on:
-      redis:
-        condition: service_healthy
       nats:
         condition: service_healthy
-    restart: unless-stopped
-  redis:
-    image: mirror.gcr.io/library/redis:7
-    command: [bash, /compose/start.sh]
-    ports:
-      - "${SWARM_BIND:-127.0.0.1}:${SWARM_REDIS_PORT:-6379}:6379"
-    environment:
-      SWARM_REDIS_PASSWORD: ${SWARM_REDIS_PASSWORD:?set SWARM_REDIS_PASSWORD, see deploy/compose/.env.example}
-      SWARM_REDIS_SCHEME: ${SWARM_REDIS_SCHEME:-redis}
-    volumes:
-      - redis-data:/data
-      - ./deploy/compose/redis:/compose:ro
-      - ${SWARM_TLS_DIR:-./deploy/compose/tls}:/tls:ro
-    tmpfs:
-      - /run/swarm-tls
-    healthcheck:
-      test: [CMD, bash, /compose/healthcheck.sh]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 30s
-      start_interval: 1s
     restart: unless-stopped
   nats:
     image: mirror.gcr.io/library/nats:2.15.1-alpine
@@ -187,5 +155,4 @@ services:
     restart: unless-stopped
 volumes:
   swarm-data:
-  redis-data:
   nats-data:

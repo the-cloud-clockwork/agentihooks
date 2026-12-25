@@ -7,7 +7,7 @@ permalink: /docs/getting-started/compose-quick-start/
 
 # Docker Compose Quick Start
 
-Start the packaged swarm service bundle for **Claude Code and Codex**. It provides Redis, a NATS server with JetStream, the ledger web service and a controller. Independent agent sessions can use [native installation](installation.md) without these services. For the shortest path to a started swarm with this machine as its hive, follow the [single machine quick start](single-machine-quick-start.md); for a cluster, the [Kubernetes quick start](kubernetes-quick-start.md); to join further machines, [add a hive](add-hive-quick-start.md).
+Start the packaged swarm service bundle for **Claude Code and Codex**. It provides a NATS server with JetStream, which also keeps the swarm's keys, the ledger web service and a controller. It starts no Redis. Independent agent sessions can use [native installation](installation.md) without these services. For the shortest path to a started swarm with this machine as its hive, follow the [single machine quick start](single-machine-quick-start.md); for a cluster, the [Kubernetes quick start](kubernetes-quick-start.md); to join further machines, [add a hive](add-hive-quick-start.md).
 
 ## Prerequisites
 
@@ -26,15 +26,15 @@ agentihooks swarm init my-swarm --plan ~/plans/my-plan.md --repo ~/dev/my-repo \
   --operator-asked "start a swarm for my plan"
 ```
 
-`swarm init` takes the swarm name first. The name is one or two lowercase words joined by a dash and ending in `swarm`, such as `my-swarm` or `rig-grade-swarm`; it names both the swarm and its ledger. Unless `--no-start` or `--prepare-clients` is given, a missing or invalid name is refused before Docker is touched, with the rule and two suggestions built from the plan title.
+`swarm init` takes the swarm name first. The name is one or two lowercase words joined by a dash and ending in `swarm`, such as `my-swarm` or `rig-grade-swarm`; it names both the swarm and its ledger. Unless `--no-start` is given, a missing or invalid name is refused before Docker is touched, with the rule and two suggestions built from the plan title.
 
 One run does the following, in order:
 
 1. Checks that `docker` is on the `PATH`, that the daemon answers `docker info` and that `docker compose version` works.
 2. Copies the Compose files packaged with AgentiHooks into `$AGENTIHOOKS_HOME/swarm-stack` (default `~/.agentihooks/swarm-stack`).
-3. On first use writes `.env` there, readable only by you: a random Redis password, a free ledger port (8765 when free), a free Redis port (6379 when free), `SWARM_DEPLOYMENT=compose` and `SWARM_IMAGE_TAG=release`. It also writes `client.env`, the settings a shell needs to reach the stack. The `controller` and `hive` services take their deployment mode only from the stack's own `SWARM_DEPLOYMENT` (default `compose`), while `swarm` and `api` always run `local`, and the base stack services take their scheduler state backend only from `SWARM_SCHEDULER_STATE_BACKEND` (default `bus`), so an `AGENTIHOOKS_DEPLOYMENT` or `AGENTIHOOKS_SCHEDULER_STATE_BACKEND` in the shell that runs Compose never reaches them.
-4. Runs `docker compose up --detach --wait` for `redis`, `nats` (the event bus, JetStream on the `nats-data` volume, reachable only inside the stack), `swarm` (the read only ledger server), `api` (the ledger API service, which takes the page's writes), `front` (the nginx front on the ledger port, which sends `GET` and `HEAD` to `swarm` and every other method to `api`) and `controller`. The first run pulls the released images.
-5. Waits until `redis`, `nats`, `swarm`, `api` and `controller` are healthy, up to `--timeout` seconds (default 300), then checks that the ledger's `/healthz` route answers and its home page is served. Every client in the stack and on the host writes the ledger in process over the shared store; only the browser's writes pass through `front` to `api` ([Ledger write path](../reference/ledger-write-path.md)).
+3. On first use writes `.env` there, readable only by you: a random NATS password, a free ledger port (8765 when free), a free NATS port (4222 when free), `SWARM_DEPLOYMENT=compose` and `SWARM_IMAGE_TAG=release`. It also writes `client.env`, the settings a shell needs to reach the stack. The `controller` and `hive` services take their deployment mode only from the stack's own `SWARM_DEPLOYMENT` (default `compose`), while `swarm` and `api` always run `local`, and the base stack services take their scheduler state backend only from `SWARM_SCHEDULER_STATE_BACKEND` (default `bus`), so an `AGENTIHOOKS_DEPLOYMENT` or `AGENTIHOOKS_SCHEDULER_STATE_BACKEND` in the shell that runs Compose never reaches them.
+4. Runs `docker compose up --detach --wait` for `nats` (the event bus and the swarm's keys, JetStream on the `nats-data` volume, published on `${SWARM_BIND}:${SWARM_NATS_PORT}` behind the generated login), `swarm` (the read only ledger server), `api` (the ledger API service, which takes the page's writes), `front` (the nginx front on the ledger port, which sends `GET` and `HEAD` to `swarm` and every other method to `api`) and `controller`. The first run pulls the released images.
+5. Waits until `nats`, `swarm`, `api` and `controller` are healthy, up to `--timeout` seconds (default 300), then checks that the ledger's `/healthz` route answers and its home page is served. Every client in the stack and on the host writes the ledger in process over the shared store; only the browser's writes pass through `front` to `api` ([Ledger write path](../reference/ledger-write-path.md)).
 6. Creates the swarm and its ledger inside the stack, paused. Without `--content`, the ledger holds one phase titled after the `--plan` file, or after the name when there is no plan. Without `--repo`, the swarm works the current directory.
 
 | Option | Use |
@@ -55,7 +55,7 @@ On a terminal the ready line is green, the `Open the ledger` address cyan and a 
 
 ```text
 Starting the swarm stack; the first run pulls its images.
-Swarm stack ready: redis, nats, swarm and controller are healthy.
+Swarm stack ready: nats, swarm, api and controller are healthy.
 Next steps:
   1. Open the ledger: http://127.0.0.1:8765/
   2. Point this shell at the stack: set -a; . /home/me/.agentihooks/swarm-stack/client.env; set +a
@@ -73,7 +73,7 @@ The stack block prints once the services are healthy and the ledger page answers
 
 ### Running it again
 
-A second run is safe. It keeps `.env`, so the Redis password, both ports and the data volumes stay the same, and `client.env` keeps pointing at the same addresses. Compose leaves healthy services running. For a swarm that already exists the run prints a JSON line with `"created": false`, its ledger page and the closing `is paused` line, whatever the swarm's state, and changes nothing. A name held by a ledger that is not a swarm's is refused with the rule and suggestions, and so is a name held by a swarm on another repository when `--repo` names a different one.
+A second run is safe. It keeps `.env`, so the NATS password, both ports and the data volumes stay the same, and `client.env` keeps pointing at the same addresses. Compose leaves healthy services running. For a swarm that already exists the run prints a JSON line with `"created": false`, its ledger page and the closing `is paused` line, whatever the swarm's state, and changes nothing. A name held by a ledger that is not a swarm's is refused with the rule and suggestions, and so is a name held by a swarm on another repository when `--repo` names a different one.
 
 `SWARM_COMPOSE_PROJECT` in `.env` names the Compose project (default `agentihooks-swarm`). A second stack home under another `AGENTIHOOKS_HOME`, with its own project name, never touches the first.
 
@@ -159,17 +159,50 @@ The `curl` prints `{"dir": "/data"}` from `swarm` through the front, the `grep` 
 
 A standalone Claude Code or Codex session uses profiles and hooks without a swarm. A swarm adds a shared task ledger, a master and coordinated workers. Initialization creates the paused swarm and its ledger, and launches no agents. Connect an admitted execution host before starting swarm work; Compose services alone do not provision workers. Use the [swarm guide](../pillars/swarm.md) for creation, host setup and deployment controls.
 
+## Move an older stack off its Redis
+
+Older releases kept the swarm's keys in a `redis` service of the stack. The stack no longer starts one, so `swarm init` refuses a stack whose `.env` still holds `SWARM_REDIS_PASSWORD`, changes nothing and leaves it running. Move its keys into the stack's NATS once, while the old stack files are still in place:
+
+1. Go to the stack, take the image that has the move command and stop everything but `redis` and `nats`. Stop hives and agents that use the stack too:
+
+   ```bash
+   cd "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/swarm-stack"
+   project="$(sed -n 's/^SWARM_COMPOSE_PROJECT=//p' .env)"; project="${project:-agentihooks-swarm}"
+   docker compose --project-name "$project" pull controller
+   docker compose --project-name "$project" stop front controller api swarm
+   ```
+
+2. Create the two record buckets, move the keys and count both sides. The commands run in the stack, with its own Redis login. `--replicas 1` is the number of NATS servers that keep a copy:
+
+   ```bash
+   move() { docker compose --project-name "$project" run --rm --no-deps -T controller python -m scripts.inbox.records_move "$@"; }
+   move provision --replicas 1
+   move to-nats --apply
+   move count
+   ```
+
+   The move reads every key back and compares it before it opens the store in NATS. When a key differs, or changed because something still writes, it says so, leaves the keys in Redis and can be run again. Go on only when `count` prints `"the keys are in": "records"`.
+
+3. Remove the old containers, which keeps every volume, drop the Redis settings and start the stack:
+
+   ```bash
+   docker compose --project-name "$project" down
+   sed -i '/^SWARM_REDIS_/d' .env
+   agentihooks swarm init my-swarm
+   ```
+
+   Source the new `client.env` in every shell that uses the stack. Keep the `redis-data` volume until the swarm has run on NATS for as long as you want a way back.
+
 ## Adopt an existing workstation ledger
 
-A workstation that already runs the shared ledger folder and Redis outside Docker can hand the ledger server to the bundle without moving its data:
+A workstation that already runs the shared ledger folder outside Docker can hand the ledger server to the bundle without moving its ledgers:
 
 ```bash
-agentihooks swarm init --prepare-clients
 agentihooks swarm init --adopt --no-start
 agentihooks swarm init --adopt
 ```
 
-`--adopt` needs the `swarm-client.env` that `--prepare-clients` writes and refuses without it. It records the current ledger folder (`LEDGER_DIR`, default `~/development-ledger`), the user and group ids, the home directory, this agentihooks checkout, the Redis URL the prepared clients use and the ledger port 8765 (`SWARM_PORT`) in the stack `.env`:
+`--adopt` records the current ledger folder (`LEDGER_DIR`, default `~/development-ledger`), the user and group ids, the home directory, this agentihooks checkout and the ledger port 8765 (`SWARM_PORT`) in the stack `.env`:
 
 ```bash
 SWARM_ADOPT_LEDGER_DIR=/home/me/development-ledger
@@ -177,21 +210,21 @@ SWARM_ADOPT_HOME=/home/me
 SWARM_ADOPT_UID=1000
 SWARM_ADOPT_GID=1000
 SWARM_ADOPT_CODE=/home/me/agentihooks
-SWARM_ADOPT_REDIS_URL=redis://swarm:...@127.0.0.1:6379/0
 SWARM_PORT=8765
 ```
 
-The recording persists: later `agentihooks swarm init` runs without `--adopt` keep it, and each run with `--adopt` writes all seven values again, resetting `SWARM_PORT` to 8765. `--no-start` still checks Docker and the Compose plugin, then writes the stack files, `.env` and `client.env` and starts no service, swarm or ledger; use it to check the recorded values first. `--adopt` and `--prepare-clients` cannot be combined.
+It refuses, and records nothing, while `AGENTIHOOKS_SWARM_REDIS_URL` in the shell, the stack `.env` or `swarm-client.env` names a Redis on this host: the stack's NATS does not have that Redis's keys. Move them with `python -m scripts.inbox.records_move` into the NATS the workstation will use, as the steps above do inside a stack, then drop the setting. A Redis or a Postgres on another host is kept and written to `.env`.
+
+The recording persists: later `agentihooks swarm init` runs without `--adopt` keep it, and each run with `--adopt` writes the values again, resetting `SWARM_PORT` to 8765. `--no-start` still checks Docker and the Compose plugin, then writes the stack files, `.env` and `client.env` and starts no service, swarm or ledger; use it to check the recorded values first.
 
 While `SWARM_ADOPT_LEDGER_DIR` is set:
 
-- Every Compose call on the stack adds `deploy/compose/adopt.yaml`. The `swarm` service runs as the recorded user and group, mounts the ledger folder at its own absolute path and the host `~/.agentihooks` at the same path, and shares the host PID and network namespaces, so server pidfiles stay valid on the host. It runs the ledger server under its reload supervisor from the recorded checkout with reload on, so a code reload hands the listening socket to a successor while the container keeps running, bound to 127.0.0.1:8765, against the recorded Redis, so every swarm keeps its ledger, inbox items and seats. Stop the legacy ledger container by its id before the bundle `swarm` service starts on that port.
-- The adopted `swarm` service sets `AGENTIHOOKS_BUS=memory` and `AGENTIHOOKS_SCHEDULER_STATE_BACKEND=redis` as fixed values, so a host shell or `.env` setting cannot change them. The base stack defaults to `AGENTIHOOKS_BUS=nats` at `nats://nats:4222`, set only through the stack's own `SWARM_BUS` and `SWARM_BUS_URL` so an agent shell's `AGENTIHOOKS_BUS*` values never reach it, and keeps scheduler state on that bus through `SWARM_SCHEDULER_STATE_BACKEND`, default `bus`, but on the host network with `depends_on` reset no Compose `nats` service is reachable and the name `nats` does not resolve. The memory bus matches the workstation tick and inbox on the host, and scheduler state stays in the recorded Redis instead of a store local to one server process. The adopted server therefore neither relays ledger events to NATS nor consumes them; reach a NATS hub only from a stack without adoption or from a hive.
+- Every Compose call on the stack adds `deploy/compose/adopt.yaml`. The `swarm` and `api` services run as the recorded user and group, mount the ledger folder at its own absolute path and the host `~/.agentihooks` at the same path, and share the host PID and network namespaces, so server pidfiles stay valid on the host. The ledger server runs under its reload supervisor from the recorded checkout with reload on, so a code reload hands the listening socket to a successor while the container keeps running, bound to 127.0.0.1:8765. Stop the legacy ledger container by its id before the bundle `swarm` service starts on that port.
+- The name `nats` does not resolve on the host network, so the adopted `swarm` and `api` reach the stack's NATS on its published port, `127.0.0.1:${SWARM_NATS_PORT}`, with the generated login. `SWARM_ADOPT_BUS_URL` in `.env` names another NATS. An agent shell's `AGENTIHOOKS_BUS*` values never reach the stack.
 - `agentihooks ledger serve --ensure` and `--stop` for the adopted folder, and the Doctor and watchdog restarts built on them, start and stop the bundle `swarm` service. A start, and so every reload, also pulls the shared swarm image for `api` and `controller` and brings them up after `swarm` without waiting on its health, so all three are recreated on the image the stack `.env` names: `controller` runs the release code in that image, while `swarm` and `api` keep running the recorded checkout. A failure of `api` or `controller` is written to standard error and the ledger folder's `.server.log` and never fails the ledger start. A stop stops only `swarm`. The legacy `ledger` service of the `agentihooks-ledger` Compose project and the host process server are not started again.
 - A shared ledger folder other than the adopted one is refused with `the swarm stack adopts <adopted>, not <folder>; the legacy ledger service stays down`.
-- The stack Redis gives the `swarm` user every command except `FLUSHALL` and `FLUSHDB` (`+@all -flushall -flushdb`). Redis answers a flush with a `NOPERM` error, so the bundle cannot empty the shared Redis data it takes over. Hive member users keep `-@dangerous` and the `default` user stays off.
 
-`LEDGER_SERVER_RUNTIME=process` still forces the host process server. Adoption prepares the move only: it does not transfer Redis data, move live swarm seats or activate hives.
+`LEDGER_SERVER_RUNTIME=process` still forces the host process server. Adoption prepares the move only: it does not transfer keys, move live swarm seats or activate hives.
 
 To check adoption on a running stack:
 
@@ -199,17 +232,14 @@ To check adoption on a running stack:
 cd "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/swarm-stack"
 grep '^SWARM_ADOPT_\|^SWARM_PORT' .env
 project="$(sed -n 's/^SWARM_COMPOSE_PROJECT=//p' .env)"
-docker compose --project-name "${project:-agentihooks-swarm}" exec swarm sh -c 'echo "$AGENTIHOOKS_BUS $AGENTIHOOKS_SCHEDULER_STATE_BACKEND"'
-docker compose --project-name "${project:-agentihooks-swarm}" exec redis grep -c 'flushall -flushdb' /data/users.acl
+docker compose --project-name "${project:-agentihooks-swarm}" exec swarm python -c 'from scripts.swarm.store import connect; print(connect().slugs())'
 ```
 
-The `swarm` service prints `memory redis` and the count is `1` when adoption is recorded. Redis rebuilds the ACL from its template on every start, so a stack started before `--adopt --no-start` picks up the flush deny once `agentihooks swarm init` brings Redis up again with the adoption overlay.
-
-If the adopted `swarm` logs keep repeating NATS connect tracebacks, the stack files predate the overlay's memory bus. Run `agentihooks swarm init` from a current agentihooks install: it copies the bundled overlay over the stack files and recreates the changed `swarm` service. Then run the check above and confirm it prints `memory redis`.
+The last command prints the swarms the adopted server reads from NATS.
 
 ## Workstation tailnet fronts
 
-The adopted workstation stack can expose its ledger and Redis fronts through Tailscale. The overlay, nginx template and startup script ship with the stack under `deploy/compose`. They require the existing hive certificate and key under the adopted user's `.agentihooks/hive-tls` folder. The ledger forwards to loopback port 8765 and Redis to loopback port 6379, preserving the workstation's adopted Redis service.
+The adopted workstation stack can expose its ledger and NATS through Tailscale. The overlay, nginx template and startup script ship with the stack under `deploy/compose`. They require the existing hive certificate and key under the adopted user's `.agentihooks/hive-tls` folder. The ledger front forwards to loopback port 8765 and the NATS front, port 4222 on the tailnet address, to the stack's published NATS port, which asks for the generated login.
 
 Start or restart the two fronts with:
 
@@ -217,9 +247,9 @@ Start or restart the two fronts with:
 bash "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/swarm-stack/deploy/compose/start-tailnet.sh"
 ```
 
-Every invocation reads `tailscale ip -4`, refuses a missing or invalid tailnet address recreates only the two fronts and removes the retired hive join front. It overrides any old `SWARM_TAILNET_IP` value without rewriting the private settings. The nginx listener and advertised Redis address both use that address. Run this command after reconnecting the workstation to the tailnet; `docker restart` alone retains the container's previous address. `SWARM_STACK_HOME` selects another stack folder and `SWARM_COMPOSE_PROJECT` selects another project. Arguments such as `config --format json` replace the default startup action.
+Every invocation reads `tailscale ip -4`, refuses a missing or invalid tailnet address, recreates only the two fronts and removes the retired hive join front. It overrides any old `SWARM_TAILNET_IP` value without rewriting the private settings. Both fronts listen on that address. Run this command after reconnecting the workstation to the tailnet; `docker restart` alone retains the container's previous address. `SWARM_STACK_HOME` selects another stack folder and `SWARM_COMPOSE_PROJECT` selects another project. Arguments such as `config --format json` replace the default startup action.
 
-Hives join through the hosted join endpoint on the Anton Redis, set per hive with the chart's `workers.hiveUrl`. The workstation no longer serves hive joins on the tailnet, so no hive can mint a member on the workstation Redis.
+Hives join through the hosted join endpoint, set per hive with the chart's `workers.hiveUrl`. The workstation serves no hive joins on the tailnet, so no hive can mint a member on it.
 
 ## Diagnose or stop the stack
 
@@ -227,7 +257,7 @@ Hives join through the hosted join endpoint on the Anton Redis, set per hive wit
 cd "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/swarm-stack"
 project="$(sed -n 's/^SWARM_COMPOSE_PROJECT=//p' .env)"
 docker compose --project-name "${project:-agentihooks-swarm}" ps
-docker compose --project-name "${project:-agentihooks-swarm}" logs --tail 50 swarm api front controller redis
+docker compose --project-name "${project:-agentihooks-swarm}" logs --tail 50 swarm api front controller nats
 docker compose --project-name "${project:-agentihooks-swarm}" down
 ```
 
@@ -238,9 +268,9 @@ A failed run exits 1 and names the dependency that failed, its fix and, for a se
 ```text
 docker compose said:
   Error response from daemon: ... bind: address already in use
-Swarm stack not ready: redis is created.
-  Fix: read its logs; if port 6379 is in use, set SWARM_REDIS_PORT in /home/me/.agentihooks/swarm-stack/.env to a free port, and keep the password in /home/me/.agentihooks/swarm-stack/.env as it was at the first start, then run agentihooks swarm init again.
-  Logs: docker compose --project-name agentihooks-swarm logs redis
+Swarm stack not ready: nats is created.
+  Fix: read its logs; if port 4222 is in use, set SWARM_NATS_PORT in /home/me/.agentihooks/swarm-stack/.env to a free port; NATS keeps the swarm's keys on the nats-data volume, so free space there and never remove it, then run agentihooks swarm init again.
+  Logs: docker compose --project-name agentihooks-swarm logs nats
 ```
 
 | Message after `Swarm stack not ready:` | Fix |
@@ -248,11 +278,12 @@ Swarm stack not ready: redis is created.
 | `Docker is not installed` | Install Docker Engine with the Compose plugin |
 | `the Docker daemon is not reachable` | Start Docker, or add your user to the `docker` group |
 | `the Docker Compose plugin is missing` | Install Docker Compose v2, the `docker compose` plugin |
-| `redis is <state>` | Read its logs; if the Redis port is in use, set `SWARM_REDIS_PORT` in `.env` to a free port and keep the original password |
-| `swarm is <state>` | Read its logs; the ledger server needs Redis healthy, and if the ledger port is in use, set `SWARM_PORT` in `.env` to a free port. With adoption recorded (see [Adopt an existing workstation ledger](#adopt-an-existing-workstation-ledger)), stop the legacy ledger container by its id first |
-| `api is <state>` | Read its logs; the ledger API service starts once Redis and NATS are healthy, so fix those first. On a SQLite stack it holds the data folder's writer lease and exits when another writer holds it. Log lines `"GET /healthz HTTP/1.1" 403` mean the image predates the API health check host fix; see [The API health check](#the-api-health-check) |
-| `controller is <state>` | Read its logs; fix Redis and the ledger server first, since the controller starts after both are healthy |
-| `no prepared swarm Redis client to adopt` | Run `agentihooks swarm init --prepare-clients`, then `agentihooks swarm init --adopt` |
+| `nats is <state>` | Read its logs; if the NATS port is in use, set `SWARM_NATS_PORT` in `.env` to a free port. NATS keeps the swarm's keys on the `nats-data` volume, so free space there and never remove it |
+| `this stack keeps its keys in Redis` | The stack is from a release that started its own Redis. Nothing was changed. Follow [Move an older stack off its Redis](#move-an-older-stack-off-its-redis) |
+| `this host keeps its keys in Redis` | `--adopt` found a Redis on this host in `AGENTIHOOKS_SWARM_REDIS_URL` or in `swarm-client.env`. Nothing was recorded. Follow [Adopt an existing workstation ledger](#adopt-an-existing-workstation-ledger) |
+| `swarm is <state>` | Read its logs; the ledger server needs NATS healthy, and if the ledger port is in use, set `SWARM_PORT` in `.env` to a free port. With adoption recorded (see [Adopt an existing workstation ledger](#adopt-an-existing-workstation-ledger)), stop the legacy ledger container by its id first |
+| `api is <state>` | Read its logs; the ledger API service starts once NATS is healthy, so fix that first. On a SQLite stack it holds the data folder's writer lease and exits when another writer holds it. Log lines `"GET /healthz HTTP/1.1" 403` mean the image predates the API health check host fix; see [The API health check](#the-api-health-check) |
+| `controller is <state>` | Read its logs; fix NATS and the ledger server first, since the controller starts after both are healthy |
 | `the ledger page does not answer` | Read the ledger logs; the message names the route that did not answer or did not serve the ledger home page |
 
 Requests through the ledger port can fail after the services are healthy:
@@ -269,11 +300,11 @@ Requests through the ledger port can fail after the services are healthy:
 docker compose --project-name "${project:-agentihooks-swarm}" restart front
 ```
 
-`<state>` is the service's health or container state, such as `unhealthy`, `exited` or `created`; `not created` when Compose never made it and `in an unknown state` when `docker compose ps` itself failed. Every fix except the adoption one ends by running `agentihooks swarm init` again. A refused swarm name or creation prints `Swarm not created:` with the reason instead. The `Logs:` command init prints names the Compose project, so it works from any directory. `down` keeps named volumes; avoid `--volumes` when retaining ledger and Redis data. Keep service ports on loopback for local use; remote host admission and TLS require separate setup.
+`<state>` is the service's health or container state, such as `unhealthy`, `exited` or `created`; `not created` when Compose never made it and `in an unknown state` when `docker compose ps` itself failed. Every fix except the adoption one ends by running `agentihooks swarm init` again. A refused swarm name or creation prints `Swarm not created:` with the reason instead. The `Logs:` command init prints names the Compose project, so it works from any directory. `down` keeps named volumes; never add `--volumes` to a stack you keep: `nats-data` holds the swarm's keys and `swarm-data` its ledgers. Keep service ports on loopback for local use; remote host admission and TLS require separate setup.
 
 ## Share one database across hosts
 
-Set `AGENTIHOOKS_SWARM_DATABASE_URL` to the shared Postgres connection URL and `AGENTIHOOKS_SWARM_REDIS_URL` to the shared Redis connection URL before initialization. Both URLs are retained in the private stack settings and generated client settings. Every ledger server, ledger API service and swarm engine must use the same database and Redis. Without the database setting, the ledger uses SQLite in `LEDGER_DIR`. The ledger API service creates the shared schema at start, so start it before any other writer on a new database.
+Set `AGENTIHOOKS_SWARM_DATABASE_URL` to the shared Postgres connection URL before initialization. The stack keeps the swarm's keys in its own NATS; to share them with other hosts too, set `SWARM_BUS_URL` in the stack `.env` to the shared NATS, or `AGENTIHOOKS_SWARM_REDIS_URL` to a Redis that holds them. The URLs are retained in the private stack settings and generated client settings. Every ledger server, ledger API service and swarm engine must use the same database and the same store. Without the database setting, the ledger uses SQLite in `LEDGER_DIR`. The ledger API service creates the shared schema at start, so start it before any other writer on a new database.
 
 Supply credentials through environment settings or your secret manager. Hosted Kubernetes services use ExternalSecret references. Do not print connection URLs or paste generated client settings into chat. Keep TLS certificate verification enabled for remote connections.
 

@@ -19,8 +19,15 @@ from scripts.swarm.stack_env import BIND, client_env, read_env, settings, write_
 
 PROJECT = "agentihooks-swarm"
 BUNDLED = Path(__file__).with_name("stack")
-SERVICES = ("redis", "nats", "swarm", "api", "controller")
+SERVICES = ("nats", "swarm", "api", "controller")
+HOST = "deploy/compose/host.yaml"
 ADOPTION = "deploy/compose/adopt.yaml"
+REDIS_URL = "AGENTIHOOKS_SWARM_REDIS_URL"
+ON_REDIS = "this {what} keeps its keys in Redis, which the stack no longer starts"
+MOVE = (
+    "move them into the stack's NATS with python -m scripts.inbox.records_move as "
+    "docs/getting-started/compose-quick-start.md says, drop {settings}, {again}"
+)
 PREPARED_CLIENT = "swarm-client.env"
 LEDGER_PORT = 8765
 AGAIN = "then run agentihooks swarm init again"
@@ -38,16 +45,14 @@ DOCKER_CHECKS = (
     ),
 )
 FIXES = {
-    "redis": "read its logs; if port {SWARM_REDIS_PORT} is in use, set SWARM_REDIS_PORT in {env} to a free port, "
-    "and keep the password in {env} as it was at the first start, {again}",
-    "nats": "read its logs; NATS keeps its JetStream store on the nats-data volume, so free space there "
-    "or remove that volume to start the bus empty, {again}",
-    "swarm": "read its logs; the ledger server needs Redis healthy, and if port {SWARM_PORT} is in use, "
+    "nats": "read its logs; if port {SWARM_NATS_PORT} is in use, set SWARM_NATS_PORT in {env} to a free port; NATS "
+    "keeps the swarm's keys on the nats-data volume, so free space there and never remove it, {again}",
+    "swarm": "read its logs; the ledger server needs NATS healthy, and if port {SWARM_PORT} is in use, "
     "set SWARM_PORT in {env} to a free port, {again}",
-    "api": "read its logs; the write API starts once Redis and NATS are healthy, so fix those first, {again}",
+    "api": "read its logs; the write API starts once NATS is healthy, so fix that first, {again}",
     "adopted": "read its logs; the adopted ledger server serves port {SWARM_PORT} on the host network, "
     "so stop the legacy ledger container by its id first, {again}",
-    "controller": "read its logs; the controller starts once Redis and the ledger server are healthy "
+    "controller": "read its logs; the controller starts once NATS and the ledger server are healthy "
     "and then holds a lease, so fix those first, {again}",
 }
 COLOURS = {"ready": "1;32", "failed": "1;31", "link": "36"}
@@ -59,13 +64,7 @@ Paint = Callable[[str, str], str]
 def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agentihooks swarm init", description=__doc__)
     parser.add_argument("--timeout", type=int, default=300, help="seconds to wait for every service to be healthy")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--prepare-clients",
-        action="store_true",
-        help="verify bundle credentials on existing local Redis and activate clients",
-    )
-    mode.add_argument(
+    parser.add_argument(
         "--adopt",
         action="store_true",
         help="serve the existing shared ledger folder as this user from the stack, on the default ledger port, "
@@ -116,12 +115,14 @@ def loopback(url: str) -> bool:
 
 
 def adopt(env_file: Path, environ: Mapping[str, str]) -> bool:
+    """Record the shared ledger folder, its user and its code for the stack; False, with nothing recorded, while this
+    host names a Redis of its own, whose keys the stack's NATS does not have."""
     from scripts.swarm_ledger.server_compose import ROOT
 
-    client = read_env(env_file.parent.parent / PREPARED_CLIENT).get("AGENTIHOOKS_SWARM_REDIS_URL")
-    if not client:
-        return False
     values = read_env(env_file)
+    prepared = shlex.split(read_env(env_file.parent.parent / PREPARED_CLIENT).get(REDIS_URL, ""))
+    if any(loopback(url) for url in (environ.get(REDIS_URL), values.get(REDIS_URL), *prepared) if url):
+        return False
     values.update(
         {
             "SWARM_ADOPT_LEDGER_DIR": str(
@@ -131,19 +132,11 @@ def adopt(env_file: Path, environ: Mapping[str, str]) -> bool:
             "SWARM_ADOPT_UID": str(os.getuid()),
             "SWARM_ADOPT_GID": str(os.getgid()),
             "SWARM_ADOPT_CODE": str(ROOT),
-            "SWARM_ADOPT_REDIS_URL": shlex.split(client)[0],
             "SWARM_PORT": str(LEDGER_PORT),
         }
     )
-    values.update(
-        {
-            key: environ[key]
-            for key in ("AGENTIHOOKS_SWARM_DATABASE_URL", "AGENTIHOOKS_SWARM_REDIS_URL")
-            if environ.get(key)
-        }
-    )
-    if "AGENTIHOOKS_SWARM_REDIS_URL" in values and loopback(values["AGENTIHOOKS_SWARM_REDIS_URL"]):
-        del values["AGENTIHOOKS_SWARM_REDIS_URL"]
+    values.update({key: environ[key] for key in ("AGENTIHOOKS_SWARM_DATABASE_URL", REDIS_URL) if environ.get(key)})
+    env_file.parent.mkdir(parents=True, exist_ok=True)
     write_private(env_file, "".join(f"{key}={value}\n" for key, value in values.items()))
     return True
 
@@ -157,7 +150,8 @@ def logs(home: Path) -> str:
 
 
 def compose(home: Path, *args: str) -> list[str]:
-    adoption = ["--file", str(home / ADOPTION)] if read_env(home / ".env").get("SWARM_ADOPT_LEDGER_DIR") else []
+    adopted = read_env(home / ".env").get("SWARM_ADOPT_LEDGER_DIR")
+    overlays = [flag for name in (HOST, *([ADOPTION] if adopted else [])) for flag in ("--file", str(home / name))]
     return [
         "docker",
         "compose",
@@ -167,7 +161,7 @@ def compose(home: Path, *args: str) -> list[str]:
         str(home),
         "--file",
         str(home / "compose.yaml"),
-        *adoption,
+        *overlays,
         "--env-file",
         str(home / ".env"),
         *args,
@@ -203,7 +197,7 @@ def failed(out: TextIO, paint: Paint, problem: str, fix: str, command: str = "")
 
 
 def ready(out: TextIO, paint: Paint, home: Path, base: str, name: str) -> None:
-    print(paint("Swarm stack ready: redis, nats, swarm and controller are healthy.", "ready"), file=out)
+    print(paint("Swarm stack ready: nats, swarm, api and controller are healthy.", "ready"), file=out)
     print("Next steps:", file=out)
     print(f"  1. Open the ledger: {paint(base + '/', 'link')}", file=out)
     print(f"  2. Point this shell at the stack: set -a; . {home / 'client.env'}; set +a", file=out)
@@ -228,22 +222,22 @@ def start(run: Run, home: Path, timeout: int, out: TextIO) -> list[tuple[str, st
 
 def init(argv: list[str], environ: Mapping[str, str], run: Run, opener: Callable, out: TextIO, name: str) -> int:
     args = parser().parse_args(argv)
-    if args.prepare_clients:
-        from scripts.swarm.stack_clients import prepare
-
-        return prepare(stack_home(environ), environ, out)
     paint = painter(out, environ)
     if problem := docker_problem(run):
         failed(out, paint, *problem)
         return 1
     home = stack_home(environ)
-    materialize(home)
-    if args.adopt and not adopt(home / ".env", environ):
-        fix = "run agentihooks swarm init --prepare-clients, then agentihooks swarm init --adopt"
-        failed(out, paint, "no prepared swarm Redis client to adopt", fix)
+    if read_env(home / ".env").get("SWARM_REDIS_PASSWORD"):
+        dropped = f"every SWARM_REDIS line from {home / '.env'}"
+        failed(out, paint, ON_REDIS.format(what="stack"), MOVE.format(settings=dropped, again=AGAIN))
         return 1
+    if args.adopt and not adopt(home / ".env", environ):
+        dropped = f"{REDIS_URL} from this shell and {home.parent / PREPARED_CLIENT}"
+        failed(out, paint, ON_REDIS.format(what="host"), MOVE.format(settings=dropped, again=AGAIN))
+        return 1
+    materialize(home)
     values = settings(home / ".env", environ)
-    write_private(home / "client.env", client_env(values, home))
+    write_private(home / "client.env", client_env(values))
     if args.no_start:
         print(f"Swarm stack settings written to {home}; no service was started.", file=out)
         return 0
