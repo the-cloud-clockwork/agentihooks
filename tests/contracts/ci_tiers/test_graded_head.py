@@ -83,7 +83,12 @@ def test_the_run_title_names_the_graded_commit_only_when_it_is_not_the_runs_own(
 def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str, order: str, files: str, ref: str, said: str
 ) -> None:
-    [admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    [mint, admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    assert (mint["id"], mint["if"]) == ("app-token", "inputs.head != ''")
+    assert mint["uses"].startswith("actions/create-github-app-token@")
+    assert {name: value for name, value in mint["with"].items() if name.startswith("permission-")} == {
+        "permission-contents": "read"
+    }
     gh = tmp_path / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"

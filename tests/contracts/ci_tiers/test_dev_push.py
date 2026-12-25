@@ -258,7 +258,7 @@ def test_every_job_the_dev_push_had_runs_on_the_gate() -> None:
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
 def test_the_gate_refuses_a_base_that_compares_nothing() -> None:
-    [admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    [_, admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
     assert admit["env"]["GATE_BASE"] == "${{ inputs.base }}"
     assert '"$GATE_BASE" == "${GATE_HEAD:-$GITHUB_SHA}"' in admit["run"]
     assert "^[0-9a-f]{40}$" in admit["run"]

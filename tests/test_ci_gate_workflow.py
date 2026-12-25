@@ -95,13 +95,13 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
     }
     admission = workflow["jobs"]["admission"]
     assert admission["if"] == "github.event_name == 'workflow_dispatch'"
-    step = admission["steps"][0]
+    [_, step] = admission["steps"]
     assert step["name"] == "Require explicit gate plant intent for a full Tests dispatch"
     assert step["env"] == {
         "GATE_PLANT": "${{ inputs.gate_plant }}",
         "GATE_BASE": "${{ inputs.base }}",
         "GATE_HEAD": "${{ inputs.head }}",
-        "GH_TOKEN": "${{ github.token }}",
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
     }
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
