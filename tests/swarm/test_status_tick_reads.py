@@ -1,5 +1,7 @@
 import json
 import subprocess
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -7,7 +9,7 @@ from typing import Any, NoReturn
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import ledger_events, status
+from scripts.swarm import cli, ledger_events, status
 from scripts.swarm.health import checks
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -316,6 +318,41 @@ def test_status_view_reads_an_open_red_notice_pull_request_in_the_same_batch(
     _findings(capsys)
 
     assert reads == [[PULL, NOTICED]]
+
+
+@pytest.mark.feature("swarm-status-reads-at-once")
+def test_plain_status_runs_its_slow_reads_at_the_same_time_and_prints_each_answer(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    capsys.readouterr()
+    together, met = threading.Barrier(4, timeout=5), set[str]()
+
+    def meeting(name: str, read: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            if name not in met:
+                met.add(name)
+                together.wait()
+            return read(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(ledger, "state", meeting("ledger", ledger.state))
+    monkeypatch.setattr(ledger, "events", meeting("events", ledger.events))
+    monkeypatch.setattr(cli, "live_agents", meeting("agents", lambda *_: store.agents("sw")))
+    monkeypatch.setattr(cli, "hive_admission", meeting("admission", lambda *_: {"lines": ["hive room line"]}))
+
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+
+    shown = capsys.readouterr().out
+    assert met == {"ledger", "events", "agents", "admission"}
+    assert "hive room line" in shown.splitlines()
+    assert "engineer@a1b2c3-0001\teng" in shown
+    assert "findings  idle with claim 1" in shown.splitlines()
 
 
 def test_plain_status_prints_the_task_counts_line(

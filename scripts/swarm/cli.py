@@ -1615,6 +1615,12 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     return {"hives": rows, "lines": admission.view_lines(hives, others, refused)}
 
 
+def _at_once(reads: list[Callable[[], Any]]) -> list[Any]:
+    """Each read's answer in the order given, with every read running at the same time."""
+    with ThreadPoolExecutor(len(reads)) as pool:
+        return [answer.result() for answer in [pool.submit(copy_context().run, read) for read in reads]]
+
+
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
@@ -1622,14 +1628,21 @@ def cmd_status(store: Any, args: Any) -> None:
             print(refused, flush=True)
     config = store.config(args.slug)
     ledger = LedgerClient()
-    doc = ledger.state(args.slug)
+    reads: list[Callable[[], Any]] = [lambda: ledger.state(args.slug)]
+    if not args.json:
+        reads += [
+            lambda: ledger.events(args.slug),
+            lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
+            lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
+        ]
+    doc, *rest = _at_once(reads)
     view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
     if args.json:
         print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return
-    agents = live_agents(store.agents(args.slug), HerdrRuntime())
+    events, agents, admission_lines = rest
     tasks = doc["tasks"]
-    found = findings(store, args.slug, config, tasks, ledger.events(args.slug), view)
+    found = findings(store, args.slug, config, tasks, events, view)
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
     )
@@ -1658,7 +1671,7 @@ def cmd_status(store: Any, args: Any) -> None:
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
     held += exit_holds.status_lines(store, args.slug, now_ms())
-    held += section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"])
+    held += admission_lines
     for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
         print(line)
     print(bottleneck.line(bottleneck.read(store, args.slug), now_ms()))
