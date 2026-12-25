@@ -120,3 +120,19 @@ def test_a_workstation_past_its_limit_still_refuses_no_slave_start(
     assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
     assert setup.launcher.reserve_room(request, selected) == ""
     assert getattr(setup.launcher.select(setup.config, "slave", {"id": "slave"}), "hive", "") == readiness.ROOT
+
+
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
+def test_the_swarm_worker_limit_refuses_no_slave_start_on_the_workstation(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(setup, monkeypatch, 8)
+    setup.store.update(setup.config.slug, local_max_agents=5)
+    fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
+    selected = SimpleNamespace(hive=readiness.ROOT, master_placement=None, first=False)
+    request = SimpleNamespace(name="slave", lane="slave", task={"id": "slave"})
+
+    assert root_of(setup, "slave")["room"] > 0
+    assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
+    assert setup.launcher.reserve_room(request, selected) == ""
+    assert placement.LOCAL_FULL in fenced.placement_refusal("eng", {"id": "next"})

@@ -4,7 +4,7 @@
   "operator_words": "Max 20 can run on this workbench now",
   "ordered_at": "2026-12-23",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-workstation-limit-one-count",
-  "behaviour": "On the workstation, the hive named root, every open Claude and Codex session and every agent triggered there counts against its max agents, by the same count its pages show: the hub admission, the placement load and the local launch path refuse a worker start the swarm makes by itself once the count reaches the cap. A master or slave start is never refused by it, a session opened by hand is admitted by no check, and every other hive counts its workers as before.",
+  "behaviour": "On the workstation, the hive named root, every open Claude and Codex session and every agent triggered there counts against its max agents, by the same count its pages show: the hub admission, the placement load and the local launch path refuse a worker start the swarm makes by itself once the count reaches the cap. A master or slave start is never refused by it or by the swarm's local max agents, which hold workers only, a session opened by hand is admitted by no check, and every other hive counts its workers as before.",
   "seam": "scripts.hive.reports.sessions_on behind scripts.hive.launch.loaded_hives, Admission._full in scripts.hub.admission and scripts.swarm.local_slots.workstation_bound behind both local paths",
   "tests": [
     "tests/hive/test_workstation_limit.py::test_placement_counts_every_session_on_the_workstation_against_a_worker_start",
@@ -13,6 +13,7 @@
     "tests/hive/test_workstation_limit.py::test_a_full_workstation_refuses_no_slave_start_in_the_local_path",
     "tests/hive/test_workstation_limit.py::test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation",
     "tests/hive/test_workstation_limit.py::test_a_workstation_past_its_limit_still_refuses_no_slave_start",
+    "tests/hive/test_workstation_limit.py::test_the_swarm_worker_limit_refuses_no_slave_start_on_the_workstation",
     "tests/hub/test_admission.py::test_the_hub_counts_every_session_on_the_workstation_against_its_limit"
   ],
   "semgrep_rule": "feature-hive-workstation-limit-counts-every-session",
