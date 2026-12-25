@@ -1656,7 +1656,8 @@ class Scheduler:
         GitHub has none yet and `tries` is under `UNMERGED_TRIES`; at the bound it grades the bare head and the
         state remembers the fallback. A request that resolved a merge also replaces, through `_replace_others`,
         every other live pull request or hotfix grade of its head on a different commit, in any lane, carrying
-        their unfinished jobs into this one. A gate head held with no base gets it first. The waiting field of `name`
+        their unfinished jobs into this one. Of all jobs carried only those the queue still holds are taken over; any
+        other unit gets a new job. A gate head held with no base gets it first. The waiting field of `name`
         comes out of the hash before a retirement, once the lane names a grade that already exists, or in the
         transaction that stores the new grade and makes it live, so a start that stops earlier is repeated."""
         request = head_bases.read_again(request, self.ports.expander)
@@ -1685,6 +1686,7 @@ class Scheduler:
             run = f"{run}-{now_ms}"
         carried.update(self._supersede(request, lane))
         carried.update(self._replace_others(request))
+        carried = self.queue.held(carried)
         state = State(
             run=run,
             repo=request.repo,

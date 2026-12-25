@@ -535,6 +535,11 @@ class Queue:
             pipe.hget(_job(job), "state")
         return pipe.execute()
 
+    def held(self, jobs: Mapping[str, str]) -> dict[str, str]:
+        """Return the entries whose job still has a record, whatever its state, all read at once."""
+        states = self.states([*jobs.values()]) if jobs else []
+        return {ref: job for (ref, job), state in zip(jobs.items(), states) if state is not None}
+
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
