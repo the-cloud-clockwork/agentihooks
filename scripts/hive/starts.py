@@ -12,7 +12,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from scripts.hive import account_slots, registry
+from scripts.hive import account_slots, pod_owner, registry
 from scripts.hive.orders import POD, Consumer, Orders, Start
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import lease
@@ -42,10 +42,9 @@ def claim_key(store: RedisStore, start: Start) -> str:
 
 
 def held(redis: Any, hive: str) -> bool:
-    """True while this pod may take no new agent: it was told to drain, or an execution fenced on the hive still runs."""
-    from scripts.swarm import master_move
-
-    return bool(redis.hlen(master_move.fenced(hive))) or registry.member_draining(redis, hive, registry.member_name())
+    """True while this pod may take no new agent: it was told to drain, or an execution fenced on the hive still runs
+    that no live sibling pod owns."""
+    return pod_owner.fenced(redis, hive) or registry.member_draining(redis, hive, registry.member_name())
 
 
 def looked(at: int) -> None:

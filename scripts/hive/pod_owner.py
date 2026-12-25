@@ -2,6 +2,7 @@
 before it stops, wakes or resumes an agent. While the pod identity switch is off every answer is the one of a hive with a
 single pod."""
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -46,3 +47,17 @@ def elsewhere(redis: Any, hive: str, member: str, runtime: Any, name: str) -> bo
     if member:
         return member in others
     return bool(others) and not here(runtime, name)
+
+
+def fenced(redis: Any, hive: str) -> bool:
+    """Whether an execution fenced on the hive still runs that is not recorded on a live sibling pod."""
+    from scripts.swarm import master_move
+    from scripts.swarm.store import RedisStore
+
+    rows: dict[str, str] = redis.hgetall(master_move.fenced(hive))
+    others = siblings(redis, hive) if rows else set[str]()
+    if not others:
+        return bool(rows)
+    store = RedisStore(redis)
+    agents = (store.execution_or_none(json.loads(raw)["slug"], execution) for execution, raw in rows.items())
+    return any(agent is None or agent.member not in others for agent in agents)
