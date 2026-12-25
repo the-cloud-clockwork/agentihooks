@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 SLUG = "probe"
 HOLDER = "hives/fleet"
+TOLD = [{"namespace": "probe", "name": "lease", "holder": HOLDER}]
 
 
 def _halts(made: dict[str, str]) -> list[dict[str, str]]:
@@ -29,8 +30,7 @@ def _halts(made: dict[str, str]) -> list[dict[str, str]]:
 def listed() -> bool:
     """Whether the lease is told for a hive made under the release and for a second one of it, and not for a hive that
     only shares its first letters or its namespace."""
-    told = [{"namespace": "probe", "name": "lease", "holder": HOLDER}]
     own = _halts({"fleet": SLUG})
     second = _halts({"fleet": "other", "fleet-blue": SLUG})
     others = _halts({"fleet": "other", "fleetblue": SLUG, "hives": SLUG})
-    return own == told and second == told and not others
+    return own == TOLD and second == TOLD and not others

@@ -105,18 +105,16 @@ def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
 
 
 @pytest.mark.feature("hive-rollout-halt-by-name")
-@pytest.mark.parametrize("fault", ["", "by id", "exact name only", "bare prefix", "first hive only", "never", "always"])
+@pytest.mark.parametrize("fault", ["", "by namespace", "exact name only", "bare prefix", "first hive only", "never", "always"])
 def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hive(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     from scripts.swarm import fresh_proof
 
-    row = {"namespace": "probe", "name": "lease", "holder": "hives/fleet"}
-
     def matches(hive: dict[str, Any]) -> bool:
         made = str(hive["made_as"])
         return {
-            "by id": hive["id"] == "fleet",
+            "by namespace": made == "hives",
             "exact name only": made == "fleet",
             "bare prefix": made.startswith("fleet"),
             "first hive only": made == "fleet" or made.startswith("fleet-"),
@@ -127,7 +125,7 @@ def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hiv
     def wrong(store: Any, slug: str, environ: Any) -> list[dict[str, str]]:
         held = [hive for hive in registry.hives(None) if matches(hive)]
         judged = held[:1] if fault == "first hive only" else held
-        return [row] if any(slug in hive["master_swarms"] for hive in judged) else []
+        return rollout_halt.TOLD if any(slug in hive["master_swarms"] for hive in judged) else []
 
     if fault:
         monkeypatch.setattr(rollout_halts, "halted", wrong)
