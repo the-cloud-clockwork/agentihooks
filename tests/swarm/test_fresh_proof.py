@@ -82,6 +82,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.feature_checks import (
         chart_refuses_redis,
+        controller_herdr_copy,
         hive_image_claude,
         ledger_bytecode,
         ledger_light_imports,
@@ -150,6 +151,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
+    dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
+    monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
