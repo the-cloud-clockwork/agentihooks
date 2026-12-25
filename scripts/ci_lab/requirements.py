@@ -7,6 +7,7 @@ GIB = 1024**3
 OVERHEAD = GIB // 2
 MEMORY = {"static": 3 * GIB, "test": GIB, "stats": 3 * GIB, "mutant": 3 * GIB}
 JOB_MEMORY = {("static", "lint"): GIB}
+SOLO = frozenset({("static", "type-gate")})
 LEAST = min(*MEMORY.values(), *JOB_MEMORY.values())
 UNBOUNDED = 2**63 - 1
 
@@ -14,6 +15,11 @@ UNBOUNDED = 2**63 - 1
 def job_of(members: Sequence[str]) -> str:
     """Return the job a unit's first member names before its first slash, empty for a unit with no member."""
     return members[0].partition("/")[0] if members else ""
+
+
+def solo(kind: str, members: Sequence[str]) -> bool:
+    """Whether a worker runs one unit of the kind and members at a time."""
+    return (kind, job_of(members)) in SOLO
 
 
 def memory_for(kind: str, members: Sequence[str] = ()) -> int:

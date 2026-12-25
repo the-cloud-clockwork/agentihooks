@@ -1882,7 +1882,14 @@ class Scheduler:
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
                     self.queue.enqueue(
-                        prompt, state.head, charged(prompt), base, state.grader, state.tier, state.graded_commit
+                        prompt,
+                        state.head,
+                        charged(prompt),
+                        base,
+                        state.grader,
+                        state.tier,
+                        state.graded_commit,
+                        gate=state.ref == DEV_REF,
                     )
                 if spare:
                     priority = int(Priority.PULL_REQUEST)

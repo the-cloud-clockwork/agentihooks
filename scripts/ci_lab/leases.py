@@ -11,6 +11,7 @@ from scripts.ci_lab import requirements
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
+from scripts.ci_lab.requirements import SOLO
 from scripts.ci_lab.units import Unit
 
 __all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "Room", "release", "solo", "unstored"]
@@ -31,13 +32,10 @@ def unwanted() -> str:
     return ""
 
 
-SOLO = frozenset({("static", "type-gate")})
-
-
 def solo(unit: Unit) -> bool:
     """Whether a worker runs one such unit at a time: a unit of a kind and job whose step fills gigabytes of memory,
     the job being what the unit's first member names before its first slash."""
-    return (unit.kind, requirements.job_of(unit.members)) in SOLO
+    return requirements.solo(unit.kind, unit.members)
 
 
 @dataclass(frozen=True)

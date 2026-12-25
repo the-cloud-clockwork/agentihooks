@@ -12,10 +12,24 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
-from scripts.ci_lab.queue_steps import BAND, FRONT, LAG, RANKS, Change
+from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "FRONT", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = [
+    "BAND",
+    "FRONT",
+    "GATE",
+    "LAG",
+    "LEAD",
+    "PAGE",
+    "PREFIX",
+    "RANKS",
+    "RETENTION_MS",
+    "UNRANKED",
+    "Job",
+    "Queue",
+    "Requirement",
+]
 
 PREFIX = "agentihooks-ci:queue:"
 UNRANKED = RANKS
@@ -65,6 +79,19 @@ class Job:
 
 
 PULL_REQUEST = 1
+
+
+def _lag(unit: Unit, rank: int, gate: bool) -> int:
+    """How far behind its enqueue number a unit leases inside its class, below zero for ahead: only the pull request
+    class moves units, the ones of a release gate ahead of all, a type check LEAD places ahead, so it passes no unit
+    enqueued longer ago than that, and a mutation unit behind all."""
+    if rank != PULL_REQUEST:
+        return 0
+    if gate:
+        return -GATE
+    if unit.kind in {"stats", "mutant"}:
+        return LAG
+    return -LEAD if resources.solo(unit.kind, unit.members) else 0
 
 
 def _key(*parts: str) -> str:
@@ -146,6 +173,7 @@ class Queue:
         grader: str = "",
         rank: int = UNRANKED,
         graded_commit: str = "",
+        gate: bool = False,
     ) -> list[str]:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
@@ -153,8 +181,10 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed, unable to run or missing its manifest, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. A pull
-        request stats or mutant job takes that lag atomically on enqueue, replacement or rerank."""
+        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. In the pull
+        request class a stats or mutant job takes that lag, a type check a lead of LEAD places and, with gate, every
+        job of a release gate the lead GATE, atomically on enqueue, replacement or rerank; a pending job of the class
+        asked for again with a greater lead moves to it."""
         named: dict[str, Unit] = {}
         for unit in units:
             named.setdefault(f"{head}:{unit.kind}:{unit.key}", unit)
@@ -179,7 +209,7 @@ class Queue:
                 "rank": rank,
                 "graded_commit": graded_commit,
             }
-            lag = LAG if rank == PULL_REQUEST and unit.kind in {"stats", "mutant"} else 0
+            lag = _lag(unit, rank, gate)
             if lag:
                 record["lag"] = lag
             fields = [item for pair in record.items() for item in pair]

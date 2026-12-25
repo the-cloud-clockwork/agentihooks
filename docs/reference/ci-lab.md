@@ -2689,8 +2689,14 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
-   `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
-   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
+   `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
+   negative mark (`queue._lag`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
+   its sequence number, so it leases before the Semgrep and other units earlier branches still wait
+   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
+   `queue.GATE`, an eighth of a class band, ahead, so it leases before every branch unit that was not
+   reaped, also when a branch already waits for the same unit. Units with the same lead keep their
+   order. The mutation units of a hotfix or pull request grade enter the pull request class
+   with the mark `queue.LAG` in the atomic enqueue (`Queue.enqueue`), so they lease after every
    unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
    the mark. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
