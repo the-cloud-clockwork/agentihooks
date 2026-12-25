@@ -1,0 +1,13 @@
+{
+  "id": "browser-build-environment",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3081",
+  "behaviour": "agentihooks deps browser --check fails while the Chromium build named by the playwright of the Python the browser server starts from, or by that of the system python3 other tools use, is missing, and names each Python that lacks one. agentihooks deps browser installs the build in those environments alone, with Playwright's own clean up off, since it deletes a build whose recorded installation has moved. A Python without playwright is passed over, and with none in either both fail. A fresh session check plays both environments with stand ins.",
+  "seam": "deps_preflight.main(browser) over browser.spec and the python3 on the path",
+  "tests": [
+    "tests/test_browser_build.py::test_the_build_is_judged_and_installed_only_in_the_environment_that_lacks_it",
+    "tests/test_browser_build.py::test_no_playwright_in_either_environment_fails",
+    "tests/test_browser_build.py::test_only_the_browser_action_takes_the_check_flag",
+    "tests/test_browser_build.py::test_the_fresh_session_check_plays_the_two_environments"
+  ]
+}

@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    browser_build,
     bundle_digests,
     bundle_rules_guard,
     bundle_skill_words,
@@ -1020,6 +1021,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "another-seat-mail-stores": seat_mail_stores.named,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
+    "browser-build-environment": browser_build.judged,
     "bundle-doctrine-digested": bundle_digests.digested,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "bundle-github-rules-guarded": bundle_rules_guard.judged,
