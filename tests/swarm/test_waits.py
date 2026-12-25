@@ -115,6 +115,48 @@ def test_a_wait_on_a_reply_names_an_inbox_item_that_exists(started, capsys):
     assert "no inbox item nosuchitem" in capsys.readouterr().err
 
 
+@pytest.fixture
+def on_hive_m1(started: tuple[RedisStore, Any], monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    from scripts.hive import auth, scope
+
+    store, _ = started
+    for member in ("m1", "m2"):
+        store.redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})
+        store.redis.sadd(auth.INDEX, member)
+    monkeypatch.setattr(scope, "member", lambda environ=None: "m1")
+    return store
+
+
+@pytest.mark.feature("reply-wait-any-store")
+@pytest.mark.parametrize("holder", ["m1", "m2", ""])
+def test_a_reply_wait_on_a_hive_finds_a_message_its_own_another_hives_or_the_main_store_holds(
+    on_hive_m1: RedisStore, monkeypatch: pytest.MonkeyPatch, holder: str
+) -> None:
+    from scripts.hive import scope
+
+    with monkeypatch.context() as sender:
+        sender.setattr(scope, "member", lambda environ=None: holder)
+        item = InboxStore(on_hive_m1.redis).send("engineer@d4e5f6-0009", "master@sw", "which way?")
+    held_by = [
+        world
+        for world in ("m1", "m2", "")
+        if on_hive_m1.redis.exists(InboxStore(world=world, redis=on_hive_m1.redis).key("item", item.id))
+    ]
+    assert held_by == [holder]
+
+    assert run("sw", "--as", ME, "wait", "--on", "reply", item.id) == 0
+    assert held(on_hive_m1)["on"] == {"kind": "reply", "target": item.id}
+
+
+@pytest.mark.feature("reply-wait-any-store")
+def test_a_reply_wait_on_a_hive_refuses_a_message_no_store_holds(
+    on_hive_m1: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("sw", "--as", ME, "wait", "--on", "reply", "nosuchitem") == 1
+    assert "no inbox item nosuchitem" in capsys.readouterr().err
+    assert held(on_hive_m1) is None
+
+
 def test_checked_wait_targets_are_checked(started, capsys):
     assert run("sw", "--as", ME, "wait", "--on", "checks", "7") == 1
     assert "a pull request url" in capsys.readouterr().err
