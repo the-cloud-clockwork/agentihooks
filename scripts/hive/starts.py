@@ -25,16 +25,25 @@ POLL_S = 2.0
 RETRY_S = 30.0
 AGAIN_MS = registry.BEAT_SECONDS * 1000
 _LOOKED: list[int] = []
+_LEFT_OUT: set[tuple[str, str]] = set()
 _RUNNING: "list[subprocess.Popen[bytes]]" = []
 
 Launch = Callable[[Start], "subprocess.Popen[bytes]"]
 
 
 def placed(store: RedisStore, slug: str) -> dict[str, Start]:
-    """The starts placed in the swarm, by task."""
+    """The starts placed in the swarm, by task; a row that reads as no start is named once and left out."""
     redis: Any = store.redis
     rows: dict[str, str] = redis.hgetall(store.key(slug, STARTS))
-    return {task: Start(**json.loads(raw)) for task, raw in rows.items()}
+    found: dict[str, Start] = {}
+    for task, raw in rows.items():
+        try:
+            found[task] = Start(**json.loads(raw))
+        except (TypeError, ValueError) as exc:
+            if (slug, raw) not in _LEFT_OUT:
+                _LEFT_OUT.add((slug, raw))
+                print(f"start of {task} in swarm {slug} left out ({type(exc).__name__}: {exc})", file=sys.stderr)
+    return found
 
 
 def claim_key(store: RedisStore, start: Start) -> str:
