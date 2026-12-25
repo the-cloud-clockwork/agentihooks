@@ -491,6 +491,7 @@ def test_the_scheduler_runs_and_drops_a_wake_nobody_waits_for(swarm: StoreClient
     assert scheduler.get(entry.id).state == "active" and asked == []
 
 
+@pytest.mark.feature("swarm-without-redis")
 def test_the_lab_refuses_a_redis_of_its_own_and_names_the_last_release_that_reads_it(
     swarm: StoreClient, tmp_path: Path
 ) -> None:
