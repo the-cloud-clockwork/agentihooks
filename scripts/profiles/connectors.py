@@ -25,7 +25,7 @@ from scripts.targets._common import (
 )
 from scripts.targets.codex_target import codex_mcp_entry
 
-CODEX_ONLY = ("enabled_tools", "disabled_tools", "default_tools_approval_mode")
+CODEX_ONLY = ("enabled_tools", "disabled_tools", "default_tools_approval_mode", "tool_approvals")
 CREDENTIALED = "credential-shaped literal in url, command or args"
 NO_ALLOWLIST = "Claude has no native tool allowlist; only an http server's tools can be listed"
 LIST_TIMEOUT_SECONDS = 30
