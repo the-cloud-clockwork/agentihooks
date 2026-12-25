@@ -40,7 +40,9 @@ def test_a_process_keeps_one_client_across_calls(server: StoreServer) -> None:
     assert second.get("probe") == "1"
 
 
-def test_a_child_process_does_not_reuse_the_parents_client(server: StoreServer, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_child_process_does_not_reuse_the_parents_client(
+    server: StoreServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(os, "getpid", lambda: 100)
     first = store.redis_client(dict(ENVIRON))
     monkeypatch.setattr(os, "getpid", lambda: 101)

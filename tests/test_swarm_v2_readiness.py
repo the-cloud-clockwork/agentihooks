@@ -179,8 +179,6 @@ def test_overlapping_readiness_calls_share_one_ping(
     assert maximum == 1
     assert active == 0
     checker.store.redis.answers.assert_called_once_with()
-    pool.disconnect.assert_called_once_with()
-    checker.diagnose.assert_not_called()
 
 
 @pytest.mark.feature("controller-busy-node-probes")

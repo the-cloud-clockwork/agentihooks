@@ -22,7 +22,9 @@ def test_the_keys_are_read_from_nats_with_no_redis(capsys: pytest.CaptureFixture
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_a_store_that_cannot_be_read_is_named_and_fails(capsys: pytest.CaptureFixture[str], server: StoreServer) -> None:
+def test_a_store_that_cannot_be_read_is_named_and_fails(
+    capsys: pytest.CaptureFixture[str], server: StoreServer
+) -> None:
     server.connected = False
 
     assert check.main() == 1

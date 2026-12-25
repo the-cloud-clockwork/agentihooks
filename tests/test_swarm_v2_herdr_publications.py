@@ -38,8 +38,7 @@ def test_connect_names_a_refused_connection_without_its_credential(monkeypatch: 
 
     message = str(refused_error.value)
     assert message == (
-        "the swarm's store refused the connection: the swarm's keys are not open in NATS records, whose gate says "
-        "held"
+        "the swarm's store refused the connection: the swarm's keys are not open in NATS records, whose gate says held"
     )
     assert SECRET not in message
 

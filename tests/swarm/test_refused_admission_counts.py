@@ -21,7 +21,11 @@ def _member_store(readable: str) -> Any:
     server = StoreServer()
 
     def refuse_other_admission(*command: Any) -> None:
-        if command[0] == "ZCOUNT" and command[1].startswith(admission.key("")) and command[1] != admission.key(readable):
+        if (
+            command[0] == "ZCOUNT"
+            and command[1].startswith(admission.key(""))
+            and command[1] != admission.key(readable)
+        ):
             raise NotPermitted(REFUSED)
 
     server.on_command = refuse_other_admission
