@@ -102,6 +102,8 @@ def _offline_write(ledger: Any, slug: str, ops: list[dict[str, Any]], service: b
     try:
         return _queued(ops, ledger.queue(slug, _guarded(slug, ops), service))
     except SystemExit as exc:
+        if not isinstance(exc.code, str):
+            raise
         raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
 
 
@@ -175,6 +177,8 @@ class LedgerClient:
         except ledger.Missing as exc:
             raise LedgerGone(str(exc)) from exc
         except SystemExit as exc:
+            if not isinstance(exc.code, str):
+                raise
             from scripts.tick import view
 
             view.stopped(exc.__context__)
