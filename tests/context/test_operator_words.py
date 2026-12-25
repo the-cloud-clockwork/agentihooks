@@ -190,8 +190,10 @@ def test_other_tools_empty_answers_and_unnamed_sessions_record_nothing():
 def test_the_five_hundred_and_first_oldest_prompt_still_relays():
     from scripts.swarm_ledger import ledger_relay
 
-    for n in range(501):
-        operator_words.heard_prompt(f"word{n} was said", ENV, now=100 + n)
+    with operator_words._store(migrate=False) as connection:
+        for n in range(500):
+            operator_words._append(connection, "demo", "master@a1-1", 100 + n, f"word{n} was said")
+    assert operator_words.heard_prompt("word500 was said", ENV, now=600)
     assert ledger_relay.verified("master@a1-1", "word0 was said") == "word0 was said"
     assert ledger_relay.verified("master@a1-1", "word500 was said") == "word500 was said"
 
