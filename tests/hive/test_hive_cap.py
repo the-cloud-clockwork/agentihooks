@@ -1,0 +1,217 @@
+"""A hive with no agent slot left takes no offer: it leaves the offer on the lane queue for a hive that has one."""
+
+import re
+from collections.abc import Iterator
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.events.bus import Bus
+from scripts.events.config import BusConfig
+from scripts.events.memory import open_bus
+from scripts.hive import lanes, registry, spoke
+from scripts.hub import slots
+from scripts.swarm import expert_lineage, readiness
+from scripts.swarm.probe import ROOT
+from scripts.swarm.store import AgentRecord, SwarmConfig
+from tests.swarm.test_events_placement import _capped, _launching
+from tests.swarm.test_events_placement import rig as rig
+from tests.swarm.test_expert_mission import GOOD
+from tests.swarm.test_readiness import NOW, SLUG, doc, snapshot, task
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")]
+
+PLAIN = [task("plain")]
+
+
+class Hives:
+    """Lane spokes of several hives on one bus, each taking from the same queues and asking the same hub."""
+
+    def __init__(self, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caps: dict[str, int]) -> None:
+        from scripts import serena_router_daemon
+
+        self.rig, self.now, self.max_agents = rig, 0, 0
+        self.reading: dict[str, Any] = {"cpus": 32, "load5": 0}
+        _capped(rig, monkeypatch, caps)
+        monkeypatch.setattr(spoke.Spoke, "_measure", lambda _: self.reading)
+        monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
+        self.bus = open_bus(BusConfig(scoped=True), clock=lambda: self.now)
+        slots.serve(cast(Bus, self.bus), admitter=rig.admitter)
+        self.store = SimpleNamespace(
+            slugs=lambda: [SLUG],
+            config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events", max_agents=self.max_agents),
+            agents=Mock(side_effect=rig.store.agents),
+            redis=rig.redis,
+            key=rig.store.key,
+        )
+        self.held: dict[str, dict[Any, Any]] = {}
+        self.runtime = _launching()
+
+    def offer(self, tasks: list[dict[str, Any]]) -> None:
+        readiness.publish(self.bus.for_swarm(SLUG), snapshot(doc(tasks)), NOW)
+
+    def run(self, hive: str, taken: tuple[str, ...] = ("eng",)) -> list[str]:
+        held = self.held.setdefault(hive, {})
+        return lanes.run_once(self.store, self.bus, self.runtime, hive, taken, 0, held)
+
+    def works(self, hive: str, lane: str = "ci", state: str = "working") -> None:
+        name = self.rig.store.next_name(SLUG, lane)
+        record = AgentRecord(name, lane, "", seat=f"{name}@{SLUG}", started_at=1, hive=hive)
+        self.rig.store.put_agent(SLUG, replace(self.rig.store.start_execution(SLUG, record), state=state))
+
+    def started(self) -> list[str]:
+        return [call.args[0].task["id"] for call in self.runtime.spawn.call_args_list]
+
+
+@pytest.fixture
+def hives(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    opened: list[Hives] = []
+
+    def build(**caps: int) -> Hives:
+        opened.append(Hives(rig, monkeypatch, {name.replace("_", "-"): cap for name, cap in caps.items()}))
+        return opened[-1]
+
+    yield build
+    for each in opened:
+        each.bus.close()
+
+
+@pytest.mark.parametrize("cap", [0, 2])
+def test_a_hive_at_its_limit_leaves_the_offer_and_the_hive_with_a_slot_starts_it_at_once(
+    hives: Any, capsys: pytest.CaptureFixture[str], cap: int
+) -> None:
+    found = hives(hive_a=cap, hive_b=1)
+    for _ in range(cap):
+        found.works("hive-a")
+    found.works("hive-a", "master")
+    found.works("hive-b", state="finished")
+    found.offer(PLAIN)
+
+    assert found.run("hive-a") == ["held"]
+    assert found.run("hive-b") == ["started"]
+    assert found.started() == ["plain"]
+    assert "refused" not in capsys.readouterr().err
+
+
+def test_a_hive_one_below_its_limit_takes_the_offer(hives: Any) -> None:
+    found = hives(hive_a=2)
+    found.works("hive-a")
+    found.works("hive-b")
+    found.offer(PLAIN)
+
+    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
+
+
+def test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it(hives: Any) -> None:
+    found = hives()
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": 6_000})
+    found.works("hive-a")
+    found.offer(PLAIN)
+
+    assert found.run("hive-a") == ["started"]
+    found.store.agents.assert_not_called()
+
+
+def test_a_launch_that_fills_the_hive_stops_the_next_lane_of_the_same_pass(hives: Any) -> None:
+    found = hives(hive_a=1)
+    found.offer([task("plain"), task("check", lane="ci")])
+
+    assert found.run("hive-a", ("eng", "ci")) == ["started", "held"]
+    left = found.bus.for_swarm(SLUG).queue(
+        readiness.queue_name(SLUG, "ci"), found.held["hive-a"][SLUG, "ci"].config.policy
+    )
+    assert left.take(0).event.key == "check"
+
+
+def test_the_lanes_of_a_pass_share_one_agent_list_per_swarm(hives: Any) -> None:
+    found = hives(hive_a=5)
+    found.max_agents = 50
+
+    assert found.run("hive-a", ("eng", "ci", "plan")) == ["empty"] * 3
+    found.store.agents.assert_called_once_with(SLUG)
+    found.run("hive-a", ("eng", "ci", "plan"))
+    assert found.store.agents.call_count == 2
+
+
+def test_root_takes_only_the_task_no_other_hive_may_run_once_its_last_slots_are_kept(
+    hives: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = hives(root=2, hive_b=1)
+    found.works("")
+    found.rig.admitter.count_waiting()
+    found.offer([task("plain"), task("desk", workstation=True)])
+
+    assert found.run(ROOT) == ["started"]
+    assert found.started() == ["desk"]
+    found.now += readiness.UNFIT_NAK_MS
+    assert found.run("hive-b") == ["started"]
+    assert found.started() == ["desk", "plain"]
+    assert "refused" not in capsys.readouterr().err
+
+
+def test_root_counts_its_open_sessions_outside_the_swarms(hives: Any) -> None:
+    found = hives(root=1)
+    found.reading = {**found.reading, "sessions": {"claude": ["the operator's own"]}}
+    found.offer([task("desk", workstation=True)])
+
+    assert found.run(ROOT) == ["held"]
+    found.reading = {**found.reading, "sessions": {}}
+    assert found.run(ROOT) == ["started"]
+
+
+def test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes(
+    hives: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = hives(root=2)
+
+    def kept() -> int:
+        record: dict[str, Any] = registry.show(found.rig.redis, ROOT) or {}
+        return record.get("kept_slots", 0)
+
+    found.rig.admitter.count_waiting()
+    assert kept() == 1
+
+    written = Mock(side_effect=AssertionError("an unchanged count was written"))
+    with monkeypatch.context() as patched:
+        patched.setattr("scripts.events.redis_state.RedisStateStore.update", written)
+        found.rig.admitter.count_waiting()
+    registry.beat(found.rig.redis, ROOT, {"heartbeat_at": 7_000})
+    assert kept() == 1
+    monkeypatch.setattr(found.rig.admitter.view, "waiting", lambda *_: 0)
+    found.rig.admitter.count_waiting()
+    assert kept() == 0
+
+
+def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    found = hives(hive_a=1)
+    found.rig.admitter.count_waiting()
+    assert registry.show(found.rig.redis, ROOT) is None
+    assert capsys.readouterr().err == ""
+
+
+def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs(
+    hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = hives(hive_a=2, hive_b=5)
+    wall = SimpleNamespace(now=7_000)
+    monkeypatch.setattr(registry, "wall_ms", lambda: wall.now)
+    found.rig.admitter.clock = lambda: wall.now
+    found.works("hive-a")
+    expert_lineage.start(found.rig.store, SLUG, GOOD, "/missions/batch.md", "xhigh", "master@a1b2c3-0001", 1_000)
+    found.offer(PLAIN)
+
+    def refusals() -> int:
+        return len(re.findall("refused: .* kept for expert lineages", capsys.readouterr().err))
+
+    assert found.run("hive-a") == ["held"]
+    assert refusals() == 1
+    found.now += 30_000
+    wall.now += expert_lineage.HOLD_MS - 1
+    assert found.run("hive-a") == ["held"]
+    assert refusals() == 0
+    wall.now += 1
+    assert found.run("hive-a") == ["started"]
