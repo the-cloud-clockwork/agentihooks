@@ -382,6 +382,30 @@ def test_a_timed_out_worker_always_ends_and_writes_its_report(
     ended.assert_called_once_with(item, settings)
 
 
+@pytest.mark.feature("test-timeout-reported-by-name")
+def test_the_limit_ends_the_worker_with_the_real_exit_when_a_test_replaced_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import end_timed_out_worker
+
+    real = vars(os)["_exit"]
+    replaced = Mock()
+    used: list[object] = []
+
+    def end(item: object, settings: object) -> None:
+        used.append(vars(os)["_exit"])
+
+    monkeypatch.setattr("os._exit", replaced)
+    monkeypatch.setattr("scripts.ci_leg_evidence.os.dup2", Mock())
+    monkeypatch.setattr("pytest_timeout.timeout_timer", end)
+    end_timed_out_worker(Mock(nodeid="t.py::test_slow"), SimpleNamespace(timeout=60), tmp_path / "timeout.txt")
+    assert used == [real]
+    assert vars(os)["_exit"] is replaced
+
+
 @pytest.mark.feature("hung-test-stacks-in-job-log")
 def test_only_a_parallel_worker_with_the_thread_method_takes_the_timer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

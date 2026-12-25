@@ -9,6 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 WAIT = "import threading\ndef test_hung():\n    threading.Event().wait()\n"
 BUSY = "def test_hung():\n    while True:\n        pass\n"
 DEATH = "import os\ndef test_hung():\n    os._exit(1)\n"
+GUARDED = """import os
+import time
+def test_hung(monkeypatch):
+    def refuse(code):
+        raise AssertionError(code)
+    monkeypatch.setattr(os, "_exit", refuse)
+    time.sleep(6)
+"""
 
 
 def run_in_a_worker(folder: Path, source: str) -> str:
@@ -76,6 +84,12 @@ def test_a_busy_test_past_its_limit_shows_its_own_stack(tmp_path: Path) -> None:
     output = run_in_a_worker(tmp_path, BUSY)
     assert "Timeout" in output
     assert "in test_hung" in output
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("test-timeout-reported-by-name")
+def test_a_test_that_replaced_the_process_exit_still_ends_at_its_limit(tmp_path: Path) -> None:
+    assert "in test_hung" in run_in_a_worker(tmp_path, GUARDED)
 
 
 @pytest.mark.feature("hung-test-stacks-in-job-log")
