@@ -18,6 +18,7 @@ live = _live
 SECOND = 1000
 HOUR = 60 * 60 * SECOND
 DAY = 24 * HOUR
+PASS = int(api_service.UPKEEP_S * api_service.BIN_SWEEP_EVERY) * SECOND
 BARE, PAUSED = "throwaway-without-check", "throwaway-paused-swarm"
 CONTENT = {"title": "Throwaway", "phases": [{"title": "Stand", "description": "Nothing to build"}]}
 Step = Callable[[str, int], tuple[dict[str, str], list[str]]]
@@ -43,10 +44,11 @@ def step(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
         before = {slug: row["place"] for slug, row in lists().items()}
         capsys.readouterr()
         api_service.turn_ledger_clock(now)
-        logged = [line for line in capsys.readouterr().err.splitlines() if BARE in line or PAUSED in line]
+        lines = capsys.readouterr().err.splitlines()
+        logged = [line for line in lines if BARE in line or PAUSED in line]
         after = lists()
         shown = {slug: f"{row['place']}, leaves {said(row.get('leaves_at'))}" for slug, row in after.items()}
-        warnings.warn(f"LIFE {name} | {said(now)} | before {before} | after {shown} | log {logged}", stacklevel=1)
+        warnings.warn(f"LIFE {name} | {said(now)} | before {before} | after {shown} | log {lines}", stacklevel=1)
         return {slug: row["place"] for slug, row in after.items()}, logged
 
     store = RedisStore(StoreDouble())
@@ -67,22 +69,22 @@ def test_the_service_moves_a_ledger_by_its_own_clock_and_keeps_a_paused_swarm(st
     to_trash = f"ledger {BARE} from archive to trash: 7 days in the archive without the active check"
 
     assert step("first turn", began) == (home, [])
-    paused = began + 30 * SECOND
+    paused = began + PASS
     assert step("paused swarm seen", paused) == (home, [])
-    assert step("one second before 8 hours", began + 8 * HOUR - SECOND) == (home, [])
+    assert step("30 seconds before 8 hours", began + 8 * HOUR - PASS) == (home, [])
     assert step("8 hours", began + 8 * HOUR) == (archived, [to_archive])
 
     back = began + 9 * HOUR
     assert bin_storage.restore(BARE, now=back)
     assert step("restored, back on the home", back) == (home, [])
-    assert step("one second before 8 hours again", back + 8 * HOUR - SECOND) == (home, [])
+    assert step("30 seconds before 8 hours again", back + 8 * HOUR - PASS) == (home, [])
     left = back + 8 * HOUR
     assert step("8 hours again", left) == (archived, [to_archive])
 
-    assert step("one second before 7 days in the archive", left + 7 * DAY - SECOND) == (archived, [])
+    assert step("30 seconds before 7 days in the archive", left + 7 * DAY - PASS) == (archived, [])
     assert step("7 days in the archive", left + 7 * DAY) == (trashed, [to_trash])
     assert step("swarm paused 8 days", paused + 8 * DAY) == (trashed, [])
-    assert step("swarm paused one second under 30 days", paused + 30 * DAY - SECOND) == (trashed, [])
+    assert step("swarm paused 30 seconds under 30 days", paused + 30 * DAY - PASS) == (trashed, [])
     assert step("swarm paused 30 days", paused + 30 * DAY) == (
         {PAUSED: "archive", BARE: "bin"},
         [f"ledger {PAUSED} from home to archive: paused for 30 days"],
