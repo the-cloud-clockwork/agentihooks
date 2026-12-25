@@ -106,7 +106,7 @@ def _step_pass(store: RedisStore, runtime: Any, lock: Any) -> Callable[[], None]
     tick = SimpleNamespace(
         PLACING=lock,
         panic=SimpleNamespace(state=lambda store, slug: None),
-        skip_refused=lambda call, *args: call(*args),
+        skip_dropped=lambda call, *args: call(*args),
     )
     state: dict[str, Any] = {
         "slug": SLUG,

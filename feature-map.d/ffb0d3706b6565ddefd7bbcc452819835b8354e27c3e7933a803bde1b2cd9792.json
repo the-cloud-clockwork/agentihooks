@@ -1,0 +1,10 @@
+{
+  "id": "dispatch-seat-second-try",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "A dispatch seat step whose first run gets no answer from the store runs a second time in the same tick pass, so one silent read does not leave the dispatcher seat unsettled.",
+  "seam": "the dispatch seat step in scripts.tick.steps.masters, run through skip_dropped",
+  "tests": [
+    "tests/tick/steps/test_dispatch_seat.py::test_dispatch_seat_runs_again_when_the_store_gave_its_first_run_no_answer"
+  ]
+}

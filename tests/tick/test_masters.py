@@ -57,6 +57,7 @@ def _tick(calls: list[tuple[Any, ...]]) -> SimpleNamespace:
         PLACING=nullcontext(),
         panic=SimpleNamespace(state=lambda store, slug: None),
         skip_refused=skip_refused,
+        skip_dropped=skip_refused,
         _master_down="master down",
         _night_watch="night watch",
         _master=_master,
