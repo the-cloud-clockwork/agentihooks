@@ -8,6 +8,7 @@ import pytest
 import scripts.swarm.cli  # noqa: F401
 from scripts.hive import sweep
 from scripts.inbox import relay
+from scripts.storage.errors import StoreSilent
 from scripts.swarm import (
     command_runner,
     delivery,
@@ -195,7 +196,20 @@ def test_the_prompt_backlog_observes_at_whole_seconds(monkeypatch: pytest.Monkey
 def test_the_command_runner_consumes_the_commands(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
     assert _run("wrapper commands", calls, _pass(), monkeypatch) == ["ran 1"]
-    assert calls == [("call", command_runner.consume, STORE, "sw")]
+    assert calls == [("skip", command_runner.consume, STORE, "sw")]
+
+
+@pytest.mark.feature("tick-store-timeout-keeps-seats")
+def test_a_store_timeout_in_the_command_runner_shuts_no_later_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    def silent(*args: object) -> list[str]:
+        raise StoreSilent("the store did not answer")
+
+    monkeypatch.setattr(command_runner, "consume", silent)
+    box: dict[str, Any] = {}
+    context = Context(_State(_pass(box)), Deadline.after(60.0))
+    line = f"skipped {__name__}.{silent.__qualname__}: its Redis read timed out"
+    assert actions(engine.run_group("wrapper commands", context)) == [line]
+    assert box == {}
 
 
 class _Client(ledger_client.LedgerClient):
