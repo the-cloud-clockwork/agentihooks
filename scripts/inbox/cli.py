@@ -165,7 +165,7 @@ def apply(store: InboxStore, record: dict) -> dict:
     return APPLY[record["op"]](store, record["by"], record)
 
 
-def _apply_send(store, me, record):
+def _apply_send(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str, Any]:
     from scripts.inbox.addresses import check_address, dispatcher_status
     from scripts.inbox.recipient import empty_seat
 

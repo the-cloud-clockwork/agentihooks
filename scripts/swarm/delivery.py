@@ -100,7 +100,7 @@ def _admitted(
     return admitted
 
 
-def send(store, slug, text, sender, to, fyi=False):
+def send(store: Any, slug: str, text: str, sender: str, to: str, fyi: bool = False) -> list[str]:
     found = recipients(store, slug, to, sender)
     inbox = InboxStore(store.redis)
     for agent, crossing in _admitted(inbox, sender, found):
@@ -115,7 +115,7 @@ def queue(slug, text, sender, to, fyi=False):
     return outbox.submit(None, entry, None)
 
 
-def apply_say(inbox, sender, entry):
+def apply_say(inbox: InboxStore, sender: str, entry: dict[str, Any]) -> list[str]:
     args, store = entry["args"], RedisStore(inbox.redis)
     try:
         slug = store.names.swarm_slug(args["slug"])

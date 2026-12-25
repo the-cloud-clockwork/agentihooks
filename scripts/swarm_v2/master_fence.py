@@ -183,7 +183,7 @@ def crossed(inbox: "InboxStore", crossing: Crossing | None, message: str) -> Non
     for step in (_tell, _record):
         try:
             step(inbox, crossing, message)
-        except Exception as exc:  # the message already landed, so a failed record never fails its send
+        except Exception as exc:
             row = log.Row.of(NAME, "fail-open", Who(name=crossing.by), "inbox", f"{type(exc).__name__}: {exc}")
             log.append(crossing.slug, row)
 
@@ -228,7 +228,7 @@ def retiring(store, slug: str) -> set[str]:
 class Seats:
     """The swarm's live master seats and phase owners, as one write reads them."""
 
-    def __init__(self, slug: str, store, doc: dict) -> None:
+    def __init__(self, slug: str, store: Any, doc: dict[str, Any]) -> None:
         agents = store.agents(slug)
         held = masters.held(store.redis, slug, agents)
         self.slug, self.doc, self.held = slug, doc, held

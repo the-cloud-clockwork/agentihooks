@@ -9,6 +9,7 @@ from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
 from scripts.swarm import delivery, fresh_proof, seat_fence
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, LedgerUnreachable
 from scripts.swarm.store import AgentRecord
+from scripts.swarm_ledger import ledger_crossings
 from scripts.swarm_v2 import master_fence, masters
 from tests import sv2_mst04_cases as cases
 from tests.sv2_mst04_cases import ENGINEER, LEAD, LEAD_NAME, SECOND, SECOND_NAME, SLUG
@@ -287,6 +288,7 @@ def test_the_ledger_refuses_the_record_of_a_task_it_does_not_hold(world: Any) ->
 )
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_a_malformed_record_is_rejected(changed: dict[str, Any]) -> None:
+    assert core.EXTENSION_OPS["cross_message"] is ledger_crossings
     core.check_op(crossing(SECOND_NAME))
 
     with pytest.raises(ValueError, match="^cross_message takes id, by, item tasks/<id> and message, the message id$"):
