@@ -235,6 +235,7 @@ def gather_findings(
         lambda: hive_writes.findings(store.redis, hives),
         lambda: quiet_hives.findings(store.redis, now_ms(), hives),
         lambda: missing_pods.findings(hives, now_ms()),
+        lambda: missing_ledger.findings(store, now_ms()),
         lambda: slow_links.findings(hives, now_ms()),
         lambda: restore_wait.findings(store, slug, now_ms()),
         lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
