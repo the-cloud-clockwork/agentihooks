@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from pathlib import Path
 
-from scripts import aicode_tokens
+from scripts import aicode_tokens, runtime_env
 
 SHELL_NAMES = frozenset({"PWD", "OLDPWD", "SHLVL", "_"})
 SOURCE = 'set -a; for f in "$@"; do . "$f" 2>/dev/null; done; set +a'
@@ -40,7 +40,8 @@ def values(environ: Mapping[str, str]) -> dict[str, str]:
 
 def fill(environ: MutableMapping[str, str]) -> list[str]:
     loaded = values(environ)
-    added = [key for key in loaded if key not in environ]
+    left = {*environ, *runtime_env.proof_names(environ)}
+    added = [key for key in loaded if key not in left]
     environ.update({key: loaded[key] for key in added})
     block = block_tokens()
     renewed = [key for key, value in block.items() if environ.get(key) != value and key not in added]
