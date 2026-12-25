@@ -30,7 +30,8 @@ def _required() -> Tree:
     workflows, config = copy.deepcopy(_beside())
     gate = _gate(workflows)
     gate["needs"] += BESIDE
-    gate["steps"] = [*gate["steps"][:-1], *gate_protected._mutation_read(gate["steps"][-1:])]
+    summing: Any = gate_protected._mutation_read(gate["steps"][-1:])
+    gate["steps"] = [*gate["steps"][:-1], *summing]
     for name in BESIDE:
         del config["not_gates"][f"{FILE}/{name}"]
     return workflows, config
