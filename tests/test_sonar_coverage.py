@@ -131,6 +131,19 @@ def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> Non
     assert upload["if"] == "always() && env.SONAR_HAND_OFF != 'true'"
 
 
+@pytest.mark.feature("sonar-dev-checkout-fetches-graded-history")
+def test_a_dev_gate_analysis_fetches_only_the_history_of_the_graded_commit() -> None:
+    steps, _ = _sonar_steps()
+    checkout = steps[0]["with"]
+    assert set(checkout) == {"ref", "fetch-depth"}
+    assert checkout["ref"] == "${{ github.sha }}"
+    depth = str(checkout["fetch-depth"])
+    assert depth.endswith("&& 2147483647 || 0 }}")
+    events = ("push", "pull_request", "merge_group", "workflow_dispatch")
+    assert [event for event in events if enabled(depth, event, {})] == ["workflow_dispatch"]
+    assert not enabled(depth, "workflow_dispatch", {}, ref="refs/heads/feature")
+
+
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
 def test_promotion_reads_the_dev_push_analysis_after_the_unit_legs() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
