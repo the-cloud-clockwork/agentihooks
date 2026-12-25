@@ -41,6 +41,7 @@ CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
+WAITING_S = 40.0
 DETACHED_THREAD = "hub-detached"
 
 
@@ -381,10 +382,11 @@ def main(argv: list[str]) -> int:
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
     admission.seats = functools.partial(bus.state, "account-slots")
-    copier = None
+    copier = counter = None
     if source is not None:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
+        counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S)
     slots.serve(bus, admitter=admission)
     exits.serve(bus)
     master_grants.serve(bus)
@@ -399,6 +401,8 @@ def main(argv: list[str]) -> int:
         keeper.start()
     if copier is not None:
         copier.start()
+    if counter is not None:
+        counter.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
@@ -410,6 +414,6 @@ def main(argv: list[str]) -> int:
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
-        if copier is not None:
+        for reader in filter(None, (copier, counter)):
             with suppress(RuntimeError):
-                copier.close()
+                reader.close()

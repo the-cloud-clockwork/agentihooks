@@ -6,7 +6,7 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
@@ -42,6 +42,7 @@ ADMITTED = "spoke-admission"
 ADMITTED_MS = 24 * 60 * 60 * 1000
 ANSWER_MS = account_slots.REQUEST_TIMEOUT_MS - 2_000
 TURN_MS, TURN_TRIES, TURN_WAIT_S = 30_000, 40, 0.05  # pragma: no mutate
+WAITING_KEPT_MS = 120_000
 BUSY = "another admission for the hive is in progress"
 SWARM_TURN = "admitting"
 SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
@@ -217,6 +218,7 @@ class Admission:
         self.view = admission_view.Narrow(lambda: self.store, self.ledger, self.source)
         self.seats: Callable[[], Any] | None = None
         self._readers = ThreadPoolExecutor(READS_ASIDE, "admission-read")
+        self._waiting: tuple[int, int] | None = None
 
     def _aside[T](self, read: Callable[[], T]) -> Future[T]:
         """Starts a read beside the admission; its error is raised where the answer is taken, and an admission that
@@ -245,6 +247,20 @@ class Admission:
             self.store.earlier_lives(slug, "")
         except (Exception, SystemExit) as exc:
             print(f"hub: ledger copy swarm={slug} not read: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+    def count_waiting(self) -> None:
+        """Counts the root slots kept for the waiting tasks only the root hive takes, so a claim for the root hive waits
+        for no count of its own. A count that fails leaves one line and never raises: the last one is used until it is
+        WAITING_KEPT_MS old."""
+        begun = self.clock()
+        try:
+            self._waiting = self._counted(self.source.slugs()), begun
+        except (Exception, SystemExit) as exc:
+            print(f"hub: waiting root tasks not counted: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+    def _counted(self, slugs: Iterable[str]) -> int:
+        capabilities = readiness.declared(self.store, readiness.ROOT)
+        return sum(self.view.waiting(each, capabilities) for each in slugs)
 
     def _key(self, slug: str, request: dict) -> str:
         return self.store.key(slug, ADMITTED, request["task"], str(request["generation"]))
@@ -564,12 +580,13 @@ class Admission:
     def _reserved(self, slug: str, row: dict[str, Any], hive: str) -> int:
         """The root slots kept for the waiting tasks only the root hive takes of every events swarm, each read through
         its open pinned tasks, when this task could run on any hive; none for another hive or a task only the root hive
-        takes."""
+        takes. The count ``count_waiting`` kept last answers while it is fresh."""
         if hive != readiness.ROOT or readiness.root_only(row):
             return 0
-        capabilities = readiness.declared(self.store, hive)
-        slugs = [slug, *(each for each in self.source.slugs() if each != slug)]
-        return sum(self.view.waiting(each, capabilities) for each in slugs)
+        kept = self._waiting
+        if kept is not None and self.clock() - kept[1] < WAITING_KEPT_MS:
+            return kept[0]
+        return self._counted([slug, *(each for each in self.source.slugs() if each != slug)])
 
     @contextmanager
     def _turn(self, hive: str, offer: str) -> Iterator[str]:
