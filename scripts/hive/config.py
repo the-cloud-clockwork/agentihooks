@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from scripts.events.config import on_records
 from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
@@ -118,7 +119,7 @@ def required_names(member: bool = True) -> tuple[str, ...]:
     from scripts.hive import join
 
     openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-    url = () if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" else (REDIS_URL_ENV,)
+    url = () if on_records() else (REDIS_URL_ENV,)
     return (*openbao, *join.REQUIRED, *url) if member else openbao
 
 

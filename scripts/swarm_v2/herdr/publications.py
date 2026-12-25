@@ -1,9 +1,9 @@
 import ipaddress
-import os
 import socket
 from collections.abc import Callable, Mapping
 from urllib.parse import parse_qsl, urlsplit
 
+from scripts.events.config import on_records
 from scripts.swarm.store import RedisStore, SwarmError, following
 from scripts.swarm_v2.herdr.attach import Lookup
 from scripts.swarm_v2.kubernetes.terminal import HostKeys
@@ -71,11 +71,12 @@ def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: C
     try:
         url = private_url(environ, lookup)
     except TransportRefused as error:
-        if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+        if not on_records():
             raise
         url, refused = NO_REDIS, error
     try:
-        client = following((factory or Redis.from_url)(url, **OPTIONS))
+        opened = (factory or Redis.from_url)(url, **OPTIONS)
+        client = following(opened) if refused else following(opened, url)
         client.ping()
     except StoreError as error:
         if refused is not None:

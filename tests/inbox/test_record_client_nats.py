@@ -28,10 +28,11 @@ OPENED_WITHOUT_NATS = """
 import sys
 sys.modules["nats"] = None
 import redis
+from scripts.storage.errors import StoreGone
 from scripts.swarm import store
 try:
     client = store._pooled_client(redis.Redis.from_url, "redis://127.0.0.1:1/0", 0)
-except ModuleNotFoundError as error:
+except StoreGone as error:
     print(type(error).__name__)
 else:
     print(type(client).__name__, "scripts.inbox.record_client" in sys.modules)
@@ -84,7 +85,7 @@ class Plain(dict[str, str]):
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize(
     ("setting", "answer"),
-    [(None, "Redis False"), ("redis", "Redis False"), ("records", "ModuleNotFoundError")],
+    [(None, "Redis False"), ("redis", "Redis False"), ("records", "StoreGone")],
 )
 def test_the_client_is_plain_redis_while_the_setting_is_off(setting: str | None, answer: str) -> None:
     environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}

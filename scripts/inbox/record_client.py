@@ -1,8 +1,8 @@
 """One client for every key the swarm keeps in Redis, which answers from Redis or from NATS records.
 
-AGENTIHOOKS_SWARM_STORE is off by default, and off means the plain redis-py client: nothing here is in the way. With
-"records" the client follows the gate, one record in NATS that says where the keys live. All keys live on one side, so
-no transaction is ever split. A gate that says held makes every command wait while the keys move.
+scripts.events.config.on_records says whether a process follows the gate, one record in NATS that says where the keys
+live; one that does not gets the plain redis-py client, with nothing here in the way. All keys live on one side, so no
+transaction is ever split. A gate that says held makes every command wait while the keys move.
 """
 
 import contextlib
@@ -21,7 +21,7 @@ from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
-from scripts.inbox.records import GATE, Moment
+from scripts.inbox.records import GATE, Moment, Step
 from scripts.storage.errors import (
     Changed,
     LockFailed,
@@ -55,13 +55,33 @@ def side_of(gate: bytes | None) -> str:
 
 def open_records() -> Answering:
     """The store's two buckets, over the one connection this process keeps to its root bus."""
-    from scripts.events.config import BusConfig, store_environ
+    from scripts.events.config import NO_NATS, BusConfig, creates_store, store_environ
 
-    config = BusConfig.from_environ(store_environ())
+    environ = store_environ()
+    config = BusConfig.from_environ(environ)
     if config.backend != "nats":
-        raise StoreGone("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone(NO_NATS)
     state: Any = import_module("scripts.events.state")
-    return Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    records = Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    if creates_store(environ):
+        _create(records, config.replicas)
+    return records
+
+
+def _create(records: Answering, replicas: int) -> None:
+    """Make the buckets of a store nobody set up and open its gate; a gate that says anything is left as it is."""
+    try:
+        if records.get(GATE).value is not None:
+            return
+    except StoreGone:
+        pass
+    records.provision(replicas)
+    records.run(_opened)
+
+
+def _opened(step: Step) -> None:
+    if step.get(GATE) is None:
+        step.put(GATE, ON_RECORDS.encode())
 
 
 class StoreClient:

@@ -234,13 +234,17 @@ def append(entry: dict) -> None:
 def away() -> tuple[type[BaseException], ...]:
     """The errors of a store that does not answer: Redis, or NATS, which also holds the names a send looks up."""
     from scripts.events import state
+    from scripts.events.config import on_records
     from scripts.storage.errors import StoreError
 
     found = (StoreError, Contended, ConnectionError, TimeoutError)
-    if state.backend(bucket="names") == "redis" and os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+    if state.backend(bucket="names") == "redis" and not on_records():
         return found
-    from nats.errors import ConnectionClosedError, NoRespondersError, NoServersError
-    from nats.js.errors import ServiceUnavailableError
+    try:
+        from nats.errors import ConnectionClosedError, NoRespondersError, NoServersError
+        from nats.js.errors import ServiceUnavailableError
+    except ImportError:
+        return found
 
     from scripts.events.bus import BusClosed
 

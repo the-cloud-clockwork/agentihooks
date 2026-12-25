@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
+from scripts.events.config import on_records
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
 
@@ -23,7 +24,7 @@ def member(environ: Mapping[str, str] | None = None) -> str:
 
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
-    if env.get("AGENTIHOOKS_SWARM_STORE") == "records":
+    if on_records(env):
         ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
         joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
         return own if own and joined_as and not ledger_link.local_mode(env) else ""
