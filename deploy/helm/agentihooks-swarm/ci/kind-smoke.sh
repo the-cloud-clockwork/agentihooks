@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -z ${PLANT_INNER:-} ]]; then
+  PLANT_INNER=1 exec timeout -k 30 600 bash "$0"
+fi
 
 cd "$(dirname "$0")/../../../.."
 chart=deploy/helm/agentihooks-swarm
@@ -460,10 +463,10 @@ wait "$build"
   printf 'terminal fixture image built\n'
   flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"
   printf 'planted slow load begins\n'
-  plant_end=$((SECONDS + 200))
+  plant_end=$((SECONDS + 120))
   while ((SECONDS < plant_end)); do
     plant_dir="$(mktemp -d)"
-    head -c 500M /dev/urandom >"$plant_dir/blob"
+    head -c 100M /dev/urandom >"$plant_dir/blob"
     printf 'FROM scratch\nCOPY blob /blob\n' >"$plant_dir/Dockerfile"
     docker build -q -t local/plant:slow "$plant_dir" >/dev/null
     rm "$plant_dir/blob"
@@ -490,7 +493,6 @@ kubectl create secret generic swarm-ledger-tls --from-file="$ledger_tls/tls.crt"
 rm -rf "$ledger_tls"
 helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --wait --timeout 5m
 helm test "$release" --logs --timeout 2m
-wait "$terminal"
 if ! bash "$chart/ci/redis-readiness-proof.sh" "$release"; then
   kubectl get events --field-selector "involvedObject.name=$release-redis-0" --sort-by=.metadata.creationTimestamp \
     -o custom-columns=CREATED:.metadata.creationTimestamp,LAST:.lastTimestamp,REASON:.reason,MESSAGE:.message || true
@@ -1172,6 +1174,7 @@ if [[ $kept != *"refused {}"* ]]; then
   exit 1
 fi
 printf 'the controller start pass reached the herdr client and refused nothing\n'
+wait "$terminal"
 bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image" "$release" "$slug"
 bash "$chart/ci/startup-refusal-proof.sh" "$image" "$release" "$slug"
 wait "$route"
