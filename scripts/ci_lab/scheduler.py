@@ -2492,8 +2492,9 @@ class MirrorExpander:
         steps = head_steps.plan(request, discovered, (excluded, left_out), listed, own)
         for gate in steps.graded:
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
-            name, files = head_steps.identity(gate), within(head, gate.paths)
-            inputs = StaticInputs(name, files, within(diffed, gate.base_paths), grader, toolchain, ids)
+            inputs = StaticInputs(
+                gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
+            )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
         if request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, merge_base or request.base):

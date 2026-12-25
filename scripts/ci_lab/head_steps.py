@@ -12,14 +12,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_lab import static_exclusions
-from scripts.ci_lab.digests import digest
+from scripts.ci_lab import expressions, static_exclusions
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WHOLE_TREE, WORKFLOW, StaticGate, discover
 
-__all__ = ["MARK", "Commit", "Steps", "identity", "line", "plan", "written"]
+__all__ = ["MARK", "Commit", "Steps", "line", "plan", "written"]
 
 MARK = "@head"
+DISPATCHED = frozenset({"github.event_name", "github.event.inputs.head"})
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,10 @@ class Commit:
         path = WORKFLOW.as_posix()
         if path not in self.files:
             return ()
-        return discover(self._text(path), json.loads(self._text(REGISTRY.as_posix())), self.workflows())
+        try:
+            return discover(self._text(path), json.loads(self._text(REGISTRY.as_posix())), self.workflows())
+        except (AttributeError, TypeError) as error:
+            raise ValueError(f"cannot read the steps of the graded commit: {error}") from error
 
     def excluded(self) -> dict[str, str]:
         """Return the exclusion catalog of the commit."""
@@ -57,14 +60,17 @@ class Steps:
     left: frozenset[str]
 
 
-def _text(gate: StaticGate) -> tuple[object, ...]:
+def _wording(gate: StaticGate) -> tuple[object, ...]:
     return gate.run, gate.env, gate.condition, gate.producers, gate.matrix
 
 
 def _runs(gate: StaticGate, excluded: Collection[str]) -> bool:
-    """Return whether the lab can run a step of the graded commit."""
+    """Return whether the lab can run a step of the graded commit. The lab reads the event as a pull request with no
+    inputs and a gate run is dispatched, so a condition on either could skip here a step GitHub runs."""
     named = gate.name.removesuffix(MARK) in excluded
-    return not (gate.missing or named or any(name.startswith(SECRETS) for name in gate.reads))
+    conditions = (gate.condition, *(producer.condition for producer in gate.producers))
+    dispatched = any(DISPATCHED & expressions.reads(condition, ()) for condition in conditions)
+    return not (gate.missing or named or dispatched or any(name.startswith(SECRETS) for name in gate.reads))
 
 
 def plan(
@@ -84,26 +90,20 @@ def plan(
     graded = tuple(gate for gate in held if not gate.missing and gate.name not in excluded)
     if not (request.gate or request.promotion):
         return Steps(graded, held, left_out, frozenset(excluded))
-    known = {gate.name: _text(gate) for gate in base}
+    known = {gate.name: _wording(gate) for gate in base}
     own = [
         replace(gate, name=f"{gate.name}{MARK}", paths=WHOLE_TREE, base_paths=WHOLE_TREE)
         for gate in commit.gates()
-        if known.get(gate.name) != _text(gate)
+        if known.get(gate.name) != _wording(gate)
     ]
-    unfit = {gate.name for gate in own if not _runs(gate, {*excluded, *commit.excluded()})} if own else set[str]()
-    blocked = {gate.name for gate in own if gate.name in unfit and gate.name.partition("/")[0] in listed}
+    unfit = {gate.name for gate in own if not _runs(gate, {*excluded, *commit.excluded()})}
+    blocked = {name for name in unfit if name.partition("/")[0] in listed}
     return Steps(
         (*graded, *(gate for gate in own if gate.name not in unfit - blocked)),
         (*held, *(gate for gate in own if gate.name not in blocked)),
         (*left_out, *sorted(blocked)),
         frozenset({*excluded, *(unfit - blocked)}),
     )
-
-
-def identity(gate: StaticGate) -> str:
-    """Return the name a step's verdict is keyed on: a step of the graded commit adds a digest of its own text, which
-    the base revision in the key does not cover."""
-    return f"{gate.name}:{digest({'step': repr(_text(gate))})}" if gate.name.endswith(MARK) else gate.name
 
 
 def written(name: str, head: Path, grader: Path, found: Callable[[Path, str], StaticGate]) -> StaticGate:
@@ -115,7 +115,7 @@ def written(name: str, head: Path, grader: Path, found: Callable[[Path, str], St
     catalogs = [tree / static_exclusions.PATH for tree in (head, grader)]
     excluded = {step for path in catalogs if path.is_file() for step in static_exclusions.read(path.read_text())}
     if not _runs(gate, excluded):
-        raise ValueError(f"the lab cannot run {name}: it reads a secret or a name the lab has not, or is excluded")
+        raise ValueError(f"the lab cannot run {name}: it reads a secret, the event or an unknown name, or is excluded")
     return gate
 
 
@@ -126,5 +126,6 @@ def line(members: Iterable[str]) -> str:
     if not named:
         return ""
     return (
-        f"\nThe graded commit adds or changes these steps, so the lab plans them as it writes them: {', '.join(named)}."
+        "\nThe graded commit adds or changes these steps, so the lab grades each as it writes it or ends it without "
+        f"a verdict: {', '.join(named)}."
     )

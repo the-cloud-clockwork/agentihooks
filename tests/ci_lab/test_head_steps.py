@@ -36,7 +36,11 @@ LOOSER = {"name": "Kept check", "run": "python tests/kept.py --loose"}
 ADDED = {"name": "New check", "run": "python tests/new.py"}
 OTHER = {"name": "New check", "run": "python tests/new.py --other"}
 SECRET = {"name": "New check", "run": "python tests/new.py", "env": {"KEY": "${{ secrets.KEY }}"}}
+SECRET_IF = {**ADDED, "if": "${{ secrets.KEY != '' }}"}
+FIRST = {"id": "first", "run": "echo", "env": {"KEY": "${{ secrets.KEY }}"}}
+AFTER = {**ADDED, "env": {"KEY": "${{ steps.first.outputs.key }}"}}
 UNSUPPLIED = {"name": "New check", "run": "python tests/new.py", "env": {"KEY": "${{ vars.KEY }}"}}
+DISPATCHED = {**ADDED, "if": "github.event_name == 'workflow_dispatch'"}
 BASE_STEP, CHANGED_STEP, ADDED_STEP = "lint/kept-check", "lint/kept-check@head", "lint/new-check@head"
 CATALOG = json.dumps({"lint/new-check": {"reason": "needs the network"}})
 
@@ -55,10 +59,11 @@ def _grade(
     promotion: bool = False,
     listed: tuple[str, ...] = (),
     extra: dict[str, str] | None = None,
+    base: str = "",
 ) -> scheduler.Plan:
-    delivery = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": list(listed)}})
+    delivery = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": list(listed), "gate_required": True}})
     scripts = {"tests/kept.py": "kept = 1\n", "delivery.yaml": delivery}
-    base = _commit(repo, {WORKFLOW: _workflow(dict(KEPT)), **scripts})
+    base = base or _commit(repo, {WORKFLOW: _workflow(KEPT), **scripts})
     head = _commit(repo, {WORKFLOW: _workflow(*steps), "tests/new.py": "new = 1\n", **(extra or {})})
     node = tmp_path / "node"
     if not node.exists():
@@ -101,28 +106,52 @@ def test_an_ordinary_pull_request_runs_the_steps_of_its_base_alone(
 
 @pytest.mark.feature("lab-gate-runs-added-steps")
 @pytest.mark.parametrize(
-    ("step", "extra"),
+    ("steps", "extra"),
     [
-        pytest.param(SECRET, {}, id="reads-a-secret"),
-        pytest.param(UNSUPPLIED, {}, id="reads-an-unknown-name"),
-        pytest.param(ADDED, {static_exclusions.PATH: CATALOG}, id="excluded-by-the-graded-commit"),
+        pytest.param((SECRET,), {}, id="reads-a-secret"),
+        pytest.param((SECRET_IF,), {}, id="reads-a-secret-in-its-condition"),
+        pytest.param((FIRST, AFTER), {}, id="reads-a-secret-through-an-earlier-step"),
+        pytest.param((UNSUPPLIED,), {}, id="reads-an-unknown-name"),
+        pytest.param((DISPATCHED,), {}, id="runs-only-on-a-dispatched-gate"),
+        pytest.param((ADDED,), {static_exclusions.PATH: CATALOG}, id="excluded-by-the-graded-commit"),
     ],
 )
 @pytest.mark.parametrize("listed", [(), ("lint",)])
 def test_an_added_step_the_lab_cannot_run_is_left_to_github_or_holds_the_group_the_lab_decides(
-    tmp_path: Path, origin: tuple[Path, str, str], step: Step, extra: dict[str, str], listed: tuple[str, ...]
+    tmp_path: Path,
+    origin: tuple[Path, str, str],
+    steps: tuple[Step, ...],
+    extra: dict[str, str],
+    listed: tuple[str, ...],
 ) -> None:
-    found = _grade(tmp_path, origin[0], KEPT, step, listed=listed, extra=extra)
+    found = _grade(tmp_path, origin[0], KEPT, *steps, listed=listed, extra=extra)
     assert set(_steps(found)) == ({BASE_STEP, ADDED_STEP} if listed else {BASE_STEP})
     assert found.elsewhere == (() if listed else (ADDED_STEP,))
+
+
+@pytest.mark.feature("lab-gate-runs-added-steps")
+@pytest.mark.parametrize(("step", "decides"), [(ADDED, True), (SECRET, False)])
+def test_a_release_with_an_added_step_the_lab_cannot_run_is_not_decided_by_the_lab(
+    tmp_path: Path, origin: tuple[Path, str, str], step: Step, decides: bool
+) -> None:
+    found = _grade(tmp_path, origin[0], KEPT, step, gate=False, promotion=True, listed=("lint",))
+    assert found.posts_gate is decides
+
+
+@pytest.mark.feature("lab-gate-runs-added-steps")
+def test_an_empty_workflow_file_in_the_graded_commit_refuses_the_grade(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    with pytest.raises(ValueError, match="cannot read the steps of the graded commit"):
+        _grade(tmp_path, origin[0], extra={WORKFLOW: ""})
 
 
 @pytest.mark.feature("lab-gate-runs-added-steps")
 def test_a_step_of_the_graded_commit_is_keyed_on_its_own_text(tmp_path: Path, origin: tuple[Path, str, str]) -> None:
     registry = {".github/input-keys.json": json.dumps({"lint/new-check": {"paths": ["tests"], "tools": []}})}
     first = _steps(_grade(tmp_path, origin[0], KEPT, ADDED, extra=registry))
-    _commit(origin[0], {".github/input-keys.json": "{}"})
-    second = _steps(_grade(tmp_path, origin[0], KEPT, OTHER, extra=registry))
+    base = _git(origin[0], "rev-parse", "HEAD~1").strip()
+    second = _steps(_grade(tmp_path, origin[0], KEPT, OTHER, extra=registry, base=base))
     assert first[ADDED_STEP] != second[ADDED_STEP]
 
 
@@ -136,6 +165,7 @@ def trees(tmp_path: Path) -> FakeWorktrees:
         {
             "h1": tree("head", LOOSER, ADDED),
             "s1": tree("secret", KEPT, SECRET),
+            "d1": tree("dispatched", KEPT, DISPATCHED),
             "u1": tree("unsupplied", KEPT, UNSUPPLIED),
             "x1": tree("excluded", KEPT, ADDED, extra={static_exclusions.PATH: CATALOG}),
             "b1": tree("base", KEPT),
@@ -165,7 +195,7 @@ def test_the_worker_reads_a_step_of_the_graded_commit_from_its_tree_and_every_ot
 
 
 @pytest.mark.feature("lab-gate-runs-added-steps")
-@pytest.mark.parametrize("head", ["s1", "u1", "x1"])
+@pytest.mark.parametrize("head", ["s1", "d1", "u1", "x1"])
 def test_the_worker_refuses_a_step_of_the_graded_commit_the_lab_cannot_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, trees: FakeWorktrees, head: str
 ) -> None:
@@ -183,7 +213,8 @@ def test_the_check_text_names_each_step_run_as_the_graded_commit_writes_it(lab: 
     run = lab({HEAD_A: pull_plan({"lint": (unit(1), added), "semgrep": (unit(3),)})})
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
-    told = "The graded commit adds or changes these steps, so the lab plans them as it writes them: lint/new-check."
+    told = "The graded commit adds or changes these steps, so the lab grades each as it writes it or ends it without "
+    told += "a verdict: lint/new-check."
     named = {
         gate: told in output.summary
         for _, gate, _, _, output, _ in run.lab.poster.posts
