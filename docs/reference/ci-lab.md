@@ -3569,6 +3569,14 @@ their module does not: `run_tests.run` runs a batch that ended before any test r
 modules. When those lack a name the batch holds, that run counts as the first attempt, not as the
 retry of a flake. A whole module that holds no test passes.
 
+The exit code of pytest alone does not pass a batch. `run_tests` copies the plugin `scripts/ci_lab/batch_record.py`
+into the attempt's site folder, and the run's controller records there whether a worker finished collecting and which
+collected tests never ended. An exit of 0, or of 5 for no tests ran, counts only with a record in which a collection
+finished and every collected test ended. Any other such attempt is a failure, and its log ends with
+`CI lab: the test run broke:` and the reason. So a file that kills its worker at import is red after the retry, while
+a file that holds no test passes. The option stays out of the test keys. The plant `unit.broken-batch` adds such a
+file.
+
 A unit has no Docker daemon and no network. A test that needs one carries `@pytest.mark.docker` or
 `@pytest.mark.network` itself, never through its module or class; `expand_tests.LEFT_OUT` lists the two.
 `expand_tests.without_left_out_tests` reads the markers from the head's test sources and leaves those tests out of the

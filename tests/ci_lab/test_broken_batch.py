@@ -1,14 +1,18 @@
 """A lab test batch passes only when its run shows that every collected test ended or that its files hold none."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from scripts.ci_lab import run_tests
+from scripts.feature_checks import lab_broken_batch
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, bubblewrap
 
 __all__ = ["bubblewrap"]
 
+ROOT = Path(__file__).resolve().parents[2]
 MODULE = "tests/test_plant.py"
 TEST = f"{MODULE}::test_one"
 PASSES = "def test_one():\n    pass\n"
@@ -99,3 +103,25 @@ def test_a_file_whose_collected_tests_all_ended_is_green_at_the_first_attempt(
     verdict = _run(tmp_path, {MODULE: source}, (MODULE,), slots)
 
     assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-broken-batch-is-red")
+def test_the_plant_for_the_deployed_lab_is_red_for_the_reason_it_names(tmp_path: Path) -> None:
+    plant = json.loads((ROOT / "tests/ci_lab/plants/unit.broken-batch.json").read_text())
+    [edit] = plant["edits"]
+
+    verdict = _run(tmp_path, {edit["path"]: edit["after"]}, (edit["path"],))
+
+    assert verdict.outcome == "failed"
+    assert plant["reason"].partition(":")[0] in verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-broken-batch-is-red")
+def test_the_registered_check_fails_once_the_record_of_a_run_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["lab-broken-batch-is-red"]
+    assert check is lab_broken_batch.told_apart
+    assert check()
+
+    monkeypatch.setattr(run_tests, "_broken", lambda folder: "")
+
+    assert not check()

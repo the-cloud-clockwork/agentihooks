@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import open_capture, venvs
+from scripts.ci_lab import batch_record, open_capture, venvs
 from scripts.ci_lab.expand_tests import PYTEST_INVOCATION, module_of
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.run_static import tool_path
@@ -35,6 +35,9 @@ COVERAGE = (
 LIMIT = ("--timeout-method=thread", "-p", "tests.ci_leg_evidence")
 COVERAGE_CONFIG = ".github/coverage/coverage.ini"
 NO_TESTS = 5
+BROKE = 3
+RECORDER = "ci_lab_batch_record"
+RECORD = "record.json"
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/", ".hypothesis/")
 SITE = (
     "import importlib.util\n"
@@ -134,6 +137,17 @@ def _add_native_stacks(folder: Path, log: Path) -> None:
             stream.write(dump.read_bytes())
 
 
+def _broken(folder: Path) -> str:
+    """Return why the attempt's record does not show that every collected test ended, or nothing when it does. A record
+    of a finished collection without a test is a batch whose files hold none."""
+    path = folder / RECORD
+    record: dict[str, Any] = json.loads(path.read_text()) if path.is_file() else {"collected": False}
+    if not record["collected"]:
+        return "no worker finished collecting"
+    unfinished = record["unfinished"]
+    return f"{len(unfinished)} collected tests never ended, first {unfinished[0]}" if unfinished else ""
+
+
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
     """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
     writable view of venv made in that folder, which finds the project in the tree, and removed after the run. A test
@@ -147,14 +161,20 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     venvs.grade(viewed, venv, tree)
     outputs = (f"--cov-config={_coverage_config(tree, folder)}", "--store-durations")
     durations = ("--durations-path", str(folder / "durations.json"))
+    shutil.copyfile(batch_record.__file__, folder / "site" / f"{RECORDER}.py")
+    recorded = ("-p", RECORDER, batch_record.OPTION, str(folder / RECORD))
     command = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, *LIMIT, "-n", str(slots)]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
-    outcome = box.run([*command, *COVERAGE, *outputs, *durations, f"@{selection}"], lab.timeout, lab.net)
+    outcome = box.run([*command, *COVERAGE, *outputs, *durations, *recorded, f"@{selection}"], lab.timeout, lab.net)
     _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
-    return Attempt(code=outcome.code, folder=folder, log=outcome.log)
+    broken = _broken(folder) if outcome.code in (0, NO_TESTS) else ""
+    if broken:
+        with outcome.log.open("a", errors="backslashreplace") as stream:
+            stream.write(f"\nCI lab: the test run broke: {broken}\n")
+    return Attempt(code=BROKE if broken else outcome.code, folder=folder, log=outcome.log)
 
 
 def _opened(attempt: Attempt) -> set[str]:

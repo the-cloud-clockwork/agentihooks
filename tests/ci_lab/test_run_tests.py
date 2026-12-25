@@ -374,6 +374,8 @@ def test_the_selection_file_reads_back_as_the_batch_nodes_when_a_node_is_outside
 
     def launch(_box: sandbox.Sandbox, argv: list[str], _timeout: float, _net: bool = False) -> sandbox.Outcome:
         read.append(parser.parse_args(argv[-1:]).nodes)
+        record = Path(argv[argv.index("--batch-record") + 1])
+        record.write_text(json.dumps({"collected": True, "unfinished": []}))
         return sandbox.Outcome(code=0, log=tmp_path / "log.txt")
 
     monkeypatch.setattr(sandbox.Sandbox, "run", launch)

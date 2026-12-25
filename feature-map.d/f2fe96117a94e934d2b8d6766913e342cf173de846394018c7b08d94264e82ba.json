@@ -7,6 +7,8 @@
   "tests": [
     "tests/ci_lab/test_broken_batch.py::test_a_batch_that_breaks_before_its_tests_end_is_red_and_says_why",
     "tests/ci_lab/test_broken_batch.py::test_a_batch_that_breaks_once_and_then_passes_is_a_flake",
-    "tests/ci_lab/test_broken_batch.py::test_a_file_whose_collected_tests_all_ended_is_green_at_the_first_attempt"
+    "tests/ci_lab/test_broken_batch.py::test_a_file_whose_collected_tests_all_ended_is_green_at_the_first_attempt",
+    "tests/ci_lab/test_broken_batch.py::test_the_plant_for_the_deployed_lab_is_red_for_the_reason_it_names",
+    "tests/ci_lab/test_broken_batch.py::test_the_registered_check_fails_once_the_record_of_a_run_is_not_read"
   ]
 }
