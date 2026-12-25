@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runs the move steps of docs/getting-started/compose-quick-start.md on a stack of the last release with a Redis.
-work="$1"
 cli="$2"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AGENTIHOOKS_HOME="$work/old-home"
