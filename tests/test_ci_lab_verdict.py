@@ -563,7 +563,7 @@ def test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout(
 @pytest.mark.feature("lab-decides-only-the-commit-the-gate-run-is-on")
 @pytest.mark.parametrize("step", ["verdict", "current"])
 @pytest.mark.parametrize(
-    ("event", "graded", "own_base", "read", "expected"),
+    "case",
     [
         ("workflow_dispatch", "named", True, "named", "success"),
         ("workflow_dispatch", "named", False, "named", "failure"),
@@ -576,12 +576,9 @@ def test_a_gate_run_that_names_a_commit_counts_only_the_lab_checks_of_that_commi
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     step: str,
-    event: str,
-    graded: str,
-    own_base: bool,
-    read: str,
-    expected: str,
+    case: tuple[str, str, bool, str, str],
 ) -> None:
+    event, graded, own_base, read, expected = case
     commits = {"tip": "a" * 40, "named": "c" * 40}
     grader = tree(tmp_path / "grader", ["lint"])
     _git(grader, "init", "-q")
