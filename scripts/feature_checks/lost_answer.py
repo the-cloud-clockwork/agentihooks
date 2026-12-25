@@ -40,6 +40,9 @@ class _Server:
             raise NotFoundError(err_code=10037)
         return self.held[subject]
 
+    def naming(self, bucket: str, since: float) -> None:
+        """Names no refusal, since this server refuses nothing."""
+
 
 def _told(loses: bool) -> bool:
     """Whether a claim is told as stored when the server reaches it late, or never when it loses it."""
@@ -53,7 +56,7 @@ def _told(loses: bool) -> bool:
         _loop=SimpleNamespace(run=asyncio.run),
         _nc=server,
         _js=server,
-        _refusals=SimpleNamespace(naming=lambda *_: None),
+        _refusals=server,
     )
     records: Any = Records(bus, "probe")
     records._direct = False
