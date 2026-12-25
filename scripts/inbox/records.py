@@ -352,8 +352,7 @@ class Records:
                 break
             await asyncio.sleep(LAG_S * 2**turn)
             found = await self._together(subjects, **start)
-        if self._believed_s:
-            self._seen(found[1])
+        self._seen(found[1])
         return found
 
     async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
@@ -454,8 +453,10 @@ class Records:
         """The subject of a message stored now, behind every one the server was sent before it."""
         mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
         answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
-        if error := json.loads(answer.data).get("error"):
+        stored: dict[str, Any] = json.loads(answer.data)
+        if error := stored.get("error"):
             raise APIError.from_error(error)
+        self._seen(int(stored.get("seq") or 0))
         return mark
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
@@ -634,8 +635,7 @@ class Records:
             stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
             if error := stored.get("error"):
                 raise APIError.from_error(error)
-            if self._believed_s:
-                self._seen(int(stored.get("seq") or 0))
+            self._seen(int(stored.get("seq") or 0))
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
@@ -653,6 +653,8 @@ class Records:
                 raise
 
     def _holds(self, step: Step, name: str) -> bool:
+        """The leader is asked again first: the answer that named how far the write went was lost."""
+        self._asked_at = -math.inf
         found: list[nats_batch.Last | None] = self._run(self._last_all([*step.writes]))[0]
         return any(last is not None and name in _steps(last) for last in found)
 
