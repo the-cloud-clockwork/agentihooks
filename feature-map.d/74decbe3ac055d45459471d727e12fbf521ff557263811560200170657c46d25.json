@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch",
     "tests/swarm/test_execution_archive.py::test_the_fields_kept_from_a_later_launch_are_all_a_launch_reports",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_of_the_admitted_pod_keeps_the_sibling_pod_that_launched",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_pod_was_recorded_keeps_the_pod_of_the_launch",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_with_a_pane_but_no_launch_keeps_the_pane_of_the_launch",
