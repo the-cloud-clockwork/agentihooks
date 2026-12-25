@@ -80,7 +80,7 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.feature_checks import chart_refuses_redis, hive_image_claude
+    from scripts.feature_checks import chart_refuses_redis, hive_image_claude, pages_from_home
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
@@ -102,6 +102,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_operator_words_check import with_operator_rules
+    from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
@@ -136,6 +137,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
+    monkeypatch.setattr(pages_from_home, "read", public())
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
