@@ -6,18 +6,28 @@ from unittest.mock import MagicMock
 
 REPO = "https://github.com/probe/probe"
 HEAD, PROMOTED, PUSHED = "a" * 40, "b" * 40, "c" * 40
+MAIN = f"Promote green dev to main\n\nGraded dev revision: {PROMOTED}\n"
+
+
+class _Repository:
+    """The made up repository, whose main names the promoted revision; the installed scheduler reads it."""
+
+    def merge_base(self, repo: str, head: str) -> str:
+        return PUSHED
+
+    def gate_base(self, repo: str, head: str) -> str:
+        from scripts.ci_lab import scheduler
+
+        mirrored: Any = MagicMock(**{"_git.return_value": MAIN})
+        return scheduler.MirrorExpander.gate_base(mirrored, repo, head)
 
 
 def _graded(event: str) -> str | None:
-    """The base the lab grades a head of the event against, where the event names the push before it and main names a
-    promoted revision."""
-    from scripts.ci_lab import head_bases, intake, scheduler, webhooks
+    """The base the lab grades a head of the event against, where the event names the push before it."""
+    from scripts.ci_lab import head_bases, intake, webhooks
 
-    bases = MagicMock()
-    bases._git.return_value = f"Promote green dev to main\n\nGraded dev revision: {PROMOTED}\n"
-    bases.gate_base = lambda repo, head: scheduler.MirrorExpander.gate_base(bases, repo, head)
     asked = intake.request_from(webhooks.HeadEvent(event, REPO, HEAD, PUSHED, "probe", "completed"))
-    request = head_bases.resolved(asked, bases, [])
+    request = head_bases.resolved(asked, _Repository(), [])
     return request.base if request else None
 
 
