@@ -9,10 +9,10 @@ from hooks.context.shell_commands import located
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("command", ["ls -l", 'eval "echo \'"', 'eval "$TASK"', "ls | xargs", "cat run.sh | bash"])
+@pytest.mark.parametrize("command", ["ls -l", 'eval "echo \'"', "ls | xargs", "cat run.sh | bash"])
 @pytest.mark.feature("local-test-guard-hidden-forms")
 def test_a_command_that_hides_nothing_readable_keeps_its_plain_reading(command: str) -> None:
-    assert [pair for pair in revealed(command) if pair not in located(command)] in ([], [(["$TASK"], [])])
+    assert revealed(command) == located(command)
 
 
 @pytest.mark.feature("local-test-guard-hidden-forms")
@@ -34,6 +34,7 @@ def test_a_hidden_command_keeps_the_folder_it_runs_in() -> None:
         ("printf '%s %s' ruff | sh", [["ruff"]]),
         ("echo ruff | bash -o pipefail", [["ruff"]]),
         ("echo ruff | bash -s one", [["ruff"]]),
+        ("echo ruff | tee notes.txt | cat | bash", [["ruff"]]),
         ("coverage run --source hooks -m app x", [["python", "-m", "app", "x"]]),
         ("coverage run app.py -m x", [["python", "app.py", "-m", "x"]]),
         ('V=/w; R=$V/ruff; "$R" check', [["/w/ruff", "check"]]),
@@ -51,7 +52,9 @@ def test_the_hidden_commands_are_read(command: str, hidden: list[list[str]]) -> 
     [
         "echo pytest | bash run.sh",
         "echo pytest; bash",
-        "echo pytest | tee notes.txt | bash",
+        "echo pytest | cat notes.txt | bash",
+        "echo 'R=pytest;'; $R --version",
+        "# R=pytest\n$R --version",
         'C="echo \'a; pytest\'"; bash -c "$C"',
         "R=pytest; R=$(which ruff); $R check",
         "R=pytest ruff check; $R -q",

@@ -13,10 +13,21 @@ __all__ = [
     "unwrap",
     "_FROZEN_COMMANDS",
     "_GLOBAL_VALUES",
+    "_QUOTED",
+    "_SHELLS",
+    "_SHELL_FLAG",
+    "_UNMASK",
+    "_WORD",
     "_command",
     "_dispatches",
+    "_filled",
+    "_heredocs",
+    "_masked",
+    "_options",
     "_ref",
+    "_substitutions",
     "_targets",
+    "_words",
 ]
 
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z_0-9]*=")

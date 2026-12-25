@@ -42,7 +42,8 @@ _ASSIGNMENT = (
     r"(?P<alone>(?=\s*(?:[;&|)#\n]|$)|[ \t]+[A-Za-z_]\w*=))?"
 )
 _REFERENCE = r"(?P<open>\")?(?<!\\)\$(?:\{(?P<braced>[A-Za-z_]\w*)\}|(?P<bare>[A-Za-z_]\w*))(?P<close>(?=\"))?"
-_VARIABLE = re.compile(rf"{_ASSIGNMENT}|{_REFERENCE}")
+_COMMENT = r"(?<![^\s;|&(])#[^\n'\"]*"
+_VARIABLE = re.compile(rf"(?P<text>\\.|{_COMMENT}|'[^']*'|\"(?:\\.|[^\"\\])*\")|{_ASSIGNMENT}|{_REFERENCE}", re.DOTALL)
 _PIECE = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _PLAIN = re.compile(r"[\w./~:@%+=,${} \t-]*")
 _ONE_WORD = re.compile(r"(?:[^'`\\$]|\$(?!\())*")
@@ -55,7 +56,7 @@ def _joined(command: str) -> str:
     """Return the command with its continued lines joined: a comment does not continue, and a line of text before a
     heredoc's delimiter keeps the delimiter on its own line."""
     ends = "|".join(map(re.escape, _HEREDOC_END.findall(command))) or "(?!)"
-    pattern = rf"(\\[^\n]|(?<![^\s;|&(])#[^\n'\"]*)|\\\n(?!\t*(?:{ends})\r?(?:\n|$))"
+    pattern = rf"(\\[^\n]|{_COMMENT})|\\\n(?!\t*(?:{ends})\r?(?:\n|$))"
     return re.sub(pattern, lambda match: match[1] or "", command)
 
 
@@ -69,19 +70,23 @@ def _value(reference: re.Match[str], known: dict[str, str]) -> str:
 
 def _resolved(command: str) -> str:
     """Return the command with each variable it sets to literal text replaced by that text where it is read later. A
-    value the command does not spell out, or one that would change the quoting around it, stays a variable."""
+    value the command does not spell out, or one that would change the quoting around it, stays a variable. Comments
+    and quoted text set no variable, and only text in double quotes reads one."""
     known: dict[str, str] = {}
 
-    def read(match: re.Match[str]) -> str:
+    def filled(text: str) -> str:
+        return re.sub(_REFERENCE, lambda reference: _value(reference, known), text)
+
+    def step(match: re.Match[str]) -> str:
         if match["name"] is None:
-            return _value(match, known)
-        value = re.sub(_REFERENCE, lambda inner: _value(inner, known), match["value"])
+            return filled(match[0]) if match[0][0] in '"$' else match[0]
+        value = filled(match["value"])
         known.pop(match["name"], None)
         if match["alone"] is not None:
             known[match["name"]] = _PIECE.sub(lambda piece: piece[1] if piece[2] is None else piece[2], value)
         return f"{match['name']}={value}"
 
-    return _VARIABLE.sub(read, command)
+    return _VARIABLE.sub(step, command)
 
 
 def _printed(words: list[str]) -> str:
@@ -123,7 +128,8 @@ def _shell_scripts(command: str) -> list[str]:
             tokens = unwrap([token.translate(_UNMASK) for token in shlex.split(stage)])[0]
             if tokens:
                 scripts.append(_shell_text(tokens, fed))
-            fed = _written(tokens) if tokens else ""
+            if tokens != ["cat"] and tokens[:1] != ["tee"]:
+                fed = _written(tokens) if tokens else ""
     return [script for script in scripts if script]
 
 
@@ -141,8 +147,9 @@ def _hidden(tokens: list[str]) -> str:
         return " ".join(_options(args, set()))
     if name == "xargs":
         return shlex.join(_options(args, _XARGS_VALUES))
-    if name.startswith(("python", "pypy")) and args[:2] == ["-m", "coverage"]:
-        name, args = "coverage", args[2:]
+    module = args.index("-m") + 1 if "-m" in args else len(args)
+    if name.startswith(("python", "pypy")) and args[module : module + 1] == ["coverage"]:
+        name, args = "coverage", args[module + 1 :]
     return _covered(args[1:]) if _COVERAGE.fullmatch(name) and args[:1] == ["run"] else ""
 
 
