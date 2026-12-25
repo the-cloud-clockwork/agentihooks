@@ -1744,7 +1744,7 @@ settles no longer refuses `done`. A fail about missing work stands until the
 plan or its kept pieces change, because a ruling can bring back a cut piece that
 holds the missing work, or until [a coverage ruling](#rule-a-low-coverage-score-wrong)
 clears it. A fail about work that weakens what the phase builds
-stands until the plan changes, and a pass is kept. When the classifier does not
+stands until the plan changes or a coverage ruling lifts it, and a pass is kept. When the classifier does not
 answer, the fail stays until a later run.
 
 For example, a master authorizes removal of a size allowance while the task
@@ -1858,7 +1858,8 @@ a comment grants scope.
 ### Rule a low coverage score wrong
 
 The intent check can fail a plan for missing work although the plan covers the
-task. An `In scope:` comment never clears that. The master, its slave or the
+task, or find that a plan may weaken its phase although it does not. An
+`In scope:` comment never clears either. The master, its slave or the
 operator clears it with a comment on the refused task in which a line starts
 with `Covered:` and gives the reason, alone or under an `In scope:` text:
 
@@ -1871,7 +1872,12 @@ agentihooks ledger \
 ```
 
 The engineer runs `trace-plan` again, then `done`. The plan is judged once more
-without its missing work findings: a low coverage score and plan lines left out.
+without its missing work findings, a low coverage score and plan lines left out,
+and without the finding that it may weaken the phase. When a kept area of the
+plan or the task's territory reaches the gates themselves (`scripts/gates/`, the
+`scripts/gate_` and `scripts/ci_` scripts, `scripts/type_gate.py`, the Semgrep
+rules or `.github/`), that last finding stands until the line names it with the
+word weaken, for example `Covered: It repairs the check and weakens nothing.`
 Every other finding still refuses `done`. The verdict record keeps the ruling as
 `covered`, with its author, time and reason, and the verdict's reason names it.
 

@@ -1232,6 +1232,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "scheduler-names-holder": scheduler_holder.named,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
+    "weaken-ruling-verdict": coverage_ruling_check.weaken_ruling_verdict,
     "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
     "seat-cron-slot-kept": seat_cron_slot.kept,
