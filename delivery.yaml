@@ -7,13 +7,14 @@ delivery:
       words: Twst worked on besides. Yes it can go to release
       reason: >-
         Surviving mutants are worked off beside a release. A release goes out with a red Gate Required when only the
-        named mutation jobs are red: in the full gate the job promotion-ready decides and no longer Gate Required, and
-        the status Gate Required on main is posted once promotion-ready passed. That status and the promotion summary
-        name the red mutation jobs. Two releases at most may go out this way, his answer of 24 December to that
+        named mutation jobs are red: in the full gate the job promotion-ready decides and no longer Gate Required. The
+        Gate Required that main asks for is the CI lab's, which runs no mutation there. The promotion summary names the
+        red mutation jobs. Two releases at most may go out this way, his answer of 24 December to that
         question: promotion-ready counts the commits on main since the last release, 47dfe22480, and is red at two or
         when it cannot count them. The second passes only with the new protected grader. The landing that takes the mutation jobs out of Gate Required removes that step.
 lab:
   authoritative: [lint, type-gate, test-count]
+  gate_required: true
   mutation:
     run_on: every_push
     mutants_per_changed_line: all
