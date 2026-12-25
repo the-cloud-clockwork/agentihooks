@@ -403,6 +403,18 @@ class InboxStore:
                 continue
         raise Gone(f"no message {item_id}")
 
+    def locate_anywhere(self, item_id: str) -> Item:
+        """The item with this id from this inbox, the controller's or any indexed hive's, whichever process asks; Gone
+        when none holds it."""
+        from scripts.hive import hive_state
+
+        for world in dict.fromkeys((self.world, "", *hive_state.index(self.redis))):
+            try:
+                return InboxStore(self.redis, persist=self.persist, world=world).get(item_id)
+            except Gone:
+                continue
+        raise Gone(f"no message {item_id}")
+
     def receiving(self, item_id: str) -> Item:
         """The item with this id from the first of worlds() that holds it at its address, passing over the cancelled
         copy a hive member keeps once the relay sent that item on to its address's inbox; Gone when none does."""
