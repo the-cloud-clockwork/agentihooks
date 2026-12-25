@@ -13,9 +13,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("hive-members-without-redis")
 @pytest.mark.parametrize("fault", ["", "address saved", "not refused", "release unnamed", "client named"])
-def test_the_member_check_fails_on_each_way_redis_comes_back(
-    monkeypatch: pytest.MonkeyPatch, fault: str
-) -> None:
+def test_the_member_check_fails_on_each_way_redis_comes_back(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     text = auth.env_text
     if fault == "address saved":
         monkeypatch.setattr(auth, "env_text", lambda *given: text(*given) + "AGENTIHOOKS_HIVE_REDIS_URL=redis://a\n")
