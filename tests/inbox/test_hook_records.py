@@ -56,7 +56,7 @@ def test_a_hook_opens_the_nats_bus_of_its_settings(monkeypatch: pytest.MonkeyPat
 def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
     monkeypatch: pytest.MonkeyPatch, remembered: list[str]
 ) -> None:
-    bus = Mock()
+    bus = Mock(_config=CONFIG)
     connected = Mock(return_value=bus)
     monkeypatch.setattr(hook_records, "_connected", connected)
     brief = hook_records._opened("url", "login", 1)

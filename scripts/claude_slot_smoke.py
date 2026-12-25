@@ -20,7 +20,6 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 MODEL = "haiku"
 SESSION_S = 75
@@ -188,7 +187,7 @@ def write_words(main: Path, marked: Mapping[str, str]) -> None:
 
 def document(path: Path) -> dict[str, object]:
     try:
-        found: Any = json.loads(path.read_text())
+        found: dict[str, object] | list[object] = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
     return found if isinstance(found, dict) else {}
