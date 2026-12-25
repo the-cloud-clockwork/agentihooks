@@ -1,6 +1,8 @@
 """The swarm status command reads the hive member records once per run and prints the same text."""
 
+import threading
 import time
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -8,9 +10,21 @@ import pytest
 
 from scripts.gates import catalog, modes, progress
 from scripts.hive import auth, registry
-from scripts.swarm import capacity, cli, commands, idle, model_pick, stale_nudge, status
-from scripts.swarm.health import merge_stall
-from scripts.swarm.store import RedisStore
+from scripts.swarm import (
+    agent_reads,
+    capacity,
+    cli,
+    commands,
+    idle,
+    ledger_events,
+    model_pick,
+    stale_nudge,
+    status,
+)
+from scripts.swarm.execution import ExecutionRegistry
+from scripts.swarm.health import merge_stall, rows, verdicts
+from scripts.swarm.health.findings import Finding
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.swarm.test_status_batched_reads import opened, started
 from tests.swarm.test_tick import FakeLedger
 
@@ -124,6 +138,118 @@ def test_plain_status_over_forty_agents_makes_no_more_requests_than_over_ten() -
             made[count] = server.requests - before
     print("store requests of one plain status by agents", made)
     assert made[40] == made[10]
+
+
+@pytest.mark.feature("swarm-status-lists-agents-once")
+def test_one_plain_status_run_lists_each_swarms_agents_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = swarm(monkeypatch, 6)
+    store.create(SwarmConfig("empty", "agentihooks", 1, 0))
+    listed: list[str] = []
+    real = ExecutionRegistry.agents
+
+    def agents(registered: ExecutionRegistry, slug: str) -> list[AgentRecord]:
+        listed.append(slug)
+        return real(registered, slug)
+
+    monkeypatch.setattr(ExecutionRegistry, "agents", agents)
+    asked = SimpleNamespace(slug="sw", json=False)
+    cli.cmd_status(store, asked)
+    assert sorted(listed) == ["empty", "sw"]
+    cli.cmd_status(store, asked)
+    assert sorted(listed) == ["empty", "empty", "sw", "sw"]
+
+
+@pytest.mark.feature("swarm-status-lists-agents-once")
+def test_agents_are_listed_afresh_outside_a_status_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = swarm(monkeypatch, 2)
+    with agent_reads.one_listing():
+        shown = store.agents("sw")
+        shown.clear()
+        started(store, 2)
+        assert len(store.agents("sw")) == 2
+    assert len(store.agents("sw")) == 3
+
+
+@pytest.mark.feature("swarm-status-first-reads-together")
+def test_the_pull_view_and_the_launches_are_read_while_the_admission_read_still_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = swarm(monkeypatch, 2)
+    viewed, launched = threading.Event(), threading.Event()
+    tick_view, launches, admission = ledger_events.tick_view, RedisStore.launches, cli.hive_admission
+    waited: list[bool] = []
+
+    def view(*given: Any) -> Any:
+        viewed.set()
+        return tick_view(*given)
+
+    def rows(held: RedisStore, *given: Any) -> list[dict[str, Any]]:
+        launched.set()
+        return launches(held, *given)
+
+    def slow(*given: Any) -> dict[str, Any]:
+        waited.extend([viewed.wait(5), launched.wait(5)])
+        return admission(*given)
+
+    monkeypatch.setattr(ledger_events, "tick_view", view)
+    monkeypatch.setattr(RedisStore, "launches", rows)
+    monkeypatch.setattr(cli, "hive_admission", slow)
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+    assert waited == [True, True]
+
+
+def stale(number: int) -> Finding:
+    return Finding(
+        "stale claim", f"eng-{number}@sw", "no change for 40 minutes", (f"task t{number}",), "30 minutes", 40
+    )
+
+
+@pytest.mark.feature("swarm-findings-one-write")
+def test_changed_findings_are_saved_in_one_store_request() -> None:
+    store = opened()
+    held = verdicts.VerdictStore(store.redis, store.key("sw", "findings"))
+    server: Any = cast(Any, store.redis).server
+    made: dict[int, int] = {}
+    for count in (2, 30):
+        store.redis.delete(held.key)
+        before = server.requests
+        shown = held.visible([stale(number) for number in range(count)], NOW_MS, MINUTE_MS)
+        made[count] = server.requests - before
+        assert [row["subject"] for row in shown] == [f"eng-{number}@sw" for number in range(count)]
+    assert made[30] == made[2]
+    saved = store.redis.hgetall(held.key)
+    assert set(saved) == {stale(number).id for number in range(30)}
+
+    kept = saved[stale(3).id]
+    before = server.requests
+    again = held.visible([stale(number) for number in range(30)], NOW_MS + MINUTE_MS, MINUTE_MS)
+    assert server.requests - before == made[30] - 1
+    assert {row["seen_at"] for row in again} == {NOW_MS}
+    assert store.redis.hget(held.key, stale(3).id) == kept
+
+
+class Scanned(list[dict[str, Any]]):
+    """Events that count how often they are gone through from the first."""
+
+    scans = 0
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        self.scans += 1
+        return super().__iter__()
+
+
+@pytest.mark.feature("swarm-health-finding-rows")
+def test_the_events_are_gone_through_as_often_for_many_findings_as_for_two() -> None:
+    made: dict[int, int] = {}
+    for count in (2, 30):
+        events = Scanned(
+            {"kind": "comment added", "target": f"tasks/t{number}", "by": f"eng-{number}@sw", "at": NOW_MS + number}
+            for number in range(count)
+        )
+        found = rows.attach([stale(number) for number in range(count)], events, {}, [])
+        assert [finding.rows_total for finding in found] == [1] * count
+        made[count] = events.scans
+    assert made[30] == made[2]
 
 
 @pytest.mark.feature("swarm-status-reads-members-once")
