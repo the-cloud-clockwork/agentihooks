@@ -2,7 +2,7 @@
   "id": "fresh-wait-health-finding",
   "origin": "inventory",
   "behaviour": "A health finding for the master names each task not done whose landed fix, by a merged pull request or a direct landing, still waits for its fresh session check more than eight hours after the first running build that holds the landing, or more than one day after the wait began while no running build that holds it was seen. It names the check, the minutes waited, the landing, that build and the answer of the last session that ran the check; it holds, stops and closes nothing. A session start notes that first build once per landing, a new landing replaces it, a passing receipt drops it, and a login that may not write it still writes every receipt.",
-  "seam": "scripts.swarm.health.fresh_wait.findings through scripts.swarm.status.findings and gather_findings; scripts.swarm.fresh_proof.record and waits",
+  "seam": "scripts.swarm.health.fresh_wait.findings through scripts.swarm.status.findings and gather_findings; scripts.swarm.fresh_proof.record and waits; scripts.feature_checks.fresh_wait_overdue.raised",
   "tests": [
     "tests/swarm/test_fresh_proof.py::test_the_first_running_build_that_holds_a_waiting_fix_is_noted_once_and_dropped_when_it_passes",
     "tests/swarm/test_fresh_proof.py::test_a_build_without_the_fix_is_not_noted_and_a_new_landing_replaces_the_noted_build",
@@ -18,6 +18,7 @@
     "tests/swarm/test_fresh_wait.py::test_a_wait_with_no_known_start_counts_from_its_build_and_is_left_out_without_one",
     "tests/swarm/test_fresh_wait.py::test_the_swarm_status_shows_the_finding",
     "tests/swarm/test_fresh_wait.py::test_the_tick_gathers_the_finding_from_the_ledger_stamps",
-    "tests/swarm/test_fresh_wait.py::test_the_tick_sends_the_finding_to_the_master"
+    "tests/swarm/test_fresh_wait.py::test_the_tick_sends_the_finding_to_the_master",
+    "tests/swarm/test_fresh_wait.py::test_the_registered_check_fails_once_a_wait_is_raised_early_late_or_never"
   ]
 }
