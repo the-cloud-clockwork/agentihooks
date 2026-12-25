@@ -1,4 +1,4 @@
-"""Load probe of the running MCP daemon: does it answer every request, and what does its memory do meanwhile.
+"""Load probe of the running MCP daemon: does it answer every request, and how much memory does it hold after.
 
     agentihooks mcp probe
 

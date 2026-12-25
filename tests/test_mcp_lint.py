@@ -25,10 +25,9 @@ def test_an_import_of_the_old_server_is_a_fault(line: str) -> None:
 
 
 @pytest.mark.feature("mcp-server-lint")
-def test_a_reach_into_a_private_manager_is_a_fault() -> None:
-    assert mcp_lint.source_faults("planted.py", "server._tool_manager.tools") == [
-        "planted.py reaches into the private _tool_manager"
-    ]
+@pytest.mark.parametrize("line", ["server._tool_manager.tools", 'getattr(server, "_tool_manager", None)'])
+def test_a_reach_into_a_private_manager_is_a_fault(line: str) -> None:
+    assert mcp_lint.source_faults("planted.py", line) == ["planted.py reaches into the private _tool_manager"]
 
 
 @pytest.mark.feature("mcp-server-lint")

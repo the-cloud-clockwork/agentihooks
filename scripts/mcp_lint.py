@@ -46,14 +46,25 @@ def _old_server(node: ast.AST) -> bool:
     return False
 
 
+def _reached(node: ast.AST) -> str:
+    """The attribute an expression reads, by a dot or by getattr with its name written out."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+        named = node.args[1] if len(node.args) > 1 else None
+        if isinstance(named, ast.Constant) and isinstance(named.value, str):
+            return named.value
+    return ""
+
+
 def source_faults(name: str, text: str) -> list[str]:
     """The old server's import and every reach into a private manager in one module."""
     faults: list[str] = []
     for node in ast.walk(ast.parse(text)):
         if _old_server(node):
             faults.append(f"{name} imports the old server {OLD_SERVER}")
-        if isinstance(node, ast.Attribute) and PRIVATE_MANAGER.fullmatch(node.attr):
-            faults.append(f"{name} reaches into the private {node.attr}")
+        if (reached := _reached(node)) and PRIVATE_MANAGER.fullmatch(reached):
+            faults.append(f"{name} reaches into the private {reached}")
     return faults
 
 

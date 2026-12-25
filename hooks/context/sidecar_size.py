@@ -134,11 +134,13 @@ def _check_replacement(paths: list[Path], tool_input: Mapping[str, Any]) -> None
         _refuse(path, sizes(after), sizes(before))
 
 
-def _check_symbol(path: Path, body: str) -> None:
+def _check_symbol(path: Path, symbol: str, body: str) -> None:
     longest: dict[str, int] = {}
     for (kind, _), size in sizes(_read(path)).items():
         longest[kind] = max(size, longest.get(kind, 0))
-    after = sizes(textwrap.dedent(body))
+    parsed = _parsed(textwrap.dedent(body))
+    value: object = {symbol.rpartition("/")[2]: parsed} if isinstance(parsed, str) else parsed
+    after = {(kind, name): len(held) for kind, name, held in _texts(value)}
     _refuse(path, after, {key: longest.get(key[0], 0) for key in after})
 
 
@@ -161,4 +163,4 @@ def check(payload: Mapping[str, Any]) -> None:
         if tool_name == REPLACE:
             _check_replacement([path], tool_input)
         else:
-            _check_symbol(path, str(tool_input.get("body") or ""))
+            _check_symbol(path, str(tool_input.get("name_path") or ""), str(tool_input.get("body") or ""))

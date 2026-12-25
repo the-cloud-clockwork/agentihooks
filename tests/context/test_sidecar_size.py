@@ -117,6 +117,16 @@ def test_a_symbol_edit_is_judged_on_its_body(repo: Path, tool: str) -> None:
 
 
 @pytest.mark.feature("sidecar-size-guard")
+def test_a_symbol_edit_of_the_bare_text_is_judged_by_its_name(repo: Path) -> None:
+    def refusal(size: int) -> str:
+        call = {"relative_path": "profiles/doctrine.yaml", "name_path": "sections/rule/one/digest"}
+        return _refusal(f"{SERENA}replace_symbol_body", **call, body=f'"{"x" * size}"')
+
+    assert "the digest would hold 401 characters" in refusal(401)
+    assert refusal(400) == ""
+
+
+@pytest.mark.feature("sidecar-size-guard")
 def test_the_hook_refuses_the_edit(repo: Path) -> None:
     path = str(repo / "profiles" / "doctrine.yaml")
     payload = {

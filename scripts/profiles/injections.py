@@ -3,7 +3,8 @@
     agentihooks profile injections TRANSCRIPT... [--max-repeated N]
 
 Only the rows Claude Code writes for a hook's own output count. A banner quoted in a prompt, a tool result or an answer
-sits in another kind of row, so it is never counted.
+sits in another kind of row, so it is never counted. The instruction files loaded after the start come from the
+session's injection trace, because the transcript does not name them.
 """
 
 from __future__ import annotations
