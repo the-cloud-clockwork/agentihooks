@@ -3144,7 +3144,10 @@ Hazard: while the lab posts no `lab/lint`,
 failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A unit the lab
 lost leaves its check neutral, which fails the gate until the check is requested again. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the three gates back to Actions without a merge.
+variable hands the three gates back to Actions without a merge. A comma separated list of jobs, such as
+`AGENTIHOOKS_LAB_OFF=type-gate,test-count`, hands back only those and leaves `lint` to the lab. A list with a
+name no workflow job has hands every gate back, as does any other value but `false` or an empty one. A gate
+run reads the switch through the code of its base, so the list works once a release carries it.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
