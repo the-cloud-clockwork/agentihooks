@@ -1,3 +1,4 @@
+import json
 import re
 import subprocess
 import sys
@@ -1341,6 +1342,83 @@ def test_the_released_map_step_is_left_out_once_its_hold_is_retired(
     _commit(mapped, {"feature-map.d/new.json": "{}\n"}, "fragment")
 
     assert ("released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))) is planned
+
+
+def _with_entry(origin: str) -> str:
+    entry = {
+        "id": "signup",
+        "origin": origin,
+        "ordered_at": "2026-12-24",
+        "ledger_item": "ledger:rig/tasks/t1",
+        "behaviour": "Signup works.",
+        "seam": "signup",
+        "tests": ["tests/test_signup.py::test_signup"],
+    }
+    return json.dumps({"features": [*json.loads(LOGIN_MAP)["features"], entry]})
+
+
+SIGNUP = {"tests/test_signup.py": QUOTED.replace("login", "signup")}
+
+
+def _changed_entries(root: Path, grade: Path) -> subprocess.CompletedProcess[str]:
+    step = dict(ci_prepush.plan(root, "base", grade)).get("changed feature entries")
+    assert step is not None, "the push check plans no step over the changed feature entries"
+    return subprocess.run(step, cwd=root, capture_output=True, text=True, check=False)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+@pytest.mark.parametrize("clone", ["no release", "release", "retired hold"])
+def test_a_pushed_operator_entry_without_the_operators_words_is_refused(
+    mapped: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone: str
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis, name = StoreDouble(), "_released_map_step"
+    status = "retired" if clone == "retired hold" else "watching"
+    record = {"metric": hold_expiry.HOLDS[name].metric, "status": status}
+    redis.set(f"{hold_expiry.KEY}:{name}", json.dumps(record))
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    if clone != "no release":
+        _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.json": _with_entry("operator"), **SIGNUP}, "entry")
+
+    planned = dict(ci_prepush.plan(mapped, "base", tmp_path / "plan"))
+    result = _changed_entries(mapped, tmp_path / "grade")
+
+    assert ("released feature map" in planned) is (clone == "release")
+    assert result.returncode == 1
+    assert result.stderr.endswith("ValueError: signup: requires operator_words\n")
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_entries_are_read_only_for_a_push_that_touches_the_map(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {"scripts/beta.py": "B = 2\n"}, "no map")
+    assert "changed feature entries" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "untouched"))
+
+    _commit(mapped, {"feature-map.json": _with_entry("regression"), **SIGNUP}, "entry")
+    result = _changed_entries(mapped, tmp_path / "touched")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Changed feature entries: 1 entries pass the entry checks\n"
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_a_push_does_not_answer_for_an_entry_dev_repaired_after_the_branch_left_it(
+    mapped: Path, tmp_path: Path
+) -> None:
+    broken = json.loads(LOGIN_MAP)
+    broken["features"][0]["origin"] = "operator"
+    _commit(mapped, {"feature-map.json": json.dumps(broken)}, "broken on dev")
+    _git(mapped, "checkout", "-q", "-B", "base")
+    _commit(mapped, {"feature-map.json": LOGIN_MAP}, "repaired on dev")
+    _git(mapped, "checkout", "-q", "-B", "work", "HEAD~1")
+    signup = json.loads(_with_entry("regression"))["features"][1]
+    _commit(mapped, {"feature-map.json": json.dumps({"features": [*broken["features"], signup]}), **SIGNUP}, "entry")
+
+    result = _changed_entries(mapped, tmp_path / "grade")
+
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.feature("prepush-gate-lint")
