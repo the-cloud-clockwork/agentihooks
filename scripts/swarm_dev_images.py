@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from scripts.ci_gate_dispatch import graded, short_runs
 
@@ -48,6 +48,7 @@ FAILED_ROUNDS = 15
 HISTORY = 2000
 TIMEOUT_S = 60
 ACCEPT = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"
+T = TypeVar("T")
 NEXT = re.compile(r'<([^>]+)>; rel="next"')
 
 
@@ -264,7 +265,7 @@ def publish_hive(repository: str, now: datetime) -> Outcome:
     return Outcome(f"Published hive chart {batch.version} from {commit}: hive {batch.image}")
 
 
-def _attempt[T](call: Callable[[], T]) -> T | None:
+def _attempt(call: Callable[[], T]) -> T | None:
     try:
         return call()
     except (OSError, subprocess.SubprocessError) as error:
