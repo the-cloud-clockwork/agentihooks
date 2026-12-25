@@ -47,6 +47,9 @@ UNTESTED_HOLD = "_untested_step"
 MODULE_PAGE_GRADER = "scripts/module_groups.py"
 MODULE_PAGE_HOLD = "_module_page_step"
 RELEASED_MAP_HOLD = "_released_map_step"
+FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
+FRESH_CHECKS_HOLD = "_fresh_checks_step"
+OWED = "ci_prepush.owed"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -63,6 +66,14 @@ def passed(root: Path) -> bool:
         return path.is_file() and path.read_text().strip() == _git(root, "rev-parse", "HEAD")
     except (subprocess.CalledProcessError, OSError):
         return False
+
+
+def lands(root: Path) -> bool:
+    """Whether HEAD passed and its pass counts for dev, which a pass that still owes a landing step does not."""
+    if not passed(root):
+        return False
+    owed = stamp_path(root).with_name(OWED)
+    return not owed.is_file() or owed.read_text().strip() != _git(root, "rev-parse", "HEAD")
 
 
 def changed(root: Path, base: str) -> list[str]:
@@ -421,6 +432,35 @@ def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
 
 
+def _fresh_checks_step(root: Path, base: str, branch: str, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a landing whose changed fresh session checks no green run on its branch proves, or
+    none when the branch changes no check, the repository holds no such step or no GitHub origin, or the hold is
+    retired. Its number is the red dev push runs per landing, which can be red for any cause, not only a check."""
+    from scripts.ci_prepush import fresh_checks_proof
+    from scripts.swarm import publish_queue
+
+    if not fresh_checks_proof.touches(own) or not (root / FRESH_CHECKS_GRADER).is_file():
+        return []
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None or not hold_expiry.live(_redis(), FRESH_CHECKS_HOLD):
+        return []
+    command = [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof", "--base", base]
+    named = ["--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+    return [("fresh session checks", [*command, *named])]
+
+
+def _owed(root: Path, base: str, branch: str) -> str:
+    """Return the command that proves the changed fresh session checks a push still owes before it lands, or nothing
+    when it owes none or dev holds HEAD already."""
+    from scripts.ci_prepush import fresh_checks_proof
+
+    own = _differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD")
+    if not (steps := _fresh_checks_step(root, base, branch, own)):
+        return ""
+    held = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", BASE], capture_output=True)
+    return fresh_checks_proof.command(steps[0][1][-1]) if held.returncode else ""
+
+
 def _differing(root: Path, older: str, newer: str) -> set[str]:
     return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
 
@@ -462,6 +502,8 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_released_map_step(root, merge_base, grade))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
+    if landing:
+        steps.extend(_fresh_checks_step(root, base, branch, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
@@ -520,6 +562,10 @@ def run(
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1
     head = _git(root, "rev-parse", "HEAD")
+    owed = "" if landing else _owed(root, base, branch)
+    stamp.with_name(OWED).write_text(head if owed else "")
+    if owed:
+        print(f"{WARNED}this push changes a fresh session check; it lands on dev only once this run is green: {owed}")
     stamp.write_text(head)
     stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")

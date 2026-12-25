@@ -144,12 +144,13 @@ def _pushes(payload: dict) -> Iterator[tuple[Path, list[str]]]:
 
 
 def _unpassed(pushes: Iterator[tuple[Path, list[str]]], seen: list[tuple[Path, list[str]]]) -> Path | None:
-    from scripts.ci_prepush import passed
+    from scripts.ci_prepush import lands, passed
 
     for root, args in pushes:
         seen.append((root, args))
-        if (root / "scripts" / "ci_prepush" / "__init__.py").is_file() and not passed(root):
-            return root
+        if (root / "scripts" / "ci_prepush" / "__init__.py").is_file():
+            if not (lands if "dev" in _branches(root, args)[1] else passed)(root):
+                return root
     return None
 
 
@@ -232,7 +233,9 @@ def check_prepush(payload: dict) -> None:
         raise BlockAction(refused)
     if root is None:
         return
-    command = "python -m scripts.ci_prepush"
+    from scripts.ci_prepush import passed
+
+    command = "python -m scripts.ci_prepush" + (" --landing" if passed(root) else "")
     try:
         status = subprocess.run(
             ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
@@ -244,7 +247,7 @@ def check_prepush(payload: dict) -> None:
     if dirty:
         command = "git status --short"
     raise BlockAction(
-        f"BLOCKED: HEAD in {root} has not passed `python -m scripts.ci_prepush`. "
+        f"BLOCKED: HEAD in {root} has not passed `{command}`. "
         "Commit intended changes first, run the gate on that commit, then push. "
         f"Next: cd {shlex.quote(str(root))} && {command}"
     )

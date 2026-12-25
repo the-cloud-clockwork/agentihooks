@@ -11,7 +11,8 @@ before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage) and, for a push that adds or removes a
-coordination module, the [module groups page stage](#module-groups-page-stage). The strict type gate and the touched tests run only with
+coordination module, the [module groups page stage](#module-groups-page-stage). A landing that changes a
+fresh session check also takes the [fresh session checks stage](#fresh-session-checks-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -454,6 +455,38 @@ module groups page: 1 new faults
 It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
 does not refuse yours. The stage is left out of every other push and of a repository without the page or
 without `scripts/module_groups.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Fresh session checks stage
+
+A check registered in `scripts/swarm/fresh_proof.py` runs in `tests/swarm/test_fresh_proof.py` with all the others, and
+that test needs a stand in for whatever a new check reads. No test runs on this machine, so a landing that changes the
+register or a file under `scripts/feature_checks` is refused until GitHub holds a green run of that test on its branch:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests=tests/swarm/test_fresh_proof.py
+```
+
+The stage runs only with `--landing`, as `agentihooks swarm <id> land` runs the check, and only for such a change; any
+other landing asks GitHub nothing. It reads the last 30 `proofs.yml` runs of the branch and takes the test paths of a run
+from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts when it ran the whole file, named
+itself or by its folder, and its commit makes the same change to the checks as `HEAD`. The change is compared without the
+lines around it, so a rebase on a `dev` that registered another check keeps the proof.
+
+| Refusal | Action |
+|---|---|
+| `no green run of <test> on the branch` | Push the branch and run the command. |
+| `no green run of <test> yet; <link> has not ended, ...` | Land again when that run is green. |
+| `red run <link> of <test>` | Repair the check or its stand in, push and run the command again. |
+| `stale run <link> of <test>: it held another change to the checks` | Push the branch and run the command again. |
+| `GitHub did not answer whether <test> ran green: <reason>` | Check `gh auth status` and the network, then land again. |
+
+A check without `--landing` lets the push of the branch go, since the run needs a pushed branch. It prints the command as
+a warning and writes the head to `ci_prepush.owed` beside the stamp. For `dev` that pass does not count: `land` runs the
+check again with `--landing`, and the push guard refuses a typed `git push origin HEAD:dev` until
+`python -m scripts.ci_prepush --landing` passed.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.

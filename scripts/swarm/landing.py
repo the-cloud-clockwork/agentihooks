@@ -155,8 +155,8 @@ def _rebase(root: Path) -> None:
 
 
 def _check(root: Path, python: str, head: str) -> None:
-    """Run the worktree's own prepush check on head unless head already passed it."""
-    if ci_prepush.passed(root):
+    """Run the worktree's own prepush check on head unless head already passed it for a landing."""
+    if ci_prepush.lands(root):
         return
     command = [python, "-m", "scripts.ci_prepush", "--landing"]
     if not (root / "scripts" / "ci_prepush" / "__main__.py").is_file():
