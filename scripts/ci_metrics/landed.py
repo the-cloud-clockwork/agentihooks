@@ -191,7 +191,7 @@ def newest_stored(sink: metrics_outbox.Settings, reader: metrics_outbox.Settings
 
     The table is made first, since a read of a table that does not exist looks like a refused one.
     """
-    if not metrics_outbox.post(sink, report.LANDED.ddl(), b""):
+    if not metrics_outbox.post(sink, report.LANDED.ddl(), b""):  # pyright: ignore[reportUnknownMemberType]
         raise SystemExit("ci landed refused: the metrics sink did not make the ci_landed table")
     query = (
         f"SELECT ledger, max(landed_ms) AS newest FROM {metrics_outbox.DATABASE}.{report.LANDED.name}"
