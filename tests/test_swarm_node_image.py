@@ -13,6 +13,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
+from scripts.swarm import fresh_proof
 from scripts.swarm_v2 import worker_image
 
 
@@ -1016,6 +1017,16 @@ def test_a_slow_copy_spends_the_same_total_budget(
         worker_image.fetch("herdr", tool, tmp_path)
     assert worker_image.ATTEMPT_SECONDS < now[0] <= worker_image.FETCH_SECONDS + 50
     assert not (tmp_path / tool["sha256"]).exists()
+
+
+@pytest.mark.feature("worker-tools-registry-copy")
+@pytest.mark.parametrize("skipped", [False, True])
+def test_the_registered_copy_check_fails_once_the_downloader_skips_the_copy(
+    monkeypatch: pytest.MonkeyPatch, skipped: bool
+) -> None:
+    if skipped:
+        monkeypatch.setattr(worker_image, "fetch_copy", lambda *_: None)
+    assert fresh_proof.CHECKS["worker-tools-registry-copy"]() is not skipped
 
 
 @pytest.mark.parametrize("action", ["install", "download"])

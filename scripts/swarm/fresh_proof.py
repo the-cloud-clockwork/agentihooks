@@ -95,6 +95,7 @@ from scripts.feature_checks import (
     time_bound,
     type_gate_borders,
     urgent_fresh_wait,
+    worker_tools_copy,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -1216,6 +1217,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
+    "worker-tools-registry-copy": worker_tools_copy.read_first,
 }
 
 
