@@ -110,7 +110,7 @@ def seat_launched(store: RedisStore, ledger: Any, slug: str, task_id: str, hive:
     ``started`` launch row, so the tick judges it as an agent it already launched."""
     seated = seat_agent(store, ledger, slug, task_id, hive, clock=lambda: started.at)
     agent = replace(seated, launched_at=started.at)
-    store.execution_registry.update(slug, agent)
+    assert store.execution_registry.set_launch(slug, agent.execution_id, {"launched_at": started.at})
     if started.runtime is not None:
         started.runtime.live.add(agent.name)
         store_seed.record_launch(store, slug, agent, "started")
@@ -137,7 +137,7 @@ def seat_owner(store: RedisStore, ledger: Any, runtime: Any, task_id: str, at: i
     record then sits on pane ``w1:<task_id>``, launched at ``at`` with ``fields`` applied, and the fake ``runtime``
     lists it live, so the tick judges a local, execution backed owner of its own hive."""
     seated = seat_agent(store, ledger, SLUG, task_id, hive=commands.hive_id(), clock=lambda: at)
-    owner = replace(seated, pane_id=f"w1:{task_id}", state="working", launched_at=at, **fields)
-    store.execution_registry.update(SLUG, owner)
-    runtime.live.add(owner.name)
-    return owner
+    launch = {"pane_id": f"w1:{task_id}", "state": "working", "launched_at": at, **fields}
+    assert store.execution_registry.set_launch(SLUG, seated.execution_id, launch)
+    runtime.live.add(seated.name)
+    return replace(seated, **launch)

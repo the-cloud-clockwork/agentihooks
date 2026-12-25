@@ -54,6 +54,7 @@ class _Agent:
     pane_id: str
     conversation_id: str
     profile_decision: dict[str, Any]
+    launched_at: int = 0
 
 
 class _Ledger:

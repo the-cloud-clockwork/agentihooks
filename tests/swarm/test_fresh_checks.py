@@ -1055,6 +1055,20 @@ def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_s
         assert not check()
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_the_recorded_launch_check_fails_once_a_copy_of_an_earlier_launch_wins() -> None:
+    from scripts.swarm import execution
+    from scripts.swarm.store import AgentRecord
+
+    def only_unlaunched(current: AgentRecord, agent: AgentRecord) -> bool:
+        return bool(current.launched_at) and not agent.launched_at
+
+    check = fresh_proof.CHECKS["recorded-launch-kept"]
+    assert check()
+    with patch.object(execution, "_read_before_launch", only_unlaunched):
+        assert not check()
+
+
 @pytest.mark.feature("agent-record-member-read-only")
 def test_the_agent_member_check_fails_once_an_empty_member_is_written_or_a_named_one_is_lost() -> None:
     from dataclasses import asdict

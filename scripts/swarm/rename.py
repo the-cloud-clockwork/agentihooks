@@ -1,10 +1,9 @@
-import json
 from dataclasses import replace
 from typing import Any, cast
 
 from scripts.swarm import commands, controller, lease, live_binding, naming, restore_parts
 from scripts.swarm.runtime import herdr_target
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 LOCK_MS = 600_000
 CONNECT_S = 5.0
@@ -127,14 +126,7 @@ def _new_name(store, slug, agent, at):
 
 def _move_agent(store: RedisStore, slug: str, agent: AgentRecord, new: str, at: int) -> None:
     if agent.name != new:
-        key = store.key(slug, "agents")
-        claim = store.key(slug, "claim", agent.task)
-        with store.redis.pipeline() as pipe:
-            pipe.hset(key, new, json.dumps(replace(agent, name=new).row()))
-            pipe.hdel(key, agent.name)
-            if agent.task != MASTER and store.claimant(slug, agent.task) == agent.name:
-                pipe.set(claim, new, keepttl=True)
-            pipe.execute()
+        store.rename_row(slug, agent, new)
     if agent.seat:
         occupant = store.seats.occupant(agent.seat).occupant
         if occupant != new and store.names.resolve(occupant) == new:

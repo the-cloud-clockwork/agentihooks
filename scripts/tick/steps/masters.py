@@ -23,6 +23,7 @@ from scripts.swarm import (
     operator_grace,
     tick_master,
 )
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
@@ -449,11 +450,13 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     name = occupant if occupant in candidates else candidates[0]  # pyright: ignore[reportUnknownVariableType]
     record = store.execution_occupants(slug).get(seat)
     if record and record.name == name:
+        placed = tick.placed_record(record, runtime.recover(name))
         adopted = replace(
-            tick.placed_record(record, runtime.recover(name)),
+            placed,
             account=record.account,
             placement=record.placement,
             route_kind=record.route_kind,
+            launched_at=relaunched_at(record, record.started_at) if record.launched_at else placed.launched_at,
         )
     else:
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]

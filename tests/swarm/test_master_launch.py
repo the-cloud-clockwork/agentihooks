@@ -1384,6 +1384,23 @@ def test_the_tick_recovers_a_live_master_by_its_name(up):
     assert rt.recovered == [name]
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_recovered_master_is_listed_in_the_pane_it_was_found_in(up: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, _, rt = up
+    name = store.next_name("sw", MASTER, 1)
+    record = AgentRecord(name, MASTER, MASTER, seat="master@sw", started_at=1, pane_id="w1:p1", launched_at=500)
+    held = store.start_execution("sw", record)
+    store.redis.hdel(store.key("sw", "agents"), name)
+    rt.live.add(name)
+    monkeypatch.setattr(rt, "recover", lambda name: Placed("w9:p9", "claude"))
+
+    tick_module._recover_master("sw", store.ensure_code("sw"), store, rt, AT)
+
+    [listed] = store.agents("sw")
+    assert (listed.execution_id, listed.pane_id) == (held.execution_id, "w9:p9")
+    assert store.execution("sw", held.execution_id).pane_id == "w9:p9"
+
+
 def test_an_unknown_swarm_is_recreated_from_its_snapshot_first(up, monkeypatch, tmp_path):
     from scripts.swarm import cli
 

@@ -27,6 +27,7 @@ from scripts.swarm import (
     spawn_counts,
     take_master,
 )
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.resume import blocker
 from scripts.swarm.snapshot import ledger_source
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
@@ -163,7 +164,7 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
             profile=placed.profile or agent.profile,
             model=placed.model or agent.model,
             effort=placed.effort or agent.effort,
-            launched_at=placed.launched_at or at,
+            launched_at=relaunched_at(agent, placed.launched_at or at),
             idle_ticks=0,
         )
         spawn_counts.record(store, slug, record.harness, record.name, record.launched_at)
