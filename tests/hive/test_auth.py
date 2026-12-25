@@ -598,6 +598,7 @@ def test_a_member_credential_runs_a_checked_wait_and_a_cover_and_no_other_writes
     admin, member = StoreDouble(server), member_login.Member(server)
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     swarm = store.RedisStore(member)
     agent = store.AgentRecord(name="engineer@0001-0001", lane="eng", task="t1")
     held = {"kind": "checks", "target": "https://github.com/o/r/pull/1"}
@@ -807,6 +808,7 @@ def test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", expert)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
