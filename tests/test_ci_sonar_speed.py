@@ -630,6 +630,13 @@ def test_a_failed_background_merge_fails_the_wait(tmp_path):
     assert "Missing coverage for shard 3" in waited.stdout
 
 
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_a_merge_failure_that_names_no_shard_never_reaches_the_scan(tmp_path: Path) -> None:
+    tree, temp, bin_dir = _merge_tree(tmp_path, 'echo "::error::The page captures are broken"\nexit 5\n')
+    waited = _wait_merge(tree, temp, bin_dir, _start_merge(tree, temp, bin_dir))
+    assert waited.returncode == 5
+
+
 _FINAL = "Require every shard's coverage"
 _LOST = ["::error::Missing coverage for shard 5", "::error::Missing coverage for shard 9"]
 

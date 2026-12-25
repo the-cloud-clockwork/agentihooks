@@ -2995,7 +2995,7 @@ jobs:
           done
           cat "$RUNNER_TEMP/combine.log"
           status=$(< "$RUNNER_TEMP/combine.status")
-          if [[ "$status" == 5 ]]; then
+          if [[ "$status" == 5 ]] && grep -q '^::error::Missing coverage for shard ' "$RUNNER_TEMP/combine.log"; then
             echo "SONAR_COVERAGE_MISSING=true" >> "$GITHUB_ENV"
             echo "::notice::Shard coverage is missing, so this scan grades every condition but coverage and the job ends red."
             exit 0
