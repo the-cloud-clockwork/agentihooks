@@ -1481,15 +1481,20 @@ scheduler of any computer that serves the swarm's seat crons reads the same one,
 ### Task completion check
 
 Every 30 minutes, paused or not, a seat cron has the front door's slave check that the swarm's tasks are really
-finished; with no slave seated the item goes to the master. The folder `~/.agentihooks/swarm/<id>/completion/` holds the
-round's files, and code makes it with an empty list:
+finished; with no slave seated the item goes to the master. What a round keeps is in the swarm store, so a slave on any
+computer goes on where the last one stopped; [`agentihooks duty-state`](../reference/cli-commands.md#agentihooks-duty-state)
+reads and writes it:
 
-| File | Holds |
+| Kept | Holds |
 |---|---|
-| `list.md` | What is worked on, one address per line: headings of a Google Doc, a ledger or a task in words. The master and the slave add and remove lines freely |
-| `report.md` | The last report, one line per task |
-| `claims/` | One file per task being checked, so no two reviewers take the same one; free again after 30 minutes |
-| `log.md` | One line per round |
+| `list` | What is worked on, one address per line: headings of a Google Doc, a ledger or a task in words. The master and the slave add and remove lines freely |
+| `report` | The last report, one line per task |
+| `log` | One line per round, with its time, agent and computer |
+| claims | The round and each task being checked, so no two reviewers take the same one; free again after 30 minutes |
+
+The resource check, a seat cron at minutes 27 and 57, keeps its `readings` the same way. A computer that still has the
+files these duties once used, in `completion/` and `master/` under `~/.agentihooks/swarm/<id>/`, brings what they say over
+once, while the store holds none of it.
 
 The slave starts `task-completion-reviewer` sub agents side by side, up to five with at most 20
 tasks each, those checked longest ago first. They are told to read only

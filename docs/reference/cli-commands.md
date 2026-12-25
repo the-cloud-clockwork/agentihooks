@@ -1190,6 +1190,32 @@ agentihooks progress-email due agentihooks
 A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
 brings its values into the record at its first command, while there is no record.
 
+## `agentihooks duty-state`
+
+What the resource check and the task completion check of a swarm's master seat keep between
+rounds is in the swarm store, alike on every computer. See
+[Task completion check](../pillars/swarm.md#task-completion-check).
+
+```bash
+agentihooks duty-state read rig-grade-swarm list
+echo "the lab doc" | agentihooks duty-state append rig-grade-swarm list
+agentihooks duty-state claim rig-grade-swarm "resource check"
+```
+
+| Action | What it does |
+|---|---|
+| `read` | Prints `list`, `report`, `log` or `readings` |
+| `write` | Replaces the `report` with standard input |
+| `append` | Adds standard input to the `log` or the `readings` under its time, agent and computer, and keeps their newest 128 KiB; adds to the `list` the lines it does not hold yet |
+| `remove` | Takes the lines on standard input out of the `list` |
+| `claim` | Takes a name for 30 minutes and prints `claimed`. It exits 1 with `refused` while another agent or computer holds it |
+| `release` | Ends the caller's own claim |
+
+It exits 2 when nothing was read or saved, so a state that cannot be read never looks like an empty one.
+A computer that still holds the files `completion/list.md`, `completion/report.md`, `completion/log.md` and
+`master/resource-check.log` in `~/.agentihooks/swarm/<id>/` brings each over at its first command, while the store has
+none of it. An empty file counts as none.
+
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
 Ask the LiteLLM decision models typed questions, and read the decision log. Details in

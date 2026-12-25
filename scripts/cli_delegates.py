@@ -37,6 +37,7 @@ DELEGATED_CLIS = {
     "seat": "scripts.seat_brief",
     "progress-data": "scripts.swarm.progress_data",
     "progress-email": "scripts.swarm.progress_email",
+    "duty-state": "scripts.swarm.duty_state",
     "ci-lab-scheduler": "scripts.ci_lab.contract:scheduler",
     "ci-lab-worker": "scripts.ci_lab.contract:worker",
     "ci": "scripts.ci_lab.evidence:ci",

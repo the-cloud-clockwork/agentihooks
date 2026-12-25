@@ -19,7 +19,7 @@ from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import LEASE_SECONDS, Busy, Lease, LostLock, dispatch_lock, held
 from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
-from scripts.swarm import naming, progress_email, safety_nudge
+from scripts.swarm import duty_state, naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -50,12 +50,14 @@ BACKUP_S = 600
 
 @dataclass(frozen=True)
 class Place:
-    """Where one swarm's seat crons point: its slug and the payload files its duty crons need on this host."""
+    """Where one swarm's seat crons point: its slug, the payload files its duty crons need on this host, and whether
+    the swarm store holds resource readings, which then need no file."""
 
     slug: str
     email: Path
     resources: Path
     enabled: object = None
+    readings: bool = False
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ def _file(path: Path) -> list[str]:
 
 
 def _resources(place: Place) -> list[str]:
-    return _file(place.resources)
+    return [] if place.readings else _file(place.resources)
 
 
 def _email(place: Place) -> list[str] | None:
@@ -145,34 +147,43 @@ CRONS = (
     SeatCron(
         "27,57 * * * *",
         "Resource check (seat cron): find CPU and memory leaks, overuse and misuse by agentihooks and the swarm, and "
-        "get them fixed. 1) This host: top sampled over a few seconds, docker stats where docker runs, and processes "
+        "get them fixed. First agentihooks duty-state claim {slug} 'resource check'; when it says refused another round "
+        "runs, so stop. 1) This host: top sampled over a few seconds, docker stats where docker runs, and processes "
         "by RSS and CPU; flag any agentihooks, ledger, hive, controller, scheduler, serena, claude, codex or test "
         "process above one core for ten minutes, any RSS that grew since the last check, orphans with no live owner, "
         "and parallel bursts that saturate the cores. 2) Cluster: kubectl top pods in agentihooks-swarm and the hive "
-        "namespaces against their requests and limits, restarts and OOM kills. 3) Compare with the previous reading "
-        "in {resources} and append the new one. 4) For every offender: a scouter proves the cause from live data and "
-        "the code, then file or rank the fix task, or close it as expected load with the evidence. Never kill a "
-        "shared ledger server or a live agent's process to cut load. " + QUIET,
+        "namespaces against their requests and limits, restarts and OOM kills. 3) Compare with the last reading "
+        "of this computer in agentihooks duty-state read {slug} readings, the newest at its end, and add the new one "
+        "with agentihooks duty-state append {slug} readings, its text on standard input. 4) For every offender: a "
+        "scouter proves the cause from live data and the code, then file or rank the fix task, or close it as expected "
+        "load with the evidence. Never kill a shared ledger server or a live agent's process to cut load. Where this "
+        "computer lacks that command the readings are in ~/.agentihooks/swarm/{slug}/master/resource-check.log. Last "
+        "agentihooks duty-state release {slug} 'resource check'. " + QUIET,
         _resources,
         ("top", "kubectl"),
     ),
     SeatCron(
         "19,49 * * * *",
-        "Task completion check (seat cron), your main duty, paused swarm or not. One whole round now, in this order, in "
-        "~/.agentihooks/swarm/{slug}/completion/; if you had to make it, tell {master} once that the list is empty on "
-        "this computer. Never judge a task yourself and never take a master's word. In commands and file names use a "
-        "task's number and short title with only letters, digits, spaces and dashes. 1) LIST. list.md names what is "
-        "worked on, one address per line; the master and you add and remove lines, you only what the master or the "
-        "operator named. No line, or every task proven: write no task pending into log.md, drop the holds of step 4 and "
-        "stop; a list that could not be read is not an empty one. "
-        "Take every task under each address, struck or not, but not those report.md calls proven. Of a ledger take the "
-        "open ones and those called done since the last report, on the first round those of the last day. 2) CHECK. "
-        "Delete files in claims/ older than 30 minutes, then claim each task by making its file there only if absent "
-        "(set -C); skip one already there. Start up to 5 task-completion-reviewer sub agents side by side, each with its "
+        "Task completion check (seat cron), your main duty, paused swarm or not. One whole round now, in this order. Its "
+        "list, report and log are in the swarm store, alike on every computer; text to save goes in on standard input. "
+        "Where this computer lacks the command agentihooks duty-state, use list.md, report.md, log.md and claims/ in "
+        "~/.agentihooks/swarm/{slug}/completion/ instead. First agentihooks duty-state claim {slug} 'completion round'; "
+        "when it says refused another round runs, so stop. Never judge a task yourself and never take a master's word. "
+        "In commands use a task's number and short title with only letters, digits, spaces and dashes. 1) LIST. "
+        "agentihooks duty-state read {slug} list names what is worked on, one address per line; the master and you add "
+        "lines with agentihooks duty-state append {slug} list and take them out with agentihooks duty-state remove "
+        "{slug} list, you only what the master or the operator named. No line, or every task proven: write no task "
+        "pending into the log, drop the holds of step 4 and go to the end; a list that could not be read is not an empty "
+        "one. Take every task under each address, struck or not, but not those the report calls proven. Of a ledger take "
+        "the open ones and those called done since the last report, on the first round those of the last day. 2) CHECK. "
+        "Claim each task with agentihooks duty-state claim {slug} 'TASK', free again after 30 minutes; skip one refused. "
+        "Start up to 5 task-completion-reviewer sub agents side by side, each with its "
         "addresses and at most 20 tasks by name; with more tasks take those checked longest ago first. 3) SAVE. Compare "
-        "with report.md, then write it whole, one line per task with its state, time checked, last step of 4 taken and "
-        "held id. Keep the lines of proven tasks, of tasks not checked now and of a list that could not be read. Remove "
-        "your claims. 4) POKE. Only for a task checked in this round that is not proven and has nobody on it or has not "
+        "with agentihooks duty-state read {slug} report, then save it whole with agentihooks duty-state write {slug} "
+        "report, one line per task with its state, time checked, last step of 4 taken and "
+        "held id. Keep the lines of proven tasks, of tasks not checked now and of a list that could not be read. End "
+        "your claims with agentihooks duty-state release {slug} 'TASK'. 4) POKE. Only for a task checked in this round "
+        "that is not proven and has nobody on it or has not "
         "moved: take the next step, one a round; a task that moved starts again at the first. A task has moved when its "
         "state or what is missing changed, or when a session, branch or pull request for it changed in the last hour. A "
         "task not checked, and one that is done and only waits for a rare event, gets the first step once and no other. "
@@ -182,10 +193,11 @@ CRONS = (
         "where that command is missing send POKE 2, BLOCKED WORK instead. Third: one mail a day to the operator with all "
         "ignored tasks in it, short and plain, each with its state and how long it is ignored, only with "
         "the notifications-send_email tool and only to the address already set up for this operator. If the tool or the "
-        "address is missing, write that into log.md and send nothing, by no other way. Note the mail there. Drop a "
+        "address is missing, write that into the log and send nothing, by no other way. Note the mail there. Drop a "
         "hold, agentihooks seat limits drop ID 'REASON' --slug {slug}, only by an id you kept, once its task is proven or no longer on the list; every other limit is the operator's. 5) LOG. "
-        "One line in log.md: time, counts, pokes, mails. If {master} is your own seat, act on the tasks instead of "
-        "poking. Apart from that mail: " + QUIET,
+        "One line with agentihooks duty-state append {slug} log: counts, pokes, mails; agentihooks duty-state read {slug} "
+        "log shows the earlier ones. If {master} is your own seat, act on the tasks instead of poking. However the round "
+        "ends, last agentihooks duty-state release {slug} 'completion round'. Apart from that mail: " + QUIET,
         _always,
     ),
 )
@@ -424,7 +436,6 @@ def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
         email=where.email.parent,
-        resources=where.resources,
         master=front_door.seat(where.slug),
     )
 
@@ -471,11 +482,13 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
     code owns with an older text. A cron this host lacks a payload file or
     executable for keeps every live cron on its schedule and adds none. A cron the swarm does not want, and every cron
     of a stopping or stopped swarm, is cancelled. A cron on a retired schedule on either seat, whoever made it, and the
-    retired slave report cron the code aimed at the slave seat are cancelled. The folder of the task completion check
-    is made with an empty list when it is missing."""
+    retired slave report cron the code aimed at the slave seat are cancelled. What this computer's
+    files hold of the duty state is brought over to the swarm store where it holds none."""
     where = place(config, home)
-    email = progress_email.read(swarm_store(on.state), where.email.parent.name, home)
-    where = replace(where, enabled=email and email["state"].get("enabled"))
+    store = swarm_store(on.state)
+    email = progress_email.read(store, where.email.parent.name, home)
+    readings = duty_state.bring(store, config.slug, home)
+    where = replace(where, enabled=email and email["state"].get("enabled"), readings=readings)
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []
@@ -496,9 +509,6 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
             else:
                 _drop(on, moved)
                 _settle(on, seat, cron, _text(cron, where), found)
-    completion = home / ".agentihooks" / "swarm" / config.slug / "completion"
-    (completion / "claims").mkdir(parents=True, exist_ok=True)
-    (completion / "list.md").touch()
     return kept
 
 
