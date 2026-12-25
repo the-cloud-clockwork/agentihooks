@@ -391,6 +391,20 @@ def test_a_stopping_or_sleeping_swarm_spawns_no_seat():
     assert runtime.spawned == []
 
 
+@pytest.mark.feature("dispatcher-kept-without-sleep-answer")
+def test_a_pass_with_no_sleep_answer_keeps_the_live_seat_and_ends_it_only_in_a_sleeping_swarm() -> None:
+    store, runtime = swarm(), FakeRuntime()
+    found = {**doc(priority()), "tasks": [{"id": "t1", "state": "done"}]}
+    run(store, runtime, found)
+    [seat] = seats(store)
+    config = store.config(SLUG)
+    dispatch_seat.run(SLUG, config, store, runtime, found, NOW + MINUTE, sleeping=None)
+    assert [kept.name for kept in seats(store) if kept.state != "finished"] == [seat.name]
+    store.redis.set(store.key(SLUG, "master-retired-tasks"), json.dumps(["t1"]))
+    ended = dispatch_seat.run(SLUG, config, store, runtime, found, NOW + 2 * MINUTE, sleeping=None)
+    assert ended == [f"ended dispatcher {seat.name}: {dispatch_seat.CLOSED}"]
+
+
 def test_a_distributed_controller_leaves_the_seat_to_the_workstation_hive():
     from scripts.swarm import controller, lease
     from scripts.swarm_v2.runtime.base import Placement, RuntimeRouter

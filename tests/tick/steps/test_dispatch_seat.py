@@ -29,7 +29,7 @@ def test_dispatch_seat() -> None:
         "runtime": "runtime",
         "doc": "doc",
         "now_ms": 7,
-        "sleeping": False,
+        "sleeping": True,
         "box": {},
     }
     step = next(step for step in masters.STEPS if step.name == "dispatch seat")
@@ -38,4 +38,7 @@ def test_dispatch_seat() -> None:
     assert masters.RAISED not in state["box"]
     panic[0] = None
     assert step.call(fake, state.get) == ["dispatched"]
-    assert calls == [(dispatch_seat.run, "sw", state["config"], "store", "runtime", "doc", 7, False)]
+    assert calls == [(dispatch_seat.run, "sw", state["config"], "store", "runtime", "doc", 7, None)]
+    state["box"]["sleeping"] = True
+    assert step.call(fake, state.get) == ["dispatched"]
+    assert calls[1][-1] is True

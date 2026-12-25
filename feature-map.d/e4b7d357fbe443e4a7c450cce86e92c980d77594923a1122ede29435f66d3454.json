@@ -1,0 +1,10 @@
+{
+  "id": "dispatcher-kept-without-sleep-answer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "When a tick pass ends without an answer from its sleeping step, the dispatch seat step asks whether the swarm sleeps itself, so a slow store no longer ends the live dispatcher.",
+  "seam": "scripts.swarm.dispatch_seat.run called by the dispatch seat step in scripts.tick.steps.masters",
+  "tests": [
+    "tests/swarm/test_dispatch_seat.py::test_a_pass_with_no_sleep_answer_keeps_the_live_seat_and_ends_it_only_in_a_sleeping_swarm"
+  ]
+}
