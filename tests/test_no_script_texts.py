@@ -11,7 +11,7 @@ import pytest
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 TEXT = re.compile(r"\bredis\.(?:p?call|error_reply|status_reply)\s*\(")
-SENT_BY = frozenset({"eval", "evalsha", "eval_ro", "evalsha_ro", "register_script"})
+SENT_BY = frozenset({"eval", "evalsha", "eval_ro", "evalsha_ro", "register_script", "script_load", "execute_command"})
 
 
 def script_lines(source: str) -> list[int]:
@@ -45,6 +45,7 @@ def test_no_source_file_holds_a_script_text_or_sends_one() -> None:
         "NOT_HERE = \"return redis.error_reply('no')\"\n",
         "def run(client, text):\n    return client.eval(text, 0)\n",
         "def load(client, text):\n    return client.register_script(text)\n",
+        "def send(client, text):\n    return client.execute_command('EVAL', text, 0)\n",
     ],
 )
 def test_a_planted_script_is_found(source: str) -> None:
