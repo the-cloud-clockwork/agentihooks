@@ -7689,6 +7689,9 @@
       "origin": "inventory",
       "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted.",
       "seam": "The inbox address check",
+      "rules": [
+        "inbox-refusal-reads-every-name"
+      ],
       "tests": [
         "tests/inbox/test_addresses.py::test_a_refusal_lists_the_seat_holders_and_never_reads_every_minted_name",
         "tests/inbox/test_addresses.py::test_unknown_destination_is_refused_with_sender_swarm_addresses_and_nothing_stored",
