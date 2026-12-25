@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from hooks.context import profile_chain
+from scripts.feature_checks import google_secret_skipped
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -55,6 +56,7 @@ def bundle(root: Path, script: str, entry: str = ENTRY) -> dict[str, Any]:
 def test_the_check_passes_only_when_check_and_install_skip_and_say_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, expected: bool
 ) -> None:
+    assert fresh_proof.CHECKS[CHECK] is google_secret_skipped.skipped
     state = bundle(tmp_path, script)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "login"))
     monkeypatch.setenv("SESSION_ONLY", "1")
