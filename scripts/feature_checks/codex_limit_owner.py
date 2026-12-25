@@ -57,7 +57,11 @@ def _left(*steps: Step) -> int | None:
 
 def kept() -> bool:
     """Whether his limit stays through installs and a removal, and an install sets and removes its own."""
-    with patch("scripts.targets.codex_target.clear_managed_mcp"), redirect_stdout(StringIO()):
+    with (
+        patch("scripts.targets.codex_target.clear_managed_mcp"),
+        patch("scripts.targets._common.managed_mcp_names", return_value=[]),
+        redirect_stdout(StringIO()),
+    ):
         return (
             _left(_install) == LEAST
             and _left(_install, _install, _remove) is None
