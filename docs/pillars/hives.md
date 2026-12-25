@@ -2439,6 +2439,19 @@ older than 15 seconds or nobody at that subject, the first hub answers the claim
 seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
 December the one with the loops was late 13 of 13 times, the other 1 of 7.
 
+A hub that stands still longer than its leases live loses some of them to the other hub, and then no hub is free. On 25
+December such a split stood 78 minutes. The hub with fewer loops ends it, at a tie the one with the greater pod name
+(`scripts/hub/split_loops.py`): once one other hub held all the other loops unchanged for 30 seconds, each of its loops
+gives its lease back at the start of a round, never while its handler works, and only while every lease of the other hub
+has more than half its life left. The other hub takes them within five seconds, so a split lasts under a minute. A lease
+nobody takes comes back after 30 seconds, or at once when the other hub is gone, and is tried again after a minute, three
+times, then every ten minutes. `hive-loss` counts how long a hive was silent and starts anew at each move, so it goes 75
+seconds after it was taken and not again within ten minutes. The hub with few loops reads the other leases every five
+seconds while a split stands; with all loops on one hub nobody reads them. The hub log says `hub: the loops are split, 3
+at <pod> and 15 at <pod>`, `<loop>: lease given by <pod> to <pod>` for each loop, and `hub: no hub was free of loops for a
+minute` when a split lasts. `hub: the leases of the other hub are not read` and `hub: the lease of reactor <loop> is not
+given` mean that a look or a gift failed.
+
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way

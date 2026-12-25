@@ -40,6 +40,7 @@ class Lease:
             raise ValueError("lease ttl must be a positive integer")
         self.name = name
         self.holder = holder
+        self.handed = False
         self._store = store
         self._ttl_ms = ttl_ms
         self._clock = clock
@@ -51,20 +52,24 @@ class Lease:
         try:
             if entry is None:
                 self._store.create(self.name, claim)
+                self.handed = False
                 return True
             current = LeaseState.decode(entry.value)
             if current.holder != self.holder and current.expires_ms > now:
                 return False
             self._store.update(self.name, claim, entry.revision)
+            self.handed = current.holder != self.holder and not current.expires_ms
             return True
         except StateConflict:
             return False
 
-    def release(self) -> None:
+    def release(self) -> bool:
+        """Give the lease back and say whether that was written."""
         entry = self._store.get(self.name)
         if entry is None or LeaseState.decode(entry.value).holder != self.holder:
-            return
+            return False
         try:
             self._store.update(self.name, LeaseState(self.holder, 0).encode(), entry.revision)
         except StateConflict:
-            return
+            return False
+        return True
