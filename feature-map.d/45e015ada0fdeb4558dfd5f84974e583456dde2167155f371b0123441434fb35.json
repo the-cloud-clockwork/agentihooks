@@ -13,6 +13,7 @@
     "tests/swarm/test_master_lock.py::test_the_last_master_brought_back_by_hand_releases_the_lock",
     "tests/swarm/test_master_starters_race.py::test_the_tick_master_step_waits_while_the_last_master_is_brought_back_by_hand",
     "tests/swarm/test_master_starters_race.py::test_a_master_started_during_the_question_keeps_the_last_one_from_coming_back",
-    "tests/swarm/test_master_starters_race.py::test_a_last_master_still_starting_is_resumed_only_past_its_start_deadline"
+    "tests/swarm/test_master_starters_race.py::test_a_last_master_still_starting_is_resumed_only_past_its_start_deadline",
+    "tests/swarm/test_woken_slave_revive_lock.py::test_the_registered_check_fails_once_the_revive_is_lost_or_the_hand_start_unlocked"
   ]
 }

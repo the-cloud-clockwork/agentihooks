@@ -168,6 +168,7 @@ from scripts.feature_checks import (
     wait_ends_leases,
     week_only_caps,
     week_only_ranking,
+    woken_slave_revive_lock,
     worker_tools_copy,
     workflow_secret_names,
 )
@@ -1184,6 +1185,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
     "master-revive-elsewhere": master_revive_elsewhere.served,
     "killed-master-wakes-its-slave": killed_master_wakes.woken,
+    "woken-slave-revive-lock": woken_slave_revive_lock.kept_and_locked,
     "master-seat-words": fresh_checks.master_seat_words,
     "hive-pod-terminals": hive_pod_terminals.reached,
     "hive-request-names-pod": _hive_request_names_pod,
