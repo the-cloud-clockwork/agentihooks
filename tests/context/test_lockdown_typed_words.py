@@ -6,7 +6,14 @@ from typing import Any
 import pytest
 
 from hooks import hook_manager
-from hooks.context import branch_guard, ci_manifesto, prod_lockdown, scheduled_prompts
+from hooks.context import (
+    branch_guard,
+    ci_manifesto,
+    master_coding,
+    operator_mode,
+    prod_lockdown,
+    scheduled_prompts,
+)
 from hooks.targets.normalizer import normalize_payload
 from scripts.feature_checks import lockdown_typed_words
 from scripts.inbox.store import Item
@@ -144,6 +151,27 @@ def test_the_registered_fresh_session_check_passes_on_the_installed_hook() -> No
 @pytest.mark.feature("lockdown-typed-words-only")
 def test_the_check_fails_on_a_hook_that_reads_pasted_words(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(order_limits, "typed_only", str)
+    assert not lockdown_typed_words.holds()
+
+
+@pytest.mark.feature("guard-words-outside-paste")
+@pytest.mark.parametrize(
+    ("owner", "step"),
+    [
+        (hook_manager, "_prompt_signals"),
+        (hook_manager, "_prompt_controls"),
+        (hook_manager, "_arm_gate_lifts"),
+        (hook_manager, "_prompt_claude_md_cap"),
+        (hook_manager, "_prompt_quota_policy"),
+        (master_coding, "observe"),
+        (operator_mode, "switch"),
+    ],
+)
+def test_the_check_fails_when_a_step_opens_nothing(monkeypatch: pytest.MonkeyPatch, owner: Any, step: str) -> None:
+    def deaf(*_: Any) -> str:
+        return ""
+
+    monkeypatch.setattr(owner, step, deaf)
     assert not lockdown_typed_words.holds()
 
 
