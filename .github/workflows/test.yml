@@ -5142,6 +5142,7 @@ jobs:
       # A test workspace borrows this checkout's objects and cannot fetch a missing one.
       - name: Fetch the old list a test reads
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        env: *low-speed
         run: git log -1 -m -p --format= -- tests/redis_double_allowed.txt > /dev/null
 
       - name: Take the helper scripts from the workflow revision
