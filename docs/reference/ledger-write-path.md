@@ -102,7 +102,7 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Client imports in each command | about 0.9 s of CPU | Since 24 December the command loads only its own code, about half the processor time ([issue 16523](https://github.com/the-cloud-clockwork/agentihooks/issues/16523)) |
 | Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once; since 24 December the client asks the writer, 0.01 s |
 | The write itself in the writer | 0.26 to 0.54 s | Every write |
-| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records. Since 25 December `refresh.read_ahead` reads those records in at most three queries for both copies, where one query per container took 32 to 55 round trips |
+| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records. Since 25 December `refresh.read_ahead` reads those records in two queries for both copies, and one more for each container those two did not foresee, such as one that gained a key before its last, where one query per container took 32 to 55 round trips |
 | Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
 | Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |

@@ -20,6 +20,17 @@ PATHS_KEPT = 5000
 CHUNK = 5000
 
 
+@dataclass
+class Ahead:
+    """The rows one change reached, read together: the stored row of each path looked up, and the child rows of the
+    root, of each container the change names, of each that lost a child and of each list with a changed plain
+    element."""
+
+    looked: set[str]
+    stored: dict[str, tuple[Any, ...]]
+    below: dict[str, list[tuple[Any, ...]]]
+
+
 def record(connection: Connection, slug: str, generation: int, paths: list, kept: int) -> None:
     stored = encode(sorted(paths)) if len(paths) <= PATHS_KEPT else "null"
     connection.execute(RECORD, (slug, generation, stored))
@@ -66,7 +77,7 @@ def build(
     old: Any,
     dirty: set[str],
     changed: set[str] | None = None,
-    ahead: "Ahead | None" = None,
+    ahead: Ahead | None = None,
 ) -> list[tuple[Any, Any]]:
     """The children of the container at path as stored now, reusing each child of its old value that no change
     reached; given the changed paths, an object child rereads only the keys they reach."""
@@ -90,7 +101,7 @@ def build(
 
 
 def reused(
-    connection: Connection, slug: str, path: str, kind: str, old: Any, paths: set[str], ahead: "Ahead | None" = None
+    connection: Connection, slug: str, path: str, kind: str, old: Any, paths: set[str], ahead: Ahead | None = None
 ) -> Any:
     """The container at path as stored now, rereading only the children paths reach; None when the caller must reread
     every child."""
@@ -107,7 +118,7 @@ def patched(
     path: str,
     old: dict[str, Any],
     paths: set[str],
-    ahead: "Ahead | None" = None,
+    ahead: Ahead | None = None,
 ) -> dict[str, Any] | None:
     """The object at path as stored now, rereading only the keys paths reach in their stored order; None when the
     object itself changed, a reached key is gone or a new key is stored anywhere but last, so the caller rereads
@@ -143,7 +154,7 @@ def beneath(paths: set[str], path: str) -> set[str]:
     return {changed for changed in paths if changed == path or changed.startswith(path[:-1] + ",")}
 
 
-def refreshed(connection: Connection, slug: str, state: dict, paths: set, ahead: "Ahead") -> dict | None:
+def refreshed(connection: Connection, slug: str, state: dict, paths: set, ahead: Ahead) -> dict | None:
     """The ledger state as stored now, given the changed paths and the rows read ahead for them; None when the state
     lacks a container the store holds."""
     try:
@@ -170,24 +181,20 @@ def batched(connection: Connection, slug: str, columns: str, column: str, wanted
         yield from connection.execute(query, [value for _ in TABLES for value in (slug, *chunk)])
 
 
-@dataclass(frozen=True)
-class Ahead:
-    """The rows one change reached, read together: the stored row of each path looked up, and the child rows of the
-    root, of each container the change names and of each that lost a child."""
-
-    looked: set[str]
-    stored: dict[str, tuple[Any, ...]]
-    below: dict[str, list[tuple[Any, ...]]]
-
-
 def read_ahead(connection: Connection, slug: str, paths: set[str]) -> Ahead:
     """The rows a refresh over the changed paths reads, in one query for the paths they touch and one for the child
     rows, each per CHUNK values."""
     looked: set[str] = touched(paths)
     stored = stored_rows(connection, slug, looked)
-    reread = {path if path in stored else encode(json.loads(path)[:-1]) for path in paths}
-    containers = {path for path in reread if path in stored and stored[path][1] != "value"}
-    return Ahead(looked, stored, rows_below(connection, slug, {ROOT, *containers}))
+    kinds: dict[str, str] = {path: row[1] for path, row in stored.items()}
+    reread: set[str] = {ROOT}
+    for path in paths:
+        above = encode(json.loads(path)[:-1])
+        if kinds.get(path, "value") != "value":
+            reread.add(path)
+        elif kinds.get(above) == "array" or (path not in kinds and kinds.get(above) == "object"):
+            reread.add(above)
+    return Ahead(looked, stored, rows_below(connection, slug, reread))
 
 
 def below(connection: Connection, slug: str, path: str, ahead: Ahead | None) -> list[tuple[Any, ...]]:
@@ -207,7 +214,7 @@ def looked_up(connection: Connection, slug: str, paths: set[str], ahead: Ahead |
 
 
 def reached(
-    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: "Ahead | None" = None
+    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: Ahead | None = None
 ) -> list[tuple[int, str]] | None:
     """The position and path of each child of the array at path that paths reached, children added at its end last;
     None when the array itself changed or a child was removed, moved or added anywhere else."""
@@ -247,7 +254,7 @@ def rebuilt(connection: Connection, slug: str, path: str, old: list, paths: set)
 
 
 def relisted(
-    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: "Ahead | None" = None
+    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: Ahead | None = None
 ) -> list[Any] | None:
     """The array at path as stored now, rereading only the keys paths reach in each child they reached; None as
     ``reached`` gives it."""

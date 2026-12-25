@@ -347,14 +347,14 @@ def test_a_refresh_of_both_copies_reads_the_reached_rows_in_three_queries_at_mos
 def test_rows_read_ahead_hold_the_children_of_the_containers_a_change_names_or_took_a_child_from(
     tmp_path: Path,
 ) -> None:
-    repo = probed(tmp_path, {"kept": {"a": 1}, "new": {"b": {"c": 2}}, "value": 3, "less": {"d": 4}})
-    changed = [["new"], ["new", "b"], ["new", "b", "c"], ["value"], ["less", "gone"]]
+    repo = probed(tmp_path, {"kept": {"a": 1}, "new": {"b": {"c": 2}}, "value": 3, "less": {"d": 4}, "plain": [5, 6]})
+    changed = [["new"], ["new", "b"], ["new", "b", "c"], ["value"], ["less", "gone"], ["plain", ["index", 1, 0]]]
     paths = {refresh.encode([*PROBE, *parts]) for parts in changed}
     with repo.connect() as connection:
         ahead = refresh.read_ahead(connection, "ledger", paths)
         for parent, below in ahead.below.items():
             assert below == refresh.child_rows(connection, "ledger", parent)
-    named = [["new"], ["new", "b"], ["less"]]
+    named = [["new"], ["new", "b"], ["less"], ["plain"]]
     assert set(ahead.below) == {refresh.ROOT, *(refresh.encode([*PROBE, *parts]) for parts in named)}
     assert ahead.looked == refresh.touched(paths)
     assert refresh.encode([*PROBE, "less", "gone"]) not in ahead.stored
