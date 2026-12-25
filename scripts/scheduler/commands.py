@@ -103,7 +103,7 @@ def moment(text: str) -> float:
     return parsed.timestamp()
 
 
-def describe(record: dict) -> dict:
+def describe(record: dict[str, Any]) -> dict[str, Any]:
     view = {key: record[key] for key in ("id", "kind", "state", "owner", "payload", "due")}
     view["targets"] = [{k: v for k, v in slot.items() if k not in ("id", "signal")} for slot in record["slots"]]
     if record["kind"] == "cron":
@@ -124,7 +124,7 @@ def _reachable(scheduler: Scheduler, slot: Slot) -> None:
         raise CommandError(str(exc)) from None
 
 
-def _arm(entry: Entry, slot: Slot, now: float) -> dict:
+def _arm(entry: Entry, slot: Slot, now: float) -> dict[str, Any]:
     signal = entry.limit_reached if entry.record["kind"] == "stopwatch" else entry.timeout
     try:
         signal.connect(slot)
@@ -152,7 +152,7 @@ def add_timer(
     delay: float | None = None,
     at: float | None = None,
     now: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
@@ -162,7 +162,7 @@ def add_timer(
 
 def start_stopwatch(
     scheduler: Scheduler, owner: str, slot: Slot, message: str, *, limit: float, now: float | None = None
-) -> dict:
+) -> dict[str, Any]:
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
@@ -179,7 +179,7 @@ def add_cron(
     expression: str,
     timezone: str = "UTC",
     now: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
     from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
 
@@ -196,7 +196,7 @@ def add_cron(
     return _arm(entry, slot, now)
 
 
-def entries(scheduler: Scheduler, kind: str) -> list[dict]:
+def entries(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:
     return sorted(
         (describe(record) for record in scheduler.records() if record["kind"] == kind and record["state"] in OPEN),
         key=lambda view: view["due"],
@@ -221,7 +221,7 @@ def _open(scheduler: Scheduler, kind: str, entry_id: str) -> Entry:
     return entry
 
 
-def cancel(scheduler: Scheduler, kind: str, entry_id: str) -> dict:
+def cancel(scheduler: Scheduler, kind: str, entry_id: str) -> dict[str, Any]:
     """Cancel an open schedule of this document. The write itself checks the state, so a row that moves to a swarm's
     document at the same moment is never reported cancelled while its copy still fires."""
     entry = _open(scheduler, kind, entry_id)
@@ -287,12 +287,12 @@ def withdraw(scheduler: Scheduler, kind: str, entry_id: str) -> dict[str, Any]:
         raise
 
 
-def stop_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict:
+def stop_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict[str, Any]:
     entry = _open(scheduler, "stopwatch", entry_id)
     entry.stop(now=now)
     return show_stopwatch(scheduler, entry_id)
 
 
-def show_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict:
+def show_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict[str, Any]:
     entry = _get(scheduler, "stopwatch", entry_id)
     return {**describe(entry.record), "elapsed": entry.elapsed(now=now)}
