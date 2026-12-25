@@ -421,7 +421,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     assert budget.calls == [
         ("operator_mode", hm._operator_mode, (payload, typed)),
         ("master_coding", hm._master_coding, (payload, typed)),
-        ("prod_bypass", hm._prompt_prod_bypass, (payload, "s")),
+        ("prod_bypass", hm._prompt_prod_bypass, (payload, "s", typed)),
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         ("amygdala", hm._prompt_amygdala, ("s",)),
