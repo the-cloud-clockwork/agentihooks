@@ -55,6 +55,31 @@ def _retire(store, slug, agent, exit_text):
     store.put_agent(slug, replace(agent, state="finished"))
 
 
+def _end(slug, store, seat, why=CLOSED):
+    # ok: feature-master-ending-one-module
+    store.put_agent(slug, replace(seat, state="finished"))
+    return f"ended dispatcher {seat.name}: {why}"
+
+
+def _end(slug: str, store: Any, agent: AgentRecord) -> list[str]:
+    store.clear_handoff(slug, agent.task)
+    # ok: feature-master-ending-one-module
+    store.put_agent(slug, replace(agent, state="finished"))
+    return [agent.name]
+
+
+def close(store: Any, slug: str, ended: expert_lineage.Lineage, text: str) -> None:
+    for agent in store.agents(slug):
+        if agent.name == ended.ended_by and agent.state != "finished":
+            # ok: feature-master-ending-one-module
+            store.put_agent(slug, replace(agent, state="finished"))
+
+
+def _end_of_a_master(store, slug, master):
+    # ruleid: feature-master-ending-one-module
+    store.put_agent(slug, replace(master, state="finished"))
+
+
 def failed_launch(store, spec, agent, now_ms):
     try:
         # ok: feature-master-ending-one-module
