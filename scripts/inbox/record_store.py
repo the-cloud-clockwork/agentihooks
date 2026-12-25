@@ -60,9 +60,16 @@ class BucketRecords(RecordReader, Protocol):
 class Answering(Records):
     """Records whose bus failures are Redis errors. logins names the bucket of the login keys, when there is one beside."""
 
-    def __init__(self, bus: Any, bucket: str, logins: str = "", run: Callable[[Any], Any] | None = None) -> None:
-        super().__init__(bus, bucket, run)
-        self.logins: Answering = Answering(bus, logins, run=run) if logins else self
+    def __init__(
+        self,
+        bus: Any,
+        bucket: str,
+        logins: str = "",
+        run: Callable[[Any], Any] | None = None,
+        believed_s: float = 0.0,
+    ) -> None:
+        super().__init__(bus, bucket, run, believed_s)
+        self.logins: Answering = Answering(bus, logins, run=run, believed_s=believed_s) if logins else self
 
     def of(self, key: str) -> "Answering":
         """The records that hold a key, these or the login ones beside them."""

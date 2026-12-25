@@ -1,0 +1,14 @@
+rules:
+  - id: hook-reader-asks-leader-for-each-key
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      The reader a hook opens must believe the leader of the records for a while. Without believed_s every single key
+      is one request to the stream's leader, and a key that does not exist is counted there as an error: on 25 December
+      one hook before a tool call made 65 leader requests, 5 of them failing, and server 1 answered 117 of 254 requests
+      a second with an error. Pass believed_s to Answering.
+    paths:
+      include:
+        - /scripts/inbox/hook_records.py
+        - '**/hook-reader-asks-leader-for-each-key*.py'
+    pattern-regex: 'Answering\((?![^)\n]*believed_s=)[^)\n]*\)'

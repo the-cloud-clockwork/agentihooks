@@ -192,3 +192,17 @@ def test_a_reader_that_is_not_of_a_short_program_reads_one_key_from_the_leader(
 
     assert [record.value for record in found] == [b"one", None]
     assert (kinds[GET], kinds[INFO]) == (2, 0)
+
+
+@pytest.mark.feature("hooks-ask-the-leader-once")
+def test_the_mark_covers_every_record_of_a_step_the_reader_stored(bus: Any, bucket: str) -> None:
+    reader = brief(bus, bucket)
+
+    def store(step: Any) -> None:
+        for key in ("first", "second", "third"):
+            step.put(key, b"stored")
+
+    reader.records.run(store)
+
+    stored = Answering(bus, bucket).many(["first", "second", "third"])
+    assert reader.records._mark >= max(record.revision for record in stored.values())

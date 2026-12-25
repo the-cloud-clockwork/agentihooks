@@ -207,7 +207,10 @@ def parts_of(key: str) -> list[str]:
 
 
 class Records:
-    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None) -> None:
+    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None, believed_s: float = 0.0) -> None:
+        """With believed_s, what the stream's leader says about its last sequence is believed that long, and within it
+        every read, of one key too, is a direct answer of a server that holds at least the mark: that sequence, the
+        one a later answer named or the one of this reader's own write."""
         self._bus = bus
         self._run_call = run
         self.bucket = bucket
@@ -217,6 +220,8 @@ class Records:
         self._api = nkey.api_name(bus._config.credentials)
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
         self._consumers = self._api == nkey.DEFAULT_API
+        self._believed_s = believed_s if self._direct else 0.0
+        self._mark, self._marked_at = -1, -math.inf
 
     @property
     def _by_consumer(self) -> bool:
@@ -276,8 +281,8 @@ class Records:
     async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
         """The gate is asked for with every page, because an answer that holds nothing does not say how far its server
         is. What an answer had no room for is asked for again. A login that may not ask for such an answer reads key by
-        key, so not of one moment."""
-        if len(keys) <= 1 or not self._direct:
+        key, so not of one moment. One key is asked of the leader, unless the leader is believed for a while."""
+        if not self._direct or (len(keys) <= 1 and not self._believed_s):
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
@@ -315,8 +320,20 @@ class Records:
         return {name: last for name, last in found.items() if last is not None}
 
     async def _newest(self) -> int:
-        """The sequence of the last message the stream's leader stored."""
-        return (await nats_batch.newest(self._bus._js, self._stream))[0]
+        """The sequence of the last message the stream's leader stored, or the mark while the leader is believed."""
+        asked = time.monotonic()
+        if asked - self._marked_at < self._believed_s:
+            return self._mark
+        newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
+        if not self._believed_s:
+            return newest
+        self._marked_at = asked
+        return self._seen(newest)
+
+    def _seen(self, sequence: int) -> int:
+        """The mark, raised to a sequence a server held."""
+        self._mark = max(self._mark, sequence)
+        return self._mark
 
     async def _caught_up(
         self, subjects: list[str], leader: asyncio.Future[int], **start: int
@@ -325,7 +342,7 @@ class Records:
         answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
         Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
         once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
-        its whole read."""
+        its whole read. The sequence the answer names raises the mark of a reader that believes the leader."""
         found = await self._together(subjects, **start)
         ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
@@ -334,6 +351,8 @@ class Records:
                 break
             await asyncio.sleep(LAG_S * 2**turn)
             found = await self._together(subjects, **start)
+        if self._believed_s:
+            self._seen(found[1])
         return found
 
     async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
@@ -611,8 +630,11 @@ class Records:
                 await nc.publish(subject, data, headers=batch)
                 continue
             answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
-            if answer.data and (error := json.loads(answer.data).get("error")):
+            stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
+            if error := stored.get("error"):
                 raise APIError.from_error(error)
+            if self._believed_s:
+                self._seen(int(stored.get("seq") or 0))
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
