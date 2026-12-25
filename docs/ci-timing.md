@@ -2108,7 +2108,7 @@ The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch
 gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 ```
 
-Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
+Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. It first counts those files on their own, two hundred to a checker process. Only a file above its recorded errors is counted again, in its run of all sources and then alone, and it is refused when every count is above. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
 ### Automatic worker selection
 
