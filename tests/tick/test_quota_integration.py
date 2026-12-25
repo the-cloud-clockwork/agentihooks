@@ -19,19 +19,17 @@ from scripts.tick.deadline import Deadline
 from tests.swarm.test_quota_notice import agent, messages
 from tests.swarm.test_quota_notice import store as quota_store
 from tests.swarm.test_tick import FakeLedger
+from tests.tick.head_base import head_base
 
 store = quota_store
 
 
-def _git(root: Path, *args: str, check: bool = True) -> str:
-    return subprocess.run(["git", *args], cwd=root, check=check, capture_output=True, text=True).stdout
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
 
 
 def _base_source(root: Path) -> str:
-    """The capacity module at the commit where HEAD left dev, or at HEAD's parent in a shallow checkout that holds no
-    common commit, so the base is never newer than HEAD."""
-    base = _git(root, "merge-base", "HEAD", "origin/dev", check=False).strip() or "HEAD^"
-    return _git(root, "show", f"{base}:scripts/swarm/capacity.py")
+    return _git(root, "show", f"{head_base(root)}:scripts/swarm/capacity.py")
 
 
 @pytest.fixture

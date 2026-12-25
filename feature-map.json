@@ -5056,6 +5056,7 @@
         "tests/swarm/test_tick_load.py::test_the_budget_only_shrinks_against_its_base",
         "tests/swarm/test_tick_load.py::test_the_base_budget_fetches_dev_when_origin_dev_is_missing",
         "tests/swarm/test_tick_load.py::test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names",
+        "tests/swarm/test_tick_load.py::test_a_budget_lowered_on_dev_after_the_head_left_it_is_not_the_heads_base",
         "tests/swarm/test_tick_load.py::test_a_raised_budget_is_refused",
         "tests/swarm/test_tick_load.py::test_an_equal_or_lower_budget_is_accepted"
       ],

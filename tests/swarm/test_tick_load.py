@@ -21,6 +21,7 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, Sw
 from tests.swarm.test_delivery import FakeHerdr
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 from tests.swarm.tick_scenarios.test_characterisation import BASE_MS, github_reply
+from tests.tick.head_base import head_base
 
 tick_module = importlib.import_module("scripts.swarm.tick")
 ROOT = Path(__file__).resolve().parents[2]
@@ -179,10 +180,11 @@ def budget() -> float:
 
 
 def base_revision() -> str:
-    """The integration branch when it resolves, else the base commit a CI lab lease names, else dev after a fetch."""
+    """Where HEAD left the integration branch when that resolves, else the base commit a CI lab lease names, else where
+    HEAD left dev after a fetch."""
     resolved = subprocess.run(["git", "rev-parse", "--verify", "origin/dev"], cwd=ROOT, capture_output=True, text=True)
     if resolved.returncode == 0:
-        return "origin/dev"
+        return head_base(ROOT)
     if leased := os.environ.get("CI_LAB_BASE"):
         return leased
     fetched = subprocess.run(
@@ -192,7 +194,7 @@ def base_revision() -> str:
         text=True,
     )
     assert fetched.returncode == 0, f"origin/dev does not resolve and fetching dev failed: {fetched.stderr}"
-    return "origin/dev"
+    return head_base(ROOT)
 
 
 def base_budget() -> float:
@@ -243,6 +245,7 @@ def test_the_base_budget_fetches_dev_when_origin_dev_is_missing(monkeypatch: pyt
     answers = {
         "rev-parse": (128, "", "fatal: Needed a single revision"),
         "fetch": (0, "", ""),
+        "merge-base": (0, "b" * 40, ""),
         "ls-tree": (0, f"{relative}\n", ""),
         "show": (0, json.dumps({"pass_budget_s": 123.5}), ""),
     }
@@ -283,6 +286,34 @@ def test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_name
         check_budget(budget(), base_budget())
     git("update-ref", "refs/remotes/origin/dev", "HEAD")
     assert base_budget() == 124.0
+
+
+@pytest.mark.feature("swarm-tick-pass-budget")
+@pytest.mark.parametrize("shared", [True, False], ids=["common base", "no common commit"])
+def test_a_budget_lowered_on_dev_after_the_head_left_it_is_not_the_heads_base(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shared: bool
+) -> None:
+    def git(*args: str) -> None:
+        command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+        subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
+
+    def commit(seconds: float) -> None:
+        held.write_text(json.dumps({"pass_budget_s": seconds}))
+        git("add", held.name)
+        git("commit", "-q", "--allow-empty", "-m", f"budget {seconds}")
+
+    held = tmp_path / BUDGET.name
+    git("init", "-q", "-b", "head")
+    commit(124.0)
+    git("checkout", "-q", *(["-b", "dev"] if shared else ["--orphan", "dev"]))
+    commit(100.0)
+    git("update-ref", "refs/remotes/origin/dev", "dev")
+    git("checkout", "-q", "head")
+    commit(124.0)
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "BUDGET", held)
+    assert base_budget() == 124.0
+    check_budget(budget(), base_budget())
 
 
 @pytest.mark.feature("swarm-tick-pass-budget")
