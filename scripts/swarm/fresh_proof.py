@@ -47,7 +47,14 @@ from scripts.feature_checks import (
     server_reload,
     slave_seat_mail,
 )
-from scripts.swarm import fresh_checks, hash_pages, lab_backlog_check, lab_room_check, lab_start_check
+from scripts.swarm import (
+    fresh_checks,
+    hash_pages,
+    lab_backlog_check,
+    lab_room_check,
+    lab_start_check,
+    recorded_launch_check,
+)
 from scripts.swarm.store import ROOT, SwarmError
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
@@ -971,7 +978,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "batch-read-current": fresh_checks.batch_read_current,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "removed-hook-text": removed_hook_text.silent,
-    "recorded-launch-kept": fresh_checks.recorded_launch_kept,
+    "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
