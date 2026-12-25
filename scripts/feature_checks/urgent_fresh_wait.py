@@ -23,15 +23,16 @@ def named() -> bool:
 
     waiting = _row(WAITING, awaiting=fresh_proof.FRESH, fresh_check="fresh-receipt-rule")
     phases = [{"id": "p", "title": "p", "depends_on": []}]
-    doc = {"overview": "", "tasks": [waiting, _row(READY)], "phases": phases}
+    doc: dict[str, Any] = {"overview": "", "tasks": [waiting, _row(READY)], "phases": phases}
     kept: dict[str, str] = {}
     store: Any = MagicMock()
     store.key.return_value = SLUG
     store.config.return_value = SwarmConfig(SLUG, "/gone", 1, 0)
     store.redis.get.side_effect = kept.get
     store.redis.set.side_effect = kept.__setitem__
-    with patch.object(urgent_hold, "hives_full", return_value=""):
-        urgent_hold.observe(store, SLUG, doc, 0)
-        held = urgent_hold.observe(store, SLUG, doc, LATER_MS)
-    reported = [finding.id for finding in urgent_hold.findings(store, SLUG)]
+    health: Any = urgent_hold
+    with patch.object(health, "hives_full", return_value=""):
+        health.observe(store, SLUG, doc, 0)
+        held: dict[str, Any] = health.observe(store, SLUG, doc, LATER_MS)
+    reported = [finding.id for finding in health.findings(store, SLUG)]
     return reported == [f"urgent-unclaimable/{READY}"] and held[WAITING]["why"] == fresh_proof.reason(waiting)
