@@ -246,7 +246,7 @@ def test_a_check_that_asks_for_no_gate_grade_reads_no_run(monkeypatch: pytest.Mo
     assert opened == []
 
 
-ON_DEV = {"details_url": RUN_LINK, "check_suite": {"head_branch": "dev"}}
+ON_DEV: dict[str, Any] = {"details_url": RUN_LINK, "check_suite": {"head_branch": "dev"}}
 
 
 @pytest.mark.feature("lab-reads-graded-commit")
