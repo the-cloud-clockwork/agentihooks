@@ -14,7 +14,10 @@ own() {
   cp -r "$RULES" "$copy/rules"
   : > "$copy/.semgrepignore"
   (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-  semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
+  local code=0 report="$RUNNER_TEMP/semgrep-own.json"
+  semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" --json-output="$report" . || code=$?
+  [[ "$code" == 0 ]] || jq -r '.errors[] | "Semgrep \(.level) \(.type | tostring): \(.rule_id // "no rule") on \(.path // "no file"): \(.message)"' "$report" >&2 || true
+  return "$code"
 }
 
 baseline() {
