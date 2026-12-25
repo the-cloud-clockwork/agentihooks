@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from typing import Any
 
 from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
 from scripts.events.config import BusConfig
@@ -301,7 +302,9 @@ def publish(item, names=None) -> None:
 class SeatFeed:
     """Keep durable receipts until Redis records session confirmation or explicit settlement."""
 
-    def __init__(self, opener: Callable[[], Bus], store, me: str, session: str, seat: Callable[[], str] | None = None):
+    def __init__(
+        self, opener: Callable[[], Bus], store: Any, me: str, session: str, seat: Callable[[], str] | None = None
+    ) -> None:
         self._opener = opener
         self._store = store
         self._seat = seat or (lambda: seat_of(store, me))
