@@ -431,7 +431,7 @@ def test_the_direct_importers_setting_measures_only_changes_and_their_direct_imp
     monkeypatch.delenv(type_gate.DIRECT_IMPORTERS)
     assert type_gate.main(command) == 0
     assert json.loads(measured.read_text()) == {**recorded, "hooks/far.py": 1, "hooks/lib.py": 1, "hooks/user.py": 1}
-    assert runs == [sorted(recorded)] * 2
+    assert runs == [["hooks/lib.py", "hooks/user.py"], ["hooks/far.py", "hooks/lib.py", "hooks/user.py"]]
 
 
 def test_a_head_without_source_changes_runs_no_checker(
