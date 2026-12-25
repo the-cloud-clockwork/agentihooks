@@ -1867,8 +1867,8 @@ Every other finding still refuses `done`. The verdict record keeps the ruling as
 
 A ruling holds for the plan whose fail it was given on. It must be newer than
 that fail, and a changed plan, task text or phase is judged afresh and needs its
-own. A ruling without a reason, a deleted one and one of an engineer or ci seat
-clear nothing. It reads the verdict of a plan, so it does not reach the verdict
+own. A ruling without a reason, one deleted before the plan is judged on it and
+one of an engineer or ci seat clear nothing; a pass it gave is kept. It reads the verdict of a plan, so it does not reach the verdict
 of a pull request.
 
 ## Parking on a dependency already merged into dev

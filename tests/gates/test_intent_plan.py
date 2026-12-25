@@ -627,9 +627,10 @@ def test_a_coverage_ruling_taken_back_before_the_pass_clears_nothing(low: Scope)
 def test_a_low_coverage_stays_refused_until_the_classifier_answers_on_the_ruling(low: Scope) -> None:
     assert low.check() == "fail"
     low.down = True
-    assert low.check(covering()) == "fail"
+    assert low.check(covering(), now=NOW + 10) == "fail"
+    assert not low.done().allowed
     low.down = False
-    assert low.check(covering()) == "pass"
+    assert low.check(covering(), now=NOW + 20) == "pass"
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")
