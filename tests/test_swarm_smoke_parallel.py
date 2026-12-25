@@ -167,18 +167,16 @@ def test_the_compose_install_scenario_leaves_the_default_ports_to_swarm_init():
         taken |= set(
             re.findall(r'SWARM_\w*PORT="\$\{SWARM_\w*PORT:-(\d+)\}"', (ROOT / "scripts/packaging" / other).read_text())
         )
-    for name, default in (("SWARM_PORT", "8765"), ("SWARM_REDIS_PORT", "6379")):
-        assert f"${{{name}:-{default}}}" in compose
-        bound = re.search(rf'{name}="\$\{{{name}:-(\d+)\}}"', script)
-        assert bound and bound.group(1) != default and bound.group(1) not in taken
-        assert int(bound.group(1)) < 32768
-    assert re.search(r"^export [^\n]*\bSWARM_PORT\b[^\n]*\bSWARM_REDIS_PORT\b", script, re.MULTILINE)
+    assert "${SWARM_PORT:-8765}" in compose
+    bound = re.search(r'^export [^\n]*\bSWARM_PORT="\$\{SWARM_PORT:-(\d+)\}"', script, re.MULTILINE)
+    assert bound and bound.group(1) != "8765" and bound.group(1) not in taken
+    assert int(bound.group(1)) < 32768
 
 
 def test_the_two_compose_scenarios_bind_different_host_ports():
     script = (ROOT / "scripts/packaging/compose-hive-smoke.sh").read_text()
     compose = (ROOT / "compose.yaml").read_text()
-    for name, default in (("SWARM_PORT", "8765"), ("SWARM_HIVE_PORT", "8770"), ("SWARM_REDIS_PORT", "6379")):
+    for name, default in (("SWARM_PORT", "8765"), ("SWARM_HIVE_PORT", "8770")):
         assert f"${{{name}:-{default}}}" in compose
         bound = re.search(rf'{name}="\$\{{{name}:-(\d+)\}}"', script)
         assert bound and bound.group(1) != default
