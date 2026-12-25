@@ -12,6 +12,7 @@ REPO = "the-cloud-clockwork/agentihooks"
 CLASSES = f"https://raw.githubusercontent.com/{REPO}/dev/.github/runner-classes.json"
 COMMITS = f"https://github.com/{REPO}/commits/dev.atom"
 PAGE = "https://the-cloud-clockwork.github.io/agentihooks/devlog/"
+NEWEST = 20
 TIMEOUT_S = 5
 
 
@@ -28,5 +29,7 @@ def published() -> bool:
     """Whether the publishing job has the light home class and the page names one of the newest commits of dev."""
     with ThreadPoolExecutor() as pool:
         classes, commits, page = pool.map(read, (CLASSES, COMMITS, PAGE))
-    late: list[str] = re.findall(r"Commit/([0-9a-f]{40})", commits)
+    late: list[str] = re.findall(r"Commit/([0-9a-f]{40})", commits)[:NEWEST]
+    if not late:
+        raise CannotTell(f"cannot tell, {COMMITS} names no commit")
     return json.loads(classes).get("pages.yml/deploy") == "light" and any(f"/commit/{sha}" in page for sha in late)

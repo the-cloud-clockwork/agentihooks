@@ -46,3 +46,7 @@ def test_the_check_says_when_github_gives_no_answer(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(urllib.request, "urlopen", refused)
     with pytest.raises(lab_start_check.CannotTell, match="no route"):
         fresh_proof.CHECKS[CHECK]()
+
+    monkeypatch.setattr(pages_from_home, "read", lambda url: "" if url == pages_from_home.COMMITS else public()(url))
+    with pytest.raises(lab_start_check.CannotTell, match="names no commit"):
+        fresh_proof.CHECKS[CHECK]()
