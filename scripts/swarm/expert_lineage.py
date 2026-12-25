@@ -102,6 +102,14 @@ def goes_on(store: Any, slug: str, agent: Any) -> bool:
     return agent.lane == expert_launch.LANE and runs(store, slug, agent.task)
 
 
+def resumed(store: Any, slug: str, agent: Any) -> Any:
+    """The record an agent resumes from: an expert's at the effort of its lineage, whatever its session last reported,
+    and another lane's as it is."""
+    if agent.lane != expert_launch.LANE:
+        return agent
+    return replace(agent, effort=get(store, slug, agent.task).effort)
+
+
 def running_keys(store: Any, slug: str) -> list[str]:
     """The keys running reads."""
     return [store.key(slug, part) for part in (ACTIVE, LINEAGES)]

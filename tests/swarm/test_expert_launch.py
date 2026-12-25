@@ -9,9 +9,9 @@ from scripts.swarm.tick import SpawnError
 pytestmark = pytest.mark.unit
 
 
-def test_the_pin_is_claude_code_on_fable_at_xhigh() -> None:
+def test_the_pin_is_claude_code_on_fable_at_xhigh_or_max() -> None:
     assert (expert_launch.LANE, expert_launch.HARNESS, expert_launch.MODEL) == ("expert", "claude", "fable")
-    assert expert_launch.EFFORTS == ("xhigh",)
+    assert expert_launch.EFFORTS == ("xhigh", "max")
     assert expert_launch.DEFAULT_EFFORT == "xhigh"
     assert expert_launch.EFFORT_KEY == "expert_effort"
 
@@ -25,9 +25,9 @@ def test_another_lanes_pick_is_left_as_it_is(lane: str) -> None:
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     "effort,held",
-    [("max", "xhigh"), ("xhigh", "xhigh"), ("", "xhigh"), (None, "xhigh"), ("high", "xhigh"), ("MAX", "xhigh")],
+    [("max", "max"), ("xhigh", "xhigh"), ("", "xhigh"), (None, "xhigh"), ("high", "xhigh"), ("MAX", "xhigh")],
 )
-def test_an_expert_pick_is_pinned_to_fable_at_xhigh_whatever_effort_was_asked_for(
+def test_an_expert_pick_is_pinned_to_fable_at_max_when_asked_and_at_xhigh_otherwise(
     effort: str | None, held: str
 ) -> None:
     picked = ModelPick("opus", "medium", source="handoff", confidence=0.4)
@@ -48,7 +48,7 @@ def test_an_expert_pick_on_another_harness_is_refused(harness: str) -> None:
     "harness,model,effort,on",
     [
         ("claude", "fable", "xhigh", True),
-        ("claude", "fable", "max", False),
+        ("claude", "fable", "max", True),
         ("claude", "claude-fable-5-2", "xhigh", True),
         ("claude", "claude-fable-5-2[1m]", "xhigh", True),
         ("claude", "fable-old", "xhigh", False),

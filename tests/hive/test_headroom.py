@@ -10,7 +10,7 @@ import pytest
 from scripts.hive import cli, daemon, headroom, registry
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 pytestmark = pytest.mark.unit
 
@@ -266,7 +266,7 @@ def test_hive_list_shows_live_headroom_beside_each_hive(redis, monkeypatch, caps
 
 
 def test_hive_list_shows_workers_against_the_limit_without_masters(
-    redis: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: "StoreClient", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import join_report
 
@@ -285,7 +285,7 @@ def test_hive_list_shows_workers_against_the_limit_without_masters(
 
 @pytest.mark.feature("hive-worker-count-excludes-slave-seat")
 def test_hive_list_leaves_the_slave_seat_out_of_the_workers(
-    redis: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: "StoreClient", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.hive import join_report
 
@@ -480,7 +480,7 @@ def _measured(proc: Path, previous: dict[str, Any] | None = None) -> dict[str, A
     return measured
 
 
-def _published(redis: "Redis", hive: str) -> dict[str, Any]:
+def _published(redis: "StoreClient", hive: str) -> dict[str, Any]:
     """The headroom reading published for a hive."""
     raw = redis.get(headroom.key(hive))
     assert isinstance(raw, (str, bytes))
@@ -567,7 +567,7 @@ def test_measure_keeps_the_load_reading_without_a_readable_cpu_stat(proc: Path, 
 
 
 def test_publish_reads_used_cpus_against_the_previous_live_reading(
-    redis: "Redis", proc: Path, monkeypatch: pytest.MonkeyPatch
+    redis: "StoreClient", proc: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: 16)
     (proc / "stat").write_text(STAT)

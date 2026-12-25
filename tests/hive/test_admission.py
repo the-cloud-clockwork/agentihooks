@@ -10,8 +10,7 @@ from tests.hive import member_login
 from tests.swarm.test_cli import env as env
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
@@ -239,7 +238,7 @@ def test_a_hive_member_reads_every_hives_pending_admission_through_its_read_only
     admission.reserve(redis, "hive-two", "s/one", 2)
     admission.reserve(redis, "hive-one", "s/own", 2)
     admission.reserve(redis, "hive-one", "s/next", 2)
-    member = cast("Redis", _Granted(redis, member_login.keys("hive-one")))
+    member = cast("StoreClient", _Granted(redis, member_login.keys("hive-one")))
     assert admission.pending(member, "hive-two") == 1
     assert admission.pending(member, "hive-one") == 2
 

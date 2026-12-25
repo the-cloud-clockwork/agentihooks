@@ -234,8 +234,8 @@ def test_a_hive_member_reads_the_archive_it_may_only_read(store, monkeypatch):
     first, second, third, other = history(store)
     registry = store.execution_registry
     registry.archive("fixture")
-    for variable in ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL"):
-        monkeypatch.setenv(variable, "redis://hive.example:6380/0")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     archive = store.key("fixture", "executions-archive")
 

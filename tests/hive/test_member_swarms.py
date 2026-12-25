@@ -15,8 +15,7 @@ from tests.codex_fakes import BAO_TOKEN, BAO_URL, http_error
 from tests.hive.test_invite import RECORD, URL, Bao
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import RedisStore
 
 pytestmark = pytest.mark.unit
@@ -195,7 +194,7 @@ def test_remove_without_an_openbao_client_names_the_hive_and_the_signer_record()
 
 
 def test_the_remove_command_unlists_the_hub_signer_record_create_lists(
-    admin: "Redis",
+    admin: "StoreClient",
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
@@ -291,21 +290,23 @@ def _bus_lines(fake: Bao) -> list[str]:
     return [line for line in lines if line.startswith(("AGENTIHOOKS_BUS=", "AGENTIHOOKS_BUS_URL="))]
 
 
-def test_invite_carries_the_published_bus_address_of_the_signer_record_when_no_address_is_given(admin: "Redis") -> None:
+def test_invite_carries_the_published_bus_address_of_the_signer_record_when_no_address_is_given(
+    admin: "StoreClient",
+) -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
     request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",))
     invite.invite(admin, _bao(fake), request)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=tls://bus.example.test:4222"]
 
 
-def test_an_explicit_bus_address_wins_over_the_signer_record(admin: "Redis") -> None:
+def test_an_explicit_bus_address_wins_over_the_signer_record(admin: "StoreClient") -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
     request = invite.Request("hive-ab23", RECORD, url=URL, bus_url="nats://flag.example.test:4222", signer_path=SIGNER)
     invite.invite(admin, _bao(fake), request)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=nats://flag.example.test:4222"]
 
 
-def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_minted(admin: "StoreClient") -> None:
     fake = Bao()
 
     def sealed_signer(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
@@ -322,7 +323,7 @@ def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_min
 
 
 @pytest.mark.feature("hive-mint-refuses-unscoped-signer")
-def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_minting(admin: "Redis") -> None:
+def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_minting(admin: "StoreClient") -> None:
     fake = Bao({SIGNER: {"account_seed": "kept"}})
     request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",))
     with pytest.raises(auth.HiveError) as refused:

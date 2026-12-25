@@ -1,12 +1,14 @@
 """The live check of the expert launch pin over a stand-in store."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.feature_checks import expert_launch_pin as check
-from scripts.swarm.store import AgentRecord
+from scripts.swarm import expert_lineage
+from scripts.swarm.store import AgentRecord, SwarmError
 
 pytestmark = pytest.mark.unit
 
@@ -28,6 +30,29 @@ class Store:
 
     def agents(self, slug: str) -> list[AgentRecord]:
         return self.swarms[slug]
+
+
+SAVED = {"expert-1": "xhigh", "expert-2": "max"}
+
+
+@pytest.fixture(autouse=True)
+def _lineages(monkeypatch: pytest.MonkeyPatch) -> None:
+    def get(store: Any, slug: str, name: str) -> SimpleNamespace:
+        if name not in SAVED:
+            raise SwarmError(f"swarm {slug} has no expert lineage {name}")
+        return SimpleNamespace(effort=SAVED[name])
+
+    monkeypatch.setattr(expert_lineage, "get", get)
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+@pytest.mark.parametrize(
+    ("lineage", "effort", "code"),
+    [("expert-2", "max", 0), ("expert-1", "max", 1), ("expert-2", "xhigh", 1), ("expert-9", "xhigh", 1)],
+)
+def test_a_working_expert_passes_only_at_its_lineages_effort(lineage: str, effort: str, code: int) -> None:
+    agent = replace(_agent("expert@a1b2c3-0001", effort=effort), task=lineage)
+    assert _run(Store({"rig": [agent]})) == code
 
 
 def _run(store: Store) -> int:
@@ -80,7 +105,7 @@ def test_a_working_expert_off_the_pin_fails_by_name(
     assert _run(store) == 1
     assert capsys.readouterr().out.splitlines() == [
         "rig expert expert@a1b2c3-0001 runs claude fable at xhigh",
-        f"FAIL: rig expert expert@a1b2c3-0002 runs {ran}, off the pin claude fable at xhigh",
+        f"FAIL: rig expert expert@a1b2c3-0002 runs {ran}, off the pin claude fable at its lineage's xhigh",
     ]
 
 

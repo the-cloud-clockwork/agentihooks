@@ -919,8 +919,8 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
                 raise NoPermissionError("No permissions to access a key")
 
     monkeypatch.setattr(store.redis.server, "on_command", validate)
-    for variable in ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL"):
-        monkeypatch.setenv(variable, "redis://hive.example:6380/0")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
 
 

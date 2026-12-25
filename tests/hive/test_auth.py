@@ -23,8 +23,7 @@ from tests.hive import member_login
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from tests.hive.test_invite import TokenBao
 
 COMPLETION_KEYS = (expert_lineage.LINEAGES, expert_lineage.ACTIVE, expert_lineage.PROOFS, expert_lineage.CLOSING)
@@ -267,7 +266,7 @@ def test_a_member_reviewer_posts_findings_only_with_the_review_keys(granted: boo
         assert admin.hgetall(host.key("proof", "review-tasks")) == {}
 
 
-def test_the_grant_sizes_and_member_record(admin: "Redis") -> None:
+def test_the_grant_sizes_and_member_record(admin: "StoreClient") -> None:
     grant = auth.mint(admin, "laptop")
 
     assert len(grant["id"]) == 16
@@ -280,7 +279,7 @@ def test_the_grant_sizes_and_member_record(admin: "Redis") -> None:
     }
 
 
-def test_a_refused_index_write_leaves_no_member_records(admin: "Redis", monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refused_index_write_leaves_no_member_records(admin: "StoreClient", monkeypatch: pytest.MonkeyPatch) -> None:
     member_login.refuse_index_once(monkeypatch, "the index write was refused")
 
     with pytest.raises(auth.HiveError) as refused:
@@ -432,7 +431,7 @@ def _client(fake: "TokenBao") -> openbao_kv.OpenBao:
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(admin: "Redis") -> None:
+def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(admin: "StoreClient") -> None:
     fake = _token_bao()
     grant = auth.mint(admin, "laptop", "accessor-laptop")
     other = auth.mint(admin, "desk", "accessor-desk")
@@ -446,7 +445,7 @@ def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(ad
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin: "Redis") -> None:
+def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin: "StoreClient") -> None:
     grant = auth.mint(admin, "laptop", "accessor-laptop")
 
     with pytest.raises(
@@ -459,7 +458,7 @@ def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_refused_token_revoke_keeps_the_member_whole(admin: "Redis") -> None:
+def test_a_refused_token_revoke_keeps_the_member_whole(admin: "StoreClient") -> None:
     from tests.hive.test_invite import TokenBao
 
     grant = auth.mint(admin, "laptop", "accessor-gone")
@@ -472,7 +471,7 @@ def test_a_refused_token_revoke_keeps_the_member_whole(admin: "Redis") -> None:
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_revoke_retried_after_its_token_ended_does_not_revoke_the_token_again(
-    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _token_bao()
     grant = auth.mint(admin, "laptop", "accessor-laptop")
@@ -487,7 +486,7 @@ def test_a_revoke_retried_after_its_token_ended_does_not_revoke_the_token_again(
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_cli_revoke_ends_the_member_openbao_token(
-    admin: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = _token_bao()
     grant = auth.mint(admin, "laptop", "accessor-laptop")

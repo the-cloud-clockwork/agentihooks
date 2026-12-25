@@ -1,0 +1,19 @@
+{
+  "id": "service-pod-code-compare",
+  "origin": "inventory",
+  "behaviour": "agentihooks pod-code FILE --commit COMMIT compares the installed copy of a code file in each running container of an agentihooks image with the same file at the commit and prints same, differs, absent or unread for each. It exits 0 only when at least one container was read and all carry the file, 1 when one differs or lacks it, and 2 when a read failed, nothing was read or the input is refused. The kubectl guard lets the command through.",
+  "seam": "scripts.pod_code.main and scripts.cli_delegates.delegated_cli; hooks.context.kubectl_mutation_guard.check_kubectl_mutation_command",
+  "tests": [
+    "tests/test_pod_code.py::test_every_service_that_carries_the_file_as_of_the_commit_passes",
+    "tests/test_pod_code.py::test_a_service_without_that_file_content_fails_even_beside_an_unread_one",
+    "tests/test_pod_code.py::test_a_failed_read_is_never_a_verdict_on_the_file",
+    "tests/test_pod_code.py::test_each_container_of_our_images_is_read_by_name_and_no_other",
+    "tests/test_pod_code.py::test_one_pod_of_another_namespace_can_be_named",
+    "tests/test_pod_code.py::test_nothing_read_is_not_a_pass",
+    "tests/test_pod_code.py::test_reads_that_all_fail_are_not_a_pass",
+    "tests/test_pod_code.py::test_an_unreadable_pod_listing_is_not_a_difference",
+    "tests/test_pod_code.py::test_an_unknown_commit_or_an_unreachable_cluster_reads_no_pod",
+    "tests/test_pod_code.py::test_unsafe_input_is_refused_before_any_call",
+    "tests/test_pod_code.py::test_the_command_is_registered_and_the_guard_lets_it_through"
+  ]
+}

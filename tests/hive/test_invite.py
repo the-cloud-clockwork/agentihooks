@@ -13,7 +13,7 @@ from scripts.hive import auth, cli, invite
 from tests.codex_fakes import BAO_TOKEN, BAO_URL, http_error
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 pytestmark = pytest.mark.unit
 
@@ -163,7 +163,7 @@ def _unread(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
-def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(admin: "Redis") -> None:
+def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(admin: "StoreClient") -> None:
     fake = TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}})
     shared = f"literals:\n  BRAIN_ENABLED: 'true'\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\nreferences: {{}}\n"
 
@@ -190,7 +190,7 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
     ],
 )
 def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_before_any_member_is_minted(
-    admin: "Redis", definition: str, refusal: str
+    admin: "StoreClient", definition: str, refusal: str
 ) -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
@@ -202,7 +202,7 @@ def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_befor
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
-def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is_minted(admin: "StoreClient") -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
     def unreachable(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -216,7 +216,7 @@ def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
-def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "Redis") -> None:
+def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "StoreClient") -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
 
     invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
@@ -229,7 +229,7 @@ def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: 
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
-def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is_minted(admin: "StoreClient") -> None:
     fake = Bao({LIKE: _sample()})
     reads = fake.__call__
 
@@ -427,13 +427,13 @@ def _hive_token_bao(fail_writes: bool = False) -> TokenBao:
     return TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}}, fail_writes)
 
 
-def _accessor(admin: "Redis", member_id: str) -> str:
+def _accessor(admin: "StoreClient", member_id: str) -> str:
     """The OpenBao token accessor a member record keeps."""
     return (auth.member(admin, member_id) or {}).get("openbao_accessor", "")
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_token(admin: "Redis") -> None:
+def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_token(admin: "StoreClient") -> None:
     fake = _hive_token_bao()
 
     for label, path in (("hive-ab23", RECORD), ("hive-cd45", OTHER_RECORD)):
@@ -459,7 +459,7 @@ def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_toke
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: "Redis") -> None:
+def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: "StoreClient") -> None:
     fake = _hive_token_bao()
     request = invite.Request("hive-ab23", RECORD, like=LIKE)
     invite.invite(admin, _bao(fake), request, _definition(SHARED_DEFINITION))
@@ -475,7 +475,7 @@ def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: 
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_failed_write_revokes_the_new_member_token(admin: "Redis") -> None:
+def test_a_failed_write_revokes_the_new_member_token(admin: "StoreClient") -> None:
     fake = _hive_token_bao(fail_writes=True)
 
     with pytest.raises(auth.HiveError, match="sealed"):
@@ -487,7 +487,7 @@ def test_a_failed_write_revokes_the_new_member_token(admin: "Redis") -> None:
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(admin: "StoreClient") -> None:
     fake = _hive_token_bao()
     calls = fake.__call__
 
@@ -509,10 +509,12 @@ def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(a
 
 
 @pytest.mark.feature("hive-member-openbao-token")
-def test_a_refused_member_mint_revokes_the_new_member_token(admin: "Redis", monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refused_member_mint_revokes_the_new_member_token(
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake = _hive_token_bao()
 
-    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+    def refused(redis: "StoreClient", name: str, openbao_accessor: str = "") -> dict[str, str]:
         raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)
@@ -526,7 +528,7 @@ def test_a_refused_member_mint_revokes_the_new_member_token(admin: "Redis", monk
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
-    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _hive_token_bao()
     calls = fake.__call__
@@ -536,7 +538,7 @@ def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
             raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
         return calls(request, timeout)
 
-    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+    def refused(redis: "StoreClient", name: str, openbao_accessor: str = "") -> dict[str, str]:
         raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)
@@ -556,11 +558,11 @@ def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_refused_mint_without_openbao_access_calls_no_token_api(
-    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = TokenBao({LIKE: _sample()})
 
-    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+    def refused(redis: "StoreClient", name: str, openbao_accessor: str = "") -> dict[str, str]:
         raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)

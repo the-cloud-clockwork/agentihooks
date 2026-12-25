@@ -75,9 +75,11 @@ def test_start_takes_the_effort_the_operator_names_and_refuses_another(
 ) -> None:
     assert run("sw", "expert", "start", str(mission_file), "--effort", "xhigh") == 0
     assert json.loads(capsys.readouterr().out)["effort"] == "xhigh"
-    assert run("sw", "expert", "start", str(mission_file), "--effort", "max") == 1
-    assert capsys.readouterr().err == "swarm: an expert runs at effort xhigh, not max\n"
-    assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1"]
+    assert run("sw", "expert", "start", str(mission_file), "--effort", "max") == 0
+    assert json.loads(capsys.readouterr().out)["effort"] == "max"
+    assert run("sw", "expert", "start", str(mission_file), "--effort", "high") == 1
+    assert capsys.readouterr().err == "swarm: an expert runs at effort xhigh or max, not high\n"
+    assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1", "expert-2"]
 
 
 @pytest.mark.parametrize("actor,swarm", [(ENGINEER, "sw")])

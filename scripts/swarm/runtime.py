@@ -168,7 +168,7 @@ def _model_args(
 
     model, effort = model_effort(agent, [], environ)
     saved = _set(chosen.get("effort")) or effort
-    effort = effort_range.clamp(agent, saved, bounds)
+    effort = saved if chosen.get("source") == expert_launch.SOURCE else effort_range.clamp(agent, saved, bounds)
     if (
         not preserve
         and chosen.get("source") == model_pick.BAND
