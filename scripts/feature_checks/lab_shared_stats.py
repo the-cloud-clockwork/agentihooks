@@ -118,8 +118,7 @@ def taken() -> bool:
 
 def _resumed() -> bool:
     """Whether a trace that ends in its second batch keeps the first, so the next one traces only the second."""
-    from scripts.ci_mutation import stats_cache
-
+    stats_cache: Any = importlib.import_module("scripts.ci_mutation.stats_cache")
     files = ["tests/test_one.py", "tests/test_two.py"]
     traced: list[list[str]] = []
 
