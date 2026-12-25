@@ -17,7 +17,6 @@ LIST = "tests/redis_double_allowed.txt"
 FAKE = "fakeredis"
 IN_A_SCRIPT = re.compile(rf"\b(?:import|from)\s+{FAKE}\b")
 LUA = "redis.call("
-NEVER_ON_REDIS = frozenset({"scripts/swarm/redis_wire.py"})
 LISTED = """tests/test_kept.py: proves the backend
 """
 
@@ -101,7 +100,7 @@ def test_every_module_with_a_lua_script_has_a_listed_proof() -> None:
         for path in (ROOT / folder).rglob("*.py")
         if LUA in path.read_text(encoding="utf-8")
     }
-    missing = [module for module in sorted(modules - NEVER_ON_REDIS) if module not in proven]
+    missing = [module for module in sorted(modules) if module not in proven]
     assert not missing, f"no file of {LIST} is named as the proof of the Lua in {missing}"
 
 

@@ -285,7 +285,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/swarm/ledger_events.py",
         "scripts/swarm/profile_choice.py",
         "scripts/swarm/prompt.py",
-        "scripts/swarm/redis_wire.py",
         "scripts/swarm/tick.py",
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",

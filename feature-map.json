@@ -12837,17 +12837,6 @@
       ]
     },
     {
-      "id": "redis-command-map-caller-argument-typing",
-      "origin": "inventory",
-      "behaviour": "The Redis command map types an unannotated function, method, staticmethod or constructor parameter as a Redis client when a caller inside the program passes it one, by position or keyword, keeping that typing local to the callee so the same parameter name is not treated as a client everywhere, and a getattr call naming its method with a literal string maps to the Redis command it sends; the receiver fixpoint pass stops once a pass changes nothing.",
-      "seam": "scripts.swarm.code_reach.Program._typed, _spread and _arguments against Program.commands",
-      "tests": [
-        "tests/swarm/test_redis_commands.py::test_an_unannotated_parameter_is_typed_from_the_argument_its_caller_passes",
-        "tests/swarm/test_redis_commands.py::test_a_getattr_call_with_a_literal_redis_method_name_shows_up_in_the_map",
-        "tests/swarm/test_redis_commands.py::test_receiver_typing_stops_once_a_pass_changes_nothing"
-      ]
-    },
-    {
       "id": "remote-control-phone-access-wording",
       "origin": "inventory",
       "behaviour": "The Remote Control status line and master card say phone access available or unavailable alongside the state and detail for every reason, flag, fallback auth, gateway, subscription token fallback, or a live login, both in the swarm CLI text and the ledger front end's agent row tooltip and label.",
@@ -19147,6 +19136,11 @@
       "id": "lab-scheduler-load-reads",
       "reason": "It held how a load reads the pending jobs of a plain Redis, which the lab no longer has; lab-load-reads-changes holds the read on records.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
+    },
+    {
+      "id": "redis-command-map-caller-argument-typing",
+      "reason": "The map listed the Redis commands each part of the swarm sends, for the user rights of a Redis the chart no longer takes; nothing ran it any more.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
     }
   ]
 }

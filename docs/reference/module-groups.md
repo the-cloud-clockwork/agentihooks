@@ -12,13 +12,13 @@ Every Python module of `scripts/swarm`, `scripts/swarm_v2`, `scripts/swarm_ledge
 group carries one mark. A failing group is deleted, not repaired. Hooks and
 conditions are not part of this page.
 
-Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 866 modules, 165300 lines and 68 groups. The thin task check left on 24 December, and the slice check, its classifier screen and the plan review the same day: the operator cut the planning they served.
+Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 863 modules, 164555 lines and 68 groups. The thin task check left on 24 December, and the slice check, its classifier screen and the plan review the same day: the operator cut the planning they served.
 
 | Mark | Meaning | Groups | Modules |
 |---|---|---|---|
 | works | Live evidence dated 16 to 23 December 2026 | 39 | 676 |
 | fails | A failure that stops the feature, or proof that nothing calls it | 0 | 0 |
-| unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 190 |
+| unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 187 |
 
 ## How to read the marks
 
@@ -110,7 +110,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Operator doc items | Links a done task to the operator's doc items it closes | 2 | 260 | `scripts/tick/steps/report.py`, `scripts/swarm/cli.py`, `scripts/swarm/run_window.py` | `doc_report.report_pass` ran 19 times, but no reported item was seen | unknown |
 | Troubleshooting crew | Launches and steps the operator's troubleshooting crew | 1 | 572 | `profiles/package/skills/launch-troubleshooting-crew/scripts/crew.py` | None seen: only the crew skill starts it | unknown |
 | Workflow tasks | Advances a task that names a workflow | 3 | 202 | `scripts/tick/adapters/host.py`, `scripts/tick/steps/__init__.py` | The `workflow runner` step ran 69 times at 0.006 seconds, with no workflow task seen | unknown |
-| Redis command and key audits | Lists the Redis commands and keys the code reaches | 4 | 925 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs, and the deployment repository no longer runs the command audit on 23 December | unknown |
+| Unread key audit | Lists the swarm's keys no code reads | 1 | 180 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs | unknown |
 | Record moves called from live code | One time moves that a live module, check or workflow still imports | 5 | 642 | `scripts/events/nats.py`, `.github/workflows/writer-lock.yml`, `scripts/doctor/cli.py` and 5 more | None seen: each runs only when it meets old records | unknown |
 | Move commands run by hand | One time moves of records that a person starts | 7 | 1137 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The move of the swarm's keys to NATS needs `records_move` and `live_processes`, and the plan guard allows `storage_migration/shared` as a command | unknown |
 | Coordination gates | Refuses a coordination failure at the call that would commit it | 31 | 5833 | `scripts/swarm/cli.py`, `scripts/swarm/status.py`, `hooks/hook_manager.py` and 104 more | On 23 December the first read, recon, build and claim stop gates each refused a call of this page's author; `quiet.quiet_pass` 85 runs | works |
@@ -166,7 +166,7 @@ An unknown group stays. The proof named here turns its mark to works.
 | Operator doc items | One item of the operator's doc reported by `doc_report.report_pass` |
 | Troubleshooting crew | One crew started by its skill and closed with a finding |
 | Workflow tasks | One workflow task claimed, run and closed by the `workflow runner` step |
-| Redis command and key audits | One audit report of the running system. The group loses its purpose when Redis is switched off |
+| Unread key audit | One audit report of the running system |
 | Record moves called from live code | One old record met and moved by a pass, with its new form read back |
 | Move commands run by hand | One run of each command on a copy of the live records, with equal counts before and after |
 | Master inbox pool | Two live master seats, and one item dealt to each |
@@ -340,9 +340,9 @@ An unknown group stays. The proof named here turns its mark to works.
 - `scripts/swarm`: `workflow_job`, `workflow_runner`
 - `scripts/tick/steps`: `workflows`
 
-### Redis command and key audits
+### Unread key audit
 
-- `scripts/swarm`: `code_reach`, `redis_commands`, `redis_wire`, `unread_keys`
+- `scripts/swarm`: `unread_keys`
 
 ### Record moves called from live code
 

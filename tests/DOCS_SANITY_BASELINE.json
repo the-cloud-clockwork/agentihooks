@@ -143,9 +143,6 @@
   "docs/reference/project-scoped-brain-memory.md": {
     "lab-name": 2
   },
-  "docs/reference/redis-command-map.md": {
-    "lab-name": 26
-  },
   "docs/reference/reproducible-hive.md": {
     "lab-name": 14
   },
