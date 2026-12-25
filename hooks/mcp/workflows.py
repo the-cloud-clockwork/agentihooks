@@ -10,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 from hooks.mcp._session import caller_environ, caller_folder, caller_path
+from hooks.mcp._tools import tool
 
 NESTED = "workflow_run is refused inside a worker run, so runs cannot nest"
 KINDS = ("timer", "cron")
@@ -157,5 +158,5 @@ TOOLS = (workflow_list, workflow_run, workflow_status, workflow_schedule, workfl
 
 def register(mcp: Any) -> None:
     """Register every workflows tool."""
-    for tool in TOOLS:
-        mcp.tool(output_schema=None)(tool)
+    for function in TOOLS:
+        tool(mcp, reads=function in (workflow_list, workflow_status))(function)

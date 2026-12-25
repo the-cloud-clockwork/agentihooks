@@ -11,6 +11,7 @@ from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ, env_fallback_allowed, resolve_session_id
+from hooks.mcp._tools import tool
 from scripts.scheduler import commands
 
 
@@ -178,8 +179,9 @@ TOOLS = (
     cron_list,
     cron_remove,
 )
+READERS = (timer_list, stopwatch_show, cron_list)
 
 
 def register(mcp: Any) -> None:
-    for tool in TOOLS:
-        mcp.tool(output_schema=None)(tool)
+    for function in TOOLS:
+        tool(mcp, reads=function in READERS)(function)

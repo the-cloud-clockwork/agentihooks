@@ -9,6 +9,7 @@ from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
+from hooks.mcp._tools import tool
 
 
 def _respond(name: str, call) -> str:
@@ -22,7 +23,7 @@ def _respond(name: str, call) -> str:
 
 
 def register(mcp: Any) -> None:
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def recall_search(
         query: str,
         scope: str = "",
@@ -53,7 +54,7 @@ def register(mcp: Any) -> None:
             ),
         )
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def recall_get(ref: str, scope: str = "") -> str:
         """Return one recall item in full: its whole text, parent chain and comments.
 
@@ -63,7 +64,7 @@ def register(mcp: Any) -> None:
         """
         return _respond("recall_get", lambda tools: tools.get(ref, scope, caller_environ()))
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def recall_timeline(scope: str = "", kinds: str = "", period: str = "", limit: int = 200) -> str:
         """List recall items in time order, oldest first.
 
@@ -78,7 +79,7 @@ def register(mcp: Any) -> None:
             lambda tools: tools.timeline(tools.filters(scope, kinds, period=period), limit, caller_environ()),
         )
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def recall_sources() -> str:
         """List the indexed ledgers and swarms with record and item counts, last
         indexed time (epoch milliseconds) and whether the ledger sits in the bin."""

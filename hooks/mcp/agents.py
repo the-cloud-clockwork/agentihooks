@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from hooks.mcp._session import caller_environ
+from hooks.mcp._tools import tool
 
 STAGE = "run"
 NESTED = "agent_run is refused inside a worker run, so runs cannot nest"
@@ -108,5 +109,6 @@ def agent_run(profile: str, input: str, wait: bool = True) -> str:
 
 def register(mcp: Any) -> None:
     """Register agent_list, agent_show and agent_run."""
-    for tool in (agent_list, agent_show, agent_run):
-        mcp.tool(output_schema=None)(tool)
+    for function in (agent_list, agent_show):
+        tool(mcp, reads=True)(function)
+    tool(mcp)(agent_run)

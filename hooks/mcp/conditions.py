@@ -6,6 +6,7 @@ from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_folder, caller_path
+from hooks.mcp._tools import tool
 
 
 def _folder(cwd: str) -> str:
@@ -13,7 +14,7 @@ def _folder(cwd: str) -> str:
 
 
 def register(mcp: Any) -> None:
-    @mcp.tool(output_schema=None)
+    @tool(mcp)
     def condition_set(
         step: str,
         matcher: str,
@@ -81,7 +82,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_set failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def condition_list(cwd: str = "") -> str:
         """List condition layers (bundle, profiles, runtime, directory), the active
         conditions in execution order, and files whose names do not parse.
@@ -107,7 +108,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp, reads=True)
     def condition_show(file: str, cwd: str = "") -> str:
         """Return the script of an active condition by file name (see condition_list).
 
@@ -133,7 +134,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_show failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool(output_schema=None)
+    @tool(mcp)
     def condition_clear(file: str, scope: str = "", cwd: str = "") -> str:
         """Delete a condition file. Only a master changes conditions (condition_set, condition_clear).
 

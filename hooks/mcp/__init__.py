@@ -78,6 +78,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         lifespan=watch.content_lifespan,
         middleware=[*limits.limits(), watch.CallerInstructions()],
         list_page_size=limits.PAGE,
+        on_duplicate="error",
         mask_error_details=True,
     )
     unknown = [category for category in requested if category not in CATEGORY_MODULES]

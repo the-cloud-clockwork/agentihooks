@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.mcp._session import caller_environ, caller_path, env_fallback_allowed
+from hooks.mcp._tools import tool
 
 NETWORK = "plan_ingest cannot name the author: the request carries no agent name"
 
@@ -79,4 +80,4 @@ def plan_ingest(ledger: str, path: str = "", text: str = "", dry_run: bool = Fal
 
 def register(mcp: Any) -> None:
     """Register the plan_ingest tool."""
-    mcp.tool(output_schema=None)(plan_ingest)
+    tool(mcp)(plan_ingest)
