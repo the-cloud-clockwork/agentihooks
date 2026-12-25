@@ -474,6 +474,10 @@ def hold_repositories() -> None:
     carry_lab(os.environ)
 
 
+def start_holding() -> None:
+    threading.Thread(target=hold_repositories, name="hold-repositories", daemon=True).start()
+
+
 def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     from scripts.hive import starts
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
@@ -484,7 +488,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     fill_operator_env()
     reconnect = _reconnect_seconds()
     carry_lab(os.environ)
-    threading.Thread(target=hold_repositories, name="hold-repositories", daemon=True).start()
+    start_holding()
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
     recovery_worker, recovery_at = None, -master_login_recovery.RETRY_SECONDS
