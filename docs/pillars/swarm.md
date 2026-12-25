@@ -945,9 +945,9 @@ tasks/t42 belongs to master@my-swarm, so master-2@my-swarm cannot message its cl
 ```
 
 The message check skips recipients with no claimed task and senders outside the master and slave lanes. With fewer than
-two live masters it returns without reading the ledger, so nothing is recorded either. A live master of a mutually linked Doctor swarm may also
-message a live watched master seat for coordination; that exception does not permit instructions to an engineer
-claiming another master's task.
+two live masters it returns without reading the ledger, so nothing is recorded either. A live master of a mutually
+linked Doctor swarm may also message a live watched master seat for coordination; that exception does not permit
+instructions to an engineer claiming another master's task.
 
 ##### Follow ups on a task
 

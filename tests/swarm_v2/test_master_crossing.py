@@ -153,6 +153,17 @@ def test_a_replayed_send_is_recorded_once(world: Any) -> None:
     assert (len(recorded(world)), len(lines(world))) == (1, 1)
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
+def test_a_reply_given_twice_is_recorded_once_and_the_owner_gets_one_line(world: Any) -> None:
+    asked = inbox(world).send(HOLDER, SECOND, "Which spare port?")
+    args = {"id": asked.id, "text": "The spare one", "fyi": False}
+    for item in ("i-first", "i-again"):
+        inbox_cli.apply(inbox(world), {"op": "reply", "by": SECOND_NAME, "item": item, "args": args})
+
+    assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, "i-first")]
+    assert lines(world) == [(SECOND_NAME, True, line(SECOND, "i-first"))]
+
+
 @pytest.mark.parametrize("bare", ["slave", "slave-2"])
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_a_slave_writes_as_its_own_master(world: Any, bare: str) -> None:

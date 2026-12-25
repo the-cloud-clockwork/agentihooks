@@ -8,6 +8,7 @@ master's. A question or follow up keeps its owning seat until someone other than
 follows its phase owner.
 """
 
+import contextlib
 import functools
 import json
 import os
@@ -189,13 +190,16 @@ def crossed(inbox: "InboxStore", crossing: Crossing | None, message: str) -> Non
 
 
 def _tell(inbox: "InboxStore", crossing: Crossing, message: str) -> None:
-    from scripts.inbox.store import InboxStore
+    from scripts.inbox.outbox import stable_id
+    from scripts.inbox.store import DuplicateItem, InboxStore
 
     text = (
         f"{crossing.writer} messaged the holder of {TASKS}{crossing.task}, a task of yours, in message {message}; "
         "nothing to answer"
     )
-    InboxStore(inbox.redis, keep_seat=True).send(crossing.by, crossing.owner, text, fyi=True)
+    line = stable_id(MESSAGE, crossing.owner, text)
+    with contextlib.suppress(DuplicateItem):
+        InboxStore(inbox.redis, keep_seat=True).send(crossing.by, crossing.owner, text, fyi=True, item_id=line)
 
 
 def _record(_inbox: "InboxStore", crossing: Crossing, message: str) -> None:
@@ -311,7 +315,9 @@ class Fence:
         if done and writer != owner:
             rows = ctx.meta.setdefault(CROSS, {}).setdefault(item, [])
             sent = {"message": op["message"]} if op["op"] == MESSAGE else {}
-            rows.append({"owner": owner, "seat": writer, "by": by, "rev": ctx.rev, **sent})
+            row = {"owner": owner, "seat": writer, "by": by, **sent}
+            if not (sent and any(row.items() <= kept.items() for kept in rows)):
+                rows.append({**row, "rev": ctx.rev})
             del rows[:-CROSS_KEPT]
         if done and _fields(ctx.stamps, item) != before:
             self._decided(op, item, (owner, writer, by), seats.count, ctx)

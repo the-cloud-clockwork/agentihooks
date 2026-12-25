@@ -856,7 +856,6 @@ class InboxStore:
         return item.address, item.sender, master_of(item.address, self.names)
 
     def _handoff_task(self, pipe: Any, by: str, address: str) -> tuple[str, "Crossing | None"] | None:
-        """The task of the live receiver at address and the crossing the hand over makes, None with no such receiver."""
         from scripts.inbox import links
         from scripts.inbox.pool import unlaunched
         from scripts.swarm.store import MASTER, RedisStore
