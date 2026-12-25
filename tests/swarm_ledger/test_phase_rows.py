@@ -101,6 +101,12 @@ def test_a_phase_row_never_repeats_its_box_or_its_scope_toggle_in_words(browser:
     assert page.locator("#item-phases-p3 .scope").count() == 0
     assert page.locator("#item-phases-p3 .phase-state").text_content() == "Out of scope"
     assert page.locator("#item-phases-p4 .phase-state").text_content() == "Building"
+    page.locator("#item-phases-p4 input[type=checkbox]").check()
+    page.locator("#item-phases-p4.done").wait_for(state="attached")
+    assert page.locator("#item-phases-p4 .phase-state").count() == 0
+    page.locator("#item-phases-p1 input[type=checkbox]").uncheck()
+    page.locator("#item-phases-p1:not(.done)").wait_for(state="attached")
+    assert page.locator("#item-phases-p1 .phase-state").count() == 0
     context.close()
 
 

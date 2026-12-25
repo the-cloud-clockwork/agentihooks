@@ -325,6 +325,11 @@ def test_the_cap_tooltip_names_the_set_cap_only_when_the_box_shows_less(hives_pa
     cell.wait_for(timeout=3000)
     assert [value for field, value in fields(page, "pod") if field == "max_agents"] == ["1"]
     assert cell.get_attribute("title") == "capped at 6"
+    page.hives[1].update(max_agents=6, cap=6, unread=True)
+    page.tab.reload()
+    cell.wait_for(timeout=3000)
+    assert [value for field, value in fields(page, "pod") if field == "max_agents"] == [""]
+    assert cell.get_attribute("title") == "capped at 6"
 
 
 @pytest.mark.feature("hive-agent-ceiling")
