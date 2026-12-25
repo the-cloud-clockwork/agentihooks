@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 START, PROMPT, REFRESH, COMPACT, STATUS = METHODS = ("start", "prompt", "refresh", "compact", "status")
-PROVIDER, PROXY = FACETS = ("provider", "proxy")
+PROXY = "proxy"
+FACETS = ("provider", PROXY)
 SEVERITIES = ("info", "alert", "critical")
 NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 

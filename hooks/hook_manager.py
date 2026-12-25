@@ -2526,6 +2526,7 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
 
     inject_at_start(payload)
     connectors.start(agent_id, payload.get("cwd", ""))
+
     try:
         from hooks.config import BRAIN_ENABLED
 

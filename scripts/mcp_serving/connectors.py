@@ -6,9 +6,9 @@ its home names. For any other caller the connector is not even asked, so a proxy
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastmcp import FastMCP
 from fastmcp.server.providers import FastMCPProvider, Provider
@@ -91,17 +91,17 @@ def _proxy(target: Any) -> ProxyProvider:
 def _offered(connector: Connector) -> Provider | None:
     """The provider a connector brings, else the proxy it asks for, else None."""
     for facet in contract.FACETS:
-        method = getattr(connector, facet, None)
-        if method is None:
+        offer: Callable[[], object] | None = getattr(connector, facet, None)
+        if offer is None:
             continue
-        outcome = attempt(method)
+        outcome = attempt(offer)
+        found = outcome.answer
         if outcome.fault:
             raise ConnectorError(f"its {facet} fails: {outcome.fault}")
-        found: Any = outcome.answer
         if facet == contract.PROXY:
             return _proxy(found)
         if isinstance(found, FastMCP):
-            return FastMCPProvider(found)
+            return FastMCPProvider(cast("FastMCP[Any]", found))
         if isinstance(found, Provider):
             return found
         raise ConnectorError(f"its {facet} returns no provider")

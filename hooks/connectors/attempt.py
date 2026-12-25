@@ -8,13 +8,16 @@ from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
+from hooks.secrets import redact
+
 DEADLINE_S = 5.0
 T = TypeVar("T")
 
 
 @dataclass(frozen=True)
 class Outcome(Generic[T]):
-    """An answer, or the reason there is none; ``fault`` names the kind of failure and ``detail`` is for the log."""
+    """An answer, or the reason there is none; ``fault`` names the kind of failure and ``detail`` is for the log,
+    with every secret in it masked."""
 
     answer: T | None = None
     fault: str = ""
@@ -33,5 +36,5 @@ def attempt(step: Callable[[], T], seconds: float = DEADLINE_S) -> Outcome[T]:
     except TimeoutError:
         return Outcome(fault=f"no answer within {seconds:g} seconds", hung=True)
     if failure is not None:
-        return Outcome(fault=type(failure).__name__, detail=str(failure))
+        return Outcome(fault=type(failure).__name__, detail=redact(str(failure), mode="standard"))
     return Outcome(future.result())

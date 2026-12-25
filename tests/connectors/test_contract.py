@@ -127,6 +127,8 @@ def test_a_step_that_fails_or_hangs_gives_its_reason_and_not_its_exception() -> 
     failed = attempt(_raises(TimeoutError("inside")))
     assert (failed.fault, failed.detail) == ("TimeoutError", "inside")
     assert attempt(lambda: 7).answer == 7
+    secret = "ghp_" + "a1B2" * 9
+    assert secret not in attempt(_raises(OSError(f"refused with {secret}"))).detail
 
 
 @pytest.mark.feature("connector-discovery")
