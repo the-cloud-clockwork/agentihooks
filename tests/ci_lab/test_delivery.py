@@ -112,7 +112,9 @@ def test_cutover_writes_skip_to_github_output(tmp_path: Path) -> None:
     assert output.read_text() == 'before=1\nskip=["lint"]\n'
 
 
-@pytest.mark.parametrize(("value", "skip"), [("true", []), ("false", ["lint"]), ("1", ["lint"]), ("TRUE", ["lint"])])
+@pytest.mark.parametrize(
+    ("value", "skip"), [("true", []), ("false", ["lint"]), ("", ["lint"]), ("1", []), ("TRUE", [])]
+)
 def test_lab_off_forces_an_empty_skip(tmp_path: Path, value: str, skip: list[str]) -> None:
     grader = tree(tmp_path / "grader", block(authoritative=["lint"]))
     output = tmp_path / "output"
@@ -140,10 +142,36 @@ def test_queue_cutover_is_empty_without_queue_gates(tmp_path: Path, lab: dict[st
     assert delivery.queue_cutover(tree(tmp_path, lab), {}) == []
 
 
-@pytest.mark.parametrize(("value", "skip"), [("true", []), ("false", ["unit"]), ("1", ["unit"]), ("TRUE", ["unit"])])
+@pytest.mark.parametrize(
+    ("value", "skip"), [("true", []), ("false", ["unit"]), ("", ["unit"]), ("1", []), ("TRUE", [])]
+)
 def test_lab_off_empties_the_queue_gates(tmp_path: Path, value: str, skip: list[str]) -> None:
     grader = tree(tmp_path, block(queue={"authoritative": ["unit"]}))
     assert delivery.queue_cutover(grader, {"AGENTIHOOKS_LAB_OFF": value}) == skip
+
+
+@pytest.mark.feature("lab-off-switch-names-gates")
+@pytest.mark.parametrize(
+    ("value", "left"),
+    [
+        ("lint", ["type-gate", "unit"]),
+        ("lint,unit", ["type-gate"]),
+        (" unit , lint ", ["type-gate"]),
+        ("unit,lint,type-gate", []),
+        ("lint,type_gate", []),
+        ("lint,true", []),
+        ("lint,", []),
+        ("lint type-gate", []),
+    ],
+)
+def test_the_off_switch_hands_back_only_the_gates_it_names_and_every_gate_for_a_name_no_job_has(
+    tmp_path: Path, value: str, left: list[str]
+) -> None:
+    listed = ["lint", "type-gate", "unit"]
+    grader = tree(tmp_path, block(authoritative=listed, queue={"authoritative": listed}))
+    environ = {"AGENTIHOOKS_LAB_OFF": value}
+    assert delivery.cutover(grader, environ) == left
+    assert delivery.queue_cutover(grader, environ) == left
 
 
 def test_an_unknown_queue_gate_is_an_error(tmp_path: Path) -> None:
