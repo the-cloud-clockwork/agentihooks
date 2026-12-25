@@ -81,7 +81,11 @@ def namespace(name: str) -> str:
 
 def _proxy(target: Any) -> ProxyProvider:
     """A proxy that sends only what the connector configured: the caller's own headers never reach the other server."""
-    return ProxyProvider(lambda: ProxyClient(target, forward_incoming_headers=False, mode="auto"))
+
+    def client() -> ProxyClient[Any]:
+        return ProxyClient[Any](target, forward_incoming_headers=False, mode="auto")
+
+    return ProxyProvider(client)
 
 
 def _offered(connector: Connector) -> Provider | None:

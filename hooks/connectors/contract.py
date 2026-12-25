@@ -13,7 +13,7 @@ import inspect
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 START, PROMPT, REFRESH, COMPACT, STATUS = METHODS = ("start", "prompt", "refresh", "compact", "status")
 PROVIDER, PROXY = FACETS = ("provider", "proxy")
@@ -108,7 +108,7 @@ def faults(name: str, connector: object) -> list[str]:
 def blocks(answer: object) -> list[Block]:
     """The blocks of an answer, refusing one that is not a sequence of them."""
     if isinstance(answer, (list, tuple)):
-        given: Sequence[object] = answer  # pyright: ignore[reportUnknownVariableType]
+        given = cast("Sequence[object]", answer)
         found = [block for block in given if isinstance(block, Block)]
         if len(found) == len(given):
             return found

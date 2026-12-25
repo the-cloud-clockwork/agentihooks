@@ -92,7 +92,8 @@ async def test_a_connector_serves_under_its_name_only_the_callers_whose_home_nam
             "prompts": {"far_notes_hello"},
         }
         assert (await client.call_tool("far_notes_ping")).data == "pong"
-        assert (await client.read_resource("notes://far_notes/day/monday"))[0].text == "monday"
+        read = await client.read_resource("notes://far_notes/day/monday")
+        assert [getattr(content, "text", None) for content in read] == ["monday"]
     for other in (home({"fake": {}}), None):
         async with caller(server, other) as client:
             assert not any((await _seen(client)).values())

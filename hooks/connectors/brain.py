@@ -29,7 +29,7 @@ def status(caller: Caller) -> dict[str, Any]:
         from hooks.connectors import host
 
         return host.status(caller, NAME)
-    from hooks.context.brain_adapter import get_status
+    from hooks.context.brain_adapter import get_status  # pyright: ignore[reportUnknownVariableType]
 
     return get_status()  # pyright: ignore[reportUnknownVariableType]
 

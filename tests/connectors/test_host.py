@@ -93,8 +93,7 @@ def test_the_end_of_a_session_removes_what_it_kept(codex: Callable[..., Fake]) -
 
 @pytest.mark.feature("connector-blocks")
 def test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts(codex: Callable[..., Fake]) -> None:
-    said = {"start": [Block("calm", title="News")], "prompt": [Block("loud", severity="critical")]}
-    fake = codex(Fake(says=said))
+    fake = codex(Fake(says={"start": [Block("calm", title="News")], "prompt": [Block("loud", severity="critical")]}))
     lifecycle.start("one", "/w")
     lifecycle.prompt({"prompt": "do it", "cwd": "/w"}, "one")
     assert _told() == [("connector", "[News]\ncalm"), ("alert", "loud")]

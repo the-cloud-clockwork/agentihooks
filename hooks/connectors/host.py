@@ -71,7 +71,8 @@ def loads(name: str) -> bool:
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
     """One method's answer and the fault that stands in its place. The connector's state is kept after it, except for a
     caller that names no session."""
-    state: dict[str, Any] = _kept(caller).get("state", {}).get(name, {}) if caller.session else {}
+    held = cast(dict[str, dict[str, Any]], _kept(caller).get("state") or {}) if caller.session else {}
+    state = held.get(name, {})
     event = Event(method, caller.session, caller.cwd, caller.target, prompt, state)
     outcome = attempt(lambda: getattr(connector, method)(event))
     if outcome.fault:
@@ -108,13 +109,14 @@ def _within(blocks: Sequence[Block], room: int) -> list[tuple[Block, str]]:
 
 def _publish(name: str, said: Sequence[tuple[Block, str]]) -> list[str]:
     """Put each channel's blocks in the place of those the connector published there; the ids of the new ones."""
-    from hooks.context.broadcast import reconcile_channel_broadcasts
+    from hooks.context.broadcast import reconcile_channel_broadcasts  # pyright: ignore[reportUnknownVariableType]
 
+    reconcile = cast("Callable[[str, list[dict[str, Any]]], dict[str, Any]]", reconcile_channel_broadcasts)
     channels: dict[str, list[dict[str, Any]]] = {}
     for block, text in said:
         row = {"message": text, "severity": block.severity, "ttl_seconds": block.ttl}
         channels.setdefault(block.channel, []).append({**row, "source": f"{KIND}:{name}", "persistent": True})
-    results = [reconcile_channel_broadcasts(channel, rows) for channel, rows in channels.items()]
+    results = [reconcile(channel, rows) for channel, rows in channels.items()]
     return [str(created) for result in results for created in result["created_ids"]]
 
 

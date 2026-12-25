@@ -151,7 +151,7 @@ def parents(path: Path) -> list[str]:
     return data.get("extends", [])
 
 
-def _manifest(path: Path) -> dict:
+def _manifest(path: Path) -> dict[str, Any]:
     import yaml
 
     manifest = path / "profile.yml"

@@ -302,7 +302,7 @@ def _run_start_conditions(payload: dict) -> None:
         log("conditions session_start failed", {"error": str(e)})
 
 
-def on_session_start(payload: dict) -> None:
+def on_session_start(payload: dict[str, Any]) -> None:
     """Handle SessionStart event."""
     session_id = payload.get("session_id", "")
     log("Session started", {"session_id": session_id})
@@ -465,7 +465,7 @@ def on_session_start(payload: dict) -> None:
         pass
 
 
-def on_session_end(payload: dict) -> None:
+def on_session_end(payload: dict[str, Any]) -> None:
     """Handle SessionEnd event."""
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
@@ -643,7 +643,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
         leave(0)
 
 
-def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
+def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
     from hooks.context import keep_going
 
@@ -1048,7 +1048,7 @@ def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
         inject_context(refreshed, also_log=False, skip_compression=True, kind=kind)
 
 
-def _inject_after_tool(payload: dict) -> None:
+def _inject_after_tool(payload: dict[str, Any]) -> None:
     if sys.platform == "win32":
         return
     from hooks.common import inject_context
@@ -2672,7 +2672,7 @@ def on_notification(payload: dict) -> None:
         log("remote control notice failed", {"error": str(e)})
 
 
-def on_pre_compact(payload: dict) -> None:
+def on_pre_compact(payload: dict[str, Any]) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
