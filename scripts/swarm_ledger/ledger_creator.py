@@ -65,12 +65,10 @@ def creator_refusal(environ: Mapping[str, str]) -> str:
 def swarm_refusal(environ: Mapping[str, str]) -> str:
     """Why this session may not create a swarm here: a proof swarm also needs a store of its own, which a stack that
     creates its own store has."""
-    from scripts.events.config import URL_ENV, creates_store
+    from scripts.events.config import creates_store
 
     refused = creator_refusal(environ)
-    if refused or shared(environ) or creates_store(environ):
-        return refused
-    return "" if environ.get(URL_ENV) else REDIS
+    return refused if refused or shared(environ) or creates_store(environ) else REDIS
 
 
 def floor_refusal(environ, tasks, asked) -> str:

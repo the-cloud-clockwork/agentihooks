@@ -848,28 +848,21 @@ def test_status_names_each_hive_admission_count_a_restricted_redis_user_may_not_
     import time
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.hive import admission, registry
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm import cli
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser("hive-near", enabled=True, nopass=True, categories=["+@all"], keys=[f"~{admission.key('near')}"])
-    member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-near")
-    member.auth("", username="hive-near")
-    assert member.acl_whoami() == "hive-near"
+    server = StoreServer()
+    admin = StoreDouble(server)
 
-    class Counted(fakeredis.FakeRedis):
-        """The status login: hive admission counts run under the hive member's restricted Redis user, and every other
-        key reads as the member's read only grant on the swarm keyspace would, which fakeredis does not model."""
+    def refuse_other_admission(*command: Any) -> None:
+        other = command[0] == "ZCOUNT" and str(command[1]).startswith(admission.key(""))
+        if other and command[1] != admission.key("near"):
+            raise NotPermitted("No permissions to access a key")
 
-        def zcount(self, name: Any, min: Any, max: Any) -> Any:
-            if str(name).startswith(admission.key("")):
-                return member.zcount(name, min, max)
-            return super().zcount(name, min, max)
-
-    store = RedisStore(Counted(server=server, decode_responses=True))
+    server.on_command = refuse_other_admission
+    store = RedisStore(StoreDouble(server))
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     now = int(time.time() * 1000)
     for hive in ("near", "far"):

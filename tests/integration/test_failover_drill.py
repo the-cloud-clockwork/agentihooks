@@ -87,7 +87,9 @@ def host_command(host: str, action: str, mode: str, fault: str = "") -> tuple[st
         "--label",
         "agentihooks.failover=net",
         "-e",
-        "FAILOVER_REDIS=redis://redis:6379/3",
+        "AGENTIHOOKS_BUS=nats",
+        "-e",
+        "AGENTIHOOKS_BUS_URL=nats://nats:4222",
         "-e",
         f"FAILOVER_FAULT={fault}",
         "--entrypoint",
@@ -643,11 +645,6 @@ def test_a_signal_halts_the_drill_and_cleans_up(docker: Docker, monkeypatch: pyt
 
 COMMON = ("run", "-d", "--network", "net", "--label", "agentihooks.failover=net", "--label")
 ONCE = ("run", "--rm", "--network", "net", "--label", "agentihooks.failover=net", "--entrypoint")
-REDIS = (
-    *COMMON,
-    *("agentihooks.failover.service=redis", "--network-alias", "redis", "--entrypoint", "redis-server"),
-    *("mirror.gcr.io/library/redis:7", "--save", "", "--appendonly", "no"),
-)
 NATS = (
     *COMMON,
     *("agentihooks.failover.service=nats", "--network-alias", "nats"),
@@ -659,22 +656,19 @@ CLUSTER = (
     *("--tmpfs", "/data:mode=1777", "--tmpfs", "/tmp"),
     *("-e", "AGENTIHOOKS_DEPLOYMENT=local", "-e", "LEDGER_DIR=/data", "-e", "LEDGER_HOST=0.0.0.0"),
     *("-e", "LEDGER_PORT=8765", "-e", "SWARM_RELOAD=0", "-e", "SWARM_ALLOWED_HOSTS=cluster:8765"),
-    *("-e", "AGENTIHOOKS_SWARM_REDIS_URL=redis://redis:6379/0", "-e", "AGENTIHOOKS_BUS_URL=nats://nats:4222"),
+    *("-e", "AGENTIHOOKS_BUS=nats", "-e", "AGENTIHOOKS_BUS_URL=nats://nats:4222"),
     *("--entrypoint", "python", "image", "-m", "workstation_failover.services"),
 )
-PING = (*ONCE, "redis-cli", "mirror.gcr.io/library/redis:7", "-h", "redis", "ping")
 STATE = (*RUNNING, "cluster-id")
 HEALTH = "import urllib.request; urllib.request.urlopen('http://cluster:8765/healthz', timeout=2).read()"
 PROBE = (*ONCE, "python", "image", "-c", HEALTH)
 LOGS = ("logs", "cluster-id")
 
 
-def services(docker: Docker, pings: list[str], probes: list[int], running: str = "true\n") -> None:
-    replies, codes = iter(pings), iter(probes)
+def services(docker: Docker, probes: list[int], running: str = "true\n") -> None:
+    codes = iter(probes)
 
     def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
-        if args == PING:
-            return next(replies)
         if args == PROBE:
             return next(codes), "", ""
         return {CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(args, "")
@@ -684,16 +678,16 @@ def services(docker: Docker, pings: list[str], probes: list[int], running: str =
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock) -> None:
-    services(docker, ["", "PONG\n", "PONG\n"], [0, 1, 0])
+    services(docker, [1, 0])
     drill.start_services("net", "image")
-    assert docker.calls == [REDIS, NATS, CLUSTER, *([PING, STATE, PROBE] * 3)]
-    assert docker.options == [options(True)] * 3 + [options(False), options(True), options(False)] * 3
-    assert clock.now == 100.4
+    assert docker.calls == [NATS, CLUSTER, *([STATE, PROBE] * 2)]
+    assert docker.options == [options(True)] * 2 + [options(True), options(False)] * 2
+    assert clock.now == 100.2
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock) -> None:
-    services(docker, ["PONG\n"], [0], "false\n")
+    services(docker, [], "false\n")
     with pytest.raises(RuntimeError) as failed:
         drill.start_services("net", "image")
     assert str(failed.value) == f"isolated cluster exited: {'b' * 3000} {'d' * 3000}"
@@ -703,7 +697,7 @@ def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Cl
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
-    services(docker, [""] * 200, [1] * 200)
+    services(docker, [1] * 200)
     with pytest.raises(RuntimeError) as failed:
         drill.start_services("net", "image")
     assert str(failed.value) == f"isolated services did not become ready: {'b' * 3000} {'d' * 3000}"

@@ -41,7 +41,9 @@ class Drill:
             "--label",
             f"agentihooks.failover={self.network}",
             "-e",
-            f"FAILOVER_REDIS=redis://redis:6379/{self.database}",
+            "AGENTIHOOKS_BUS=nats",
+            "-e",
+            "AGENTIHOOKS_BUS_URL=nats://nats:4222",
             "-e",
             f"FAILOVER_FAULT={self.fault}",
             "--entrypoint",
@@ -286,20 +288,6 @@ def start_services(name: str, image: str) -> None:
     docker(
         *common,
         "--label",
-        "agentihooks.failover.service=redis",
-        "--network-alias",
-        "redis",
-        "--entrypoint",
-        "redis-server",
-        "mirror.gcr.io/library/redis:7",
-        "--save",
-        "",
-        "--appendonly",
-        "no",
-    )
-    docker(
-        *common,
-        "--label",
         "agentihooks.failover.service=nats",
         "--network-alias",
         "nats",
@@ -331,7 +319,7 @@ def start_services(name: str, image: str) -> None:
         "-e",
         "SWARM_ALLOWED_HOSTS=cluster:8765",
         "-e",
-        "AGENTIHOOKS_SWARM_REDIS_URL=redis://redis:6379/0",
+        "AGENTIHOOKS_BUS=nats",
         "-e",
         "AGENTIHOOKS_BUS_URL=nats://nats:4222",
         "--entrypoint",
@@ -342,21 +330,6 @@ def start_services(name: str, image: str) -> None:
     )
     deadline = time.monotonic() + 30
     while True:
-        ready = docker(
-            "run",
-            "--rm",
-            "--network",
-            name,
-            "--label",
-            f"agentihooks.failover={name}",
-            "--entrypoint",
-            "redis-cli",
-            "mirror.gcr.io/library/redis:7",
-            "-h",
-            "redis",
-            "ping",
-            check=False,
-        )
         running = docker("inspect", "--format", "{{.State.Running}}", cluster.stdout.strip()).stdout.strip()
         if running != "true":
             logs = docker("logs", cluster.stdout.strip(), check=False)
@@ -375,7 +348,7 @@ def start_services(name: str, image: str) -> None:
             "import urllib.request; urllib.request.urlopen('http://cluster:8765/healthz', timeout=2).read()",
             check=False,
         )
-        if ready.stdout.strip() == "PONG" and probe.returncode == 0:
+        if probe.returncode == 0:
             return
         if time.monotonic() >= deadline:
             logs = docker("logs", cluster.stdout.strip(), check=False)
