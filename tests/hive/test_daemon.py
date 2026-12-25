@@ -948,6 +948,7 @@ def test_run_publishes_headroom_beside_each_connection_and_stops_it_on_reconnect
         if redis is first:
             raise StoreGone("lost")
 
+    monkeypatch.setattr(daemon, "start_holding", lambda: None)
     monkeypatch.setattr(daemon.threading, "Thread", Thread)
     monkeypatch.setattr(daemon, "beat", beat)
     monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=KeyboardInterrupt))

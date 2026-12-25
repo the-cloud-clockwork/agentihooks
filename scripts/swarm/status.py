@@ -57,6 +57,7 @@ from scripts.swarm.health import (
     harness_pin,
     hive_writes,
     merge_stall,
+    missing_ledger,
     missing_pods,
     night_watch,
     order_waiting,
@@ -213,6 +214,7 @@ def gather_findings(
         + hive_writes.findings(store.redis, hives)
         + quiet_hives.findings(store.redis, now_ms(), hives)
         + missing_pods.findings(hives, now_ms())
+        + missing_ledger.findings(store, now_ms())
         + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
         + fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms())

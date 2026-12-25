@@ -361,6 +361,9 @@ def test_a_fetch_failure_is_logged_and_never_notified_as_dirty(tmp_path, home, m
     [outcome] = reinstall.run_sweep("/venv/bin/python", ROOT, [clone], "m@s")
     assert outcome.decision is reinstall.Decision.FETCH_FAILED
     sent.assert_not_called()
+    [error] = json.loads((home / "reinstall-sweep.log").read_text())["errors"]
+    assert error.startswith(f"{clone}: git fetch: ")
+    assert "gone" in error
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
@@ -455,7 +458,7 @@ def test_run_sweep_logs_one_utc_timestamped_line_per_run(tmp_path, home):
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_run_init_strips_the_five_session_override_variables(tmp_path, monkeypatch):
+def test_run_init_starts_with_the_five_session_override_variables_unset(tmp_path, monkeypatch):
     from hooks.lifecycle import reinstall
 
     for name in FIVE:
@@ -468,11 +471,62 @@ def test_run_init_strips_the_five_session_override_variables(tmp_path, monkeypat
     [init_call, refresh_call] = ran.call_args_list
     for call in (init_call, refresh_call):
         env = call.kwargs["env"]
-        assert not any(name in env for name in FIVE)
+        assert not any(env.get(name) for name in FIVE)
         assert env["AGENTIHOOKS_KEPT_PROBE"] == "kept"
         assert call.kwargs["cwd"] == tmp_path
     assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init"]
     assert refresh_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "refresh-rules"]
+
+
+GUARDED_INIT = """import os
+import sys
+
+import hooks.config
+
+if os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE"):
+    sys.exit("agent sessions cannot change the install")
+"""
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
+def test_an_env_file_of_the_hive_never_brings_a_session_variable_back_into_the_init(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.lifecycle import reinstall
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "hive-container.env").write_text("AGENTIHOOKS_PROFILE=engineer\nAGENTIHOOKS_SWARM=some-swarm\n")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "__init__.py").touch()
+    (tmp_path / "scripts" / "install.py").write_text(GUARDED_INIT)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(state))
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[2]))
+    monkeypatch.delenv("AGENTIHOOKS_PROFILE", raising=False)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    assert reinstall.run_init(sys.executable, tmp_path) is True
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
+def test_a_failed_init_is_named_in_the_log_with_its_tokens_hidden(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.lifecycle import reinstall
+
+    token = "ghs_" + "a1B2" * 9
+    root = tmp_path / "root"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "__init__.py").touch()
+    (root / "scripts" / "install.py").write_text(f"import sys\nsys.exit('init refused {token}')\n")
+    origin, clone = _origin_and_clone(tmp_path)
+    _commit(origin, "b.txt", "2\n")
+    reinstall.run_sweep(sys.executable, root, [clone], "")
+    text = (home / "reinstall-sweep.log").read_text()
+    entry = json.loads(text)
+    assert entry["init"] is False
+    assert len(entry["errors"]) == 1
+    assert entry["errors"][0].startswith("agentihooks init: init refused ")
+    assert token not in text
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")

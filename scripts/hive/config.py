@@ -93,9 +93,11 @@ SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / 
 def snapshot(
     environ: Mapping[str, str], home: Path, state: Path, repos: list[str], shared: frozenset[str] = frozenset()
 ) -> dict[str, list[str] | dict[str, str]]:
-    from scripts.hive import config_inventory
+    from scripts.hive import config_inventory, repositories
     from scripts.hive.daemon import origin
 
+    folders = [Path(repo) for repo in repos if repo.startswith("/")]
+    no_remote = sorted(folder.name for folder in folders if repositories.without_remote(folder))
     installed = _installed(state / "state.json")
     bundle = installed.get("bundle", {}).get("path")
     identity = origin(Path(bundle)) if bundle else ""
@@ -107,6 +109,7 @@ def snapshot(
         "mcp": config_inventory.mcp(home, installed),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        **({"no_remote": no_remote} if no_remote else {}),
         **config_probes.sections(environ),
         "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
@@ -274,6 +277,8 @@ def _key(hive_id: str) -> str:
 
 
 def _repositories(redis: "StoreClient", repos: list[str]) -> list[str]:
+    """The names compare grades, and each folder path, from which the snapshot keeps the name of one with no remote."""
+    from scripts.hive import repositories
     from scripts.hive.daemon import origin
     from scripts.swarm.store import RedisStore
 
@@ -284,7 +289,8 @@ def _repositories(redis: "StoreClient", repos: list[str]) -> list[str]:
         for record in [store.config(slug)]
     }
     named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
-    return sorted(set(repos) & named)
+    named.update(repository.origin for repository in repositories.listed())
+    return sorted(repo for repo in set(repos) if repo in named or repo.startswith("/"))
 
 
 def publish(redis: "StoreClient", local_id: str, repos: list[str]) -> None:

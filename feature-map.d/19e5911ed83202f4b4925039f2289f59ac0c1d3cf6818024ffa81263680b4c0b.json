@@ -1,0 +1,15 @@
+{
+  "id": "reply-wait-any-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wait-looks-where-inbox-looks",
+  "behaviour": "A wait on a reply declared on a hive finds its message in the hive's own store, in the main store and in the store of any other hive, the stores the inbox list reads. A message no store holds is refused and no wait is saved.",
+  "seam": "agentihooks swarm wait --on reply over InboxStore.locate_anywhere",
+  "tests": [
+    "tests/swarm/test_waits.py::test_a_reply_wait_on_a_hive_finds_a_message_its_own_another_hives_or_the_main_store_holds",
+    "tests/swarm/test_waits.py::test_a_reply_wait_on_a_hive_refuses_a_message_no_store_holds",
+    "tests/swarm/test_waits.py::test_a_reply_wait_on_a_message_its_own_hive_holds_never_reads_the_hive_list",
+    "tests/swarm/test_reply_wait_stores_check.py::test_the_registered_check_passes_on_the_wait_as_it_is",
+    "tests/swarm/test_reply_wait_stores_check.py::test_the_check_fails_once_the_wait_reads_only_its_own_store",
+    "tests/swarm/test_reply_wait_stores_check.py::test_the_check_fails_once_the_wait_takes_a_message_no_store_holds"
+  ]
+}

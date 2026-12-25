@@ -13,6 +13,7 @@ from pathlib import Path
 from time import monotonic, sleep, time
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, NoReturn
+from urllib.error import HTTPError
 
 from scripts.events import nkey, scheduler_state, state
 from scripts.events.config import BACKEND_ENV, BusConfig
@@ -32,7 +33,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
-from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
+from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable, ledger_missing
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2 import revive_requests
@@ -593,29 +594,43 @@ def run_once(
     messenger: Any = None,
     runtimes: dict[str, Any] | None = None,
 ) -> dict[str, list[str]]:
+    """Tick every hosted swarm. One whose ledger does not exist, before or during its tick, is skipped by name and kept
+    as a health finding; any other failure leaves the loop."""
     from scripts.swarm.cli import run_tick
     from scripts.swarm.commands import hive_id
+    from scripts.swarm.health import missing_ledger
 
     runtimes = runtimes or {}
     host = hive_id()
     actions: dict[str, list[str]] = {}
     reader: Any = ledger or LedgerClient()
     for slug in ticked(store.slugs(), os.environ.get(HOST_SWARMS_ENV, "")):
-        if not tickable(reader, slug) and not ledger_layers.running_off_home(store, reader, slug):
-            continue
-        store.redis.set(store.key(slug, "controller-host"), host, px=lease.ttl_ms())
-        actions[slug] = run_tick(store, slug, ledger, runtimes.get(slug, runtime), messenger, scheduled=True)
+        try:
+            ticks = tickable(reader, slug) or ledger_layers.running_off_home(store, reader, slug)
+            missing_ledger.clear(store, slug)
+            if not ticks:
+                continue
+            store.redis.set(store.key(slug, "controller-host"), host, px=lease.ttl_ms())
+            actions[slug] = run_tick(store, slug, ledger, runtimes.get(slug, runtime), messenger, scheduled=True)
+        except (LedgerGone, HTTPError) as exc:
+            if not ledger_missing(exc):
+                raise
+            print(f"controller: swarm={slug} skipped: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            missing_ledger.note(store, slug, lease.now_ms(store), exc)
     return actions
 
 
 def tickable(ledger: Any, slug: str) -> bool:
-    """Answer False for a swarm whose ledger is binned or closed; a gone or cleartext ledger ticks so its pass
-    reports it once, and a ledger that cannot be reached ends the pass as unreachable."""
+    """Answer False for a swarm whose ledger is binned or closed; a cleartext ledger ticks so its pass reports it once,
+    a missing ledger raises for the loop to skip its swarm, and a ledger that cannot be reached ends the pass as
+    unreachable."""
     try:
         return not (ledger.binned(slug) or ledger.closed(slug))
-    except (LedgerGone, ledger_link.Cleartext):
+    except ledger_link.Cleartext:
         return True
     except OSError as exc:
+        if ledger_missing(exc):
+            raise
         raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
 
 

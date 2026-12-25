@@ -130,6 +130,13 @@ def _ledger():
     return ledger
 
 
+def ledger_missing(exc: BaseException) -> bool:
+    """Whether the error says that the ledger does not exist, and not that the server refused or did not answer."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return isinstance(exc, LedgerGone)
+    return exc.code == 404 and "ledger_missing" in _ledger().refusal_text(exc)
+
+
 def _refusal_detail(slug: str, state: dict[str, Any]) -> str:
     from scripts.swarm_ledger.ledger import core
 
@@ -529,7 +536,8 @@ class LedgerClient:
         try:
             return ledger.client(slug).request(slug, "lifecycle/actions", payload)["data"]
         except urllib.error.HTTPError as exc:
-            error = LedgerRefused if 400 <= exc.code < 500 else SwarmError
+            refused = LedgerGone if ledger_missing(exc) else LedgerRefused
+            error = refused if 400 <= exc.code < 500 else SwarmError
             raise error(f"ledger {slug}: server refused: {exc.code} {ledger.refusal_text(exc)}") from exc
         except OSError as exc:
             raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc

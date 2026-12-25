@@ -39,7 +39,7 @@ if [[ "${HIVE_GITHUB_AUTH_MODE:-}" == app ]]; then
   mv "$token_file.next" "$token_file"
 fi
 python3 - <<'PY'
-import json, os, re, subprocess
+import json, os, re, subprocess, sys
 from pathlib import Path
 
 from scripts.hive.repo_maintenance import recover
@@ -50,10 +50,13 @@ for repo in json.loads(os.environ.get('HIVE_REPOSITORIES', '[]')):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', name):
         raise SystemExit('repository name must be a single directory name')
     target = root / name
-    if not (target / '.git').is_dir():
-        subprocess.run(['git', 'clone', '--branch', repo.get('ref', 'dev'), '--', repo['url'], str(target)], check=True)
-    else:
-        recover(target)
+    try:
+        if not (target / '.git').is_dir():
+            subprocess.run(['git', 'clone', '--branch', repo.get('ref', 'dev'), '--', repo['url'], str(target)], check=True)
+        else:
+            recover(target)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f'worker-hive: repository {name} is not held ({type(exc).__name__}); the hive starts without it', file=sys.stderr)
 PY
 bundle_dir="$HIVE_REPO_ROOT/agentihooks-bundle"
 if [[ -n "${HIVE_BUNDLE_URL:-}" && ! -d "$bundle_dir/.git" ]]; then

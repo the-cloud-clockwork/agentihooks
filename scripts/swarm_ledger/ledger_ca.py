@@ -2,7 +2,7 @@
 
 import os
 import ssl
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from scripts import openbao_kv
@@ -22,7 +22,7 @@ def certificate(pem: object) -> bool:
     return True
 
 
-def install(environ=os.environ, opener: Callable | None = None) -> str:
+def install(environ: Mapping[str, str] = os.environ, opener: Callable | None = None) -> str:
     bao = openbao_kv.from_env(environ, opener)
     if bao is None:
         return "ledger CA: no OpenBao"
@@ -34,6 +34,8 @@ def install(environ=os.environ, opener: Callable | None = None) -> str:
     if not certificate(pem):
         return f"ledger CA: no certificate in OpenBao {OPENBAO_PATH}"
     target = ledger_link.ca_file(environ)
+    if target.is_file() and pem.strip() in target.read_text():
+        return f"ledger CA: {target}"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(pem)
     return f"ledger CA: {target}"

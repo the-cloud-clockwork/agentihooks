@@ -44,8 +44,8 @@ def test_the_controller_runs_no_steps_for_a_closed_or_binned_swarm_holding_a_gho
 
     ledger = _Ledger({"proof"}, {"binned"}, {"gone"})
 
-    assert controller.run_once(store, ledger) == {"gone": ["gone"], "live": ["live"]}
-    assert ticks == ["gone", "live"]
+    assert controller.run_once(store, ledger) == {"live": ["live"]}
+    assert ticks == ["live"]
     assert store.redis.get(store.key("proof", "controller-host")) is None
 
 
@@ -66,15 +66,12 @@ def test_the_controller_ticks_a_swarm_whose_ledger_left_home_until_it_stopped(
 
 
 @pytest.mark.feature("controller-skips-closed-swarms")
-def test_tickable_reads_binned_then_closed_and_ticks_a_gone_ledger() -> None:
+def test_tickable_reads_binned_then_closed_and_leaves_a_gone_ledger_to_the_loop() -> None:
     ledger = _Ledger({"closed"}, {"binned"}, {"gone"})
 
-    assert [controller.tickable(ledger, slug) for slug in ("closed", "binned", "gone", "open")] == [
-        False,
-        False,
-        True,
-        True,
-    ]
+    assert [controller.tickable(ledger, slug) for slug in ("closed", "binned", "open")] == [False, False, True]
+    with pytest.raises(LedgerGone):
+        controller.tickable(ledger, "gone")
 
 
 class _CleartextLedger:

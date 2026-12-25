@@ -463,6 +463,21 @@ def _persist_deployment() -> None:
         print(f"hive could not save the member deployment ({exc.strerror})", file=sys.stderr)
 
 
+def hold_repositories() -> None:
+    """The workstation is what the list is written from, so every hive but that one clones what it lacks."""
+    from scripts.hive import repositories
+    from scripts.swarm.probe import ROOT as ROOT_HIVE
+
+    if hive_id() == ROOT_HIVE:
+        return
+    repositories.hold()
+    carry_lab(os.environ)
+
+
+def start_holding() -> None:
+    threading.Thread(target=hold_repositories, name="hold-repositories", daemon=True).start()
+
+
 def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     from scripts.hive import starts
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
@@ -473,6 +488,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     fill_operator_env()
     reconnect = _reconnect_seconds()
     carry_lab(os.environ)
+    start_holding()
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
     recovery_worker, recovery_at = None, -master_login_recovery.RETRY_SECONDS
@@ -768,8 +784,12 @@ def _carried(path: Path, environ: Mapping[str, str]) -> bool:
         return False
 
 
+def checkout_root() -> Path:
+    return Path(os.environ.get("HIVE_REPO_ROOT") or Path.home() / "dev").expanduser()
+
+
 def _checkouts() -> list[Path]:
-    root = Path(os.environ.get("HIVE_REPO_ROOT") or Path.home() / "dev").expanduser()
+    root = checkout_root()
     if not root.is_dir():
         return []
     candidates = list(root.iterdir())
@@ -788,7 +808,11 @@ def origin(checkout: Path) -> str:
         found = ORIGIN.search((common_gitdir(checkout) / "config").read_text())
     except OSError:
         return ""
-    remote = found and REMOTE.fullmatch(found.group(1).strip())
+    return identity(found.group(1).strip()) if found else ""
+
+
+def identity(address: str) -> str:
+    remote = REMOTE.fullmatch(address)
     return f"{remote.group(1)}/{remote.group(2)}".lower() if remote else ""
 
 

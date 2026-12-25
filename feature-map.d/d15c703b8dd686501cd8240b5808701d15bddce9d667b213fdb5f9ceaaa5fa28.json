@@ -2,7 +2,7 @@
   "id": "hive-compare-like-for-like",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/hp-compare-like-for-like",
-  "behaviour": "Hive compare grades only repositories named by swarm configuration or explicit placement and settings from identical managed sources with explicitly declared per hive keys excluded, while missing shared keys and required repositories remain named differences with a failing exit status.",
+  "behaviour": "Hive compare grades only repositories named by swarm configuration, explicit placement or the bundle's repository list and settings from identical managed sources with explicitly declared per hive keys excluded, while missing shared keys and required repositories remain named differences with a failing exit status.",
   "seam": "Published configuration snapshots and hive compare output and exit status",
   "tests": [
     "tests/hive/test_compare_parity.py::test_personal_clone_does_not_change_compare_output_or_exit",

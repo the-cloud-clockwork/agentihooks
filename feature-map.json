@@ -7688,9 +7688,10 @@
     {
       "id": "inbox-addresses",
       "origin": "inventory",
-      "behaviour": "A message to an unregistered address is refused, names the sender's swarm addresses from its names and its seat set without a keyspace scan, and stores nothing; names, seats, the operator and session ids are accepted.",
+      "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted.",
       "seam": "The inbox address check",
       "tests": [
+        "tests/inbox/test_addresses.py::test_a_refusal_lists_the_seat_holders_and_never_reads_every_minted_name",
         "tests/inbox/test_addresses.py::test_unknown_destination_is_refused_with_sender_swarm_addresses_and_nothing_stored",
         "tests/inbox/test_addresses.py::test_real_names_seats_operator_and_session_ids_still_accept_messages",
         "tests/inbox/test_addresses.py::test_the_valid_address_list_is_unchanged_for_a_fixed_store",
@@ -12223,11 +12224,11 @@
       "id": "controller-skips-closed-swarms",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2306",
-      "behaviour": "The controller tick pass runs no tick for a swarm whose ledger is closed or, once the swarm stopped, off HOME, as the host tick does, and still ticks a swarm whose ledger is gone so the pass reports it once.",
+      "behaviour": "The controller tick pass runs no tick for a swarm whose ledger is closed or, once the swarm stopped, off HOME, as the host tick does, and leaves a swarm whose ledger is gone to the loop, which skips it.",
       "seam": "scripts.swarm.controller.run_once and scripts.swarm.controller.tickable",
       "tests": [
         "tests/swarm/test_stale_swarm_tick.py::test_the_controller_runs_no_steps_for_a_closed_or_binned_swarm_holding_a_ghost_agent",
-        "tests/swarm/test_stale_swarm_tick.py::test_tickable_reads_binned_then_closed_and_ticks_a_gone_ledger"
+        "tests/swarm/test_stale_swarm_tick.py::test_tickable_reads_binned_then_closed_and_leaves_a_gone_ledger_to_the_loop"
       ]
     },
     {
