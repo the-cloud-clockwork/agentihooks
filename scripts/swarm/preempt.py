@@ -166,7 +166,7 @@ def yielding(
     slug: str,
     doc: dict[str, Any],
     dispatched: Callable[[dict[str, Any]], tuple[float, int]] | None,
-) -> Callable[[dict[str, Any]], tuple[float, int]] | None:
+) -> Any:
     """A guarded handoff successor of other work sorts just behind urgent work while an urgent task is open."""
     if dispatched is None or not any(t.get("rank") == URGENT and t.get("state") == "open" for t in doc["tasks"]):
         return dispatched
