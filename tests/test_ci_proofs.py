@@ -35,6 +35,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "branch-type-gate",
         "branch-dead-code",
         "branch-own-rules",
+        "lab-plants-plan",
         "tests-plan",
         "tests-leg",
         "queue-evidence-verify",
@@ -81,7 +82,8 @@ def _lab_plants() -> dict[str, Any]:
 def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
     job = _lab_plants()
     assert job["if"] == "inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'"
-    assert job["strategy"] == {"fail-fast": False, "matrix": {"plant": ["lint", "gate-script"]}}
+    assert job["needs"] == "lab-plants-plan"
+    assert job["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.lab-plants-plan.outputs.matrix) }}"}
     grade = job["steps"][-1]
     assert grade["env"] == {
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
@@ -92,6 +94,24 @@ def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
     command = 'python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY"'
     assert grade["run"].splitlines()[-1] == f"{command} --timeout 1500"
     assert job["timeout-minutes"] * 60 > 2 * 1500
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_plan_checks_the_named_plants_before_any_job_holds_a_token() -> None:
+    workflow = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())
+    named = workflow[True]["workflow_dispatch"]["inputs"]["plants"]
+    assert (named["type"], named["required"], named["default"]) == ("string", False, "")
+    plan = workflow["jobs"]["lab-plants-plan"]
+    grade = _lab_plants()
+    assert (plan["if"], plan["runs-on"]) == (grade["if"], grade["runs-on"])
+    assert plan["permissions"] == {"contents": "read"}
+    assert plan["outputs"] == {"matrix": "${{ steps.plan.outputs.matrix }}"}
+    check = plan["steps"][-1]
+    assert (check["id"], check["env"]) == ("plan", {"PLANTS": "${{ inputs.plants }}"})
+    assert check["run"] == "python -m scripts.ci_lab.plant_names"
+    text = yaml.safe_dump(plan)
+    assert "secrets." not in text
+    assert yaml.safe_dump(workflow["jobs"]).count("inputs.plants") == text.count("inputs.plants") == 1
 
 
 @pytest.mark.feature("lab-plants-proof-job")
