@@ -83,7 +83,7 @@ spec:
             - name: AGENTIHOOKS_SWARM_STORE
               value: {{ . | quote }}
             {{- end }}
-            {{- if not $store }}
+            {{- if include "swarm.onDefaultStore" . }}
             {{- include "swarm.recordsEnv" . | nindent 12 }}
             {{- end }}
             {{- if $join.serveLedgerCa }}
