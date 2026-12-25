@@ -6,7 +6,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-proof-shows-static-findings",
   "tests": [
     "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_holds_nothing_and_is_waited_on_by_nothing",
-    "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_fetches_two_commits_and_grades_with_the_copy_of_dev",
+    "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_fetches_down_to_the_merge_base_and_grades_with_the_copy_of_dev",
     "tests/test_ci_proofs_static_findings.py::test_new_dead_code_is_named_as_a_warning_and_leaves_the_job_green",
     "tests/test_ci_proofs_static_findings.py::test_a_head_with_no_new_dead_code_names_none",
     "tests/test_ci_proofs_static_findings.py::test_a_dead_code_check_that_breaks_says_so_and_leaves_the_job_green",
