@@ -951,7 +951,10 @@ class InboxStore:
                 history = self.key("history", item_id)
                 pipe.watch(history)
                 entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
-                if last_taker(entries) != expected_receiver:
+                receiver = next(
+                    (entry["by"] for entry in reversed(entries) if entry["state"] in ("delivered", "read")), ""
+                )
+                if receiver != expected_receiver:
                     return None
             return self._redirect_open(pipe, item, by, address, reason)
 
@@ -1146,7 +1149,10 @@ class InboxStore:
                     history = self.key("history", item_id)
                     pipe.watch(history)
                     entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
-                    if last_taker(entries) != expected_receiver:
+                    receiver = next(
+                        (entry["by"] for entry in reversed(entries) if entry["state"] in ("delivered", "read")), ""
+                    )
+                    if receiver != expected_receiver:
                         return None
                 item = _item(raw, item_id)
                 moved = replace(item, state="pending", delivery_session="", updated_at=now_ms(), reason=RECLAIMED)
@@ -1652,11 +1658,6 @@ def _parsed(raw: dict[str, str]) -> Item:
             "scheduler_cron": raw.get("scheduler_cron") == "True",
         }
     )
-
-
-def last_taker(entries: list[dict[str, Any]]) -> str:
-    """Who last got or read the message of a history, '' for nobody; an entry that notes an event has no state."""
-    return next((entry["by"] for entry in reversed(entries) if entry.get("state") in ("delivered", "read")), "")
 
 
 def _entry(state: str, by: str, reason: str, at: int, session_id: str = "", *, handoff_id: str = "") -> str:
