@@ -1,0 +1,12 @@
+{
+  "id": "local-test-guard-quoted-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-test-guard-quoted-text",
+  "behaviour": "The local test guard passes a command whose quoted message, given directly or as a heredoc in a command substitution, only names a test runner or holds quotes of both kinds. A real run stays refused: plain, behind bash -c, env, an assignment, a pipe, a heredoc or a substitution, and beside such a message.",
+  "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload",
+  "tests": [
+    "tests/context/test_local_test_guard.py::test_the_quoted_text_of_a_message_is_not_a_command",
+    "tests/context/test_local_test_guard.py::test_a_real_run_beside_or_behind_quoted_text_stays_blocked",
+    "tests/context/test_local_test_guard.py::test_a_shell_given_a_heredoc_as_its_script_is_blocked"
+  ]
+}
