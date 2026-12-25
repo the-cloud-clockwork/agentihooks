@@ -5,7 +5,6 @@ import contextlib
 import io
 import re
 import time
-from functools import cache
 from typing import Any
 from unittest.mock import patch
 
@@ -24,27 +23,32 @@ def listed() -> dict[str, int]:
 
 def equal() -> bool:
     """Whether every live hive has the same count in all three places, and a live hive names its open sessions."""
-    from scripts.hive import headroom, registry
-    from scripts.swarm.store import RedisStore, connect
+    from scripts.hive import cli, headroom, registry
+    from scripts.swarm import store as stores
     from scripts.swarm_ledger.api import hives, monitor
 
-    store: Any = connect()
+    redis = stores.redis_client()
+    store: Any = stores.RedisStore(redis)
     now_ms = int(time.time() * 1000)
-    readings = {str(hive["id"]): headroom.read(store.redis, hive["id"], now_ms) for hive in registry.hives(store.redis)}
-    agents = cache(lambda slug: store_agents(store, slug))
-    store_agents = RedisStore.agents
+    measured: Any = getattr(headroom, "read")
+    found = registry.hives(redis)
+    readings: dict[str, Any] = {hive["id"]: measured(redis, hive["id"], now_ms) for hive in found}
+    agents: dict[str, list[Any]] = {slug: store.agents(slug) for slug in store.slugs()}
 
-    def read(redis: object, hive: str, now: int) -> dict[str, Any] | None:
+    def read(_: object, hive: str, now: int) -> Any:
         return readings.get(hive)
+
+    def recorded(_: object, slug: str) -> list[Any]:
+        return agents.get(slug, [])
 
     with (
         patch.object(headroom, "read", read),
-        patch.object(RedisStore, "agents", lambda _, slug: agents(slug)),
+        patch.object(stores.RedisStore, "agents", recorded),
+        patch.object(cli, "redis_client", return_value=redis),
     ):
-        found = registry.hives(store.redis)
         live = [hive for hive in found if registry.live(hive, now_ms)]
         home = {hive: sum(counts.values()) for hive, _, counts in monitor.seats(store, found, live, readings)}
         table = {row["id"]: row["agents"] for row in hives.view(store, now_ms)}
         printed = listed()
-    named = any((readings.get(hive["id"]) or {}).get("sessions") for hive in live)
+    named = any(readings[hive["id"]] and readings[hive["id"]].get("sessions") for hive in live)
     return named and all(home[hive["id"]] == table[hive["id"]] == printed[hive["id"]] for hive in live)

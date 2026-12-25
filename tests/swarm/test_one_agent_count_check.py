@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.feature_checks import one_agent_count
-from scripts.hive import cli, headroom, registry
+from scripts.hive import headroom, registry
 from scripts.swarm import commands, fresh_proof
 from scripts.swarm import store as stores
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -28,8 +28,7 @@ def report(monkeypatch: pytest.MonkeyPatch) -> Callable[[dict[str, Any]], None]:
     registry.update(held.redis, "box", ["ui=no", "name=hive-jr63"])
     registry.beat(held.redis, "box", {"heartbeat_at": now})
     monkeypatch.setattr(commands, "hive_id", lambda: "elsewhere")
-    monkeypatch.setattr(stores, "connect", lambda: held)
-    monkeypatch.setattr(cli, "redis_client", lambda: held.redis)
+    monkeypatch.setattr(stores, "redis_client", lambda: held.redis)
 
     def write(fields: dict[str, Any]) -> None:
         node = {"cpus": 16, "load5": 2.0, "available_mb": 40_000, "total_mb": 64_000, "pending": 0}
