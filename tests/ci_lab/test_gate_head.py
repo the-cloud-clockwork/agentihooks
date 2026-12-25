@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import checks, head_bases, scheduler, webhooks
+from scripts.ci_lab import checks, head_bases, head_order, scheduler, webhooks
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
@@ -546,3 +546,36 @@ def test_the_registered_check_fails_once_a_gate_event_is_not_confirmed_after_the
         monkeypatch.setattr(scheduler.BusInbox, "heads", confirming)
     assert gate_stored_first.kept() is not bool(fault)
     assert fresh_proof.CHECKS["lab-gate-stored-first"] is gate_stored_first.kept
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    "fault", ["", "removed first", "unread base dropped", "older push taken", "confirmed at the read"]
+)
+def test_the_registered_check_fails_once_the_lab_does_not_keep_an_event_until_its_grade_is_stored(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_event_kept
+    from scripts.swarm import fresh_proof
+
+    heads, start = scheduler.BusInbox.heads, scheduler.Scheduler._start
+
+    def confirming(inbox: scheduler.BusInbox) -> list[scheduler.Head]:
+        found = heads(inbox)
+        inbox.confirm()
+        return found
+
+    def removing(lab: scheduler.Scheduler, *asked: Any) -> str:
+        lab.client.hdel(scheduler.WAITING, "probe")
+        return start(lab, *asked)
+
+    if fault == "removed first":
+        monkeypatch.setattr(scheduler.Scheduler, "_start", removing)
+    if fault == "unread base dropped":
+        monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: None)
+    if fault == "older push taken":
+        monkeypatch.setattr(head_order, "late", lambda client, event, lane: False)
+    if fault == "confirmed at the read":
+        monkeypatch.setattr(scheduler.BusInbox, "heads", confirming)
+    assert lab_event_kept.kept() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-event-kept"] is lab_event_kept.kept
