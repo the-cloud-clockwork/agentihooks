@@ -34,109 +34,16 @@ jobs:
 
   promotion-ready:
     name: Promotion ready
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict, refresh-durations, coverage-baseline, flake-budget, sonar-after-unit, hierarchy-cpu, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, launch-hotfix]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.hierarchy-cpu.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '' }}
+    needs: [gate-required, refresh-durations, coverage-baseline, flake-budget, sonar, sonar-after-unit, hierarchy-cpu, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, launch-hotfix]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.gate-required.result == 'success' && needs.hierarchy-cpu.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 1
     steps:
-      - name: Leave the jobs that only promotion waits for to the condition of this job
-        env:
-          ALL: ${{ toJSON(needs) }}
-        run: |
-          graded=$(jq -c 'del(."refresh-durations", ."coverage-baseline", ."flake-budget", ."sonar-after-unit", ."hierarchy-cpu", ."tick-scale", ."feature-suite", ."tick-pattern-tree", ."type-gate-tree", ."launch-hotfix")' <<< "$ALL")
-          echo "NEEDS=$graded" >> "$GITHUB_ENV"
-
-      - name: Let two releases at most go out beside a red Gate Required
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LAST: 47dfe22480b6e2c115781b3ca395c5ecf26a2f7c
-          GRADER: 4f007b194dde555091e7eed8a7de7b35c134736b
-        run: |
-          if ! releases=$(gh api "repos/$GITHUB_REPOSITORY/compare/$LAST...main" --jq .ahead_by) || [[ ! "$releases" =~ ^[0-9]+$ ]]; then
-            echo "::error::The releases on main since $LAST cannot be counted, so none may go out beside a red Gate Required."
-            exit 1
-          fi
-          if (( releases >= 2 )); then
-            echo "::error::$releases releases went out since $LAST. The operator allowed two beside a red Gate Required, so this one is held."
-            exit 1
-          fi
-          if (( releases == 1 )); then
-            if ! held=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/gate_protected.py?ref=$GITHUB_SHA" --jq .sha) || [[ ! "$held" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::The protected grader of this head cannot be read, so the second release beside a red Gate Required is held."
-              exit 1
-            fi
-            if [[ "$held" != "$GRADER" ]]; then
-              echo "::error::No fault of this head: one release went out since $LAST, and the second and last one beside a red Gate Required waits for the head that holds the new protected grader."
-              exit 1
-            fi
-          fi
-          echo "Releases on main since $LAST: $releases of the two the operator allowed beside a red Gate Required."
-
-      - name: Require every gate but mutation to succeed
-        env:
-          MUTATION: "false"
-          KIND: ${{ needs.kind-due.outputs.due }}
-          EVENT: ${{ github.event_name }}
-          REUSED: ${{ needs.reuse.outputs.reused }}
-        run: &every-gate |
-          selection=$(jq -r '.select.result // ""' <<< "$NEEDS")
-          if [[ "$selection" == failure || "$selection" == cancelled ]]; then
-            echo "::error::Test selection $selection; fix selection before downstream test and coverage checks."
-            exit 1
-          fi
-          NEEDS=$(jq 'if ."mutation-plan".result == "success" and (."mutation-plan".outputs.forwarded == "true" or ."mutation-plan".outputs.collected == "true") and ."mutation-stats".result == "skipped" then ."mutation-stats".result = "success" else . end' <<< "$NEEDS")
-          if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
-            (."lab-verdict" // {"result": "success"}) as $verdict
-            | ($verdict.outputs.authoritative // "" | if . == "" then {} else fromjson end) as $authoritative
-            | if ($authoritative | type) != "object" then error("authoritative is not a JSON object")
-              elif $verdict.result != "success" and ($event == "pull_request" or $verdict.result != "skipped")
-              then error("the lab verdict job ended \($verdict.result)")
-              else del(."lab-verdict") end
-            | if $event != "pull_request" and $event != "merge_group" and $event != "workflow_dispatch" then . else with_entries(
-                if $authoritative[.key] == true and ($verdict.outputs["lab_" + .key] // "") != ""
-                then .value.result = $verdict.outputs["lab_" + .key] else . end) end
-          ' <<< "$NEEDS"); then
-            echo "::error::The lab verdict job must succeed, or be skipped off pull requests, and publish its authoritative gates as one JSON object."
-            exit 1
-          fi
-          if [[ "${EVENT:-}" == merge_group || "${EVENT:-}" == pull_request ]]; then
-            if ! jq -e --arg event "$EVENT" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" '
-              (.select.outputs.scope // "") as $scope
-              | (if $event == "merge_group" then
-                ["select", "split", "shard-check", "test-count", "collect", "coverage-ratchet"]
-              else
-                ["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
-                - (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)
-                + (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)
-                + (if $scope == "full" then ["split", "unit", "shard-check"] elif $scope == "selected" then ["unit-selected"] else [] end)
-                + (if $mutation == "true" then ["mutation-plan", "mutation-stats"] + (if $inline == "true" then [] else ["mutation"] end) else [] end)
-              end) as $required
-              | . as $jobs
-              | ($event == "merge_group" or (($mutation == "true" or $mutation == "false") and ($scope == "full" or $scope == "selected" or $scope == "none")))
-                and ($event != "merge_group" or has("queue-fail-fast"))
-                and ($event != "merge_group" or ([$jobs.unit.result, $jobs."unit-lost".result, $jobs."unit-rerun".result] | IN(["success", "skipped", "skipped"], ["failure", "success", "success"], ["cancelled", "success", "success"])))
-                and all($required[]; . as $job | $jobs[$job].result == "success")
-                and all(to_entries[]; .key as $job |
-                  if $required | index($job) then .value.result == "success" elif $event == "merge_group" and $job == "queue-fail-fast" then (.value.result | IN("success", "failure", "cancelled")) and (.value.outputs.failed // "") == "" elif $event == "merge_group" and ($job | IN("unit", "unit-lost", "unit-rerun")) then true else .value.result == "skipped" end)
-            ' <<< "$NEEDS"; then
-              echo "::error::Every gate required for this event must succeed and other gates must be skipped."
-              exit 1
-            fi
-            exit 0
-          fi
-          echo "$NEEDS"
-          if [[ "${REUSED:-false}" == true ]]; then
-            echo "::error::A push or dispatch run never reuses a queue result."
-            exit 1
-          fi
-          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
-            echo "::error::Every required gate must succeed."
-            exit 1
-          fi
+      - run: echo 'All promotion dependencies graded this development revision.'
 
   promote:
-    needs: [refresh-durations, coverage-baseline, flake-budget, sonar, sonar-after-unit, hierarchy-cpu, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, promotion-ready, launch-hotfix]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !(!(needs.hierarchy-cpu.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && needs.promotion-ready.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '') && needs.launch-hotfix.outputs.promote != 'true') }}
+    needs: [gate-required, refresh-durations, coverage-baseline, flake-budget, sonar, sonar-after-unit, hierarchy-cpu, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, promotion-ready, launch-hotfix]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !(!(needs.gate-required.result == 'success' && needs.hierarchy-cpu.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && needs.promotion-ready.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '') && needs.launch-hotfix.outputs.promote != 'true') }}
     uses: ./.github/workflows/promote.yml
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
@@ -4272,7 +4179,7 @@ jobs:
 
   gate-required:
     name: ${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
     if: ${{ always() }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -4280,12 +4187,65 @@ jobs:
       - name: Require every gate to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
-          MUTATION: ${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}
+          MUTATION: "false"
           KIND: ${{ needs.kind-due.outputs.due }}
           EVENT: ${{ github.event_name }}
           REUSED: ${{ needs.reuse.outputs.reused }}
-          INLINE: ${{ needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]' }}
-        run: *every-gate
+        run: |
+          selection=$(jq -r '.select.result // ""' <<< "$NEEDS")
+          if [[ "$selection" == failure || "$selection" == cancelled ]]; then
+            echo "::error::Test selection $selection; fix selection before downstream test and coverage checks."
+            exit 1
+          fi
+          NEEDS=$(jq 'if ."mutation-plan".result == "success" and (."mutation-plan".outputs.forwarded == "true" or ."mutation-plan".outputs.collected == "true") and ."mutation-stats".result == "skipped" then ."mutation-stats".result = "success" else . end' <<< "$NEEDS")
+          if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
+            (."lab-verdict" // {"result": "success"}) as $verdict
+            | ($verdict.outputs.authoritative // "" | if . == "" then {} else fromjson end) as $authoritative
+            | if ($authoritative | type) != "object" then error("authoritative is not a JSON object")
+              elif $verdict.result != "success" and ($event == "pull_request" or $verdict.result != "skipped")
+              then error("the lab verdict job ended \($verdict.result)")
+              else del(."lab-verdict") end
+            | if $event != "pull_request" and $event != "merge_group" and $event != "workflow_dispatch" then . else with_entries(
+                if $authoritative[.key] == true and ($verdict.outputs["lab_" + .key] // "") != ""
+                then .value.result = $verdict.outputs["lab_" + .key] else . end) end
+          ' <<< "$NEEDS"); then
+            echo "::error::The lab verdict job must succeed, or be skipped off pull requests, and publish its authoritative gates as one JSON object."
+            exit 1
+          fi
+          if [[ "${EVENT:-}" == merge_group || "${EVENT:-}" == pull_request ]]; then
+            if ! jq -e --arg event "$EVENT" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" '
+              (.select.outputs.scope // "") as $scope
+              | (if $event == "merge_group" then
+                ["select", "split", "shard-check", "test-count", "collect", "coverage-ratchet"]
+              else
+                ["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
+                - (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)
+                + (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)
+                + (if $scope == "full" then ["split", "unit", "shard-check"] elif $scope == "selected" then ["unit-selected"] else [] end)
+                + (if $mutation == "true" then ["mutation-plan", "mutation-stats"] + (if $inline == "true" then [] else ["mutation"] end) else [] end)
+              end) as $required
+              | . as $jobs
+              | ($event == "merge_group" or (($mutation == "true" or $mutation == "false") and ($scope == "full" or $scope == "selected" or $scope == "none")))
+                and ($event != "merge_group" or has("queue-fail-fast"))
+                and ($event != "merge_group" or ([$jobs.unit.result, $jobs."unit-lost".result, $jobs."unit-rerun".result] | IN(["success", "skipped", "skipped"], ["failure", "success", "success"], ["cancelled", "success", "success"])))
+                and all($required[]; . as $job | $jobs[$job].result == "success")
+                and all(to_entries[]; .key as $job |
+                  if $required | index($job) then .value.result == "success" elif $event == "merge_group" and $job == "queue-fail-fast" then (.value.result | IN("success", "failure", "cancelled")) and (.value.outputs.failed // "") == "" elif $event == "merge_group" and ($job | IN("unit", "unit-lost", "unit-rerun")) then true else .value.result == "skipped" end)
+            ' <<< "$NEEDS"; then
+              echo "::error::Every gate required for this event must succeed and other gates must be skipped."
+              exit 1
+            fi
+            exit 0
+          fi
+          echo "$NEEDS"
+          if [[ "${REUSED:-false}" == true ]]; then
+            echo "::error::A push or dispatch run never reuses a queue result."
+            exit 1
+          fi
+          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
+            echo "::error::Every required gate must succeed."
+            exit 1
+          fi
 
   test-summary:
     needs: [unit, unit-selected]

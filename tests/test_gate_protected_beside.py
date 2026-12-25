@@ -20,20 +20,19 @@ STEPS = "The head's Gate — Required changes its steps; the protected branch gr
 Tree = tuple[dict[str, Any], dict[str, Any]]
 
 
-def _required() -> Tree:
-    """Return this repository's workflows and wiring, whose Gate Required needs the mutation jobs."""
+def _beside() -> Tree:
+    """Return this repository's workflows and wiring, whose Gate Required neither needs nor reads the mutation jobs."""
     return ci_wiring.load(ROOT), json.loads((ROOT / ci_wiring.CONFIG).read_text())
 
 
-def _beside() -> Tree:
-    """Return them with the mutation jobs declared outside Gate Required, which no longer reads them."""
-    workflows, config = copy.deepcopy(_required())
+def _required() -> Tree:
+    """Return them with the mutation jobs back as needs of Gate Required, which reads their results."""
+    workflows, config = copy.deepcopy(_beside())
     gate = _gate(workflows)
-    gate["needs"] = [name for name in gate["needs"] if name not in BESIDE]
-    gate["steps"][0]["env"]["MUTATION"] = "false"
-    del gate["steps"][0]["env"]["INLINE"]
+    gate["needs"] += BESIDE
+    gate["steps"] = gate_protected._mutation_read(gate["steps"])
     for name in BESIDE:
-        config["not_gates"][f"{FILE}/{name}"] = {"reason": "worked off beside a release", "owner": "ci-1@swarm"}
+        del config["not_gates"][f"{FILE}/{name}"]
     return workflows, config
 
 

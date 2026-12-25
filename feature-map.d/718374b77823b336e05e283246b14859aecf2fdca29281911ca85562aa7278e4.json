@@ -1,8 +1,9 @@
 {
   "id": "mutation-beside-release",
   "origin": "operator",
+  "operator_words": "Twst worked on besides",
+  "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-release",
-  "operator_words": "Twst worked on besides. Yes it can go to release",
   "behaviour": "The mutation jobs of a full gate keep their own colour and hold no release: Gate Required neither needs nor reads them and is the grade the promotion reads, so the promotion neither waits for them nor turns red by them, while any other red, unfinished or unknown job, Gate Required included, still holds it. The merge summary names survivors by file and files not graded, and the swarm files no task for these jobs.",
   "seam": "Gate Required and the Promotion ready job of the Tests workflow, the gate wiring file, the promotion script, scripts.ci_mutation.beside, scripts.swarm.dev_red and scripts.swarm.promotion_watch",
   "tests": [
