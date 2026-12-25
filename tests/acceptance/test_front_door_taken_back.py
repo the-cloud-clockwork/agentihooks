@@ -133,6 +133,8 @@ def test_his_word_and_its_time_are_stored_beside_a_successor_that_lives(front: F
     front.seat(MASTER, MASTER, LEAD, front.master.execution_id)
     front.types("keep going")
     assert _stored(front) == ((front.now_ms, idle.KEEP), front.now_ms)
+    front.answers()
+    front.clock.seconds += 900
     assert operator_grace.seats(front.store, SLUG, {front.name}, front.now_ms) == {}
 
 
