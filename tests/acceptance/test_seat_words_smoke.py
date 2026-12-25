@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from scripts import master_claude_login as login
+from scripts import openbao_kv
 from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import fresh_proof, idle
@@ -74,10 +76,13 @@ class Scene(smoke.Master):
                 "it inherits the lifted limit": {"at": False},
                 "it starts under a lower limit": {"below": True},
                 "its session is never known": {"session": ""},
+                "the successor runs on a quota token": {"quota": True},
             }
-            return {"session": "new", "going": False, "below": False, "at": True, **planted.get(self.wrong, {})}
+            clean = {"session": "new", "quota": False, "going": False, "below": False, "at": True}
+            return {**clean, **planted.get(self.wrong, {})}
         lifted = self.wrong != "keep going lifts nothing"
-        return {"session": "old", "going": lifted, "below": False, "at": not lifted}
+        quota = self.wrong == "it runs on a quota token"
+        return {"session": "old", "quota": quota, "going": lifted, "below": False, "at": not lifted}
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, wrong: str = "") -> smoke.Play:
@@ -119,6 +124,8 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("it inherits the lifted limit", "successor under the normal context limit"),
         ("it starts under a lower limit", "successor under the normal context limit"),
         ("its session is never known", "successor under the normal context limit"),
+        ("it runs on a quota token", "keep going kept"),
+        ("the successor runs on a quota token", "successor under the normal context limit"),
     ],
 )
 @pytest.mark.feature("master-seat-words-smoke")
@@ -155,7 +162,7 @@ def test_the_probe_reads_the_limit_of_the_session_in_the_seat_from_the_real_gate
     seat = registry.Seat(1, MASTER, "w1:p1", "claude", master.name, session_id="new", state=registry.READY)
     registry.save(master.folder, registry.Swarm("quick-words", str(project), (seat,)))
     paths.create(master.folder, [MASTER])
-    assert master.limit() == {"session": "new", "going": going, "below": False, "at": refused}
+    assert master.limit() == {"session": "new", "quota": False, "going": going, "below": False, "at": refused}
     assert not list((home / ".agentihooks" / "context_usage").glob("new.json"))
 
 
@@ -251,3 +258,110 @@ def test_an_image_is_named_by_its_installed_files_and_a_checkout_has_none(tmp_pa
     assert first and smoke.image(tmp_path) not in ("", first)
     (tmp_path / ".git").mkdir()
     assert smoke.image(tmp_path) == ""
+
+
+HOUR_MS = 3_600_000
+HIVE = {
+    "OPENBAO_URL": "https://store.invalid",
+    "OPENBAO_TOKEN": "t",
+    "AGENTIHOOKS_MASTER_CLAUDE_LOGIN": "true",
+    "AH_CC_TOKEN_worker": "w",
+    "PATH": os.environ["PATH"],
+}
+
+
+def _stored(left_ms: float, name: str = "master", **grant: Any) -> dict[str, str]:
+    """A login as the secret store keeps it, valid for ``left_ms`` after the test's own now."""
+    held = {"accessToken": name, "refreshToken": "renews", "refreshTokenExpiresAt": 9, "expiresAt": int(left_ms)}
+    account = {"emailAddress": f"{name}@example.com"}
+    return {"grant": json.dumps({**held, **grant}), "account": json.dumps(account), "epoch": "7", "generation": "5"}
+
+
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict[str, str]]:
+    """The records of the secret store; every write to it lands here."""
+    records: dict[str, dict[str, str]] = {}
+
+    def merge(_bao: Any, path: str, entries: dict[str, str], _stale: Any = ()) -> int:
+        records[path] = {**records.get(path, {}), **entries}
+        return len(records[path])
+
+    monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (dict(records.get(path, {})), 1))
+    monkeypatch.setattr(openbao_kv, "merge", merge)
+    return records
+
+
+@pytest.mark.parametrize(("kind", "tokens"), [("normal", ["AH_CC_TOKEN_worker"]), ("quick", [])])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_throwaway_computer_reaches_no_secret_store_and_carries_no_master_login_setting(
+    tmp_path: Path, kind: str, tokens: list[str]
+) -> None:
+    environ = smoke._environ(tmp_path, HIVE, kind)
+    assert openbao_kv.from_env(HIVE) is not None
+    assert openbao_kv.from_env(environ) is None
+    assert not [name for name in environ if name.startswith(("OPENBAO", "AGENTIHOOKS_MASTER"))]
+    assert [name for name in environ if name.startswith("AH_CC_TOKEN_")] == tokens
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_seeded_login_is_the_longest_valid_one_without_the_part_that_renews_it(
+    kept: dict[str, dict[str, str]],
+) -> None:
+    kept[login.creds(1)] = _stored(2 * HOUR_MS)
+    kept[login.creds(2)] = _stored(5 * HOUR_MS, "other")
+    seeded = smoke.seed(HIVE, 0.0)
+    assert seeded == {
+        login.GRANT: {"accessToken": "other", "expiresAt": 5 * HOUR_MS},
+        login.ACCOUNT: {"emailAddress": "other@example.com"},
+    }
+
+
+@pytest.mark.parametrize("left_ms", [None, HOUR_MS - 1, -1])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_without_a_login_valid_for_an_hour_nothing_is_played_told_or_kept_and_the_hive_tries_again(
+    store: Any,
+    kept: dict[str, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    left_ms: int | None,
+) -> None:
+    from argparse import Namespace
+
+    from scripts.inbox.store import InboxStore
+
+    if left_ms is not None:
+        kept[login.creds(1)] = _stored(left_ms)
+    for name, value in HIVE.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
+    monkeypatch.setattr(smoke, "image", lambda: "one")
+    monkeypatch.setattr(smoke, "played", lambda *_: pytest.fail("a run without a login"))
+    claim = store.key("sw", smoke.KEY, "one")
+    store.redis.set(claim, 1)
+    smoke.command(store, Namespace(slug="sw", kind=None))
+    assert smoke.NO_LOGIN in capsys.readouterr().out
+    assert store.redis.get(claim) is None
+    assert store.redis.get(store.key("sw", smoke.KEY)) is None
+    assert not InboxStore(store.redis).pending_items("master@sw")
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_as_it_was(
+    kept: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    before = json.dumps(kept)
+    rig = smoke.Rig(tmp_path, smoke._environ(tmp_path, HIVE, "normal"))
+    smoke.sign_in(rig, smoke.seed(HIVE, 0.0))
+    monkeypatch.setenv("HOME", rig.environ["HOME"])
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", Path(rig.environ["AGENTIHOOKS_HOME"]))
+    monkeypatch.setattr(login, "MANAGED", tmp_path / "none.json")
+    target, found = login.prepare({**rig.environ, "AGENTIHOOKS_AGENT_NAME": "master@a1b2c3-0001"}, tmp_path)
+    assert found == "masteratexample_com"
+    for folder in (target, Path(rig.environ["HOME"]) / ".claude"):
+        grant = json.loads((folder / login.CREDENTIALS).read_text())[login.GRANT]
+        assert grant == {"accessToken": "master", "expiresAt": 5 * HOUR_MS}
+        assert (folder / login.CREDENTIALS).stat().st_mode & 0o777 == 0o600
+    bao: Any = openbao_kv.from_env(HIVE)
+    assert login.publish(bao, target, 99) is False
+    assert json.dumps(kept) == before
