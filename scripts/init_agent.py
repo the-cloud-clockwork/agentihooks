@@ -26,7 +26,7 @@ from scripts import (
 )
 from scripts.claude_config import outside_login
 from scripts.hive import account_slots
-from scripts.swarm import brain_binding, effort_range
+from scripts.swarm import brain_binding, effort_range, expert_launch
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
 
@@ -387,7 +387,10 @@ def _mark_handoff(account: str, resumed: str) -> list[str]:
 def model_effort(agent: str, agent_args: list[str], environ: dict[str, str]) -> tuple[str, str]:
     prefix = f"AGENTIHOOKS_{agent.upper()}"
     model = _flag_value(agent_args, ("--model", "-m")) or environ.get(f"{prefix}_MODEL") or MODEL_DEFAULTS[agent]
-    effort = asked_effort(agent, agent_args) or environ.get(f"{prefix}_EFFORT") or EFFORT_DEFAULT
+    asked = asked_effort(agent, agent_args)
+    if expert_launch.holds(environ.get(effort_range.LANE_ENV, ""), agent, asked):
+        return model, asked
+    effort = asked or environ.get(f"{prefix}_EFFORT") or EFFORT_DEFAULT
     return model, effort_range.CEILING if effort == effort_range.REFUSED else effort
 
 

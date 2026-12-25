@@ -16058,7 +16058,8 @@
         "tests/test_expert_launch_pin_check.py::test_a_working_expert_passes_only_at_its_lineages_effort",
         "tests/swarm/test_expert_lineage.py::test_a_lineage_started_at_max_is_saved_at_max",
         "tests/swarm/test_expert_lineage.py::test_every_resume_of_an_expert_takes_its_lineages_effort_over_the_reported_one",
-        "tests/swarm/test_effort_ceiling.py::test_every_launch_step_keeps_the_effort_an_expert_launch_names"
+        "tests/swarm/test_effort_ceiling.py::test_every_launch_step_keeps_the_effort_an_expert_launch_names",
+        "tests/test_expert_effort_check.py::test_the_effort_check_needs_every_step_to_keep_max_and_each_live_expert_on_its_lineage"
       ],
       "live_check": [
         "python",

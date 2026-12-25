@@ -3,7 +3,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-11-22, an expert always launches on Claude Code with the Fable model at effort xhigh: the
+      Ordered 2026-11-22, an expert always launches on Claude Code with the Fable model at its lineage's effort: the
       runtime's spawn and resume build their launch model arguments only from a pick that expert_launch.pin returned
       earlier in the same function.
     patterns:

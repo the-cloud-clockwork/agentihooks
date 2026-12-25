@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from scripts import mcp_daemon, serena_router_daemon
 from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
-from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
+from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -448,7 +448,8 @@ class Consumer:
         config = store.config(order.slug)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)
-        outcome = runtime.recover(held, Recovery.RESUME, config, order.text)
+        reopened = expert_lineage.resumed(store, order.slug, held)
+        outcome = runtime.recover(reopened, Recovery.RESUME, config, order.text)
         if not outcome.ok:
             return Ack(FAILED, {"host_id": self.hive}, outcome.detail or outcome.status.value)
         placed = outcome.value
