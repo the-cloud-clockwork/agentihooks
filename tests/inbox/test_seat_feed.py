@@ -197,6 +197,7 @@ def test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh(monke
 def test_the_registered_check_fails_once_a_round_asks_twice_or_keeps_an_old_answer(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    from scripts.feature_checks import seat_feed_round
     from scripts.swarm import fresh_proof
 
     bind = SeatFeed._bind
@@ -212,7 +213,8 @@ def test_the_registered_check_fails_once_a_round_asks_twice_or_keeps_an_old_answ
 
     if fault:
         monkeypatch.setattr(SeatFeed, "_bind", asking if fault == "asks at every step" else keeping)
-    assert fresh_proof._observe("seat-feed-asks-once") is not bool(fault)
+    assert seat_feed_round.once() is not bool(fault)
+    assert fresh_proof.CHECKS["seat-feed-asks-once"] is seat_feed_round.once
 
 
 def test_settle_confirms_received_items_and_keeps_unconfirmed_or_missing_items():
