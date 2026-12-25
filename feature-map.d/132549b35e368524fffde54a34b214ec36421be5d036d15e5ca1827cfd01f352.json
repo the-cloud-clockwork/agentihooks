@@ -21,7 +21,7 @@
     "tests/inbox/test_no_redis_nats.py::test_an_item_is_sent_and_a_real_hook_delivers_it",
     "tests/inbox/test_no_redis_nats.py::test_the_ways_into_the_store_take_no_url",
     "tests/inbox/test_no_redis_nats.py::test_the_scheduler_runs_and_drops_a_wake_nobody_waits_for",
-    "tests/inbox/test_no_redis_nats.py::test_the_lab_says_that_it_needs_its_own_redis",
+    "tests/inbox/test_no_redis_nats.py::test_the_lab_refuses_a_redis_of_its_own_and_names_the_last_release_that_reads_it",
     "tests/inbox/test_no_redis_nats.py::test_the_live_check_reads_the_keys_with_no_redis",
     "tests/inbox/test_no_redis_nats.py::test_hive_scope_lists_the_members_it_reads_from_nats",
     "tests/inbox/test_no_redis_nats.py::test_nats_trust_reads_and_writes_the_revocations_in_nats",
