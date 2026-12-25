@@ -1,11 +1,13 @@
 """The exits sweep reads the histories of a seat's open messages together and passes over events noted in them."""
 
+from collections.abc import Iterable
 from typing import Any
 
 import pytest
 
+from scripts.feature_checks import sweep_histories
 from scripts.inbox import exits, wake
-from scripts.inbox.store import InboxStore, last_taker
+from scripts.inbox.store import InboxStore, Item, last_taker
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -209,3 +211,27 @@ def test_the_last_taker_is_the_newest_who_got_or_read_the_message(states: list[s
         {"by": f"by-{at}", **({"state": state} if state else {"event": wake.WOKEN})} for at, state in enumerate(states)
     ]
     assert last_taker(entries) == expected
+
+
+@pytest.mark.feature("exits-sweep-batched-histories")
+def test_the_registered_check_fails_once_histories_are_read_alone_or_a_receiver_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.inbox import store as inbox_store
+    from scripts.swarm import fresh_proof
+
+    check = sweep_histories.past_events
+    assert fresh_proof.CHECKS["sweep-histories-past-events"] is check
+    assert check()
+
+    def alone(inbox: InboxStore, items: Iterable[Item]) -> dict[str, str]:
+        return {item.id: last_taker(inbox.histories([item.id])[item.id]) for item in items}
+
+    def nobody(entries: list[dict[str, Any]]) -> str:
+        return ""
+
+    with monkeypatch.context() as patched:
+        patched.setattr(exits, "_takers", alone)
+        assert not check()
+    monkeypatch.setattr(inbox_store, "last_taker", nobody)
+    assert not check()

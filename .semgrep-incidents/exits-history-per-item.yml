@@ -13,7 +13,7 @@ rules:
     pattern-either:
       - patterns:
           - pattern: $INBOX.history(...)
-          - pattern-not: $INBOX.seats.history(...)
+          - pattern-not: $STORE.seats.history(...)
       - patterns:
           - pattern: $INBOX.seats.history(...)
           - pattern-either:
