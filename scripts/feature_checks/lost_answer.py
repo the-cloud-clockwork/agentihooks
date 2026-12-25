@@ -8,12 +8,13 @@ from typing import Any
 
 class _Server:
     """Takes the messages it was sent in turn, and those of a commit only once another message comes behind them. By
-    then the next claimer has replaced the row the claims share."""
+    then the next claimer has replaced the row the claims share. With prompt it stores and answers each at once."""
 
     max_payload = 1_000_000
 
-    def __init__(self, loses: bool) -> None:
+    def __init__(self, loses: bool, prompt: bool = False) -> None:
         self.loses = loses
+        self.prompt = prompt
         self.queued: list[tuple[str, dict[str, str]]] = []
         self.held: dict[str, SimpleNamespace] = {}
 
@@ -23,6 +24,9 @@ class _Server:
     async def request(self, subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> SimpleNamespace:
         from nats.errors import TimeoutError as BusTimeout
 
+        if self.prompt:
+            self.store(subject, headers)
+            return SimpleNamespace(data=b"{}")
         if "Nats-Batch-Id" in headers:
             self.queued.append((subject, headers))
         if "Nats-Batch-Commit" in headers:
@@ -42,14 +46,6 @@ class _Server:
 
     def naming(self, bucket: str, since: float) -> None:
         """Names no refusal, since this server refuses nothing."""
-
-
-class _Prompt(_Server):
-    """Takes each message at once and keeps the last one of a subject."""
-
-    async def request(self, subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> SimpleNamespace:
-        self.store(subject, headers)
-        return SimpleNamespace(data=b"{}")
 
 
 def _records(server: _Server) -> Any:
@@ -91,7 +87,7 @@ def _told_in_shared_record(loses: bool) -> bool:
     """The same for a claim held in one record alone, which another claimer writes before it is read back."""
     from nats.errors import TimeoutError as BusTimeout
 
-    server = _Prompt(loses)
+    server = _Server(loses, prompt=True)
     records, others = _records(server), _records(server)
     publish = records._publish
 
