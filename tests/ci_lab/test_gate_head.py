@@ -339,3 +339,23 @@ def test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing(kind: str,
     asking = replace(REQUEST, plant=kind == "plant", gate=kind == "gate")
     assert head_bases.resolved(asking, Bases(error), actions) is None
     assert actions == ["earlier", action]
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("fault", ["", "pushed base kept", "every head promoted", "every verdict", "no verdict"])
+def test_the_registered_check_fails_once_a_gate_head_or_its_verdict_takes_another_base(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.ci_lab import shadow_report
+    from scripts.feature_checks import gate_head_base
+    from scripts.swarm import fresh_proof
+
+    if fault == "pushed base kept":
+        monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: request)
+    if fault == "every head promoted":
+        promoted = gate_head_base.PROMOTED
+        monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: replace(request, base=promoted))
+    if fault.endswith("verdict"):
+        monkeypatch.setattr(shadow_report, "gate_checks", lambda run: lambda check: fault == "every verdict")
+    assert gate_head_base.matched() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-gate-head-base"] is gate_head_base.matched

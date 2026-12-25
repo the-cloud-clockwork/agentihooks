@@ -20,6 +20,7 @@
     "tests/ci_lab/test_gate_head.py::test_a_plant_head_refused_its_token_holds_no_other_head_and_is_taken_in_later",
     "tests/ci_lab/test_gate_head.py::test_each_head_takes_the_base_of_its_own_kind",
     "tests/ci_lab/test_gate_head.py::test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing",
+    "tests/ci_lab/test_gate_head.py::test_the_registered_check_fails_once_a_gate_head_or_its_verdict_takes_another_base",
     "tests/ci_lab/test_shadow_report.py::test_a_gate_run_counts_a_lab_verdict_only_on_its_own_base",
     "tests/test_ci_lab_verdict.py::test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout",
     "tests/test_ci_lab_verdict.py::test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it"
