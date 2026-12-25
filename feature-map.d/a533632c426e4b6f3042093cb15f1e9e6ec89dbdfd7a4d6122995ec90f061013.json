@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_health_missing_pods.py::test_the_missing_pod_finding_opens_at_ten_minutes_and_closes_when_the_pod_is_back",
     "tests/swarm/test_health_missing_pods.py::test_a_hive_that_went_quiet_whole_is_left_to_the_quiet_hive_finding",
+    "tests/swarm/test_health_missing_pods.py::test_a_hive_back_from_an_outage_counts_the_shortage_from_its_return",
     "tests/swarm/test_health_missing_pods.py::test_a_pod_names_how_many_pods_its_hive_wants_only_while_the_switch_is_on",
     "tests/swarm/test_health_missing_pods.py::test_a_reader_with_the_switch_off_reports_no_missing_pod",
     "tests/swarm/test_health_missing_pods.py::test_swarm_status_carries_the_missing_pod_finding"

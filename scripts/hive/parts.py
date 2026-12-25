@@ -11,7 +11,7 @@ from scripts.hive import pod_identity, pod_owner, registry
 type Part = dict[str, Any]
 type Join = Callable[[Mapping[str, Part | None]], Part]
 
-EXECUTIONS, PODS = "_executions", "pods"
+EXECUTIONS, PODS, SILENT = "_executions", "pods", "silent"
 
 
 def key(document: str, pod: str) -> str:
@@ -35,15 +35,19 @@ def joined(redis: Any, hive: str, document: str, own: Part, join: Join) -> Part:
     if not pod:
         return own
     redis.set(key(document, pod), json.dumps(own), px=registry.BEAT_WINDOW_MS)
-    return join({pod: own, **_left(redis, document, pod), **others(redis, hive, document)})
+    return join({pod: own, **_left(redis, hive, document, pod), **others(redis, hive, document)})
 
 
-def _left(redis: Any, document: str, own: str) -> dict[str, Part | None]:
-    """The parts that have not lapsed of the pods the document named last under ``pods``, so a pod that only lost its
-    connection keeps what it reported. Only the hive report names its pods."""
+def _left(redis: Any, hive: str, document: str, own: str) -> dict[str, Part | None]:
+    """The parts of the pods the document named last under ``pods`` or ``silent``, so a pod that only lost its connection
+    keeps what it reported until it lapses. One that still measures its headroom, which it does apart from its beat, is
+    held in a long beat and stays silent; any other is gone. Only the hive report names its pods."""
+    from scripts.hive import headroom
+
     held: Part = json.loads(redis.get(document) or "{}")
-    found = {pod: read(redis, document, pod) for pod in held.get(PODS, {}) if pod != own}
-    return {pod: part for pod, part in found.items() if part is not None}
+    found = {pod: read(redis, document, pod) for pod in {*held.get(PODS, {}), *held.get(SILENT, ())} - {own}}
+    measured = headroom.key(hive)
+    return {pod: part for pod, part in found.items() if part is not None or read(redis, measured, pod) is not None}
 
 
 def summed(found: Mapping[str, Part | None]) -> Part:

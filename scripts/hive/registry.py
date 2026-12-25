@@ -418,6 +418,8 @@ def beat(client: Any, hive_id: str, fields: dict[str, Any], restore: Mapping[str
             merged["link_slow_beats"] = (stored or {}).get("link_slow_beats", 0) + 1 if slow else 0
         if WANTED in fields:
             at: int = fields["heartbeat_at"]
+            if at - held.get("heartbeat_at", 0) > LIVE_MS:
+                merged.pop(SHORT_SINCE, None)
             if len({*live_members(merged, at), member_name()}) < fields[WANTED]:
                 merged.setdefault(SHORT_SINCE, at)
             else:

@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.hive import daemon, parts, pod_identity, registry, reports
+from scripts.hive import daemon, headroom, parts, pod_identity, registry, reports
 from scripts.hub import reconciler
 from scripts.swarm import execution
 from scripts.swarm.pane import PaneObservation
@@ -115,6 +115,26 @@ def test_a_pod_held_in_a_long_beat_keeps_its_last_part_and_judges_no_later_launc
     assert whole["observed_at"] == NOW - 60_000
     assert not read.gone(replace(agent("late", "pod-0"), launched_at=NOW - 1))
     assert pods.redis.ttl(parts.key(reports.key(HIVE), "pod-0")) == registry.BEAT_WINDOW_MS // 1000
+
+
+@pytest.mark.feature("hive-pod-parts")
+def test_a_pod_whose_beat_stalls_past_its_part_ends_no_agent_while_it_still_measures(pods: Pods) -> None:
+    stalled, measured = agent("one", "pod-0"), parts.key(headroom.key(HIVE), "pod-0")
+    publish(pods, "pod-0", part("pod-0", "one"))
+    publish(pods, "pod-1", part("pod-1", "two"))
+    pods.lose("pod-1")
+    pods.redis.delete(parts.key(reports.key(HIVE), "pod-0"))
+    pods.redis.set(measured, json.dumps({"measured_at": pods.now}))
+    read = reports.Reports(pods.redis)
+
+    for _ in range(2):
+        whole = publish(pods, "pod-1", part("pod-1", "two", at=pods.now))
+        assert whole["silent"] == ["pod-0"]
+        assert not read.gone(stalled) and not read.vanished(stalled, pods.now)
+
+    pods.redis.delete(measured)
+    publish(pods, "pod-1", part("pod-1", "two", at=pods.now))
+    assert read.gone(stalled)
 
 
 @pytest.mark.feature("hive-pod-parts")

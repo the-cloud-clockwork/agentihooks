@@ -6474,7 +6474,8 @@ and placement see one hive.
 
 - **Agents.** A pod reports, counts and publishes only the agents it runs. An agent whose record names a pod is judged
   by that pod's part alone. A live pod that has reported nothing yet ends nobody. A pod that stops beating keeps its last
-  report for 5 minutes, and then its agents read as gone. Turn the setting on for a hive before it gets a second pod: a
+  report for 5 minutes, and then its agents read as gone. A pod held in a longer beat still measures its headroom, and
+  as long as it does none of its agents reads as gone. Turn the setting on for a hive before it gets a second pod: a
   pod with it off still writes the shared report alone.
 - **Headroom.** Memory, CPU and agents of the pods add up, the figures of the server count once, and each pod measures
   its load against its own earlier reading.

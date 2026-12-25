@@ -29,6 +29,7 @@
     "tests/hive/test_reports_pods.py::test_neither_pods_agents_read_as_gone_and_a_dead_pods_agents_do",
     "tests/hive/test_reports_pods.py::test_a_live_pod_that_reported_nothing_yet_never_makes_its_agents_look_gone",
     "tests/hive/test_reports_pods.py::test_a_pod_held_in_a_long_beat_keeps_its_last_part_and_judges_no_later_launch",
+    "tests/hive/test_reports_pods.py::test_a_pod_whose_beat_stalls_past_its_part_ends_no_agent_while_it_still_measures",
     "tests/hive/test_reports_pods.py::test_a_restarted_pod_loses_only_its_own_agents",
     "tests/hive/test_reports_pods.py::test_the_newer_part_wins_an_execution_both_pods_report",
     "tests/hive/test_reports_pods.py::test_a_conversation_is_read_from_the_pane_of_the_pod_that_runs_the_agent",
