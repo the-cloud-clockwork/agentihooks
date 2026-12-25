@@ -179,6 +179,8 @@ def test_a_subject_that_came_by_a_config_reload_works_only_after_a_push(three: C
 
             await hub.subscribe(f"{subjects.GRANTS}.*.*", queue="hub", cb=grant)
             await hub.flush()
+            in_use = await _asked(three, login, subject)
+            assert in_use == dict.fromkeys(NAMES, "no responders")
             await asyncio.to_thread(_reload, three, signed)
             for name in NAMES:
                 held = nkey.claims((three.folder / f"{name}-jwt" / f"{members}.jwt").read_text())["nats"]["imports"]
