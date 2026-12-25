@@ -75,14 +75,18 @@ class KeptParts:
 
     def read(self, slug: str, *keys: str) -> dict[str, Any]:
         with self.lock:
-            labels = {self.held[key][0] for key in keys if key in self.held} or {0}
-            written = {label: self.repository.touched_parts(slug, label) for label in labels}
-            generation = min(newest for newest, _ in written.values())
-            stale = [key for key in keys if key not in self.held or self._touched(key, written[self.held[key][0]][1])]
-            found: dict[str, Any] = self.repository.read(slug, *stale) if stale else {}
-            for key in keys:
-                self.held[key] = generation, part_of(found, key) if key in stale else self.held[key][1]
-            return joined({key: self.held[key][1] for key in keys})
+            known = {key: self.held[key] for key in keys if key in self.held}
+        labels = {label for label, _ in known.values()} or {0}
+        written = {label: self.repository.touched_parts(slug, label) for label in labels}
+        generation = min(newest for newest, _ in written.values())
+        stale = [key for key in keys if key not in known or self._touched(key, written[known[key][0]][1])]
+        found: dict[str, Any] = self.repository.read(slug, *stale) if stale else {}
+        parts = {key: part_of(found, key) if key in stale else known[key][1] for key in keys}
+        with self.lock:
+            for key, value in parts.items():
+                if key not in self.held or self.held[key][0] <= generation:
+                    self.held[key] = generation, value
+        return joined(parts)
 
     @staticmethod
     def _touched(key: str, changed: set[str] | None) -> bool:

@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm_ledger/test_kept_parts.py::test_a_write_makes_the_sections_read_only_the_parts_it_touched",
     "tests/swarm_ledger/test_kept_parts.py::test_a_touched_part_is_read_again_and_shows_the_write",
-    "tests/swarm_ledger/test_kept_parts.py::test_every_part_is_read_again_when_the_change_log_no_longer_tells"
+    "tests/swarm_ledger/test_kept_parts.py::test_every_part_is_read_again_when_the_change_log_no_longer_tells",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_slow_read_of_one_part_leaves_the_others_readable"
   ]
 }

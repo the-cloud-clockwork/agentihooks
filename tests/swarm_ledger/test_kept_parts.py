@@ -1,5 +1,6 @@
 """After a ledger write the page sections read again only the parts that write touched, and show what is stored."""
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -109,3 +110,25 @@ def test_every_part_is_read_again_when_the_change_log_no_longer_tells(
     after = shown(repository)
     assert {"plans", "phases", "slices", "freezes", "notes"} <= set(asked)
     assert after == fresh(repository, monkeypatch)
+
+
+@pytest.mark.feature("ledger-page-parts-kept")
+def test_a_slow_read_of_one_part_leaves_the_others_readable(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, _ = ledger
+    read = repository.read
+    answered: list[dict[str, Any]] = []
+
+    def slow(slug: str, *keys: str) -> dict[str, Any]:
+        if keys == ("notes",):
+            other = threading.Thread(target=lambda: answered.append(refresh.read_kept(repository, SLUG, "phases")))
+            other.daemon = True
+            other.start()
+            other.join(5)
+            assert answered
+        return read(slug, *keys)
+
+    monkeypatch.setattr(repository, "read", slow)
+    refresh.read_kept(repository, SLUG, "notes")
+    assert [phase["title"] for phase in answered[0]["phases"]] == ["One", "Two"]
