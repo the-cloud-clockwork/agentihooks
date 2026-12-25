@@ -154,8 +154,7 @@ class HubRunner:
                 with self._served_lock:
                     if outcomes and (name not in self._detached_served or outcomes != ["standby"]):
                         self._detached_served.setdefault(name, []).extend(outcomes)
-                quiet = 0.0 if outcomes else max(QUIET_S, monotonic() - began)
-                if self.stopped.wait(IDLE_S if _resting(passes) else quiet):
+                if _rested(self.stopped, passes, 0.0 if outcomes else max(QUIET_S, monotonic() - began)):
                     return
         finally:
             if not self.stopped.is_set():
@@ -301,8 +300,8 @@ def _resting(passes: dict[str, list[str]]) -> bool:
     )
 
 
-def _rested(ended: threading.Event, passes: dict[str, list[str]]) -> bool:
-    return ended.wait(IDLE_S * _resting(passes))
+def _rested(ended: threading.Event, passes: dict[str, list[str]], quiet: float = 0.0) -> bool:
+    return ended.wait(IDLE_S if _resting(passes) else quiet)
 
 
 def _idle(outage: redis_grace.Outage) -> None:

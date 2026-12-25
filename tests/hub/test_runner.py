@@ -689,8 +689,9 @@ def test_every_free_lease_of_a_leaving_hub_is_taken_while_another_reactor_is_hel
     staying = runner.HubRunner(bus, _doubled(declared, {slow: _held_at(held, polling)}), "staying", clock=Clock())
 
     def serve() -> None:
-        while not ended.wait(0.01):
+        while not ended.is_set():
             staying.run_once(timeout_ms=0)
+            time.sleep(0.01)
 
     serving = _started(serve)
     try:
