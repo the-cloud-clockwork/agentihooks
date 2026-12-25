@@ -900,6 +900,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "message-step-expiry": fresh_checks.message_step_expiry,
     "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "mutation-copy-links": mutation_copy_links.kept,
+    "mutation-beside-release": fresh_checks.mutation_beside_release,
     "mutation-kept-results": fresh_checks.mutation_kept_results,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,

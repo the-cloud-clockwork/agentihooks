@@ -144,7 +144,9 @@ def test_a_judged_shard_log_is_not_read_again(monkeypatch):
 
 def test_stage_budget_needs_every_graded_job_so_its_completion_means_all_settled():
     jobs = _jobs()
-    assert _gate_needs(jobs) - {"stage-budget", "queue-fail-fast"} <= set(jobs["stage-budget"]["needs"])
+    beside = {"mutation-plan", "mutation-stats", "mutation"}
+    assert _gate_needs(jobs) - {"stage-budget", "queue-fail-fast"} - beside <= set(jobs["stage-budget"]["needs"])
+    assert not beside & set(jobs["stage-budget"]["needs"])
 
 
 def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
