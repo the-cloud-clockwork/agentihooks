@@ -31,6 +31,25 @@ def _held_section(doc_id: str) -> str:
     return doc_id
 
 
+def _named(kind: str, path: str, message: str) -> str | Path | None:
+    """What the enforcement points at, None for a message; ValueError when its type and arguments do not fit."""
+    from hooks.context.enforcement import resolve_rule_path
+
+    if kind == "section":
+        return _held_section(path)
+    if kind == "rule":
+        if not path:
+            raise ValueError("path is required for type=rule")
+        if not Path(path).expanduser().is_absolute():
+            raise ValueError("MCP rule path must be absolute")
+        return resolve_rule_path(path)
+    if kind != "message":
+        raise ValueError("type must be message, rule or section")
+    if not message.strip():
+        raise ValueError("message is required for type=message")
+    return None
+
+
 def register(mcp: Any) -> None:
     @tool(mcp)
     def enforcement_set(
@@ -70,23 +89,11 @@ def register(mcp: Any) -> None:
             JSON with success status and enforcement_id.
         """
         try:
-            from hooks.context.enforcement import add_enforcement, resolve_rule_path
+            from hooks.context.enforcement import add_enforcement
 
             if not isinstance(cadence, int) or cadence < 1:
                 return json.dumps({"success": False, "error": "cadence must be int >= 1"})
-            if type not in {"message", "rule", "section"}:
-                return json.dumps({"success": False, "error": "type must be message, rule or section"})
-            named: str | Path | None = None
-            if type == "section":
-                named = _held_section(path)
-            elif type == "rule":
-                if not path:
-                    return json.dumps({"success": False, "error": "path is required for type=rule"})
-                if not Path(path).expanduser().is_absolute():
-                    return json.dumps({"success": False, "error": "MCP rule path must be absolute"})
-                named = resolve_rule_path(path)
-            elif not message.strip():
-                return json.dumps({"success": False, "error": "message is required for type=message"})
+            named = _named(type, path, message)
             if matcher:
                 from hooks.context.tool_matcher import parse
 

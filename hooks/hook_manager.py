@@ -1302,7 +1302,7 @@ def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
         check(payload)
     except BlockAction:
         raise
-    except Exception as e:
+    except (ImportError, OSError, ValueError, TypeError, AttributeError) as e:
         log("sidecar size check failed", {"error": str(e)})
 
 
@@ -2686,7 +2686,7 @@ def on_pre_compact(payload: dict) -> None:
         from hooks.context.quota_usage import forget_bands
 
         forget_bands(session_id)
-    except Exception as e:
+    except (ImportError, OSError) as e:
         log("quota band compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 

@@ -96,9 +96,6 @@
  "hooks/mcp/conditions.py::register.condition_set": {
   "PLR0913": 10
  },
- "hooks/mcp/enforcement.py::register": {
-  "C901": 16
- },
  "hooks/mcp/enforcement.py::register.enforcement_set": {
   "PLR0913": 8
  },

@@ -98,12 +98,15 @@ def _sidecars(root: Path, tool_input: Mapping[str, Any]) -> list[Path]:
     pattern = PurePosixPath(str(tool_input.get("paths_include_glob") or NAME)).name
     if not fnmatch(NAME, pattern):
         return []
-    listed = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", f"*{NAME}"],
-        capture_output=True,
-        text=True,
-        timeout=GIT_TIMEOUT_S,
-    )
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", f"*{NAME}"],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
     paths = [root / line for line in listed.stdout.splitlines()]
     return [path for path in paths if path.name == NAME and path.is_relative_to(named)]
 
