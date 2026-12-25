@@ -297,7 +297,7 @@ def test_agentihooks_starts_one_detached_supervisor_when_redis_is_configured(
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
     assert service.ensure_running({}) is False
     spawn.assert_not_called()
-    environ = {variable: "redis://proof.invalid/0"}
+    environ = {variable: "redis://proof.invalid/0", "AGENTIHOOKS_SWARM_STORE": "records"}
     monkeypatch.setattr(service, "os", SimpleNamespace(environ=environ, getpid=service.os.getpid))
     assert service.ensure_running(None if inherited else environ) is True
     call = spawn.call_args
@@ -452,6 +452,7 @@ def test_supervisor_startup_and_log_use_the_explicit_domain(tmp_path, monkeypatc
         "AGENTIHOOKS_DEPLOYMENT": "cloud",
         "AGENTIHOOKS_HIVE_ID": "member",
         "AGENTIHOOKS_HIVE_REDIS_URL": "redis://scheduler.invalid:6380/2",
+        "AGENTIHOOKS_SWARM_STORE": "records",
     }
     spawn = Mock()
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
@@ -675,10 +676,10 @@ def test_only_a_supervisor_off_the_installed_code_is_tied_to_its_starter(monkeyp
     monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT if installed else tmp_path / "installed")
     spawn = Mock()
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
-    environ = {"REDIS_URL": "redis://proof.invalid/0", service.STARTER: "7"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", service.STARTER: "7"}
     assert service.ensure_running(environ) is True
     tied = {} if installed else {service.STARTER: str(os.getpid())}
-    assert spawn.call_args.kwargs["env"] == {"REDIS_URL": "redis://proof.invalid/0", **tied}
+    assert spawn.call_args.kwargs["env"] == {"AGENTIHOOKS_SWARM_STORE": "records", **tied}
     assert environ[service.STARTER] == "7"
 
 
@@ -732,7 +733,7 @@ def test_a_tied_supervisor_ends_between_runners_once_its_starter_is_gone(monkeyp
 def _unit_home(monkeypatch, tmp_path, service, *, marked, installed, returncode=0):
     monkeypatch.setattr(service.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(service, "installed", lambda: True)
-    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "redis://unit.invalid:6379/0"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://unit.invalid:6379/0"}
     directory = service.runtime_dir(environ)
     directory.mkdir(parents=True)
     if marked:
@@ -1320,7 +1321,12 @@ def test_a_supervisor_that_stopped_on_silence_or_cleanly_is_started_again_on_the
     probe = Mock(side_effect=AssertionError("a scheduler that was not refused got a probe"))
     spawn = _stopped_supervisor(monkeypatch, tmp_path, code, probe)
     assert not (tmp_path / service.REFUSAL).exists()
-    assert service.ensure_running({"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}) is True
+    assert (
+        service.ensure_running(
+            {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+        )
+        is True
+    )
     assert spawn.call_count == 2
     assert spawn.call_args.args == (service._command("supervise"),)
 
@@ -1354,7 +1360,7 @@ def test_the_wait_pass_starts_no_scheduler_after_a_refused_exit_while_its_ping_a
         return subprocess.CompletedProcess(argv, service.main(argv[-1:]))
 
     spawn = _stopped_supervisor(monkeypatch, tmp_path, 4, probe)
-    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
     assert [service.ensure_running(environ) for _ in range(3)] == [False, False, False]
     assert spawn.call_count == 1
     assert commands == ["ping", "hget"] * 3
@@ -1382,7 +1388,12 @@ def test_a_probe_that_fails_times_out_or_cannot_start_keeps_a_refused_scheduler_
 
     spawn = _stopped_supervisor(monkeypatch, tmp_path, 4, Mock(side_effect=[outcome]))
     monkeypatch.setattr(service, "runtime_dir", lambda environ=None: tmp_path if environ else tmp_path / "unread")
-    assert service.ensure_running({"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}) is False
+    assert (
+        service.ensure_running(
+            {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+        )
+        is False
+    )
     assert spawn.call_count == 1
     assert (tmp_path / service.REFUSAL).is_file()
 

@@ -34,11 +34,12 @@ def read_env(path: Path) -> dict[str, str]:
 
 def settings(env_file: Path, environ: dict[str, str] | None = None) -> dict[str, str]:
     values = read_env(env_file)
-    selected = {
-        key: environ[key]
-        for key in ("AGENTIHOOKS_SWARM_DATABASE_URL", "AGENTIHOOKS_SWARM_REDIS_URL")
-        if environ and environ.get(key) and values.get(key) != environ[key]
-    }
+    database = (environ or {}).get("AGENTIHOOKS_SWARM_DATABASE_URL")
+    selected = (
+        {"AGENTIHOOKS_SWARM_DATABASE_URL": database}
+        if database and values.get("AGENTIHOOKS_SWARM_DATABASE_URL") != database
+        else {}
+    )
     values.update(selected)
     defaults = {
         "SWARM_DEPLOYMENT": lambda: "compose",
@@ -65,15 +66,12 @@ def nats_url(values: dict[str, str], address: str) -> str:
 
 
 def client_env(values: dict[str, str]) -> str:
-    """What a shell of this host needs to use the stack: the Redis the settings name, else the stack's own NATS."""
+    """What a shell of this host needs to use the stack."""
     text = f"AGENTIHOOKS_DEPLOYMENT=compose\nLEDGER_URL=http://{BIND}:{values['SWARM_PORT']}\n"
-    if redis_url := values.get("AGENTIHOOKS_SWARM_REDIS_URL"):
-        text += f"AGENTIHOOKS_SWARM_REDIS_URL={shlex.quote(redis_url)}\n"
-    else:
-        url = values["SWARM_BUS_URL"]
-        if url == nats_url(values, STACK_NATS):
-            url = nats_url(values, f"{BIND}:{values['SWARM_NATS_PORT']}")
-        text += f"AGENTIHOOKS_SWARM_STORE=records\nAGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={shlex.quote(url)}\n"
+    url = values["SWARM_BUS_URL"]
+    if url == nats_url(values, STACK_NATS):
+        url = nats_url(values, f"{BIND}:{values['SWARM_NATS_PORT']}")
+    text += f"AGENTIHOOKS_SWARM_STORE=records\nAGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={shlex.quote(url)}\n"
     if database := values.get("AGENTIHOOKS_SWARM_DATABASE_URL"):
         text += f"AGENTIHOOKS_SWARM_DATABASE_URL={shlex.quote(database)}\n"
     return text

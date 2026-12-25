@@ -4,10 +4,8 @@ It never creates or starts a swarm; swarm init creates it after this step and th
 """
 
 import argparse
-import ipaddress
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import urllib.parse
@@ -15,6 +13,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TextIO
 
+from scripts.events.config import STORE_ENV
 from scripts.swarm.stack_env import BIND, client_env, read_env, settings, write_private
 
 PROJECT = "agentihooks-swarm"
@@ -25,7 +24,7 @@ ADOPTION = "deploy/compose/adopt.yaml"
 REDIS_URL = "AGENTIHOOKS_SWARM_REDIS_URL"
 ON_REDIS = "this {what} keeps its keys in Redis, which the stack no longer starts"
 MOVE = (
-    "move them into the stack's NATS with python -m scripts.inbox.records_move as "
+    "move them into the stack's NATS with release 2.17.1581, the last one that carries the move command, as "
     "docs/getting-started/compose-quick-start.md says, drop {settings}, {again}"
 )
 PREPARED_CLIENT = "swarm-client.env"
@@ -106,23 +105,19 @@ def materialize(home: Path) -> None:
     (home / "deploy" / "compose" / "tls").mkdir(exist_ok=True)
 
 
-def loopback(url: str) -> bool:
-    try:
-        host = urllib.parse.urlsplit(url).hostname
-        return host == "localhost" or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+def names_redis(home: Path, environ: Mapping[str, str]) -> bool:
+    """Whether the stack's settings name a Redis, or the shell or the client file does with no records store chosen."""
+    chosen = (environ, read_env(home.parent / PREPARED_CLIENT))
+    return bool(read_env(home / ".env").get(REDIS_URL)) or any(
+        named.get(REDIS_URL) and named.get(STORE_ENV) != "records" for named in chosen
+    )
 
 
-def adopt(env_file: Path, environ: Mapping[str, str]) -> bool:
-    """Record the shared ledger folder, its user and its code for the stack; False, with nothing recorded, while this
-    host names a Redis of its own, whose keys the stack's NATS does not have."""
+def adopt(env_file: Path, environ: Mapping[str, str]) -> None:
+    """Record the shared ledger folder, its user and its code for the stack."""
     from scripts.swarm_ledger.server_compose import ROOT
 
     values = read_env(env_file)
-    prepared = shlex.split(read_env(env_file.parent.parent / PREPARED_CLIENT).get(REDIS_URL, ""))
-    if any(loopback(url) for url in (environ.get(REDIS_URL), values.get(REDIS_URL), *prepared) if url):
-        return False
     values.update(
         {
             "SWARM_ADOPT_LEDGER_DIR": str(
@@ -135,10 +130,10 @@ def adopt(env_file: Path, environ: Mapping[str, str]) -> bool:
             "SWARM_PORT": str(LEDGER_PORT),
         }
     )
-    values.update({key: environ[key] for key in ("AGENTIHOOKS_SWARM_DATABASE_URL", REDIS_URL) if environ.get(key)})
+    if database := environ.get("AGENTIHOOKS_SWARM_DATABASE_URL"):
+        values["AGENTIHOOKS_SWARM_DATABASE_URL"] = database
     env_file.parent.mkdir(parents=True, exist_ok=True)
     write_private(env_file, "".join(f"{key}={value}\n" for key, value in values.items()))
-    return True
 
 
 def project(home: Path) -> str:
@@ -231,10 +226,12 @@ def init(argv: list[str], environ: Mapping[str, str], run: Run, opener: Callable
         dropped = f"every SWARM_REDIS line from {home / '.env'}"
         failed(out, paint, ON_REDIS.format(what="stack"), MOVE.format(settings=dropped, again=AGAIN))
         return 1
-    if args.adopt and not adopt(home / ".env", environ):
-        dropped = f"{REDIS_URL} from this shell and {home.parent / PREPARED_CLIENT}"
+    if names_redis(home, environ):
+        dropped = f"{REDIS_URL} from this shell, {home / '.env'} and {home.parent / PREPARED_CLIENT}"
         failed(out, paint, ON_REDIS.format(what="host"), MOVE.format(settings=dropped, again=AGAIN))
         return 1
+    if args.adopt:
+        adopt(home / ".env", environ)
     materialize(home)
     values = settings(home / ".env", environ)
     write_private(home / "client.env", client_env(values))

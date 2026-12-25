@@ -29,7 +29,7 @@ def test_child_can_acquire_supervisor_ownership_before_spawn_returns(monkeypatch
         return Mock()
 
     monkeypatch.setattr(service, "subprocess", Mock(Popen=spawn))
-    assert service.ensure_running({"REDIS_URL": "redis://proof.invalid/0"}) is True
+    assert service.ensure_running({"AGENTIHOOKS_SWARM_STORE": "records"}) is True
     assert accepted == ["child acquired ownership"]
 
 
