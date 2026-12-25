@@ -200,11 +200,6 @@ These scripts live in the operator's bundle repository.
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 
-`compact_advisor.py`, `dep_banner.py`, `ledger_decision.py`, `pane_guard.py` and
-`thinking_policy.py` stay as empty files that hold one docstring. The comment
-gate of the last release refuses a deleted file that its list names, so they go
-after the next release.
-
 ## Add a module or a condition
 
 Add its row in the same change, with the effect, the live evidence and a mark.
