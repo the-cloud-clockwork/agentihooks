@@ -71,6 +71,7 @@ def report(store: Any, at: int, claude: list[str], codex: list[str], interactive
     store.redis.set(f"{registry.key(BOX)}:sessions", json.dumps(sessions))
 
 
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_a_finished_worker_with_an_open_session_and_a_session_outside_the_swarm_count_in_all_three_places(
     store: RedisStore, places: Places, now: int
 ) -> None:
@@ -82,6 +83,7 @@ def test_a_finished_worker_with_an_open_session_and_a_session_outside_the_swarm_
     assert places() == (7, 7, 7)
 
 
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_a_triggered_agent_counts_once_before_and_after_its_session_is_read(
     store: RedisStore, places: Places, now: int
 ) -> None:
@@ -93,6 +95,7 @@ def test_a_triggered_agent_counts_once_before_and_after_its_session_is_read(
     assert places() == (1, 1, 1)
 
 
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_a_finished_worker_stops_counting_once_its_session_is_closed(
     store: RedisStore, places: Places, now: int
 ) -> None:
@@ -104,6 +107,7 @@ def test_a_finished_worker_stops_counting_once_its_session_is_closed(
 
 
 @pytest.mark.parametrize("read", ["stale", "never"])
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_a_hive_with_no_fresh_reading_shows_its_triggered_agents_in_all_three_places(
     store: RedisStore, places: Places, now: int, read: str
 ) -> None:
@@ -115,6 +119,7 @@ def test_a_hive_with_no_fresh_reading_shows_its_triggered_agents_in_all_three_pl
     assert places() == (1, 1, 1)
 
 
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_the_home_total_and_its_split_count_the_sessions_outside_the_swarm(store: RedisStore, now: int) -> None:
     report(store, now, [agent(store, "eng"), ""], ["dash-critic"])
 
