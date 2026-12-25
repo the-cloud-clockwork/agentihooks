@@ -49,7 +49,7 @@ def _github(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         listed = [{"full_name": repo, "default_branch": branch} for repo, branch in HELD]
         return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, listed)), "")
     given = dict(part.split("=", 1) for part in command if "=" in part)
-    none = {"pullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
+    none: dict[str, Any] = {"pullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
     found = _history(given) if "rev" in given else none
     return subprocess.CompletedProcess(command, 0, json.dumps({"data": {"repository": found}}), "")
 
