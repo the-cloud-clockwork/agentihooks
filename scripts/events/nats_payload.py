@@ -58,10 +58,10 @@ async def publish(js: JetStreamContext, subject: str, data: bytes, *, stream: st
 
 
 def scope(key: str, base: int) -> str:
-    return f"{_owner(key)}.{base}"
+    return f"{owner(key)}.{base}"
 
 
-def _owner(key: str) -> str:
+def owner(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
@@ -111,13 +111,13 @@ async def reclaim(
     history: Callable[[], Awaitable[list[bytes]]],
     below: int,
 ) -> None:
-    pattern = f"{prefix}_chunks.{_owner(key)}."
+    pattern = f"{prefix}_chunks.{owner(key)}."
     info = await js.stream_info(stream, subjects_filter=f"{pattern}>")
     stale: dict[str, list[str]] = {}
     for name in info.state.subjects or {}:
         base, nonce, _ = name[len(pattern) :].split(".")
         if int(base) < below:
-            stale.setdefault(f"{_owner(key)}.{base}.{nonce}", []).append(name)
+            stale.setdefault(f"{owner(key)}.{base}.{nonce}", []).append(name)
     if stale:
         for value in await history():
             if value.startswith(PAGED):
@@ -141,39 +141,14 @@ async def _single(value: bytes | None) -> list[bytes]:
     return [value] if value else []
 
 
-def due(last: datetime.datetime | None, now: datetime.datetime) -> datetime.datetime | None:
-    return now if last is None or now - last >= IDLE else None
-
-
-async def sweep(
-    js: JetStreamContext,
-    stream: str,
-    prefix: str,
-    history: Callable[[str], Awaitable[list[bytes]]],
-    now: datetime.datetime,
-) -> None:
-    info = await js.stream_info(stream, subjects_filter=f"{prefix}>")
-    groups: dict[str, list[str]] = {}
-    keys: dict[str, str] = {}
-    for name in info.state.subjects or {}:
-        rest = name[len(prefix) :]
-        if chunk := STAGED.fullmatch(rest):
-            groups.setdefault(chunk[1], []).append(name)
-        else:
-            keys[_owner(rest)] = rest
-    stale: dict[str, list[str]] = {}
-    for token, names in groups.items():
-        newest = max(names, key=lambda name: int(name.rsplit(".", 1)[1]))
+async def history(js: JetStreamContext, stream: str, subject: str) -> list[bytes]:
+    """The value of every revision of subject that the stream holds, the oldest first."""
+    values: list[bytes] = []
+    sequence = 1
+    while True:
         try:
-            staged = await js.get_last_msg(stream, newest)
+            message = await js.get_msg(stream, seq=sequence, subject=subject, next=True)
         except NotFoundError:
-            continue
-        if now - staged.time >= IDLE:
-            stale[token] = names
-    for owner in {token.split(".")[0] for token in stale} & keys.keys():
-        for value in await history(keys[owner]):
-            if value.startswith(PAGED):
-                stale.pop(json.loads(value[len(PAGED) :])[0], None)
-    for names in stale.values():
-        for name in names:
-            await js.purge_stream(stream, subject=name)
+            return values
+        values.append(message.data or b"")
+        sequence = (message.seq or 0) + 1

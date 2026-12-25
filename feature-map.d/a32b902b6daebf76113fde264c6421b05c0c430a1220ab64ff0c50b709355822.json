@@ -3,13 +3,15 @@
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-inbox-stream-sweep-one-place",
   "behaviour": "No write to a state store on NATS lists the names of its stream. A write asks only for the stored parts of its own key and removes the older ones. The parts of a large value that no kept revision names, which a writer leaves when it stops before it stores its key, are removed by the hub alone, every ten minutes, in the poll of its leased record sweep, so of two hubs one does it. It looks at every key value and swarm state stream of the account, asks for the names of parts only, and for the names of the keys only when a group of parts is fifteen minutes old. Younger parts, parts a kept revision names and the parts of a stream that is still imported stay. With the hub's own login it purges in a stream that denies deletes and deletes the message in any other. A stream that fails is named in the log and the next one is still swept.",
-  "seam": "scripts.events.nats_sweep.sweep; scripts.hub.record_sweep.RecordSweep; scripts.events.nats.NatsStateStore; scripts.events.nats_state.ScopedStateStore",
+  "seam": "scripts.events.nats_sweep.sweep; scripts.hub.record_sweep.RecordSweep; scripts.events.nats.NatsStateStore; scripts.events.nats_state.ScopedStateStore; scripts.swarm.fresh_proof.CHECKS first-write-lists-nothing",
   "tests": [
     "tests/events/test_nats_sweep.py::test_the_first_write_of_a_program_lists_no_names",
     "tests/events/test_nats_sweep.py::test_the_hub_removes_the_parts_no_value_names",
     "tests/events/test_nats_sweep.py::test_a_stream_that_is_still_imported_keeps_its_parts",
     "tests/events/test_nats_sweep.py::test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept",
     "tests/events/test_nats_sweep.py::test_a_part_that_went_since_it_was_listed_does_not_end_the_sweep",
-    "tests/hub/test_record_sweep.py::test_of_two_hubs_side_by_side_one_sweeps"
+    "tests/hub/test_record_sweep.py::test_of_two_hubs_side_by_side_one_sweeps",
+    "tests/swarm/test_first_write_check.py::test_the_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_first_write_check.py::test_the_check_fails_once_the_repair_is_undone"
   ]
 }
