@@ -211,8 +211,14 @@ def test_quota_handoff_needs_an_account_other_than_its_predecessor(rig: SimpleNa
 
 @pytest.mark.feature("hub-preemption-placeable-hive")
 @pytest.mark.parametrize(
-    ("state", "sessions", "five_left", "expected"),
-    [("UNKNOWN", 0, 90, []), ("OPEN", 0, 1, []), ("OPEN", 1, 90, ["lower"]), ("OPEN", 2, 90, [])],
+    ("state", "sessions", "five_left", "week_left", "expected"),
+    [
+        ("UNKNOWN", 0, 90, 90, []),
+        ("OPEN", 0, 90, 1, []),
+        ("OPEN", 1, 1, 90, ["lower"]),
+        ("OPEN", 1, 90, 90, ["lower"]),
+        ("OPEN", 2, 90, 90, []),
+    ],
 )
 def test_preemption_respects_hub_quota_readings_and_release_credit(
     rig: SimpleNamespace,
@@ -220,9 +226,10 @@ def test_preemption_respects_hub_quota_readings_and_release_credit(
     state: str,
     sessions: int,
     five_left: float,
+    week_left: float,
     expected: list[str],
 ) -> None:
-    row = capacity.Account("claude", "a", state, sessions, five_left, 90, cap=1)
+    row = capacity.Account("claude", "a", state, sessions, five_left, week_left, cap=1)
     monkeypatch.setattr(offer_quota, "accounts", lambda *args, **kwargs: [row])
 
     assert asks(rig) == expected
