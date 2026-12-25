@@ -10,6 +10,7 @@
     "tests/test_ci_prepush.py::test_a_push_does_not_answer_for_an_entry_dev_repaired_after_the_branch_left_it",
     "tests/test_feature_map.py::test_the_changed_check_refuses_a_broken_entry_only_once_the_branch_changes_it",
     "tests/test_feature_map.py::test_the_changed_check_refuses_an_added_entry_with_the_verdict_of_the_full_validator",
-    "tests/test_feature_map.py::test_the_changed_check_passes_a_sound_entry_and_reads_only_the_test_files_it_names"
+    "tests/test_feature_map.py::test_the_changed_check_passes_a_sound_entry_and_reads_only_the_test_files_it_names",
+    "tests/swarm/test_fresh_checks.py::test_the_map_entries_check_fails_once_the_step_is_gone_or_refuses_none_or_every_entry"
   ]
 }

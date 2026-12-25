@@ -861,6 +861,20 @@ def test_the_untested_module_check_fails_once_the_step_is_gone_or_refuses_none_o
         assert not check()
 
 
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_map_entries_check_fails_once_the_step_is_gone_or_refuses_none_or_every_entry() -> None:
+    from scripts import ci_prepush, feature_map
+
+    check = fresh_proof.CHECKS["prepush-map-entries"]
+    assert check()
+    with patch.object(ci_prepush, "_released_map_step", return_value=[]):
+        assert not check()
+    with patch.object(feature_map, "_provenance"):
+        assert not check()
+    with patch.object(feature_map, "_marked_in", return_value={}):
+        assert not check()
+
+
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_the_type_proof_check_fails_once_the_notice_is_gone_or_a_green_proof_is_told() -> None:
     from scripts import ci_prepush
