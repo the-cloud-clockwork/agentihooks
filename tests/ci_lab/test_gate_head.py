@@ -265,7 +265,7 @@ def test_the_shadow_recorder_sees_the_checks_of_a_gate_run_on_the_commit_it_grad
     opened = titled(monkeypatch, Titled({"event": event, "display_title": title, "head_sha": HEAD_A}))
     seen: list[Mapping[str, Any]] = []
     deliveries = [recorded(name=name, **ON_DEV) for name in ("lint", "type-gate")]
-    assert scheduler.BusInbox(Consumer(deliveries), observe=seen.append).heads() == []
+    assert scheduler.BusInbox(Consumer([*deliveries]), observe=seen.append).heads() == []
     assert [(check["check_run"]["name"], check["check_run"]["head_sha"]) for check in seen] == [
         ("lint", head),
         ("type-gate", head),
