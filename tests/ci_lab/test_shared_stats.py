@@ -23,8 +23,6 @@ from scripts.ci_lab.worktrees import Worktrees
 from tests.ci_lab.test_run_mutation import FUNCTION, corpus
 from tests.mutation_self_plant import plant
 
-pytestmark = pytest.mark.feature("lab-stats-shared-between-workers")
-
 GIT = ("git", "-c", "user.name=lab", "-c", "user.email=lab@example.invalid")
 MEMORY = 100 * 1024**3
 NAME = "a" * 64
@@ -191,6 +189,7 @@ def reached(report: dict[str, Any]) -> set[str]:
     return {test for record in report["stats"] for test in record["tests"].get(FUNCTION, [])}
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_a_second_worker_traces_nothing_the_first_one_recorded(lab: Lab) -> None:
     assert lab.grade("one")[0] == PASSED
     assert lab.traces == 1
@@ -202,6 +201,7 @@ def test_a_second_worker_traces_nothing_the_first_one_recorded(lab: Lab) -> None
     assert (outcome, {row["status"] for row in report["rows"]}, lab.traces) == (PASSED, {"killed"}, 1)
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_a_worker_with_every_record_at_hand_asks_the_store_for_nothing(lab: Lab) -> None:
     lab.grade("one")
     lab.bucket.calls.clear()
@@ -210,6 +210,7 @@ def test_a_worker_with_every_record_at_hand_asks_the_store_for_nothing(lab: Lab)
     assert (lab.traces, lab.bucket.calls) == (1, [])
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 @pytest.mark.parametrize("path", [plant.TEST, plant.SAMPLE])
 def test_a_record_of_other_content_is_never_taken(lab: Lab, path: str) -> None:
     lab.grade("one")
@@ -221,6 +222,7 @@ def test_a_record_of_other_content_is_never_taken(lab: Lab, path: str) -> None:
     assert lab.traces == 2
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 @pytest.mark.parametrize("status", [403, 500, 503])
 def test_a_store_that_refuses_costs_a_trace_and_no_verdict(lab: Lab, status: int) -> None:
     lab.grade("one")
@@ -231,6 +233,7 @@ def test_a_store_that_refuses_costs_a_trace_and_no_verdict(lab: Lab, status: int
     assert (outcome, reached(report), lab.traces) == (PASSED, {f"{plant.TEST}::test_fee"}, 2)
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_a_scheduler_that_does_not_answer_costs_a_trace_and_no_verdict(lab: Lab) -> None:
     lab.grade("one")
 
@@ -249,6 +252,7 @@ def edited(data: bytes, change: Callable[[dict[str, Any]], object]) -> bytes:
     return gzip.compress(json.dumps(found).encode())
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 @pytest.mark.parametrize(
     "broken",
     [
@@ -282,6 +286,7 @@ def test_a_broken_object_costs_a_trace_and_is_replaced(lab: Lab, broken: Callabl
     assert lab.traces == 2
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_a_failing_trace_stays_red_and_stores_nothing(lab: Lab) -> None:
     (lab.head / plant.TEST).write_text("def test_fee():\n    assert False\n")
     committed(lab.head, "red")
@@ -290,6 +295,7 @@ def test_a_failing_trace_stays_red_and_stores_nothing(lab: Lab) -> None:
     assert lab.bucket.bodies == {}
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_the_lab_stores_a_record_under_a_path_no_reindex_reads(lab: Lab) -> None:
     lab.grade("one")
 
@@ -298,6 +304,7 @@ def test_the_lab_stores_a_record_under_a_path_no_reindex_reads(lab: Lab) -> None
     assert not objects.is_report(path.removeprefix("/"))
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_the_store_calls_end_at_their_time_limit(lab: Lab, tmp_path: Path) -> None:
     lease = lab.lease("stats")
     late = shared_stats.Shared(worker.Client(lab.url, 5.0), seconds=0.0)
@@ -307,6 +314,7 @@ def test_the_store_calls_end_at_their_time_limit(lab: Lab, tmp_path: Path) -> No
     assert lab.bucket.calls == []
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
 def test_the_lease_api_signs_record_urls_only_for_the_holder_of_a_mutation_unit(lab: Lab) -> None:
     client = worker.Client(lab.url)
     held = lab.lease("stats")
