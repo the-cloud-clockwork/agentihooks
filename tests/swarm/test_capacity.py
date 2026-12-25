@@ -1026,8 +1026,8 @@ def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypat
     assert str(error.value) == "no claude account has placeable quota seats: claude warned is at its week quota warning"
     placed = runtime.spawn(config, "master", "master@a1b2c3-0001", {"id": "master", "title": "Master"})
     assert placed.harness == "claude"
-    assert placed.account == "open"
-    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "open")]
+    assert placed.account == "claude-ai"
+    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "claude-ai")]
 
 
 @pytest.mark.parametrize("harness", ["claude", "auto"])

@@ -26,7 +26,7 @@ def _route_kind(self, lane, harness, task, forced=()):
 
 # ok: feature-master-no-token-route
 def _route_kind(self, lane, harness, task, forced=()):
-    if forced or master_claude_login.enabled(lane, harness or "claude"):
+    if forced or master_claude_login.enabled(lane, harness):
         return "interactive"
     return task.get("route_kind") or "subscription"
 

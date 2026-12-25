@@ -293,6 +293,7 @@ def test_a_master_with_no_harness_set_takes_the_login_on_claude(tmp_path, monkey
     from scripts.profiles import plugins
 
     monkeypatch.setattr(plugins, "claude_only", lambda name: claude_only)
+    monkeypatch.setattr("scripts.master_claude_login.logins", lambda: {1: "home"})
     runtime, config, _ = _login_runtime(tmp_path)
     task = {"id": "master", "title": "proof"}
     if claude_only:

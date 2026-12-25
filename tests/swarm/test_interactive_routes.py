@@ -143,7 +143,7 @@ def test_only_interactive_spawn_skips_subscription_quota(tmp_path, has_quota, ki
         ("master", "claude", {"seat": "master-3@proof"}, "interactive"),
         ("master", "claude", {"seat": "master@proof"}, "interactive"),
         ("master", "claude", {}, "interactive"),
-        ("master", "", {"seat": "master@proof"}, "interactive"),
+        ("master", "", {"seat": "master@proof"}, "subscription"),
         ("master", "codex", {"seat": "master@proof"}, "subscription"),
         ("eng", "claude", {}, "subscription"),
         ("master", "claude", {"seat": "master@proof", "route_kind": "subscription"}, "interactive"),

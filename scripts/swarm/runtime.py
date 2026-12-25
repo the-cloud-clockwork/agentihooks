@@ -222,6 +222,11 @@ def _titled(slug, lane, seat):
     return ["--title", masters.title(slug, seat)] if lane == MASTER else []
 
 
+def _login_harness(lane: str) -> str:
+    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided."""
+    return "claude" if lane == MASTER and master_claude_login.logins() else ""
+
+
 def _launch_records(name):
     from scripts.codex_session.attach import launch_records
 
@@ -846,7 +851,7 @@ class HerdrRuntime:
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
     def _route_kind(self, lane: str, harness: str, task: dict[str, Any], forced: Sequence[str] = ()) -> str:
-        if forced or master_claude_login.enabled(lane, harness or "claude"):
+        if forced or master_claude_login.enabled(lane, harness):
             return "interactive"
         return task.get("route_kind") or "subscription"
 
@@ -867,8 +872,9 @@ class HerdrRuntime:
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
         title = _titled(config.slug, lane, task.get("seat", ""))
         named = (MASTER, title[-1]) if title else (profile, name)
-        forced = front_door_route.check(*named, [], want or requested or saved.get("harness", ""))
-        route_kind = self._route_kind(lane, want or requested or saved.get("harness", ""), task, forced)
+        asked = want or requested or saved.get("harness") or _login_harness(lane)
+        forced = front_door_route.check(*named, [], asked)
+        route_kind = self._route_kind(lane, asked, task, forced)
         quota_transfer = (task.get("handoff_envelope") or {}).get("reason") == "quota"
         admitted = bool(relaunch and relaunch.get("account") and task.get("admitted_execution_id"))
         saved = (
