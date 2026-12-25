@@ -351,7 +351,7 @@ release of an automatic panic, resume the lab only when that swarm's panic pause
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
 orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
 `CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
-any port and path it names, so one `lab-url` that names port 8800 serves these orders and the [capacity read](#how-the-swarm-reads-it). Each order times out after 3 seconds, the flake read after 60.
+any port and path it names, so one `lab-url`, whatever port it names, serves these orders and the [capacity read](#how-the-swarm-reads-it). Each order times out after 3 seconds, the flake read after 60.
 An object store that cannot be read ends a `/flakes` request with no answer, which the swarm reads as a lab it cannot
 reach.
 

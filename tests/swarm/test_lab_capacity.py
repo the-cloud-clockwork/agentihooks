@@ -77,7 +77,7 @@ def test_read_returns_the_capacity_document_the_lab_serves(lab: str) -> None:
 
 
 @pytest.mark.feature("lab-capacity-reader")
-def test_read_asks_the_metrics_port_of_the_lab_url_s_host_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_asks_the_metrics_port_of_the_lab_host_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[tuple[str, float]] = []
 
     def answer(url: str, timeout: float) -> Reply:
@@ -87,10 +87,12 @@ def test_read_asks_the_metrics_port_of_the_lab_url_s_host_within_the_timeout(mon
     monkeypatch.setattr(lab_capacity, "urlopen", answer)
     assert lab_capacity.read("http://lab:8800/") == DOC
     assert lab_capacity.read("http://lab-X") == DOC
+    assert lab_capacity.read("http://lab:/") == DOC
     assert lab_capacity.read("http://[::1]:8800/lab") == DOC
     assert asked == [
         ("http://lab:9108/capacity", 3),
         ("http://lab-X:9108/capacity", 3),
+        ("http://lab:9108/capacity", 3),
         ("http://[::1]:9108/capacity", 3),
     ]
 
