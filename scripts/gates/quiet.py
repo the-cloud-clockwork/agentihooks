@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.gates import log
-from scripts.gates.base import Decision, Who
+from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import _pinned_args, simple_commands
 from scripts.gates.progress import Progress
 from scripts.gates.verdicts import Verdicts
@@ -161,7 +161,10 @@ class Status:
         return f"Doing {self.doing}. Done when {self.ends_when}."
 
 
-def report(store, ledger, slug, agent, status, now_ms, home=None):
+def report(
+    store: Any, ledger: Any, slug: str, agent: Any, status: Status, now_ms: int, home: Path | None = None
+) -> str:
+    """Put what the agent says it does on its task and in its progress file, as an outcome that clears its flag."""
     line = status.line
     marks = Progress(store.redis, slug)
     marks.outcome(agent.name, STATUS, now_ms)
@@ -187,7 +190,8 @@ class QuietClaim:
     def matches(self, call):
         return bool(call.tool)
 
-    def decide(self, call, who, state):
+    def decide(self, call: Call, who: Who, state: Verdicts) -> Decision:
+        """Refuse the call of an agent whose flag was copied here lately, unless it is a command that answers it."""
         if not who.pinned:
             return Decision()
         flag = state.read(who.name)
