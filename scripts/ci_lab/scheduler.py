@@ -63,6 +63,7 @@ from scripts.ci_lab import (
     merged_retirement,
     merges,
     metrics,
+    mutation_build,
     open_pulls,
     reconciliation,
     refused_posts,
@@ -109,7 +110,6 @@ from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
-from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
 from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
@@ -727,10 +727,10 @@ def _origin(tier: int, repo: str, head: str, ref: str) -> str:
     return json.dumps({"tier": tier, "repo": repo, "head": head, "ref": ref})
 
 
-def _urgency(entry: tuple[str, str]) -> tuple[int, int, str]:
-    """Return a waiting head's place in release order: its class, then when it began waiting, then its lane."""
+def _urgency(entry: tuple[str, str]) -> tuple[int, bool, int, str]:
+    """Return a waiting head's place in release order: its class, a gate head first, when it began waiting, its lane."""
     held = json.loads(entry[1])
-    return held["request"]["tier"], held["since"], entry[0]
+    return held["request"]["tier"], not held["request"].get("gate"), held["since"], entry[0]
 
 
 def _solo_first(slots: Iterable[Slot]) -> list[Slot]:
@@ -954,6 +954,7 @@ class Scheduler:
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
         self.reap_hold = ReapHold()
+        self.builds = mutation_build.Builds()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1399,7 +1400,8 @@ class Scheduler:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
                 except (FetchPending, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
-                    self.client.hset(WAITING, name, raw)
+                    self.client.hset(WAITING, name, mutation_build.kept(error, held, raw))
+                    looked_at -= mutation_build.placeless(error)
                     actions.append(f"holding {request.head}: {error}")
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
@@ -1660,10 +1662,11 @@ class Scheduler:
         comes out of the hash before a retirement, once the lane names a grade that already exists, or in the
         transaction that stores the new grade and makes it live, so a start that stops earlier is repeated."""
         request = head_bases.read_again(request, self.ports.expander)
+        built = self.builds.wait(request)
         if not ref.startswith(GRADE_REFS) and not self.ports.expander.reachable(request.repo, request.head):
             self.client.hdel(WAITING, name)
             return self._retire(request, now_ms)
-        request, fallback = self._merge_resolution(request, tries)
+        request, fallback = built or self._merge_resolution(request, tries)
         plan = self.ports.expander.expand(request)
         placed = [unit for units in plan.gates.values() for unit in units]
         verdicts = self.store.reader(placed, bypass_negative=request.bypass_negative)
@@ -1679,6 +1682,7 @@ class Scheduler:
                 if matching is not None:
                     self._take_lane(request, lane, matching)
                     self.client.hdel(WAITING, name)
+                    self.builds.drop(request)
                     return f"already graded {matching}"
             if existing.required != list(plan.required):
                 carried = self._replace_frame(existing)
@@ -1728,6 +1732,7 @@ class Scheduler:
             pipe.hdel(WAITING, name)
 
         self.client.transaction(stored, GRADES + run)
+        self.builds.drop(request)
         merged_retirement.register(self, run, lane)
         return f"grading {run} with {len(misses)} of {len(state.units)} units held"
 
@@ -2285,6 +2290,7 @@ class MirrorExpander:
         self.verdicts = verdicts
         self.lab = lab
         self.served: tuple[str, ...] = ()
+        self.builds = mutation_build.Builds()
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2631,7 +2637,13 @@ class MirrorExpander:
         return manifest
 
     def _mutation(
-        self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str
+        self,
+        mirror: Mirror,
+        request: GradeRequest,
+        manifest: dict[str, Any],
+        contents: Mapping[str, bytes],
+        since: str,
+        stats: mutation_build.Stats = mutation_build.in_place,
     ) -> dict[str, list[Unit]]:
         """Return one mutant unit per function the graded commit, the resolved test merge or else the head, changes
         against since and one stats unit per test file its mutant units trace, built in a temporary checkout of that
@@ -2639,42 +2651,31 @@ class MirrorExpander:
         manifest lists no test of and the test modules it changes against since. Every mutant unit carries those files
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
-        from scripts.ci_lab import executors, expand_mutation
-
         reading = request.graded_commit or request.head
         with self._checkout(mirror, reading) as root:
-            changes = scope.changes_since(root, since, reading)
-            if not changes:
-                return {}
-            covering = expand_mutation.covering(root, manifest, expand_tests.fingerprints(manifest, contents), changes)
-            changed = expand_mutation.changed_tests(root, since, reading)
-            keyed = expand_tests.unlisted_test_hashes(manifest, contents)
-            keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
-            mutants = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
-            if not mutants:
-                return {}
-            owners = {executors.function_of(unit.members[0]) for unit in mutants}
-            tests = {test.partition("::")[0] for name in owners for test in covering.get(name, {})}
-            tests.update(expand_tests.unlisted_modules(manifest, contents))
-            tests.update(changed)
-            files = sorted(path for path in tests if (root / path).is_file())
-            stats = expand_mutation.stats_units(root, files, executors.OPTIONS)
-        traced = json.dumps(files)
-        named = [replace(unit, manifest=traced) for unit in mutants]
-        return {job: list(units) for job, units in ((STATS_JOB, stats), (MUTANT_JOB, named)) if units}
+            found = mutation_build.units(root, manifest, contents, since, reading, stats)
+        return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _pulled_mutation(
         self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
     ) -> dict[str, list[Unit]]:
         """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
         without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
-        running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds the
-        grade of the head's other gates nor leaves it unexpanded."""
+        running or unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the
+        head unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
+        if (found := self.builds.found(request)) is not None:
+            return found
         try:
             manifest = self._manifest(mirror, request)
-            return self._mutation(mirror, request, manifest, self._contents(mirror, head), since)
         except MUTATION_BUILD_ERRORS:
             return {}
+
+        def build(stats: mutation_build.Stats) -> dict[str, list[Unit]]:
+            with suppress(*MUTATION_BUILD_ERRORS):
+                return self._mutation(mirror, request, manifest, self._contents(mirror, head), since, stats)
+            return {}
+
+        return self.builds.prepare(request, build)
 
     def _keyed_plant(self, mirror: Mirror, request: GradeRequest, since: str) -> bool:
         """Whether the request is a plant pull request head with a unit keyed on the dependency manifest."""
@@ -2818,6 +2819,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
+    scheduler.builds = expander.builds = mutation_build.Builds(beside=True)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
