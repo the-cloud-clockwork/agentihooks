@@ -5,9 +5,9 @@ from time import thread_time
 
 import pytest
 
-from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
+from scripts.events.factory import open_bus
 from scripts.hub import registry, runner, thread_cost
 
 pytestmark = pytest.mark.unit
@@ -80,7 +80,7 @@ def test_a_hub_reports_its_detached_loop_by_name_once_the_minute_passed(
         pass
 
     busy = registry.Reactor("busy-loop", "swarm.*.busy.requested", ignore, poll=work)
-    hosted = runner.HubRunner(memory.open_bus(BusConfig()), registry.Registry(detached=[busy]), "a")
+    hosted = runner.HubRunner(open_bus(BusConfig(backend="memory")), registry.Registry(detached=[busy]), "a")
     hosted.run_once(timeout_ms=1)
     assert "hub: processor" not in capsys.readouterr().err
     assert done.wait(30)
