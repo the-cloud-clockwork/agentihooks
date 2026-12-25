@@ -2125,6 +2125,7 @@ jobs:
           jq -r '"\(.outcome) after \(.attempts) attempts: \(.test)"' flakes.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
           jq -r 'select(.outcome == "flaky") | "::warning title=Flaky test::\(.test) passed on attempt \(.attempts) in run \(.run)"' flakes.jsonl
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
+          jq -r 'select(.timeouts) | "::warning title=Test timeout::\(.test) ran past its time limit \(.timeouts) time(s) in run \(.run)"' flakes.jsonl
 
       - name: Upload the flake report
         if: ${{ !cancelled() }}
@@ -2438,6 +2439,7 @@ jobs:
           jq -r '"\(.outcome) after \(.attempts) attempts: \(.test)"' flakes.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
           jq -r 'select(.outcome == "flaky") | "::warning title=Flaky test::\(.test) passed on attempt \(.attempts) in run \(.run)"' flakes.jsonl
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
+          jq -r 'select(.timeouts) | "::warning title=Test timeout::\(.test) ran past its time limit \(.timeouts) time(s) in run \(.run)"' flakes.jsonl
 
       - name: Prepare selected test records
         if: &upload-selected-records always() && matrix.python-version == '3.12' && (!cancelled() || steps.tests.outcome != 'skipped' && steps.tests.outcome != '')
