@@ -78,6 +78,7 @@
     "tests/inbox/test_write_stop_nats.py::test_only_the_right_to_write_the_swarms_keys_is_taken",
     "tests/inbox/test_records_wait.py::test_a_server_that_holds_nothing_yet_is_asked_again",
     "tests/inbox/test_records_wait.py::test_a_server_behind_that_had_no_room_for_every_record_is_not_asked_again",
-    "tests/inbox/test_records_wait.py::test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then_the_leader"
+    "tests/inbox/test_records_wait.py::test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then_the_leader",
+    "tests/inbox/test_records_nats.py::test_a_login_without_direct_answers_dates_the_held_records_through_one_consumer"
   ]
 }

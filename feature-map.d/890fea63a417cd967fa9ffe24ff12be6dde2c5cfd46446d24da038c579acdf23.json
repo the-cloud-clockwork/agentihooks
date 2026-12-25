@@ -1,0 +1,10 @@
+{
+  "id": "transcript-log",
+  "origin": "inventory",
+  "behaviour": "After each tool call the user and assistant entries the session's transcript gained since the call before are logged once each, and a transcript file that does not exist yet logs nothing.",
+  "seam": "hooks.hook_manager.on_post_tool_use and hooks.observability.transcript.log_new_entries",
+  "tests": [
+    "tests/observability/test_transcript_log.py::test_a_tool_call_logs_each_new_transcript_entry_once",
+    "tests/observability/test_transcript_log.py::test_a_tool_call_whose_transcript_is_not_written_yet_logs_nothing_and_misses_nothing_later"
+  ]
+}
