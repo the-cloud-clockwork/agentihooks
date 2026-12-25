@@ -13,7 +13,7 @@ from scripts.swarm import capacity, cli, commands, status
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.swarm.test_tick import FakeLedger
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-names-on-page")]
+pytestmark = pytest.mark.unit
 
 CODED = "06db8fa06259f56a"
 PLAIN = "0e6c139894bc3d24"
@@ -67,6 +67,7 @@ def preview(store: RedisStore, capsys: pytest.CaptureFixture[str], as_json: bool
     return capsys.readouterr().out
 
 
+@pytest.mark.feature("hive-names-on-page")
 def test_the_scale_preview_names_each_hive_in_its_room_its_lines_and_its_binding_limit(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -76,6 +77,7 @@ def test_the_scale_preview_names_each_hive_in_its_room_its_lines_and_its_binding
     assert not [hive for hive in IDS if hive in out]
 
 
+@pytest.mark.feature("hive-names-on-page")
 def test_the_scale_preview_in_json_keeps_the_id_of_each_hive(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -84,6 +86,7 @@ def test_the_scale_preview_in_json_keeps_the_id_of_each_hive(
     assert shown["host"]["reason"] == HOST
 
 
+@pytest.mark.feature("hive-names-on-page")
 def test_the_status_names_each_hive_in_its_lines_and_its_agent_rows(
     store: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
