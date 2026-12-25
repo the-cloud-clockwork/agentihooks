@@ -124,6 +124,7 @@ from scripts.feature_checks import (
     urgent_fresh_wait,
     urgent_hold_names,
     wait_ends_leases,
+    week_only_caps,
     worker_tools_copy,
 )
 from scripts.storage.errors import NotPermitted
@@ -1275,6 +1276,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "urgent-hold-hive-names": urgent_hold_names.named,
     "wait-ends-own-leases": wait_ends_leases.taken,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
+    "week-only-worker-caps": week_only_caps.kept,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
     "worker-tools-registry-copy": worker_tools_copy.read_first,
