@@ -122,9 +122,13 @@ class TestLimitBoundsRepositoryFiles:
         assert fresh_proof.CHECKS["codex-limit-bounds-repository-files"] is codex_limit_files.named
         assert codex_limit_files.named()
         if fault == "global-compared":
-            monkeypatch.setattr(
-                CodexAdapter, "doctor", lambda self: print((codex_home() / "AGENTS.md").stat().st_size) or 0
-            )
+            healthy = CodexAdapter.doctor
+
+            def compared(self: CodexAdapter) -> int:
+                print((self.home() / "AGENTS.md").stat().st_size)
+                return healthy(self)
+
+            monkeypatch.setattr(CodexAdapter, "doctor", compared)
         else:
             monkeypatch.setattr(codex_target, "repository_limit", lambda *_: None)
         assert not codex_limit_files.named()

@@ -14,7 +14,13 @@ LIMIT = 1000
 
 def named() -> bool:
     """Whether a long global file is no finding, repository files over the limit together are, and one within is not."""
-    from scripts.targets import codex_target
+    from scripts.targets.codex_target import CodexAdapter
+
+    def printed(cwd: Path) -> str:
+        said = io.StringIO()
+        with contextlib.chdir(cwd), contextlib.redirect_stdout(said):
+            CodexAdapter().doctor()
+        return said.getvalue()
 
     with TemporaryDirectory() as folder:
         home, repo = Path(folder, "home"), Path(folder, "repo")
@@ -25,15 +31,10 @@ def named() -> bool:
         (repo / "sub").mkdir()
         for directory in (repo, repo / "sub"):
             (directory / "AGENTS.md").write_text("r" * 600)
-        printed = io.StringIO()
-        with mock.patch.dict(os.environ, {"CODEX_HOME": str(home)}), contextlib.redirect_stdout(printed):
-            codex_target.CodexAdapter().doctor()
-        over = codex_target.repository_limit(repo / "sub", LIMIT)
-        within = codex_target.repository_limit(repo, LIMIT)
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(home)}):
+            within, over = printed(repo), printed(repo / "sub")
     return (
-        str(GLOBAL_SIZE) not in printed.getvalue()
-        and over is not None
-        and not over[0]
-        and within is not None
-        and within[0]
+        str(GLOBAL_SIZE) not in within + over
+        and f"[OK] repository instruction files 600B <= project_doc_max_bytes {LIMIT}" in within
+        and f"[!!] repository instruction files 1200B > project_doc_max_bytes {LIMIT}" in over
     )
